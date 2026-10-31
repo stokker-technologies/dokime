@@ -1559,9 +1559,9 @@ mod tests {
             operation: "harmos.initialize".into(),
             source: std::sync::Arc::new(harmos::operations::NativeError::Remote(received)),
         };
-        let admission = start_error("example", "Example", &error);
+        let admission = start_error("example", "Example Plugin", &error);
         assert_eq!(admission.plugin_id, "example");
-        assert_eq!(admission.plugin_name, "Example");
+        assert_eq!(admission.plugin_name, "Example Plugin");
         assert_eq!(admission.missing_secret.as_deref(), Some("api_token"));
         assert_eq!(admission.code, Some(dokime_domain::model::plugins::error::MISSING_SECRET_CODE.to_string()));
         let retained = harmos::domain::Failure::decode(&admission.carrier).unwrap();
@@ -1584,9 +1584,9 @@ mod tests {
             operation: "harmos.initialize".into(),
             source: std::sync::Arc::new(harmos::operations::NativeError::Remote(failure.clone())),
         };
-        let admission = start_error("example", "Example", &error);
+        let admission = start_error("example", "Example Plugin", &error);
         assert_eq!(admission.plugin_id, "example");
-        assert_eq!(admission.plugin_name, "Example");
+        assert_eq!(admission.plugin_name, "Example Plugin");
         assert!(admission.missing_secret.is_none());
         assert_eq!(harmos::domain::Failure::decode(&admission.carrier).unwrap(), failure);
     }

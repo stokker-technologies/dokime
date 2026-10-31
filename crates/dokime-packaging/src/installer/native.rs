@@ -677,7 +677,7 @@ mod tests {
         let mut manifest: Manifest = toml::from_str(text).unwrap();
         let renderer = handlebars::Handlebars::new();
 
-        for identifier in [None, Some("com.example.dokime")] {
+        for identifier in [None, Some("com.example.testhub")] {
             manifest.installer.identifier = identifier.map(str::to_owned);
             let identity = manifest.identity(&compiled).unwrap();
             let windows = package_settings(&manifest, &identity, label, true);

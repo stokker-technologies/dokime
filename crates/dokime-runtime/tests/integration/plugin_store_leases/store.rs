@@ -284,7 +284,7 @@ async fn bundled_distribution() {
     let plugins = installer.path().join("plugins");
     fs::create_dir(&plugins).unwrap();
     let distribution = installer.path().join("installer.json");
-    fs::write(installer.path().join("distribution.json"), br#"{"schema":1,"identifier":"com.example.dokime"}"#).unwrap();
+    fs::write(installer.path().join("distribution.json"), br#"{"schema":1,"identifier":"com.example.testhub"}"#).unwrap();
     let bytes = bundle("organization-host", "host", "1.0.0");
     installer_metadata(&distribution, "1.0.0", &bytes);
     fs::write(plugins.join("plugin-host.dokime"), &bytes).unwrap();

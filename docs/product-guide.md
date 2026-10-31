@@ -228,11 +228,11 @@ from dokime_client import DokimeClient
 
 async def main() -> int:
     async with DokimeClient.from_pairing("examples/lab.dokime-remote") as client:
-        async with client.new_cycle("Lab Lab Tracking") as cycle:
-            run = await cycle.start("example.demo.lab", duration_min=10)
+        async with client.new_cycle("Example Lab Tracking") as cycle:
+            run = await cycle.start("example.demo.tracking", duration_min=10)
             async for record in run.records("example.tool.connected", "example.tool.disconnected"):
                 print(record.type)
-        await cycle.save(Path("target/reports/lab") / run.id, report="cycle.summary")
+        await cycle.save(Path("target/reports/tracking") / run.id, report="cycle.summary")
         return run.outcome.exit_code
 
 raise SystemExit(asyncio.run(main()))
@@ -1066,7 +1066,7 @@ identifier, organization override and exact Dokime binary version/target. For ex
 ```toml
 [installer]
 version = "0.1.0"
-identifier = "com.example.dokime"
+identifier = "com.example.testhub"
 organization = "organization"
 formats = ["nsis"]
 
@@ -1088,10 +1088,10 @@ selected distribution's organization defaults. On Linux, use `target = "x86_64-u
 system. `--format` accepts repeated or comma-separated `nsis`, `deb`, `rpm`
 values; `--target` overrides the manifest target.
 
-`identifier` is a lowercase reverse-DNS identifier, such as `com.example.dokime`.
+`identifier` is a lowercase reverse-DNS identifier, such as `com.example.testhub`.
 It fixes the distribution's storage and install identity; omitting it uses the
 distribution's compiled identifier. Packaging writes `{ "schema": 1, "identifier":
-"com.example.dokime" }` to `distribution.json` beside the executables and hashes it
+"com.example.testhub" }` to `distribution.json` beside the executables and hashes it
 in `installer.json`, the inventory used for bundled-plugin startup
 reconciliation. A malformed or unreadable identity file fails startup; only an absent file falls back to the compiled identifier.
 

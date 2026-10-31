@@ -180,7 +180,7 @@ test("Failed Plugin Settings Retain Owner And Secret", async () => {
     ...installation("install-1"),
     restartRequired: false,
     bootFailed: true,
-    metadata: { identity: { name: "Example", version: "1.0.0", description: "" }, owners: ["example"], sizeBytes: 1n },
+    metadata: { identity: { name: "Example Plugin", version: "1.0.0", description: "" }, owners: ["example"], sizeBytes: 1n },
     lastBoot: {
       at: { seconds: 1_760_000_001n, nanos: 0 },
       result: {
@@ -189,7 +189,7 @@ test("Failed Plugin Settings Retain Owner And Secret", async () => {
           value: {
             field0: {
               pluginId: "example",
-              pluginName: "Example",
+              pluginName: "Example Plugin",
               message: "fixture",
               code: "10001",
               missingSecret: "api_token",
@@ -216,7 +216,7 @@ test("Failed Plugin Settings Retain Owner And Secret", async () => {
   assert.equal(projected.last_boot.failure.code, "10001");
   assert.equal(projected.last_boot.failure.missing_secret, "api_token");
   const detail = await getInstalledPluginDetail(session, "example");
-  assert.equal(detail?.label, "Example");
+  assert.equal(detail?.label, "Example Plugin");
   assert.equal(detail?.status, "failed");
   assert.equal(detail?.plugin_id, "example");
   assert.equal(detail?.owner?.kind, "bundle");
