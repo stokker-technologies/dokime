@@ -15,6 +15,7 @@
 import argparse
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 # isort: split
@@ -73,12 +74,24 @@ def main(arguments: list[str] | None = None) -> int:
             subprocess.run(
                 ["pwsh", "-NoProfile", "-File", "tools/powershell/authenticode.ps1", "-Operation", operation, "-Path", str(file)],
                 check=True,
+                stdout=sys.stdout,
+                stderr=sys.stderr,
                 creationflags=spawn_flags(),
             )
-        subprocess.run(["mise", "run", "ci:distribution", "--", "--profile", options.profile], check=True, creationflags=spawn_flags())
+        subprocess.run(
+            ["mise", "run", "ci:distribution", "--", "--profile", options.profile],
+            check=True,
+            stdout=sys.stdout,
+            stderr=sys.stderr,
+            creationflags=spawn_flags(),
+        )
     os.environ["CI_INPUT_ARCHIVES"] = "[]"
     result = subprocess.run(
-        ["mise", "run", "package", "--", "--language", "rust", "--profile", options.profile], check=False, creationflags=spawn_flags()
+        ["mise", "run", "package", "--", "--language", "rust", "--profile", options.profile],
+        check=False,
+        stdout=sys.stdout,
+        stderr=sys.stderr,
+        creationflags=spawn_flags(),
     )
     return result.returncode
 
