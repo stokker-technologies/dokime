@@ -80,13 +80,15 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
             continue
         relative = definition["path"].format(profile=profile, target=selected, product=settings["product"], version=tag[1:])
         source = policy.inside(directory, relative)
-        if source.name == "release.json" and not signed:
+        # Signed Updater Metadata Merges Into the Release Index Instead of Uploading as a Download.
+        updater = source.name == "release.json"
+        if updater and not signed:
             continue
         name = layout.asset_name(directory, settings, definition, selected, tag, source)
         if name is None:
             continue
         reserved = {context.SUMS, context.STATE, context.INDEX, "CHANGELOG.md", "plugins.json", "upload.json", ".", ".."}
-        if Path(name).name != name or name in reserved or "\\" in name or any(ord(character) < 32 for character in name):
+        if not updater and (Path(name).name != name or name in reserved or "\\" in name or any(ord(character) < 32 for character in name)):
             raise policy.ToolError(f"Stage Release: invalid release asset name: {name}")
         if not source.is_file() or source.is_symlink():
             raise policy.ToolError(f"Stage Release: missing regular release asset: {source}")
