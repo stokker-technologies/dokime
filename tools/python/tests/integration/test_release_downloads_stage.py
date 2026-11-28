@@ -320,9 +320,12 @@ class StageTests(unittest.TestCase):
                 (root / path).touch()
             with mock.patch.object(dokime_tools.package.definition, "packaged", return_value=[]):
                 for target in settings["targets"]:
-                    declared = staging.assets(root, settings, target, "v1.2.3", "release")
-                    self.assertTrue(declared)
-                    self.assertFalse(unshipped & {asset["path"] for asset in declared})
+                    for signed in (False, True):
+                        declared = staging.assets(root, settings, target, "v1.2.3", "release", signed=signed)
+                        self.assertTrue(declared)
+                        self.assertFalse(unshipped & {asset["path"] for asset in declared})
+                        names = {asset["name"] for asset in declared}
+                        self.assertEqual("release.json" in names, signed and target == "windows-x86_64")
         finally:
             directory_directory.cleanup()
 
