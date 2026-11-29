@@ -211,7 +211,7 @@ def main(arguments: list[str] | None = None) -> int:
         failures = [f"Preflight: {error}"]
     for failure in failures:
         print(failure, file=sys.stderr)
-    print(f"Preflight: {len(failures)} failure(s)" if failures else "Preflight: ready to release", flush=True)
+    print(f"Preflight: {len(failures)} failure(s)" if failures else "Preflight: passed", flush=True)
     return int(bool(failures))
 
 
