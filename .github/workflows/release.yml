@@ -181,10 +181,36 @@ jobs:
     needs:
     - mode
     - validated
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.mode.outputs.mode == 'tag'
+    - rehearse
+    - publish_pypi
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.mode.outputs.mode == 'tag' &&
+      needs.rehearse.result == 'success' && needs.publish_pypi.result == 'success'
     concurrency:
       group: release-tag
       cancel-in-progress: false
+  rehearse:
+    # Signs and Stages Exactly What Publication Uploads, Before the Tag; Nothing Is Uploaded.
+    name: Release / Pre-Tag
+    uses: ./.github/workflows/publish.yml
+    needs:
+    - mode
+    - validated
+    if: needs.mode.outputs.mode == 'tag'
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
+    secrets: inherit
+    with:
+      channel: stable
+      profile: ${{ needs.validated.outputs.review_profile }}
+      build-run: ${{ needs.validated.outputs.review_run }}
+      build-sha: ${{ needs.validated.outputs.review_sha }}
+      build-version: ${{ needs.validated.outputs.review_version }}
+      rehearse: true
+      ref: ${{ needs.mode.outputs.sha }}
   publish:
     name: Release / Publish / GitHub
     uses: ./.github/workflows/publish.yml
@@ -205,14 +231,16 @@ jobs:
       build-sha: ${{ needs.validated.outputs.review_sha }}
       build-version: ${{ needs.validated.outputs.review_version }}
   publish_pypi:
-    # PyPI Trusted Publishing Accepts Only A Job Declared Directly In release.yml.
-    name: Release / Publish / PyPI
+    # PyPI Trusted Publishing Accepts Only A Job Declared Directly In release.yml; Before the Tag the Same Job Runs Dry.
+    name: ${{ needs.mode.outputs.mode == 'tag' && 'Release / Pre-Tag / PyPI' || 'Release / Publish / PyPI' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs:
+    - mode
     - validated
     - publish
-    if: always() && needs.validated.result == 'success' && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && needs.validated.result == 'success' && (needs.mode.outputs.mode == 'tag' || needs.publish.result == 'success' && startsWith(github.ref,
+      'refs/tags/v'))
     environment: release
     permissions:
       contents: read
@@ -224,6 +252,7 @@ jobs:
       with:
         fetch-depth: 0
         persist-credentials: false
+        ref: ${{ needs.mode.outputs.sha }}
     - uses: ./.github/actions/setup
       with:
         platform: unix
@@ -237,7 +266,7 @@ jobs:
         path: target/ci
         run-id: ${{ needs.validated.outputs.review_run }}
         github-token: ${{ github.token }}
-    - run: mise run release:publish -- --channel stable --registry pypi
+    - run: mise run release:publish -- --channel stable --registry pypi${{ needs.mode.outputs.mode == 'tag' && ' --dry' || '' }}
     env:
       MISE_ENABLE_TOOLS: python,uv
       PROFILE: ${{ needs.validated.outputs.review_profile }}

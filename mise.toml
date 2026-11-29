@@ -683,6 +683,11 @@ hide = true
 description = "Verify and Publish the Drafted Release"
 run = "{{vars.tools}} dokime_tools.release.run finalize"
 
+[tasks."release:publish:rehearse"]
+hide = true
+description = "Stage the Signed Release Downloads Before the Tag Without Uploading"
+run = "{{vars.tools}} dokime_tools.release.run stage"
+
 [tasks."release:publish:python"]
 hide = true
 description = "Publish the Pure Python SDK to Its Registry"
