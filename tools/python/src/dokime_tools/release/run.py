@@ -156,7 +156,7 @@ def run(
         )
         return
     if verb == "stage":
-        staging.stage(directory, settings, context.release_tag(directory), settings["targets"], signed=True)
+        publish.stage(directory, settings, tagged=False)
         return
     raise policy.ToolError(f"Select Release Operation: Choose One of {', '.join(VERBS)}")
 

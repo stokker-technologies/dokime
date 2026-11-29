@@ -30,6 +30,14 @@ name: Release / Publish
         description: Suite Results JSON
         type: string
         default: '{}'
+      rehearse:
+        description: Sign and Stage Before the Tag Without Uploading
+        type: boolean
+        default: false
+      ref:
+        description: Release Commit to Rehearse Before the Tag
+        type: string
+        default: ''
 permissions:
   contents: write
   actions: read
@@ -68,6 +76,7 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
+        ref: ${{ inputs.ref }}
     - uses: ./.github/actions/setup
       with:
         platform: windows
@@ -105,7 +114,7 @@ jobs:
         if-no-files-found: error
         compression-level: 0
   publish:
-    name: ${{ inputs.report && 'Release / Report / Nightly' || 'Release / Publish / GitHub' }}
+    name: ${{ inputs.report && 'Release / Report / Nightly' || inputs.rehearse && 'Release / Stage / GitHub' || 'Release / Publish / GitHub' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs: [sign_windows]
@@ -114,6 +123,11 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
         fetch-depth: 0
+        ref: ${{ inputs.ref }}
+    # Publication Runs the Tag's Workflows, so a Rehearsal Proves Them Only When Dev's Match the Release Commit.
+    - name: Require the Release Commit's Workflows
+      if: inputs.rehearse
+      run: git diff --quiet "$GITHUB_SHA" HEAD -- .github || { echo "::error::dev changed .github after the release commit; prepare the release again"; exit 1; }
     - id: setup
       uses: ./.github/actions/setup
       with:
@@ -154,7 +168,7 @@ jobs:
       with:
         pattern: results-*
         path: target/nightly-reports
-    - run: mise run release:publish -- --channel ${{ inputs.channel }}
+    - run: mise run release:publish -- --channel ${{ inputs.channel }}${{ inputs.rehearse && ' --stage rehearse' || '' }}
       if: '!inputs.report'
     - name: Complete Nightly Reports
       if: inputs.report
@@ -171,12 +185,12 @@ jobs:
         if-no-files-found: error
         retention-days: 7
         overwrite: true
-      if: '!inputs.report || steps.report.outputs.published == ''true'''
+      if: '!inputs.rehearse && (!inputs.report || steps.report.outputs.published == ''true'')'
     - name: Attest Installer, CLI, Sidecar and Wheel Digests
       uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
       with:
         subject-checksums: target/release-assets/any/SHA256SUMS
-      if: '!inputs.report || steps.report.outputs.published == ''true'''
+      if: '!inputs.rehearse && (!inputs.report || steps.report.outputs.published == ''true'')'
     - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
         != 'true' && steps.setup.outputs.cargo_downloads-path != ''
@@ -219,7 +233,7 @@ jobs:
       RELEASE_BUILD_VERSION: ${{ inputs.build-version }}
       CI_TRANSPORT: 'true'
       RELEASE_PROFILE: ${{ inputs.profile }}
-      RELEASE_TARGET_SHA: ${{ inputs.channel == 'stable' && github.sha || '' }}
+      RELEASE_TARGET_SHA: ${{ inputs.channel == 'stable' && (inputs.ref || github.sha) || '' }}
       GH_TOKEN: ${{ github.token }}
       CI_READ_TOKEN: ${{ github.token }}
       CI_INPUT_ARCHIVES: '["target/ci/package-{profile}-python-any.tar.zst","target/ci/package-{profile}-rust-unix.tar.zst","target/ci/package-{profile}-rust-windows.tar.zst"]'

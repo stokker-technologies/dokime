@@ -83,6 +83,7 @@ class ReleaseTagTests(unittest.TestCase):
         cases = (
             ([], ["release:publish:assets", "release:publish:finalize"], True),
             (["--stage", "assets"], ["release:publish:assets"], True),
+            (["--stage", "rehearse"], ["release:publish:rehearse"], True),
             (["--registry", "pypi"], ["release:publish:python"], True),
             (["--registry", "pypi", "--dry"], ["release:publish:python:dry"], False),
         )
