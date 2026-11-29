@@ -156,7 +156,7 @@ description = "Publish a Tagged Release"
 run = "{{vars.tools}} dokime_tools.ci.tasks publish"
 
 [tasks."release:rehearse"]
-description = "Rehearse Staged Release Packages Without Credentials"
+description = "Stage the Release Downloads and Dry-Run Every Registry Without Credentials"
 run = "{{vars.tools}} dokime_tools.ci.workflow rehearse"
 
 [tasks."release:tag"]
@@ -668,35 +668,15 @@ hide = true
 description = "Draft the Release with Its Assets and SHA256SUMS"
 run = "{{vars.tools}} dokime_tools.release.run publish"
 
-[tasks."release:publish:dry"]
-hide = true
-description = "Dry-Run Every Publication"
-run = [
-  "{{vars.tools}} dokime_tools.release.version check",
-  "{{vars.tools}} dokime_tools.release.run dry",
-  "{{vars.tools}} dokime_tools.release.run crates-dry",
-  "{{vars.tools}} dokime_tools.release.run python-dry",
-]
-
 [tasks."release:publish:finalize"]
 hide = true
 description = "Verify and Publish the Drafted Release"
 run = "{{vars.tools}} dokime_tools.release.run finalize"
 
-[tasks."release:publish:rehearse"]
-hide = true
-description = "Stage the Signed Release Downloads Before the Tag Without Uploading"
-run = "{{vars.tools}} dokime_tools.release.run stage"
-
 [tasks."release:publish:python"]
 hide = true
 description = "Publish the Pure Python SDK to Its Registry"
 run = "{{vars.tools}} dokime_tools.release.run python"
-
-[tasks."release:publish:python:dry"]
-hide = true
-description = "Dry-Run the Pure Python SDK Publication"
-run = "{{vars.tools}} dokime_tools.release.run python-dry"
 
 [tasks."check:locks"]
 hide = true

@@ -133,8 +133,8 @@ def find(settings: dict, sha: str, branch: str) -> dict | None:
     return {"head": matches[0]["sha"], "number": matches[0]["iid"]} if matches else None
 
 
-def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
-    """The Release Review Head Passed Its Rehearsal and Its Tree Is Exactly the Merged Tree."""
+def validated(directory: Path, settings: dict, review: dict, sha: str) -> None:
+    """The Release Review Head Passed Its Validation and Its Tree Is Exactly the Merged Tree."""
     head = review["head"]
     if settings["provider"] == "github":
         pull = provider.document(settings, f"pulls/{review['number']}")
@@ -154,35 +154,18 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
             def run_for(identifier: int) -> dict:
                 return provider.document(settings, f"actions/runs/{identifier}")
 
-            _, jobs = dokime_tools.ci.review.github_validation_run(candidates, jobs_for, run_for)
+            dokime_tools.ci.review.github_validation_run(candidates, jobs_for, run_for)
         except (KeyError, TypeError, ValueError) as error:
             raise policy.ToolError(
                 f"Verify Release Review: release PR #{review['number']} head {head} has no green validation: {error}"
             ) from error
-        if not any(
-            dokime_tools.ci.review.job_named(job, dokime_tools.ci.review.REHEARSAL) and job.get("conclusion") == "success" for job in jobs
-        ):
-            raise policy.ToolError(
-                f"Verify Release Review: release PR #{review['number']} head {head} has no successful {dokime_tools.ci.review.REHEARSAL} check"
-            )
         _same_tree(directory, head, sha)
         return
-    # The merge request's latest pipeline ran on its head; its rehearsal job must have succeeded there.
+    # The merge request's latest pipeline ran on its head and must have succeeded there.
     merged_review = provider.document(settings, f"merge_requests/{review['number']}")
     pipeline = merged_review.get("head_pipeline") if isinstance(merged_review, dict) else None
-    if not isinstance(pipeline, dict) or pipeline.get("sha") != head or not isinstance(pipeline.get("id"), int):
-        raise policy.ToolError(f"Verify Release Review: release MR !{review['number']} has no pipeline for its head {head}")
-    pipeline_jobs = provider.pages(settings, f"pipelines/{pipeline['id']}/jobs?include_retried=false")
-    jobs = []
-    for jobs_job in pipeline_jobs:
-        if not dokime_tools.ci.review.job_named(jobs_job, dokime_tools.ci.review.REHEARSAL):
-            continue
-        jobs.append(jobs_job)
-
-    if not jobs or any(job.get("status") != "success" for job in jobs):
-        raise policy.ToolError(
-            f"Verify Release Review: release MR !{review['number']} pipeline {pipeline['id']} has no successful {dokime_tools.ci.review.REHEARSAL} job"
-        )
+    if not isinstance(pipeline, dict) or pipeline.get("sha") != head or pipeline.get("status") != "success":
+        raise policy.ToolError(f"Verify Release Review: release MR !{review['number']} has no green pipeline for its head {head}")
     _same_tree(directory, head, sha)
 
 
@@ -192,7 +175,7 @@ def rehearsed(directory: Path, settings: dict, review: dict, sha: str) -> None:
 def _same_tree(directory: Path, head: str, merged: str) -> None:
     revisions = (head, merged)
     if any(not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision) for revision in revisions):
-        raise policy.ToolError("Verify Release Review: rehearsal tree verification requires full commit object IDs")
+        raise policy.ToolError("Verify Release Review: tree verification requires full commit object IDs")
     commands = [["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", *revisions]]
     commands.extend(["git", "rev-parse", "--verify", revision + "^{tree}"] for revision in revisions)
     outputs = []
@@ -209,16 +192,16 @@ def _same_tree(directory: Path, head: str, merged: str) -> None:
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise policy.ToolError("Verify Release Review: could not fetch and resolve the rehearsed and merged Git trees") from error
+            raise policy.ToolError("Verify Release Review: could not fetch and resolve the reviewed and merged Git trees") from error
         if output.returncode:
-            raise policy.ToolError("Verify Release Review: could not fetch and resolve the rehearsed and merged Git trees")
+            raise policy.ToolError("Verify Release Review: could not fetch and resolve the reviewed and merged Git trees")
         outputs.append(output.stdout.strip())
     trees = outputs[1:]
     if any(not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", tree) for tree in trees):
-        raise policy.ToolError("Verify Release Review: rehearsal tree verification returned no valid tree object IDs")
+        raise policy.ToolError("Verify Release Review: tree verification returned no valid tree object IDs")
     if trees[0] != trees[1]:
         raise policy.ToolError(
-            "Verify Release Review: the merged tree differs from the rehearsed release review head; update the review and merge again"
+            "Verify Release Review: the merged tree differs from the validated release review head; update the review and merge again"
         )
 
 

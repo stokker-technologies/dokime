@@ -510,7 +510,7 @@ class WorkflowTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
-    def test_release_rehearsal_uses_moved_evidence_and_requires_green_jobs(self) -> None:
+    def test_release_review_uses_moved_evidence_and_requires_green_jobs(self) -> None:
         head = "a" * 40
         merged = "b" * 40
         review = {"head": head, "number": 7}
@@ -523,10 +523,7 @@ class WorkflowTests(unittest.TestCase):
             "status": "completed",
             "conclusion": "success",
         }
-        jobs = [
-            {"name": "Check / CI / Required", "conclusion": "success"},
-            {"name": "release_rehearsal / Release / Rehearsal", "conclusion": "success"},
-        ]
+        jobs = [{"name": "Check / CI / Required", "conclusion": "success"}]
 
         def pages(settings: dict, endpoint: str, key: str | None = None) -> list[dict]:
             return [run] if "workflows/ci.yml" in endpoint else jobs
@@ -536,11 +533,11 @@ class WorkflowTests(unittest.TestCase):
             patch.object(registry.provider, "pages", side_effect=pages),
             patch.object(registry.reviews, "_same_tree") as tree,
         ):
-            registry.reviews.rehearsed(Path.cwd(), {"provider": "github"}, review, merged)
+            registry.reviews.validated(Path.cwd(), {"provider": "github"}, review, merged)
             tree.assert_called_once_with(Path.cwd(), head, merged)
-            jobs[1]["conclusion"] = "failure"
+            jobs[0]["conclusion"] = "failure"
             with self.assertRaises(policy.ToolError):
-                registry.reviews.rehearsed(Path.cwd(), {"provider": "github"}, review, merged)
+                registry.reviews.validated(Path.cwd(), {"provider": "github"}, review, merged)
 
     def test_publication_guard_restores_mutating_token_after_read_guard(self) -> None:
         observed = []

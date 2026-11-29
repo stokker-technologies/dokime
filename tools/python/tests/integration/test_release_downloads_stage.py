@@ -35,7 +35,6 @@ from dokime_tools.ci.matrices import SDK_LANGUAGES
 from dokime_tools.docs import site
 from dokime_tools.release import (
     context,
-    dry,
     layout,
     notices,
     registry,
@@ -60,24 +59,23 @@ from .release_downloads_fixtures import SETTINGS
 
 
 class StageTests(unittest.TestCase):
-    def test_nightly_rehearsal_stages_git_packages_and_stable_keeps_registry_gate(self) -> None:
+    def test_rehearsal_dry_runs_every_registry_and_signs_only_hosted_stable(self) -> None:
         settings = {"targets": ["windows-x86_64"]}
-        with (
-            mock.patch.object(context, "continuous_integration", return_value=False),
-            mock.patch.object(context, "native_target", return_value="windows-x86_64"),
-            mock.patch.object(context, "refuse_overrides"),
-            mock.patch.object(context, "task_defined", return_value=True),
-            mock.patch.object(policy, "execute", return_value=""),
-            mock.patch.object(dry, "dry") as stage,
-            mock.patch.object(registry.crates, "rehearse", side_effect=policy.ToolError("Git Dependencies Refused")) as registry_gate,
-            mock.patch.object(registry.python, "publish") as python_registry,
-        ):
-            rehearse.rehearse(Path.cwd(), settings, channel="nightly")
-            self.assertEqual(stage.call_args.kwargs["channel"], "nightly")
-            registry_gate.assert_not_called()
-            python_registry.assert_not_called()
-            self.assertRaises(policy.ToolError, rehearse.rehearse, Path.cwd(), settings, channel="stable")
-            registry_gate.assert_called_once_with(Path.cwd(), skip_published=False, channel="stable")
+        for hosted, channel, signed in ((True, "stable", True), (True, "nightly", False), (False, "stable", False)):
+            with (
+                self.subTest(hosted=hosted, channel=channel),
+                mock.patch.object(context, "continuous_integration", return_value=hosted),
+                mock.patch.object(context, "native_target", return_value="windows-x86_64"),
+                mock.patch.object(context, "refuse_overrides"),
+                mock.patch.object(policy, "execute", return_value=""),
+                mock.patch.object(rehearse, "stage") as stage,
+                mock.patch.object(registry.crates, "rehearse") as crates,
+                mock.patch.object(registry.python, "publish") as python_registry,
+            ):
+                rehearse.rehearse(Path.cwd(), settings, target="all", channel=channel)
+                self.assertEqual((stage.call_args.kwargs["channel"], stage.call_args.kwargs["signed"]), (channel, signed))
+                crates.assert_called_once_with(Path.cwd(), skip_published=False, channel=channel)
+                python_registry.assert_called_once_with(Path.cwd(), settings, dry_run=True)
 
     def test_local_rehearsal_prepares_native_packages_without_credentials(self) -> None:
         commands: list[list[str]] = []
@@ -105,9 +103,10 @@ class StageTests(unittest.TestCase):
             mock.patch.object(context, "continuous_integration", return_value=False),
             mock.patch.object(context, "native_target", return_value="windows-x86_64"),
             mock.patch.object(context, "refuse_overrides"),
-            mock.patch.object(context, "task_defined", return_value=False),
             mock.patch.object(policy, "execute", side_effect=execute),
-            mock.patch.object(dry, "dry", side_effect=verify_packages) as verify,
+            mock.patch.object(rehearse, "stage", side_effect=verify_packages) as verify,
+            mock.patch.object(registry.crates, "rehearse"),
+            mock.patch.object(registry.python, "publish"),
         ):
             rehearse.rehearse(Path.cwd(), settings, profile="dev")
             verify.assert_called_once()

@@ -16,7 +16,6 @@ import json
 import os
 import platform
 import re
-import tomllib
 import urllib.parse
 from pathlib import Path
 
@@ -115,11 +114,6 @@ def revision(directory: Path) -> str:
 
 def root(directory: Path) -> Path:
     return policy.inside(directory, ASSETS)
-
-
-def task_defined(directory: Path, name: str) -> bool:
-    document = tomllib.loads((directory / "mise.toml").read_text(encoding="utf-8"))
-    return name in document.get("tasks", {})
 
 
 # === Private Functions === #

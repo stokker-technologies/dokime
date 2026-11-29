@@ -422,17 +422,23 @@ jobs:
     needs:
     - build_product
     - build_python
-  release_dry:
-    name: Release / Dry
-    uses: ./.github/workflows/validate-release-dry.yml
-    with:
-      channel: nightly
-      profile: release
+  rehearsal:
+    # Advisory: Nightly Publication Never Needs This Job.
+    name: Release / Rehearsal
+    uses: ./.github/workflows/publish.yml
     needs:
     - package
     permissions:
+      contents: write
       actions: read
-      contents: read
+      checks: read
+      id-token: write
+      attestations: write
+    secrets: inherit
+    with:
+      channel: nightly
+      profile: release
+      rehearse: true
   preflight:
     # Advisory: Nightly Publication Never Needs This Job.
     name: Release / Preflight
@@ -493,7 +499,7 @@ jobs:
     - test_host
     - coverage
     - package
-    - release_dry
+    - rehearsal
     - publish
     - verify
     if: always() && needs.freshness.outputs.build == 'true' && needs.publish.result == 'success'
