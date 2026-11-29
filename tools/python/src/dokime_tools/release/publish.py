@@ -41,17 +41,9 @@ from . import context, layout, pins, registry, staging, version
 
 def publish(directory: Path, settings: dict) -> None:
     """Stage and Publish Exactly the Manifest's Downloads From the Protected Release Tag."""
-    tag = context.release_tag(directory)
+    tag = stage(directory, settings, tagged=True)
     sha = context.revision(directory)
-    version.run(directory, "check")
-    registry.provider.require_tag(directory, tag)
-    pins.check(directory)
-    context.refuse_overrides(directory)
-    targets = list(settings.get("targets", []))
-    if not targets:
-        raise policy.ToolError("Publish Release: release.targets must declare the required OS/architecture targets")
     root = context.root(directory)
-    staging.stage(directory, settings, tag, targets, signed=True)
     files = layout.uploads(directory, staged=True)
     state = {"sha": sha, "tag": tag, "name": tag, "files": {}}
     if settings["provider"] == "github":
@@ -72,6 +64,21 @@ def publish(directory: Path, settings: dict) -> None:
             }
             policy.write_json(root / context.SHARED / context.STATE, state)
     policy.write_json(root / context.SHARED / context.STATE, state)
+
+
+def stage(directory: Path, settings: dict, *, tagged: bool) -> str:
+    """Check and Stage the Signed Downloads Publication Uploads; Before the Tag This Rehearses Publication."""
+    tag = context.release_tag(directory)
+    version.run(directory, "check")
+    if tagged:
+        registry.provider.require_tag(directory, tag)
+    pins.check(directory)
+    context.refuse_overrides(directory)
+    targets = list(settings.get("targets", []))
+    if not targets:
+        raise policy.ToolError("Publish Release: release.targets must declare the required OS/architecture targets")
+    staging.stage(directory, settings, tag, targets, signed=True)
+    return tag
 
 
 # === Private Functions === #
