@@ -39,6 +39,11 @@ from . import context, registry, version
 
 # === Classes === #
 
+
+class NothingToRelease(policy.ToolError):
+    """No Conventional Commit Since the Released Version Warrants a New One."""
+
+
 # === Public Functions === #
 
 
@@ -52,7 +57,7 @@ def planned_version(directory: Path, current: str) -> str:
     if planned == current:
         since = policy.execute(directory, ["git", "log", "--format=%h %s", f"v{current}..HEAD"], capture=True).strip()
         listing = "\n".join("  " + line for line in since.splitlines()) or "  (no commits)"
-        raise policy.ToolError(
+        raise NothingToRelease(
             f"Prepare Release: v{current} is released and no Conventional Commit since warrants a new version; commits since:\n{listing}"
         )
     return planned

@@ -68,7 +68,14 @@ def packaging(directory: Path) -> list[str]:
     with worktree(directory) as tree:
         settings = policy.policy(tree, "release")
         current = context.release_tag(tree)[1:]
-        if not step("Prepare", lambda: prepare.refresh(tree, settings, prepare.planned_version(tree, current))):
+        try:
+            planned = prepare.planned_version(tree, current)
+        except prepare.NothingToRelease:
+            print(f"== Preflight / Prepare: Skipped; Nothing Since v{current} Warrants a Release", flush=True)
+            return failures
+        except FAILURES as error:
+            return [f"Prepare: {error}"]
+        if not step("Prepare", lambda: prepare.refresh(tree, settings, planned)):
             return failures
         step("Version", lambda: version.run(tree, "check"))
         for lock in prepare.tracked(tree, "*uv.lock"):
