@@ -81,13 +81,11 @@ class ReleaseTagTests(unittest.TestCase):
 
     def test_shared_publication_never_selects_pypi(self) -> None:
         cases = (
-            ([], ["release:publish:assets", "release:publish:finalize"], True),
-            (["--stage", "assets"], ["release:publish:assets"], True),
-            (["--stage", "rehearse"], ["release:publish:rehearse"], True),
-            (["--registry", "pypi"], ["release:publish:python"], True),
-            (["--registry", "pypi", "--dry"], ["release:publish:python:dry"], False),
+            ([], ["release:publish:assets", "release:publish:finalize"]),
+            (["--stage", "assets"], ["release:publish:assets"]),
+            (["--registry", "pypi"], ["release:publish:python"]),
         )
-        for arguments, selected, guarded in cases:
+        for arguments, selected in cases:
             with (
                 self.subTest(arguments=arguments),
                 patch.dict(os.environ, {}, clear=True),
@@ -96,7 +94,7 @@ class ReleaseTagTests(unittest.TestCase):
             ):
                 self.assertEqual(tasks.main(["publish", "--channel", "stable", *arguments]), 0)
                 self.assertEqual([call.args[0] for call in execute.call_args_list], [["mise", "run", task, "--"] for task in selected])
-                self.assertEqual(guard_call.called, guarded)
+                guard_call.assert_called_once_with()
         for arguments in (["--channel", "nightly"], ["--stage", "assets"], ["--stage", "python"]):
             with (
                 self.subTest(refused=arguments),

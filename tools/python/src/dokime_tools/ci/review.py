@@ -48,7 +48,6 @@ from dokime_tools.process import spawn_flags
 
 OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 REQUIRED = "Check / CI / Required"
-REHEARSAL = "Release / Rehearsal"
 VALIDATION = "CI / Validation"
 
 # === Types === #
@@ -305,7 +304,7 @@ def lookup(sha: str = "HEAD") -> dict[str, str]:
         def run_for(identifier: int) -> dict:
             return request(f"actions/runs/{identifier}")
 
-        run, jobs = github_validation_run(runs, jobs_for, run_for)
+        run, _ = github_validation_run(runs, jobs_for, run_for)
         artifacts = pages(f"actions/runs/{run['id']}/artifacts", "artifacts")
         for name in required:
             matches = []
@@ -338,8 +337,6 @@ def lookup(sha: str = "HEAD") -> dict[str, str]:
                 raise ValueError("Verify Release Evidence: review package expired")
     if not isinstance(run["id"], int) or run["id"] <= 0:
         raise ValueError("Verify Release Evidence: invalid review run ID")
-    if tag and not any(job_named(job, REHEARSAL) and job.get("conclusion" if github else "status") == "success" for job in jobs):
-        raise ValueError("Verify Release Evidence: release review has no successful rehearsal")
     protected = os.environ.get("GITHUB_REF_PROTECTED") == "true" or os.environ.get("CI_COMMIT_REF_PROTECTED") == "true"
     if tag and not protected:
         raise ValueError("Verify Release Evidence: release tag must be protected")

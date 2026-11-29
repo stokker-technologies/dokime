@@ -29,9 +29,9 @@ import dokime_tools.release.verify
 from .. import policy
 from . import (
     context,
-    dry,
     layout,
     registry,
+    rehearse,
     reports,
 )
 
@@ -79,7 +79,7 @@ def publish(directory: Path, *, release_notes: str | None = None, report: bool =
     with policy.credential_free(settings, profile=PROFILE):
         context.refuse_overrides(directory)
         content = release_notes if release_notes is not None else _notes(directory, settings, sha, source_run, previous_notes)
-        dry.dry(directory, settings, profile=PROFILE, require_all=True, release_notes=content, channel=TAG)
+        rehearse.stage(directory, settings, profile=PROFILE, targets=list(settings.get("targets", [])), channel=TAG, release_notes=content)
 
     files = layout.uploads(directory, staged=True)
     notes = (directory / context.ASSETS / context.SHARED / "CHANGELOG.md").read_text(encoding="utf-8")

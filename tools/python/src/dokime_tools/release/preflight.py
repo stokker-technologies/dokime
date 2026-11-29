@@ -68,7 +68,14 @@ def packaging(directory: Path) -> list[str]:
     with worktree(directory) as tree:
         settings = policy.policy(tree, "release")
         current = context.release_tag(tree)[1:]
-        if not step("Prepare", lambda: prepare.refresh(tree, settings, prepare.planned_version(tree, current))):
+        try:
+            planned = prepare.planned_version(tree, current)
+        except prepare.NothingToRelease:
+            print(f"== Preflight / Prepare: Skipped; Nothing Since v{current} Warrants a Release", flush=True)
+            return failures
+        except FAILURES as error:
+            return [f"Prepare: {error}"]
+        if not step("Prepare", lambda: prepare.refresh(tree, settings, planned)):
             return failures
         step("Version", lambda: version.run(tree, "check"))
         for lock in prepare.tracked(tree, "*uv.lock"):
@@ -148,9 +155,9 @@ def tag_gate(directory: Path, number: int) -> list[str]:
                 failures.append(f"CI evidence: {error}")
         if found is not None:
             try:
-                registry.reviews.rehearsed(directory, settings, found, sha)
+                registry.reviews.validated(directory, settings, found, sha)
             except FAILURES as error:
-                failures.append(f"Rehearsal evidence: {error}")
+                failures.append(f"Review evidence: {error}")
     return failures
 
 
@@ -204,7 +211,7 @@ def main(arguments: list[str] | None = None) -> int:
         failures = [f"Preflight: {error}"]
     for failure in failures:
         print(failure, file=sys.stderr)
-    print(f"Preflight: {len(failures)} failure(s)" if failures else "Preflight: ready to release", flush=True)
+    print(f"Preflight: {len(failures)} failure(s)" if failures else "Preflight: passed", flush=True)
     return int(bool(failures))
 
 
