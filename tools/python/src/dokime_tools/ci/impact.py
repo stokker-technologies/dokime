@@ -46,11 +46,8 @@ JOBS = (
     "check_generated",
     "test",
     "package",
-    "release_dry",
-    "release_rehearsal",
 )
 DEVELOPMENT = {"check", "build_product", "build_python", "build_docs"}
-RELEASE = {"release_dry", "release_rehearsal"}
 CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
 LANGUAGES = frozenset({"repository", "typescript", *SDK_LANGUAGES})
@@ -59,8 +56,6 @@ PRODUCERS = {
     "build_tests": {"build_product"},
     "check_generated": {"build_python"},
     "package": {"build_product", "build_python"},
-    "release_dry": {"package"},
-    "release_rehearsal": {"package", "build_docs"},
 }
 
 # === Types === #
@@ -157,7 +152,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.add("build_docs")
     if "rust" in classes:
         languages.update(LANGUAGES)
-        selected.update(set(JOBS) - RELEASE)
+        selected.update(JOBS)
     if "rust_tests" in classes:
         languages.add("rust")
         selected.update({"check", "test"})
@@ -199,8 +194,6 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected = expanded
     if event == "push":
         selected &= DEVELOPMENT
-    elif event not in {"release", "nightly", "full"}:
-        selected -= RELEASE
     if event in {"draft", "closed"}:
         selected.clear()
     return {

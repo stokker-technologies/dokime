@@ -155,9 +155,9 @@ def tag_gate(directory: Path, number: int) -> list[str]:
                 failures.append(f"CI evidence: {error}")
         if found is not None:
             try:
-                registry.reviews.rehearsed(directory, settings, found, sha)
+                registry.reviews.validated(directory, settings, found, sha)
             except FAILURES as error:
-                failures.append(f"Rehearsal evidence: {error}")
+                failures.append(f"Review evidence: {error}")
     return failures
 
 

@@ -31,7 +31,7 @@ name: Release / Publish
         type: string
         default: '{}'
       rehearse:
-        description: Sign and Stage Before the Tag Without Uploading
+        description: Stage and Dry-Run Every Publication Without Credentials or Uploads
         type: boolean
         default: false
       ref:
@@ -114,7 +114,7 @@ jobs:
         if-no-files-found: error
         compression-level: 0
   publish:
-    name: ${{ inputs.report && 'Release / Report / Nightly' || inputs.rehearse && 'Release / Stage / GitHub' || 'Release / Publish / GitHub' }}
+    name: ${{ inputs.report && 'Release / Report / Nightly' || inputs.rehearse && 'Release / Rehearsal' || 'Release / Publish / GitHub' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     needs: [sign_windows]
@@ -135,7 +135,7 @@ jobs:
         cache-backend: disk
         cache-mode: ${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && 'READ_WRITE'
           || 'READ_ONLY' }}
-        bootstrap: '[]'
+        bootstrap: ${{ inputs.rehearse && '["mise run ci:prerequisites -- --gui-packages"]' || '[]' }}
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
         name: package-${{ env.PROFILE }}-python-any
@@ -168,8 +168,10 @@ jobs:
       with:
         pattern: results-*
         path: target/nightly-reports
-    - run: mise run release:publish -- --channel ${{ inputs.channel }}${{ inputs.rehearse && ' --stage rehearse' || '' }}
-      if: '!inputs.report'
+    - run: mise run release:publish -- --channel ${{ inputs.channel }}
+      if: '!inputs.report && !inputs.rehearse'
+    - run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all
+      if: inputs.rehearse
     - name: Complete Nightly Reports
       if: inputs.report
       run: mise run ci:nightly-report --
@@ -233,11 +235,12 @@ jobs:
       RELEASE_BUILD_VERSION: ${{ inputs.build-version }}
       CI_TRANSPORT: 'true'
       RELEASE_PROFILE: ${{ inputs.profile }}
-      RELEASE_TARGET_SHA: ${{ inputs.channel == 'stable' && (inputs.ref || github.sha) || '' }}
+      RELEASE_TARGET_SHA: ${{ inputs.channel == 'stable' && github.sha || '' }}
       GH_TOKEN: ${{ github.token }}
       CI_READ_TOKEN: ${{ github.token }}
       CI_INPUT_ARCHIVES: '["target/ci/package-{profile}-python-any.tar.zst","target/ci/package-{profile}-rust-unix.tar.zst","target/ci/package-{profile}-rust-windows.tar.zst"]'
-    environment: ${{ inputs.channel == 'stable' && 'release' || 'nightly' }}
+    # The Rehearsal Holds No Publishing Credentials, so It Never Waits for the Release Environment's Approval.
+    environment: ${{ inputs.channel == 'stable' && !inputs.rehearse && 'release' || 'nightly' }}
     permissions:
       checks: read
       contents: write
@@ -245,5 +248,5 @@ jobs:
       id-token: write
       attestations: write
     concurrency:
-      group: ${{ inputs.channel }}-publish
+      group: ${{ inputs.channel }}-${{ inputs.rehearse && 'rehearse' || 'publish' }}
       cancel-in-progress: false

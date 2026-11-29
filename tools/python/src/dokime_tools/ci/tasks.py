@@ -68,8 +68,7 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("--bindings", action="store_true")
     parser.add_argument("--supply", action="store_true")
     parser.add_argument("--wheel", action="store_true")
-    parser.add_argument("--dry", action="store_true")
-    parser.add_argument("--stage", choices=("assets", "finalize", "rehearse"))
+    parser.add_argument("--stage", choices=("assets", "finalize"))
     parser.add_argument("--registry", choices=("pypi",), help="Publish One Registry Package from Its Own Trusted Publisher Job")
     parser.add_argument("--channel", choices=("stable", "nightly"), default="stable")
     parser.add_argument("--project", choices=("sdk/python", "tools/python"))
@@ -305,7 +304,7 @@ def main(arguments: list[str] | None = None) -> int:
         for task, options in tasks:
             print(shlex.join(["mise", "run", task, "--", *options]))
         return 0
-    if args.operation == "publish" and not args.dry:
+    if args.operation == "publish":
         from ..release import guard
 
         guard.check()

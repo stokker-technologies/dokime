@@ -55,8 +55,6 @@ jobs:
       check_generated: ${{ steps.impact.outputs.check_generated }}
       test: ${{ steps.impact.outputs.test }}
       package: ${{ steps.impact.outputs.package }}
-      release_dry: ${{ steps.impact.outputs.release_dry }}
-      release_rehearsal: ${{ steps.impact.outputs.release_rehearsal }}
       selected: ${{ steps.impact.outputs.selected }}
       skipped: ${{ steps.impact.outputs.skipped }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
@@ -152,89 +150,6 @@ jobs:
     - build_product
     - build_python
     if: always() && needs.impact.result == 'success' && needs.impact.outputs.package == 'true'
-  release_dry:
-    name: Release / Dry
-    uses: ./.github/workflows/validate-release-dry.yml
-    with:
-      channel: ci
-      profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    needs:
-    - impact
-    - package
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.release_dry == 'true'
-    permissions:
-      actions: read
-      contents: read
-  release_rehearsal:
-    name: Release / Rehearsal
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      with:
-        fetch-depth: 0
-    - id: setup
-      uses: ./.github/actions/setup
-      with:
-        platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
-        bootstrap: '["mise run ci:prerequisites -- --gui-packages"]'
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-      with:
-        name: package-${{ env.PROFILE }}-python-any
-        path: target/ci
-        github-token: ${{ github.token }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-      with:
-        name: package-${{ env.PROFILE }}-rust-windows
-        path: target/ci
-        github-token: ${{ github.token }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-      with:
-        name: package-${{ env.PROFILE }}-rust-unix
-        path: target/ci
-        github-token: ${{ github.token }}
-    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-      with:
-        name: build-docs-${{ env.PROFILE }}-any
-        path: target/docs
-        github-token: ${{ github.token }}
-    - run: mise run release:rehearse -- --profile ${{ env.PROFILE }} --target all
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.cargo_downloads-cache-hit
-        != 'true' && steps.setup.outputs.cargo_downloads-path != ''
-      with:
-        key: ${{ steps.setup.outputs.cargo_downloads-cache-primary-key }}
-        path: ${{ steps.setup.outputs.cargo_downloads-path }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.mise-cache-hit != 'true' &&
-        steps.setup.outputs.mise-path != ''
-      with:
-        key: ${{ steps.setup.outputs.mise-cache-primary-key }}
-        path: ${{ steps.setup.outputs.mise-path }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.pnpm-cache-hit != 'true' &&
-        steps.setup.outputs.pnpm-path != ''
-      with:
-        key: ${{ steps.setup.outputs.pnpm-cache-primary-key }}
-        path: ${{ steps.setup.outputs.pnpm-path }}
-    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-      if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.uv-cache-hit != 'true' &&
-        steps.setup.outputs.uv-path != ''
-      with:
-        key: ${{ steps.setup.outputs.uv-cache-primary-key }}
-        path: ${{ steps.setup.outputs.uv-path }}
-    env:
-      MISE_ENABLE_TOOLS: aqua:anchore/syft,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:rust-secure-code/cargo-auditable,go,minisign,node,pnpm,powershell,python,rust,uv
-      CI_TRANSPORT: 'true'
-      GH_TOKEN: ${{ github.token }}
-      RELEASE_PROFILE: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    permissions:
-      contents: read
-    needs:
-    - impact
-    - package
-    - build_docs
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.release_rehearsal == 'true'
   required:
     name: Check / CI / Required
     runs-on: ubuntu-latest
@@ -249,8 +164,6 @@ jobs:
     - check_generated
     - test
     - package
-    - release_dry
-    - release_rehearsal
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
     - uses: ./.github/actions/setup
