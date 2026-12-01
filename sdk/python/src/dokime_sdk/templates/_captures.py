@@ -20,9 +20,6 @@ from typing import Self, cast
 # Local Imports
 from .._generated.proto.host.v1.files.captures_pb2 import CaptureMode as CaptureModeMessage
 from .._generated.proto.host.v1.files.captures_pb2 import CapturesStopResponse
-from .._generated.proto.host.v1.files.captures_pb2 import LineField as LineFieldMessage
-from .._generated.proto.host.v1.files.captures_pb2 import LineMarker as LineMarkerMessage
-from .._generated.proto.host.v1.files.captures_pb2 import LineMatcher as LineMatcherMessage
 from .._generated.proto.host.v1.files.captures_pb2 import MirrorCapture as MirrorCaptureMessage
 from .._generated.proto.host.v1.files.captures_pb2 import StreamCapture as StreamCaptureMessage
 from .._generated.proto.host.v1.files_pb2 import FilesCaptureResponse
@@ -107,40 +104,9 @@ class FileSource:
 
 
 @dataclass(frozen=True)
-class LineField:
-    name: str
-    type: str
-
-    def _wire(self) -> LineFieldMessage:
-        return LineFieldMessage(name=self.name, type=self.type)
-
-
-@dataclass(frozen=True)
-class LineMatcher:
-    pattern: str
-    stream: str
-    fields: tuple[LineField, ...] = ()
-
-    def _wire(self) -> LineMatcherMessage:
-        return LineMatcherMessage(pattern=self.pattern, stream=self.stream, fields=[item._wire() for item in self.fields])
-
-
-@dataclass(frozen=True)
-class LineMarker:
-    pattern: str
-    record_type: str
-
-    def _wire(self) -> LineMarkerMessage:
-        return LineMarkerMessage(pattern=self.pattern, record_type=self.record_type)
-
-
-@dataclass(frozen=True)
 class StreamCapture:
-    matchers: tuple[LineMatcher, ...] = ()
-    markers: tuple[LineMarker, ...] = ()
-
     def _wire(self) -> StreamCaptureMessage:
-        return StreamCaptureMessage(matchers=[item._wire() for item in self.matchers], markers=[item._wire() for item in self.markers])
+        return StreamCaptureMessage()
 
 
 @dataclass(frozen=True)

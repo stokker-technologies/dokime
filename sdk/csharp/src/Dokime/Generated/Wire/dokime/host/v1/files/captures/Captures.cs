@@ -25,51 +25,38 @@ namespace Dokime.Clients.FilesResources;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "CiNkb2tpbWUvaG9zdC92MS9maWxlcy9jYXB0dXJlcy5wcm90bxIUZG9raW1l",
-            "Lmhvc3QudjEuZmlsZXMaG2Rva2ltZS9tb2RlbC92MS9maWxlcy5wcm90bxoc",
-            "ZG9raW1lL21vZGVsL3YxL3NjYWxhci5wcm90bxodaGFybW9zL21vZGVsL3Yx",
-            "L2NhbGxlcnMucHJvdG8imgEKFENhcHR1cmVzU3RhcnRSZXF1ZXN0EjMKBnNv",
-            "dXJjZRgBIAEoCzIbLmRva2ltZS5tb2RlbC52MS5GaWxlU291cmNlUgZzb3Vy",
-            "Y2USFgoGb3V0cHV0GAIgASgJUgZvdXRwdXQSNQoEbW9kZRgDIAEoCzIhLmRv",
-            "a2ltZS5ob3N0LnYxLmZpbGVzLkNhcHR1cmVNb2RlUgRtb2RlIjYKFUNhcHR1",
-            "cmVzU3RhcnRSZXNwb25zZRIdCgpjYXB0dXJlX2lkGAEgASgEUgljYXB0dXJl",
-            "SWQiNAoTQ2FwdHVyZXNTdG9wUmVxdWVzdBIdCgpjYXB0dXJlX2lkGAEgASgE",
-            "UgljYXB0dXJlSWQiiAEKFENhcHR1cmVzU3RvcFJlc3BvbnNlEj8KCWFydGlm",
-            "YWN0cxgBIAMoCzIhLmRva2ltZS5tb2RlbC52MS5DYXB0dXJlZEFydGlmYWN0",
-            "UglhcnRpZmFjdHMSLwoEZ2FwcxgCIAMoCzIbLmRva2ltZS5tb2RlbC52MS5D",
-            "YXB0dXJlR2FwUgRnYXBzIpMBCgtDYXB0dXJlTW9kZRI9CgZzdHJlYW0YASAB",
-            "KAsyIy5kb2tpbWUuaG9zdC52MS5maWxlcy5TdHJlYW1DYXB0dXJlSABSBnN0",
-            "cmVhbRI9CgZtaXJyb3IYAiABKAsyIy5kb2tpbWUuaG9zdC52MS5maWxlcy5N",
-            "aXJyb3JDYXB0dXJlSABSBm1pcnJvckIGCgRraW5kIooBCg1TdHJlYW1DYXB0",
-            "dXJlEj0KCG1hdGNoZXJzGAEgAygLMiEuZG9raW1lLmhvc3QudjEuZmlsZXMu",
-            "TGluZU1hdGNoZXJSCG1hdGNoZXJzEjoKB21hcmtlcnMYAiADKAsyIC5kb2tp",
-            "bWUuaG9zdC52MS5maWxlcy5MaW5lTWFya2VyUgdtYXJrZXJzIkIKDU1pcnJv",
-            "ckNhcHR1cmUSIgoKaW50ZXJ2YWxfcxgBIAEoDUgAUglpbnRlcnZhbFOIAQFC",
-            "DQoLX2ludGVydmFsX3MieAoLTGluZU1hdGNoZXISGAoHcGF0dGVybhgBIAEo",
-            "CVIHcGF0dGVybhIWCgZzdHJlYW0YAiABKAlSBnN0cmVhbRI3CgZmaWVsZHMY",
-            "AyADKAsyHy5kb2tpbWUuaG9zdC52MS5maWxlcy5MaW5lRmllbGRSBmZpZWxk",
-            "cyJPCglMaW5lRmllbGQSEgoEbmFtZRgBIAEoCVIEbmFtZRIuCgR0eXBlGAIg",
-            "ASgOMhouZG9raW1lLm1vZGVsLnYxLlZhbHVlVHlwZVIEdHlwZSJHCgpMaW5l",
-            "TWFya2VyEhgKB3BhdHRlcm4YASABKAlSB3BhdHRlcm4SHwoLcmVjb3JkX3R5",
-            "cGUYAiABKAlSCnJlY29yZFR5cGUy1wEKCENhcHR1cmVzEmYKBVN0YXJ0Eiou",
-            "ZG9raW1lLmhvc3QudjEuZmlsZXMuQ2FwdHVyZXNTdGFydFJlcXVlc3QaKy5k",
-            "b2tpbWUuaG9zdC52MS5maWxlcy5DYXB0dXJlc1N0YXJ0UmVzcG9uc2UiBMjz",
-            "GAISYwoEU3RvcBIpLmRva2ltZS5ob3N0LnYxLmZpbGVzLkNhcHR1cmVzU3Rv",
-            "cFJlcXVlc3QaKi5kb2tpbWUuaG9zdC52MS5maWxlcy5DYXB0dXJlc1N0b3BS",
-            "ZXNwb25zZSIEyPMYAkIgqgIdRG9raW1lLkNsaWVudHMuRmlsZXNSZXNvdXJj",
-            "ZXNiBnByb3RvMw=="));
+            "Lmhvc3QudjEuZmlsZXMaG2Rva2ltZS9tb2RlbC92MS9maWxlcy5wcm90bxod",
+            "aGFybW9zL21vZGVsL3YxL2NhbGxlcnMucHJvdG8imgEKFENhcHR1cmVzU3Rh",
+            "cnRSZXF1ZXN0EjMKBnNvdXJjZRgBIAEoCzIbLmRva2ltZS5tb2RlbC52MS5G",
+            "aWxlU291cmNlUgZzb3VyY2USFgoGb3V0cHV0GAIgASgJUgZvdXRwdXQSNQoE",
+            "bW9kZRgDIAEoCzIhLmRva2ltZS5ob3N0LnYxLmZpbGVzLkNhcHR1cmVNb2Rl",
+            "UgRtb2RlIjYKFUNhcHR1cmVzU3RhcnRSZXNwb25zZRIdCgpjYXB0dXJlX2lk",
+            "GAEgASgEUgljYXB0dXJlSWQiNAoTQ2FwdHVyZXNTdG9wUmVxdWVzdBIdCgpj",
+            "YXB0dXJlX2lkGAEgASgEUgljYXB0dXJlSWQiiAEKFENhcHR1cmVzU3RvcFJl",
+            "c3BvbnNlEj8KCWFydGlmYWN0cxgBIAMoCzIhLmRva2ltZS5tb2RlbC52MS5D",
+            "YXB0dXJlZEFydGlmYWN0UglhcnRpZmFjdHMSLwoEZ2FwcxgCIAMoCzIbLmRv",
+            "a2ltZS5tb2RlbC52MS5DYXB0dXJlR2FwUgRnYXBzIpMBCgtDYXB0dXJlTW9k",
+            "ZRI9CgZzdHJlYW0YASABKAsyIy5kb2tpbWUuaG9zdC52MS5maWxlcy5TdHJl",
+            "YW1DYXB0dXJlSABSBnN0cmVhbRI9CgZtaXJyb3IYAiABKAsyIy5kb2tpbWUu",
+            "aG9zdC52MS5maWxlcy5NaXJyb3JDYXB0dXJlSABSBm1pcnJvckIGCgRraW5k",
+            "Ig8KDVN0cmVhbUNhcHR1cmUiQgoNTWlycm9yQ2FwdHVyZRIiCgppbnRlcnZh",
+            "bF9zGAEgASgNSABSCWludGVydmFsU4gBAUINCgtfaW50ZXJ2YWxfczLXAQoI",
+            "Q2FwdHVyZXMSZgoFU3RhcnQSKi5kb2tpbWUuaG9zdC52MS5maWxlcy5DYXB0",
+            "dXJlc1N0YXJ0UmVxdWVzdBorLmRva2ltZS5ob3N0LnYxLmZpbGVzLkNhcHR1",
+            "cmVzU3RhcnRSZXNwb25zZSIEyPMYAhJjCgRTdG9wEikuZG9raW1lLmhvc3Qu",
+            "djEuZmlsZXMuQ2FwdHVyZXNTdG9wUmVxdWVzdBoqLmRva2ltZS5ob3N0LnYx",
+            "LmZpbGVzLkNhcHR1cmVzU3RvcFJlc3BvbnNlIgTI8xgCQiCqAh1Eb2tpbWUu",
+            "Q2xpZW50cy5GaWxlc1Jlc291cmNlc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
-          new pbr::FileDescriptor[] { global::Dokime.FilesReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, },
+          new pbr::FileDescriptor[] { global::Dokime.FilesReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.CapturesStartRequest), global::Dokime.Clients.FilesResources.CapturesStartRequest.Parser, new[]{ "Source", "Output", "Mode" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.CapturesStartResponse), global::Dokime.Clients.FilesResources.CapturesStartResponse.Parser, new[]{ "CaptureId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.CapturesStopRequest), global::Dokime.Clients.FilesResources.CapturesStopRequest.Parser, new[]{ "CaptureId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.CapturesStopResponse), global::Dokime.Clients.FilesResources.CapturesStopResponse.Parser, new[]{ "Artifacts", "Gaps" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.CaptureMode), global::Dokime.Clients.FilesResources.CaptureMode.Parser, new[]{ "Stream", "Mirror" }, new[]{ "Kind" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.StreamCapture), global::Dokime.Clients.FilesResources.StreamCapture.Parser, new[]{ "Matchers", "Markers" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.MirrorCapture), global::Dokime.Clients.FilesResources.MirrorCapture.Parser, new[]{ "IntervalS" }, new[]{ "IntervalS" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.LineMatcher), global::Dokime.Clients.FilesResources.LineMatcher.Parser, new[]{ "Pattern", "Stream", "Fields" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.LineField), global::Dokime.Clients.FilesResources.LineField.Parser, new[]{ "Name", "Type" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.LineMarker), global::Dokime.Clients.FilesResources.LineMarker.Parser, new[]{ "Pattern", "RecordType" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.StreamCapture), global::Dokime.Clients.FilesResources.StreamCapture.Parser, null, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.FilesResources.MirrorCapture), global::Dokime.Clients.FilesResources.MirrorCapture.Parser, new[]{ "IntervalS" }, new[]{ "IntervalS" }, null, null, null)
           }));
     }
     #endregion
@@ -1304,8 +1291,6 @@ namespace Dokime.Clients.FilesResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public StreamCapture(StreamCapture other) : this() {
-      matchers_ = other.matchers_.Clone();
-      markers_ = other.markers_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1313,28 +1298,6 @@ namespace Dokime.Clients.FilesResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public StreamCapture Clone() {
       return new StreamCapture(this);
-    }
-
-    /// <summary>Field number for the "matchers" field.</summary>
-    public const int MatchersFieldNumber = 1;
-    private static readonly pb::FieldCodec<global::Dokime.Clients.FilesResources.LineMatcher> _repeated_matchers_codec
-        = pb::FieldCodec.ForMessage(10, global::Dokime.Clients.FilesResources.LineMatcher.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineMatcher> matchers_ = new pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineMatcher>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineMatcher> Matchers {
-      get { return matchers_; }
-    }
-
-    /// <summary>Field number for the "markers" field.</summary>
-    public const int MarkersFieldNumber = 2;
-    private static readonly pb::FieldCodec<global::Dokime.Clients.FilesResources.LineMarker> _repeated_markers_codec
-        = pb::FieldCodec.ForMessage(18, global::Dokime.Clients.FilesResources.LineMarker.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineMarker> markers_ = new pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineMarker>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineMarker> Markers {
-      get { return markers_; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1352,8 +1315,6 @@ namespace Dokime.Clients.FilesResources;
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if(!matchers_.Equals(other.matchers_)) return false;
-      if(!markers_.Equals(other.markers_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1361,8 +1322,6 @@ namespace Dokime.Clients.FilesResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      hash ^= matchers_.GetHashCode();
-      hash ^= markers_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1381,8 +1340,6 @@ namespace Dokime.Clients.FilesResources;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      matchers_.WriteTo(output, _repeated_matchers_codec);
-      markers_.WriteTo(output, _repeated_markers_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1393,8 +1350,6 @@ namespace Dokime.Clients.FilesResources;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      matchers_.WriteTo(ref output, _repeated_matchers_codec);
-      markers_.WriteTo(ref output, _repeated_markers_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1405,8 +1360,6 @@ namespace Dokime.Clients.FilesResources;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      size += matchers_.CalculateSize(_repeated_matchers_codec);
-      size += markers_.CalculateSize(_repeated_markers_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1419,8 +1372,6 @@ namespace Dokime.Clients.FilesResources;
       if (other == null) {
         return;
       }
-      matchers_.Add(other.matchers_);
-      markers_.Add(other.markers_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -1440,14 +1391,6 @@ namespace Dokime.Clients.FilesResources;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 10: {
-            matchers_.AddEntriesFrom(input, _repeated_matchers_codec);
-            break;
-          }
-          case 18: {
-            markers_.AddEntriesFrom(input, _repeated_markers_codec);
-            break;
-          }
         }
       }
     #endif
@@ -1467,14 +1410,6 @@ namespace Dokime.Clients.FilesResources;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 10: {
-            matchers_.AddEntriesFrom(ref input, _repeated_matchers_codec);
-            break;
-          }
-          case 18: {
-            markers_.AddEntriesFrom(ref input, _repeated_markers_codec);
-            break;
-          }
         }
       }
     }
@@ -1688,737 +1623,6 @@ namespace Dokime.Clients.FilesResources;
             break;
           case 8: {
             IntervalS = input.ReadUInt32();
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  internal sealed partial class LineMatcher : pb::IMessage<LineMatcher>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<LineMatcher> _parser = new pb::MessageParser<LineMatcher>(() => new LineMatcher());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<LineMatcher> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.FilesResources.CapturesReflection.Descriptor.MessageTypes[7]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineMatcher() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineMatcher(LineMatcher other) : this() {
-      pattern_ = other.pattern_;
-      stream_ = other.stream_;
-      fields_ = other.fields_.Clone();
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineMatcher Clone() {
-      return new LineMatcher(this);
-    }
-
-    /// <summary>Field number for the "pattern" field.</summary>
-    public const int PatternFieldNumber = 1;
-    private string pattern_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Pattern {
-      get { return pattern_; }
-      set {
-        pattern_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "stream" field.</summary>
-    public const int StreamFieldNumber = 2;
-    private string stream_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Stream {
-      get { return stream_; }
-      set {
-        stream_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "fields" field.</summary>
-    public const int FieldsFieldNumber = 3;
-    private static readonly pb::FieldCodec<global::Dokime.Clients.FilesResources.LineField> _repeated_fields_codec
-        = pb::FieldCodec.ForMessage(26, global::Dokime.Clients.FilesResources.LineField.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineField> fields_ = new pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineField>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.Clients.FilesResources.LineField> Fields {
-      get { return fields_; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as LineMatcher);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(LineMatcher other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (Pattern != other.Pattern) return false;
-      if (Stream != other.Stream) return false;
-      if(!fields_.Equals(other.fields_)) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (Pattern.Length != 0) hash ^= Pattern.GetHashCode();
-      if (Stream.Length != 0) hash ^= Stream.GetHashCode();
-      hash ^= fields_.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (Pattern.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Pattern);
-      }
-      if (Stream.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(Stream);
-      }
-      fields_.WriteTo(output, _repeated_fields_codec);
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (Pattern.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Pattern);
-      }
-      if (Stream.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(Stream);
-      }
-      fields_.WriteTo(ref output, _repeated_fields_codec);
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (Pattern.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Pattern);
-      }
-      if (Stream.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Stream);
-      }
-      size += fields_.CalculateSize(_repeated_fields_codec);
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(LineMatcher other) {
-      if (other == null) {
-        return;
-      }
-      if (other.Pattern.Length != 0) {
-        Pattern = other.Pattern;
-      }
-      if (other.Stream.Length != 0) {
-        Stream = other.Stream;
-      }
-      fields_.Add(other.fields_);
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            Pattern = input.ReadString();
-            break;
-          }
-          case 18: {
-            Stream = input.ReadString();
-            break;
-          }
-          case 26: {
-            fields_.AddEntriesFrom(input, _repeated_fields_codec);
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            Pattern = input.ReadString();
-            break;
-          }
-          case 18: {
-            Stream = input.ReadString();
-            break;
-          }
-          case 26: {
-            fields_.AddEntriesFrom(ref input, _repeated_fields_codec);
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  internal sealed partial class LineField : pb::IMessage<LineField>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<LineField> _parser = new pb::MessageParser<LineField>(() => new LineField());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<LineField> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.FilesResources.CapturesReflection.Descriptor.MessageTypes[8]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineField() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineField(LineField other) : this() {
-      name_ = other.name_;
-      type_ = other.type_;
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineField Clone() {
-      return new LineField(this);
-    }
-
-    /// <summary>Field number for the "name" field.</summary>
-    public const int NameFieldNumber = 1;
-    private string name_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Name {
-      get { return name_; }
-      set {
-        name_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "type" field.</summary>
-    public const int TypeFieldNumber = 2;
-    private global::Dokime.ValueType type_ = global::Dokime.ValueType.Unspecified;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.ValueType Type {
-      get { return type_; }
-      set {
-        type_ = value;
-      }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as LineField);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(LineField other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (Name != other.Name) return false;
-      if (Type != other.Type) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (Name.Length != 0) hash ^= Name.GetHashCode();
-      if (Type != global::Dokime.ValueType.Unspecified) hash ^= Type.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (Name.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Name);
-      }
-      if (Type != global::Dokime.ValueType.Unspecified) {
-        output.WriteRawTag(16);
-        output.WriteEnum((int) Type);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (Name.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Name);
-      }
-      if (Type != global::Dokime.ValueType.Unspecified) {
-        output.WriteRawTag(16);
-        output.WriteEnum((int) Type);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (Name.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Name);
-      }
-      if (Type != global::Dokime.ValueType.Unspecified) {
-        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Type);
-      }
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(LineField other) {
-      if (other == null) {
-        return;
-      }
-      if (other.Name.Length != 0) {
-        Name = other.Name;
-      }
-      if (other.Type != global::Dokime.ValueType.Unspecified) {
-        Type = other.Type;
-      }
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            Name = input.ReadString();
-            break;
-          }
-          case 16: {
-            Type = (global::Dokime.ValueType) input.ReadEnum();
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            Name = input.ReadString();
-            break;
-          }
-          case 16: {
-            Type = (global::Dokime.ValueType) input.ReadEnum();
-            break;
-          }
-        }
-      }
-    }
-    #endif
-
-  }
-
-  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
-  internal sealed partial class LineMarker : pb::IMessage<LineMarker>
-  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      , pb::IBufferMessage
-  #endif
-  {
-    private static readonly pb::MessageParser<LineMarker> _parser = new pb::MessageParser<LineMarker>(() => new LineMarker());
-    private pb::UnknownFieldSet _unknownFields;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pb::MessageParser<LineMarker> Parser { get { return _parser; } }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.Clients.FilesResources.CapturesReflection.Descriptor.MessageTypes[9]; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    pbr::MessageDescriptor pb::IMessage.Descriptor {
-      get { return Descriptor; }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineMarker() {
-      OnConstruction();
-    }
-
-    partial void OnConstruction();
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineMarker(LineMarker other) : this() {
-      pattern_ = other.pattern_;
-      recordType_ = other.recordType_;
-      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public LineMarker Clone() {
-      return new LineMarker(this);
-    }
-
-    /// <summary>Field number for the "pattern" field.</summary>
-    public const int PatternFieldNumber = 1;
-    private string pattern_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Pattern {
-      get { return pattern_; }
-      set {
-        pattern_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "record_type" field.</summary>
-    public const int RecordTypeFieldNumber = 2;
-    private string recordType_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string RecordType {
-      get { return recordType_; }
-      set {
-        recordType_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override bool Equals(object other) {
-      return Equals(other as LineMarker);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool Equals(LineMarker other) {
-      if (ReferenceEquals(other, null)) {
-        return false;
-      }
-      if (ReferenceEquals(other, this)) {
-        return true;
-      }
-      if (Pattern != other.Pattern) return false;
-      if (RecordType != other.RecordType) return false;
-      return Equals(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override int GetHashCode() {
-      int hash = 1;
-      if (Pattern.Length != 0) hash ^= Pattern.GetHashCode();
-      if (RecordType.Length != 0) hash ^= RecordType.GetHashCode();
-      if (_unknownFields != null) {
-        hash ^= _unknownFields.GetHashCode();
-      }
-      return hash;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public override string ToString() {
-      return pb::JsonFormatter.ToDiagnosticString(this);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void WriteTo(pb::CodedOutputStream output) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      output.WriteRawMessage(this);
-    #else
-      if (Pattern.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Pattern);
-      }
-      if (RecordType.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(RecordType);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(output);
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (Pattern.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Pattern);
-      }
-      if (RecordType.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(RecordType);
-      }
-      if (_unknownFields != null) {
-        _unknownFields.WriteTo(ref output);
-      }
-    }
-    #endif
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public int CalculateSize() {
-      int size = 0;
-      if (Pattern.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Pattern);
-      }
-      if (RecordType.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(RecordType);
-      }
-      if (_unknownFields != null) {
-        size += _unknownFields.CalculateSize();
-      }
-      return size;
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(LineMarker other) {
-      if (other == null) {
-        return;
-      }
-      if (other.Pattern.Length != 0) {
-        Pattern = other.Pattern;
-      }
-      if (other.RecordType.Length != 0) {
-        RecordType = other.RecordType;
-      }
-      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
-    }
-
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void MergeFrom(pb::CodedInputStream input) {
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-      input.ReadRawMessage(this);
-    #else
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
-            break;
-          case 10: {
-            Pattern = input.ReadString();
-            break;
-          }
-          case 18: {
-            RecordType = input.ReadString();
-            break;
-          }
-        }
-      }
-    #endif
-    }
-
-    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
-      uint tag;
-      while ((tag = input.ReadTag()) != 0) {
-      if ((tag & 7) == 4) {
-        // Abort on any end group tag.
-        return;
-      }
-      switch(tag) {
-          default:
-            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
-            break;
-          case 10: {
-            Pattern = input.ReadString();
-            break;
-          }
-          case 18: {
-            RecordType = input.ReadString();
             break;
           }
         }

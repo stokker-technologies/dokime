@@ -17,6 +17,7 @@ import asyncio
 
 # Third Party Imports
 from starter_project.plugin.suites.capture import CaptureSuite
+from starter_project.plugin.suites.capture.confirmation import CONFIRMATION, Temperature
 
 # isort: split
 
@@ -37,6 +38,8 @@ from dokime_sdk import Plugin
 class CapturePlugin(Plugin):
     version = "1.0.0"
     suites = (CaptureSuite,)
+    records = (CONFIRMATION,)
+    observers = (Temperature,)
 
 
 # === Public Functions === #

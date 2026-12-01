@@ -9,7 +9,6 @@ package dokime.host.v1.files;
 // === Imports === //
 
 import "dokime/model/v1/files.proto";
-import "dokime/model/v1/scalar.proto";
 import "harmos/model/v1/callers.proto";
 
 // === Options === //
@@ -70,33 +69,11 @@ message CaptureMode {
 }
 
 // StreamCapture value owned by this resource.
-message StreamCapture {
-  repeated .dokime.host.v1.files.LineMatcher matchers = 1;
-  repeated .dokime.host.v1.files.LineMarker markers = 2;
-}
+message StreamCapture {}
 
 // MirrorCapture value owned by this resource.
 message MirrorCapture {
   optional uint32 interval_s = 1;
-}
-
-// LineMatcher value owned by this resource.
-message LineMatcher {
-  string pattern = 1;
-  string stream = 2;
-  repeated .dokime.host.v1.files.LineField fields = 3;
-}
-
-// LineField value owned by this resource.
-message LineField {
-  string name = 1;
-  .dokime.model.v1.ValueType type = 2;
-}
-
-// LineMarker value owned by this resource.
-message LineMarker {
-  string pattern = 1;
-  string record_type = 2;
 }
 
 // === Enums === //

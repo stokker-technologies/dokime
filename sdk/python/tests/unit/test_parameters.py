@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Typed Parameters Bind Once and Use the Host's Existing Constraint Contract."""
+"""Typed Parameters Classes Bind Once and Use the Host's Existing Constraint Contract."""
 
 # === Imports === #
 
@@ -13,7 +13,7 @@ from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Context, Parameter, TestTemplate
+from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate
 
 # Type Checking Imports
 
@@ -26,7 +26,7 @@ from dokime_sdk.templates import Context, Parameter, TestTemplate
 # === Classes === #
 
 
-class RadioTemplate(TestTemplate):
+class RadioParameters(Parameters):
     channel = Parameter.integer("Wi-Fi Channel", choices=(1, 6, 11), default=6)
     country = Parameter.text("Country Code", choices=("CH", "DE"))
     power = Parameter.number("Power", min=0.0, max=10.0, default=5.0)
@@ -34,6 +34,14 @@ class RadioTemplate(TestTemplate):
     channels = Parameter.list("Channels", int, default=[1, 6], min_items=1, max_items=3)
     count = Parameter.unsigned_integer("Count", default=2**64 - 1)
     loads = Parameter.sweep("Loads", (1.0, 2.0))
+
+
+class OutdoorParameters(RadioParameters):
+    power = Parameter.number("Outdoor Power", min=0.0, max=20.0, default=15.0)
+
+
+class RadioTemplate(TestTemplate):
+    parameters = RadioParameters
 
 
 class RadioSuite(Suite):
@@ -60,18 +68,23 @@ class ParameterTests(TestCase):
         self.assertEqual([value.integer for value in parameters["channels"].expression.literal.list.values], [1, 6])
         self.assertTrue(parameters["loads"].expansion.cartesian)
         parameters["channel"].ClearField("choices")
-        self.assertEqual(len(RadioTemplate.channel._definition().choices), 3)
+        self.assertEqual(len(RadioParameters.channel._definition().choices), 3)
 
-    def test_context_returns_typed_values_and_rejects_foreign_declarations(self) -> None:
+    def test_context_returns_typed_values_and_rejects_foreign_classes(self) -> None:
         owner = RadioPlugin()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
         context = Context(transport, owner, {"channel": 11, "country": "CH", "power": 1.5, "enabled": False}, owner._suites[0].templates[0])
-        self.assertEqual(context.parameter(RadioTemplate.channel), 11)
-        self.assertEqual(context.parameter(RadioTemplate.country), "CH")
-        self.assertEqual(context.parameter(RadioTemplate.power), 1.5)
-        self.assertIs(context.parameter(RadioTemplate.enabled), False)
-        self.assertRaises(ValueError, context.parameter, Parameter.integer("Foreign"))
-        self.assertFalse(hasattr(context, "parameters"))
+        values = context.parameters(RadioParameters)
+        self.assertEqual((values.channel, values.country, values.power), (11, "CH", 1.5))
+        self.assertIs(values.enabled, False)
+        self.assertRaises(AttributeError, setattr, values, "channel", 6)
+        self.assertRaisesRegex(ValueError, "parameters Class", context.parameters, OutdoorParameters)
+
+    def test_subclasses_inherit_fields_and_override_them_in_place(self) -> None:
+        self.assertEqual(list(OutdoorParameters._fields()), list(RadioParameters._fields()))
+        self.assertEqual(OutdoorParameters._fields()["power"]._definition().max, 20.0)
+        self.assertEqual(OutdoorParameters({"power": 12.5, "channel": 6}).power, 12.5)
+        self.assertRaises(TypeError, getattr, OutdoorParameters({"channel": True}), "channel")
 
     def test_declarations_reject_ambiguous_types_and_constraints(self) -> None:
         self.assertRaises(TypeError, Parameter.integer, "Channel", choices=(True,))

@@ -19,7 +19,7 @@
 from harmos import plugin
 
 from .. import _authoring, _evidence, _messages, _parameters, _values
-from . import _captures, _context, _documents, _plots
+from . import _captures, _context, _documents, _lines, _plots
 
 # Type Checking Imports
 
@@ -58,11 +58,10 @@ FileRuleAction = _captures.FileRuleAction
 FileSelection = _captures.FileSelection
 FileSource = _captures.FileSource
 FtpLocation = _captures.FtpLocation
-LineField = _captures.LineField
-LineMarker = _captures.LineMarker
-LineMatcher = _captures.LineMatcher
 MirrorCapture = _captures.MirrorCapture
 StreamCapture = _captures.StreamCapture
+Line = _lines.Line
+LineFollower = _lines.LineFollower
 Termination = _values.Termination
 Context = _context.Context
 RecordsQuery = _evidence.RecordsQuery
@@ -76,6 +75,7 @@ Summary = _documents.Summary
 plot_card = _documents.plot_card
 records_card = _documents.records_card
 Parameter = _parameters.Parameter
+Parameters = _parameters.Parameters
 Aggregate = _plots.Aggregate
 AxisScale = _plots.AxisScale
 BarArrangement = _plots.BarArrangement

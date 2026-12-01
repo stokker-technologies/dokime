@@ -30,7 +30,7 @@ from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
 from .._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
 from .._generated.proto.model.v1.prompts_pb2 import Prompt
 from .._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry
-from .._parameters import Parameter
+from .._parameters import Parameters
 from .._payloads import Payload, pack
 from .._transfers import publish_artifact
 from .._transport import refused
@@ -73,11 +73,10 @@ class Context(operations.Context):
     def execution(self) -> str:
         return self._execution
 
-    def parameter[T](self, declaration: Parameter[T]) -> T:
-        if not any(declaration is member for member in self._template._methods.values()):
-            raise ValueError("Read Parameter: Select a Parameter Declared by This Template")
-        name = declaration._message.metadata.identifier
-        return declaration._read(self._parameters[name])
+    def parameters[T: Parameters](self, parameters: type[T]) -> T:
+        if parameters is not self._template.parameters:
+            raise ValueError("Read Parameters: Pass the Template's Own parameters Class")
+        return parameters(self._parameters)
 
     async def prompt(self, text: str | PromptDeclaration | Prompt, *, choices: Sequence[str] = ()) -> str:
         if self._template is None:
@@ -109,6 +108,8 @@ class Context(operations.Context):
         *,
         request_id: str | None = None,
     ) -> int:
+        if not any(declaration is item for item in self._template.records):
+            raise ValueError("Write Record: List It in the Template's records")
         kind = self._resolve(declaration)
         row = pack(declaration.row, payload)
         response = await self._host.evidence.records.append(
