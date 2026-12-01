@@ -169,6 +169,12 @@ class MeasurementsPlugin(Plugin):
 The thermal example observer starts each sampling period at 23 °C and approaches
 84 °C with each granted sample, retaining its simulated temperature between calls.
 
+`LineFollower(*sources)` follows device logs from an observer or step. Each source
+is a path or a glob, resolved again on every synchronous `read()`, which returns the
+complete `Line(path, text)` values appended since the previous read. Files present at
+construction start at their current size; later files, truncated files and replaced
+files are read from the start. A read takes at most 1 MiB per file.
+
 For window sampling, declare `columns` on the observer and implement
 `sample(self, ctx, window)`. Plugin publishers use `@stream` on plugin methods.
 Typed subscriptions use `await ctx.subscribe(declaration, max_item_bytes=...)`.
