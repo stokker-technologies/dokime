@@ -70,7 +70,6 @@ public sealed partial class Context
 public sealed record CaptureResult(IReadOnlyList<CapturedArtifact> Artifacts, IReadOnlyList<CaptureGap> Gaps);
 public sealed record Environment(uint BackendPid, bool InStep);
 
-
 public sealed record CaptureMode(StreamCapture? Stream = null, MirrorCapture? Mirror = null)
 {
   internal Dokime.Clients.FilesResources.CaptureMode ToWire()
@@ -85,23 +84,12 @@ public sealed record CaptureMode(StreamCapture? Stream = null, MirrorCapture? Mi
           IntervalS = seconds
         } : new()
       };
-    var stream = new Dokime.Clients.FilesResources.StreamCapture();
-    foreach (var matcher in Stream!.Matchers ?? [])
-    {
-      var value = new Dokime.Clients.FilesResources.LineMatcher { Pattern = matcher.Pattern, Stream = matcher.Stream };
-      value.Fields.Add((matcher.Fields ?? []).Select(field => new Dokime.Clients.FilesResources.LineField { Name = field.Name, Type = field.Type }));
-      stream.Matchers.Add(value);
-    }
-    stream.Markers.Add((Stream.Markers ?? []).Select(marker => new Dokime.Clients.FilesResources.LineMarker { Pattern = marker.Pattern, RecordType = marker.RecordType }));
     return new()
     {
-      Stream = stream
+      Stream = new()
     };
   }
 }
 
-public sealed record StreamCapture(IReadOnlyList<LineMatcher>? Matchers = null, IReadOnlyList<LineMarker>? Markers = null);
+public sealed record StreamCapture;
 public sealed record MirrorCapture(uint? IntervalSeconds = null);
-public sealed record LineMatcher(string Pattern, string Stream, IReadOnlyList<LineField>? Fields = null);
-public sealed record LineField(string Name, ValueType Type);
-public sealed record LineMarker(string Pattern, string RecordType);

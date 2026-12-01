@@ -1118,9 +1118,6 @@ using ::dokime::host::v1::files::CapturesStopResponse;
 using ::dokime::host::v1::FilesCaptureResponse;
 using ::dokime::host::v1::PromptsCreateResponse;
 using ::dokime::host::v1::files::CaptureMode;
-using ::dokime::host::v1::files::LineField;
-using ::dokime::host::v1::files::LineMarker;
-using ::dokime::host::v1::files::LineMatcher;
 using ::dokime::host::v1::files::MirrorCapture;
 using ::dokime::host::v1::files::StreamCapture;
 } // namespace plugin
