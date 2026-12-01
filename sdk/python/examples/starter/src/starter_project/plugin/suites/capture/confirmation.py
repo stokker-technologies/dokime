@@ -44,7 +44,8 @@ class Temperature(Observer[float]):
 
 
 class ConfirmationTestTemplate(TestTemplate):
-    uses_streams = (Temperature,)
+    streams = (Temperature,)
+    records = (CONFIRMATION,)
 
     @step("Confirm")
     async def confirm(self, ctx: Context) -> None:

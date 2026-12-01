@@ -13,7 +13,6 @@
 # Standard Library Imports
 import runpy
 import unittest
-from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, ClassVar, cast
@@ -26,13 +25,14 @@ import dokime_sdk.operations
 import dokime_sdk.templates
 
 # Local Imports
-from dokime_sdk import Client, Plugin, ResultStatus, Scalar, Suite
+from dokime_sdk import Client, Plugin, ResultStatus, Suite
 from dokime_sdk.operations import OperationError, OperationPolicy, RetryPolicy
 from dokime_sdk.templates import (
     Context,
     Materialization,
     Observer,
     Parameter,
+    Parameters,
     Termination,
     TestTemplate,
     criterion,
@@ -53,13 +53,15 @@ from dokime_sdk.templates import (
 
 class MaterializationStory(unittest.IsolatedAsyncioTestCase):
     async def test_scoped_class_handlers_share_execution_state_and_plugin(self) -> None:
+        class ChannelsParameters(Parameters):
+            channels = Parameter.list("Channels", int)
+
         class ChannelsTestTemplate(TestTemplate):
+            parameters = ChannelsParameters
+
             @materialize
-            def channels(self, case: Materialization, parameters: Mapping[str, Scalar]) -> None:
-                channels = parameters["channels"]
-                if not isinstance(channels, list):
-                    raise TypeError("Materialize Channels: Supply a List")
-                for channel in channels:
+            def channels(self, case: Materialization, parameters: ChannelsParameters) -> None:
+                for channel in parameters.channels:
                     case.step("Read", self.measure, identifier=f"channel_{channel}", channel=channel)
                 case.criterion("All Channels", self.all_channels)
 
@@ -157,29 +159,29 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
     async def test_host_refuses_parameter_constraints_before_materialization(self) -> None:
         materialized: list[object] = []
 
-        class RadioTestTemplate(TestTemplate):
+        class RadioParameters(Parameters):
             channel = Parameter.integer("Wi-Fi Channel", choices=(1, 6, 11), default=6)
             country = Parameter.text("Country Code", choices=("CH", "DE"), default="CH")
             power = Parameter.number("Power", min=0.0, max=10.0, default=5.0)
 
+        class RadioTestTemplate(TestTemplate):
+            parameters = RadioParameters
+
             @materialize
-            def create(self, case: Materialization, parameters: Mapping[str, Scalar]) -> None:
+            def create(self, case: Materialization, parameters: RadioParameters) -> None:
                 materialized.append(parameters)
                 case.step("Read", self.read)
                 case.criterion("Declared Parameters", self.resolved_parameters)
 
             @step("Read")
             async def read(self, ctx: Context) -> None:
-                if ctx.parameter(RadioTestTemplate.channel) != 6:
+                if ctx.parameters(RadioParameters).channel != 6:
                     raise ValueError("Select Wi-Fi Channel 6")
 
             @criterion("Declared Parameters")
             async def resolved_parameters(self, ctx: Context) -> bool:
-                return (
-                    ctx.parameter(RadioTestTemplate.channel) == 6
-                    and ctx.parameter(RadioTestTemplate.country) == "CH"
-                    and ctx.parameter(RadioTestTemplate.power) == 5.0
-                )
+                values = ctx.parameters(RadioParameters)
+                return (values.channel, values.country, values.power) == (6, "CH", 5.0)
 
         class RadioSuite(Suite):
             templates = (RadioTestTemplate,)
@@ -206,8 +208,11 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await execution.seal()).status, ResultStatus.PASSED)
 
     async def test_counts_keep_the_host_resolved_values_through_materialization(self) -> None:
-        class DurationTestTemplate(TestTemplate):
+        class DurationParameters(Parameters):
             duration_min = Parameter.unsigned_integer("Duration", unit="min", default=240, min=1)
+
+        class DurationTestTemplate(TestTemplate):
+            parameters = DurationParameters
 
             @step("Wait")
             async def wait(self, ctx: Context) -> None:
@@ -244,18 +249,18 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
         attempts: list[tuple[int, int]] = []
         lifecycle: list[tuple[str, object]] = []
 
-        class ChannelsTestTemplate(TestTemplate):
+        class ChannelsParameters(Parameters):
             channels = Parameter.list("Channels", int)
+
+        class ChannelsTestTemplate(TestTemplate):
+            parameters = ChannelsParameters
 
             def __init__(self) -> None:
                 self.measured_channels: list[int] = []
 
             @materialize
-            def channels_case(self, case: Materialization, parameters: Mapping[str, Scalar]) -> None:
-                channels = parameters["channels"]
-                if not isinstance(channels, list):
-                    raise TypeError("Materialize Channels: Supply a List")
-                for channel in channels:
+            def channels_case(self, case: Materialization, parameters: ChannelsParameters) -> None:
+                for channel in parameters.channels:
                     case.step("Measure", self.measure, identifier=f"channel_{channel}", channel=channel)
                 case.criterion("All Channels", self.all_channels)
 

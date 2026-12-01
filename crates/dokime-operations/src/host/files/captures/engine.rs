@@ -102,10 +102,7 @@ pub(crate) enum Mode {
 impl Mode {
     pub(crate) fn of(action: &str, mode: Option<&CaptureMode>) -> Result<Self> {
         match mode.and_then(|mode| mode.kind.as_ref()) {
-            Some(capture_mode::Kind::Stream(stream)) if stream.matchers.is_empty() && stream.markers.is_empty() => Ok(Self::Stream),
-            Some(capture_mode::Kind::Stream(_)) => {
-                Err(Error::Unimplemented(format!("{action}: Line Matchers and Markers Are Deferred; Capture the Stream Without Them")))
-            }
+            Some(capture_mode::Kind::Stream(_)) => Ok(Self::Stream),
             Some(capture_mode::Kind::Mirror(_)) => Ok(Self::Mirror),
             None => Err(Error::Invalid(format!("{action}: Select Stream or Mirror Capture"))),
         }

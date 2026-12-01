@@ -32,7 +32,7 @@ pub struct CapturesStopResponse {
     pub gaps: ::prost::alloc::vec::Vec<super::super::super::model::v1::CaptureGap>,
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CaptureMode {
     #[prost(oneof = "capture_mode::Kind", tags = "1, 2")]
     pub kind: ::core::option::Option<capture_mode::Kind>,
@@ -40,7 +40,7 @@ pub struct CaptureMode {
 /// Nested message and enum types in `CaptureMode`.
 pub mod capture_mode {
     #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Oneof)]
     pub enum Kind {
         #[prost(message, tag = "1")]
         Stream(super::StreamCapture),
@@ -49,44 +49,13 @@ pub mod capture_mode {
     }
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct StreamCapture {
-    #[prost(message, repeated, tag = "1")]
-    pub matchers: ::prost::alloc::vec::Vec<LineMatcher>,
-    #[prost(message, repeated, tag = "2")]
-    pub markers: ::prost::alloc::vec::Vec<LineMarker>,
-}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StreamCapture {}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct MirrorCapture {
     #[prost(uint32, optional, tag = "1")]
     pub interval_s: ::core::option::Option<u32>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct LineMatcher {
-    #[prost(string, tag = "1")]
-    pub pattern: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub stream: ::prost::alloc::string::String,
-    #[prost(message, repeated, tag = "3")]
-    pub fields: ::prost::alloc::vec::Vec<LineField>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LineField {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(enumeration = "super::super::super::model::v1::ValueType", tag = "2")]
-    pub r#type: i32,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LineMarker {
-    #[prost(string, tag = "1")]
-    pub pattern: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub record_type: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
 pub mod captures_client {

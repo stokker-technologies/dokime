@@ -111,6 +111,8 @@ class Plugin:
         self._suites = tuple(bind_suite(item, self.identifier, record_names) for item in tuple(self.suites))
         for suite in self._suites:
             for template in suite.templates:
+                if any(id(item) not in self._record_identities for item in template.records):
+                    raise ValueError("Declare Template Record: List It in the Plugin's records")
                 template._identifiers.update(self._record_identities)
         self._operations = tuple(self.operations)
         plugin_methods: dict[str, object] = {}
@@ -189,7 +191,7 @@ class Plugin:
             self._streams[id(declaration)] = identity
             methods[f"observer_{index}"] = self._observer(declaration, identity)
         for template in templates:
-            for declaration in template.uses_streams:
+            for declaration in template.streams:
                 if isinstance(declaration, type):
                     selected = self._streams.get(id(declaration))
                     if selected is None:

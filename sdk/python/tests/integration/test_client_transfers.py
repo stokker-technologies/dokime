@@ -237,9 +237,11 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
             async def sample(self, ctx: operations.Context) -> float:
                 return 0.0
 
+        flag = record(bool, identifier="flag")
+
         class CaptureTestTemplate(TestTemplate):
-            uses_streams = (CaptureTestTemplateVoltage,)
-            flag = record(bool, identifier="flag")
+            streams = (CaptureTestTemplateVoltage,)
+            records = (flag,)
             report = Document("Report")
             documents: ClassVar[list[Document]] = [report]
 
@@ -250,7 +252,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
             observers = (CaptureTestTemplateVoltage,)
             version = "1.0.0"
             suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
-            records = (CaptureTestTemplate.flag,)
+            records = (flag,)
 
         owner = CapturePlugin()
         channel = self.client._transport._owned_channel
@@ -276,7 +278,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         rows = await execution.records("capture.flag", row_type=bool).read(limit=2)
         client_requests = list(self.requests)
         self.requests.clear()
-        query = context.records(CaptureTestTemplate.flag)
+        query = context.records(flag)
         self.assertEqual(await query.read(limit=2), rows)
         self.assertEqual(self.requests, client_requests)
         self.assertEqual([row.value for row in rows], [False, True])

@@ -294,7 +294,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 return 2.5
 
         class ReadingsTestTemplate(TestTemplate):
-            uses_streams = (ReadingsTestTemplateVoltage, ReadingsTestTemplateAccepted)
+            streams = (ReadingsTestTemplateVoltage, ReadingsTestTemplateAccepted)
 
             @step("Start")
             def start(self, ctx: Context) -> None:
@@ -367,38 +367,40 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
     async def test_records_roundtrip_plain_values_and_bound_step_filters(self) -> None:
         story = self
 
+        flag = record(bool, identifier="flag")
+        text = record(str, identifier="text")
+        integer = record(int, identifier="integer")
+        number = record(float, identifier="number")
+        structured = record(BoolValue, identifier="structured")
+
         class CaptureTestTemplate(TestTemplate):
             question = prompt("Choose a Reading", choices=["Yes", "No"])
-            flag = record(bool, identifier="flag")
-            text = record(str, identifier="text")
-            integer = record(int, identifier="integer")
-            number = record(float, identifier="number")
-            structured = record(BoolValue, identifier="structured")
+            records = (flag, text, integer, number, structured)
 
             @step("Save")
             async def save(self, ctx: Context) -> None:
                 answer = await ctx.prompt("Continue?", choices=["Yes", "No"])
                 story.assertIs(ctx.plugin, plugin)
                 try:
-                    await ctx.record(self.integer, cast(Any, True))
+                    await ctx.record(integer, cast(Any, True))
                 except TypeError:
                     pass
                 else:
                     story.fail("A Boolean Must Not Encode as an Integer Record")
-                await ctx.record(self.flag, answer == "Yes")
-                await ctx.record(self.text, await ctx.prompt(self.question))
-                await ctx.record(self.integer, 2**60 + 3)
-                await ctx.record(self.number, 2.125)
-                await ctx.record(self.structured, BoolValue(value=True))
+                await ctx.record(flag, answer == "Yes")
+                await ctx.record(text, await ctx.prompt(self.question))
+                await ctx.record(integer, 2**60 + 3)
+                await ctx.record(number, 2.125)
+                await ctx.record(structured, BoolValue(value=True))
 
             @criterion("Matches")
             async def matches(self, ctx: Context) -> bool:
                 return (
-                    await ctx.records(self.flag, step=self.save).last() is False
-                    and await ctx.records(self.text, step=self.save).last() == "No"
-                    and await ctx.records(self.integer, step=self.save).last() == 2**60 + 3
-                    and await ctx.records(self.number, step=self.save).last() == 2.125
-                    and await ctx.records(self.structured, step=self.save).last() == BoolValue(value=True)
+                    await ctx.records(flag, step=self.save).last() is False
+                    and await ctx.records(text, step=self.save).last() == "No"
+                    and await ctx.records(integer, step=self.save).last() == 2**60 + 3
+                    and await ctx.records(number, step=self.save).last() == 2.125
+                    and await ctx.records(structured, step=self.save).last() == BoolValue(value=True)
                 )
 
         class CaptureSuite(Suite):
@@ -407,13 +409,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         class RecordsPlugin(Plugin):
             version = "1.0.0"
             suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
-            records = (
-                CaptureTestTemplate.flag,
-                CaptureTestTemplate.text,
-                CaptureTestTemplate.integer,
-                CaptureTestTemplate.number,
-                CaptureTestTemplate.structured,
-            )
+            records = (flag, text, integer, number, structured)
 
         plugin = RecordsPlugin()
         endpoint = await plugin._activate("127.0.0.1:0")

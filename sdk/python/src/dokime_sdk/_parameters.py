@@ -7,16 +7,17 @@
 # ***
 
 
-"""Typed Template Parameter Declarations"""
+"""Typed Template Parameter Declarations and Their Case Values."""
 
 # === Imports === #
 
 # Standard Library Imports
 import builtins
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import ClassVar, TypeVar, cast
+from types import MappingProxyType
+from typing import Any, ClassVar, TypeVar, cast, overload
 
 # Third Party Imports
 # Local Imports
@@ -54,7 +55,7 @@ _SCALAR_KINDS: dict[type, ValueType] = {
 
 @dataclass(frozen=True)
 class Parameter[T]:
-    """A Typed Template Attribute; the Host Validates Its Values Before Creation."""
+    """A Typed Parameters Field; the Host Validates Its Values Before Creation."""
 
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
@@ -65,6 +66,20 @@ class Parameter[T]:
         if self._message.metadata.identifier and self._message.metadata.identifier != name:
             raise ValueError("Declare Parameter: Use a Separate Declaration for Each Attribute")
         self._message.metadata.identifier = name
+
+    @overload
+    def __get__(self, instance: None, owner: type, /) -> "Parameter[T]": ...
+
+    @overload
+    def __get__(self, instance: "Parameters", owner: type, /) -> T: ...
+
+    def __get__(self, instance: "Parameters | None", owner: type, /) -> "Parameter[T] | T":
+        if instance is None:
+            return self
+        return self._read(instance._values.get(self._message.metadata.identifier))
+
+    def __set__(self, instance: "Parameters", value: object) -> None:
+        raise AttributeError("Change Parameter: Supply Its Value When Materializing the Test Case")
 
     @classmethod
     def integer(
@@ -170,7 +185,7 @@ class Parameter[T]:
 
     def _definition(self) -> ParameterMessage:
         if not self._message.metadata.identifier:
-            raise ValueError("Declare Parameter: Bind the Declaration to a Template Attribute")
+            raise ValueError("Declare Parameter: Bind the Declaration to a Parameters Attribute")
         message = ParameterMessage()
         message.CopyFrom(self._message)
         return message
@@ -179,6 +194,24 @@ class Parameter[T]:
         if not isinstance(value, self._type) or isinstance(value, bool) and self._type is int:
             raise TypeError(f"Read Parameter: Supply a Host-Resolved {self._type.__name__} for {self._message.metadata.label}")
         return cast(T, value)
+
+
+class Parameters:
+    """Typed Template Parameter Values Read From One Test Case."""
+
+    def __init__(self, values: Mapping[str, Scalar] = MappingProxyType({})) -> None:
+        self._values = dict(values)
+
+    @classmethod
+    def _fields(cls) -> dict[str, Parameter[Any]]:
+        fields: dict[str, Parameter[Any]] = {}
+        for parent in reversed(cls.__mro__):
+            for name, value in vars(parent).items():
+                if isinstance(value, Parameter):
+                    fields[name] = value
+                else:
+                    fields.pop(name, None)
+        return fields
 
 
 # === Public Functions === #

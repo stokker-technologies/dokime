@@ -63,7 +63,7 @@ class PeerFixturePlugin(Plugin):
 
 
 class PeerCheck(TestTemplate):
-    uses_streams = (SYSTEM,)
+    streams = (SYSTEM,)
     documents = (Document("Evidence").section(Section("System").plot(time_series(SYSTEM.field()))),)
 
     @step("Read Peer")

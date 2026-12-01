@@ -1055,9 +1055,6 @@ using ::dokime::detail::payloads::plugin::host::files::CapturesStopResponse;
 }
 using ::dokime::detail::payloads::plugin::CaptureMode;
 using ::dokime::detail::payloads::plugin::FilesCaptureResponse;
-using ::dokime::detail::payloads::plugin::LineField;
-using ::dokime::detail::payloads::plugin::LineMarker;
-using ::dokime::detail::payloads::plugin::LineMatcher;
 using ::dokime::detail::payloads::plugin::MirrorCapture;
 using ::dokime::detail::payloads::plugin::PromptsCreateResponse;
 using ::dokime::detail::payloads::plugin::StreamCapture;

@@ -33,7 +33,7 @@ LOCAL = Stream("capture_fixture.system")
 
 
 class Check(TestTemplate):
-    uses_streams = (SYSTEM, LOCAL, SYSTEM)
+    streams = (SYSTEM, LOCAL, SYSTEM)
     documents = (Document("Evidence").section(Section("System").plot(time_series(SYSTEM.field("value")))),)
 
 
@@ -46,8 +46,8 @@ class CapturePlugin(Plugin):
     suites = (CaptureSuite,)
 
 
-class UsesStreamsTests(unittest.TestCase):
-    def test_uses_streams_preserve_identifiers_and_documents_without_producers(self) -> None:
+class StreamsTests(unittest.TestCase):
+    def test_streams_preserve_identifiers_and_documents_without_producers(self) -> None:
         plugin = CapturePlugin()
         template = plugin._suites[0].templates[0]
         self.assertEqual(template.resolve(SYSTEM), "peer_fixture.system")
@@ -59,11 +59,11 @@ class UsesStreamsTests(unittest.TestCase):
         self.assertEqual(plot.y[0].stream.field, "value")
         self.assertRaises(ValueError, template.resolve, Stream("unlisted.system"))
 
-    def test_uses_streams_require_explicit_qualified_identifiers(self) -> None:
+    def test_streams_require_explicit_qualified_identifiers(self) -> None:
         for identifier in (None, "", "system", "peer..system", "Peer.system"):
 
             class InvalidCheck(TestTemplate):
-                uses_streams = (Stream(identifier),)
+                streams = (Stream(identifier),)
 
             class InvalidSuite(Suite):
                 templates = (InvalidCheck,)

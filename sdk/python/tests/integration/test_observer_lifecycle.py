@@ -50,7 +50,7 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
                 return self.value
 
         class Capture(TestTemplate):
-            uses_streams = (Counter,)
+            streams = (Counter,)
 
             @step("Hold Capture")
             async def hold(self, ctx: "dokime_sdk.templates.Context") -> None:
@@ -58,7 +58,7 @@ class ObserverLifecycleStory(IsolatedAsyncioTestCase):
                 await release.wait()
 
         class Ignore(Capture):
-            uses_streams = ()
+            streams = ()
 
         class CounterSuite(Suite):
             templates = (Capture, Ignore)

@@ -32,13 +32,15 @@ from dokime_sdk.templates._context import Context
 
 log = logging.getLogger(__name__)
 
+READING = record(int, identifier="reading")
+
 # === Types === #
 
 # === Classes === #
 
 
 class LogTemplate(TestTemplate):
-    reading = record(int, identifier="reading")
+    records = (READING,)
 
 
 class LogSuite(Suite):
@@ -48,7 +50,7 @@ class LogSuite(Suite):
 class LogPlugin(Plugin):
     version = "1.0.0"
     suites = (LogSuite,)
-    records = (LogTemplate.reading,)
+    records = (READING,)
 
 
 class RecordingTransport(plugin.Context):
@@ -82,7 +84,7 @@ class LoggingTests(IsolatedAsyncioTestCase):
 
         async def execute() -> None:
             log.info("Before %s", "Record")
-            await context.record(LogTemplate.reading, 42)
+            await context.record(READING, 42)
             log.warning("After Record")
 
         await _logs.run(context, execute)

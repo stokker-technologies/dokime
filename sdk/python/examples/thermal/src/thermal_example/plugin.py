@@ -20,7 +20,7 @@ from datetime import timedelta
 # Third Party Imports
 from dokime_sdk import Plugin, Suite, operations
 from dokime_sdk.operations import OperationPolicy, RetryPolicy, Setting, Settings, Visibility, operation
-from dokime_sdk.templates import Context, Observer, Parameter, TestTemplate, Window, criterion, record, step
+from dokime_sdk.templates import Context, Observer, Parameter, Parameters, TestTemplate, Window, criterion, record, step
 from google.protobuf.message import Message
 from google.protobuf.wrappers_pb2 import BytesValue
 
@@ -38,6 +38,8 @@ from thermal_example.models import Counter, CounterColumns, Door, Temperature
 # === Constants === #
 
 log = logging.getLogger(__name__)
+
+DOOR = record(Door, label="Door Check", identifier="door")
 
 # === Types === #
 
@@ -70,19 +72,19 @@ class TemperatureObserver(Observer[Message]):
         return Temperature(celsius=self.temperature_celsius)
 
 
-class ThermalCycleTestTemplate(TestTemplate):
-    uses_streams = (TemperatureObserver, CounterObserver)
-    identifier = "cycle"
-    label = "Thermal Cycle"
+class ThermalCycleParameters(Parameters):
     limit = Parameter.number("Limit", default=85.0, required=False)
 
-    door = record(Door, label="Door Check", identifier="door")
+
+class ThermalCycleTestTemplate(TestTemplate):
+    identifier = "cycle"
+    label = "Thermal Cycle"
+    parameters = ThermalCycleParameters
+    streams = (TemperatureObserver, CounterObserver)
+    records = (DOOR,)
 
     async def initialize(self, ctx: Context) -> None:
-        limit = ctx.parameter(ThermalCycleTestTemplate.limit)
-        if not isinstance(limit, (float, int)):
-            raise TypeError("Initialize Thermal Cycle: Limit Must Be Numeric")
-        self.target_celsius = limit
+        self.target_celsius = ctx.parameters(ThermalCycleParameters).limit
         log.info("Initialized")
 
     @step("Ramp to Target", identifier="ramp", policy=OperationPolicy(retries=RetryPolicy(3, timedelta(milliseconds=100))))
@@ -92,7 +94,7 @@ class ThermalCycleTestTemplate(TestTemplate):
     @step("Hold", identifier="hold")
     async def hold(self, ctx: Context) -> None:
         answer = await ctx.prompt("Is the Door Closed?", choices=["Yes", "No"])
-        await ctx.record(self.door, Door(closed=answer == "Yes"))
+        await ctx.record(DOOR, Door(closed=answer == "Yes"))
         await ctx.sleep(2.5)
         await ctx.progress(2, 2, label="Hold")
 
@@ -101,7 +103,7 @@ class ThermalCycleTestTemplate(TestTemplate):
     @criterion("Temperature Within Limit", identifier="within_limit")
     async def within_limit(self, ctx: Context) -> bool:
         stats = await ctx.statistics(TemperatureObserver, "celsius", step=self.hold)
-        door = await ctx.records(self.door, step=self.hold).last()
+        door = await ctx.records(DOOR, step=self.hold).last()
         maximum = stats.max
         return (
             stats.count > 0
@@ -131,7 +133,7 @@ class ThermalSettings(Settings):
 class ThermalPlugin(Plugin):
     version = "1.0.0"
     suites = [ThermalSuite]
-    records = (ThermalCycleTestTemplate.door,)
+    records = (DOOR,)
     operations = [echo]
     settings = (ThermalSettings,)
     observers = (TemperatureObserver, CounterObserver, *CHANNELS, Burst)

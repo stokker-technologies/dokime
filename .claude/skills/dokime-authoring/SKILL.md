@@ -98,26 +98,42 @@ Benchmark templates isolate streams, plots, heavy observers and exact values.
 
 ## Python
 
-Use ordinary values from `dokime_sdk.authoring`, `dokime_sdk.parameters`, `dokime_sdk.plot`
-and `dokime_sdk.documents`. Keep execution resources on the template instance and
-close them explicitly in cleanup. Keep unique evidence definitions with the
-owning template and share only definitions used by several templates.
+Import authoring values from `dokime_sdk.templates`. A template declares its inputs
+and evidence in three slots: `parameters` names one `Parameters` class, `streams`
+lists observer classes and qualified streams, and `records` lists the records its
+handlers write. Keep execution resources on the template instance and close them
+explicitly in cleanup. Keep unique evidence definitions with the owning template and
+share only definitions used by several templates.
 
 ```python
-from dokime_sdk.parameters import Parameter
-from dokime_sdk.plot import Plot
-from dokime_sdk.documents import plot_card, records_card
+from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate, record, step
 
-voltage = Parameter.number("ac_voltage_v", "AC RMS Voltage").unit("V").default(230.0).range(0.0, 300.0).build()
-loads = Parameter.sweep("load_ohm", "Load Resistance", [80.0, 100.0]).build()
-plot = Plot.line("voltage", "AC Voltage").unit("V")
-card = plot_card(plot, columns=6)
-records = records_card("records")
+FAULT = record(int, identifier="fault", label="Fault")
+
+
+class LoadParameters(Parameters):
+    ac_voltage_v = Parameter.number("AC RMS Voltage", unit="V", default=230.0, min=0.0, max=300.0)
+    load_ohm = Parameter.sweep("Load Resistance", [80.0, 100.0], unit="Ω")
+
+
+class LoadTestTemplate(TestTemplate):
+    parameters = LoadParameters
+    streams = (Measurement,)
+    records = (FAULT,)
+
+    @step("Apply Load")
+    async def apply(self, ctx: Context) -> None:
+        voltage = ctx.parameters(LoadParameters).ac_voltage_v
+        await ctx.record(FAULT, 0)
 ```
 
-`count`, `flag` and `numbers` have the same roles as in Rust. Pass built messages
-in `Template.parameters`; a list is one case's ordered input, while a sweep expands
-cases. Do not redirect Python environments or require context managers.
+`Parameter.unsigned_integer`, `flag` and `list` have the roles of Rust's `count`,
+`flag` and `numbers`; a list is one case's ordered input, while a sweep expands
+cases. A custom `@materialize` handler receives the same `Parameters` instance. List
+every template record in the plugin's `records` too. Plugin start refuses a
+`Parameter`, `Record`, `Stream` or observer class declared on the template body.
+Documents use `time_series`, `plot_card` and `records_card` from the same module.
+Do not redirect Python environments or require context managers.
 
 ## C#
 
