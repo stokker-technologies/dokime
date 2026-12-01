@@ -14,7 +14,7 @@
 # Standard Library Imports
 import json
 import unittest
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -34,7 +34,10 @@ from dokime_sdk.templates import (
     Document,
     Materialization,
     Observer,
+    Parameter,
+    Parameters,
     Section,
+    Stream,
     TestTemplate,
     criterion,
     materialize,
@@ -49,6 +52,7 @@ from dokime_sdk.templates import (
 
 # === Constants === #
 
+CONFIRMATION = record(bool, label="Confirmation", identifier="confirmation")
 
 # === Types === #
 
@@ -56,7 +60,7 @@ from dokime_sdk.templates import (
 
 
 class ConfirmationTestTemplate(TestTemplate):
-    confirmation = record(bool, label="Confirmation", identifier="confirmation")
+    records = (CONFIRMATION,)
 
     @step("Confirm")
     async def confirm(self, ctx: dokime_sdk.templates.Context) -> None:
@@ -74,7 +78,7 @@ class CaptureSuite(Suite):
 class ExamplePlugin(Plugin):
     version = "0.1.5"
     suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
-    records = (ConfirmationTestTemplate.confirmation,)
+    records = (CONFIRMATION,)
 
 
 class AuthoringStory(unittest.TestCase):
@@ -88,9 +92,9 @@ class AuthoringStory(unittest.TestCase):
         self.assertRaises(ValueError, templates.field("readings", "value").within_s, 0.5)
         plot = templates.histogram(sampled).filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")
         document = Document("Tracking").section(Section("Events").plot(plot))
+        reading = record(str, identifier="reading")
 
         class ReadingsTestTemplate(TestTemplate):
-            reading = record(str, identifier="reading")
             documents = (document,)
 
         class ReadingsSuite(Suite):
@@ -99,7 +103,7 @@ class AuthoringStory(unittest.TestCase):
         class ReadingsPlugin(Plugin):
             version = "1.0.0"
             suites = (ReadingsSuite,)
-            records = (ReadingsTestTemplate.reading,)
+            records = (reading,)
 
         bound = ReadingsPlugin()._suites[0].templates[0].documents[0].message.sections[0].cards[0].plot
         self.assertEqual(bound.x.transform.at.record_type, "readings.reading")
@@ -123,10 +127,12 @@ class AuthoringStory(unittest.TestCase):
             async def sample(self, ctx: dokime_sdk.operations.Context) -> int:
                 return 1
 
+        reading = record(int, identifier="example.reading")
+
         class TrackingTestTemplate(TestTemplate):
-            uses_streams = (TrackingTestTemplateStatus,)
+            streams = (TrackingTestTemplateStatus,)
+            records = (reading,)
             identifier = "example.layout.tracking"
-            reading = record(int, identifier="example.reading")
             question = prompt("Continue?", identifier="example.question")
             documents = (Document("Report").id("example.report"),)
 
@@ -135,7 +141,7 @@ class AuthoringStory(unittest.TestCase):
                 pass
 
             @materialize
-            def materialize(self, case: Materialization, parameters: Mapping[str, Scalar]) -> None:
+            def materialize(self, case: Materialization, parameters: Parameters) -> None:
                 case.step("Read", self.take, identifier="example.channel")
 
         class LayoutSuite(Suite):
@@ -154,7 +160,7 @@ class AuthoringStory(unittest.TestCase):
             identifier = "example"
             version = "1.0.0"
             suites = (LayoutSuite,)
-            records = (TrackingTestTemplate.reading,)
+            records = (reading,)
             operations = (measure, read)
             observers = (TrackingTestTemplateStatus, QualifiedPluginSystem)
 
@@ -162,7 +168,7 @@ class AuthoringStory(unittest.TestCase):
         template = plugin._suites[0].templates[0]
         self.assertEqual(plugin._suites[0].identifier, "example.layout")
         self.assertEqual(template.identifier, "example.layout.tracking")
-        self.assertEqual(template.resolve(TrackingTestTemplate.reading), "example.reading")
+        self.assertEqual(template.resolve(reading), "example.reading")
         self.assertEqual(template.resolve(TrackingTestTemplate.question), "example.question")
         self.assertEqual(template.resolve(TrackingTestTemplate.take), "example.take")
         self.assertEqual(template.resolve(TrackingTestTemplateStatus), "example.status")
@@ -237,27 +243,28 @@ class AuthoringStory(unittest.TestCase):
         template = plugin._suites[0].templates[0]
         self.assertEqual(plugin.identifier, "example")
         self.assertEqual(template.identifier, "example.capture.confirmation")
-        self.assertEqual(template.resolve(ConfirmationTestTemplate.confirmation), "example.confirmation")
+        self.assertEqual(template.resolve(CONFIRMATION), "example.confirmation")
         self.assertEqual(template.resolve(ConfirmationTestTemplate().confirm), "example.capture.confirmation.confirm")
         self.assertIsNone(ConfirmationTestTemplate.identifier)
-        self.assertEqual(ConfirmationTestTemplate.confirmation.identifier, "confirmation")
+        self.assertEqual(CONFIRMATION.identifier, "confirmation")
 
         class OtherSuite(Suite):
             templates: ClassVar[list[type[TestTemplate]]] = [ConfirmationTestTemplate]
 
         class OtherPlugin(ExamplePlugin):
             suites: ClassVar[list[type[Suite]]] = [OtherSuite]
-            records = (ConfirmationTestTemplate.confirmation,)
+            records = (CONFIRMATION,)
 
         other = OtherPlugin()._suites[0].templates[0]
-        self.assertEqual(other.resolve(ConfirmationTestTemplate.confirmation), "other.confirmation")
+        self.assertEqual(other.resolve(CONFIRMATION), "other.confirmation")
         self.assertEqual(template.identifier, "example.capture.confirmation")
         self.assertRaises(ValueError, other.resolve, "other.confirmation")
 
     def test_acronyms_suffixes_and_local_overrides(self) -> None:
+        reading = record(int, identifier="rms")
+
         class ReadHTTPVoltageTestTemplate(TestTemplate):
             label = "Explicit Label"
-            reading = record(int, identifier="rms")
 
             @step("Read", identifier="take")
             async def measure(self, ctx: dokime_sdk.templates.Context) -> None:
@@ -268,7 +275,7 @@ class AuthoringStory(unittest.TestCase):
 
         class HTTPPlugin(ExamplePlugin):
             suites: ClassVar[list[type[Suite]]] = [HTTPAccuracySuite]
-            records = (ReadHTTPVoltageTestTemplate.reading,)
+            records = (reading,)
 
         plugin = HTTPPlugin()
         bound = plugin._suites[0]
@@ -277,7 +284,7 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(bound.identifier, "http.http_accuracy")
         self.assertEqual(bound.label, "HTTP Accuracy")
         self.assertEqual(template.identifier, "http.http_accuracy.read_http_voltage")
-        self.assertEqual(template.resolve(ReadHTTPVoltageTestTemplate.reading), "http.rms")
+        self.assertEqual(template.resolve(reading), "http.rms")
         self.assertEqual(template.resolve(ReadHTTPVoltageTestTemplate.measure), "http.http_accuracy.read_http_voltage.take")
 
     def test_duplicate_empty_invalid_and_reused_members_fail(self) -> None:
@@ -288,25 +295,38 @@ class AuthoringStory(unittest.TestCase):
 
         class DuplicatePlugin(ExamplePlugin):
             suites: ClassVar[list[type[Suite]]] = [CaptureSuite, CaptureSuite]
-            records = (
-                ConfirmationTestTemplate.confirmation,
-                ConfirmationTestTemplate.confirmation,
-            )
+            records = (CONFIRMATION, CONFIRMATION)
 
         self.assertRaises(ValueError, DuplicatePlugin)
 
+    def test_templates_refuse_declarations_outside_their_slots(self) -> None:
+        class Reading(Observer[int]):
+            pass
+
+        for member, slot in (
+            (Parameter.flag("Bare"), "Parameters Class"),
+            (record(int, identifier="bare"), "records"),
+            (Stream("peer.bare"), "streams"),
+            (Reading, "streams"),
+        ):
+            template = type("BareTestTemplate", (TestTemplate,), {"bare": member})
+            suite = type("BareSuite", (Suite,), {"templates": (template,)})
+            self.assertRaisesRegex(ValueError, f"Template's {slot}", type("BarePlugin", (ExamplePlugin,), {"suites": (suite,)}))
+
     def test_materialization_uses_a_pure_instance_and_immutable_inputs(self) -> None:
+        class ChannelsParameters(Parameters):
+            channels = Parameter.list("Channels", int)
+
         class ChannelsTestTemplate(TestTemplate):
+            parameters = ChannelsParameters
+
             @step("Read")
             async def read(self, ctx: dokime_sdk.templates.Context, *, channel: int) -> None:
                 pass
 
             @materialize
-            def channels(self, case: Materialization, parameters: Mapping[str, Scalar]) -> None:
-                channels = parameters["channels"]
-                if not isinstance(channels, list):
-                    raise TypeError("Materialize Channels: Supply a List")
-                for channel in channels:
+            def channels(self, case: Materialization, parameters: ChannelsParameters) -> None:
+                for channel in parameters.channels:
                     case.step("Read", self.read, identifier=f"read_{channel}", channel=channel)
 
         class ChannelsSuite(Suite):

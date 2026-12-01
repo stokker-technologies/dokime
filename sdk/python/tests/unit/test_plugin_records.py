@@ -11,6 +11,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from harmos import plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
+import dokime_sdk.templates
 from dokime_sdk import Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
@@ -23,11 +24,11 @@ EVENT = record(int, identifier="event", label="Event")
 
 
 class CaptureTestTemplate(TestTemplate):
-    event = EVENT
+    records = (EVENT,)
 
 
 class InspectTestTemplate(TestTemplate):
-    event = EVENT
+    pass
 
 
 class CaptureSuite(Suite):
@@ -75,7 +76,19 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
         self.assertEqual([item.metadata.identifier for item in records], ["event.event"])
         for template in owner._suites[0].templates:
             self.assertEqual(template.resolve(EVENT), "event.event")
-            self.assertFalse(hasattr(template, "records"))
+
+    async def test_templates_write_only_listed_records_the_plugin_declares(self) -> None:
+        owner = EventPlugin()
+        transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
+        inspect = dokime_sdk.templates.Context(transport, owner, {}, owner._suites[0].templates[1])
+        with self.assertRaisesRegex(ValueError, "Template's records"):
+            await inspect.record(EVENT, 1)
+
+        class UndeclaredPlugin(Plugin):
+            version = "1.0.0"
+            suites = (CaptureSuite,)
+
+        self.assertRaisesRegex(ValueError, "Plugin's records", UndeclaredPlugin)
 
     async def test_observer_record_calls_leave_recipient_selection_to_the_host(self) -> None:
         owner = EventPlugin()

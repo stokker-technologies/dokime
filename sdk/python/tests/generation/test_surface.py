@@ -22,13 +22,15 @@ import dokime_sdk.operations
 import dokime_sdk.templates
 from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
 from dokime_sdk.operations import Context, Resource, Setting, Settings, StreamSubscription, Visibility, operation
-from dokime_sdk.templates import TestTemplate, criterion, record, step
+from dokime_sdk.templates import Parameter, Parameters, TestTemplate, criterion, record, step
 
 # Type Checking Imports
 
 # === Public Exports === #
 
 # === Constants === #
+
+CONFIRMATION = record(bool, identifier="confirmation")
 
 # === Types === #
 
@@ -46,18 +48,25 @@ class RemoteApi(Resource):
         assert_type(await ctx.secret("api_token"), str)
 
 
+class ConfirmationParameters(Parameters):
+    attempts = Parameter.integer("Attempts", default=1)
+
+
 class ConfirmationTestTemplate(TestTemplate):
-    confirmation = record(bool, identifier="confirmation")
+    parameters = ConfirmationParameters
+    records = (CONFIRMATION,)
 
     @step("Confirm")
     async def confirm(self, ctx: dokime_sdk.templates.Context) -> None:
         assert_type(await ctx.prompt("Continue?", choices=["Yes", "No"]), str)
-        await ctx.record(self.confirmation, True)
-        assert_type(await ctx.records(self.confirmation, step=self.confirm).last(), bool)
+        assert_type(ConfirmationParameters.attempts, Parameter[int])
+        assert_type(ctx.parameters(ConfirmationParameters).attempts, int)
+        await ctx.record(CONFIRMATION, True)
+        assert_type(await ctx.records(CONFIRMATION, step=self.confirm).last(), bool)
 
     @criterion("Confirmed")
     async def confirmed(self, ctx: dokime_sdk.templates.Context) -> bool:
-        return await ctx.records(self.confirmation, step=self.confirm).last()
+        return await ctx.records(CONFIRMATION, step=self.confirm).last()
 
 
 class CaptureSuite(Suite):
@@ -67,7 +76,7 @@ class CaptureSuite(Suite):
 class ExamplePlugin(Plugin):
     version = "1.0.0"
     suites = (CaptureSuite,)
-    records = (ConfirmationTestTemplate.confirmation,)
+    records = (CONFIRMATION,)
 
 
 # === Public Functions === #
@@ -107,7 +116,7 @@ async def client_surface(client: Client) -> None:
             assert_type(progress, Progress)
         assert_type(await execution.seal(), Outcome)
         assert_type(await execution.evidence(), bytes)
-        async for row in execution.records(ConfirmationTestTemplate.confirmation).follow():
+        async for row in execution.records(CONFIRMATION).follow():
             assert_type(row.value, bool)
         samples = execution.samples("example.counter", row_type=Int64Value)
         assert_type(await samples.last(), Int64Value)

@@ -30,10 +30,9 @@ from dokime_sdk._generated.proto.model.v1.suites_pb2 import TestCaseTemplate
 
 # Local Imports
 from ._generated.proto.model.v1.execution_pb2 import Step as StepMessage
-from ._generated.proto.model.v1.parameters_pb2 import Parameter as ParameterMessage
 from ._generated.proto.model.v1.prompts_pb2 import PROMPT_ARCHETYPE_CHOICE, Prompt
 from ._generated.proto.model.v1.suites_pb2 import Suite as SuiteMessage
-from ._parameters import Parameter
+from ._parameters import Parameter, Parameters
 from ._payloads import Payload, message_type
 from ._values import Scalar, encode
 
@@ -145,8 +144,9 @@ class _Template:
     identifier: str | None = None
     steps: Sequence[Step] = ()
     criteria: Sequence[Criterion] = ()
-    uses_streams: Sequence[type[Observer[Any]] | Stream[Any]] = ()
-    parameters: Sequence[ParameterMessage] = ()
+    parameters: type[Parameters] | None = None
+    streams: Sequence[type[Observer[Any]] | Stream[Any]] = ()
+    records: Sequence[Record[Any]] = ()
     documents: Sequence["Document"] = ()
     files: Sequence[FileParameter] = ()
     prompts: Sequence[PromptDeclaration] = field(init=False)
@@ -160,7 +160,15 @@ class _Template:
         self._methods = {}
         for cls in reversed(self.instance.__mro__):
             self._methods.update(vars(cls))
-        self.parameters = tuple(member._definition() for member in self._methods.values() if isinstance(member, Parameter))
+        for member in self._methods.values():
+            if isinstance(member, Parameter):
+                raise ValueError("Declare Parameter: Move It to the Template's Parameters Class")
+            if isinstance(member, Record):
+                raise ValueError("Declare Record: List It in the Template's records")
+            if isinstance(member, Stream) or isinstance(member, type) and issubclass(member, Observer):
+                raise ValueError("Declare Stream: List It in the Template's streams")
+        if self.parameters is not None and not (isinstance(self.parameters, type) and issubclass(self.parameters, Parameters)):
+            raise TypeError("Build Template: Declare a Parameters Subclass in parameters")
         self.steps = tuple(self.steps) + tuple(
             method.__dokime_step__ for method in self._methods.values() if hasattr(method, "__dokime_step__")
         )
@@ -168,8 +176,8 @@ class _Template:
             method.__dokime_criterion__ for method in self._methods.values() if hasattr(method, "__dokime_criterion__")
         )
         if any(hasattr(method, "__dokime_stream__") for method in self._methods.values()):
-            raise ValueError("Declare Stream: Place Producers on the Plugin and Select Them With uses_streams")
-        for stream in self.uses_streams:
+            raise ValueError("Declare Stream: Place Producers on the Plugin and Select Them With streams")
+        for stream in self.streams:
             if isinstance(stream, type) and issubclass(stream, Observer):
                 continue
             if (
@@ -190,7 +198,7 @@ class _Template:
         bound._lifecycle = {name: build_identifier(name, prefix=bound.identifier) for name in ("materialize", "initialize", "cleanup")}
         bound._prompts = {}
         stream_ids = {}
-        for stream in self.uses_streams:
+        for stream in self.streams:
             if isinstance(stream, type):
                 local = build_identifier(stream.__name__, stream.identifier, class_name=True)
                 identity = build_identifier(stream.__name__, stream.identifier, prefix=root, class_name=True)
@@ -257,7 +265,7 @@ class _Template:
 
     def resolve(self, declaration: object) -> str:
         member = getattr(declaration, "__func__", declaration)
-        if isinstance(member, Stream) and any(member is stream for stream in self.uses_streams):
+        if isinstance(member, Stream) and any(member is stream for stream in self.streams):
             assert member.identifier is not None
             return member.identifier
         identity = self._identifiers.get(id(member))
@@ -270,7 +278,7 @@ class _Template:
             metadata={"identifier": self.identifier, "label": self.label or build_label(self.instance.__name__)},
             materialize=self._lifecycle["materialize"],
             cleanup=self._lifecycle["cleanup"],
-            parameters=self.parameters,
+            parameters=[item._definition() for item in (self.parameters or Parameters)._fields().values()],
             files=self.files,
             documents=[item.message for item in self.documents],
         )
@@ -289,7 +297,7 @@ class _Template:
         case = Materialization(self, parameters)
         custom = next((method for method in self._methods.values() if getattr(method, "__dokime_materialize__", False)), None)
         if custom is not None:
-            result = custom(self.instance(), case, case.parameters)
+            result = custom(self.instance(), case, (self.parameters or Parameters)(case.parameters))
             if inspect.isawaitable(result):
                 if inspect.iscoroutine(result):
                     result.close()
@@ -307,7 +315,9 @@ class TestTemplate:
     label: ClassVar[str | None] = None
     files: ClassVar[Sequence[FileParameter]] = ()
     documents: ClassVar[Sequence["Document"]] = ()
-    uses_streams: ClassVar[Sequence[type[Observer[Any]] | Stream[Any]]] = ()
+    parameters: ClassVar[type[Parameters] | None] = None
+    streams: ClassVar[Sequence[type[Observer[Any]] | Stream[Any]]] = ()
+    records: ClassVar[Sequence[Record[Any]]] = ()
 
     def __init__(self) -> None:
         pass
@@ -347,7 +357,7 @@ class Materialization:
         self.parameters: Mapping[str, Scalar] = MappingProxyType(deepcopy(parameters))
         self.message = TestCase(
             parameters={key: encode(value) for key, value in parameters.items()},
-            streams=list(dict.fromkeys(template.resolve(item) for item in template.uses_streams)),
+            streams=list(dict.fromkeys(template.resolve(item) for item in template.streams)),
         )
         self.bindings: dict[tuple[str, str], tuple[Callable[..., object], dict[str, object]]] = {}
 
@@ -519,7 +529,9 @@ def bind_suite(declaration: type[Suite], prefix: str, record_ids: Mapping[str, s
             item.identifier,
             files=tuple(deepcopy(item.files)),
             documents=tuple(item.documents),
-            uses_streams=tuple(item.uses_streams),
+            parameters=item.parameters,
+            streams=tuple(item.streams),
+            records=tuple(item.records),
         ).bind(identity, prefix, record_ids)
         templates.append(template)
     return _Suite(identity, tuple(templates), declaration.label or build_label(declaration.__name__))

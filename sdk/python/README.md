@@ -24,7 +24,7 @@ reach shared plugin state through `ctx.plugin`.
 registration below its identifier: `LayoutSuite` / `TrackingTestTemplate.status`
 in `ExamplePlugin` registers `example.layout.tracking.status`. Explicit local
 identifiers follow the same rule; `example.status` stays `example.status`.
-`uses_streams` and qualified document queries
+Template `streams` and qualified document queries
 keep their identifiers as written.
 
 ## Operation Calls
@@ -106,19 +106,35 @@ bounds. `choices=(...)` and `required=True` project into the library declaration
 
 ## Declarations
 
+A template declares its inputs and evidence in three slots: `parameters` names one
+`Parameters` class, `streams` lists observer classes and qualified streams, and
+`records` lists the records its handlers write. Parameter fields are inherited and
+overridden like settings fields. Steps, criteria, `initialize` and `cleanup` read typed
+values with `ctx.parameters(ConnectionParameters)`; a custom `@materialize` handler
+receives the same instance. Plugin start refuses a `Parameter`, `Record`, `Stream` or
+observer class declared directly on the template body.
+
 ```python
-class ConnectionTestTemplate(TestTemplate):
+READING = record(int, identifier="reading")
+
+
+class ConnectionParameters(Parameters):
     serial = Parameter.text("Serial", required=True)
     channels = Parameter.list("Channels", int, default=[1, 2], min_items=1, max_items=8)
     mode = Parameter.text("Mode", choices=("fast", "slow"), default="fast")
 
+
+class ConnectionTestTemplate(TestTemplate):
+    parameters = ConnectionParameters
+    records = (READING,)
+
     @step("Connect")
     async def connect(self, ctx):
-        serial = ctx.parameter(ConnectionTestTemplate.serial)
+        serial = ctx.parameters(ConnectionParameters).serial
+        await ctx.record(READING, 1)
 
 
-reading = record(int, identifier="reading")
-Section("Readings").repeat(reading.field(), order_by=reading.field().max()).traceability()
+Section("Readings").repeat(READING.field(), order_by=READING.field().max()).traceability()
 time_series(field("measurement.samples", "value")).markers("reading")
 ```
 
@@ -126,7 +142,7 @@ Import these authoring values from `dokime_sdk.templates`. Document record field
 require an explicit record identifier; the plugin qualifies record references and markers. Observer and window payloads preserve proto3 optional field presence, including explicit zero values.
 Observers are plugin-owned classes. The library starts a fresh instance when sampling demand
 begins and calls its optional `close()` when the last sampling scope stops. Templates select
-classes in `uses_streams`; optional observer `plots` are placed explicitly in template documents.
+classes in `streams`; optional observer `plots` are placed explicitly in template documents.
 An observer uses an operation context and may publish plugin records to the call's capturing executions.
 
 ```python
@@ -143,7 +159,7 @@ class Temperature(Observer[float]):
 
 
 class Capture(TestTemplate):
-    uses_streams = (Temperature,)
+    streams = (Temperature,)
 
 
 class MeasurementsPlugin(Plugin):
@@ -192,8 +208,8 @@ class ExamplePlugin(Plugin):
 ```
 
 Structured `OperationError` values retain their classification and recovery action.
-Declare shared records with `records = (EVENT,)`, where `EVENT = record(int, identifier="event")`.
-Templates and observers write the same contract with `await ctx.record(EVENT, value)`.
+Declare every record once on the plugin with `records = (EVENT,)`, where `EVENT = record(int, identifier="event")`.
+Observers write it with `await ctx.record(EVENT, value)`; a template writes it only after listing it in its own `records`.
 An observer write reaches every execution capturing that call and no other execution.
 
 Setting bounds are inclusive and use the default's value type. The library

@@ -12,13 +12,12 @@
 # === Imports === #
 
 # Standard Library Imports
-from collections.abc import Mapping
 
 # isort: split
 
 # Third Party Imports
-from dokime_sdk import Scalar, operations
-from dokime_sdk.templates import Context, Materialization, Observer, Parameter, TestTemplate, Window, materialize, step
+from dokime_sdk import operations
+from dokime_sdk.templates import Context, Materialization, Observer, Parameter, Parameters, TestTemplate, Window, materialize, step
 from google.protobuf.message import Message
 
 # isort: split
@@ -53,19 +52,22 @@ class Burst(Observer[Message]):
         return sampling.counter(window)
 
 
+class ThermalLoadParameters(Parameters):
+    burst = Parameter.flag("Burst", default=False, required=False)
+
+
 class ThermalLoadTestTemplate(TestTemplate):
     identifier = "load"
     label = "Thermal Load"
-    burst = Parameter.flag("Burst", default=False, required=False)
-    uses_streams = (*CHANNELS, Burst)
+    parameters = ThermalLoadParameters
+    streams = (*CHANNELS, Burst)
 
     async def initialize(self, ctx: Context) -> None:
         await ctx.progress(0, 1, label="Hold")
 
     @materialize
-    def select(self, case: Materialization, parameters: Mapping[str, Scalar]) -> None:
-        burst = parameters["burst"]
-        retained = [stream for stream in case.message.streams if stream.endswith(".burst") == burst]
+    def select(self, case: Materialization, parameters: ThermalLoadParameters) -> None:
+        retained = [stream for stream in case.message.streams if stream.endswith(".burst") == parameters.burst]
         del case.message.streams[:]
         case.message.streams.extend(retained)
         case.step("Hold", self.hold)
