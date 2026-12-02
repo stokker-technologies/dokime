@@ -15,14 +15,9 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 
-# Third Party Imports
-from google.protobuf.json_format import MessageToDict
-from google.protobuf.struct_pb2 import Struct
-
 # Local Imports
 from dokime_sdk import Plugin
-from dokime_sdk._generated.proto.model.v1.metadata_pb2 import Metadata
-from dokime_sdk.operations import Context, OperationError, operation
+from dokime_sdk.operations import Context, Model, OperationError, Request, operation
 
 # Type Checking Imports
 
@@ -35,28 +30,42 @@ from dokime_sdk.operations import Context, OperationError, operation
 # === Classes === #
 
 
+class Site(Model):
+    text: str
+    number: float | None
+
+
+class Probe(Model):
+    identifier: str
+    label: str
+    tags: list[str]
+    site: Site | None
+    origin: Site | None
+
+
+class Describe(Request[Probe]):
+    identifier: str
+    site: Site | None
+
+
+class Relay(Request[Probe]):
+    identifier: str
+    site: Site | None
+
+
 @operation("probe.describe")
-async def describe(ctx: Context, request: Metadata) -> Metadata:
-    return Metadata(
-        identifier=request.identifier, label=f"Probe {request.identifier}", attributes=request.attributes, created_at=request.created_at
-    )
+async def describe(ctx: Context, request: Describe) -> Probe:
+    return Probe(identifier=request.identifier, label=f"Probe {request.identifier}", tags=[], site=request.site, origin=None)
 
 
 @operation("probe.relay")
-async def relay(ctx: Context, request: Struct) -> Struct:
-    reply = Struct()
-    reply.update(await ctx.operation("probe.describe", MessageToDict(request)))
-    return reply
-
-
-@operation("probe.double")
-async def double(ctx: Context, value: float) -> float:
-    return value * 2
+async def relay(ctx: Context, request: Relay) -> Probe:
+    return await ctx.operation(Describe(identifier=request.identifier, site=request.site))
 
 
 class ProbePlugin(Plugin):
     version = "1.0.0"
-    operations = (describe, relay, double)
+    operations = (describe, relay)
 
 
 class ClientOperationStory(IsolatedAsyncioTestCase):
@@ -69,18 +78,15 @@ class ClientOperationStory(IsolatedAsyncioTestCase):
         await host.client.plugins.register(ProbePlugin())
 
         # Replies Use Proto Field Names With Every Field Present; Unset Messages Read as null.
-        request = {"identifier": "bench", "attributes": {"site": {"text": "lab"}}, "created_at": "2026-11-23T08:00:00Z"}
+        request = {"identifier": "bench", "site": {"text": "lab"}}
         reply = await host.client.operation("probe.describe", request)
-        self.assertEqual((reply["label"], reply["description"], reply["tags"]), ("Probe bench", "", []))
-        self.assertEqual((reply["created_at"], reply["updated_at"]), ("2026-11-23T08:00:00Z", None))
-        self.assertEqual((reply["attributes"]["site"]["text"], reply["attributes"]["site"]["number"]), ("lab", None))
+        self.assertEqual((reply["label"], reply["tags"], reply["site"]["text"], reply["origin"]), ("Probe bench", [], "lab", None))
 
-        # The Same Call Made by a Plugin Returns the Same Dict; Scalars Travel as {"value": ...}.
+        # The Plugin Relays the Request to Its Own Operation as a Typed Call; the Client Reads the Same Dict.
         self.assertEqual(await host.client.operation("probe.relay", request), reply)
-        self.assertEqual(await host.client.operation("probe.double", {"value": 1.5}), {"value": 3.0})
 
         # Host Operations Answer Through Their gRPC Projection.
-        discovered = await host.client.operation("dokime.host.v1.Operations/Get", {"id": "probe.double"})
+        discovered = await host.client.operation("dokime.host.v1.Operations/Get", {"id": "probe.relay"})
         self.assertEqual(discovered["operation"]["owner"], "probe")
 
         # Unknown Identifiers and Mistyped Requests Are Refused With an Action.

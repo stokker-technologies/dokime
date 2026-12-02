@@ -35,6 +35,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import (
     InstanceSamplesResponse,
 )
 from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
+from harmos._payloads import encode
 
 import dokime_sdk.operations
 
@@ -55,6 +56,14 @@ from dokime_sdk.templates import Context, Observer, TestTemplate, Window, criter
 # === Classes === #
 
 
+class Poll(dokime_sdk.operations.Request[None]):
+    disconnected: bool
+
+
+class Fail(dokime_sdk.operations.Request[None]):
+    pass
+
+
 class PlainValueStory(unittest.IsolatedAsyncioTestCase):
     async def test_plugin_failure_mapper_runs_once_on_the_library_carrier(self) -> None:
         mapped: list[Exception] = []
@@ -66,8 +75,8 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             return None
 
         @operation("example.read", visibility=Visibility.PUBLIC)
-        async def read(ctx: dokime_sdk.operations.Context, disconnected: bool) -> bool:
-            if disconnected:
+        async def read(ctx: dokime_sdk.operations.Context, request: Poll) -> None:
+            if request.disconnected:
                 raise ConnectionError("Device Is Disconnected")
             raise ValueError("Invalid Channel")
 
@@ -95,7 +104,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                             operation="example.read",
                             invocation="read",
                             attempt=1,
-                            payload=BoolValue(value=disconnected).SerializeToString(),
+                            payload=encode(Poll(disconnected=disconnected)).SerializeToString(),
                         )
                     )
                 )
@@ -226,7 +235,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
 
     async def test_author_failures_keep_classification_and_causes_on_the_carrier(self) -> None:
         @operation("example.failure", visibility=Visibility.PUBLIC)
-        async def fail(ctx: dokime_sdk.operations.Context, request: bool) -> bool:
+        async def fail(ctx: dokime_sdk.operations.Context, request: Fail) -> None:
             raise OperationError(
                 Failure(
                     classification="CLASSIFICATION_TRANSIENT",
@@ -258,13 +267,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         )
         call = invoke()
         try:
-            await call.write(
-                InstanceInvokeRequest(
-                    request=Request(
-                        operation="example.failure", payload=BoolValue(value=True).SerializeToString(), invocation="failure", attempt=1
-                    )
-                )
-            )
+            await call.write(InstanceInvokeRequest(request=Request(operation="example.failure", invocation="failure", attempt=1)))
             response = await call.read()
             assert isinstance(response, InstanceInvokeResponse)
             failure = response.response.failure

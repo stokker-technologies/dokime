@@ -44,9 +44,11 @@ PUBLIC_HOMES = {
     "operations": frozenset(
         [
             "Context",
+            "Model",
             "OperationError",
             "OperationPolicy",
             "Payload",
+            "Request",
             "RetryPolicy",
             "Resource",
             "Secret",

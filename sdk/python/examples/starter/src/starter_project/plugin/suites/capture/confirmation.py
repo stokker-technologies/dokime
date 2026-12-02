@@ -18,6 +18,7 @@ from dokime_sdk import operations
 from dokime_sdk.templates import Context, Observer, TestTemplate, criterion, record, step
 
 # Local Imports
+from starter_project.plugin.operations.echo import Echo
 
 # Type Checking Imports
 
@@ -51,8 +52,8 @@ class ConfirmationTestTemplate(TestTemplate):
     async def confirm(self, ctx: Context) -> None:
         answer = await ctx.prompt("Continue?", choices=["Yes", "No"])
         log.info("Operator Answered %s", answer)
-        reply = await ctx.operation("example.echo", {"confirmed": answer == "Yes"})
-        await ctx.record(CONFIRMATION, reply["confirmed"])
+        reply = await ctx.operation(Echo(confirmed=answer == "Yes"))
+        await ctx.record(CONFIRMATION, reply.confirmed)
 
     @criterion("Confirmed")
     async def confirmed(self, ctx: Context) -> bool:

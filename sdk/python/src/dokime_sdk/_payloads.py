@@ -18,6 +18,7 @@ from typing import Any, cast
 # Third Party Imports
 from google.protobuf.message import Message
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int64Value, StringValue
+from harmos import plugin
 
 # Local Imports
 
@@ -33,6 +34,15 @@ from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int64Value, Str
 type Payload = Message | bool | str | int | float
 
 # === Classes === #
+
+
+class Model(plugin.Model, package="dokime.user"):
+    """An Operation Payload Whose Fields Become Protobuf Fields in Declaration Order, Like the Rust Message Derive."""
+
+
+class Request[R: Model | None](plugin.Request[R], Model, package="dokime.user"):
+    """An Operation Request Answered by the `R` Model; `Request[None]` Answers With No Payload."""
+
 
 # === Public Functions === #
 
