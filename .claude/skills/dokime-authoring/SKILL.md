@@ -138,6 +138,8 @@ Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
 handler annotates its `Request` class and returns that reply. Call the plugin's own
 operations typed, as in `await ctx.operation(Measure(channel=1))`; call operations
 other plugins serve by identifier with a dict, which returns a dict.
+Record, observer and stream rows take `Model` classes too; prefer them to hand-written
+protobuf messages. Queries and subscriptions return the declared row type.
 Do not redirect Python environments or require context managers.
 
 ## C#

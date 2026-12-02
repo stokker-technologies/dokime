@@ -412,6 +412,8 @@ class Plugin:
         nanoseconds = round(interval_ms * 1_000_000)
         duration = Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000)
         if declaration.columns is not None:
+            if not issubclass(declaration.columns, Message):
+                raise TypeError(f"Declare Window Observer {identity}: Supply columns as a Protobuf Message; Models Declare Only Rows")
             return window_observer(
                 identity,
                 columns=declaration.columns,

@@ -77,11 +77,7 @@ async def journey(phase: str, url: str, expected: Path) -> None:
         records = await execution.records(
             "thermal.door", row_type=Door
         ).read()
-        assert len(records) == 1
-        assert (
-            records[0].value.SerializeToString()
-            == Door(closed=True).SerializeToString()
-        )
+        assert [record.value for record in records] == [Door(closed=True)]
         samples = await execution.samples(
             "thermal.temperature", row_type=Temperature
         ).collect()
@@ -90,9 +86,8 @@ async def journey(phase: str, url: str, expected: Path) -> None:
             2_000_000_000,
         ]
         # The Example Observer Approaches 84 °C From 23 °C on Each Granted Sample.
-        assert [sample.value.SerializeToString() for sample in samples] == [
-            Temperature(celsius=celsius).SerializeToString()
-            for celsius in (38.25, 49.6875)
+        assert [sample.value for sample in samples] == [
+            Temperature(celsius=celsius) for celsius in (38.25, 49.6875)
         ]
         retained = {
             "identifier": execution.identifier,
@@ -103,7 +98,7 @@ async def journey(phase: str, url: str, expected: Path) -> None:
                     row.identifier,
                     row.sequence,
                     row.timestamp_ns,
-                    row.value.SerializeToString().hex(),
+                    row.value.model_dump(),
                 )
                 for row in records
             ],
@@ -112,7 +107,7 @@ async def journey(phase: str, url: str, expected: Path) -> None:
                     row.identifier,
                     row.sequence,
                     row.timestamp_ns,
-                    row.value.SerializeToString().hex(),
+                    row.value.model_dump(),
                 )
                 for row in samples
             ],
