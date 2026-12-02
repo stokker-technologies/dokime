@@ -19,6 +19,7 @@ from typing import Any, cast
 from google.protobuf.message import Message
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int64Value, StringValue
 from harmos import plugin
+from harmos._payloads import decode, encode, message_class
 
 # Local Imports
 
@@ -31,7 +32,7 @@ from harmos import plugin
 
 # === Types === #
 
-type Payload = Message | bool | str | int | float
+type Payload = Model | Message | bool | str | int | float
 
 # === Classes === #
 
@@ -52,9 +53,11 @@ def message_type[T: Payload](row_type: type[T]) -> type[Message]:
     wrapper = wrappers.get(row_type)
     if wrapper is not None:
         return wrapper
+    if isinstance(row_type, type) and issubclass(row_type, Model):
+        return message_class(row_type)
     if isinstance(row_type, type) and issubclass(row_type, Message):
         return row_type
-    raise TypeError("Declare Payload: Supply bool, str, int, float or a Protobuf Message")
+    raise TypeError("Declare Payload: Supply bool, str, int, float, a Model or a Protobuf Message")
 
 
 def pack[T: Payload](row_type: type[T], value: T) -> Message:
@@ -62,12 +65,16 @@ def pack[T: Payload](row_type: type[T], value: T) -> Message:
         raise TypeError(f"Encode Payload: Supply a {row_type.__name__} Value")
     if isinstance(value, Message):
         return value
+    if isinstance(value, Model):
+        return encode(value)
     return message_type(row_type)(value=value)
 
 
 def unpack[T: Payload](row_type: type[T], message: Message) -> T:
     if not isinstance(message, message_type(row_type)):
         raise TypeError(f"Decode Payload: Supply the Declared {row_type.__name__} Message")
+    if issubclass(row_type, Model):
+        return cast(T, decode(row_type, message))
     value = message if issubclass(row_type, Message) else cast(Any, message).value
     return cast(T, value)
 

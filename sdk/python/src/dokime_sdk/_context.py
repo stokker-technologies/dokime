@@ -13,7 +13,7 @@
 # Standard Library Imports
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast, overload
 from uuid import uuid4
 
 # Third Party Imports
@@ -25,7 +25,7 @@ from harmos import plugin
 # Local Imports
 from . import _logs
 from ._generated.host import HostRoot
-from ._payloads import Model, Payload, Request, pack
+from ._payloads import Model, Payload, Request, message_type, pack, unpack
 from ._transport import refused
 
 # Type Checking Imports
@@ -96,15 +96,13 @@ class Context:
     def stop_requested(self) -> bool:
         return self._transport.wind_down_requested
 
-    async def subscribe[T: Message](self, stream: "Stream[T]", *, max_item_bytes: int) -> "StreamSubscription[T]":
+    async def subscribe[T: Payload](self, stream: "Stream[T]", *, max_item_bytes: int) -> "StreamSubscription[T]":
         await _logs.flush()
         identity = self._stream_identities.get(id(stream), stream.identifier)
         if identity is None:
             raise ValueError("Subscribe to Stream: Supply a Bound Stream Declaration or Its Explicit Identifier")
-        if not issubclass(stream.row, Message):
-            raise TypeError("Subscribe to Stream: Declare a Protobuf Row Type Supported by the Library")
-        subscription = await self._transport.subscribe(identity, stream.row, max_item_bytes=max_item_bytes)
-        return cast(StreamSubscription[T], subscription)
+        rows = await self._transport.subscribe(identity, message_type(stream.row), max_item_bytes=max_item_bytes)
+        return StreamSubscription(rows, stream.row)
 
     async def secret(self, identifier: str) -> str:
         declaration = next((item for item in self.plugin._secrets if item.identifier == identifier), None)
@@ -162,10 +160,23 @@ class Context:
         return cast(T, value)
 
 
-class StreamSubscription[T: Message](AsyncIterator[StreamRow[T] | Gap], Protocol):
+class StreamSubscription[T: Payload](AsyncIterator[StreamRow[T] | Gap]):  # type: ignore[type-var]  # ty: ignore[invalid-type-arguments]
+    """Subscribed Rows Decoded to the Stream's Row Type, Like Record and Sample Queries."""
+
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
-    async def close(self) -> None: ...
+    def __init__(self, rows: plugin.Subscription[Message], row: type[T]) -> None:
+        self._rows = rows
+        self._row = row
+
+    async def __anext__(self) -> StreamRow[T] | Gap:  # type: ignore[type-var]  # ty: ignore[invalid-type-arguments]
+        item = await anext(self._rows)
+        if isinstance(item, Gap):
+            return item
+        return StreamRow(unpack(self._row, item.value), item.source, item.received)  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
+
+    async def close(self) -> None:
+        await self._rows.close()
 
 
 # === Public Functions === #

@@ -61,7 +61,7 @@ class CounterObserver(Observer[Message]):
         return sampling.counter(window)
 
 
-class TemperatureObserver(Observer[Message]):
+class TemperatureObserver(Observer[Temperature]):
     identifier = "temperature"
     label = "Temperature [°C]"
     row = Temperature
@@ -70,7 +70,7 @@ class TemperatureObserver(Observer[Message]):
     def __init__(self) -> None:
         self.temperature_celsius = 23.0
 
-    def sample(self, ctx: operations.Context) -> Message:
+    def sample(self, ctx: operations.Context) -> Temperature:
         # Approach the Chamber Target on Each Granted Sample.
         self.temperature_celsius += (84.0 - self.temperature_celsius) * 0.25
         return Temperature(celsius=self.temperature_celsius)
@@ -109,13 +109,7 @@ class ThermalCycleTestTemplate(TestTemplate):
         stats = await ctx.statistics(TemperatureObserver, "celsius", step=self.hold)
         door = await ctx.records(DOOR, step=self.hold).last()
         maximum = stats.max
-        return (
-            stats.count > 0
-            and isinstance(maximum, (int, float))
-            and maximum <= self.target_celsius
-            and door is not None
-            and door.SerializeToString() == Door(closed=True).SerializeToString()
-        )
+        return stats.count > 0 and isinstance(maximum, (int, float)) and maximum <= self.target_celsius and door.closed
 
     async def cleanup(self, ctx: Context) -> None:
         log.info("Cleaned Up")
