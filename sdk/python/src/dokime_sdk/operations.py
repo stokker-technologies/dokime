@@ -19,18 +19,18 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import IntEnum
-from types import FunctionType
+from functools import partial
+from types import FunctionType, NoneType
 from typing import TYPE_CHECKING, Any, cast, get_type_hints
 
 # Third Party Imports
 import harmos
-from google.protobuf.message import Message
 from harmos import plugin
+from harmos._payloads import reply_type
 
 # Local Imports
-from . import _context, _logs, _messages
+from . import _context, _logs, _messages, _payloads
 from ._authoring import build_identifier
-from ._payloads import Payload, message_type, pack, unpack
 
 # Type Checking Imports
 if TYPE_CHECKING:
@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 
 Context = _context.Context
 StreamSubscription = _context.StreamSubscription
+Model = _payloads.Model
+Payload = _payloads.Payload
+Request = _payloads.Request
 
 OperationError = harmos.OperationError
 
@@ -306,7 +309,12 @@ def operation[F: Callable[..., object]](
             request = annotations[parameters[1].name]
             response = annotations["return"]
         except (KeyError, NameError, TypeError) as error:
-            raise TypeError("Declare Operation: Supply Resolvable Request and Result Payload Annotations") from error
+            raise TypeError("Declare Operation: Supply Resolvable Request and Reply Annotations") from error
+        if not isinstance(request, type) or not issubclass(request, Request):
+            raise TypeError("Declare Operation: Annotate the Request as a Request[Reply] Model")
+        reply = reply_type(request)
+        if response is not (NoneType if reply is None else reply):
+            raise TypeError(f"Declare Operation: Return {'None' if reply is None else reply.__name__}, the Reply of {request.__name__}")
         identity = identifier if identifier is not None else build_identifier(handler.__name__)
         if not isinstance(visibility, Visibility):
             raise TypeError("Declare Operation: Supply a Visibility Member")
@@ -316,18 +324,19 @@ def operation[F: Callable[..., object]](
             policy._validate(identity)
         if policy is not None and policy.retries is not None and not replay_safe:
             raise ValueError("Declare Operation: Mark Retried Operations replay_safe")
-        definition = plugin.Operation(
+        # The Plugin Qualifies the Identity, Then Harmos Declares the Request and Its Reply.
+        vars(handler)["__dokime_operation__"] = (
             identity,
-            message_type(request),
-            message_type(response),
-            cast(Any, visibility.value),
-            policy._definition() if policy is not None else None,
-            description,
-            replay_safe,
-            lane=lane,
+            partial(
+                plugin.operation,
+                request=request,
+                visibility=cast(Any, visibility.value),
+                policy=policy._definition() if policy is not None else None,
+                description=description,
+                replay_safe=replay_safe,
+                lane=lane,
+            ),
         )
-        vars(handler)["__dokime_operation__"] = definition
-        vars(handler)["__dokime_policy__"] = policy
         return handler
 
     return decorate
@@ -336,28 +345,14 @@ def operation[F: Callable[..., object]](
 # === Private Functions === #
 
 
-def _bind_operation(handler: Callable[..., object], owner: "Plugin", identifier: str) -> Callable[..., Awaitable[Message]]:
-    definition = cast(plugin.Operation[Message, Message], vars(handler)["__dokime_operation__"])
-    annotations = get_type_hints(handler)
-    parameters = tuple(inspect.signature(handler).parameters)
-    request_type = annotations[parameters[1]]
-    response_type = annotations["return"]
+def _bind_operation(handler: Callable[..., object], owner: "Plugin", identifier: str) -> Callable[..., Awaitable[Model | None]]:
+    _, declare = vars(handler)["__dokime_operation__"]
 
-    async def execute(adapter: object, transport: plugin.Context, request: Message) -> Message:
+    async def execute(adapter: object, transport: plugin.Context, request: Model) -> Model | None:
         context = Context(transport, owner)
-        result = await _logs.run(context, handler, context, unpack(request_type, request))
-        return pack(response_type, cast(Payload, result))
+        return cast(Model | None, await _logs.run(context, handler, context, request))
 
-    return plugin.operation(
-        identifier,
-        request=definition.request,
-        response=definition.response,
-        visibility=definition.visibility,
-        policy=definition.policy,
-        description=definition.description,
-        replay_safe=definition.replay_safe,
-        lane=definition.lane,
-    )(execute)
+    return declare(identifier)(execute)
 
 
 # === Entry Point === #

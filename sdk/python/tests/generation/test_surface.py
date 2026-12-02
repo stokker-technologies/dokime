@@ -21,7 +21,7 @@ from google.protobuf.wrappers_pb2 import Int64Value
 import dokime_sdk.operations
 import dokime_sdk.templates
 from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
-from dokime_sdk.operations import Context, Resource, Setting, Settings, StreamSubscription, Visibility, operation
+from dokime_sdk.operations import Context, Model, Request, Resource, Setting, Settings, StreamSubscription, Visibility, operation
 from dokime_sdk.templates import Parameter, Parameters, TestTemplate, criterion, record, step
 
 # Type Checking Imports
@@ -35,6 +35,18 @@ CONFIRMATION = record(bool, identifier="confirmation")
 # === Types === #
 
 # === Classes === #
+
+
+class Echoed(Model):
+    confirmed: bool
+
+
+class Echo(Request[Echoed]):
+    confirmed: bool
+
+
+class Reset(Request[None]):
+    pass
 
 
 class ConnectionSettings(Settings):
@@ -98,9 +110,9 @@ async def subscription_surface(ctx: dokime_sdk.operations.Context, stream: dokim
 
 
 @operation("example.echo", visibility=Visibility.PUBLIC)
-async def echo(ctx: dokime_sdk.operations.Context, request: str) -> str:
+async def echo(ctx: dokime_sdk.operations.Context, request: Echo) -> Echoed:
     assert_type(ctx.plugin, Plugin)
-    return request
+    return Echoed(confirmed=request.confirmed)
 
 
 async def client_surface(client: Client) -> None:
@@ -132,5 +144,7 @@ async def client_surface(client: Client) -> None:
 # === Entry Point === #
 
 
-async def operation_surface(ctx: dokime_sdk.operations.Context) -> None:
+async def operation_surface(ctx: dokime_sdk.operations.Context, step: dokime_sdk.templates.Context) -> None:
+    assert_type(await ctx.operation(Echo(confirmed=True)), Echoed)
+    assert_type(await step.operation(Reset()), None)
     assert_type(await ctx.operation("example.measure", {"channel": 1}), dict[str, Any])

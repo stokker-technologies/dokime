@@ -21,7 +21,7 @@ from typing import ClassVar
 from unittest.mock import Mock, patch
 
 # Third Party Imports
-from harmos import plugin
+from google.protobuf.struct_pb2 import Struct
 
 import dokime_sdk.operations
 import dokime_sdk.templates
@@ -29,7 +29,7 @@ import dokime_sdk.templates
 # Local Imports
 from dokime_sdk import Lane, Plugin, Scalar, Suite
 from dokime_sdk._generated.proto.model.v1.plots_pb2 import PLOT_KIND_HEAT_STRIP, REDUCTION_LAST
-from dokime_sdk.operations import OperationPolicy, RetryPolicy, Visibility, operation
+from dokime_sdk.operations import Model, OperationPolicy, Request, RetryPolicy, Visibility, operation
 from dokime_sdk.templates import (
     Document,
     Materialization,
@@ -57,6 +57,22 @@ CONFIRMATION = record(bool, label="Confirmation", identifier="confirmation")
 # === Types === #
 
 # === Classes === #
+
+
+class Voltage(Model):
+    volts: float
+
+
+class Measure(Request[Voltage]):
+    channel: int
+
+
+class Read(Request[Voltage]):
+    channel: int
+
+
+class Hold(Request[None]):
+    pass
 
 
 class ConfirmationTestTemplate(TestTemplate):
@@ -112,12 +128,12 @@ class AuthoringStory(unittest.TestCase):
 
     def test_plugin_root_qualifies_explicit_and_derived_members_once(self) -> None:
         @operation("measure")
-        async def measure(ctx: dokime_sdk.operations.Context, request: int) -> int:
-            return request
+        async def measure(ctx: dokime_sdk.operations.Context, request: Measure) -> Voltage:
+            return Voltage(volts=request.channel)
 
         @operation("example.read")
-        async def read(ctx: dokime_sdk.operations.Context, request: int) -> int:
-            return request
+        async def read(ctx: dokime_sdk.operations.Context, request: Read) -> Voltage:
+            return Voltage(volts=request.channel)
 
         class TrackingTestTemplateStatus(Observer[int]):
             identifier = "example.status"
@@ -186,8 +202,8 @@ class AuthoringStory(unittest.TestCase):
         instrument = Lane("instrument", serial=True)
 
         @operation("example.measure", lane=instrument)
-        async def measure(ctx: dokime_sdk.operations.Context, value: float) -> float:
-            return value
+        async def measure(ctx: dokime_sdk.operations.Context, request: Hold) -> None:
+            pass
 
         class LanePlugin(Plugin):
             version = "1.0.0"
@@ -350,23 +366,32 @@ class AuthoringStory(unittest.TestCase):
         )
         self.assertRaises(ValueError, case.step, "Duplicate", ChannelsTestTemplate.read, identifier="read_1")
 
-    def test_operation_typing_comes_from_annotations(self) -> None:
+    def test_operations_take_request_models_and_refuse_other_payloads(self) -> None:
+        # The Request Model Names Its Reply, and Both Declare Under the Dokime Package.
         @operation(visibility=Visibility.PUBLIC)
-        async def readVoltage(ctx: dokime_sdk.operations.Context, request: int) -> bool:
-            return request > 0
+        async def readVoltage(ctx: dokime_sdk.operations.Context, request: Measure) -> Voltage:
+            return Voltage(volts=request.channel)
 
         class TypedPlugin(ExamplePlugin):
             operations: ClassVar[list[Callable[..., object]]] = [readVoltage]
 
-        self.assertIsInstance(vars(readVoltage)["__dokime_operation__"], plugin.Operation)
         declaration = next(item for item in TypedPlugin().declarations().operations if item.id == "typed.read_voltage")
-        self.assertEqual(declaration.request, "google.protobuf.Int64Value")
-        self.assertEqual(declaration.response, "google.protobuf.BoolValue")
+        self.assertEqual((declaration.request, declaration.response), ("dokime.user.Measure", "dokime.user.Voltage"))
 
-        async def ambiguous(ctx: dokime_sdk.operations.Context, request: int | str) -> bool:
-            return True
+        # Scalars, Protobuf Messages and Plain Models Are Not Requests, and Handlers Return Exactly the Declared Reply.
+        async def handler(ctx: dokime_sdk.operations.Context, request: object) -> object:
+            return None
 
-        self.assertRaises(TypeError, operation(visibility=Visibility.PUBLIC), ambiguous)
+        for request, reply, action in (
+            (int, int, r"Annotate the Request as a Request\[Reply\] Model"),
+            (Struct, Struct, r"Annotate the Request as a Request\[Reply\] Model"),
+            (Voltage, Voltage, r"Annotate the Request as a Request\[Reply\] Model"),
+            (Measure | None, Voltage, r"Annotate the Request as a Request\[Reply\] Model"),
+            (Measure, None, "Return Voltage, the Reply of Measure"),
+            (Hold, Voltage, "Return None, the Reply of Hold"),
+        ):
+            handler.__annotations__ = {"ctx": dokime_sdk.operations.Context, "request": request, "return": reply}
+            self.assertRaisesRegex(TypeError, f"^Declare Operation: {action}$", operation(), handler)
 
     def test_policy_has_one_retry_source_and_requires_replay_safety(self) -> None:
         policy = OperationPolicy(retries=RetryPolicy(2, timedelta(milliseconds=100)))
