@@ -144,7 +144,7 @@ async def client_surface(client: Client) -> None:
 # === Entry Point === #
 
 
-async def operation_surface(ctx: dokime_sdk.operations.Context, step: dokime_sdk.templates.Context) -> None:
+async def operation_surface(ctx: dokime_sdk.operations.Context, template: dokime_sdk.templates.Context) -> None:
     assert_type(await ctx.operation(Echo(confirmed=True)), Echoed)
-    assert_type(await step.operation(Reset()), None)
+    assert_type(await template.operation(Reset()), None)
     assert_type(await ctx.operation("example.measure", {"channel": 1}), dict[str, Any])

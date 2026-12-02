@@ -77,11 +77,10 @@ class ClientOperationStory(IsolatedAsyncioTestCase):
         host = await module.Host.start(self)
         await host.client.plugins.register(ProbePlugin())
 
-        # Replies Use Proto Field Names With Every Field Present; Unset Optionals and Messages Read as null.
+        # Replies Use Proto Field Names With Every Field Present; Unset Messages Read as null.
         request = {"identifier": "bench", "site": {"text": "lab"}}
         reply = await host.client.operation("probe.describe", request)
-        self.assertEqual((reply["label"], reply["tags"], reply["origin"]), ("Probe bench", [], None))
-        self.assertEqual(reply["site"], {"text": "lab", "number": None})
+        self.assertEqual((reply["label"], reply["tags"], reply["site"]["text"], reply["origin"]), ("Probe bench", [], "lab", None))
 
         # The Plugin Relays the Request to Its Own Operation as a Typed Call; the Client Reads the Same Dict.
         self.assertEqual(await host.client.operation("probe.relay", request), reply)

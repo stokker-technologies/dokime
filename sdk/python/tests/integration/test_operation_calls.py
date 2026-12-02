@@ -36,28 +36,28 @@ from dokime_sdk.operations import Context, Model, OperationPolicy, Request, oper
 # === Classes === #
 
 
-class Measured(Model):
+class Inspection(Model):
     label: str
 
 
-class Measure(Request[Measured]):
+class Inspect(Request[Inspection]):
     identifier: str
 
 
-class Survey(Request[Measured]):
+class Survey(Request[Inspection]):
     identifier: str
 
 
 @operation("caller.measure")
-async def measure(ctx: Context, request: Measure) -> Measured:
-    return Measured(label=request.identifier.title())
+async def measure(ctx: Context, request: Inspect) -> Inspection:
+    return Inspection(label=request.identifier.title())
 
 
 @operation("caller.survey")
-async def survey(ctx: Context, request: Survey) -> Measured:
-    reading = await ctx.operation(Measure(identifier=request.identifier), policy=OperationPolicy(timeout=timedelta(seconds=3)))
+async def survey(ctx: Context, request: Survey) -> Inspection:
+    reading = await ctx.operation(Inspect(identifier=request.identifier), policy=OperationPolicy(timeout=timedelta(seconds=3)))
     status = await ctx.operation("device.status", {"label": reading.label})
-    return Measured(label=f"{reading.label} {status['state']}")
+    return Inspection(label=f"{reading.label} {status['state']}")
 
 
 class CallerPlugin(Plugin):
@@ -90,9 +90,9 @@ class OperationCallStory(IsolatedAsyncioTestCase):
         frame = await call.read()
         assert isinstance(frame, InstanceInvokeResponse)
         self.assertEqual((frame.child.operation, frame.child.fingerprint), ("caller.measure", fingerprint))
-        self.assertEqual(decode(Measure, message_class(Measure).FromString(frame.child.payload)), Measure(identifier="bench"))
+        self.assertEqual(decode(Inspect, message_class(Inspect).FromString(frame.child.payload)), Inspect(identifier="bench"))
         self.assertEqual(frame.child.policy.timeout.seconds, 3)
-        reply = encode(Measured(label="Bench")).SerializeToString()
+        reply = encode(Inspection(label="Bench")).SerializeToString()
         await call.write(InstanceInvokeRequest(child=invocation_pb2.ChildResponse(call=frame.child.call, payload=reply)))
 
         # The Peer Call Carries Only an Identifier and a Dict, Which the Host Converts.
@@ -107,7 +107,7 @@ class OperationCallStory(IsolatedAsyncioTestCase):
         frame = await call.read()
         assert isinstance(frame, InstanceInvokeResponse)
         self.assertFalse(frame.response.HasField("failure"), frame.response.failure)
-        self.assertEqual(decode(Measured, message_class(Measured).FromString(frame.response.payload)), Measured(label="Bench Ready"))
+        self.assertEqual(decode(Inspection, message_class(Inspection).FromString(frame.response.payload)), Inspection(label="Bench Ready"))
 
 
 # === Public Functions === #

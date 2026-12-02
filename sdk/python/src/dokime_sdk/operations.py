@@ -7,7 +7,7 @@
 # ***
 
 
-"""Typed Product Operations with Plain Payloads."""
+"""Typed Product Operations With Request and Reply Models."""
 
 # === Imports === #
 
