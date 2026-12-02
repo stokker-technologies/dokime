@@ -13,8 +13,7 @@
 # Standard Library Imports
 
 # Third Party Imports
-from dokime_sdk.operations import Context, Visibility, operation
-from google.protobuf.struct_pb2 import Struct
+from dokime_sdk.operations import Context, Model, Request, Visibility, operation
 
 # Local Imports
 
@@ -28,12 +27,21 @@ from google.protobuf.struct_pb2 import Struct
 
 # === Classes === #
 
+
+class Echoed(Model):
+    confirmed: bool
+
+
+class Echo(Request[Echoed]):
+    confirmed: bool
+
+
 # === Public Functions === #
 
 
 @operation("example.echo", visibility=Visibility.PUBLIC)
-async def echo(ctx: Context, request: Struct) -> Struct:
-    return request
+async def echo(ctx: Context, request: Echo) -> Echoed:
+    return Echoed(confirmed=request.confirmed)
 
 
 # === Private Functions === #

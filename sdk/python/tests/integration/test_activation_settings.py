@@ -8,16 +8,18 @@
 from unittest import IsolatedAsyncioTestCase
 
 # Third Party Imports
-from google.protobuf.wrappers_pb2 import BoolValue
 from grpc.aio import insecure_channel
 from harmos import OperationError
 from harmos._generated.proto.host.v1.plugins.settings_pb2 import SettingsListResponse
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceInvokeRequest, InstanceInvokeResponse
 from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
+from harmos._payloads import encode
+
+import dokime_sdk.operations
 
 # Local Imports
 from dokime_sdk import Plugin
-from dokime_sdk.operations import Context, Resource, Setting, Settings, operation
+from dokime_sdk.operations import Context, Model, Resource, Setting, Settings, operation
 
 # Type Checking Imports
 
@@ -33,6 +35,14 @@ from dokime_sdk.operations import Context, Resource, Setting, Settings, operatio
 class CaptureSettings(Settings):
     enabled: bool = Setting.flag("Enabled", default=False)
     count: int = Setting.integer("Count", default=0, min=0, max=10)
+
+
+class SettingsMatch(Model):
+    matched: bool
+
+
+class SettingsCheck(dokime_sdk.operations.Request[SettingsMatch]):
+    enabled: bool
 
 
 class ActivationSettingsStory(IsolatedAsyncioTestCase):
@@ -139,9 +149,9 @@ class ActivationSettingsStory(IsolatedAsyncioTestCase):
 
     async def test_initialize_loads_one_snapshot_and_handlers_read_it_without_host_calls(self) -> None:
         @operation("example.read_settings")
-        async def read(ctx: Context, request: bool) -> bool:
+        async def read(ctx: Context, request: SettingsCheck) -> SettingsMatch:
             snapshot = ctx.settings(CaptureSettings)
-            return snapshot.enabled == request and snapshot.count == 0
+            return SettingsMatch(matched=snapshot.enabled == request.enabled and snapshot.count == 0)
 
         class ExamplePlugin(Plugin):
             version = "1.0.0"
@@ -181,7 +191,7 @@ class ActivationSettingsStory(IsolatedAsyncioTestCase):
                 InstanceInvokeRequest(
                     request=Request(
                         operation="example.read_settings",
-                        payload=BoolValue(value=False).SerializeToString(),
+                        payload=encode(SettingsCheck(enabled=False)).SerializeToString(),
                         invocation="read",
                         attempt=1,
                     )
@@ -191,7 +201,7 @@ class ActivationSettingsStory(IsolatedAsyncioTestCase):
             assert isinstance(frame, InstanceInvokeResponse)
             self.assertTrue(frame.HasField("response"), frame)
             self.assertFalse(frame.response.HasField("failure"), frame.response.failure)
-            self.assertTrue(BoolValue.FromString(frame.response.payload).value)
+            self.assertEqual(frame.response.payload, encode(SettingsMatch(matched=True)).SerializeToString())
         finally:
             call.cancel()
 

@@ -13,7 +13,7 @@
 # Standard Library Imports
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypeVar, cast, overload
 from uuid import uuid4
 
 # Third Party Imports
@@ -25,7 +25,7 @@ from harmos import plugin
 # Local Imports
 from . import _logs
 from ._generated.host import HostRoot
-from ._payloads import Payload, pack
+from ._payloads import Model, Payload, Request, pack
 from ._transport import refused
 
 # Type Checking Imports
@@ -55,11 +55,27 @@ class Context:
         self.attempt = transport.attempt
         self._stream_identities: Mapping[int, str] = owner._streams
 
+    @overload
+    async def operation[R: Model | None](self, operation: Request[R], /, *, policy: "operations.OperationPolicy | None" = None) -> R: ...
+
+    @overload
     async def operation(
         self, operation: str, request: dict[str, Any] | None = None, *, policy: "operations.OperationPolicy | None" = None
-    ) -> dict[str, Any]:
+    ) -> dict[str, Any]: ...
+
+    async def operation(
+        self,
+        operation: str | Request[Any],
+        request: dict[str, Any] | None = None,
+        *,
+        policy: "operations.OperationPolicy | None" = None,
+    ) -> dict[str, Any] | Model | None:
+        """Call This Plugin's Own Operation With Its Request Model, or Any Operation by Identifier With a Dict."""
         await _logs.flush()
-        return await self._transport.operation(operation, request, policy=policy._definition() if policy is not None else None)
+        definition = policy._definition() if policy is not None else None
+        if isinstance(operation, str):
+            return await self._transport.operation(operation, request, policy=definition)
+        return await self._transport.operation(operation, policy=definition)
 
     async def sleep(self, duration: float | timedelta) -> None:
         seconds = duration.total_seconds() if isinstance(duration, timedelta) else duration

@@ -29,24 +29,61 @@ keep their identifiers as written.
 
 ## Operation Calls
 
-Operation declarations use the library's `Operation` contract. Host-clock waits
-and reads delegate to the library context; the SDK converts durations and timestamps.
+Declare operation payloads in code. A `Request[Reply]` model names the `Model` it
+replies with, or `Request[None]` for an empty reply. Fields become protobuf fields in
+declaration order under the `dokime.user` package, as with the Rust `Message` derive,
+so equal payloads share one schema across languages. Fields take `float`, `int`,
+`bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
+`dict[str, T]`. The handler annotates its request with the `Request` class and returns
+its reply; declaring any other payload raises an error that names the fix.
 
-Call operations by identifier with an optional dict using protobuf's standard JSON
-mapping. The host owns JSON conversion, schema validation, operation admission and
-failure wording. Unknown fields are rejected.
+```python
+from dokime_sdk.operations import Context, Model, Request, Visibility, operation
+
+
+class Measured(Model):
+    volts: float
+
+
+class Measure(Request[Measured]):
+    channel: int
+
+
+class Reset(Request[None]):
+    pass
+
+
+@operation("example.measure", visibility=Visibility.PUBLIC)
+async def measure(ctx: Context, request: Measure) -> Measured:
+    return Measured(volts=3.3)
+```
+
+Call the plugin's own operations with their request; the reply is typed. A request
+class the plugin does not serve is refused.
 
 ```python
 @step("Measure")
-async def measure(self, ctx):
-    reply = await ctx.operation("example.measure", {"channel": 1}, policy=None)
+async def measure(self, ctx: Context) -> None:
+    reading = await ctx.operation(Measure(channel=1))
+    await ctx.operation(Reset())
 ```
 
-An omitted request sends an empty object. Replies are dicts. No peer binding or
-request declaration is required. Catch `dokime_sdk.operations.OperationError` and read `error.kind`, `error.code`,
-`error.message`, `error.action`, `error.operation` and `error.retry`; `error.to_dict()`
-returns the same structured evidence, including host retry decisions. The callee's operation policy applies unless the call supplies
-an override.
+Call operations other plugins serve by identifier with an optional dict using
+protobuf's standard JSON mapping. The host owns JSON conversion, schema validation,
+operation admission and failure wording; unknown fields are rejected. An omitted
+request sends an empty object, and the reply is a dict. No peer binding or request
+declaration is required.
+
+```python
+status = await ctx.operation("charger.status", {"channel": 1})
+```
+
+Both forms accept `policy=`; the callee's operation policy applies unless the call
+supplies an override. Host-clock waits and reads delegate to the library context; the
+SDK converts durations and timestamps. Catch `dokime_sdk.operations.OperationError`
+and read `error.kind`, `error.code`, `error.message`, `error.action`, `error.operation`
+and `error.retry`; `error.to_dict()` returns the same structured evidence, including
+host retry decisions.
 
 Declare `failure = remote_failure` on the plugin class to map an exception to an
 `OperationError` or return `None`. The library applies this mapper once at its
@@ -296,7 +333,7 @@ host's catalog, and `client.cases.materialize(template.identifier, suite=templat
 materializes one entry. [`examples/remote/rehearse.py`](examples/remote/rehearse.py)
 runs one execution through a `.pair` file and saves its report and evidence:
 `python rehearse.py lab.pair example.capture.confirmation --answer Yes`.
-`await client.operation("example.echo", {"text": "Hello"})` calls any client-visible
+`await client.operation("example.echo", {"confirmed": True})` calls any client-visible
 operation by identifier with a dict in proto field names and returns its reply as a
 dict; failures raise `OperationError`.
 

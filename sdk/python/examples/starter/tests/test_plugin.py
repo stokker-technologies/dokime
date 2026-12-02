@@ -51,6 +51,10 @@ class PluginDescription(unittest.TestCase):
             operations,
         )
 
+        # The Echo Request and Reply Are Declared in Code Under the Dokime Package.
+        echo = next(item for item in description.operations if item.id == "example.echo")
+        self.assertEqual((echo.request, echo.response), ("dokime.user.Echo", "dokime.user.Echoed"))
+
         # Decode the Suite Section With Its Own Published Descriptor Set.
         pool = Default()
         suites = []

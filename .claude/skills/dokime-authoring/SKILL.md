@@ -133,6 +133,11 @@ cases. A custom `@materialize` handler receives the same `Parameters` instance. 
 every template record in the plugin's `records` too. Plugin start refuses a
 `Parameter`, `Record`, `Stream` or observer class declared on the template body.
 Documents use `time_series`, `plot_card` and `records_card` from the same module.
+Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
+`Request[Reply]` names its reply model and `Request[None]` replies with nothing. A
+handler annotates its `Request` class and returns that reply. Call the plugin's own
+operations typed, as in `await ctx.operation(Measure(channel=1))`; call operations
+other plugins serve by identifier with a dict, which returns a dict.
 Do not redirect Python environments or require context managers.
 
 ## C#

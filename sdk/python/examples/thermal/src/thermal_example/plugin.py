@@ -19,10 +19,9 @@ from datetime import timedelta
 
 # Third Party Imports
 from dokime_sdk import Plugin, Suite, operations
-from dokime_sdk.operations import OperationPolicy, RetryPolicy, Setting, Settings, Visibility, operation
+from dokime_sdk.operations import OperationPolicy, Request, RetryPolicy, Setting, Settings, Visibility, operation
 from dokime_sdk.templates import Context, Observer, Parameter, Parameters, TestTemplate, Window, criterion, record, step
 from google.protobuf.message import Message
-from google.protobuf.wrappers_pb2 import BytesValue
 
 # isort: split
 
@@ -44,6 +43,11 @@ DOOR = record(Door, label="Door Check", identifier="door")
 # === Types === #
 
 # === Classes === #
+
+
+# The Same Message as the Rust Example, So Both Languages Answer One Echo Contract.
+class Echo(Request["Echo"], package="thermal"):
+    value: bytes
 
 
 class CounterObserver(Observer[Message]):
@@ -122,7 +126,7 @@ class ThermalSuite(Suite):
 
 
 @operation("thermal.echo", visibility=Visibility.PUBLIC)
-async def echo(ctx: operations.Context, request: BytesValue) -> BytesValue:
+async def echo(ctx: operations.Context, request: Echo) -> Echo:
     return request
 
 
