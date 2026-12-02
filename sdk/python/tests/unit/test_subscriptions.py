@@ -64,7 +64,7 @@ class SubscriptionTests(IsolatedAsyncioTestCase):
         contract = host_requirement(HostOperation.SUBSCRIPTIONS_SUBSCRIBE)
         transport = plugin.Context(Request(scope="execution", attempt=1), "subscription", {contract.id: contract.fingerprint}, output)
         context = Context(transport, SubscriptionPlugin())
-        opening = create_task(context.subscribe(Stream("peer.readings", Int64Value), max_item_bytes=4096))
+        opening = create_task(context.subscribe(Stream("peer.readings", int), max_item_bytes=4096))
         child = (await output.get()).child
         demand = (await output.get()).child_demand
         self.assertEqual(demand.call, child.call)
@@ -83,7 +83,7 @@ class SubscriptionTests(IsolatedAsyncioTestCase):
             row={"payload": Int64Value(value=7).SerializeToString(), "source": source, "received": received}
         )
         await transport._reply(ChildResponse(call=child.call, item=response.SerializeToString()))
-        self.assertEqual(await reading, StreamRow(Int64Value(value=7), source, received))
+        self.assertEqual(await reading, StreamRow(7, source, received))  # ty: ignore[invalid-argument-type]
         reading = ensure_future(anext(subscription))
         await output.get()
         await transport._cancel("Scope Ended")

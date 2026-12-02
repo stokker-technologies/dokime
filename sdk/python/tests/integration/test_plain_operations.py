@@ -7,16 +7,20 @@
 # ***
 
 
-"""Plain Values Across Product Declarations and the Carrier."""
+"""Plain and Model Values Across Product Declarations, the Carrier and the Client."""
 
 # === Imports === #
 
 # Standard Library Imports
 import unittest
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from hashlib import sha256
+from types import SimpleNamespace
 from typing import Any, ClassVar, cast
+from unittest.mock import AsyncMock
 
 # Third Party Imports
+import harmos.plugin
 from google.protobuf import descriptor_pool, message_factory
 from google.protobuf.descriptor_pb2 import FieldDescriptorProto, FileDescriptorProto
 from google.protobuf.json_format import MessageToDict
@@ -35,14 +39,20 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import (
     InstanceSamplesResponse,
 )
 from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
+from harmos._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeResponse
 from harmos._payloads import encode
 
 import dokime_sdk.operations
 
 # Local Imports
-from dokime_sdk import Plugin, Suite
+from dokime_sdk import Client, Execution, Gap, Plugin, StreamRow, Suite
+from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendResponse, RecordsListResponse
+from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse
+from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2 import SchemasGetResponse
+from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail, FrozenSchemas
+from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import OperationError, Visibility, operation
-from dokime_sdk.templates import Context, Observer, TestTemplate, Window, criterion, prompt, record, step
+from dokime_sdk.templates import Context, Observer, Stream, TestTemplate, Window, criterion, prompt, record, step
 
 # Type Checking Imports
 
@@ -506,6 +516,79 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 "records.structured",
             },
         )
+
+    async def test_model_rows_reach_peers_and_clients_as_models(self) -> None:
+        class CoolantReading(dokime_sdk.operations.Model):
+            celsius: float
+            loop: str
+
+        peak = record(CoolantReading, identifier="peak")
+
+        class Coolant(Observer[CoolantReading]):
+            row = CoolantReading
+
+            async def sample(self, ctx: dokime_sdk.operations.Context) -> CoolantReading:
+                reading = CoolantReading(celsius=81.5, loop="primary")
+                await ctx.record(peak, reading)
+                return reading
+
+        class CoolantPlugin(Plugin):
+            version = "1.0.0"
+            observers = (Coolant,)
+            records = (peak,)
+
+        # The Catalog Names the Model's Built Message for the Record and the Stream and Carries Its Descriptor.
+        author = CoolantPlugin()
+        declarations = author.declarations()
+        contracts = next(item for item in declarations.sections if item.type == RecordContracts.DESCRIPTOR.full_name)
+        self.assertEqual(RecordContracts.FromString(contracts.payload).records[0].message, "dokime.user.CoolantReading")
+        self.assertEqual([item.row for item in declarations.streams], ["dokime.user.CoolantReading"])
+
+        # One Observer Sample Publishes a Reading and Records It.
+        definition, sample, _ = author._plugin._registrations()[1][0]
+        transport = harmos.plugin.Context(Request(attempt=1), author.identifier, {})
+        transport.now = AsyncMock(return_value=Timestamp(seconds=1))
+        transport._call = AsyncMock(return_value=RecordsAppendResponse(ordinal=1))
+        await cast(Any, definition.on_start)(transport)
+        published = (await cast(Any, sample)(transport)).SerializeToString()
+        recorded = cast(Any, transport._call.await_args).args[1].payload
+
+        # A Peer Subscribed to the Readings Receives Models Between Gaps.
+        async def incoming() -> AsyncIterator[SubscriptionsSubscribeResponse]:
+            yield SubscriptionsSubscribeResponse(row={"payload": published, "source": {"seconds": 1}, "received": {"seconds": 2}})
+            yield SubscriptionsSubscribeResponse(missed=3)
+
+        subscription = harmos.plugin.Subscription
+        transport.subscribe = AsyncMock(side_effect=lambda stream, row, max_item_bytes: subscription(cast(Any, incoming()), row))
+        observer = dokime_sdk.operations.Context(transport, author)
+        rows = await observer.subscribe(Stream("coolant.coolant", CoolantReading), max_item_bytes=4096)
+        expected = CoolantReading(celsius=81.5, loop="primary")
+        row = StreamRow(expected, Timestamp(seconds=1), Timestamp(seconds=2))  # ty: ignore[invalid-argument-type]
+        self.assertEqual([item async for item in rows], [row, Gap(3)])
+
+        # A Client Checks the Frozen Bindings Against the Declared Model and Reads Models Back.
+        frozen = FrozenSchemas(
+            digest=sha256(declarations.types.SerializeToString()).digest(),
+            records=[{"record_type": "coolant.peak", "message_name": "dokime.user.CoolantReading"}],
+            streams=[{"stream": "coolant.coolant", "message_name": "dokime.user.CoolantReading"}],
+        )
+        detail = ExecutionDetail(summary={"execution_id": "execution", "case_id": "case"}, cycle_id="cycle", schemas=frozen)
+        scope = {"execution_id": "execution"}
+        schemas = SchemasGetResponse(
+            types=declarations.types, digest=frozen.digest, records=frozen.records, streams=frozen.streams, resolved_at=detail.resolved_at
+        )
+        records = RecordsListResponse(records=[{"record_type": "coolant.peak", "scope": scope, "payload": recorded}])
+        samples = SamplesListResponse(samples=[{"raw": {"stream": "coolant.coolant", "scope": scope, "payload": published}}])
+        host = SimpleNamespace(
+            executions=SimpleNamespace(schemas=SimpleNamespace(get=AsyncMock(return_value=schemas))),
+            evidence=SimpleNamespace(
+                records=SimpleNamespace(list=AsyncMock(return_value=records)), samples=SimpleNamespace(list=AsyncMock(return_value=samples))
+            ),
+        )
+        execution = Execution._bind(Client._bind(cast(Any, host)), detail)
+        peaks = await execution.records("coolant.peak", row_type=CoolantReading).read()
+        readings = await execution.samples("coolant.coolant", row_type=CoolantReading).collect()
+        self.assertEqual([item.value for item in (*peaks, *readings)], [expected, expected])
 
 
 # === Public Functions === #
