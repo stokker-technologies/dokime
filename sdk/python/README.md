@@ -215,6 +215,9 @@ files are read from the start. A read takes at most 1 MiB per file.
 For window sampling, declare `columns` on the observer and implement
 `sample(self, ctx, window)`. Plugin publishers use `@stream` on plugin methods.
 Typed subscriptions use `await ctx.subscribe(declaration, max_item_bytes=...)`.
+Record, observer and stream rows take a `Model` as operation payloads do, besides `bool`, `str`,
+`int`, `float` or a protobuf message; queries and subscriptions return the declared row type.
+Window `columns` stay protobuf messages.
 
 
 Use `ended.time_since(began)` for elapsed-time document expressions between record

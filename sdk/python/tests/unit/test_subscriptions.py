@@ -108,8 +108,7 @@ class SubscriptionTests(IsolatedAsyncioTestCase):
             (template_context, plugin_stream, "subscription.readings"),
             (context, Stream("peer.readings", Int64Value), "peer.readings"),
         ):
-            subscription = await caller.subscribe(declaration, max_item_bytes=8192)
-            self.assertIs(subscription, transport.subscribe.return_value)
+            await caller.subscribe(declaration, max_item_bytes=8192)
             transport.subscribe.assert_awaited_with(identifier, Int64Value, max_item_bytes=8192)
         row = StreamRow(Int64Value(value=7), Timestamp(seconds=3), Timestamp(seconds=5))
         self.assertIs(type(row), plugin.StreamRow)
