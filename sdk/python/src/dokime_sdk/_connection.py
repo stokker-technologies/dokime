@@ -50,6 +50,7 @@ from ._transport import chain, transport_error
 # === Constants === #
 
 _CONNECT_TIMEOUT_S = 30.0
+_RECONNECT_TIMEOUT_S = 600.0
 
 # === Types === #
 
@@ -112,12 +113,15 @@ async def connect(
     target: str | Path | None = None,
     *,
     connect_timeout: float = _CONNECT_TIMEOUT_S,
+    reconnect_timeout: float = _RECONNECT_TIMEOUT_S,
     certificate_pem: str | None = None,
     access_key: str | None = None,
     expected_backend_id: str | None = None,
 ) -> Client:
     if not isfinite(connect_timeout) or connect_timeout <= 0:
         raise ValueError("Connect: Supply a Positive Finite connect_timeout in Seconds")
+    if not isfinite(reconnect_timeout) or reconnect_timeout <= 0:
+        raise ValueError("Connect: Supply a Positive Finite reconnect_timeout in Seconds")
     selected = resolve("DOKIME_REMOTE", str(target) if target is not None else None, load())
     if not selected:
         raise ValueError("Connect: Name an Endpoint or .pair File, or Set DOKIME_REMOTE")
@@ -137,7 +141,7 @@ async def connect(
     failures: list[Failure] = []
     for selected in endpoints:
         try:
-            return await _connect_endpoint(selected, connect_timeout, certificate_pem, access_key, expected_backend_id)
+            return await _connect_endpoint(selected, connect_timeout, reconnect_timeout, certificate_pem, access_key, expected_backend_id)
         except AioRpcError as error:
             failure = transport_error("connect", error).value
             failure.details["connection_endpoint"] = selected
@@ -175,6 +179,7 @@ async def connect(
 async def _connect_endpoint(
     selected: str,
     connect_timeout: float,
+    reconnect_timeout: float,
     certificate_pem: str | None,
     access_key: str | None,
     expected_backend_id: str | None,
@@ -192,7 +197,7 @@ async def _connect_endpoint(
         channel = insecure_channel(endpoint.netloc, interceptors=interceptors)
     wire = dokime_sdk._generated.client.Client(channel)
     wire._owned_channel = channel
-    client = Client._bind(wire, selected)
+    client = Client._bind(wire, selected, reconnect_timeout)
     try:
         await wait_for(_ready(channel, wire, expected_backend_id), connect_timeout)
         return client

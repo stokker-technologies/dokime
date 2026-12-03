@@ -341,10 +341,43 @@ operation by identifier with a dict in proto field names and returns its reply a
 dict; failures raise `OperationError`.
 
 `execution.start()` and `execution.watch()` also remain available separately.
+Live watches (`execution.watch()`, `execution.run()`, `cycle.seal()` and the
+`follow()` of records and samples) reopen after a dropped connection, backing off
+between attempts. `connect(reconnect_timeout=600.0)` sets how long the host may stay
+unreachable; every received frame restarts that window, and once it passes the watch
+raises an `OperationError` naming the action. Follows never repeat a row after a reopen.
 Closing a client stops its listeners, retains their host entries and closes its connection.
 Registration waits for Ready and refuses unavailable or offline entries while releasing its listener.
 Execution sealing and sealed progress require the corresponding host contract;
 the SDK reports unsupported contracts explicitly.
+
+## Saved Evidence
+
+`Evidence.open(path)` reads a saved cycle or execution `evidence.zip`, or the folder
+it was extracted to, without a host. Opening verifies every member against every
+manifest and names the member that differs.
+
+```python
+from pathlib import Path
+
+from dokime_sdk import Evidence
+
+Path("evidence.zip").write_bytes(await cycle.evidence())
+evidence = Evidence.open("evidence.zip")
+for execution in evidence.executions:
+    print(execution.identifier, execution.record_types, execution.streams)
+    readings = execution.records("example.reading", row_type=Reading).read()
+    flag = execution.records("example.flag").last()  # {"value": True}
+    frame = execution.samples("example.level", fields=["value"]).to_polars()
+```
+
+Record and stream names are the schemas the execution froze. A record's value is
+its JSON value; `row_type=` validates it into a `Model`. Rows are the same
+`RecordRow` and `SampleRow` values a live query returns, with each sample's value
+being its row as a dict. `to_polars()` reads the stream's Arrow file directly into
+the live frame's columns: `sequence`, a UTC `timestamp`, then the fields. Reading
+streams needs `pip install dokime-sdk[polars]`. A zipped stream is copied to a
+temporary file for each read, so extract the archive to read large streams repeatedly.
 
 ## Examples and Repository Proof
 

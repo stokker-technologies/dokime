@@ -21,7 +21,6 @@
 use harmos_protocol::model as h;
 use prost::Message;
 use prost_reflect::{DynamicMessage, ReflectMessage};
-use sha2::{Digest, Sha256};
 
 // Local Imports
 use crate::{Error, Result, host::Context};
@@ -29,7 +28,6 @@ use dokime_protocol::host::ExecutionControls;
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::ExecutionOutcomeCounts;
 use dokime_protocol::host::ExecutionSummary;
-use dokime_protocol::host::FrozenSchemas;
 use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::evidence::CapturedRecord;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
@@ -198,36 +196,6 @@ pub(crate) fn counts<'a>(outcomes: impl IntoIterator<Item = &'a ExecutionOutcome
         declared_count: counts.declared,
         result_status: counts.verdict.map(|verdict| verdict as i32),
     }
-}
-pub(crate) fn schemas(snapshot: &ExecutionSnapshot) -> Result<FrozenSchemas> {
-    let catalog = h::Declarations::decode(snapshot.execution.catalog.as_slice())?;
-    let mut records = Vec::new();
-    for section in &catalog.sections {
-        if section.r#type != "dokime.model.v1.RecordContracts" {
-            continue;
-        }
-        for contract in dokime_protocol::model::RecordContracts::decode(section.payload.as_slice())?.records {
-            records.push(dokime_protocol::host::RecordSchema {
-                record_type: contract.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default(),
-                schema_version: 1,
-                metadata: contract.metadata,
-                message_name: contract.message,
-                ..Default::default()
-            });
-        }
-    }
-    let streams = catalog
-        .streams
-        .iter()
-        .map(|stream| dokime_protocol::host::TelemetrySchema {
-            stream: stream.id.clone(),
-            message_name: stream.row.clone(),
-            schema_version: 1,
-            ..Default::default()
-        })
-        .collect();
-    let digest = Sha256::digest(catalog.types.unwrap_or_default().encode_to_vec()).to_vec();
-    Ok(FrozenSchemas { digest, records, streams })
 }
 pub(crate) fn records(snapshot: &ExecutionSnapshot, kinds: &[String], step: Option<&str>) -> Result<Vec<CapturedRecord>> {
     let mut records = Vec::new();

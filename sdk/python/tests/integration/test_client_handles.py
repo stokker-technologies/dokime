@@ -29,6 +29,7 @@ from harmos import CLASSIFICATION_REFUSED
 from harmos._generated.proto.model.v1.failure_pb2 import Failure
 
 # Local Imports
+from dokime_sdk._archive import verify_archive
 from dokime_sdk._client import Case, Client
 from dokime_sdk._connection import connect
 from dokime_sdk._generated.proto.host.v1 import cases_pb2, cycles_pb2, evidence_pb2, executions_pb2, files_pb2, prompts_pb2, reports_pb2
@@ -47,7 +48,6 @@ from dokime_sdk._generated.proto.host.v1.prompts import answers_pb2
 from dokime_sdk._generated.proto.host.v1.prompts.answers_pb2_grpc import AnswersServicer, add_AnswersServicer_to_server
 from dokime_sdk._generated.proto.host.v1.prompts_pb2_grpc import PromptsServicer, add_PromptsServicer_to_server
 from dokime_sdk._generated.proto.host.v1.reports_pb2_grpc import ReportsServicer, add_ReportsServicer_to_server
-from dokime_sdk._transfers import verify_archive
 from dokime_sdk._values import Outcome, PromptAnswer, PromptQuestion, ResultStatus, Termination, decode
 from dokime_sdk.operations import OperationError
 
@@ -408,7 +408,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         await cycle.refresh()
         self.assertEqual(cycle.label, "Capture")
         with self.assertRaises(ValueError):
-            await cycle.execution(Case._bind(Client._bind(self.client._transport), "foreign", "", "", ""))
+            await cycle.execution(Case._bind(Client._bind(self.client._transport, "", 1.0), "foreign", "", "", ""))
 
     async def test_refresh_refuses_a_changed_execution_binding(self) -> None:
         execution = await self.client.executions.get("execution")

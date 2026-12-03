@@ -54,7 +54,7 @@ pub async fn handle(context: &Context, request: SchemasGetRequest) -> Result<Sch
         let saved = context.host.store().execution_schemas(&request.name, request.at.as_ref())?;
         let types = FileDescriptorSet::decode(saved.payload.as_slice())?;
         let snapshot = crate::host::execution_state::read(context, &request.name)?;
-        let schemas = crate::host::projection::schemas(&snapshot)?;
+        let schemas = dokime_storage::frozen_schemas(&snapshot.execution.catalog)?;
         let mut binding = Sha256::new();
         binding.update(request.name.as_bytes());
         binding.update(saved.resolved_at.encode_to_vec());
