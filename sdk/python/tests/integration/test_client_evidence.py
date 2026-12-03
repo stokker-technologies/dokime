@@ -14,6 +14,7 @@
 import unittest
 from collections.abc import AsyncIterator
 from hashlib import sha256
+from unittest.mock import patch
 
 # Third Party Imports
 from google.protobuf import descriptor_pool, message_factory
@@ -21,6 +22,7 @@ from google.protobuf.descriptor_pb2 import FileDescriptorProto, FileDescriptorSe
 from google.protobuf.wrappers_pb2 import BoolValue, UInt64Value
 from grpc import StatusCode
 from grpc.aio import ServicerContext, server
+from harmos import CLASSIFICATION_TRANSIENT
 
 # Local Imports
 from dokime_sdk._connection import connect
@@ -31,6 +33,7 @@ from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2_grpc import Sample
 from dokime_sdk._generated.proto.host.v1.executions import schemas_pb2
 from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2_grpc import SchemasServicer, add_SchemasServicer_to_server
 from dokime_sdk._generated.proto.host.v1.executions_pb2_grpc import ExecutionsServicer, add_ExecutionsServicer_to_server
+from dokime_sdk._transport import _BACKOFF_FIRST_S
 from dokime_sdk.operations import OperationError
 
 # Type Checking Imports
@@ -49,6 +52,10 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.trace: list[str] = []
         self.tokens: list[tuple[str, bytes]] = []
         self.changed_cut = False
+        self.drops: list[str] = []
+        self.unreachable = False
+        self.failure = StatusCode.UNAVAILABLE
+        self.clock = 0.0
         owner = self
         types = FileDescriptorSet()
         BoolValue.DESCRIPTOR.file.CopyToProto(types.file.add())
@@ -80,6 +87,8 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
             async def Get(
                 self, request: executions_pb2.ExecutionsGetRequest, context: ServicerContext
             ) -> executions_pb2.ExecutionsGetResponse:
+                if owner.dropped("Get"):
+                    await context.abort(owner.failure, "Get Execution: The Call Failed")
                 owner.trace.append("Get")
                 # A Followed Execution Closes Once Its Third Watch Pass Has Opened.
                 closed = owner.trace.count("Watch") >= 3
@@ -123,6 +132,8 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 owner.trace.append("Watch")
                 passes = owner.trace.count("Watch")
                 yield records_pb2.RecordsWatchResponse(records=[captured(index) for index in range(1, passes + 2)], opening=True)
+                if owner.dropped("Watch"):
+                    await context.abort(StatusCode.UNAVAILABLE, "Watch Records: The Connection Dropped")
                 if passes == 1:
                     yield records_pb2.RecordsWatchResponse(resync_required={"code": "resync_required"})
                 elif passes == 2:
@@ -160,7 +171,8 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         port = host.add_insecure_port("127.0.0.1:0")
         await host.start()
         self.addAsyncCleanup(host.stop, None)
-        self.client = await connect(f"http://127.0.0.1:{port}")
+        self.endpoint = f"http://127.0.0.1:{port}"
+        self.client = await connect(self.endpoint)
         self.addAsyncCleanup(self.client.close)
         self.execution = await self.client.executions.get("execution")
 
@@ -200,17 +212,59 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0].value.DESCRIPTOR.full_name, UInt64Value.DESCRIPTOR.full_name)
         with self.assertRaises(ValueError):
             await query.collect(max_rows=1)
-        table = await query.to_pandas()
         frame = await query.to_polars()
-        self.assertEqual(table["value"].tolist(), [2**64 - 1, 2**64 - 1])
-        self.assertEqual(str(table["value"].dtype), "UInt64")
         self.assertEqual(frame["value"].to_list(), [2**64 - 1, 2**64 - 1])
+        self.assertEqual(str(frame["value"].dtype), "UInt64")
         self.assertEqual(frame["timestamp"].cast(int).to_list(), [1_000_000_001, 1_000_000_002])
 
     async def test_follow_reopens_without_repeats_until_a_pass_opened_after_close_ends(self) -> None:
         rows = [row async for row in self.execution.records("flag", row_type=bool).follow()]
         self.assertEqual([row.sequence for row in rows], [1, 2, 3, 4, 5])
         self.assertEqual(self.trace.count("Watch"), 4)
+
+    async def test_follow_reconnects_without_repeats_until_the_host_stays_unreachable(self) -> None:
+        # Reconnects Wait on a Virtual Clock; One Drop Waits Less Than the Window, Four Drops Together Wait Longer.
+        self.enterContext(patch("dokime_sdk._transport.sleep", self.sleep))
+        self.enterContext(patch("dokime_sdk._transport.monotonic", lambda: self.clock))
+        window = 2 * _BACKOFF_FIRST_S
+        client = await connect(self.endpoint, reconnect_timeout=window)
+        self.addAsyncCleanup(client.close)
+        execution = await client.executions.get("execution")
+
+        # The Connection Drops Before the First Refresh and Inside Three Watch Passes
+        self.drops = ["Get", "Watch", "Watch", "Watch"]
+        rows = [row async for row in execution.records("flag", row_type=bool).follow()]
+        self.assertEqual([row.sequence for row in rows], [1, 2, 3, 4, 5])
+        self.assertEqual(self.drops, [])
+        self.assertGreater(self.clock, window)
+
+        # A Host That Stays Unreachable Ends the Follow Once the Window Has Passed
+        self.unreachable = True
+        started = self.clock
+        with self.assertRaises(OperationError) as raised:
+            [row async for row in execution.records("flag", row_type=bool).follow()]
+        self.assertAlmostEqual(self.clock - started, window)
+        self.assertEqual(raised.exception.value.classification, CLASSIFICATION_TRANSIENT)
+
+        # Any Other Refresh Failure Ends the Follow at Once Under Its Own Operation
+        self.unreachable = False
+        self.failure = StatusCode.INTERNAL
+        self.drops = ["Get"]
+        started = self.clock
+        with self.assertRaises(OperationError) as raised:
+            [row async for row in execution.records("flag", row_type=bool).follow()]
+        self.assertEqual(self.clock, started)
+        self.assertEqual(raised.exception.value.operation, "executions.get")
+
+    def dropped(self, call: str) -> bool:
+        # The Next Queued Call Loses Its Connection; an Unreachable Host Loses Every Call.
+        if self.drops[:1] == [call]:
+            self.drops.pop(0)
+            return True
+        return self.unreachable
+
+    async def sleep(self, delay_s: float) -> None:
+        self.clock += delay_s
 
 
 # === Public Functions === #

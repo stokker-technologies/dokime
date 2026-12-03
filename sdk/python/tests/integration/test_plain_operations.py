@@ -585,7 +585,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 records=SimpleNamespace(list=AsyncMock(return_value=records)), samples=SimpleNamespace(list=AsyncMock(return_value=samples))
             ),
         )
-        execution = Execution._bind(Client._bind(cast(Any, host)), detail)
+        execution = Execution._bind(Client._bind(cast(Any, host), "", 1.0), detail)
         peaks = await execution.records("coolant.peak", row_type=CoolantReading).read()
         readings = await execution.samples("coolant.coolant", row_type=CoolantReading).collect()
         self.assertEqual([item.value for item in (*peaks, *readings)], [expected, expected])

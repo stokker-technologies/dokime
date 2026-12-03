@@ -20,9 +20,12 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
 // Third Party Imports
+use dokime_protocol::host::{FrozenSchemas, RecordSchema, TelemetrySchema};
+use dokime_protocol::model::RecordContracts;
 use harmos_protocol::model::Declarations;
 use prost::{DecodeError, Message};
 use prost_reflect::DescriptorPool;
+use sha2::{Digest, Sha256};
 
 // Local Imports
 use crate::Store;
@@ -80,6 +83,38 @@ impl Store {
 }
 
 /* === Public Functions === */
+
+/// The Record and Stream Schemas an Execution Froze in Its Catalog, as the Host Serves and the Archive Projects Them.
+pub fn frozen_schemas(catalog: &[u8]) -> Result<FrozenSchemas, DecodeError> {
+    let catalog = Declarations::decode(catalog)?;
+    let mut records = Vec::new();
+    for section in &catalog.sections {
+        if section.r#type != "dokime.model.v1.RecordContracts" {
+            continue;
+        }
+        for contract in RecordContracts::decode(section.payload.as_slice())?.records {
+            records.push(RecordSchema {
+                record_type: contract.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default(),
+                schema_version: 1,
+                metadata: contract.metadata,
+                message_name: contract.message,
+                ..Default::default()
+            });
+        }
+    }
+    let streams = catalog
+        .streams
+        .iter()
+        .map(|stream| TelemetrySchema {
+            stream: stream.id.clone(),
+            message_name: stream.row.clone(),
+            schema_version: 1,
+            ..Default::default()
+        })
+        .collect();
+    let digest = Sha256::digest(catalog.types.unwrap_or_default().encode_to_vec()).to_vec();
+    Ok(FrozenSchemas { digest, records, streams })
+}
 
 /* === Private Functions === */
 

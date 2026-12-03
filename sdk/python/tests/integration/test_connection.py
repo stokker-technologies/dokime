@@ -164,6 +164,8 @@ class ConnectionStory(unittest.IsolatedAsyncioTestCase):
         for value in (0.0, -1.0, float("inf"), float("nan")):
             with self.assertRaises(ValueError):
                 await connect(self.refused(), connect_timeout=value)
+            with self.assertRaises(ValueError):
+                await connect(self.refused(), reconnect_timeout=value)
 
 
 # === Public Functions === #
