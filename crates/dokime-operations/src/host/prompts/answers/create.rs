@@ -78,7 +78,7 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
         let (execution, question) = crate::host::projection::pending(context, &request.parent)?;
         let mut snapshot = crate::host::execution_state::evidence(context, &execution)?;
         let cut = context.host.store().cut(&execution)?;
-        for stream in crate::host::projection::schemas(&snapshot)?.streams {
+        for stream in dokime_storage::frozen_schemas(&snapshot.execution.catalog)?.streams {
             let position = context.host.store().sample_frontier(&execution, &stream.stream, 0, cut.frontier)?;
             if position > 0 {
                 snapshot.samples.extend(context.host.store().sample_page(

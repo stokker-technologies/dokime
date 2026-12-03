@@ -1,6 +1,7 @@
 # @generated from the product public-home inventory; do not edit.
-from . import _authoring, _client, _connection, _context, _plugin, _values
+from . import _archive, _authoring, _client, _connection, _context, _plugin, _values
 
+Evidence = _archive.Evidence
 Suite = _authoring.Suite
 Lane = _plugin.Lane
 Plugin = _plugin.Plugin

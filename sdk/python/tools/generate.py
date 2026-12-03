@@ -31,6 +31,7 @@ from pathlib import Path
 # === Constants === #
 
 ROOT_EXPORTS = {
+    "_archive": ["Evidence"],
     "_authoring": ["Suite"],
     "_plugin": ["Lane", "Plugin"],
     "_client": ["Case", "Cases", "Client", "Cycle", "Cycles", "Execution", "Executions", "Plugins", "RegisteredPlugin"],

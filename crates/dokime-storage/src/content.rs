@@ -455,7 +455,8 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
         }
     }
     let origin = execution.origin.as_ref().map(|origin| project_message("dokime.model.v1.Origin", &origin.encode_to_vec())).transpose()?;
-    kinds.get_mut("execution").unwrap().push(serde_json::json!({"identifier":execution.identifier,"cycle":execution.cycle,"origin":origin,"catalog":catalog,"seal":hex(&archive.seal),"termination":execution.termination,"sealed_at":execution.sealed_at.as_ref().map(ToString::to_string)}));
+    let schemas = project_message("dokime.host.v1.FrozenSchemas", &crate::frozen_schemas(&execution.catalog)?.encode_to_vec())?;
+    kinds.get_mut("execution").unwrap().push(serde_json::json!({"identifier":execution.identifier,"cycle":execution.cycle,"origin":origin,"catalog":catalog,"schemas":schemas,"seal":hex(&archive.seal),"termination":execution.termination,"sealed_at":execution.sealed_at.as_ref().map(ToString::to_string)}));
     for report in &archive.reports {
         kinds.get_mut("reports").unwrap().push(serde_json::json!({"identifier":report.identifier,"document":report.document.as_ref().map(|document| project_message("dokime.model.v1.Document", &document.encode_to_vec())).transpose()?,"execution_seal":hex(&report.execution_seal),"html":String::from_utf8_lossy(&report.html),"seal":hex(&report.seal)}));
     }
@@ -912,6 +913,7 @@ mod tests {
         };
         let projection = evidence_projection(&archive)?;
         assert_eq!(projection["records"][0]["payload"]["payload"]["unsigned_integer"], u64::MAX);
+        assert_eq!(projection["execution"][0]["schemas"]["records"][0]["record_type"], "reading");
         assert_eq!(projection["criteria"][0]["payload"]["passed"], true);
         assert_eq!(projection["prompts"][1]["payload"]["accepted"], true);
         assert_eq!(projection["stream-gaps"][0]["payload"], serde_json::json!({"stream":"reading","missed":3,"start_ns":10,"end_ns":40}));

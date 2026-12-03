@@ -22,7 +22,7 @@ from google.protobuf.message import DecodeError, Message
 from google.protobuf.timestamp_pb2 import Timestamp
 from grpc import StatusCode
 from grpc.aio import AioRpcError
-from harmos import PageRequest, ReadCut
+from harmos import OperationError, PageRequest, ReadCut
 
 # Local Imports
 from ._authoring import Record, Stream
@@ -38,12 +38,11 @@ from ._generated.proto.host.v1.evidence.samples_pb2 import SampleRow as SampleRo
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
 from ._payloads import Payload, message_type, unpack
-from ._transport import call, invalid, transport_error
+from ._transport import Reconnect, call, invalid, transport_error
 from ._values import RecordRow, SampleRow, Scalar, decode
 
 # Type Checking Imports
 if TYPE_CHECKING:
-    import pandas
     import polars
 
     from ._client import Execution
@@ -366,26 +365,6 @@ class SamplesQuery[T: Payload]:
             columns[name] = polars.Series(name, [row.values.get(name) for row in rows], dtype=dtype)
         return polars.DataFrame(list(columns.values()))
 
-    async def to_pandas(self, *, max_rows: int = 100_000) -> "pandas.DataFrame":
-        import pandas
-
-        rows = await self.collect(max_rows=max_rows)
-        columns = {
-            "sequence": pandas.Series([row.sequence for row in rows], dtype="UInt64"),
-            "timestamp": pandas.Series(pandas.to_datetime([row.timestamp_ns for row in rows], unit="ns", utc=True)),
-        }
-        for name in sorted(self._kinds):
-            kind = self._kinds[name] - {"null"}
-            dtype = (
-                {"unsigned_integer": "UInt64", "integer": "Int64", "number": "Float64", "boolean": "boolean", "text": "string"}.get(
-                    next(iter(kind)), "object"
-                )
-                if len(kind) == 1
-                else "object"
-            )
-            columns[name] = pandas.Series([row.values.get(name) for row in rows], dtype=dtype)
-        return pandas.DataFrame(columns)
-
 
 # === Public Functions === #
 
@@ -415,12 +394,22 @@ async def _frames[F: (RecordsWatchResponse, SamplesWatchResponse)](
     execution: "Execution", operation: str, watch: Callable[[], AsyncGenerator[F]]
 ) -> AsyncGenerator[F]:
     # Every Pass Replays Its Selection; a Clean End Is Final Only for a Pass Opened After the Execution Closed.
+    reconnect = Reconnect(operation, execution._client._reconnect_timeout)
     while True:
-        await execution.refresh()
+        try:
+            await execution.refresh()
+        except OperationError as error:
+            # A Refresh Over a Dropped Connection Shares the Watch's Reconnect Window; Every Other Failure Raises.
+            dropped = error.__cause__
+            if not isinstance(dropped, AioRpcError) or dropped.code() != StatusCode.UNAVAILABLE:
+                raise
+            await reconnect.wait(dropped)
+            continue
         closed = execution._detail.summary.state != EXECUTION_STATE_OPEN
         frames = watch()
         try:
             async for frame in frames:
+                reconnect.received()
                 if frame.HasField("resync_required"):
                     break
                 yield frame
@@ -428,8 +417,10 @@ async def _frames[F: (RecordsWatchResponse, SamplesWatchResponse)](
                 if closed:
                     return
         except AioRpcError as error:
-            # The Host Bounds Each Watch; Reopen After Its Deadline.
-            if error.code() != StatusCode.DEADLINE_EXCEEDED:
+            # The Host Bounds Each Watch; Reopen After Its Deadline, and Back Off While It Is Unreachable.
+            if error.code() == StatusCode.UNAVAILABLE:
+                await reconnect.wait(error)
+            elif error.code() != StatusCode.DEADLINE_EXCEEDED:
                 raise transport_error(operation, error) from error
         finally:
             await frames.aclose()

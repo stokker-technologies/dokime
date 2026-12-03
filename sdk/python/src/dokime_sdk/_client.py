@@ -32,6 +32,7 @@ from harmos.plugin import Endpoint
 # Local Imports
 import dokime_sdk._generated.client
 
+from ._archive import verify_archive
 from ._authoring import _Template
 from ._evidence import RecordsQuery, SamplesQuery
 from ._generated.proto.host.v1.cases_pb2 import RegisteredSelection, SelectionPlan
@@ -65,7 +66,7 @@ from ._generated.proto.model.v1.metadata_pb2 import Metadata
 from ._generated.proto.model.v1.scalar_pb2 import MapValue
 from ._payloads import Payload
 from ._schemas import FrozenSchemaCache, pool
-from ._transfers import download, publish_artifact, verify_archive
+from ._transfers import download, publish_artifact
 from ._transport import call, chain, invalid, refused, reopen, transport_error
 from ._values import (
     Artifact,
@@ -120,6 +121,7 @@ _SCALAR_MESSAGES = frozenset(
 class Client:
     _transport: dokime_sdk._generated.client.Client
     _endpoint: str
+    _reconnect_timeout: float
     plugins: "Plugins"
     cases: "Cases"
     cycles: "Cycles"
@@ -134,10 +136,11 @@ class Client:
         raise TypeError("Connect a Client with await connect()")
 
     @classmethod
-    def _bind(cls, transport: dokime_sdk._generated.client.Client, endpoint: str = "") -> "Client":
+    def _bind(cls, transport: dokime_sdk._generated.client.Client, endpoint: str, reconnect_timeout: float) -> "Client":
         self = object.__new__(cls)
         self._transport = transport
         self._endpoint = endpoint
+        self._reconnect_timeout = reconnect_timeout
         self.plugins = Plugins(self)
         self.cases = Cases(self)
         self.cycles = Cycles(self)
@@ -216,7 +219,7 @@ class Client:
 
     async def _answer_prompts(self) -> None:
         answered: set[str] = set()
-        watch = reopen(lambda: self._transport.prompts.watch("", True))
+        watch = reopen("prompts.watch", lambda: self._transport.prompts.watch("", True), self._reconnect_timeout)
         try:
             async for frame in watch:
                 if frame.HasField("resync_required"):
@@ -725,11 +728,13 @@ class Cycle:
         if self._summary.sealed:
             return
         watch = reopen(
+            "cycles.seal",
             lambda: self._client._transport.cycles.watch(
                 CycleSelection(cycle_ids=[self.identifier]),
                 CycleFilter(archive=ARCHIVE_SCOPE_ALL),
                 CycleOrder(),
-            )
+            ),
+            self._client._reconnect_timeout,
         )
         try:
             async for frame in watch:
@@ -823,7 +828,11 @@ class Execution:
         self._observe(reply.execution, identity)
 
     async def watch(self) -> AsyncGenerator[Progress]:
-        watch = reopen(lambda: self._client._transport.executions.progress.watch(self.identifier))
+        watch = reopen(
+            "executions.progress.watch",
+            lambda: self._client._transport.executions.progress.watch(self.identifier),
+            self._client._reconnect_timeout,
+        )
         last: Progress | None = None
         try:
             async for frame in watch:

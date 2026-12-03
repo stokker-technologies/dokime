@@ -11,7 +11,9 @@
 # === Imports === #
 
 # Standard Library Imports
+from asyncio import sleep
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from time import monotonic
 
 # Third Party Imports
 from google.protobuf.message import DecodeError
@@ -29,9 +31,41 @@ from harmos._generated.proto.model.v1.failure_pb2 import Failure
 
 # === Constants === #
 
+# Reopens After a Dropped Connection Wait Twice as Long Each Time, From the First Delay Up to the Last.
+_BACKOFF_FIRST_S = 0.1
+_BACKOFF_LAST_S = 5.0
+
 # === Types === #
 
 # === Classes === #
+
+
+class Reconnect:
+    """Back Off Between Reopens While the Host Is Unreachable; Every Received Frame Opens a Fresh Window."""
+
+    def __init__(self, operation: str, reconnect_timeout: float) -> None:
+        self._operation = operation
+        self._reconnect_timeout = reconnect_timeout
+        self._dropped_at: float | None = None
+        self._delay_s = _BACKOFF_FIRST_S
+
+    def received(self) -> None:
+        self._dropped_at = None
+        self._delay_s = _BACKOFF_FIRST_S
+
+    async def wait(self, error: AioRpcError) -> None:
+        """Sleep Before the Next Reopen, or Raise Once the Connection Stayed Down for the Whole Window."""
+        now = monotonic()
+        if self._dropped_at is None:
+            self._dropped_at = now
+        remaining_s = self._reconnect_timeout - (now - self._dropped_at)
+        if remaining_s <= 0:
+            failure = transport_error(self._operation, error)
+            failure.value.message = f"The Host Stayed Unreachable for {self._reconnect_timeout:g} s"
+            failure.value.action = "Check the Host and the Network, Then Watch or Follow Again"
+            raise failure from error
+        await sleep(min(self._delay_s, remaining_s))
+        self._delay_s = min(self._delay_s * 2, _BACKOFF_LAST_S)
 
 
 # === Public Functions === #
@@ -129,16 +163,20 @@ def transport_error(operation: str, error: AioRpcError, request_id: str | None =
     return OperationError(failure)
 
 
-async def reopen[F](watch: Callable[[], AsyncGenerator[F]]) -> AsyncGenerator[F]:
-    # The Host Bounds Each Watch; Reopen After Its Deadline, and Raise Every Other Failure Unchanged.
+async def reopen[F](operation: str, watch: Callable[[], AsyncGenerator[F]], reconnect_timeout: float) -> AsyncGenerator[F]:
+    # The Host Bounds Each Watch; Reopen After Its Deadline, Back Off While It Is Unreachable, and Raise Every Other Failure Unchanged.
+    reconnect = Reconnect(operation, reconnect_timeout)
     while True:
         frames = watch()
         try:
             async for frame in frames:
+                reconnect.received()
                 yield frame
             return
         except AioRpcError as error:
-            if error.code() != StatusCode.DEADLINE_EXCEEDED:
+            if error.code() == StatusCode.UNAVAILABLE:
+                await reconnect.wait(error)
+            elif error.code() != StatusCode.DEADLINE_EXCEEDED:
                 raise
         finally:
             await frames.aclose()
