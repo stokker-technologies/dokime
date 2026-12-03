@@ -804,6 +804,16 @@ class Execution:
     def identifier(self) -> str:
         return self._detail.summary.execution_id
 
+    @property
+    def record_types(self) -> tuple[str, ...]:
+        """The Record Types This Execution Froze, as Last Observed."""
+        return tuple(row.record_type for row in self._detail.schemas.records)
+
+    @property
+    def streams(self) -> tuple[str, ...]:
+        """The Streams This Execution Froze, as Last Observed."""
+        return tuple(row.stream for row in self._detail.schemas.streams)
+
     def _observe(self, detail: ExecutionDetail, request_id: str | None = None) -> None:
         if (
             detail.summary.execution_id != self.identifier

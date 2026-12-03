@@ -430,9 +430,7 @@ async def _prepare(execution: "Execution", name: str) -> None:
     if not execution._detail.HasField("schemas"):
         await execution.refresh()
     await execution._client._schemas.get(execution._client._transport, execution._detail)
-    bindings = {row.record_type for row in execution._detail.schemas.records}
-    bindings.update(row.stream for row in execution._detail.schemas.streams)
-    if name not in bindings:
+    if name not in {*execution.record_types, *execution.streams}:
         raise invalid("evidence.decode", "The Selector Has No Frozen Message Binding")
 
 
