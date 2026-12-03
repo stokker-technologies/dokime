@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, cast, get_type_hints
 # Third Party Imports
 import harmos
 from harmos import plugin
-from harmos._payloads import reply_type
+from harmos.plugin import reply_type
 
 # Local Imports
 from . import _context, _logs, _messages, _payloads

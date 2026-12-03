@@ -160,7 +160,7 @@ class Context:
         return cast(T, value)
 
 
-class StreamSubscription[T: Payload](AsyncIterator[StreamRow[T] | Gap]):  # type: ignore[type-var]  # ty: ignore[invalid-type-arguments]
+class StreamSubscription[T: Payload](AsyncIterator[StreamRow[T] | Gap]):
     """Subscribed Rows Decoded to the Stream's Row Type, Like Record and Sample Queries."""
 
     __type_params__: ClassVar[tuple[TypeVar, ...]]
@@ -169,11 +169,11 @@ class StreamSubscription[T: Payload](AsyncIterator[StreamRow[T] | Gap]):  # type
         self._rows = rows
         self._row = row
 
-    async def __anext__(self) -> StreamRow[T] | Gap:  # type: ignore[type-var]  # ty: ignore[invalid-type-arguments]
+    async def __anext__(self) -> StreamRow[T] | Gap:
         item = await anext(self._rows)
         if isinstance(item, Gap):
             return item
-        return StreamRow(unpack(self._row, item.value), item.source, item.received)  # type: ignore[type-var]  # ty: ignore[invalid-argument-type]
+        return StreamRow(unpack(self._row, item.value), item.source, item.received)
 
     async def close(self) -> None:
         await self._rows.close()
