@@ -99,11 +99,11 @@ async def subscription_surface(ctx: dokime_sdk.operations.Context, stream: dokim
     subscription = await ctx.subscribe(stream, max_item_bytes=4096)
     assert_type(subscription, StreamSubscription[Int64Value])
     async for item in subscription:
-        assert_type(item, StreamRow[Int64Value] | Gap)  # ty: ignore[type-assertion-failure]
+        assert_type(item, StreamRow[Int64Value] | Gap)
         if isinstance(item, Gap):
             assert_type(item.missed, int)
         else:
-            assert_type(item.value, Int64Value)  # ty: ignore[type-assertion-failure]
+            assert_type(item.value, Int64Value)
             assert_type(item.source, Timestamp)
             assert_type(item.received, Timestamp)
     await subscription.close()

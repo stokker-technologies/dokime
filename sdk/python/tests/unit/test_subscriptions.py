@@ -83,7 +83,7 @@ class SubscriptionTests(IsolatedAsyncioTestCase):
             row={"payload": Int64Value(value=7).SerializeToString(), "source": source, "received": received}
         )
         await transport._reply(ChildResponse(call=child.call, item=response.SerializeToString()))
-        self.assertEqual(await reading, StreamRow(7, source, received))  # ty: ignore[invalid-argument-type]
+        self.assertEqual(await reading, StreamRow(7, source, received))
         reading = ensure_future(anext(subscription))
         await output.get()
         await transport._cancel("Scope Ended")
