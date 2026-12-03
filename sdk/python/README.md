@@ -371,11 +371,12 @@ for execution in evidence.executions:
     frame = execution.samples("example.level", fields=["value"]).to_polars()
 ```
 
-Record and stream names are the schemas the execution froze. A record's value is
-its JSON value; `row_type=` validates it into a `Model`. Rows are the same
-`RecordRow` and `SampleRow` values a live query returns, with each sample's value
-being its row as a dict. `to_polars()` reads the stream's Arrow file directly into
-the live frame's columns: `sequence`, a UTC `timestamp`, then the fields. Reading
+Record and stream names are the schemas the execution froze. A live execution's
+`record_types` and `streams` name the schemas it froze, as a saved one's do. A
+record's value is its JSON value; `row_type=` validates it into a `Model`. Rows are
+the same `RecordRow` and `SampleRow` values a live query returns, with each sample's
+value being its row as a dict. `to_polars()` reads the stream's Arrow file directly
+into the live frame's columns: `sequence`, a UTC `timestamp`, then the fields. Reading
 streams needs `pip install dokime-sdk[polars]`. A zipped stream is copied to a
 temporary file for each read, so extract the archive to read large streams repeatedly.
 

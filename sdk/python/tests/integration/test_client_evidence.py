@@ -177,6 +177,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.execution = await self.client.executions.get("execution")
 
     async def test_records_decode_frozen_schema_and_retain_the_first_evidence_cut(self) -> None:
+        self.assertEqual((self.execution.record_types, self.execution.streams), (("flag",), ("counter",)))
         rows = await self.execution.records("flag", row_type=bool).read(limit=2)
         self.assertEqual([row.value for row in rows], [False, True])
         self.assertEqual([row.timestamp_ns for row in rows], [1_000_000_001, 1_000_000_002])
