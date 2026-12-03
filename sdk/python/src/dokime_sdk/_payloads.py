@@ -19,7 +19,7 @@ from typing import Any, cast
 from google.protobuf.message import Message
 from google.protobuf.wrappers_pb2 import BoolValue, DoubleValue, Int64Value, StringValue
 from harmos import plugin
-from harmos._payloads import decode, encode, message_class
+from harmos.plugin import decode, encode, message_class
 
 # Local Imports
 

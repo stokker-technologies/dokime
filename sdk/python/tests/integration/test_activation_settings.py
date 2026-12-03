@@ -13,7 +13,7 @@ from harmos import OperationError
 from harmos._generated.proto.host.v1.plugins.settings_pb2 import SettingsListResponse
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceInvokeRequest, InstanceInvokeResponse
 from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
-from harmos._payloads import encode
+from harmos.plugin import encode
 
 import dokime_sdk.operations
 

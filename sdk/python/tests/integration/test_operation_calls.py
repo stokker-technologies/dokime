@@ -19,7 +19,7 @@ from unittest import IsolatedAsyncioTestCase
 from grpc.aio import insecure_channel
 from harmos._generated.proto.plugin.v1 import invocation_pb2
 from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceInvokeRequest, InstanceInvokeResponse
-from harmos._payloads import decode, encode, message_class
+from harmos.plugin import decode, encode, message_class
 
 # Local Imports
 from dokime_sdk import Plugin

@@ -40,7 +40,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import (
 )
 from harmos._generated.proto.plugin.v1.invocation_pb2 import ChildResponse, Request
 from harmos._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeResponse
-from harmos._payloads import encode
+from harmos.plugin import encode
 
 import dokime_sdk.operations
 
@@ -563,7 +563,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         observer = dokime_sdk.operations.Context(transport, author)
         rows = await observer.subscribe(Stream("coolant.coolant", CoolantReading), max_item_bytes=4096)
         expected = CoolantReading(celsius=81.5, loop="primary")
-        row = StreamRow(expected, Timestamp(seconds=1), Timestamp(seconds=2))  # ty: ignore[invalid-argument-type]
+        row = StreamRow(expected, Timestamp(seconds=1), Timestamp(seconds=2))
         self.assertEqual([item async for item in rows], [row, Gap(3)])
 
         # A Client Checks the Frozen Bindings Against the Declared Model and Reads Models Back.
