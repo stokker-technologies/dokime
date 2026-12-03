@@ -115,11 +115,12 @@ class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
         levels = await execution.samples("example.level", row_type=float).collect()
         frame = await execution.samples("example.level", fields=["value"]).to_polars()
 
-        # Reopen the Saved Zip: Its One Execution Names the Frozen Records and Streams
+        # Reopen the Saved Zip: Its One Execution Names the Frozen Records and Streams the Live One Lists
         (zipped,) = Evidence.open(saved).executions
         self.assertEqual(zipped.identifier, execution.identifier)
         self.assertCountEqual(zipped.record_types, ["example.reading", "example.flag"])
         self.assertEqual(zipped.streams, ("example.level",))
+        self.assertEqual((execution.record_types, execution.streams), (zipped.record_types, zipped.streams))
 
         # Records Read as the Host Serves Them, Validated Into a Model or as JSON
         self.assertEqual(zipped.records("example.reading", row_type=Reading).read(), readings)
