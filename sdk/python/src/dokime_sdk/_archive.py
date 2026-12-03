@@ -70,7 +70,7 @@ class Evidence:
         except ValueError as error:
             raise ValueError(f"Open Evidence: {error}") from error
         except (KeyError, TypeError) as error:
-            raise ValueError(f"Open Evidence: Save the Archive Again From a Current Host; It Lacks {error}") from error
+            raise ValueError(f"Open Evidence: Select an Archive a Current Host Sealed; It Lacks {error}") from error
         finally:
             members.close()
         return cls(executions)

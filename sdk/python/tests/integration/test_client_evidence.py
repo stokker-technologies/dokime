@@ -54,6 +54,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.changed_cut = False
         self.drops: list[str] = []
         self.unreachable = False
+        self.failure = StatusCode.UNAVAILABLE
         self.clock = 0.0
         owner = self
         types = FileDescriptorSet()
@@ -87,7 +88,7 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 self, request: executions_pb2.ExecutionsGetRequest, context: ServicerContext
             ) -> executions_pb2.ExecutionsGetResponse:
                 if owner.dropped("Get"):
-                    await context.abort(StatusCode.UNAVAILABLE, "Get Execution: The Connection Dropped")
+                    await context.abort(owner.failure, "Get Execution: The Call Failed")
                 owner.trace.append("Get")
                 # A Followed Execution Closes Once Its Third Watch Pass Has Opened.
                 closed = owner.trace.count("Watch") >= 3
@@ -244,6 +245,16 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
             [row async for row in execution.records("flag", row_type=bool).follow()]
         self.assertAlmostEqual(self.clock - started, window)
         self.assertEqual(raised.exception.value.classification, CLASSIFICATION_TRANSIENT)
+
+        # Any Other Refresh Failure Ends the Follow at Once Under Its Own Operation
+        self.unreachable = False
+        self.failure = StatusCode.INTERNAL
+        self.drops = ["Get"]
+        started = self.clock
+        with self.assertRaises(OperationError) as raised:
+            [row async for row in execution.records("flag", row_type=bool).follow()]
+        self.assertEqual(self.clock, started)
+        self.assertEqual(raised.exception.value.operation, "executions.get")
 
     def dropped(self, call: str) -> bool:
         # The Next Queued Call Loses Its Connection; an Unreachable Host Loses Every Call.

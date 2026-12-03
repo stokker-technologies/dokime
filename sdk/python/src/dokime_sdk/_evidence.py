@@ -22,7 +22,7 @@ from google.protobuf.message import DecodeError, Message
 from google.protobuf.timestamp_pb2 import Timestamp
 from grpc import StatusCode
 from grpc.aio import AioRpcError
-from harmos import PageRequest, ReadCut
+from harmos import OperationError, PageRequest, ReadCut
 
 # Local Imports
 from ._authoring import Record, Stream
@@ -394,16 +394,20 @@ async def _frames[F: (RecordsWatchResponse, SamplesWatchResponse)](
     execution: "Execution", operation: str, watch: Callable[[], AsyncGenerator[F]]
 ) -> AsyncGenerator[F]:
     # Every Pass Replays Its Selection; a Clean End Is Final Only for a Pass Opened After the Execution Closed.
-    executions = execution._client._transport.executions
     reconnect = Reconnect(operation, execution._client._reconnect_timeout)
     while True:
-        frames: AsyncGenerator[F] | None = None
         try:
-            # The Refresh Shares the Watch's Reconnect Window, So It Reads Through the Transport Directly.
-            reply = await executions.get(execution.identifier)
-            execution._observe(reply.execution)
-            closed = execution._detail.summary.state != EXECUTION_STATE_OPEN
-            frames = watch()
+            await execution.refresh()
+        except OperationError as error:
+            # A Refresh Over a Dropped Connection Shares the Watch's Reconnect Window; Every Other Failure Raises.
+            dropped = error.__cause__
+            if not isinstance(dropped, AioRpcError) or dropped.code() != StatusCode.UNAVAILABLE:
+                raise
+            await reconnect.wait(dropped)
+            continue
+        closed = execution._detail.summary.state != EXECUTION_STATE_OPEN
+        frames = watch()
+        try:
             async for frame in frames:
                 reconnect.received()
                 if frame.HasField("resync_required"):
@@ -419,8 +423,7 @@ async def _frames[F: (RecordsWatchResponse, SamplesWatchResponse)](
             elif error.code() != StatusCode.DEADLINE_EXCEEDED:
                 raise transport_error(operation, error) from error
         finally:
-            if frames is not None:
-                await frames.aclose()
+            await frames.aclose()
 
 
 async def _prepare(execution: "Execution", name: str) -> None:
