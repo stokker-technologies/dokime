@@ -20,8 +20,9 @@
 // Third Party Imports
 
 // Local Imports
+use super::engine::{Capture, Mode};
+use crate::Result;
 use crate::host::Context;
-use crate::{Error, Result};
 use dokime_protocol::host::files::{CapturesStreamRequest, CapturesStreamResponse};
 
 /* === Constants === */
@@ -44,8 +45,12 @@ crate::native::unary!(CapturesStreamRequest, CapturesStreamResponse, context, "d
 
 /* === Public Functions === */
 
-pub async fn handle(_: &Context, _: CapturesStreamRequest) -> Result<CapturesStreamResponse> {
-    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Captures")))
+/// Appends Every Selected File's New Bytes to One Growing Artifact per File Each Interval Until Stopped.
+pub async fn handle(context: &Context, request: CapturesStreamRequest) -> Result<CapturesStreamResponse> {
+    let interval = super::interval(ID, request.interval_ms)?;
+    let capture = Capture::open(context, ID, request.source, request.output, Mode::Stream).await?;
+    let capture_id = context.captures.launch(context, ID, capture, interval)?;
+    Ok(CapturesStreamResponse { capture_id })
 }
 
 /* === Private Functions === */

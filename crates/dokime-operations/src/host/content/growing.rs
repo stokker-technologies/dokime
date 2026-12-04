@@ -69,7 +69,7 @@ impl GrowingArtifact {
     pub fn metadata(&self) -> &ArtifactMetadata {
         &self.artifact
     }
-    /// Extends the Artifact by `bytes`.
+    /// Extends the Artifact by `bytes`; Readers See Its New Live Size at Once.
     pub async fn append(&mut self, bytes: &[u8]) -> Result<()> {
         for data in bytes.chunks(self.chunk_bytes) {
             let request = UploadsAppendRequest {
@@ -83,6 +83,7 @@ impl GrowingArtifact {
             self.digest.update(data);
             self.length += data.len() as u64;
         }
+        self.context.host.signal_change();
         Ok(())
     }
     /// Publishes Every Appended Byte and Adds the Final Complete Record.

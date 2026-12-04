@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
+use crate::Result;
 use crate::host::Context;
-use crate::{Error, Result};
 use dokime_protocol::host::files::{FollowsOpenRequest, FollowsOpenResponse};
 
 /* === Constants === */
@@ -30,7 +30,7 @@ pub const ID: &str = "dokime.host.v1.files.Follows/Open";
 
 /* === Macros === */
 
-crate::native::unary!(FollowsOpenRequest, FollowsOpenResponse, context, "dokime.host.v1.files", "Follows", "Open");
+crate::native::unary!(FollowsOpenRequest, FollowsOpenResponse, owner, "dokime.host.v1.files", "Follows", "Open");
 
 /* === Type Aliases === */
 
@@ -44,8 +44,11 @@ crate::native::unary!(FollowsOpenRequest, FollowsOpenResponse, context, "dokime.
 
 /* === Public Functions === */
 
-pub async fn handle(_: &Context, _: FollowsOpenRequest) -> Result<FollowsOpenResponse> {
-    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Follows")))
+/// Opens a Follow Owned by the Calling Plugin; Its First Read Returns Bytes Written After This Open.
+pub async fn handle(context: &Context, plugin: &str, request: FollowsOpenRequest) -> Result<FollowsOpenResponse> {
+    Ok(FollowsOpenResponse {
+        follow_id: context.follows.start(ID, plugin, request.source).await?,
+    })
 }
 
 /* === Private Functions === */

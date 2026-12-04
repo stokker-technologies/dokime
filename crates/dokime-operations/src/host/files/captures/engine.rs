@@ -1,0 +1,365 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// File Capture Passes Over Harmos Sources
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+use std::time::Duration;
+
+// Third Party Imports
+use prost::Message;
+use tokio::sync::watch;
+use tokio::time::{Instant, MissedTickBehavior};
+
+// Local Imports
+use crate::host::Context;
+use crate::host::content::growing::{self, GrowingArtifact};
+use crate::host::files::sources::{self, Change, Chunk, Cursor, Source, SourceFile};
+use crate::{Error, Result};
+use dokime_protocol::host::files::{CapturesCopyResponse, CapturesStopResponse};
+use dokime_protocol::model::{ArtifactScope, CaptureGap, CaptureGapReason, CapturedArtifact};
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/// One Capture of a Source Into Its Caller's Execution: What It Tracks per File and What It Produced.
+pub(crate) struct Capture {
+    context: Context,
+    action: &'static str,
+    plugin: String,
+    execution: String,
+    source: Source,
+    output: String,
+    mode: Mode,
+    files: BTreeMap<String, Tracked>,
+    artifacts: Vec<CapturedArtifact>,
+    gaps: Vec<CaptureGap>,
+    failing: bool,
+}
+
+/// What a Capture Knows About One Source File.
+#[derive(Default)]
+struct Tracked {
+    /// Stream: Where the File Was Read Up To; None Reads It From the Start.
+    cursor: Option<Cursor>,
+    /// Stream: The One Growing Artifact Its Bytes Append To.
+    artifact: Option<GrowingArtifact>,
+    /// Mirror: The Listing of the Last Version Copied Whole.
+    copied: Option<SourceFile>,
+}
+
+/* === Enums === */
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// Every Selected File Once, Whole.
+    Copy,
+    /// New Bytes of Every Selected File Appended to One Growing Artifact per File.
+    Stream,
+    /// Every New or Changed Selected File Whole, as a New Artifact per Version.
+    Mirror,
+}
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Capture {
+    /// Admits the Caller's Source; a Stream Starts Existing Files at Their Current End.
+    pub(crate) async fn open(context: &Context, action: &'static str, source: Option<Source>, output: String, mode: Mode) -> Result<Self> {
+        let caller = context.caller.as_ref().ok_or_else(|| Error::Permission(format!("{action}: Call From a Plugin Execution")))?;
+        let source = sources::source(action, source)?;
+        sources::validate_output(action, &output, source.globs.is_empty())?;
+        let mut capture = Self {
+            context: context.clone(),
+            action,
+            plugin: caller.plugin.name.clone(),
+            execution: caller.execution.clone(),
+            source,
+            output,
+            mode,
+            files: BTreeMap::new(),
+            artifacts: Vec::new(),
+            gaps: Vec::new(),
+            failing: false,
+        };
+        // Listing Now Proves the Source and Its Secret Before Anything Runs.
+        if mode != Mode::Copy {
+            for file in capture.list().await? {
+                let cursor = (mode == Mode::Stream).then(|| Cursor {
+                    identity: file.identity.clone(),
+                    offset: file.size,
+                });
+                capture.files.insert(file.path, Tracked { cursor, ..Tracked::default() });
+            }
+        }
+        Ok(capture)
+    }
+    pub(crate) fn execution(&self) -> &str {
+        &self.execution
+    }
+    /// Copies Every Selected File Once; a Single-File Source Must Name an Existing File.
+    pub(crate) async fn copy(mut self) -> Result<CapturesCopyResponse> {
+        let single = self.source.globs.is_empty();
+        self.pass(true).await?;
+        if single && self.artifacts.is_empty() {
+            return Err(Error::NotFound(format!("{}: Name an Existing Source File", self.action)));
+        }
+        Ok(CapturesCopyResponse {
+            artifacts: self.artifacts,
+            gaps: self.gaps,
+        })
+    }
+    /// Passes Every Interval Until Stopped or the Host Shuts Down, Then Takes the Final Pass.
+    pub(crate) async fn run(mut self, mut stop: watch::Receiver<bool>, interval: Duration) -> CapturesStopResponse {
+        let host = self.context.host.clone();
+        let mut changes = host.changes();
+        // A Mirror Copies the Current Selection at Once; a Stream Has Nothing New Before One Interval.
+        let first = if self.mode == Mode::Mirror { Instant::now() } else { Instant::now() + interval };
+        let mut ticks = tokio::time::interval_at(first, interval);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = stopped(&mut stop) => break,
+                changed = changes.changed() => if changed.is_err() || host.shutting_down() { break },
+                _ = ticks.tick() => self.live().await,
+            }
+        }
+        self.finish().await
+    }
+    // A Failed Pass Loses Nothing: Cursors Stay Put and the Next Interval Retries, Logging Once per Outage.
+    async fn live(&mut self) {
+        match self.pass(false).await {
+            Ok(()) if self.failing => {
+                self.failing = false;
+                tracing::info!(execution = %self.execution, action = self.action, "File Capture Resumed");
+            }
+            Err(error) if !self.failing => {
+                self.failing = true;
+                tracing::warn!(execution = %self.execution, %error, "File Capture Pass Failed; Retrying Every Interval");
+            }
+            _ => {}
+        }
+    }
+    async fn finish(mut self) -> CapturesStopResponse {
+        if let Err(error) = self.pass(true).await {
+            tracing::warn!(execution = %self.execution, %error, "Final File Capture Pass Failed");
+        }
+        for tracked in mem::take(&mut self.files).into_values() {
+            let Some(artifact) = tracked.artifact else { continue };
+            match artifact.close().await {
+                Ok(closed) => self.artifacts.push(CapturedArtifact {
+                    artifact: closed.filename,
+                    size_bytes: closed.size_bytes,
+                }),
+                // Sealing Closes an Artifact Left Growing With Every Byte It Holds.
+                Err(error) => tracing::warn!(execution = %self.execution, %error, "Close Streamed Artifact"),
+            }
+        }
+        CapturesStopResponse {
+            artifacts: self.artifacts,
+            gaps: self.gaps,
+        }
+    }
+    /// One Pass Over the Current Selection; the Final One Reads Every Stream to Its Current End.
+    async fn pass(&mut self, last: bool) -> Result<()> {
+        let listing = match self.list().await {
+            Ok(listing) => listing,
+            Err(error) => {
+                if last {
+                    self.interrupted(self.files.keys().cloned().collect());
+                }
+                return Err(error);
+            }
+        };
+        // A File Leaving a Newest Selection Still Exists; Any Other Leaving Stream File Vanished.
+        if self.mode == Mode::Stream && !self.source.newest {
+            let listed = listing.iter().map(|file| file.path.as_str()).collect::<BTreeSet<_>>();
+            let gone = self.files.keys().filter(|path| !listed.contains(path.as_str())).cloned().collect::<Vec<_>>();
+            for path in gone {
+                self.vanished(&path)?;
+            }
+        }
+        let mut failure = None;
+        for file in listing {
+            let taken = match self.mode {
+                Mode::Stream => self.stream(&file, last).await,
+                Mode::Copy | Mode::Mirror => self.version(&file).await,
+            };
+            if let Err(error) = taken {
+                if last {
+                    self.interrupted(vec![file.path.clone()]);
+                }
+                failure.get_or_insert(error);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+    // Appends the File's New Bytes; Truncation and Replacement Restart It at Offset 0 Behind a Gap.
+    async fn stream(&mut self, file: &SourceFile, last: bool) -> Result<()> {
+        let name = sources::artifact_name(self.action, &self.output, &file.path)?;
+        let limit = self.limit();
+        loop {
+            let cursor = self.files.get(&file.path).and_then(|tracked| tracked.cursor.clone());
+            let chunk = self.read(file, cursor.as_ref()).await?;
+            match (chunk.change, &cursor) {
+                (Some(Change::Vanished), _) => return self.vanished(&file.path),
+                (Some(change), Some(cursor)) => self.gap(&name, cursor.offset, sources::reason(change)),
+                _ => {}
+            }
+            let read = chunk.data.len() as u64;
+            let tracked = self.files.entry(file.path.clone()).or_default();
+            if !chunk.data.is_empty() {
+                let artifact = match &mut tracked.artifact {
+                    Some(artifact) => artifact,
+                    None => tracked.artifact.insert(open(&self.context, &self.execution, &name).await?),
+                };
+                artifact.append(&chunk.data).await?;
+            }
+            tracked.cursor = Some(chunk.cursor);
+            if !last || read < limit {
+                return Ok(());
+            }
+        }
+    }
+    // Copies a New or Changed File Whole as Its Own Complete Artifact; a Change Mid-Copy Ends That Version Early.
+    async fn version(&mut self, file: &SourceFile) -> Result<()> {
+        if self.files.get(&file.path).and_then(|tracked| tracked.copied.as_ref()) == Some(file) {
+            return Ok(());
+        }
+        let name = sources::artifact_name(self.action, &self.output, &file.path)?;
+        let limit = self.limit();
+        let mut artifact = None;
+        let mut cursor: Option<Cursor> = None;
+        let copied = loop {
+            let chunk = match self.read(file, cursor.as_ref()).await {
+                Ok(chunk) => chunk,
+                Err(error) => {
+                    if let Some(artifact) = artifact {
+                        let offset = cursor.map_or(0, |cursor| cursor.offset);
+                        self.close(artifact).await?;
+                        self.gap(&name, offset, CaptureGapReason::Interrupted);
+                    }
+                    return Err(error);
+                }
+            };
+            if let Some(change) = chunk.change {
+                // A File Gone Before Its First Byte Is Simply Not Selected.
+                if let Some(cursor) = &cursor {
+                    self.gap(&name, cursor.offset, sources::reason(change));
+                }
+                break false;
+            }
+            let artifact = match &mut artifact {
+                Some(artifact) => artifact,
+                None => artifact.insert(open(&self.context, &self.execution, &name).await?),
+            };
+            artifact.append(&chunk.data).await?;
+            let read = chunk.data.len() as u64;
+            cursor = Some(chunk.cursor);
+            if read < limit {
+                break true;
+            }
+        };
+        if let Some(artifact) = artifact {
+            self.close(artifact).await?;
+        }
+        if copied && self.mode == Mode::Mirror {
+            self.files.entry(file.path.clone()).or_default().copied = Some(file.clone());
+        }
+        Ok(())
+    }
+    async fn close(&mut self, artifact: GrowingArtifact) -> Result<()> {
+        let closed = artifact.close().await?;
+        self.artifacts.push(CapturedArtifact {
+            artifact: closed.filename,
+            size_bytes: closed.size_bytes,
+        });
+        Ok(())
+    }
+    // A Stream File Vanishes Once: Its Cursor Clears, So It Restarts From 0 If It Appears Again.
+    fn vanished(&mut self, path: &str) -> Result<()> {
+        let Some(cursor) = self.files.get_mut(path).and_then(|tracked| tracked.cursor.take()) else { return Ok(()) };
+        let name = sources::artifact_name(self.action, &self.output, path)?;
+        self.gap(&name, cursor.offset, CaptureGapReason::Vanished);
+        Ok(())
+    }
+    // A Final Pass That Could Not Read a Stream File Leaves Its Bytes Past the Cursor Uncaptured.
+    fn interrupted(&mut self, paths: Vec<String>) {
+        for path in paths {
+            let Some(offset) = self.files.get(&path).and_then(|tracked| tracked.cursor.as_ref()).map(|cursor| cursor.offset) else {
+                continue;
+            };
+            if let Ok(name) = sources::artifact_name(self.action, &self.output, &path) {
+                self.gap(&name, offset, CaptureGapReason::Interrupted);
+            }
+        }
+    }
+    /// Records a Gap as `capture:gap` Evidence and in the Result.
+    fn gap(&mut self, path: &str, offset: u64, reason: CaptureGapReason) {
+        let gap = CaptureGap {
+            path: path.to_owned(),
+            offset,
+            reason: reason as i32,
+        };
+        if let Some(caller) = &self.context.caller
+            && let Err(error) = caller.evidence("capture:gap", gap.encode_to_vec(), None)
+        {
+            tracing::warn!(execution = %self.execution, %error, "Record File Capture Gap");
+        }
+        self.gaps.push(gap);
+    }
+    async fn list(&self) -> Result<Vec<SourceFile>> {
+        let captures = &self.context.captures;
+        let files = captures.sources().list(&self.plugin, &self.source).await.map_err(|error| sources::failure(self.action, error))?;
+        if files.len() > captures.settings().maximum_files {
+            return Err(Error::Bound(format!("{}: Narrow the Source Globs or Raise the Host's Capture File Limit", self.action)));
+        }
+        Ok(files)
+    }
+    async fn read(&self, file: &SourceFile, cursor: Option<&Cursor>) -> Result<Chunk> {
+        let read = self.context.captures.sources().read_since(&self.plugin, &self.source, file, cursor, self.limit());
+        read.await.map_err(|error| sources::failure(self.action, error))
+    }
+    fn limit(&self) -> u64 {
+        self.context.captures.settings().read_limit_bytes.max(1)
+    }
+}
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+// Ends Once the Capture Is Told to Stop or Its Registry Entry Is Gone.
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
+async fn open(context: &Context, execution: &str, name: &str) -> Result<GrowingArtifact> {
+    let scope = ArtifactScope {
+        execution_id: Some(execution.to_owned()),
+        ..Default::default()
+    };
+    growing::open_artifact(context, scope, name, sources::media_type(name)).await
+}
+
+/* === Tests === */

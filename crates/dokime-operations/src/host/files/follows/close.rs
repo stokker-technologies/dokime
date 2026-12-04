@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
+use crate::Result;
 use crate::host::Context;
-use crate::{Error, Result};
 use dokime_protocol::host::files::{FollowsCloseRequest, FollowsCloseResponse};
 
 /* === Constants === */
@@ -30,7 +30,7 @@ pub const ID: &str = "dokime.host.v1.files.Follows/Close";
 
 /* === Macros === */
 
-crate::native::unary!(FollowsCloseRequest, FollowsCloseResponse, context, "dokime.host.v1.files", "Follows", "Close");
+crate::native::unary!(FollowsCloseRequest, FollowsCloseResponse, owner, "dokime.host.v1.files", "Follows", "Close");
 
 /* === Type Aliases === */
 
@@ -44,8 +44,10 @@ crate::native::unary!(FollowsCloseRequest, FollowsCloseResponse, context, "dokim
 
 /* === Public Functions === */
 
-pub async fn handle(_: &Context, _: FollowsCloseRequest) -> Result<FollowsCloseResponse> {
-    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Follows")))
+/// Closes a Follow the Calling Plugin Opened.
+pub async fn handle(context: &Context, plugin: &str, request: FollowsCloseRequest) -> Result<FollowsCloseResponse> {
+    context.follows.end(ID, plugin, request.follow_id)?;
+    Ok(FollowsCloseResponse {})
 }
 
 /* === Private Functions === */

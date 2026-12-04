@@ -15,6 +15,8 @@ mod access_credentials;
 mod clock;
 pub(crate) mod composition;
 #[cfg(test)]
+mod file_captures;
+#[cfg(test)]
 mod growing_artifacts;
 #[cfg(test)]
 mod plot_views;
@@ -49,6 +51,7 @@ use std::{collections::BTreeSet, net::SocketAddr, path::Path, sync::Arc};
 
 // Third Party Imports
 use harmos_operations::plugins::Watch;
+use harmos_protocol::host::PluginState;
 use harmos_protocol::host::plugin_change::Kind;
 use harmos_protocol::host::{PluginsWatchRequest, plugins_watch_response::Event};
 use harmos_runtime::grpc::Attached;
@@ -75,6 +78,8 @@ use dokime_operations::host::credentials::CredentialNamespace;
 use dokime_operations::host::cycles::seal;
 use dokime_operations::host::executions::commands;
 use dokime_operations::host::files::captures::Captures;
+use dokime_operations::host::files::follows::Follows;
+use dokime_operations::host::files::sources::PluginSecrets;
 use dokime_operations::native::Binding;
 use dokime_protocol::host::HostBuild;
 use dokime_storage::{BackendLease, Store};
@@ -325,6 +330,8 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
     let client_watches = Arc::new(ClientWatches::default());
     let (runtime, backend_lease, plugins) = Box::pin(composition::launch(host, root, settings, binding.clone())).await?;
     let status = runtime.services().configure_status(status::settings(settings, backend_id.clone()))?;
+    // Sources Resolve Secrets Through the Host Context, Reached Once It Is Bound.
+    let sources = Arc::new(runtime.sources(Arc::new(PluginSecrets(binding.clone())))?);
     let administration = Arc::new(Mutex::new(()));
     let catalogs = Arc::new(RwLock::new(Vec::new()));
     let state = state::State {
@@ -344,7 +351,8 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         settings: settings.clone(),
         operations: runtime.operations.clone(),
         caller: None,
-        captures: Arc::new(Captures::new(host.settings.capture.clone())),
+        captures: Arc::new(Captures::new(host.settings.capture.clone(), sources.clone())),
+        follows: Arc::new(Follows::new(host.settings.capture.clone(), sources)),
     });
     host.executions.bind_context(&context)?;
     host.executions
@@ -424,6 +432,12 @@ async fn observe_plugins(
                 return Ok(());
             };
             if let Some(Event::Change(change)) = &event.event {
+                // A Plugin That Stops Loses Its Follows; Its Next Process Opens Its Own.
+                match &change.kind {
+                    Some(Kind::Entry(entry)) if entry.state != PluginState::Ready as i32 => context.follows.forget(&entry.name),
+                    Some(Kind::Deleted(name)) => context.follows.forget(name),
+                    _ => {}
+                }
                 let fields = match &change.kind {
                     Some(Kind::Entry(entry)) => [("plugin".into(), entry.name.clone()), ("state".into(), entry.state.to_string())].into(),
                     Some(Kind::Deleted(name)) => [("plugin".into(), name.clone()), ("deleted".into(), true.to_string())].into(),

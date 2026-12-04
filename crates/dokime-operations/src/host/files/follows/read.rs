@@ -20,17 +20,20 @@
 // Third Party Imports
 
 // Local Imports
+use crate::Result;
 use crate::host::Context;
-use crate::{Error, Result};
 use dokime_protocol::host::files::{FollowsReadRequest, FollowsReadResponse};
 
 /* === Constants === */
+
+/// Reply Bytes Kept for Paths and Framing; File Bytes Share the Rest of One Message.
+const FRAMING_BYTES: usize = 64 * 1024;
 
 pub const ID: &str = "dokime.host.v1.files.Follows/Read";
 
 /* === Macros === */
 
-crate::native::unary!(FollowsReadRequest, FollowsReadResponse, context, "dokime.host.v1.files", "Follows", "Read");
+crate::native::unary!(FollowsReadRequest, FollowsReadResponse, owner, "dokime.host.v1.files", "Follows", "Read");
 
 /* === Type Aliases === */
 
@@ -44,8 +47,12 @@ crate::native::unary!(FollowsReadRequest, FollowsReadResponse, context, "dokime.
 
 /* === Public Functions === */
 
-pub async fn handle(_: &Context, _: FollowsReadRequest) -> Result<FollowsReadResponse> {
-    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Follows")))
+/// The Bytes Every Followed File Gained Since the Previous Read, Within One Reply Message.
+pub async fn handle(context: &Context, plugin: &str, request: FollowsReadRequest) -> Result<FollowsReadResponse> {
+    let budget = context.settings.message_bytes.saturating_sub(FRAMING_BYTES);
+    Ok(FollowsReadResponse {
+        chunks: context.follows.take(ID, plugin, request.follow_id, budget).await?,
+    })
 }
 
 /* === Private Functions === */

@@ -20,8 +20,9 @@
 // Third Party Imports
 
 // Local Imports
+use super::engine::{Capture, Mode};
+use crate::Result;
 use crate::host::Context;
-use crate::{Error, Result};
 use dokime_protocol::host::files::{CapturesMirrorRequest, CapturesMirrorResponse};
 
 /* === Constants === */
@@ -44,8 +45,12 @@ crate::native::unary!(CapturesMirrorRequest, CapturesMirrorResponse, context, "d
 
 /* === Public Functions === */
 
-pub async fn handle(_: &Context, _: CapturesMirrorRequest) -> Result<CapturesMirrorResponse> {
-    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Captures")))
+/// Copies the Current Selection, Then Every New or Changed File Whole as a New Artifact Each Interval Until Stopped.
+pub async fn handle(context: &Context, request: CapturesMirrorRequest) -> Result<CapturesMirrorResponse> {
+    let interval = super::interval(ID, request.interval_ms)?;
+    let capture = Capture::open(context, ID, request.source, request.output, Mode::Mirror).await?;
+    let capture_id = context.captures.launch(context, ID, capture, interval)?;
+    Ok(CapturesMirrorResponse { capture_id })
 }
 
 /* === Private Functions === */

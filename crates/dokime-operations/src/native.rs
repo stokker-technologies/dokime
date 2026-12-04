@@ -72,6 +72,9 @@ macro_rules! unary {
     (@context plugin, $execution:ident, $id:expr) => {
         crate::native::plugin_context(&$execution, $id).map_err(failure)
     };
+    (@context owner, $execution:ident, $id:expr) => {
+        crate::native::owner_context(&$execution, $id).map_err(failure)
+    };
     (@context $caller:ident, $execution:ident, $id:expr) => {
         crate::native::context(&$execution, $id).map_err(failure)
     };
@@ -80,6 +83,9 @@ macro_rules! unary {
     };
     (@call context, $context:ident, $request:ident) => {
         Box::pin(super::handle(&$context, $request)).await.map_err(failure)
+    };
+    (@call owner, $context:ident, $request:ident) => {
+        Box::pin(super::handle(&$context.0, &$context.1, $request)).await.map_err(failure)
     };
     (@call resources, $context:ident, $request:ident) => {
         Box::pin(super::handle($context.caller.as_ref().ok_or(ServingError::Catalog)?, $request)).await.map_err(failure)
@@ -154,6 +160,10 @@ impl Binding {
     pub fn bind(&self, context: &Arc<Context>) -> Result<()> {
         self.0.set(Arc::downgrade(context)).map_err(|_| Error::Invalid("Bind Native Operations: Assemble the Host Only Once".into()))
     }
+    /// The Bound Host Context While the Host Is Assembled.
+    pub(crate) fn context(&self) -> Option<Arc<Context>> {
+        self.0.get().and_then(Weak::upgrade)
+    }
 }
 
 /* === Public Functions === */
@@ -165,6 +175,15 @@ pub fn context(execution: &ExecutionContext, action: &str) -> Result<Context> {
 /// The Host Context for an Operation a Plugin May Also Call Outside an Execution, Scoped to It When Inside One.
 pub fn plugin_context(execution: &ExecutionContext, action: &str) -> Result<Context> {
     admitted(execution, action, true)
+}
+
+/// The Host Context and Calling Plugin for a Resource the Plugin Owns Itself, Never Scoped to an Execution.
+pub fn owner_context(execution: &ExecutionContext, action: &str) -> Result<(Context, String)> {
+    let calling = execution.resource::<CallingPlugin>().map_err(|_| Error::Permission(format!("{action}: Call From a Plugin")))?;
+    let plugin = calling.name.clone().ok_or_else(|| Error::Permission(format!("{action}: Call From an Admitted Plugin")))?;
+    let binding = execution.resource::<Binding>().map_err(|source| Error::Unavailable(format!("{action}: {source}")))?;
+    let context = binding.context().ok_or_else(|| Error::Unavailable(format!("{action}: Assemble the Host Context")))?;
+    Ok((context.as_ref().clone(), plugin))
 }
 
 pub fn failure(source: Error) -> ServingError {
@@ -345,13 +364,7 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
 fn admitted(execution: &ExecutionContext, action: &str, plugin_wide: bool) -> Result<Context> {
     let host = execution.resource::<HostContext>().map_err(|source| Error::Unavailable(format!("{action}: {source}")))?;
     let binding = execution.resource::<Binding>().map_err(|source| Error::Unavailable(format!("{action}: {source}")))?;
-    let mut context = binding
-        .0
-        .get()
-        .and_then(Weak::upgrade)
-        .ok_or_else(|| Error::Unavailable(format!("{action}: Assemble the Host Context")))?
-        .as_ref()
-        .clone();
+    let mut context = binding.context().ok_or_else(|| Error::Unavailable(format!("{action}: Assemble the Host Context")))?.as_ref().clone();
     let host = host.borrow();
     let plugin = execution.resource::<CallingPlugin>().is_ok();
     if plugin {

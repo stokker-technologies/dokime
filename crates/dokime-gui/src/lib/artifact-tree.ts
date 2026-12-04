@@ -27,6 +27,7 @@ export type ArtifactTreeInput = {
   stream_state?: ArtifactLifecycle | null;
   description?: string | null;
   size_bytes?: number | null;
+  created_at?: string | null;
   group_id?: string | null;
   group_label?: string | null;
   scope?: Wire<EvidenceScope> | null;
@@ -164,6 +165,11 @@ function isAbsolutePath(path: string): boolean {
 
 function sortArtifactFolder(folder: ArtifactTreeFolder): void {
   folder.folders.sort((left, right) => left.name.localeCompare(right.name));
-  folder.files.sort((left, right) => left.fileName.localeCompare(right.fileName, undefined, { numeric: true }));
+  // Versions Sharing a Name Follow Their Creation Order.
+  folder.files.sort(
+    (left, right) =>
+      left.fileName.localeCompare(right.fileName, undefined, { numeric: true }) ||
+      (left.created_at ?? "").localeCompare(right.created_at ?? ""),
+  );
   folder.folders.forEach(sortArtifactFolder);
 }

@@ -20,8 +20,9 @@
 // Third Party Imports
 
 // Local Imports
+use super::engine::{Capture, Mode};
+use crate::Result;
 use crate::host::Context;
-use crate::{Error, Result};
 use dokime_protocol::host::files::{CapturesCopyRequest, CapturesCopyResponse};
 
 /* === Constants === */
@@ -44,8 +45,10 @@ crate::native::unary!(CapturesCopyRequest, CapturesCopyResponse, context, "dokim
 
 /* === Public Functions === */
 
-pub async fn handle(_: &Context, _: CapturesCopyRequest) -> Result<CapturesCopyResponse> {
-    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Captures")))
+/// Copies Each Selected File Once, Whole, as a Complete Artifact of the Caller's Execution.
+pub async fn handle(context: &Context, request: CapturesCopyRequest) -> Result<CapturesCopyResponse> {
+    let capture = Capture::open(context, ID, request.source, request.output, Mode::Copy).await?;
+    capture.copy().await
 }
 
 /* === Private Functions === */
