@@ -24,9 +24,13 @@ use dokime_protocol::host::SecretsGetRequest;
 use dokime_protocol::host::SecretsGetResponse;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::content::ArtifactsCreateResponse;
+use dokime_protocol::host::evidence::AnnotationOwner;
 use dokime_protocol::host::evidence::CapturedRecordSelection;
 use dokime_protocol::host::evidence::LogsAppendRequest;
 use dokime_protocol::host::evidence::LogsAppendResponse;
+use dokime_protocol::host::evidence::NoteWritable;
+use dokime_protocol::host::evidence::NotesCreateRequest;
+use dokime_protocol::host::evidence::NotesCreateResponse;
 use dokime_protocol::host::evidence::RecordScope;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence::RecordsAppendResponse;
@@ -103,6 +107,7 @@ pub enum HostOperation {
     BackendEnvironment,
     ContentArtifactsCreate,
     DocumentsAppendParts,
+    EvidenceNotesCreate,
     EvidenceLogsAppend,
     EvidenceRecordsList,
     EvidenceRecordsAppend,
@@ -139,10 +144,11 @@ pub enum HostOperation {
     TimeSleep,
 }
 impl HostOperation {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::BackendEnvironment,
         Self::ContentArtifactsCreate,
         Self::DocumentsAppendParts,
+        Self::EvidenceNotesCreate,
         Self::EvidenceLogsAppend,
         Self::EvidenceRecordsList,
         Self::EvidenceRecordsAppend,
@@ -185,6 +191,7 @@ impl Registration for HostOperation {
             HostOperation::BackendEnvironment => ctx.register(Dependency::<BackendEnvironmentRequest>::new()),
             HostOperation::ContentArtifactsCreate => ctx.register(Dependency::<ArtifactsCreateRequest>::new()),
             HostOperation::DocumentsAppendParts => ctx.register(Dependency::<DocumentsAppendPartsRequest>::new()),
+            HostOperation::EvidenceNotesCreate => ctx.register(Dependency::<NotesCreateRequest>::new()),
             HostOperation::EvidenceLogsAppend => ctx.register(Dependency::<LogsAppendRequest>::new()),
             HostOperation::EvidenceRecordsList => ctx.register(Dependency::<RecordsListRequest>::new()),
             HostOperation::EvidenceRecordsAppend => ctx.register(Dependency::<RecordsAppendRequest>::new()),
@@ -274,6 +281,11 @@ pub struct HostContentArtifactsCreateOptions {
 pub struct HostDocumentsAppendPartsOptions {
     pub subsection: Option<Section>,
     pub card: Option<Card>,
+    pub request_id: Option<String>,
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostEvidenceNotesCreateOptions {
     pub request_id: Option<String>,
     pub policy: Option<OperationPolicy>,
 }
@@ -554,6 +566,7 @@ impl HostDocumentsResource {
 pub struct HostEvidenceResource {
     context: Context,
     pub logs: HostEvidenceLogsResource,
+    pub notes: HostEvidenceNotesResource,
     pub records: HostEvidenceRecordsResource,
     pub traceability: HostEvidenceTraceabilityResource,
 }
@@ -561,6 +574,7 @@ impl HostEvidenceResource {
     fn new(context: Context) -> Self {
         Self {
             logs: HostEvidenceLogsResource::new(context.clone()),
+            notes: HostEvidenceNotesResource::new(context.clone()),
             records: HostEvidenceRecordsResource::new(context.clone()),
             traceability: HostEvidenceTraceabilityResource::new(context.clone()),
             context,
@@ -612,6 +626,32 @@ impl HostEvidenceLogsResource {
         };
         let response: LogsAppendResponse = self.context.operation_with(request, options.policy).await?;
         response.receipt.ok_or_else(|| Error::Invalid("Read EvidenceLogsAppend: Missing Payload".into()))
+    }
+}
+#[derive(Clone)]
+pub struct HostEvidenceNotesResource {
+    context: Context,
+}
+impl HostEvidenceNotesResource {
+    fn new(context: Context) -> Self {
+        Self { context }
+    }
+    pub async fn create(&self, owner: AnnotationOwner, value: NoteWritable) -> Result<NotesCreateResponse> {
+        self.create_with(owner, value, HostEvidenceNotesCreateOptions::default()).await
+    }
+    pub async fn create_with(
+        &self, owner: AnnotationOwner, value: NoteWritable, options: HostEvidenceNotesCreateOptions,
+    ) -> Result<NotesCreateResponse> {
+        let request = NotesCreateRequest {
+            owner: Some(owner),
+            value: Some(value),
+            request_id: match options.request_id {
+                Some(value) => value,
+                None => harmos::client::request_id()?,
+            },
+        };
+        let response: NotesCreateResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response)
     }
 }
 #[derive(Clone)]

@@ -5,6 +5,7 @@
 #include "dokime/host/v1/documents.pb.h"
 #include "dokime/host/v1/evidence.pb.h"
 #include "dokime/host/v1/evidence/logs.pb.h"
+#include "dokime/host/v1/evidence/notes.pb.h"
 #include "dokime/host/v1/evidence/records.pb.h"
 #include "dokime/host/v1/evidence/traceability.pb.h"
 #include "dokime/host/v1/executions/progress.pb.h"
@@ -19,9 +20,11 @@
 #include "harmos/plugin/v1/plugins/state.pb.h"
 #include "harmos/plugin/v1/subscriptions.pb.h"
 #include "harmos/plugin/v1/time.pb.h"
+using ::dokime::AnnotationOwner;
 using ::dokime::CapturedRecordSelection;
 using ::dokime::ExecutionProgressValue;
 using ::dokime::FileSource;
+using ::dokime::NoteWritable;
 using ::dokime::Output;
 using ::dokime::Severity;
 using ::dokime::TraceabilityEntry;
@@ -50,6 +53,8 @@ using ::dokime::host::v1::content::ArtifactsCreateRequest;
 using ::dokime::host::v1::content::ArtifactsCreateResponse;
 using ::dokime::host::v1::evidence::LogsAppendRequest;
 using ::dokime::host::v1::evidence::LogsAppendResponse;
+using ::dokime::host::v1::evidence::NotesCreateRequest;
+using ::dokime::host::v1::evidence::NotesCreateResponse;
 using ::dokime::host::v1::evidence::RecordsAppendRequest;
 using ::dokime::host::v1::evidence::RecordsAppendResponse;
 using ::dokime::host::v1::evidence::RecordsListRequest;
@@ -466,6 +471,16 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
+::dokime::NotesCreateResponse HostEvidenceNotesResource::create(const AnnotationOwner &owner, const NoteWritable &value,
+                                                                HostEvidenceNotesCreateOptions options) {
+  NotesCreateRequest request;
+  *request.mutable_owner() = owner;
+  *request.mutable_value() = value;
+  request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+  auto operation = Operation<NotesCreateRequest, NotesCreateResponse>("dokime.host.v1.evidence.Notes/Create", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response;
+}
 Receipt HostEvidenceLogsResource::append(const string &execution, const Severity &severity, const string &message, const Timestamp &at,
                                          HostEvidenceLogsAppendOptions options) {
   LogsAppendRequest request;
@@ -574,6 +589,8 @@ Registrar &Registrar::add(templates::HostOperation operation) {
   case HostOperation::DocumentsAppendParts:
     return add(Dependency{
         Operation<DocumentsAppendPartsRequest, DocumentsAppendPartsResponse>("dokime.host.v1.Documents/AppendParts", VISIBILITY_PUBLIC)});
+  case HostOperation::EvidenceNotesCreate:
+    return add(Dependency{Operation<NotesCreateRequest, NotesCreateResponse>("dokime.host.v1.evidence.Notes/Create", VISIBILITY_PUBLIC)});
   case HostOperation::EvidenceLogsAppend:
     return add(Dependency{Operation<LogsAppendRequest, LogsAppendResponse>("dokime.host.v1.evidence.Logs/Append", VISIBILITY_PUBLIC)});
   case HostOperation::EvidenceRecordsList:
