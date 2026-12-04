@@ -17,10 +17,17 @@
 
 // Standard Library Imports
 use std::error::Error;
+use std::net::SocketAddr;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+};
 
 // Third Party Imports
 use dokime_protocol::host::plugin_placement;
-use tokio::time;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Notify, watch};
+use tokio::{io, time};
 use tonic::Code;
 use tonic::transport::Endpoint;
 use uuid::Uuid;
@@ -30,6 +37,9 @@ use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use dokime::MapValue;
 use dokime::Metadata;
 use dokime::Termination;
+use dokime::client::{ConnectionSettings, RecordRow, SampleRow};
+use dokime::templates::{Context, Record, Step, Stream, Template};
+use dokime::{Plugin, Suite};
 use dokime_client_internal::CasesCreateOptions;
 use dokime_client_internal::CasesListOptions;
 use dokime_client_internal::Client;
@@ -70,15 +80,94 @@ use dokime_runtime::{PluginProcess, services};
 
 /* === Structs === */
 
+// A TCP Relay to the Host; Severing It Drops Every Client Connection and Refuses the Next Reconnects.
+struct Relay {
+    address: SocketAddr,
+    severed: watch::Sender<usize>,
+    refusals: Arc<AtomicUsize>,
+    refused: Arc<AtomicUsize>,
+}
+
+// The Step Waits for resume After Its First Record, and Ends Only Once Every Sample Was Published.
+#[derive(Clone, Default)]
+struct Gates {
+    resume: Arc<Notify>,
+    published: Arc<Notify>,
+}
+
+#[derive(dokime::Row)]
+#[dokime(package = "follow_fixture")]
+struct Level {
+    value: u64,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
+impl Relay {
+    async fn start(target: SocketAddr) -> io::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let (severed, _) = watch::channel(0);
+        let relay = Self {
+            address: listener.local_addr()?,
+            severed: severed.clone(),
+            refusals: Arc::default(),
+            refused: Arc::default(),
+        };
+        let (refusals, refused) = (relay.refusals.clone(), relay.refused.clone());
+        tokio::spawn(async move {
+            while let Ok((mut inbound, _)) = listener.accept().await {
+                if refusals.try_update(Ordering::SeqCst, Ordering::SeqCst, |count| count.checked_sub(1)).is_ok() {
+                    refused.fetch_add(1, Ordering::SeqCst);
+                    continue;
+                }
+                let mut sever = severed.subscribe();
+                tokio::spawn(async move {
+                    let Ok(mut outbound) = TcpStream::connect(target).await else { return };
+                    tokio::select! {
+                        _ = io::copy_bidirectional(&mut inbound, &mut outbound) => {}
+                        _ = sever.changed() => {}
+                    }
+                });
+            }
+        });
+        Ok(relay)
+    }
+
+    fn sever(&self, refusals: usize) {
+        self.refusals.store(refusals, Ordering::SeqCst);
+        self.severed.send_modify(|count| *count += 1);
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+fn follow_template() -> Template {
+    let readings = Stream::<Level>::new("readings", "Readings").publish_on(async |context: &Context, publisher| {
+        for value in 1..=5 {
+            publisher.publish(Level { value }).await?;
+        }
+        context.plugin::<Gates>()?.published.notify_one();
+        Ok(())
+    });
+    Template::of::<()>().identifier("follow").label("Follow").record(Record::<i64>::new("value", "Value")).stream(readings).step(
+        Step::new("Write", async |context: &Context| {
+            let (value, gates) = (Record::<i64>::new("value", "Value"), context.plugin::<Gates>()?);
+            context.record(&value, 1).await?;
+            gates.resume.notified().await;
+            context.record(&value, 2).await?;
+            context.record(&value, 3).await?;
+            gates.published.notified().await;
+            Ok(())
+        })
+        .identifier("write"),
+    )
+}
 
 /* === Tests === */
 
@@ -924,6 +1013,99 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
             assert_eq!(client.cases.get(cases[0].case_id.clone(), cycle.cycle_id).await?.value.unwrap().parameter_count, 1);
             server.close().await?;
             plugin.close().await?;
+            Ok::<_, Box<dyn Error>>(())
+        })
+        .await?
+    }))
+}
+
+#[test]
+fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), Box<dyn Error>> {
+    super::support::run(Box::pin(async {
+        time::timeout(super::support::SYSTEM_HANG_GUARD, async {
+            // Reach an In-Process Host Through a Relay the Story Severs
+            let root = super::support::tempdir()?;
+            let settings = (super::support::settings(), super::support::service_settings());
+            let server = services::serve("127.0.0.1:0".parse()?, root.path(), settings.0, settings.1).await?;
+            let relay = Relay::start(server.endpoint()).await?;
+            let client = dokime::client::connect_with(ConnectionSettings {
+                target: Some(format!("http://{}", relay.address)),
+                ..Default::default()
+            })
+            .await?;
+            let gates = Gates::default();
+            let suite = Suite::of::<()>().identifier("follow_fixture.suite").label("Follows").template(follow_template());
+            let plugin = Plugin::of::<()>("1.0.0").identifier("follow_fixture").state(gates.clone()).suite(suite);
+            let registered = client.plugins().register(plugin).await?;
+            let cases = client.cases().materialize::<()>().await?;
+            let cycle = client.cycle("Follows").await?;
+            let execution = cycle.execution(&cases[0]).await?;
+
+            // Register Handlers Before the Run: One Fails, and the Newest-Sample Handler Holds the Worker Until Released
+            let (records, samples, newest) =
+                (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+            let (seen, release) = (records.clone(), Arc::new(Notify::new()));
+            execution.on_record(&Record::<i64>::new("value", "Value"), async move |row: RecordRow<i64>| {
+                seen.lock().unwrap().push(row.value);
+                Ok(())
+            })?;
+            execution.on_record("value", async |_: RecordRow<i64>| Err(dokime::Error::Invalid("Fixture Handler Fails".into())))?;
+            let seen = samples.clone();
+            execution.on_sample("readings", async move |row: SampleRow<Level>| {
+                seen.lock().unwrap().push(row.value.value);
+                Ok(())
+            })?;
+            let (seen, gate) = (newest.clone(), release.clone());
+            let reaction = execution.on_sample("readings", async move |row: SampleRow<Level>| {
+                let first = {
+                    let mut seen = seen.lock().unwrap();
+                    seen.push(row.value.value);
+                    seen.len() == 1
+                };
+                if first {
+                    gate.notified().await;
+                }
+                Ok(())
+            })?;
+            reaction.latest();
+
+            // A Follow Loses Its Connection After the First Row and Reopens Without Repeating One
+            let running = tokio::spawn({
+                let execution = execution.clone();
+                async move {
+                    let mut progress = execution.run();
+                    while progress.next().await?.is_some() {}
+                    dokime::Result::Ok(())
+                }
+            });
+            let mut follow = execution.records::<i64>("value").follow();
+            let mut followed = vec![follow.next().await?.ok_or("Follow Records: Return the First Row")?.value];
+            relay.sever(0);
+            gates.resume.notify_one();
+            while let Some(row) = follow.next().await? {
+                followed.push(row.value);
+            }
+            assert_eq!(followed, [1, 2, 3]);
+            running.await??;
+
+            // Sealing Returns Once Every Handler Handled Every Row; the Failing Handler Stopped None of Them
+            release.notify_one();
+            execution.seal().await?;
+            assert_eq!(*records.lock().unwrap(), [1, 2, 3]);
+            assert_eq!(*samples.lock().unwrap(), [1, 2, 3, 4, 5]);
+            let newest = newest.lock().unwrap().clone();
+            assert!(newest.last() == Some(&5) && newest.windows(2).all(|pair| pair[0] < pair[1]), "{newest:?}");
+
+            // Closing Calls Retry Through a Severed Connection and a Refused Reconnect, Then Save Both Files
+            relay.sever(1);
+            cycle.seal().await?;
+            assert_eq!(relay.refused.load(Ordering::SeqCst), 1);
+            let (report, evidence) = cycle.save(root.path().join("saved")).await?;
+            assert!(!std::fs::read(report)?.is_empty());
+            assert!(std::fs::read(evidence)?.starts_with(b"PK"));
+            registered.unregister().await?;
+            client.close().await?;
+            server.close().await?;
             Ok::<_, Box<dyn Error>>(())
         })
         .await?

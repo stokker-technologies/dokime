@@ -19,6 +19,9 @@
 use std::{
     any::TypeId,
     collections::HashMap,
+    future::Future,
+    io,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -29,7 +32,7 @@ use std::{
 use harmos::plugin::Listener;
 use harmos_protocol::model::Failure;
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
+use tokio::{sync::Mutex, task::JoinSet};
 use tonic::Code;
 
 // Local Imports
@@ -53,9 +56,16 @@ use super::{
     CasesListOptions, CyclesListOptions, ExecutionFilter, ExecutionOrder, ExecutionSelection, ExecutionState, ExecutionsListOptions,
 };
 use super::{PluginsDeleteOptions, PluginsGetOptions, PluginsListOptions};
-use super::{Watching, queries::Paging};
+use super::{ReportSubject, ReportsCreateOptions, report_subject};
+use super::{
+    Watching,
+    queries::Paging,
+    reactions::{self, Reactions},
+    reconnect::{Reconnect, settle},
+};
 use crate::{
-    ArtifactMetadata, ArtifactScope, Client, Error, FileReference, Message, Metadata, PageRequest, Plugin, Result, Termination, Value,
+    ArtifactMetadata, ArtifactScope, Classification, Client, Error, FileReference, Message, Metadata, PageRequest, Plugin, Result,
+    Termination, Value,
 };
 
 /* === Constants === */
@@ -70,6 +80,8 @@ use crate::{
 pub(super) struct Lifetime {
     closed: AtomicBool,
     owned: Mutex<Vec<OwnedRegistration>>,
+    // Close Ends the Follows Feeding Execution Handlers.
+    follows: std::sync::Mutex<JoinSet<()>>,
 }
 
 struct OwnedRegistration {
@@ -144,6 +156,7 @@ pub struct Execution {
     identifier: String,
     pub cycle: Cycle,
     pub case: Case,
+    pub(super) reactions: Arc<Reactions>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -170,6 +183,9 @@ pub struct ProgressStream {
     start: bool,
     watch: Option<Watching<ProgressWatchResponse>>,
     sealed: bool,
+    last: Option<Progress>,
+    reconnect: Reconnect,
+    interrupt: Interrupt,
 }
 
 /* === Enums === */
@@ -179,6 +195,14 @@ pub enum Attribution {
     NotEvaluated,
     Evaluated,
     Declared,
+}
+
+// While run() Is Polled, the First Ctrl+C Requests Stop and the Second Ends the Stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Interrupt {
+    Ignored,
+    Listening,
+    Stopping,
 }
 
 /* === Traits === */
@@ -191,6 +215,11 @@ impl Client {
             return Err(Error::Invalid("Use Client: Connect a New Client After Close".into()));
         }
         Ok(())
+    }
+    pub(super) fn spawn_follow(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let mut follows = self.lifetime.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        while follows.try_join_next().is_some() {}
+        follows.spawn(task);
     }
     pub fn plugins(&self) -> Plugins {
         Plugins { client: self.clone() }
@@ -242,6 +271,7 @@ impl Client {
         }
         owned.clear();
         self.lifetime.closed.store(true, Ordering::Release);
+        self.lifetime.follows.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).abort_all();
         Ok(())
     }
 }
@@ -784,59 +814,88 @@ impl Cycle {
     }
     pub async fn seal_with(&self, options: CycleSealOptions) -> Result<()> {
         self.client.ensure_open()?;
-        let reply = self
-            .client
-            .resources
-            .cycles
-            .seal_with(
-                &self.identifier,
-                CyclesSealOptions {
-                    request_id: Some(mutations::request_id(options.request_id)?),
-                    context: self.client.context.clone(),
-                },
-            )
-            .await?;
+        let request_id = mutations::request_id(options.request_id)?;
+        let reply = settle("cycles.seal", self.client.reconnect_timeout, || async {
+            let options = CyclesSealOptions {
+                request_id: Some(request_id.clone()),
+                context: self.client.context.clone(),
+            };
+            Ok(self.client.resources.cycles.seal_with(&self.identifier, options).await?)
+        })
+        .await?;
         if !reply.seal.is_empty() {
             return Ok(());
         }
-        let mut watch = self
-            .client
-            .resources
-            .cycles
-            .watch_with(
-                CycleSelection {
-                    cycle_ids: vec![self.identifier.clone()],
-                    ..Default::default()
-                },
-                CycleFilter::default(),
-                CycleOrder::default(),
-                CyclesWatchOptions {
-                    context: self.client.context.clone(),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        while let Some(frame) = watch.next().await? {
-            if let Some(failure) = frame.resync_required {
-                return Err(failure.into());
-            }
-            for cycle in frame.cycles {
-                if cycle.cycle_id != self.identifier {
-                    continue;
-                }
-                match CyclePhase::try_from(cycle.phase) {
-                    Ok(CyclePhase::Sealed) => return Ok(()),
-                    Ok(CyclePhase::SealFailed) => {
-                        return Err(invalid(
-                            "Seal Cycle",
-                            &format!("Resolve Its Seal Failure and Retry: {}", cycle.seal_failure.unwrap_or_default()),
-                        ));
+        let mut reconnect = Reconnect::new("cycles.seal", self.client.reconnect_timeout);
+        loop {
+            let selection = CycleSelection {
+                cycle_ids: vec![self.identifier.clone()],
+                ..Default::default()
+            };
+            let options = CyclesWatchOptions {
+                context: self.client.context.clone(),
+                ..Default::default()
+            };
+            let mut watch =
+                match self.client.resources.cycles.watch_with(selection, CycleFilter::default(), CycleOrder::default(), options).await {
+                    Ok(watch) => watch,
+                    Err(status) => {
+                        reconnect.reopen(status).await?;
+                        continue;
                     }
-                    _ => {}
+                };
+            loop {
+                let frame = match watch.next().await {
+                    Ok(Some(frame)) => frame,
+                    Ok(None) => return Err(invalid("Seal Cycle", "Reconnect After Observation Ended Before Seal Settlement")),
+                    Err(status) => {
+                        reconnect.reopen(status).await?;
+                        break;
+                    }
+                };
+                reconnect.received();
+                if let Some(failure) = frame.resync_required {
+                    return Err(failure.into());
+                }
+                for cycle in frame.cycles.into_iter().filter(|cycle| cycle.cycle_id == self.identifier) {
+                    match CyclePhase::try_from(cycle.phase) {
+                        Ok(CyclePhase::Sealed) => return Ok(()),
+                        Ok(CyclePhase::SealFailed) => {
+                            return Err(invalid(
+                                "Seal Cycle",
+                                &format!("Resolve Its Seal Failure and Retry: {}", cycle.seal_failure.unwrap_or_default()),
+                            ));
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
-        Err(invalid("Seal Cycle", "Reconnect After Observation Ended Before Seal Settlement"))
+    }
+    pub async fn report(&self) -> Result<Vec<u8>> {
+        self.client.ensure_open()?;
+        let request_id = mutations::request_id(None)?;
+        settle("reports.create", self.client.reconnect_timeout, || async {
+            let subject = ReportSubject {
+                kind: Some(report_subject::Kind::Cycle(self.identifier.clone())),
+            };
+            let options = ReportsCreateOptions {
+                request_id: Some(request_id.clone()),
+                context: self.client.context.clone(),
+            };
+            let reply = self.client.resources.reports.create_with(subject, "", options).await?;
+            download(&self.client, reply.file.ok_or_else(|| invalid("Create Report", "Return the Retained Cycle Report"))?).await
+        })
+        .await
+    }
+    /// Write the Cycle's report.html and evidence.zip Into the Directory, Creating It When Missing.
+    pub async fn save(&self, directory: impl AsRef<Path>) -> Result<(PathBuf, PathBuf)> {
+        let directory = directory.as_ref();
+        let (report, evidence) = (directory.join("report.html"), directory.join("evidence.zip"));
+        tokio::fs::create_dir_all(directory).await?;
+        tokio::fs::write(&report, self.report().await?).await?;
+        tokio::fs::write(&evidence, self.evidence().await?).await?;
+        Ok((report, evidence))
     }
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
         self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
@@ -951,10 +1010,20 @@ impl Execution {
             identifier: summary.execution_id,
             cycle,
             case,
+            reactions: Arc::default(),
         })
     }
     pub fn identifier(&self) -> &str {
         &self.identifier
+    }
+    pub(super) async fn detail(&self) -> Result<ExecutionDetail> {
+        self.client.ensure_open()?;
+        let options = ExecutionsGetOptions {
+            context: self.client.context.clone(),
+            ..Default::default()
+        };
+        let reply = self.client.resources.executions.get_with(self.identifier(), options).await?;
+        reply.execution.ok_or_else(|| invalid("Read Execution", "Return Its Detail"))
     }
     pub async fn refresh(&self) -> Result<()> {
         let value = self.client.executions().get(self.identifier()).await?;
@@ -993,21 +1062,13 @@ impl Execution {
             .await?;
         self.observe(reply.execution)
     }
+    /// Progress Until the Execution Is Sealed; Registered Handlers Start With the First Poll.
     pub fn watch(&self) -> ProgressStream {
-        ProgressStream {
-            execution: self.clone(),
-            start: false,
-            watch: None,
-            sealed: false,
-        }
+        ProgressStream::new(self, false)
     }
+    /// Start, Then Watch; While Polled, the First Ctrl+C Requests Stop Once and the Second Ends the Stream.
     pub fn run(&self) -> ProgressStream {
-        ProgressStream {
-            execution: self.clone(),
-            start: true,
-            watch: None,
-            sealed: false,
-        }
+        ProgressStream::new(self, true)
     }
     pub async fn stop(&self) -> Result<()> {
         self.stop_with(ExecutionStopOptions::default()).await
@@ -1050,21 +1111,21 @@ impl Execution {
     pub async fn seal(&self) -> Result<Outcome> {
         self.seal_with(ExecutionSealOptions::default()).await
     }
+    /// The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds.
     pub async fn seal_with(&self, options: ExecutionSealOptions) -> Result<Outcome> {
         self.client.ensure_open()?;
-        let reply = self
-            .client
-            .resources
-            .executions
-            .seal_with(
-                &self.identifier,
-                ExecutionsSealOptions {
-                    request_id: Some(mutations::request_id(options.request_id)?),
-                    context: self.client.context.clone(),
-                },
-            )
-            .await?;
-        Outcome::decode(reply.outcome.ok_or_else(|| invalid("Seal Execution", "Return a Stable Outcome"))?)
+        let request_id = mutations::request_id(options.request_id)?;
+        let reply = settle("executions.seal", self.client.reconnect_timeout, || async {
+            let options = ExecutionsSealOptions {
+                request_id: Some(request_id.clone()),
+                context: self.client.context.clone(),
+            };
+            Ok(self.client.resources.executions.seal_with(&self.identifier, options).await?)
+        })
+        .await?;
+        let outcome = Outcome::decode(reply.outcome.ok_or_else(|| invalid("Seal Execution", "Return a Stable Outcome"))?)?;
+        self.reactions.settle().await?;
+        Ok(outcome)
     }
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
         self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
@@ -1119,51 +1180,102 @@ impl Outcome {
 }
 
 impl ProgressStream {
+    fn new(execution: &Execution, start: bool) -> Self {
+        Self {
+            execution: execution.clone(),
+            start,
+            watch: None,
+            sealed: false,
+            last: None,
+            reconnect: Reconnect::new("executions.progress.watch", execution.client.reconnect_timeout),
+            interrupt: if start { Interrupt::Listening } else { Interrupt::Ignored },
+        }
+    }
+
     pub async fn next(&mut self) -> Result<Option<Progress>> {
-        if self.sealed {
-            return Ok(None);
+        loop {
+            if self.sealed {
+                return Ok(None);
+            }
+            self.execution.client.ensure_open()?;
+            if self.start {
+                self.execution.start().await?;
+                self.start = false;
+            }
+            self.execution.reactions.start(&self.execution);
+            let Some(watch) = self.watch.as_mut() else {
+                let options = ExecutionsProgressWatchOptions {
+                    context: self.execution.client.context.clone(),
+                    ..Default::default()
+                };
+                match self.execution.client.resources.executions.progress.watch_with(self.execution.identifier(), options).await {
+                    Ok(watch) => self.watch = Some(watch),
+                    Err(status) => self.reconnect.reopen(status).await?,
+                }
+                continue;
+            };
+            // The Ctrl+C Listener Exists Only While This Poll Waits for a Frame.
+            let frame = match self.interrupt {
+                Interrupt::Ignored => watch.next().await,
+                _ => tokio::select! {
+                    frame = watch.next() => frame,
+                    signal = tokio::signal::ctrl_c() => {
+                        self.interrupted(signal).await?;
+                        continue;
+                    }
+                },
+            };
+            let frame = match frame {
+                Ok(Some(frame)) => frame,
+                Ok(None) => return Err(invalid("Watch Execution", "Reconnect After Observation Ended Without Sealed State")),
+                Err(status) => {
+                    self.watch = None;
+                    self.reconnect.reopen(status).await?;
+                    continue;
+                }
+            };
+            self.reconnect.received();
+            let value = frame.value.unwrap_or_default();
+            let progress = Progress {
+                phase: frame.phase,
+                completed: value.completed,
+                total: value.total,
+                label: value.label,
+                sealed: frame.sealed,
+            };
+            self.sealed = frame.sealed;
+            if self.sealed {
+                self.watch = None;
+            }
+            // A Reopened Watch Replays the Current Progress First.
+            if self.last.as_ref() != Some(&progress) {
+                self.last = Some(progress.clone());
+                return Ok(Some(progress));
+            }
         }
-        self.execution.client.ensure_open()?;
-        if self.start {
-            self.execution.start().await?;
-            self.start = false;
+    }
+
+    async fn interrupted(&mut self, signal: io::Result<()>) -> Result<()> {
+        if signal.is_err() {
+            self.interrupt = Interrupt::Ignored;
+            return Ok(());
         }
-        if self.watch.is_none() {
-            let watch = self
-                .execution
-                .client
-                .resources
-                .executions
-                .progress
-                .watch_with(
-                    self.execution.identifier(),
-                    ExecutionsProgressWatchOptions {
-                        context: self.execution.client.context.clone(),
-                        ..Default::default()
-                    },
-                )
-                .await?;
-            self.watch = Some(watch);
+        if self.interrupt == Interrupt::Stopping {
+            return Err(Failure {
+                classification: Classification::Cancelled as i32,
+                code: "interrupted".into(),
+                message: "A Second Ctrl+C Interrupted the Run".into(),
+                action: "Inspect the Execution; Its Stop Was Requested".into(),
+                operation: "executions.run".into(),
+                ..Default::default()
+            }
+            .into());
         }
-        let frame = self
-            .watch
-            .as_mut()
-            .expect("Open Watch")
-            .next()
-            .await?
-            .ok_or_else(|| invalid("Watch Execution", "Reconnect After Observation Ended Without Sealed State"))?;
-        let value = frame.value.unwrap_or_default();
-        self.sealed = frame.sealed;
-        if self.sealed {
-            self.watch = None;
+        self.interrupt = Interrupt::Stopping;
+        if let Err(error) = self.execution.stop().await {
+            reactions::log(&format!("Execution {}: Stop on Ctrl+C Failed: {error}", self.execution.identifier()));
         }
-        Ok(Some(Progress {
-            phase: frame.phase,
-            completed: value.completed,
-            total: value.total,
-            label: value.label,
-            sealed: frame.sealed,
-        }))
+        Ok(())
     }
 }
 
@@ -1243,18 +1355,15 @@ async fn artifact(
 
 async fn archive(client: &Client, subject: evidence_subject::Kind) -> Result<Vec<u8>> {
     client.ensure_open()?;
-    let reply = client
-        .resources
-        .evidence
-        .archive_with(
-            EvidenceSubject { kind: Some(subject) },
-            EvidenceArchiveOptions {
-                context: client.context.clone(),
-                ..Default::default()
-            },
-        )
-        .await?;
-    download(client, reply.file.ok_or_else(|| invalid("Read Evidence", "Return a Retained Archive"))?).await
+    settle("evidence.archive", client.reconnect_timeout, || async {
+        let options = EvidenceArchiveOptions {
+            context: client.context.clone(),
+            ..Default::default()
+        };
+        let reply = client.resources.evidence.archive_with(EvidenceSubject { kind: Some(subject.clone()) }, options).await?;
+        download(client, reply.file.ok_or_else(|| invalid("Read Evidence", "Return a Retained Archive"))?).await
+    })
+    .await
 }
 
 async fn download(client: &Client, reference: FileReference) -> Result<Vec<u8>> {

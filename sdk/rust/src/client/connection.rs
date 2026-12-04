@@ -34,6 +34,8 @@ use ::harmos::ClientSettings;
 
 /* === Constants === */
 
+pub(super) const RECONNECT_TIMEOUT: Duration = Duration::from_secs(600);
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -43,6 +45,8 @@ use ::harmos::ClientSettings;
 pub struct ConnectionSettings {
     pub target: Option<String>,
     pub connect_timeout: Duration,
+    /// Watches, Follows and Closing Calls Keep Reopening Until the Host Stays Unreachable This Long.
+    pub reconnect_timeout: Duration,
     pub certificate_pem: Option<String>,
     pub access_key: Option<String>,
     pub expected_backend_id: Option<String>,
@@ -70,6 +74,7 @@ impl Default for ConnectionSettings {
         Self {
             target: None,
             connect_timeout: Duration::from_secs(30),
+            reconnect_timeout: RECONNECT_TIMEOUT,
             certificate_pem: None,
             access_key: None,
             expected_backend_id: None,
@@ -86,6 +91,9 @@ pub async fn connect() -> Result<Client> {
 pub async fn connect_with(settings: ConnectionSettings) -> Result<Client> {
     if settings.connect_timeout.is_zero() {
         return Err(Error::Invalid("Connect: Supply a Positive connect_timeout".into()));
+    }
+    if settings.reconnect_timeout.is_zero() {
+        return Err(Error::Invalid("Connect: Supply a Positive reconnect_timeout".into()));
     }
     let values = configuration::load()?;
     let selected = configuration::resolve("DOKIME_REMOTE", settings.target.as_deref(), &values)?;
@@ -162,6 +170,7 @@ pub async fn connect_with(settings: ConnectionSettings) -> Result<Client> {
             )?;
             let mut client = Client::from_channel(channel, bounds)?;
             client.context = context.clone();
+            client.reconnect_timeout = settings.reconnect_timeout;
             if let Some(expected) = &identity {
                 let reply = client.resources.status.get_with(StatusGetOptions { context: context.clone() }).await?;
                 let observed = reply.status.and_then(|status| status.identity).map(|identity| identity.host_id);
