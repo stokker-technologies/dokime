@@ -321,15 +321,44 @@ try:
     cases = await client.cases.materialize(ConfirmationTestTemplate)
     for case in cases:
         execution = await cycle.execution(case)
+        execution.on_record(CONFIRMATION, lambda row: print(row.value))
+        execution.on_sample("example.temperature", lambda row: print(row.value), latest=True)
         async for progress in execution.run():
             print(progress.phase)
         outcome = await execution.seal()
         print(outcome.status == ResultStatus.PASSED)
     await cycle.seal()
-    evidence = await cycle.evidence()
+    report, evidence = await cycle.save("_output")
 finally:
     await client.close()
 ```
+
+`execution.on_record(record, handler)` takes a record name or declaration and
+`execution.on_sample(stream, handler, latest=False)` a stream name or declaration.
+Register them before or during `run()` or `watch()`; they start when `start()`, `run()` or
+`watch()` does, or at once if the execution already runs. A record handler receives every `RecordRow` in order until
+the execution closes, rows written late included, and `execution.seal()` returns only once
+every row the sealed execution holds was handled. A sample handler receives every
+`SampleRow` in order until the execution stops running; with `latest=True` it receives the
+newest sample each time it is free and skips the samples it was too slow for. All handlers
+of one execution run in registration and arrival order: a coroutine function is awaited and
+a plain function runs on one worker thread, so device calls stay on one thread. A failing
+handler is logged with its name and error through the `dokime_sdk` logger and never stops
+the run. Handler follows reconnect like `follow()`; one that ends early makes `seal()` raise
+its failure.
+
+`cycle.seal()`, `cycle.report()`, `cycle.evidence()`, `execution.seal()` and
+`execution.evidence()` repeat a transient host answer with backoff within
+`reconnect_timeout`, and also a cancelled or timed-out answer, which the host gives while
+it still freezes a sealed report or archive. Every repeat carries the same request
+identity, so a repeated seal returns its original receipt; other failures raise at once.
+`cycle.save(directory)` writes `report.html` and `evidence.zip` into the directory,
+creating it when missing, and returns both paths.
+
+While `execution.run()` iterates on the main thread, the first Ctrl+C (or Ctrl+Break on
+Windows) requests `execution.stop()` once and the iteration continues until the execution
+closes; a second Ctrl+C raises `KeyboardInterrupt`. The previous handlers return when the
+iteration ends.
 
 A remote client holds no plugin classes: `await client.cases.templates()` lists the
 host's catalog, and `client.cases.materialize(template.identifier, suite=template.suite)`
@@ -346,7 +375,7 @@ Live watches (`execution.watch()`, `execution.run()`, `cycle.seal()` and the
 between attempts. `connect(reconnect_timeout=600.0)` sets how long the host may stay
 unreachable; every received frame restarts that window, and once it passes the watch
 raises an `OperationError` naming the action. Follows never repeat a row after a reopen.
-Closing a client stops its listeners, retains their host entries and closes its connection.
+Closing a client stops its listeners and handlers, retains their host entries and closes its connection.
 Registration waits for Ready and refuses unavailable or offline entries while releasing its listener.
 Execution sealing and sealed progress require the corresponding host contract;
 the SDK reports unsupported contracts explicitly.
@@ -358,12 +387,10 @@ it was extracted to, without a host. Opening verifies every member against every
 manifest and names the member that differs.
 
 ```python
-from pathlib import Path
-
 from dokime_sdk import Evidence
 
-Path("evidence.zip").write_bytes(await cycle.evidence())
-evidence = Evidence.open("evidence.zip")
+_, archive = await cycle.save("_output")
+evidence = Evidence.open(archive)
 for execution in evidence.executions:
     print(execution.identifier, execution.record_types, execution.streams)
     readings = execution.records("example.reading", row_type=Reading).read()

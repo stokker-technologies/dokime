@@ -35,13 +35,16 @@ from harmos._generated.proto.model.v1.failure_pb2 import Failure
 _BACKOFF_FIRST_S = 0.1
 _BACKOFF_LAST_S = 5.0
 
+# Closing Calls Repeat These Answers; Every Other Classification Raises at Once.
+_SETTLING = frozenset((failure_pb2.CLASSIFICATION_TRANSIENT, failure_pb2.CLASSIFICATION_CANCELLED, failure_pb2.CLASSIFICATION_TIMED_OUT))
+
 # === Types === #
 
 # === Classes === #
 
 
 class Reconnect:
-    """Back Off Between Reopens While the Host Is Unreachable; Every Received Frame Opens a Fresh Window."""
+    """Back Off Between Reopens or Attempts While the Host Is Unreachable; Every Received Frame Opens a Fresh Window."""
 
     def __init__(self, operation: str, reconnect_timeout: float) -> None:
         self._operation = operation
@@ -53,13 +56,15 @@ class Reconnect:
         self._dropped_at = None
         self._delay_s = _BACKOFF_FIRST_S
 
-    async def wait(self, error: AioRpcError) -> None:
-        """Sleep Before the Next Reopen, or Raise Once the Connection Stayed Down for the Whole Window."""
+    async def wait(self, error: AioRpcError | OperationError) -> None:
+        """Sleep Before the Next Attempt, or Raise Once the Host Answered So for the Whole Window."""
         now = monotonic()
         if self._dropped_at is None:
             self._dropped_at = now
         remaining_s = self._reconnect_timeout - (now - self._dropped_at)
         if remaining_s <= 0:
+            if isinstance(error, OperationError):
+                raise error
             failure = transport_error(self._operation, error)
             failure.value.message = f"The Host Stayed Unreachable for {self._reconnect_timeout:g} s"
             failure.value.action = "Check the Host and the Network, Then Watch or Follow Again"
@@ -161,6 +166,23 @@ def transport_error(operation: str, error: AioRpcError, request_id: str | None =
     if request_id is not None:
         failure.details["request_id"] = request_id
     return OperationError(failure)
+
+
+async def settle[T](operation: str, attempt: Callable[[], Awaitable[T]], reconnect_timeout: float) -> T:
+    """Repeat a Closing Call While the Host Answers Transiently, Backing Off Within the Reconnect Window.
+
+    Beyond Transient Answers, a Closing Call Also Repeats a Cancelled or Timed-Out Answer: the Host Gives Those While It
+    Still Freezes a Sealed Report or Archive, Keeps Freezing After the Caller's Deadline, and Answers the Repeat Once Done.
+    Every Attempt Carries the Same Request Identity, So a Replayed Mutation Returns Its Original Receipt.
+    """
+    reconnect = Reconnect(operation, reconnect_timeout)
+    while True:
+        try:
+            return await attempt()
+        except OperationError as error:
+            if error.value.classification not in _SETTLING:
+                raise
+            await reconnect.wait(error)
 
 
 async def reopen[F](operation: str, watch: Callable[[], AsyncGenerator[F]], reconnect_timeout: float) -> AsyncGenerator[F]:

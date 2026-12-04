@@ -11,6 +11,8 @@
 # === Imports === #
 
 # Standard Library Imports
+import asyncio
+import threading
 import unittest
 from collections.abc import AsyncIterator
 from hashlib import sha256
@@ -30,10 +32,12 @@ from dokime_sdk._generated.proto.host.v1 import executions_pb2
 from dokime_sdk._generated.proto.host.v1.evidence import records_pb2, samples_pb2
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2_grpc import RecordsServicer, add_RecordsServicer_to_server
 from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2_grpc import SamplesServicer, add_SamplesServicer_to_server
-from dokime_sdk._generated.proto.host.v1.executions import schemas_pb2
+from dokime_sdk._generated.proto.host.v1.executions import progress_pb2, schemas_pb2
+from dokime_sdk._generated.proto.host.v1.executions.progress_pb2_grpc import ProgressServicer, add_ProgressServicer_to_server
 from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2_grpc import SchemasServicer, add_SchemasServicer_to_server
 from dokime_sdk._generated.proto.host.v1.executions_pb2_grpc import ExecutionsServicer, add_ExecutionsServicer_to_server
 from dokime_sdk._transport import _BACKOFF_FIRST_S
+from dokime_sdk._values import RecordRow, SampleRow
 from dokime_sdk.operations import OperationError
 
 # Type Checking Imports
@@ -56,6 +60,8 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.unreachable = False
         self.failure = StatusCode.UNAVAILABLE
         self.clock = 0.0
+        self.latest_passes = 0
+        self.busy, self.release = asyncio.Event(), asyncio.Event()
         owner = self
         types = FileDescriptorSet()
         BoolValue.DESCRIPTOR.file.CopyToProto(types.file.add())
@@ -83,6 +89,20 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 payload=BoolValue(value=index == 2).SerializeToString(),
             )
 
+        def sample(index: int) -> samples_pb2.SampleRow:
+            return samples_pb2.SampleRow(
+                raw={
+                    "sample_id": f"sample-{index}",
+                    "stream": "counter",
+                    "sequence": index,
+                    "timestamp": {"seconds": 1, "nanos": index},
+                    "received_at": {"seconds": 2, "nanos": index},
+                    "scope": {"execution_id": "execution"},
+                    "values": {"values": {"value": {"unsigned_integer": 2**64 - 1}}},
+                    "payload": UInt64Value(value=2**64 - 1).SerializeToString(),
+                }
+            )
+
         class Executions(ExecutionsServicer):
             async def Get(
                 self, request: executions_pb2.ExecutionsGetRequest, context: ServicerContext
@@ -90,8 +110,8 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 if owner.dropped("Get"):
                     await context.abort(owner.failure, "Get Execution: The Call Failed")
                 owner.trace.append("Get")
-                # A Followed Execution Closes Once Its Third Watch Pass Has Opened.
-                closed = owner.trace.count("Watch") >= 3
+                # A Followed Execution Closes Once Its Third Watch Pass, or Its First Latest Sample Pass, Has Opened.
+                closed = owner.trace.count("Watch") >= 3 or owner.latest_passes >= 1
                 state = executions_pb2.EXECUTION_STATE_CLOSED if closed else executions_pb2.EXECUTION_STATE_OPEN
                 return executions_pb2.ExecutionsGetResponse(
                     execution=executions_pb2.ExecutionDetail(
@@ -101,6 +121,17 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                         resolved_at={"sequence": 7},
                     )
                 )
+
+            async def Seal(
+                self, request: executions_pb2.ExecutionsSealRequest, context: ServicerContext
+            ) -> executions_pb2.ExecutionsSealResponse:
+                return executions_pb2.ExecutionsSealResponse(outcome={"evaluated": {"status": "RESULT_STATUS_PASSED"}})
+
+        class Progress(ProgressServicer):
+            async def Watch(
+                self, request: progress_pb2.ProgressWatchRequest, context: ServicerContext
+            ) -> AsyncIterator[progress_pb2.ProgressWatchResponse]:
+                yield progress_pb2.ProgressWatchResponse(phase="Sealed", sealed=True)
 
         class Schemas(SchemasServicer):
             async def Get(self, request: schemas_pb2.SchemasGetRequest, context: ServicerContext) -> schemas_pb2.SchemasGetResponse:
@@ -145,26 +176,32 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 owner.tokens.append((request.page.page_token, request.at.SerializeToString()))
                 index = 2 if request.page.page_token else 1
                 return samples_pb2.SamplesListResponse(
-                    samples=[
-                        {
-                            "raw": {
-                                "sample_id": f"sample-{index}",
-                                "stream": "counter",
-                                "sequence": index,
-                                "timestamp": {"seconds": 1, "nanos": index},
-                                "received_at": {"seconds": 2, "nanos": index},
-                                "scope": {"execution_id": "execution"},
-                                "values": {"values": {"value": {"unsigned_integer": 2**64 - 1}}},
-                                "payload": UInt64Value(value=2**64 - 1).SerializeToString(),
-                            }
-                        }
-                    ],
+                    samples=[sample(index)],
                     resolved_at={"positions": [{"sequence": 10}]},
                     next_page_token="next" if index == 1 else "",
                 )
 
+            async def Watch(
+                self, request: samples_pb2.SamplesWatchRequest, context: ServicerContext
+            ) -> AsyncIterator[samples_pb2.SamplesWatchResponse]:
+                # Every Pass Replays Each Sample; a Latest Pass Sends Its Newest Ones, the First Only Once the Handler Is Busy.
+                if not request.latest:
+                    yield samples_pb2.SamplesWatchResponse(samples=[sample(index) for index in (1, 2, 3)])
+                    return
+                owner.trace.append(f"Latest {request.page.page_size}")
+                owner.latest_passes += 1
+                if owner.latest_passes > 1:
+                    owner.release.set()
+                    yield samples_pb2.SamplesWatchResponse(samples=[sample(3)])
+                    return
+                yield samples_pb2.SamplesWatchResponse(samples=[sample(1)])
+                await owner.busy.wait()
+                yield samples_pb2.SamplesWatchResponse(samples=[sample(2)])
+                yield samples_pb2.SamplesWatchResponse(samples=[sample(3)])
+
         host = server()
         add_ExecutionsServicer_to_server(Executions(), host)
+        add_ProgressServicer_to_server(Progress(), host)
         add_SchemasServicer_to_server(Schemas(), host)
         add_RecordsServicer_to_server(Records(), host)
         add_SamplesServicer_to_server(Samples(), host)
@@ -256,6 +293,47 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
             [row async for row in execution.records("flag", row_type=bool).follow()]
         self.assertEqual(self.clock, started)
         self.assertEqual(raised.exception.value.operation, "executions.get")
+
+    async def test_handlers_see_every_row_in_order_on_one_worker_before_seal_returns(self) -> None:
+        handled: list[tuple[int, int]] = []
+        samples: list[int] = []
+
+        # A Plain Function Runs on One Worker Thread; Its Failure Is Logged and the Rows After It Still Arrive.
+        def flag(row: RecordRow) -> None:
+            handled.append((row.sequence, threading.get_ident()))
+            if row.sequence == 2:
+                raise ValueError("Flag Two Is Refused")
+
+        async def counter(row: SampleRow) -> None:
+            samples.append(row.sequence)
+
+        self.execution.on_record("flag", flag)
+        self.execution.on_sample("counter", counter)
+        self.assertEqual([progress.phase async for progress in self.execution.watch()], ["Sealed"])
+        with self.assertLogs("dokime_sdk", "ERROR") as logged:
+            await self.execution.seal()
+
+        # Row 5 Is Captured Only After the Execution Closed, Yet Arrives Before seal() Returns.
+        self.assertEqual([sequence for sequence, _ in handled], [1, 2, 3, 4, 5])
+        self.assertEqual(len({thread for _, thread in handled} - {threading.get_ident()}), 1)
+        self.assertEqual(samples, [1, 2, 3])
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("flag", logged.output[0])
+        self.assertIn("Flag Two Is Refused", logged.output[0])
+
+    async def test_latest_sample_handler_skips_samples_it_was_too_slow_for(self) -> None:
+        handled: list[int] = []
+
+        async def counter(row: SampleRow) -> None:
+            handled.append(row.sequence)
+            self.busy.set()
+            await self.release.wait()
+
+        self.execution.on_sample("counter", counter, latest=True)
+        [progress async for progress in self.execution.watch()]
+        await self.execution.seal()
+        self.assertEqual(handled, [1, 3])
+        self.assertEqual(self.trace.count("Latest 1"), 2)
 
     def dropped(self, call: str) -> bool:
         # The Next Queued Call Loses Its Connection; an Unreachable Host Loses Every Call.

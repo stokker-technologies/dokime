@@ -12,9 +12,19 @@
 
 # Standard Library Imports
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+import inspect
+import logging
+import signal
+import threading
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Generator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
+from os import PathLike
+from pathlib import Path
+from types import FrameType
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -67,7 +77,7 @@ from ._generated.proto.model.v1.scalar_pb2 import MapValue
 from ._payloads import Payload
 from ._schemas import FrozenSchemaCache, pool
 from ._transfers import download, publish_artifact
-from ._transport import call, chain, invalid, refused, reopen, transport_error
+from ._transport import call, chain, invalid, refused, reopen, settle, transport_error
 from ._values import (
     Artifact,
     CatalogTemplate,
@@ -76,7 +86,9 @@ from ._values import (
     Progress,
     PromptAnswer,
     PromptQuestion,
+    RecordRow,
     ResultStatus,
+    SampleRow,
     Scalar,
     Termination,
     decode,
@@ -91,6 +103,19 @@ if TYPE_CHECKING:
 # === Public Exports === #
 
 # === Constants === #
+
+_LOG = logging.getLogger(__name__)
+
+# Rows Waiting for an Execution's Handlers; a Full Backlog Pauses Its Follows, So the Host Holds the Rest.
+_REACTION_BACKLOG = 1024
+
+# Ctrl+C, and Ctrl+Break on Windows.
+_INTERRUPTS = tuple(number for number in (signal.SIGINT, getattr(signal, "SIGBREAK", None)) if number is not None)
+
+# Executions Whose run() Iterates on the Main Thread, the Handlers Ctrl+C Replaced, and Stops Ctrl+C Requested.
+_RUNS: dict["Execution", asyncio.AbstractEventLoop] = {}
+_PREVIOUS: dict[int, Any] = {}
+_STOPPING: set[asyncio.Task[None]] = set()
 
 # Protobuf JSON Maps These Roots to Bare Values, So Payloads Carry Them as {"value": ...}, Like Plugin Calls.
 _SCALAR_MESSAGES = frozenset(
@@ -129,6 +154,7 @@ class Client:
     _schemas: FrozenSchemaCache
     _prompt_handler: Callable[[PromptQuestion], Awaitable[PromptAnswer]] | None
     _prompt_task: asyncio.Task[None] | None
+    _reactions: set["_Reactions"]
     _close_task: asyncio.Task[None] | None
     _closed: bool
 
@@ -148,6 +174,7 @@ class Client:
         self._schemas = FrozenSchemaCache()
         self._prompt_handler = None
         self._prompt_task = None
+        self._reactions = set()
         self._closed = False
         self._close_task = None
 
@@ -268,6 +295,8 @@ class Client:
                 if isinstance(prompt_result, BaseException) and not isinstance(prompt_result, asyncio.CancelledError):
                     failures.append(_cleanup_failure(prompt_result))
             self._prompt_task = None
+        for reactions in list(self._reactions):
+            await reactions.cancel()
         registrations = list(self.plugins._pending)
         for registration in registrations:
             registration.cancel()
@@ -721,7 +750,11 @@ class Cycle:
 
     async def seal(self, *, request_id: str | None = None) -> None:
         identity = _identity(request_id)
-        reply = await call("cycles.seal", self._client._transport.cycles.seal(self.identifier, request_id=identity), identity)
+        reply = await settle(
+            "cycles.seal",
+            lambda: call("cycles.seal", self._client._transport.cycles.seal(self.identifier, request_id=identity), identity),
+            self._client._reconnect_timeout,
+        )
         if not reply.HasField("cycle") or reply.cycle.cycle_id != self.identifier:
             raise invalid("cycles.seal", "The Host Returned an Invalid Cycle Admission", request_id=identity)
         self._summary.CopyFrom(reply.cycle)
@@ -758,13 +791,28 @@ class Cycle:
         return await _archive(self._client, EvidenceSubject(cycle=self.identifier))
 
     async def report(self) -> bytes:
-        reply = await call(
-            "reports.create",
-            self._client._transport.reports.create(ReportSubject(cycle=self.identifier), ""),
-        )
-        if not reply.HasField("file"):
-            raise invalid("reports.create", "The Host Returned No Retained Cycle Report")
-        return await download(self._client._transport, reply.file)
+        identity = _identity(None)
+
+        async def attempt() -> bytes:
+            reply = await call(
+                "reports.create",
+                self._client._transport.reports.create(ReportSubject(cycle=self.identifier), "", request_id=identity),
+                identity,
+            )
+            if not reply.HasField("file"):
+                raise invalid("reports.create", "The Host Returned No Retained Cycle Report", request_id=identity)
+            return await download(self._client._transport, reply.file)
+
+        return await settle("reports.create", attempt, self._client._reconnect_timeout)
+
+    async def save(self, directory: str | PathLike[str]) -> tuple[Path, Path]:
+        """Write the Sealed Cycle's report.html and evidence.zip Into the Directory, Creating It When Missing."""
+        folder = Path(directory)
+        folder.mkdir(parents=True, exist_ok=True)
+        report, evidence = folder / "report.html", folder / "evidence.zip"
+        report.write_bytes(await self.report())
+        evidence.write_bytes(await self.evidence())
+        return report, evidence
 
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
         return await _note(self._client, self.identifier, None, text, request_id)
@@ -778,6 +826,7 @@ class Cycle:
 class Execution:
     _client: Client
     _detail: ExecutionDetail
+    _reactions: "_Reactions"
     cycle: Cycle
     case: Case
 
@@ -797,6 +846,7 @@ class Execution:
         self.case = case or Case._bind(
             client, detail.summary.case_id, "", detail.admitted_suite.identifier, detail.admitted_template.identifier, detail.cycle_id
         )
+        self._reactions = _Reactions(self)
 
         return self
 
@@ -836,8 +886,10 @@ class Execution:
             identity,
         )
         self._observe(reply.execution, identity)
+        self._reactions.start()
 
     async def watch(self) -> AsyncGenerator[Progress]:
+        self._reactions.start()
         watch = reopen(
             "executions.progress.watch",
             lambda: self._client._transport.executions.progress.watch(self.identifier),
@@ -863,8 +915,9 @@ class Execution:
         await self.start(request_id=request_id)
         watch = self.watch()
         try:
-            async for progress in watch:
-                yield progress
+            with _stop_on_interrupt(self):
+                async for progress in watch:
+                    yield progress
         finally:
             await watch.aclose()
 
@@ -879,20 +932,30 @@ class Execution:
         self._observe(reply.execution, identity)
 
     async def seal(self, *, request_id: str | None = None) -> Outcome:
+        """The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds."""
         identity = _identity(request_id)
-        reply = await call("executions.seal", self._client._transport.executions.seal(self.identifier, request_id=identity), identity)
+        reply = await settle(
+            "executions.seal",
+            lambda: call("executions.seal", self._client._transport.executions.seal(self.identifier, request_id=identity), identity),
+            self._client._reconnect_timeout,
+        )
         value = reply.outcome
         attribution = value.WhichOneof("attribution")
         try:
             if attribution == "not_evaluated":
-                return Outcome(ResultStatus.PENDING, attribution, value.not_evaluated.reason, Termination(value.not_evaluated.termination))
-            if attribution == "evaluated":
-                return Outcome(ResultStatus(value.evaluated.status), attribution, value.evaluated.reason)
-            if attribution == "declared":
-                return Outcome(ResultStatus(value.declared.status), attribution, value.declared.reason, importer=value.declared.importer)
+                outcome = Outcome(
+                    ResultStatus.PENDING, attribution, value.not_evaluated.reason, Termination(value.not_evaluated.termination)
+                )
+            elif attribution == "evaluated":
+                outcome = Outcome(ResultStatus(value.evaluated.status), attribution, value.evaluated.reason)
+            elif attribution == "declared":
+                outcome = Outcome(ResultStatus(value.declared.status), attribution, value.declared.reason, importer=value.declared.importer)
+            else:
+                raise invalid("executions.seal", "The Host Returned No Stable Outcome", request_id=identity)
         except ValueError as error:
             raise invalid("executions.seal", "The Host Returned an Unknown Result Status or Termination", request_id=identity) from error
-        raise invalid("executions.seal", "The Host Returned No Stable Outcome", request_id=identity)
+        await self._reactions.settle()
+        return outcome
 
     async def evidence(self) -> bytes:
         return await _archive(self._client, EvidenceSubject(execution=self.identifier))
@@ -908,6 +971,18 @@ class Execution:
     def records[T: Payload](self, declaration: "Record[T] | str", *, step: str = "", row_type: type[T] | None = None) -> "RecordsQuery[T]":
         return RecordsQuery._for_execution(self, declaration, step=step, row_type=row_type)
 
+    def on_record[T: Payload](self, record: "Record[T] | str", handler: Callable[[RecordRow[T]], Awaitable[None] | None]) -> None:
+        """Handle Every Row in Order Until the Execution Closes, Rows Written Late Included."""
+        query = self.records(record)
+        self._reactions.add(_Reaction(handler, query.follow))
+
+    def on_sample[T: Payload](
+        self, stream: "Stream | str", handler: Callable[[SampleRow[T]], Awaitable[None] | None], *, latest: bool = False
+    ) -> None:
+        """Handle Every Sample in Order Until the Execution Stops Running; with latest, the Newest Each Time the Handler Is Free."""
+        query: SamplesQuery[T] = self.samples(stream)
+        self._reactions.add(_Reaction(handler, lambda: query._follow(latest=latest), latest))
+
     def samples[T: Payload](
         self,
         stream: "Stream | str",
@@ -917,6 +992,113 @@ class Execution:
         row_type: type[T] | None = None,
     ) -> "SamplesQuery[T]":
         return SamplesQuery(self, stream, fields=fields, between=between, row_type=row_type)
+
+
+@dataclass(eq=False)
+class _Reaction:
+    """A Handler and the Follow Feeding It; with latest, Only the Newest Row Waits for the Worker."""
+
+    handler: Callable[[Any], Awaitable[None] | None]
+    rows: Callable[[], AsyncGenerator[Any]]
+    latest: bool = False
+    newest: Any = None
+    queued: bool = False
+
+
+class _Reactions:
+    """Run One Execution's Handlers on One Worker, in Registration and Arrival Order."""
+
+    def __init__(self, execution: Execution) -> None:
+        self._execution = execution
+        self._registered: list[_Reaction] = []
+        self._started = False
+        self._followers: dict[_Reaction, asyncio.Task[None]] = {}
+        self._queue: asyncio.Queue[tuple[_Reaction, Any] | None] = asyncio.Queue(_REACTION_BACKLOG)
+        self._worker: asyncio.Task[None] | None = None
+        self._failures: list[Exception] = []
+
+    def add(self, reaction: _Reaction) -> None:
+        if self._execution._client._close_task is not None:
+            raise ValueError("React to Evidence: Connect a New Client After Close")
+        self._registered.append(reaction)
+        if self._started:
+            self._follow(reaction)
+        elif self._execution._detail.controls.can_cancel:
+            # The Execution Already Runs, as Last Observed, So Its Handlers Start Without Waiting for watch().
+            self.start()
+
+    def start(self) -> None:
+        if not self._started:
+            self._started = True
+            for reaction in self._registered:
+                self._follow(reaction)
+
+    async def settle(self) -> None:
+        """Wait Until Every Follow Ended and Each Row Was Handled, Then Raise the First Follow Failure."""
+        await asyncio.gather(*self._followers.values())
+        await self._queue.join()
+        if self._failures:
+            failure, self._failures = self._failures[0], []
+            raise failure
+
+    async def cancel(self) -> None:
+        tasks = [*self._followers.values(), *([self._worker] if self._worker is not None else [])]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def _follow(self, reaction: _Reaction) -> None:
+        self._execution._client._reactions.add(self)
+        self._followers[reaction] = asyncio.create_task(self._pump(reaction))
+        if self._worker is None or self._worker.done():
+            self._worker = asyncio.create_task(self._work())
+
+    async def _pump(self, reaction: _Reaction) -> None:
+        rows = reaction.rows()
+        try:
+            async for row in rows:
+                if reaction.latest:
+                    reaction.newest = row
+                    if reaction.queued:
+                        continue
+                    reaction.queued = True
+                await self._queue.put((reaction, row))
+        except Exception as error:
+            # A Follow That Ends Early Breaks seal()'s Promise, So seal() Raises Its Failure.
+            self._failures.append(error)
+        finally:
+            await rows.aclose()
+            del self._followers[reaction]
+            # Wake an Idle Worker So It Ends Once No Follow Remains.
+            if self._queue.empty():
+                self._queue.put_nowait(None)
+
+    async def _work(self) -> None:
+        thread = ThreadPoolExecutor(1, thread_name_prefix="dokime-reactions")
+        try:
+            while self._followers or not self._queue.empty():
+                item = await self._queue.get()
+                try:
+                    if item is not None:
+                        await self._handle(thread, *item)
+                finally:
+                    self._queue.task_done()
+        finally:
+            thread.shutdown(wait=False)
+            if not self._followers:
+                self._execution._client._reactions.discard(self)
+
+    async def _handle(self, thread: ThreadPoolExecutor, reaction: _Reaction, row: object) -> None:
+        if reaction.latest:
+            row, reaction.queued = reaction.newest, False
+        try:
+            if inspect.iscoroutinefunction(reaction.handler):
+                await reaction.handler(row)
+            else:
+                await asyncio.get_running_loop().run_in_executor(thread, reaction.handler, row)
+        except Exception as error:
+            name = getattr(reaction.handler, "__qualname__", repr(reaction.handler))
+            _LOG.error("Execution %s: Handler %s Failed: %s", self._execution.identifier, name, error, exc_info=error)
 
 
 # === Public Functions === #
@@ -959,6 +1141,45 @@ def _cleanup_failure(error: BaseException) -> Failure:
     )
 
 
+@contextmanager
+def _stop_on_interrupt(execution: Execution) -> Generator[None]:
+    """While run() Iterates on the Main Thread, the First Ctrl+C Requests Each Iterating Run's Stop; the Second Raises."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    if not _RUNS:
+        _PREVIOUS.update((number, signal.signal(number, _interrupt)) for number in _INTERRUPTS)
+    _RUNS[execution] = asyncio.get_running_loop()
+    try:
+        yield
+    finally:
+        del _RUNS[execution]
+        if not _RUNS:
+            for number, handler in _PREVIOUS.items():
+                signal.signal(number, signal.SIG_DFL if handler is None else handler)
+            _PREVIOUS.clear()
+
+
+def _interrupt(number: int, frame: FrameType | None) -> None:
+    for each in _INTERRUPTS:
+        signal.signal(each, signal.default_int_handler)
+    for execution, loop in _RUNS.items():
+        loop.call_soon_threadsafe(_request_stop, execution)
+
+
+def _request_stop(execution: Execution) -> None:
+    stopping = asyncio.ensure_future(_stop(execution))
+    _STOPPING.add(stopping)
+    stopping.add_done_callback(_STOPPING.discard)
+
+
+async def _stop(execution: Execution) -> None:
+    try:
+        await execution.stop()
+    except OperationError as error:
+        _LOG.warning("Execution %s: Stop on Ctrl+C Failed: %s", execution.identifier, error)
+
+
 def _identity(request_id: str | None) -> str:
     if request_id == "":
         raise ValueError("Mutate Resource: Supply a Nonempty Request Identity")
@@ -966,11 +1187,13 @@ def _identity(request_id: str | None) -> str:
 
 
 async def _archive(client: Client, subject: EvidenceSubject) -> bytes:
-    reply = await call("evidence.archive", client._transport.evidence.archive(subject))
-    if not reply.HasField("file"):
-        raise invalid("evidence.archive", "The Host Returned No Retained Archive")
-    data = await download(client._transport, reply.file)
-    return verify_archive(data)
+    async def attempt() -> bytes:
+        reply = await call("evidence.archive", client._transport.evidence.archive(subject))
+        if not reply.HasField("file"):
+            raise invalid("evidence.archive", "The Host Returned No Retained Archive")
+        return await download(client._transport, reply.file)
+
+    return verify_archive(await settle("evidence.archive", attempt, client._reconnect_timeout))
 
 
 async def _note(client: Client, cycle: str, execution: str | None, text: str, request_id: str | None) -> Note:
