@@ -1901,15 +1901,7 @@ async function discardHostCredentials(root: string) {
 async function prepareNativeFixture(root: string, output: string) {
   work = root;
   evidence = output;
-  const prepared = join(workspace, "target/tooling/desktop/chrome-linux64/chrome");
-  const chrome =
-    process.env.DOKIME_E2E_CHROME ??
-    (windows
-      ? join(process.env["ProgramFiles(x86)"] ?? process.env.ProgramFiles!, "Microsoft/Edge/Application/msedge.exe")
-      : existsSync(prepared)
-        ? prepared
-        : "google-chrome");
-  reportBrowser = await ReportBrowser.start(work, chrome, WAIT_MS);
+  reportBrowser = await ReportBrowser.start(work, WAIT_MS);
   await startSecretService();
   nativeScratch = await mkdtemp(join(tmpdir(), "dokime-native-scratch-"));
   scratchEnvironment = { TEMP: nativeScratch, TMP: nativeScratch, TMPDIR: nativeScratch };
