@@ -28,6 +28,7 @@ use prost::Message;
 use tonic::transport::Endpoint;
 
 // Local Imports
+use dokime::MapValue;
 use dokime::RecordScope;
 use dokime::Termination;
 use dokime::Value;
@@ -44,6 +45,8 @@ use dokime_runtime::PluginProcess;
 use dokime_runtime::services;
 
 /* === Constants === */
+
+const POLL: Duration = Duration::from_millis(20);
 
 /* === Macros === */
 
@@ -91,6 +94,12 @@ struct LogMatch {
 /* === Private Functions === */
 
 async fn run(client: &Client, template: &str, device: &Path, reports: &Path) -> Result<String, Box<dyn error::Error>> {
+    let execution = admit(client, template, device, reports).await?;
+    settle(client, &execution).await?;
+    Ok(execution)
+}
+
+async fn admit(client: &Client, template: &str, device: &Path, reports: &Path) -> Result<String, Box<dyn error::Error>> {
     let text = |path: &Path| {
         vec![Value {
             kind: Some(value::Kind::Text(path.display().to_string())),
@@ -98,17 +107,20 @@ async fn run(client: &Client, template: &str, device: &Path, reports: &Path) -> 
     };
     let parameters = HashMap::from([("root".into(), text(device)), ("reports".into(), text(reports))]);
     let cases = super::support::materialize(client, "capture.capture", template, parameters).await?;
-    let execution = super::support::admit(client, cases).await?.remove(0);
-    let mut progress = client.executions.progress.watch(execution.clone()).await?;
+    Ok(super::support::admit(client, cases).await?.remove(0))
+}
+
+async fn settle(client: &Client, execution: &str) -> Result<(), Box<dyn error::Error>> {
+    let mut progress = client.executions.progress.watch(execution.to_owned()).await?;
     while let Some(frame) = progress.next().await? {
         if frame.sealed {
             break;
         }
     }
-    let outcome = client.executions.get(execution.clone()).await?.execution.and_then(|execution| execution.outcome);
+    let outcome = client.executions.get(execution.to_owned()).await?.execution.and_then(|execution| execution.outcome);
     match outcome.and_then(|outcome| outcome.attribution) {
-        Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Completed as i32 => Ok(execution),
-        other => Err(format!("Run Capture Template {template}: Unexpected Outcome {other:?}").into()),
+        Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Completed as i32 => Ok(()),
+        other => Err(format!("Settle Capture Execution {execution}: Unexpected Outcome {other:?}").into()),
     }
 }
 
@@ -212,8 +224,19 @@ fn plugin_captures_device_files() -> Result<(), Box<dyn error::Error>> {
                 expected(&[("window/device.log", b"late\n"), ("window/fresh.log", b"fresh\n")])
             );
 
-            // Mirror the Newest Report, Keeping Both Versions of the Rewritten File
-            let mirrored = run(&client, "capture.capture.mirror", device, reports).await?;
+            // Mirror the Newest Report; the Rewrite Waits for the Initial Version, So Both Versions Stay
+            let mirrored = admit(&client, "capture.capture.mirror", device, reports).await?;
+            while artifacts(&client, &mirrored).await?.is_empty() {
+                tokio::time::sleep(POLL).await;
+            }
+            let prompt = loop {
+                if let Some(view) = client.prompts.list(mirrored.clone(), true).await?.prompts.first() {
+                    break view.prompt.as_ref().ok_or("Read Rewrite Prompt: Missing Prompt")?.prompt_id.clone();
+                }
+                tokio::time::sleep(POLL).await;
+            };
+            client.prompts.answers.create(prompt, "0", MapValue::default(), true).await?;
+            settle(&client, &mirrored).await?;
             assert_eq!(record::<Captured>(&client, &mirrored).await?, Captured { files: 2, bytes: 7, gaps: 0 });
             assert_eq!(artifacts(&client, &mirrored).await?, expected(&[("mirror/b.txt", b"b1\n"), ("mirror/b.txt", b"b22\n")]));
 
