@@ -163,10 +163,10 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
 /// Closes Every Growing Artifact an Ending Execution Left Open With Its Durable Bytes, So Sealing Never Waits on One.
 pub async fn settle(context: &Context, execution: &str) -> Result<()> {
     for stored in growing(context).await? {
-        if stored.request.as_ref().and_then(|request| request.scope.as_ref()).and_then(|scope| scope.execution_id.as_deref())
-            == Some(execution)
+        if owner_execution(&stored).as_deref() == Some(execution)
+            && let Err(error) = abandoned(context, stored).await
         {
-            abandoned(context, stored).await?;
+            tracing::warn!(%execution, %error, "Close Growing Artifact");
         }
     }
     Ok(())
@@ -175,8 +175,14 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
 /// Closes Every Growing Artifact a Previous Host Run Left Open and Records the Interruption in Its Open Execution.
 pub async fn recover(context: &Context) -> Result<()> {
     for stored in growing(context).await? {
-        let execution = stored.request.as_ref().and_then(|request| request.scope.as_ref()).and_then(|scope| scope.execution_id.clone());
-        let closed = abandoned(context, stored).await?;
+        let execution = owner_execution(&stored);
+        let closed = match abandoned(context, stored).await {
+            Ok(closed) => closed,
+            Err(error) => {
+                tracing::warn!(?execution, %error, "Close Interrupted Growing Artifact");
+                continue;
+            }
+        };
         let Some(execution) = execution else { continue };
         let store = context.host.store();
         if store.metadata(&execution)?.state != ExecutionState::Open {
@@ -232,6 +238,10 @@ pub(crate) async fn live(context: &Context, upload: &Upload) -> Result<Upload> {
 }
 
 /* === Private Functions === */
+
+fn owner_execution(stored: &StoredArtifact) -> Option<String> {
+    stored.request.as_ref().and_then(|request| request.scope.as_ref()).and_then(|scope| scope.execution_id.clone())
+}
 
 fn growing_state(artifact: &ArtifactMetadata) -> bool {
     artifact.state == ArtifactState::Growing as i32
