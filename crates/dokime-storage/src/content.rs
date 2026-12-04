@@ -24,7 +24,7 @@ use std::path::Path;
 use std::result;
 
 // Third Party Imports
-use harmos_protocol::model::FileReference;
+use harmos_protocol::model::{FileReference, Upload};
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MapKey, ReflectMessage, Value};
 use prost_types::Timestamp;
@@ -85,6 +85,7 @@ pub struct ArchivedNativeFile {
     pub path: TempPath,
 }
 
+/// One Append-Only Artifact Record; a Growing Record Names Its Live Upload, a Complete One Its Published File.
 #[derive(Clone, PartialEq, Message)]
 pub struct StoredArtifact {
     #[prost(message, optional, tag = "1")]
@@ -92,6 +93,9 @@ pub struct StoredArtifact {
 
     #[prost(message, optional, tag = "2")]
     pub artifact: Option<ArtifactMetadata>,
+
+    #[prost(message, optional, tag = "3")]
+    pub upload: Option<Upload>,
 }
 
 #[derive(Clone, PartialEq, Message)]

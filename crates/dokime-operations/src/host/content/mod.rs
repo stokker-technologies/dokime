@@ -13,6 +13,7 @@
 
 pub mod artifacts;
 pub mod execution_files;
+pub mod growing;
 pub mod transfer;
 
 /* === Re-Exports === */
@@ -20,6 +21,7 @@ pub mod transfer;
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 // Third Party Imports
@@ -66,7 +68,7 @@ use dokime_storage::{ExecutionState, Store, StoredArtifact, StoredExecutionFile}
 /* === Structs === */
 
 #[derive(Clone, PartialEq, Message)]
-struct ArtifactCommit {
+pub(crate) struct ArtifactCommit {
     #[prost(bytes = "vec", tag = "1")]
     stored: Vec<u8>,
 
@@ -222,15 +224,19 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
                     return Err(Error::Precondition("Check Retained Files: Restore Its Complete Administration Object".into()));
                 }
                 let reference = if keys.value(index).starts_with("content/execution-file/") {
-                    StoredExecutionFile::decode(values.value(index))?.file
+                    StoredExecutionFile::decode(values.value(index))?
+                        .file
+                        .ok_or_else(|| Error::Precondition("Delete File: Restore Its Retained Content Reference".into()))?
                 } else if keys.value(index).starts_with("content/artifact/") {
+                    // A Growing Record Names Only Its Live Upload; Its Complete Record Names the Published File.
                     let saved = ArtifactCommit::decode(values.value(index))?;
-                    decode_artifact(&saved.stored)?.request.and_then(|request| request.file)
+                    let Some(reference) = decode_artifact(&saved.stored)?.request.and_then(|request| request.file) else {
+                        continue;
+                    };
+                    reference
                 } else {
                     continue;
                 };
-                let reference =
-                    reference.ok_or_else(|| Error::Precondition("Delete File: Restore Its Retained Content Reference".into()))?;
                 if same_file(&reference, file) {
                     retained = true;
                 }
@@ -243,53 +249,46 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
     }
 }
 
+/// The Newest Record of One Artifact.
 pub async fn artifact(context: &Context, identifier: &str) -> Result<StoredArtifact> {
-    let (saved, revision) = administration::message::<ArtifactCommit>(context, &format!("content/artifact/{identifier}")).await?;
-    if revision.is_empty() {
-        return Err(Error::NotFound("Read Artifact: Select a Committed Artifact Identifier".into()));
-    }
-    decode_artifact(&saved.stored)
+    let (entries, _) = administration::scan(context, &format!("content/artifact/{identifier}/"), None).await?;
+    let newest = entries.last().ok_or_else(|| Error::NotFound("Read Artifact: Select a Committed Artifact Identifier".into()))?;
+    decode_artifact(&ArtifactCommit::decode(newest.payload.as_slice())?.stored)
 }
 
+/// The Newest Record of Every Artifact.
 pub async fn artifact_records(context: &Context) -> Result<Vec<StoredArtifact>> {
     artifact_payloads(context).await?.into_iter().map(|payload| decode_artifact(&payload)).collect()
 }
 
+/// Records Are Only Ever Added; the Scan Orders Them by Key, So the Last Record of Each Artifact Is Its Newest.
 pub(crate) async fn artifact_payloads(context: &Context) -> Result<Vec<Vec<u8>>> {
     let (entries, _) = administration::scan(context, "content/artifact/", None).await?;
-    entries
-        .into_iter()
-        .map(|entry| {
-            let saved = ArtifactCommit::decode(entry.payload.as_slice())?;
-            Ok(saved.stored)
-        })
-        .collect()
+    let mut newest = BTreeMap::new();
+    for entry in entries {
+        let Some((artifact, _)) = entry.key.strip_prefix("content/artifact/").and_then(|key| key.split_once('/')) else {
+            return Err(Error::Precondition(
+                "Open Artifact Storage: Select a Fresh Storage Root; This Root Keeps Artifacts Without Their Record Sequence".into(),
+            ));
+        };
+        newest.insert(artifact.to_owned(), ArtifactCommit::decode(entry.payload.as_slice())?.stored);
+    }
+    Ok(newest.into_values().collect())
 }
 
 pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequest) -> Result<ArtifactsCreateResponse> {
-    if let Some(selected) = request.scope.as_mut()
-        && let Some(execution) = selected.execution_id.as_deref()
-    {
-        let cycle = context.host.store().metadata(execution)?.execution.cycle;
-        if selected.cycle_id.as_ref().is_some_and(|selected| selected != &cycle) {
-            return Err(Error::Invalid(format!("Create Artifact: Select Execution {execution} in Its Own Cycle {cycle}")));
-        }
-        selected.cycle_id = Some(cycle);
-    }
-    let selected = request.scope.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select Its Execution or Cycle Scope".into()))?;
-    let scope = artifact_scope(selected)?;
+    let scope = owner(context, &mut request)?;
+    let selected = request.scope.clone().unwrap_or_default();
     let reference = request.file.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select Published Content".into()))?;
     let file = reference.metadata.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select a Named File Reference".into()))?;
     if file.scope.as_deref() != Some(scope.as_str()) {
         return Err(Error::Invalid("Create Artifact: Keep Its Native File Within the Selected Evidence Scope".into()));
     }
-    let operation = artifacts::create::ID;
-    let identifier = crate::host::views::hex(&Sha256::digest(format!("{operation}/{scope}/{}", request.request_id)));
-    let key = format!("content/artifact/{identifier}");
-    let (mut saved, revision) = administration::message::<ArtifactCommit>(context, &key).await?;
-    if revision.is_empty() {
+    let identifier = artifact_identifier(&scope, &request.request_id);
+    let key = record_key(&identifier, 0);
+    let (saved, revision) = administration::message::<ArtifactCommit>(context, &key).await?;
+    let (saved, stored) = if revision.is_empty() {
         crate::host::evidence::require_open(context, selected.cycle_id.as_deref(), selected.execution_id.as_deref(), "Create Artifact")?;
-        let mutation = files::transfer::mutation(context, &key, &request.request_id).await?;
         let artifact = ArtifactMetadata {
             artifact_id: identifier,
             upload_id: file.id.clone(),
@@ -300,58 +299,26 @@ pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequ
             sha256: crate::host::views::hex(&reference.sha256),
             state: ArtifactState::Complete as i32,
             created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
-            ..Default::default()
         };
-        saved = ArtifactCommit {
-            stored: StoredArtifact {
-                request: Some(request.clone()),
-                artifact: Some(artifact),
-            }
-            .encode_to_vec(),
-            window: mutation.window.to_string(),
-            mutation: mutation.key.to_string(),
+        let stored = StoredArtifact {
+            request: Some(request.clone()),
+            artifact: Some(artifact),
+            upload: None,
         };
-    }
-    let stored = decode_artifact(&saved.stored)?;
+        (None, stored)
+    } else {
+        let stored = decode_artifact(&saved.stored)?;
+        (Some(saved), stored)
+    };
     if stored.request.as_ref().map(crate::host::paging::bytes) != Some(crate::host::paging::bytes(&request)) {
         return Err(Error::Conflict("Create Artifact: Use a New Request ID for Changed Content or Metadata".into()));
     }
-    let artifact = stored.artifact.clone();
-    let mutation = MutationId {
-        window: Identifier::new(saved.window.clone()).map_err(|source| Error::Invalid(format!("Create Artifact: {source}")))?,
-        key: Identifier::new(saved.mutation.clone()).map_err(|source| Error::Invalid(format!("Create Artifact: {source}")))?,
-    };
-    let bound = NonZeroUsize::new(context.settings.message_bytes).unwrap();
-    let object = Administration {
-        key,
-        scope,
-        payload: saved.encode_to_vec(),
-    };
-    let value = persisted::catalog().encode(&object, bound).map_err(|source| Error::Invalid(format!("Create Artifact: {source}")))?;
-    let mut native = MutateRequest {
-        mutation: Some(mutation),
-        items: vec![MutationItem::Create(value)],
-    };
-    let response = match context.storage::<Mutate>(native.clone()).await {
-        Err(source) if files::transfer::expired(&source) => {
-            let mutation = files::transfer::mutation(context, &object.key, &request.request_id).await?;
-            saved.window = mutation.window.to_string();
-            saved.mutation = mutation.key.to_string();
-            let object = Administration { payload: saved.encode_to_vec(), ..object };
-            let value =
-                persisted::catalog().encode(&object, bound).map_err(|source| Error::Invalid(format!("Create Artifact: {source}")))?;
-            native.items = vec![MutationItem::Create(value)];
-            native.mutation = Some(mutation);
-            context.storage::<Mutate>(native).await?
-        }
-        response => response?,
-    };
-    if matches!(response.outcome, CompoundOutcome::Conflict { .. }) {
-        return Err(Error::Conflict("Create Artifact: Refresh the Artifact Before Saving".into()));
-    }
-    let mut receipt = response.receipt.ok_or_else(|| Error::Precondition("Create Artifact: Return Its Durable Receipt".into()))?;
+    let mut receipt = commit(context, &key, scope, saved, &stored, &request.request_id).await?;
     receipt.request_id = request.request_id;
-    Ok(ArtifactsCreateResponse { artifact, receipt: Some(receipt) })
+    Ok(ArtifactsCreateResponse {
+        artifact: stored.artifact,
+        receipt: Some(receipt),
+    })
 }
 
 pub async fn execution_files(context: &Context, execution: &str) -> Result<Vec<StoredExecutionFile>> {
@@ -434,6 +401,80 @@ pub async fn attach_execution_file(
 
 /* === Private Functions === */
 
+/// Binds an Execution Artifact to Its Own Cycle and Returns the Storage Scope That Owns It.
+pub(crate) fn owner(context: &Context, request: &mut ArtifactsCreateRequest) -> Result<Identifier> {
+    if let Some(selected) = request.scope.as_mut()
+        && let Some(execution) = selected.execution_id.as_deref()
+    {
+        let cycle = context.host.store().metadata(execution)?.execution.cycle;
+        if selected.cycle_id.as_ref().is_some_and(|selected| selected != &cycle) {
+            return Err(Error::Invalid(format!("Create Artifact: Select Execution {execution} in Its Own Cycle {cycle}")));
+        }
+        selected.cycle_id = Some(cycle);
+    }
+    let selected = request.scope.as_ref().ok_or_else(|| Error::Invalid("Create Artifact: Select Its Execution or Cycle Scope".into()))?;
+    artifact_scope(selected)
+}
+
+pub(crate) fn artifact_identifier(scope: &Identifier, request_id: &str) -> String {
+    crate::host::views::hex(&Sha256::digest(format!("{}/{scope}/{request_id}", artifacts::create::ID)))
+}
+
+/// Each Artifact Keeps Its Append-Only Records Under One Prefix, Numbered in the Order They Are Added.
+pub(crate) fn record_key(identifier: &str, sequence: u32) -> String {
+    format!("content/artifact/{identifier}/{sequence}")
+}
+
+/// Adds One Artifact Record; Replaying Its Saved Commit Returns the Original Receipt.
+pub(crate) async fn commit(
+    context: &Context, key: &str, scope: Identifier, saved: Option<ArtifactCommit>, stored: &StoredArtifact, request_id: &str,
+) -> Result<Receipt> {
+    let mut saved = match saved {
+        Some(saved) => saved,
+        None => {
+            let mutation = files::transfer::mutation(context, key, request_id).await?;
+            ArtifactCommit {
+                stored: stored.encode_to_vec(),
+                window: mutation.window.to_string(),
+                mutation: mutation.key.to_string(),
+            }
+        }
+    };
+    let mutation = MutationId {
+        window: Identifier::new(saved.window.clone()).map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))?,
+        key: Identifier::new(saved.mutation.clone()).map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))?,
+    };
+    let bound = NonZeroUsize::new(context.settings.message_bytes).unwrap();
+    let object = Administration {
+        key: key.to_owned(),
+        scope,
+        payload: saved.encode_to_vec(),
+    };
+    let value = persisted::catalog().encode(&object, bound).map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))?;
+    let mut native = MutateRequest {
+        mutation: Some(mutation),
+        items: vec![MutationItem::Create(value)],
+    };
+    let response = match context.storage::<Mutate>(native.clone()).await {
+        Err(source) if files::transfer::expired(&source) => {
+            let mutation = files::transfer::mutation(context, key, request_id).await?;
+            saved.window = mutation.window.to_string();
+            saved.mutation = mutation.key.to_string();
+            let object = Administration { payload: saved.encode_to_vec(), ..object };
+            let value =
+                persisted::catalog().encode(&object, bound).map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))?;
+            native.items = vec![MutationItem::Create(value)];
+            native.mutation = Some(mutation);
+            context.storage::<Mutate>(native).await?
+        }
+        response => response?,
+    };
+    if matches!(response.outcome, CompoundOutcome::Conflict { .. }) {
+        return Err(Error::Conflict("Record Artifact: Refresh the Artifact Before Saving".into()));
+    }
+    response.receipt.ok_or_else(|| Error::Precondition("Record Artifact: Return Its Durable Receipt".into()))
+}
+
 pub(crate) fn artifact_scope(scope: &ArtifactScope) -> Result<Identifier> {
     if scope.case_id.is_some() {
         return Err(Error::Invalid("Artifact: Select an Execution or Cycle Owner".into()));
@@ -449,8 +490,9 @@ pub(crate) fn artifact_scope(scope: &ArtifactScope) -> Result<Identifier> {
 
 pub(crate) fn decode_artifact(payload: &[u8]) -> Result<StoredArtifact> {
     let stored = StoredArtifact::decode(payload)?;
-    if stored.artifact.is_none() || stored.request.as_ref().and_then(|request| request.file.as_ref()).is_none() {
-        return Err(Error::Precondition("Read Artifact: Restore Its Committed Metadata and Native File Reference".into()));
+    let published = stored.request.as_ref().and_then(|request| request.file.as_ref()).is_some();
+    if stored.artifact.is_none() || published == stored.upload.is_some() {
+        return Err(Error::Precondition("Read Artifact: Restore Its Committed Metadata and Its Published File or Live Upload".into()));
     }
     Ok(stored)
 }

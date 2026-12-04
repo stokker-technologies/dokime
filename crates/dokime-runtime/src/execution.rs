@@ -375,6 +375,7 @@ fn launch(
                         host.settled(&execution).await?;
                         let cut = host.inner.store.cut(&execution)?;
                         if cut.state == ExecutionState::Open {
+                            host.settle_content(&execution).await;
                             host.inner.store.close_streams(&execution)?;
                             host.inner.store.close(
                                 &execution,
@@ -433,6 +434,9 @@ fn launch(
             // A Failed Worker's Binding Drains Before Its Streams Close.
             if let Err(error) = host.settled(execution).await {
                 result = Err(error);
+            }
+            if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
+                host.settle_content(execution).await;
             }
             let context = host.inner.context.get().and_then(Weak::upgrade);
             let _finality = match context.as_ref() {
@@ -745,7 +749,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     }
     .await;
     let closed = active.close().await;
-    host.settle_captures(&execution).await;
+    host.settle_content(&execution).await;
     // Keep the Run's Failure First and Attach a Failed Close.
     let (resources, mut termination, evaluated, result) = match prepared {
         Ok(prepared) => prepared,

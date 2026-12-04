@@ -374,8 +374,6 @@ pub struct ArtifactMetadata {
     pub state: i32,
     #[prost(message, optional, tag = "9")]
     pub created_at: ::core::option::Option<::prost_types::Timestamp>,
-    #[prost(string, optional, tag = "10")]
-    pub error: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -531,9 +529,7 @@ impl StreamMatchOperator {
 pub enum ArtifactState {
     Unspecified = 0,
     Complete = 1,
-    Cancelled = 2,
-    Rejected = 3,
-    Failed = 4,
+    Growing = 2,
 }
 impl ArtifactState {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -544,9 +540,7 @@ impl ArtifactState {
         match self {
             Self::Unspecified => "ARTIFACT_STATE_UNSPECIFIED",
             Self::Complete => "ARTIFACT_STATE_COMPLETE",
-            Self::Cancelled => "ARTIFACT_STATE_CANCELLED",
-            Self::Rejected => "ARTIFACT_STATE_REJECTED",
-            Self::Failed => "ARTIFACT_STATE_FAILED",
+            Self::Growing => "ARTIFACT_STATE_GROWING",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -554,9 +548,7 @@ impl ArtifactState {
         match value {
             "ARTIFACT_STATE_UNSPECIFIED" => Some(Self::Unspecified),
             "ARTIFACT_STATE_COMPLETE" => Some(Self::Complete),
-            "ARTIFACT_STATE_CANCELLED" => Some(Self::Cancelled),
-            "ARTIFACT_STATE_REJECTED" => Some(Self::Rejected),
-            "ARTIFACT_STATE_FAILED" => Some(Self::Failed),
+            "ARTIFACT_STATE_GROWING" => Some(Self::Growing),
             _ => None,
         }
     }
@@ -1588,6 +1580,7 @@ pub enum CaptureGapReason {
     Replaced = 2,
     Vanished = 3,
     ResumeUnsupported = 4,
+    Interrupted = 5,
 }
 impl CaptureGapReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1601,6 +1594,7 @@ impl CaptureGapReason {
             Self::Replaced => "CAPTURE_GAP_REASON_REPLACED",
             Self::Vanished => "CAPTURE_GAP_REASON_VANISHED",
             Self::ResumeUnsupported => "CAPTURE_GAP_REASON_RESUME_UNSUPPORTED",
+            Self::Interrupted => "CAPTURE_GAP_REASON_INTERRUPTED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1611,6 +1605,7 @@ impl CaptureGapReason {
             "CAPTURE_GAP_REASON_REPLACED" => Some(Self::Replaced),
             "CAPTURE_GAP_REASON_VANISHED" => Some(Self::Vanished),
             "CAPTURE_GAP_REASON_RESUME_UNSUPPORTED" => Some(Self::ResumeUnsupported),
+            "CAPTURE_GAP_REASON_INTERRUPTED" => Some(Self::Interrupted),
             _ => None,
         }
     }

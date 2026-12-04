@@ -156,7 +156,7 @@ class CaptureResult:
 
     @classmethod
     def _from_wire(cls, value: FilesCaptureResponse | CapturesStopResponse) -> Self:
-        reasons = {1: "Truncated", 2: "Replaced", 3: "Vanished", 4: "Resume Unsupported"}
+        reasons = {1: "Truncated", 2: "Replaced", 3: "Vanished", 4: "Resume Unsupported", 5: "Interrupted"}
         return cls(
             tuple(CapturedArtifact(item.artifact, item.size_bytes) for item in value.artifacts),
             tuple(CaptureGap(item.path, item.offset, reasons[item.reason]) for item in value.gaps),

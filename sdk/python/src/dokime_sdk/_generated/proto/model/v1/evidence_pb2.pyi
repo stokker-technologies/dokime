@@ -37,9 +37,7 @@ class ArtifactState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     ARTIFACT_STATE_UNSPECIFIED: _ClassVar[ArtifactState]
     ARTIFACT_STATE_COMPLETE: _ClassVar[ArtifactState]
-    ARTIFACT_STATE_CANCELLED: _ClassVar[ArtifactState]
-    ARTIFACT_STATE_REJECTED: _ClassVar[ArtifactState]
-    ARTIFACT_STATE_FAILED: _ClassVar[ArtifactState]
+    ARTIFACT_STATE_GROWING: _ClassVar[ArtifactState]
 SEVERITY_UNSPECIFIED: Severity
 SEVERITY_DEBUG: Severity
 SEVERITY_INFO: Severity
@@ -55,9 +53,7 @@ STREAM_MATCH_OPERATOR_LE: StreamMatchOperator
 STREAM_MATCH_OPERATOR_WITHIN: StreamMatchOperator
 ARTIFACT_STATE_UNSPECIFIED: ArtifactState
 ARTIFACT_STATE_COMPLETE: ArtifactState
-ARTIFACT_STATE_CANCELLED: ArtifactState
-ARTIFACT_STATE_REJECTED: ArtifactState
-ARTIFACT_STATE_FAILED: ArtifactState
+ARTIFACT_STATE_GROWING: ArtifactState
 
 @final
 class EvidenceCondition(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -123,7 +119,6 @@ class ArtifactMetadata(_message.Message, metaclass=GeneratedProtocolMessageType)
     SHA256_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
-    ERROR_FIELD_NUMBER: _ClassVar[int]
     artifact_id: str
     upload_id: str
     scope: ArtifactScope
@@ -133,8 +128,7 @@ class ArtifactMetadata(_message.Message, metaclass=GeneratedProtocolMessageType)
     sha256: str
     state: ArtifactState
     created_at: _timestamp_pb2.Timestamp
-    error: str
-    def __init__(self, artifact_id: _Optional[str] = ..., upload_id: _Optional[str] = ..., scope: _Optional[_Union[ArtifactScope, _Mapping]] = ..., filename: _Optional[str] = ..., content_type: _Optional[str] = ..., size_bytes: _Optional[int] = ..., sha256: _Optional[str] = ..., state: _Optional[_Union[ArtifactState, str]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., error: _Optional[str] = ...) -> None: ...
+    def __init__(self, artifact_id: _Optional[str] = ..., upload_id: _Optional[str] = ..., scope: _Optional[_Union[ArtifactScope, _Mapping]] = ..., filename: _Optional[str] = ..., content_type: _Optional[str] = ..., size_bytes: _Optional[int] = ..., sha256: _Optional[str] = ..., state: _Optional[_Union[ArtifactState, str]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
 
 @final
 class ArtifactScope(_message.Message, metaclass=GeneratedProtocolMessageType):
