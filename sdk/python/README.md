@@ -256,6 +256,7 @@ class ExamplePlugin(Plugin):
 Structured `OperationError` values retain their classification and recovery action.
 Declare every record once on the plugin with `records = (EVENT,)`, where `EVENT = record(int, identifier="event")`.
 Observers write it with `await ctx.record(EVENT, value)`; a template writes it only after listing it in its own `records`.
+A template's `await ctx.note(text)` writes on its own execution, authored by the plugin's identifier.
 An observer write reaches every execution capturing that call and no other execution.
 
 Setting bounds are inclusive and use the default's value type. The library

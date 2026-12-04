@@ -46,7 +46,7 @@ service Notes {
   }
   // Create the Notes resource; admission and policy are owned by the executor.
   rpc Create(.dokime.host.v1.evidence.NotesCreateRequest) returns (.dokime.host.v1.evidence.NotesCreateResponse) {
-    option (harmos.model.v1.callers) = CLIENTS;
+    option (harmos.model.v1.callers) = ALL;
   }
 }
 
@@ -111,6 +111,7 @@ message NotesWatchResponse {
 }
 
 // NotesCreateRequest for Notes.Create.
+// Clients select the owner; a plugin may omit it and is restricted to its own execution, authored by its identifier.
 message NotesCreateRequest {
   .dokime.host.v1.evidence.AnnotationOwner owner = 1;
   .dokime.host.v1.evidence.NoteWritable value = 2;

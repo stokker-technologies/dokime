@@ -5,6 +5,7 @@ enum class HostOperation {
   BackendEnvironment,
   ContentArtifactsCreate,
   DocumentsAppendParts,
+  EvidenceNotesCreate,
   EvidenceLogsAppend,
   EvidenceRecordsList,
   EvidenceRecordsAppend,
@@ -53,6 +54,10 @@ struct HostContentArtifactsCreateOptions {
 struct HostDocumentsAppendPartsOptions {
   std::optional<::dokime::model::Section> subsection;
   std::optional<::dokime::Card> card;
+  std::optional<std::string> request_id;
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostEvidenceNotesCreateOptions {
   std::optional<std::string> request_id;
   std::optional<::harmos::OperationPolicy> policy;
 };
@@ -302,6 +307,12 @@ struct HostEvidenceRecordsResource {
                                                  const ::google::protobuf::Timestamp &source_at,
                                                  HostEvidenceRecordsAppendOptions options = {});
 };
+struct HostEvidenceNotesResource {
+  Context context;
+  HostEvidenceNotesResource(Context context_value) : context(context_value) {}
+  ::dokime::NotesCreateResponse create(const ::dokime::AnnotationOwner &owner, const ::dokime::NoteWritable &value,
+                                       HostEvidenceNotesCreateOptions options = {});
+};
 struct HostEvidenceLogsResource {
   Context context;
   HostEvidenceLogsResource(Context context_value) : context(context_value) {}
@@ -311,10 +322,11 @@ struct HostEvidenceLogsResource {
 struct HostEvidenceResource {
   Context context;
   HostEvidenceLogsResource logs;
+  HostEvidenceNotesResource notes;
   HostEvidenceRecordsResource records;
   HostEvidenceTraceabilityResource traceability;
   HostEvidenceResource(Context context_value)
-      : context(context_value), logs(context_value), records(context_value), traceability(context_value) {}
+      : context(context_value), logs(context_value), notes(context_value), records(context_value), traceability(context_value) {}
   ::dokime::EvidenceStatisticsResponse statistics(const std::string &stream, const std::vector<std::uint32_t> &versions,
                                                   const ::dokime::model::Window &between, const std::vector<::dokime::Output> &outputs,
                                                   const std::string &field, const std::string &step,

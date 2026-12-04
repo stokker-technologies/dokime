@@ -35,6 +35,7 @@ import dokime_sdk._generated.client
 from ._archive import verify_archive
 from ._authoring import _Template
 from ._evidence import RecordsQuery, SamplesQuery
+from ._generated.host import HostRoot
 from ._generated.proto.host.v1.cases_pb2 import RegisteredSelection, SelectionPlan
 from ._generated.proto.host.v1.cycles_pb2 import (
     ARCHIVE_SCOPE_ALL,
@@ -767,7 +768,7 @@ class Cycle:
         return await download(self._client._transport, reply.file)
 
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
-        return await _note(self._client, self.identifier, None, text, request_id)
+        return await create_note(self._client._transport, self.identifier, None, text, request_id)
 
     async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
         return await publish_artifact(
@@ -898,7 +899,7 @@ class Execution:
         return await _archive(self._client, EvidenceSubject(execution=self.identifier))
 
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
-        return await _note(self._client, self.cycle.identifier, self.identifier, text, request_id)
+        return await create_note(self._client._transport, self.cycle.identifier, self.identifier, text, request_id)
 
     async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
         return await publish_artifact(
@@ -920,6 +921,32 @@ class Execution:
 
 
 # === Public Functions === #
+
+
+async def create_note(
+    transport: dokime_sdk._generated.client.Client | HostRoot, cycle: str, execution: str | None, text: str, request_id: str | None
+) -> Note:
+    owner = AnnotationOwner(
+        owner=AnnotationOwnerOwner(execution=ExecutionNoteOwner(cycle_id=cycle, execution_id=execution))
+        if execution
+        else AnnotationOwnerOwner(cycle_id=cycle)
+    )
+    identity = _identity(request_id)
+    reply = await call(
+        "evidence.notes.create",
+        transport.evidence.notes.create(owner, NoteWritable(message=text), request_id=identity),
+        identity,
+    )
+    value = reply.note
+    return Note(
+        value.note_id,
+        value.message,
+        value.author if value.HasField("author") else None,
+        value.created_at.ToDatetime(tzinfo=UTC),
+        value.scope.cycle_id,
+        value.scope.execution_id or None,
+    )
+
 
 # === Private Functions === #
 
@@ -971,29 +998,6 @@ async def _archive(client: Client, subject: EvidenceSubject) -> bytes:
         raise invalid("evidence.archive", "The Host Returned No Retained Archive")
     data = await download(client._transport, reply.file)
     return verify_archive(data)
-
-
-async def _note(client: Client, cycle: str, execution: str | None, text: str, request_id: str | None) -> Note:
-    owner = AnnotationOwner(
-        owner=AnnotationOwnerOwner(execution=ExecutionNoteOwner(cycle_id=cycle, execution_id=execution))
-        if execution
-        else AnnotationOwnerOwner(cycle_id=cycle)
-    )
-    identity = _identity(request_id)
-    reply = await call(
-        "evidence.notes.create",
-        client._transport.evidence.notes.create(owner, NoteWritable(message=text), request_id=identity),
-        identity,
-    )
-    value = reply.note
-    return Note(
-        value.note_id,
-        value.message,
-        value.author if value.HasField("author") else None,
-        value.created_at.ToDatetime(tzinfo=UTC),
-        value.scope.cycle_id,
-        value.scope.execution_id or None,
-    )
 
 
 # === Entry Point === #

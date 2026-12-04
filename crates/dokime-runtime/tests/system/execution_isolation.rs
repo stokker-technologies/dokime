@@ -58,7 +58,8 @@ use dokime_operations::host;
 use dokime_protocol::FILE_DESCRIPTOR_SET;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence::{
-    LogsAppendRequest, RecordsAppendRequest, RecordsListRequest, TraceabilityGetRequest, logs_client::LogsClient,
+    AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, LogsAppendRequest, NoteWritable, NotesCreateRequest, NotesCreateResponse,
+    RecordsAppendRequest, RecordsListRequest, TraceabilityGetRequest, annotation_owner_owner, logs_client::LogsClient,
 };
 use dokime_protocol::host::executions::ProgressGetRequest;
 use dokime_protocol::host::{EvidenceStatisticsRequest, EvidenceStatisticsResponse, SettingsGetRequest, execution_outcome};
@@ -200,9 +201,22 @@ impl Instance for ScopeProbe {
                         ..Default::default()
                     };
                     let traceability = TraceabilityGetRequest { scope, ..Default::default() };
+                    let note = NotesCreateRequest {
+                        owner: selected.clone().map(|execution_id| AnnotationOwner {
+                            owner: Some(AnnotationOwnerOwner {
+                                kind: Some(annotation_owner_owner::Kind::Execution(ExecutionNoteOwner {
+                                    execution_id,
+                                    ..Default::default()
+                                })),
+                            }),
+                        }),
+                        value: Some(NoteWritable { message: "Probe Note".into() }),
+                        request_id: Uuid::now_v7().to_string(),
+                    };
                     let progress = ProgressGetRequest { name: selected, ..Default::default() };
                     cases.extend([
                         ("dokime.host.v1.content.Artifacts/Create", artifact.encode_to_vec(), foreign, false),
+                        ("dokime.host.v1.evidence.Notes/Create", note.encode_to_vec(), foreign, false),
                         ("dokime.host.v1.Evidence/Statistics", statistics.encode_to_vec(), foreign, false),
                         ("dokime.host.v1.evidence.Records/List", records.encode_to_vec(), foreign, false),
                         ("dokime.host.v1.evidence.Traceability/Get", traceability.encode_to_vec(), foreign, false),
@@ -257,6 +271,14 @@ impl Instance for ScopeProbe {
                                 value => return Err(format!("{operation}: Lost Integer Precision: {value:?}").into()),
                             }
                         }
+                    }
+                    if operation == "dokime.host.v1.evidence.Notes/Create" && !refused {
+                        let Some(child_response::Result::Payload(payload)) = reply.result.as_ref() else {
+                            return Err(format!("{operation}: Refused the Calling Execution: {:?}", reply.result).into());
+                        };
+                        let note = NotesCreateResponse::decode(payload.as_slice())?.note.unwrap();
+                        assert_eq!(note.author.as_deref(), Some("scope_fixture"));
+                        assert_eq!(note.scope.unwrap().execution_id.as_deref(), Some(step.execution.as_str()));
                     }
                     if wrong_caller {
                         let Some(child_response::Result::Failure(failure)) = reply.result else {
@@ -445,6 +467,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
             let mut host_contracts = Vec::new();
             let required_operations = [
                 "dokime.host.v1.content.Artifacts/Create",
+                "dokime.host.v1.evidence.Notes/Create",
                 "dokime.host.v1.Evidence/Statistics",
                 "dokime.host.v1.evidence.Records/List",
                 "dokime.host.v1.evidence.Traceability/Get",
@@ -562,7 +585,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                 completed.outcome
             );
             let results = observations.lock().unwrap().clone();
-            assert_eq!(results.len(), 16 + CLIENT_WRAPPERS.len() + PLUGIN_ADMINISTRATION.len(), "{results:?}");
+            assert_eq!(results.len(), 19 + CLIENT_WRAPPERS.len() + PLUGIN_ADMINISTRATION.len(), "{results:?}");
             for (operation, expected_refusal, refused) in results {
                 assert_eq!(refused, expected_refusal, "{operation}: Expected Refusal {expected_refusal}");
             }

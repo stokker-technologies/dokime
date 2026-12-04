@@ -883,8 +883,8 @@ struct EvidenceNotesResource {
     }
     return response;
   }
-  ::dokime::client::NotesSetResponse set(const std::string &name, const ::dokime::client::NoteWritable &value,
-                                         const std::string &expected_revision, client::EvidenceNotesSetOptions options = {}) {
+  ::dokime::client::NotesSetResponse set(const std::string &name, const ::dokime::NoteWritable &value, const std::string &expected_revision,
+                                         client::EvidenceNotesSetOptions options = {}) {
     detail::packages::dokime::host::evidence::NotesSetRequest request;
     request.set_name(name);
     *request.mutable_value() = value;
@@ -941,8 +941,8 @@ struct EvidenceNotesResource {
               return response;
             }};
   }
-  ::dokime::client::NotesCreateResponse create(const ::dokime::client::AnnotationOwner &owner, const ::dokime::client::NoteWritable &value,
-                                               client::EvidenceNotesCreateOptions options = {}) {
+  ::dokime::NotesCreateResponse create(const ::dokime::AnnotationOwner &owner, const ::dokime::NoteWritable &value,
+                                       client::EvidenceNotesCreateOptions options = {}) {
     detail::packages::dokime::host::evidence::NotesCreateRequest request;
     *request.mutable_owner() = owner;
     *request.mutable_value() = value;

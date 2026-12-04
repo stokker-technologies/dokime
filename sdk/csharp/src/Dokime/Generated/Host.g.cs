@@ -24,6 +24,7 @@ internal enum HostOperation
   BackendEnvironment,
   ContentArtifactsCreate,
   DocumentsAppendParts,
+  EvidenceNotesCreate,
   EvidenceLogsAppend,
   EvidenceRecordsList,
   EvidenceRecordsAppend,
@@ -64,6 +65,7 @@ internal static class HostContracts
   internal static readonly Operation<global::Dokime.Clients.BackendEnvironmentRequest, global::Dokime.Clients.BackendEnvironmentResponse> BackendEnvironment = new("dokime.host.v1.Backend/Environment", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.ContentResources.ArtifactsCreateRequest, global::Dokime.Clients.ContentResources.ArtifactsCreateResponse> ContentArtifactsCreate = new("dokime.host.v1.content.Artifacts/Create", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.DocumentsAppendPartsRequest, global::Dokime.Clients.DocumentsAppendPartsResponse> DocumentsAppendParts = new("dokime.host.v1.Documents/AppendParts", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.EvidenceResources.NotesCreateRequest, global::Dokime.Clients.EvidenceResources.NotesCreateResponse> EvidenceNotesCreate = new("dokime.host.v1.evidence.Notes/Create", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.LogsAppendRequest, global::Dokime.Clients.EvidenceResources.LogsAppendResponse> EvidenceLogsAppend = new("dokime.host.v1.evidence.Logs/Append", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.RecordsListRequest, global::Dokime.Clients.EvidenceResources.RecordsListResponse> EvidenceRecordsList = new("dokime.host.v1.evidence.Records/List", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.EvidenceResources.RecordsAppendRequest, global::Dokime.Clients.EvidenceResources.RecordsAppendResponse> EvidenceRecordsAppend = new("dokime.host.v1.evidence.Records/Append", Visibility.Public, watch: false);
@@ -95,6 +97,7 @@ internal static class HostRequirements
     HostOperation.BackendEnvironment => plugin.Requires(HostContracts.BackendEnvironment),
     HostOperation.ContentArtifactsCreate => plugin.Requires(HostContracts.ContentArtifactsCreate),
     HostOperation.DocumentsAppendParts => plugin.Requires(HostContracts.DocumentsAppendParts),
+    HostOperation.EvidenceNotesCreate => plugin.Requires(HostContracts.EvidenceNotesCreate),
     HostOperation.EvidenceLogsAppend => plugin.Requires(HostContracts.EvidenceLogsAppend),
     HostOperation.EvidenceRecordsList => plugin.Requires(HostContracts.EvidenceRecordsList),
     HostOperation.EvidenceRecordsAppend => plugin.Requires(HostContracts.EvidenceRecordsAppend),
@@ -214,6 +217,7 @@ internal sealed class HostDocumentsResource(Context context)
 internal sealed class HostEvidenceResource(Context context)
 {
   public HostEvidenceLogsResource Logs { get; } = new(context);
+  public HostEvidenceNotesResource Notes { get; } = new(context);
   public HostEvidenceRecordsResource Records { get; } = new(context);
   public HostEvidenceTraceabilityResource Traceability { get; } = new(context);
   public async Task<global::Dokime.Clients.EvidenceStatisticsResponse> Statistics(string stream, IReadOnlyList<uint> versions, global::Dokime.Window between, IReadOnlyList<global::Dokime.Clients.Output> outputs, string field, string step, global::Dokime.EvidenceScope? scope = null, global::Harmos.ReadCut? at = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
@@ -253,6 +257,20 @@ internal sealed class HostEvidenceLogsResource(Context context)
     };
     var response = await context.Operation(HostContracts.EvidenceLogsAppend, request, policy, cancellationToken);
     return response.Receipt ?? throw new InvalidOperationException("Read EvidenceLogsAppend: Missing Payload");
+  }
+}
+internal sealed class HostEvidenceNotesResource(Context context)
+{
+  public async Task<global::Dokime.Clients.EvidenceResources.NotesCreateResponse> Create(global::Dokime.Clients.EvidenceResources.AnnotationOwner owner, global::Dokime.Clients.EvidenceResources.NoteWritable value, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.EvidenceResources.NotesCreateRequest
+    {
+      Owner = owner,
+      Value = value,
+      RequestId = request_id ?? Guid.NewGuid().ToString("N"),
+    };
+    var response = await context.Operation(HostContracts.EvidenceNotesCreate, request, policy, cancellationToken);
+    return response;
   }
 }
 internal sealed class HostEvidenceRecordsResource(Context context)

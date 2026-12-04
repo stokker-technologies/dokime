@@ -26,6 +26,11 @@ impl Request for dokime_protocol::host::DocumentsAppendPartsRequest {
     const ID: &'static str = "dokime.host.v1.Documents/AppendParts";
     const WATCH: bool = false;
 }
+impl Request for dokime_protocol::host::evidence::NotesCreateRequest {
+    type Response = dokime_protocol::host::evidence::NotesCreateResponse;
+    const ID: &'static str = "dokime.host.v1.evidence.Notes/Create";
+    const WATCH: bool = false;
+}
 impl Request for dokime_protocol::host::evidence::LogsAppendRequest {
     type Response = dokime_protocol::host::evidence::LogsAppendResponse;
     const ID: &'static str = "dokime.host.v1.evidence.Logs/Append";

@@ -39,9 +39,9 @@ use super::mutations::{
     ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
 use super::{
-    AnnotationOwner, AnnotationOwnerOwner, CaseSummary, CycleFilter, CycleOrder, CyclePhase, CycleSelection, CycleSummary, EvidenceSubject,
-    ExecutionBinding, ExecutionDetail, ExecutionMode, ExecutionNoteOwner, ExecutionOutcome, NoteWritable, OperatorNote,
-    ProgressWatchResponse, RegisteredSelection, ResultStatus, SelectionPlan, annotation_owner_owner, evidence_subject, execution_outcome,
+    CaseSummary, CycleFilter, CycleOrder, CyclePhase, CycleSelection, CycleSummary, EvidenceSubject, ExecutionBinding, ExecutionDetail,
+    ExecutionMode, ExecutionOutcome, ProgressWatchResponse, RegisteredSelection, ResultStatus, SelectionPlan, evidence_subject,
+    execution_outcome,
 };
 use super::{
     CasesCreateOptions, CasesGetOptions, CasesParametersOptions, ContentArtifactsCreateOptions, CyclesCreateOptions, CyclesGetOptions,
@@ -55,7 +55,8 @@ use super::{
 use super::{PluginsDeleteOptions, PluginsGetOptions, PluginsListOptions};
 use super::{Watching, queries::Paging};
 use crate::{
-    ArtifactMetadata, ArtifactScope, Client, Error, FileReference, Message, Metadata, PageRequest, Plugin, Result, Termination, Value,
+    AnnotationOwner, AnnotationOwnerOwner, ArtifactMetadata, ArtifactScope, Client, Error, ExecutionNoteOwner, FileReference, Message,
+    Metadata, NoteWritable, OperatorNote, PageRequest, Plugin, Result, Termination, Value, annotation_owner_owner,
 };
 
 /* === Constants === */

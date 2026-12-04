@@ -39,6 +39,7 @@ from dokime_sdk._generated.proto.host.v1.backend_pb2 import BackendEnvironmentRe
 from dokime_sdk._generated.proto.host.v1.content.artifacts_pb2 import ArtifactsCreateRequest, ArtifactsCreateResponse
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentsAppendPartsRequest, DocumentsAppendPartsResponse
 from dokime_sdk._generated.proto.host.v1.evidence.logs_pb2 import LogsAppendRequest, LogsAppendResponse
+from dokime_sdk._generated.proto.host.v1.evidence.notes_pb2 import AnnotationOwner, NotesCreateRequest, NotesCreateResponse, NoteWritable
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecordSelection,
     RecordsAppendRequest,
@@ -111,6 +112,7 @@ class HostOperation(Enum):
     BACKEND_ENVIRONMENT = "dokime.host.v1.Backend/Environment"
     CONTENT_ARTIFACTS_CREATE = "dokime.host.v1.content.Artifacts/Create"
     DOCUMENTS_APPEND_PARTS = "dokime.host.v1.Documents/AppendParts"
+    EVIDENCE_NOTES_CREATE = "dokime.host.v1.evidence.Notes/Create"
     EVIDENCE_LOGS_APPEND = "dokime.host.v1.evidence.Logs/Append"
     EVIDENCE_RECORDS_LIST = "dokime.host.v1.evidence.Records/List"
     EVIDENCE_RECORDS_APPEND = "dokime.host.v1.evidence.Records/Append"
@@ -163,6 +165,9 @@ _DOCUMENTS_APPEND_PARTS = Operation(
     DocumentsAppendPartsResponse,
     visibility=VISIBILITY_PUBLIC,
     watch=False,
+)
+_EVIDENCE_NOTES_CREATE = Operation(
+    HostOperation.EVIDENCE_NOTES_CREATE.value, NotesCreateRequest, NotesCreateResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _EVIDENCE_LOGS_APPEND = Operation(
     HostOperation.EVIDENCE_LOGS_APPEND.value, LogsAppendRequest, LogsAppendResponse, visibility=VISIBILITY_PUBLIC, watch=False
@@ -280,6 +285,8 @@ def host_requirement(operation: HostOperation) -> Operation[Message, Message]:
             return cast(Operation[Message, Message], _CONTENT_ARTIFACTS_CREATE)
         case HostOperation.DOCUMENTS_APPEND_PARTS:
             return cast(Operation[Message, Message], _DOCUMENTS_APPEND_PARTS)
+        case HostOperation.EVIDENCE_NOTES_CREATE:
+            return cast(Operation[Message, Message], _EVIDENCE_NOTES_CREATE)
         case HostOperation.EVIDENCE_LOGS_APPEND:
             return cast(Operation[Message, Message], _EVIDENCE_LOGS_APPEND)
         case HostOperation.EVIDENCE_RECORDS_LIST:
@@ -443,6 +450,7 @@ class HostEvidenceResource:
     def __init__(self, context: "Context") -> None:
         self._context = context
         self.logs = HostEvidenceLogsResource(context)
+        self.notes = HostEvidenceNotesResource(context)
         self.records = HostEvidenceRecordsResource(context)
         self.traceability = HostEvidenceTraceabilityResource(context)
 
@@ -491,6 +499,18 @@ class HostEvidenceLogsResource:
         if not response.HasField("receipt"):
             raise ValueError("Read EVIDENCE_LOGS_APPEND: Missing Payload")
         return response.receipt
+
+
+class HostEvidenceNotesResource:
+    def __init__(self, context: "Context") -> None:
+        self._context = context
+
+    async def create(
+        self, owner: AnnotationOwner, value: NoteWritable, *, request_id: str | None = None, policy: OperationPolicy | None = None
+    ) -> NotesCreateResponse:
+        request = NotesCreateRequest(owner=owner, value=value, request_id=request_id if request_id is not None else str(uuid4()))
+        response = await self._context._call(_EVIDENCE_NOTES_CREATE, request, policy=policy)
+        return response
 
 
 class HostEvidenceRecordsResource:

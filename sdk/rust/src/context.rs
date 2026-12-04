@@ -35,11 +35,12 @@ use prost_reflect::ReflectMessage;
 use prost_types::Timestamp;
 
 // Local Imports
-use crate::client::{ArtifactCreateOptions, mutations, queries::Paging};
+use crate::client::{ArtifactCreateOptions, NoteCreateOptions, mutations, queries::Paging};
 use crate::operation::FutureResult;
 use crate::plugin::{
-    CaptureMode, HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceTraceabilityGetOptions,
-    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Prompt, Step,
+    CaptureMode, HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions,
+    HostEvidenceTraceabilityGetOptions, HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions,
+    Prompt, Step,
 };
 use crate::resource;
 use crate::templates::{
@@ -48,6 +49,7 @@ use crate::templates::{
 };
 use crate::wire::host::EvidenceStatisticsRequest;
 use crate::wire::host::evidence::{LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
+use crate::{AnnotationOwner, NoteWritable, OperatorNote};
 use crate::{
     ArtifactMetadata,
     transfers::{self, Uploads},
@@ -658,6 +660,19 @@ impl Context {
             )
             .await?;
         reply.artifact.ok_or_else(|| Error::Invalid("Attach Artifact: Return Its Acknowledged Metadata".into()))
+    }
+    pub async fn note(&self, text: impl Into<String>) -> Result<OperatorNote> {
+        self.note_with(text, NoteCreateOptions::default()).await
+    }
+    // The Host Writes a Note Without an Owner on the Calling Execution.
+    pub async fn note_with(&self, text: impl Into<String>, options: NoteCreateOptions) -> Result<OperatorNote> {
+        let options = HostEvidenceNotesCreateOptions {
+            request_id: Some(mutations::request_id(options.request_id)?),
+            ..Default::default()
+        };
+        let reply =
+            self.host().evidence.notes.create_with(AnnotationOwner::default(), NoteWritable { message: text.into() }, options).await?;
+        reply.note.ok_or_else(|| Error::Invalid("Create Note: Return Its Acknowledged Value".into()))
     }
     pub async fn start_capture(&self, source: FileSource, output: impl Into<String>, mode: CaptureMode) -> Result<u64> {
         self.host().files.captures.start(source, output.into(), mode).await

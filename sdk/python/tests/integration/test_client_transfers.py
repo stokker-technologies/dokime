@@ -34,7 +34,8 @@ from dokime_sdk._generated.proto.host.v1.content import artifacts_pb2
 from dokime_sdk._generated.proto.host.v1.content.artifacts_pb2_grpc import ArtifactsServicer, add_ArtifactsServicer_to_server
 from dokime_sdk._generated.proto.host.v1.cycles_pb2 import CycleSummary
 from dokime_sdk._generated.proto.host.v1.documents_pb2_grpc import DocumentsServicer, add_DocumentsServicer_to_server
-from dokime_sdk._generated.proto.host.v1.evidence import records_pb2
+from dokime_sdk._generated.proto.host.v1.evidence import notes_pb2, records_pb2
+from dokime_sdk._generated.proto.host.v1.evidence.notes_pb2_grpc import NotesServicer, add_NotesServicer_to_server
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2_grpc import RecordsServicer, add_RecordsServicer_to_server
 from dokime_sdk._generated.proto.host.v1.evidence_pb2_grpc import EvidenceServicer, add_EvidenceServicer_to_server
 from dokime_sdk._generated.proto.host.v1.executions import schemas_pb2
@@ -196,6 +197,12 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
                     }
                 )
 
+        class Notes(NotesServicer):
+            async def Create(self, request: notes_pb2.NotesCreateRequest, context: ServicerContext) -> notes_pb2.NotesCreateResponse:
+                owner.requests.append(request)
+                scope = {"cycle_id": "cycle", "execution_id": request.owner.owner.execution.execution_id}
+                return notes_pb2.NotesCreateResponse(note={"scope": scope, "author": "plugin", "message": request.value.message})
+
         class Documents(DocumentsServicer):
             async def AppendParts(
                 self, request: documents_pb2.DocumentsAppendPartsRequest, context: ServicerContext
@@ -207,6 +214,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         add_UploadsServicer_to_server(Uploads(), host)
         add_EvidenceServicer_to_server(Evidence(), host)
         add_DocumentsServicer_to_server(Documents(), host)
+        add_NotesServicer_to_server(Notes(), host)
         add_RecordsServicer_to_server(Records(), host)
         add_SchemasServicer_to_server(Schemas(), host)
         add_ArtifactsServicer_to_server(Artifacts(), host)
@@ -299,8 +307,11 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.requests[0].document, "capture.capture.capture.report")
         with self.assertRaises(ValueError):
             await context.document("unknown", Section("Measured"))
-        with self.assertRaises(OperationError):
-            await context.note("Operator Note")
+        self.requests.clear()
+        note = await context.note("Operator Note", request_id="note")
+        assert isinstance(self.requests[0], notes_pb2.NotesCreateRequest)
+        self.assertEqual((self.requests[0].owner.owner.execution.execution_id, self.requests[0].request_id), ("execution", "note"))
+        self.assertEqual((note.text, note.author, note.cycle, note.execution), ("Operator Note", "plugin", "cycle", "execution"))
         cleanup = Context(ScopedCarrier(channel), owner, {}, owner._suites[0].templates[0], termination=3)
         self.assertIs(cleanup.termination, Termination.CANCELLED)
 
