@@ -167,8 +167,6 @@ async fn mirror(ctx: &Context) -> Result<()> {
 }
 
 async fn rewrite(ctx: &Context) -> Result<()> {
-    // The Mirror's Initial Pass Runs Apart From the Call; the Operator Answers Once It Copied b.txt.
-    ctx.prompt("Rewrite the Newest Report?", &["Rewrite"]).await?;
     fs::write(Path::new(&ctx.parameters::<Device>()?.reports).join("b.txt"), b"b22\n")?;
     Ok(())
 }

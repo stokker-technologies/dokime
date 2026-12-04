@@ -180,7 +180,11 @@ pub fn plugin_context(execution: &ExecutionContext, action: &str) -> Result<Cont
 /// The Host Context and Calling Plugin for a Resource the Plugin Owns Itself, Never Scoped to an Execution.
 pub fn owner_context(execution: &ExecutionContext, action: &str) -> Result<(Context, String)> {
     let calling = execution.resource::<CallingPlugin>().map_err(|_| Error::Permission(format!("{action}: Call From a Plugin")))?;
-    let plugin = calling.name.clone().ok_or_else(|| Error::Permission(format!("{action}: Call From an Admitted Plugin")))?;
+    // An Activation Without a Registry Entry Is Known by Its Description, as Its File Service Is.
+    let plugin = calling.name.clone().unwrap_or_else(|| calling.description.id.clone());
+    if plugin.is_empty() {
+        return Err(Error::Permission(format!("{action}: Call From an Admitted Plugin")));
+    }
     let binding = execution.resource::<Binding>().map_err(|source| Error::Unavailable(format!("{action}: {source}")))?;
     let context = binding.context().ok_or_else(|| Error::Unavailable(format!("{action}: Assemble the Host Context")))?;
     Ok((context.as_ref().clone(), plugin))

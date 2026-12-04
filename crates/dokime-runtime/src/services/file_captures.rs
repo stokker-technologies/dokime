@@ -184,7 +184,8 @@ async fn listed(context: &Context, execution: &str) -> Proof<Vec<ArtifactMetadat
         ..Default::default()
     };
     let mut artifacts = artifacts::list::handle(context, request).await?.artifacts;
-    artifacts.sort_by_key(|artifact| (artifact.filename.clone(), artifact.created_at.as_ref().map(|at| (at.seconds, at.nanos))));
+    // The Controlled Clock Stands Still, So Versions of One Name Order by Size; Results Prove Creation Order.
+    artifacts.sort_by_key(|artifact| (artifact.filename.clone(), artifact.size_bytes));
     Ok(artifacts)
 }
 
@@ -308,7 +309,7 @@ fn a_stream_appends_new_bytes_across_truncation_replacement_and_new_files() -> P
 #[test]
 fn a_mirror_keeps_every_version_of_the_newest_file() -> Proof {
     credentials::run(Box::pin(async {
-        // Mirror the Newest Log; Its Current Version Is Copied at Once
+        // Mirror the Newest Log; Its Current Version Is Copied Before the Call Returns
         let root = credentials::tempdir()?;
         let device = credentials::tempdir()?;
         let start = SystemTime::now() - Duration::from_secs(60);
@@ -321,7 +322,7 @@ fn a_mirror_keeps_every_version_of_the_newest_file() -> Proof {
             interval_ms: INTERVAL_MS,
         };
         let capture = captures::mirror::handle(&context, request).await?.capture_id;
-        listed_until(&context, "execution", |artifacts| artifacts.len() == 1).await?;
+        assert_eq!(shape(&listed(&context, "execution").await?), vec![("mirror/first.log", 3, ArtifactState::Complete)]);
 
         // A Changed Log Becomes a New Complete Version Under the Same Name
         replace(&device.path().join("first.log"), b"version 2\n", start + Duration::from_secs(1))?;

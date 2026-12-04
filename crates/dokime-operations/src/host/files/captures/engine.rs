@@ -84,7 +84,8 @@ pub(crate) enum Mode {
 /* === Implementations === */
 
 impl Capture {
-    /// Admits the Caller's Source; a Stream Starts Existing Files at Their Current End.
+    /// Admits the Caller's Source Before the Call Returns: a Stream Starts Existing Files at Their Current End and a Mirror
+    /// Copies the Current Selection.
     pub(crate) async fn open(context: &Context, action: &'static str, source: Option<Source>, output: String, mode: Mode) -> Result<Self> {
         let caller = context.caller.as_ref().ok_or_else(|| Error::Permission(format!("{action}: Call From a Plugin Execution")))?;
         let source = sources::source(action, source)?;
@@ -102,15 +103,24 @@ impl Capture {
             gaps: Vec::new(),
             failing: false,
         };
-        // Listing Now Proves the Source and Its Secret Before Anything Runs.
-        if mode != Mode::Copy {
-            for file in capture.list().await? {
-                let cursor = (mode == Mode::Stream).then(|| Cursor {
-                    identity: file.identity.clone(),
-                    offset: file.size,
-                });
-                capture.files.insert(file.path, Tracked { cursor, ..Tracked::default() });
+        match mode {
+            Mode::Stream => {
+                for file in capture.list().await? {
+                    let cursor = Cursor {
+                        identity: file.identity,
+                        offset: file.size,
+                    };
+                    capture.files.insert(
+                        file.path,
+                        Tracked {
+                            cursor: Some(cursor),
+                            ..Tracked::default()
+                        },
+                    );
+                }
             }
+            Mode::Mirror => capture.pass(false).await?,
+            Mode::Copy => {}
         }
         Ok(capture)
     }
@@ -133,9 +143,8 @@ impl Capture {
     pub(crate) async fn run(mut self, mut stop: watch::Receiver<bool>, interval: Duration) -> CapturesStopResponse {
         let host = self.context.host.clone();
         let mut changes = host.changes();
-        // A Mirror Copies the Current Selection at Once; a Stream Has Nothing New Before One Interval.
-        let first = if self.mode == Mode::Mirror { Instant::now() } else { Instant::now() + interval };
-        let mut ticks = tokio::time::interval_at(first, interval);
+        // The Call Already Took the First Pass, So the Next Runs One Interval Later.
+        let mut ticks = tokio::time::interval_at(Instant::now() + interval, interval);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {

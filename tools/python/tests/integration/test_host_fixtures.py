@@ -364,6 +364,7 @@ class HostFixtureTests(unittest.TestCase):
                     "dokime-rust-execution",
                     "dokime-rust-boundary",
                     "dokime-rust-secrets",
+                    "dokime-rust-capture",
                     "dokime-rust-history",
                     "dokime-rust-plugin",
                     "dokime-host",

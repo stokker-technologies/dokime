@@ -432,9 +432,10 @@ async fn observe_plugins(
                 return Ok(());
             };
             if let Some(Event::Change(change)) = &event.event {
-                // A Plugin That Stops Loses Its Follows; Its Next Process Opens Its Own.
+                // A Plugin That Stops Loses Its Follows; a Reconnecting One Keeps Them.
+                let stopping = [PluginState::Stopping as i32, PluginState::Stopped as i32];
                 match &change.kind {
-                    Some(Kind::Entry(entry)) if entry.state != PluginState::Ready as i32 => context.follows.forget(&entry.name),
+                    Some(Kind::Entry(entry)) if stopping.contains(&entry.state) => context.follows.forget(&entry.name),
                     Some(Kind::Deleted(name)) => context.follows.forget(name),
                     _ => {}
                 }
