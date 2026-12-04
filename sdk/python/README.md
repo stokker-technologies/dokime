@@ -272,9 +272,11 @@ class CaptureSettings(Settings):
 is one file, and `.newest()` keeps only the newest match. Template handlers capture a
 source into execution artifacts: `ctx.copy` copies it once, `ctx.stream` appends each
 file's new bytes to one growing artifact, and `ctx.mirror` adds a complete artifact for
-every new or changed file. `await capture.stop()` returns `CaptureResult(artifacts, gaps)`
-from any later handler of the execution, and the execution's end stops every capture
-still running. `interval_setting` names a duration setting that replaces `interval_ms`.
+every new or changed file. `await capture.stop()` from any later handler of the
+execution returns `CaptureResult(artifacts, gaps)`, where each
+`CaptureGap(path, offset, reason)` carries a `CaptureGapReason`. The execution's end
+stops every capture still running. `interval_setting` names a duration setting that
+replaces `interval_ms`.
 
 ```python
 from dokime_sdk.templates import Source, TestTemplate, step
@@ -294,10 +296,11 @@ A `TextObserver` follows its `source` and matches each complete line against nam
 `patterns`. Each hit writes `LogMatch(pattern, file, line, groups)` to the
 `<observer>.match` record, which the plugin declares itself, with the pattern's named
 groups. The sample row counts the hits. Lines decode with `encoding`, UTF-8 by default
-with invalid bytes replaced, and a trailing partial line waits for its newline. Override
-the async `sample(self, ctx, lines)` to handle the `Line(path, text)` values yourself. A
-`BinaryObserver` instead hands its async `sample(self, ctx, data)` the new bytes of every
-selected file, joined in file order. An override of `close()` calls `super().close()`.
+with invalid bytes replaced. A trailing partial line waits for its newline until it
+holds 1 MiB, then is emitted as a line. Override the async `sample(self, ctx, lines)`
+to handle the `Line(path, text)` values yourself. A `BinaryObserver` instead hands its
+async `sample(self, ctx, data)` the new bytes of its one file, a path without globs or
+`.newest()`. An override of `close()` calls `super().close()`.
 
 ```python
 from dokime_sdk import Plugin
@@ -312,6 +315,11 @@ class DeviceLog(TextObserver):
 class DevicePlugin(Plugin):
     observers = (DeviceLog,)
 ```
+
+### Limitations
+
+An observer's `close()` cannot reach the host, so a follow it opened closes on the
+plugin's next text or binary observer sample, or when the plugin stops.
 
 ## Starter
 

@@ -79,6 +79,7 @@ PUBLIC_HOMES = {
             "BinaryObserver",
             "Capture",
             "CaptureGap",
+            "CaptureGapReason",
             "CaptureResult",
             "CapturedArtifact",
             "Card",

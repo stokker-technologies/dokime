@@ -58,7 +58,7 @@ from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeReque
 from ._payloads import message_type, pack
 from ._values import decode
 from .templates._context import Context
-from .templates._observers import LogMatch, TextObserver, _Follower
+from .templates._observers import BinaryObserver, LogMatch, TextObserver, _Follower
 
 # Type Checking Imports
 
@@ -201,6 +201,9 @@ class Plugin:
                 declaration.columns is not None or not isinstance(getattr(declaration, "source", None), harmos.Source)
             ):
                 raise TypeError("Declare Observers: Give Each Text or Binary Observer a source and No columns")
+            if issubclass(declaration, BinaryObserver) and declaration.source.message.globs and not declaration.source.message.newest:
+                # Bytes From Several Files Cannot Be Joined Meaningfully.
+                raise ValueError("Declare Observers: Give Each Binary Observer One File, a Path Without Globs or .newest()")
             identity = build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)
             if identity in self._streams.values():
                 raise ValueError("Declare Observers: Give Each Stream a Unique Identifier")

@@ -50,6 +50,7 @@ ReferenceLine = _messages.ReferenceLine
 Capture = _captures.Capture
 CapturedArtifact = _captures.CapturedArtifact
 CaptureGap = _captures.CaptureGap
+CaptureGapReason = _captures.CaptureGapReason
 CaptureResult = _captures.CaptureResult
 Environment = _captures.Environment
 Source = _captures.Source

@@ -46,7 +46,7 @@ from dokime_sdk._generated.proto.host.v1.files.follows_pb2 import (
     FollowsReadRequest,
     FollowsReadResponse,
 )
-from dokime_sdk._generated.proto.model.v1.files_pb2 import CAPTURE_GAP_REASON_TRUNCATED, CaptureGapReason
+from dokime_sdk._generated.proto.model.v1 import files_pb2
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import Context as ObserverContext
 from dokime_sdk.templates import (
@@ -54,6 +54,7 @@ from dokime_sdk.templates import (
     Capture,
     CapturedArtifact,
     CaptureGap,
+    CaptureGapReason,
     CaptureResult,
     Context,
     LogMatch,
@@ -74,7 +75,7 @@ LOGS = Source.host("/var/log/device", "*.log")
 # === Types === #
 
 type Host = Callable[[Message], Message]
-type Reads = list[list[tuple[str, bytes, CaptureGapReason | None]]]
+type Reads = list[list[tuple[str, bytes, files_pb2.CaptureGapReason | None]]]
 
 # === Classes === #
 
@@ -109,13 +110,16 @@ class FileCapturesStory(IsolatedAsyncioTestCase):
         origin = {"plugin_run": {"plugin": author.identifier, "template": template.identifier, "test_case": case}}
         handlers = {definition.id: (definition, handler) for definition, handler in author._plugin._registrations()[0]}
         replies: dict[type[Message], Message] = {
-            CapturesCopyRequest: CapturesCopyResponse(artifacts=[{"artifact": "config.toml", "size_bytes": 12}]),
+            CapturesCopyRequest: CapturesCopyResponse(
+                artifacts=[{"artifact": "config.toml", "size_bytes": 12}],
+                gaps=[{"path": "config.toml", "offset": 12, "reason": files_pb2.CAPTURE_GAP_REASON_VANISHED}],
+            ),
             CapturesStreamRequest: CapturesStreamResponse(capture_id=7),
             SettingsListRequest: SettingsListResponse(value={"values": {"poll_interval": {"duration": {"nanos": 250_000_000}}}}),
             CapturesMirrorRequest: CapturesMirrorResponse(capture_id=8),
             CapturesStopRequest: CapturesStopResponse(
                 artifacts=[{"artifact": "logs/a.log", "size_bytes": 40}],
-                gaps=[{"path": "a.log", "offset": 32, "reason": CAPTURE_GAP_REASON_TRUNCATED}],
+                gaps=[{"path": "a.log", "offset": 32, "reason": files_pb2.CAPTURE_GAP_REASON_TRUNCATED}],
             ),
         }
         sent: list[list[Message]] = []
@@ -141,8 +145,8 @@ class FileCapturesStory(IsolatedAsyncioTestCase):
         self.assertEqual(
             results,
             [
-                CaptureResult((CapturedArtifact("config.toml", 12),), ()),
-                CaptureResult((CapturedArtifact("logs/a.log", 40),), (CaptureGap("a.log", 32, "Truncated"),)),
+                CaptureResult((CapturedArtifact("config.toml", 12),), (CaptureGap("config.toml", 12, CaptureGapReason.VANISHED),)),
+                CaptureResult((CapturedArtifact("logs/a.log", 40),), (CaptureGap("a.log", 32, CaptureGapReason.TRUNCATED),)),
             ],
         )
 
@@ -153,11 +157,16 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
 
         class DeviceLog(TextObserver):
             source = LOGS
-            patterns = {"fault": r"FAULT (?P<code>\w+)(?: on (?P<unit>\w+))?", "boot": r"^Booting", "temperature": r"Temp (?P<value>.+)"}
+            patterns = {
+                "fault": r"FAULT (?P<code>\w+)(?: on (?P<unit>\w+))?",
+                "boot": r"^Booting",
+                "temperature": r"Temp (?P<value>.+)",
+                "burst": r"^x+$",
+            }
 
         class Frames(BinaryObserver[int]):
             row = int
-            source = Source.plugin("/dev/device", "*.bin")
+            source = Source.plugin("/dev/device", "*.bin").newest()
 
             async def sample(self, ctx: ObserverContext, data: bytes) -> int:
                 seen.append(data)
@@ -176,19 +185,20 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
         )
         streams = {definition.id: (definition, handler) for definition, handler, _ in author._plugin._registrations()[1]}
 
-        # Lines Split per File; a Partial Line or Character Waits, and a Truncation Drops the Partial Line.
+        # Lines Split per File; a Partial Line or Character Waits Until 1 MiB, and a Truncation Drops the Partial Line.
         reads: Reads = [
             [("a.log", b"Booting\r\nFAULT E1 on pump\nFAULT E", None), ("b.log", b"Temp 21 \xc2", None)],
             [("a.log", b"2\n", None), ("b.log", b"\xb0C\n", None)],
             [("a.log", b"FAULT E3", None)],
-            [("a.log", b"FAULT E4\n", CAPTURE_GAP_REASON_TRUNCATED)],
+            [("a.log", b"FAULT E4\n", files_pb2.CAPTURE_GAP_REASON_TRUNCATED)],
+            [("b.log", b"x" * (1 << 20), None)],
         ]
         follows = _Follows(reads)
         definition, sample = streams["device.device_log"]
         transport, requests = _transport(follows.reply)
         await cast(Any, definition.on_start)(transport)
         rows = [(await cast(Any, sample)(transport)).value for _ in reads]
-        self.assertEqual(rows, [2, 2, 0, 1])
+        self.assertEqual(rows, [2, 2, 0, 1, 1])
         self.assertEqual(
             [(item.pattern, item.file, item.line, item.groups) for item in follows.matches],
             [
@@ -197,6 +207,7 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
                 ("fault", "a.log", "FAULT E2", {"code": "E2"}),
                 ("temperature", "b.log", "Temp 21 °C", {"value": "21 °C"}),
                 ("fault", "a.log", "FAULT E4", {"code": "E4"}),
+                ("burst", "b.log", "x" * (1 << 20), {}),
             ],
         )
         self.assertEqual(requests[0], FollowsOpenRequest(source=LOGS.message))
@@ -211,12 +222,15 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
             requests[:3], [FollowsCloseRequest(follow_id=1), FollowsOpenRequest(source=LOGS.message), FollowsReadRequest(follow_id=2)]
         )
 
-        # A Binary Observer Receives Every File's New Bytes Joined in File Order.
+        # A Binary Observer Receives Its One File's New Bytes; Several Files Are Refused at Plugin Start.
         definition, sample = streams["device.frames"]
-        transport, _ = _transport(_Follows([[("a.bin", b"\x01\x02", None), ("b.bin", b"\x03", None)]]).reply)
+        transport, _ = _transport(_Follows([[("frame.bin", b"\x01\x02\x03", None)]]).reply)
         await cast(Any, definition.on_start)(transport)
         self.assertEqual((await cast(Any, sample)(transport)).value, 3)
         self.assertEqual(seen, [b"\x01\x02\x03"])
+        Frames.source = Source.plugin("/dev/device", "*.bin")
+        with self.assertRaisesRegex(ValueError, "One File, a Path Without Globs"):
+            DevicePlugin()
 
 
 class _Follows:

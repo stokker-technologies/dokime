@@ -12,8 +12,8 @@
 # === Imports === #
 
 # Standard Library Imports
-from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import IntEnum
 from typing import Self
 
 # Third Party Imports
@@ -21,9 +21,8 @@ import harmos
 
 # Local Imports
 from .. import _logs
-from .._generated.proto.model.v1.files_pb2 import CapturedArtifact as CapturedArtifactMessage
-from .._generated.proto.model.v1.files_pb2 import CaptureGap as CaptureGapMessage
-from .._generated.proto.model.v1.files_pb2 import CaptureGapReason
+from .._generated.proto.host.v1.files.captures_pb2 import CapturesCopyResponse, CapturesStopResponse
+from .._generated.proto.model.v1.files_pb2 import CaptureGapReason as CaptureGapReasonMessage
 
 # Type Checking Imports
 
@@ -39,6 +38,13 @@ Source = harmos.Source
 # === Classes === #
 
 
+class CaptureGapReason(IntEnum):
+    TRUNCATED = CaptureGapReasonMessage.Value("CAPTURE_GAP_REASON_TRUNCATED")
+    REPLACED = CaptureGapReasonMessage.Value("CAPTURE_GAP_REASON_REPLACED")
+    VANISHED = CaptureGapReasonMessage.Value("CAPTURE_GAP_REASON_VANISHED")
+    INTERRUPTED = CaptureGapReasonMessage.Value("CAPTURE_GAP_REASON_INTERRUPTED")
+
+
 @dataclass(frozen=True)
 class CapturedArtifact:
     artifact: str
@@ -49,7 +55,7 @@ class CapturedArtifact:
 class CaptureGap:
     path: str
     offset: int
-    reason: str
+    reason: CaptureGapReason
 
 
 @dataclass(frozen=True)
@@ -58,11 +64,10 @@ class CaptureResult:
     gaps: tuple[CaptureGap, ...]
 
     @classmethod
-    def _from_wire(cls, artifacts: Iterable[CapturedArtifactMessage], gaps: Iterable[CaptureGapMessage] = ()) -> Self:
-        reasons = {number: name.removeprefix("CAPTURE_GAP_REASON_").title() for name, number in CaptureGapReason.items()}
+    def _from_wire(cls, reply: CapturesCopyResponse | CapturesStopResponse) -> Self:
         return cls(
-            tuple(CapturedArtifact(item.artifact, item.size_bytes) for item in artifacts),
-            tuple(CaptureGap(item.path, item.offset, reasons.get(item.reason, "Unspecified")) for item in gaps),
+            tuple(CapturedArtifact(item.artifact, item.size_bytes) for item in reply.artifacts),
+            tuple(CaptureGap(item.path, item.offset, CaptureGapReason(item.reason)) for item in reply.gaps),
         )
 
 
@@ -73,8 +78,7 @@ class Capture:
         self._capture_id = capture_id
 
     async def stop(self) -> CaptureResult:
-        reply = await _logs.host().files.captures.stop(self._capture_id)
-        return CaptureResult._from_wire(reply.artifacts, reply.gaps)
+        return CaptureResult._from_wire(await _logs.host().files.captures.stop(self._capture_id))
 
 
 @dataclass(frozen=True)

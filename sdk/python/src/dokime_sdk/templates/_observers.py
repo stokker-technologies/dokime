@@ -35,6 +35,9 @@ if TYPE_CHECKING:
 
 # === Constants === #
 
+# An Unfinished Line Is Emitted Once It Holds This Many Bytes, So a File Without Newlines Never Stalls.
+_LINE_LIMIT_BYTES = 1 << 20
+
 # === Types === #
 
 # === Classes === #
@@ -102,8 +105,11 @@ class TextObserver(_Follower[int]):
             if decoder is None or chunk.HasField("change") and chunk.change in (CAPTURE_GAP_REASON_TRUNCATED, CAPTURE_GAP_REASON_REPLACED):
                 decoder, partial = codecs.getincrementaldecoder(self.encoding)(errors="replace"), ""
             *complete, partial = (partial + decoder.decode(chunk.data)).split("\n")
-            files[chunk.path] = (decoder, partial)
             lines.extend(Line(chunk.path, text.removesuffix("\r")) for text in complete)
+            if len(partial.encode(self.encoding, errors="replace")) >= _LINE_LIMIT_BYTES:
+                lines.append(Line(chunk.path, partial))
+                partial = ""
+            files[chunk.path] = (decoder, partial)
         return await self.sample(ctx, lines)
 
     async def sample(self, ctx: operations.Context, lines: list[Line]) -> int:
