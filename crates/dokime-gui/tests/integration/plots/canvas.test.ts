@@ -15,9 +15,6 @@
 
 // Standard Library Imports
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { on, once } from "node:events";
-import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -28,22 +25,13 @@ import { build } from "vite";
 import { test } from "vitest";
 
 // Local Imports
+import { type Browser, openBrowser } from "../browser";
 
 /* === Re-Exports === */
 
 /* === Constants === */
 
-const browserPath =
-  process.env.DOKIME_E2E_CHROME ??
-  (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : "google-chrome");
-
 /* === Types === */
-
-type Reply = {
-  id?: number;
-  result?: { result?: { value?: unknown }; exceptionDetails?: unknown; data?: string; loaderId?: string; errorText?: string };
-  error?: unknown;
-};
 
 /* === Classes === */
 
@@ -53,14 +41,9 @@ type Reply = {
 
 /* === Entry Point === */
 
-test("Sparse Samples on Live and Frozen Canvas", async () => {
-  if (process.platform === "win32") {
-    assert.ok(existsSync(browserPath), "Chromium is available for canvas proof");
-  }
+test("Sparse Samples on Live and Frozen Canvas", async ({ signal }) => {
   const scratch = await mkdtemp(join(tmpdir(), "dokime-plot-canvas-"));
-  let child: ReturnType<typeof spawn> | undefined;
-  let closed: Promise<void> | undefined;
-  let socket: WebSocket | undefined;
+  let browser: Browser | undefined;
   try {
     await build({
       configFile: resolve("vite.config.ts"),
@@ -78,85 +61,9 @@ test("Sparse Samples on Live and Frozen Canvas", async () => {
       ],
       build: { outDir: join(scratch, "frozen") },
     });
-    child = spawn(
-      browserPath,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-gpu",
-        "--no-first-run",
-        "--remote-debugging-port=0",
-        `--user-data-dir=${join(scratch, "profile")}`,
-        "about:blank",
-      ],
-      { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] },
-    );
-    const browser = child;
-    closed = new Promise((accept) => browser.once("close", () => accept()));
-    let diagnostics = "";
-    const endpoint = await new Promise<string>((accept, reject) => {
-      const timeout = setTimeout(() => reject(new Error(`Canvas browser startup timed out: ${diagnostics}`)), 30_000);
-      browser.once("error", reject);
-      browser.once("exit", (code) => {
-        clearTimeout(timeout);
-        reject(new Error(`Canvas browser exited (${code}): ${diagnostics}`));
-      });
-      browser.stderr?.on("data", (chunk) => {
-        diagnostics += chunk.toString();
-        const port = diagnostics.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1];
-        if (port) {
-          clearTimeout(timeout);
-          accept(`http://127.0.0.1:${port}`);
-        }
-      });
-    });
-    const target = await fetch(`${endpoint}/json/new?about:blank`, {
-      method: "PUT",
-      signal: AbortSignal.timeout(30_000),
-    }).then((response) => response.json());
-    socket = new WebSocket(target.webSocketDebuggerUrl);
-    await once(socket, "open", { signal: AbortSignal.timeout(30_000) });
-    const connection = socket;
-    let sequence = 0;
-    const pending = new Map<number, (reply: Reply) => void>();
-    socket.addEventListener("message", (event) => {
-      const reply = JSON.parse(event.data) as Reply;
-      if (reply.id) {
-        pending.get(reply.id)?.(reply);
-        pending.delete(reply.id);
-      }
-    });
-    const command = async (method: string, params: Record<string, unknown>) => {
-      const id = ++sequence;
-      const response = new Promise<Reply>((accept, reject) => {
-        const timeout = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error(`Canvas browser command timed out: ${method}`));
-        }, 30_000);
-        pending.set(id, (reply) => {
-          clearTimeout(timeout);
-          accept(reply);
-        });
-      });
-      connection.send(JSON.stringify({ id, method, params }));
-      const reply = await response;
-      assert.ok(!reply.error && !reply.result?.exceptionDetails, JSON.stringify(reply));
-      return reply.result;
-    };
-    const evaluate = async (expression: string) =>
-      (await command("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }))?.result?.value;
-
-    // Attach Before Navigation And Await This Document's Loader.
-    const events = on(connection, "message", { signal: AbortSignal.timeout(30_000) });
-    await command("Page.enable", {});
-    await command("Page.setLifecycleEventsEnabled", { enabled: true });
-    const navigation = await command("Page.navigate", { url: pathToFileURL(join(scratch, "frozen/report.html")).href });
-    assert.ok(navigation?.loaderId && !navigation.errorText, JSON.stringify(navigation));
-    for await (const [event] of events) {
-      const message = JSON.parse(event.data);
-      if (message.method === "Page.lifecycleEvent" && message.params.name === "load" && message.params.loaderId === navigation.loaderId)
-        break;
-    }
+    browser = await openBrowser(join(scratch, "profile"), signal);
+    const { command, evaluate } = browser;
+    await browser.navigate(pathToFileURL(join(scratch, "frozen/report.html")).href);
     await evaluate(
       `new Promise(resolve => { const ready = () => window.canvasFixture ? resolve(true) : requestAnimationFrame(ready); ready(); })`,
     );
@@ -387,21 +294,8 @@ test("Sparse Samples on Live and Frozen Canvas", async () => {
       }
     }
     assert.equal(await evaluate(`document.querySelectorAll('script[src],link[rel="stylesheet"][href]').length`), 0);
-    await command("Browser.close", {});
-    connection.close();
-    if (browser.exitCode === null && browser.signalCode === null) {
-      browser.kill();
-    }
-    if (browser.exitCode === null && browser.signalCode === null)
-      await once(browser, "exit", { signal: AbortSignal.timeout(30_000) }).catch((cause) => {
-        throw new Error("Close Canvas Browser: Owned Process Did Not Exit", { cause });
-      });
   } finally {
-    socket?.close();
-    if (child && child.exitCode === null && child.signalCode === null) {
-      child.kill();
-    }
-    await closed;
+    await browser?.close();
     await rm(scratch, { recursive: true, force: true });
   }
 });
