@@ -1064,7 +1064,8 @@ class _Reactions:
                     reaction.queued = True
                 await self._queue.put((reaction, row))
         except Exception as error:
-            # A Follow That Ends Early Breaks seal()'s Promise, So seal() Raises Its Failure.
+            # A Follow That Ends Early Breaks seal()'s Promise, So seal() Raises Its Failure; the Log Reaches Callers That Never Seal.
+            _LOG.error("Execution %s: Follow for Handler %s Ended: %s", self._execution.identifier, _name(reaction), error)
             self._failures.append(error)
         finally:
             await rows.aclose()
@@ -1097,8 +1098,7 @@ class _Reactions:
             else:
                 await asyncio.get_running_loop().run_in_executor(thread, reaction.handler, row)
         except Exception as error:
-            name = getattr(reaction.handler, "__qualname__", repr(reaction.handler))
-            _LOG.error("Execution %s: Handler %s Failed: %s", self._execution.identifier, name, error, exc_info=error)
+            _LOG.error("Execution %s: Handler %s Failed: %s", self._execution.identifier, _name(reaction), error, exc_info=error)
 
 
 # === Public Functions === #
@@ -1139,6 +1139,10 @@ def _cleanup_failure(error: BaseException) -> Failure:
         action="Resolve the Cleanup Failure and Close Again",
         operation="client.close",
     )
+
+
+def _name(reaction: _Reaction) -> str:
+    return getattr(reaction.handler, "__qualname__", repr(reaction.handler))
 
 
 @contextmanager
