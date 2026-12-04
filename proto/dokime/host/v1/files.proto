@@ -8,7 +8,6 @@ package dokime.host.v1;
 
 // === Imports === //
 
-import "dokime/model/v1/files.proto";
 import "harmos/model/v1/callers.proto";
 import "harmos/model/v1/file.proto";
 import "harmos/model/v1/position.proto";
@@ -41,10 +40,6 @@ service Files {
   // Delete the Files resource; plugin selectors default to and are restricted to trusted caller identity.
   rpc Delete(.dokime.host.v1.FilesDeleteRequest) returns (.dokime.host.v1.FilesDeleteResponse) {
     option (harmos.model.v1.callers) = ALL;
-  }
-  // Capture files through the calling plugin's declared source.
-  rpc Capture(.dokime.host.v1.FilesCaptureRequest) returns (.dokime.host.v1.FilesCaptureResponse) {
-    option (harmos.model.v1.callers) = PLUGINS;
   }
 }
 
@@ -107,18 +102,6 @@ message FilesDeleteRequest {
 // FilesDeleteResponse for Files.Delete.
 message FilesDeleteResponse {
   .harmos.model.v1.Receipt receipt = 1;
-}
-
-// FilesCaptureRequest value owned by this resource.
-message FilesCaptureRequest {
-  .dokime.model.v1.FileSource source = 1;
-  string output = 2;
-}
-
-// FilesCaptureResponse value owned by this resource.
-message FilesCaptureResponse {
-  repeated .dokime.model.v1.CapturedArtifact artifacts = 1;
-  repeated .dokime.model.v1.CaptureGap gaps = 2;
 }
 
 // === Resources === //

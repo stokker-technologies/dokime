@@ -14,8 +14,13 @@ enum class HostOperation {
   EvidenceStatistics,
   ExecutionsProgressGet,
   ExecutionsProgressSet,
-  FilesCapturesStart,
+  FilesCapturesCopy,
+  FilesCapturesStream,
+  FilesCapturesMirror,
   FilesCapturesStop,
+  FilesFollowsOpen,
+  FilesFollowsRead,
+  FilesFollowsClose,
   FilesUploadsCreate,
   FilesUploadsGet,
   FilesUploadsResume,
@@ -26,7 +31,6 @@ enum class HostOperation {
   FilesRead,
   FilesWatch,
   FilesDelete,
-  FilesCapture,
   PromptsCreate,
   SecretsGet,
   InvocationsGet,
@@ -102,10 +106,25 @@ struct HostExecutionsProgressSetOptions {
   std::optional<std::string> request_id;
   std::optional<::harmos::OperationPolicy> policy;
 };
-struct HostFilesCapturesStartOptions {
+struct HostFilesCapturesCopyOptions {
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostFilesCapturesStreamOptions {
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostFilesCapturesMirrorOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostFilesCapturesStopOptions {
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostFilesFollowsOpenOptions {
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostFilesFollowsReadOptions {
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostFilesFollowsCloseOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostFilesUploadsCreateOptions {
@@ -157,9 +176,6 @@ private:
 };
 struct HostFilesDeleteOptions {
   std::optional<std::string> request_id;
-  std::optional<::harmos::OperationPolicy> policy;
-};
-struct HostFilesCaptureOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostPromptsCreateOptions {
@@ -258,25 +274,36 @@ struct HostFilesUploadsResource {
                                            HostFilesUploadsPublishOptions options = {});
   ::dokime::UploadsDeleteResponse delete_(const ::harmos::Upload &upload, HostFilesUploadsDeleteOptions options = {});
 };
+struct HostFilesFollowsResource {
+  Context context;
+  HostFilesFollowsResource(Context context_value) : context(context_value) {}
+  std::uint64_t open(const ::harmos::Source &source, HostFilesFollowsOpenOptions options = {});
+  std::vector<::dokime::plugin::FollowedChunk> read(const std::uint64_t &follow_id, HostFilesFollowsReadOptions options = {});
+  ::dokime::plugin::FollowsCloseResponse close(const std::uint64_t &follow_id, HostFilesFollowsCloseOptions options = {});
+};
 struct HostFilesCapturesResource {
   Context context;
   HostFilesCapturesResource(Context context_value) : context(context_value) {}
-  std::uint64_t start(const ::dokime::FileSource &source, const std::string &output, const ::dokime::plugin::CaptureMode &mode,
-                      HostFilesCapturesStartOptions options = {});
+  std::vector<::dokime::CapturedArtifact> copy(const ::harmos::Source &source, const std::string &output,
+                                               HostFilesCapturesCopyOptions options = {});
+  std::uint64_t stream(const ::harmos::Source &source, const std::string &output, const std::uint32_t &interval_ms,
+                       HostFilesCapturesStreamOptions options = {});
+  std::uint64_t mirror(const ::harmos::Source &source, const std::string &output, const std::uint32_t &interval_ms,
+                       HostFilesCapturesMirrorOptions options = {});
   ::dokime::plugin::host::files::CapturesStopResponse stop(const std::uint64_t &capture_id, HostFilesCapturesStopOptions options = {});
 };
 struct HostFilesResource {
   Context context;
   HostFilesCapturesResource captures;
+  HostFilesFollowsResource follows;
   HostFilesUploadsResource uploads;
-  HostFilesResource(Context context_value) : context(context_value), captures(context_value), uploads(context_value) {}
+  HostFilesResource(Context context_value)
+      : context(context_value), captures(context_value), follows(context_value), uploads(context_value) {}
   ::dokime::FilesGetResponse get(const ::harmos::FileReference &file, HostFilesGetOptions options = {});
   ::dokime::host::FilesReadResponse read(const ::harmos::FileReference &file, const std::uint64_t &offset, const std::uint64_t &max_bytes,
                                          HostFilesReadOptions options = {});
   HostFilesWatch watch(const std::uint64_t &offset, std::size_t max_item_bytes, HostFilesWatchOptions options = {});
   ::harmos::Receipt delete_(const ::harmos::FileReference &file, HostFilesDeleteOptions options = {});
-  ::dokime::plugin::FilesCaptureResponse capture(const ::dokime::FileSource &source, const std::string &output,
-                                                 HostFilesCaptureOptions options = {});
 };
 struct HostExecutionsProgressResource {
   Context context;

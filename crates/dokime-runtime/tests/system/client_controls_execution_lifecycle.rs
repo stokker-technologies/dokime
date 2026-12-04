@@ -1033,7 +1033,7 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             let gate = Gate::default();
             let suite = Suite::of::<()>().identifier("follow_fixture.suite").label("Follows").template(follow_template());
             let plugin = Plugin::of::<()>("1.0.0").identifier("follow_fixture").state(gate.clone()).suite(suite);
-            let registered = client.plugins().register(plugin).await?;
+            let mut registered = client.plugins().register(plugin).await?;
             let cases = client.cases().materialize::<()>().await?;
             let cycle = client.cycle("Follows").await?;
             let execution = cycle.execution(&cases[0]).await?;
@@ -1105,7 +1105,10 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             let (report, evidence) = cycle.save(root.path().join("saved")).await?;
             assert!(!std::fs::read(report)?.is_empty());
             assert!(std::fs::read(evidence)?.starts_with(b"PK"));
-            registered.unregister().await?;
+
+            // Closing the Client Stops the Listener of a Plugin Still Registered on the Host
+            registered.refresh().await?;
+            assert_eq!(registered.state()?, PluginState::Ready);
             client.close().await?;
             server.close().await?;
             Ok::<_, Box<dyn Error>>(())

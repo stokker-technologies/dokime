@@ -35,7 +35,7 @@ from .._parameters import Parameters
 from .._payloads import Payload, pack
 from .._transfers import publish_artifact
 from .._values import Artifact, Note, Scalar, Statistics, Termination, decode, encode
-from ._captures import CaptureMode, CaptureResult, Environment, FileSource
+from ._captures import Environment
 from ._documents import Document, Section
 
 # Type Checking Imports
@@ -192,18 +192,9 @@ class Context(operations.Context):
     async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
         return await publish_artifact(self._host, ArtifactScope(execution_id=self.execution), name, data, mime=mime, request_id=request_id)
 
-    async def start_capture(self, source: FileSource, output: str, mode: CaptureMode) -> int:
-        return await self._host.files.captures.start(source._wire(), output, mode._wire())
-
-    async def stop_capture(self, capture_id: int) -> CaptureResult:
-        return CaptureResult._from_wire(await self._host.files.captures.stop(capture_id))
-
     async def environment(self) -> Environment:
         value = await self._host.backend.environment()
         return Environment(value.backend_pid, value.in_step)
-
-    async def capture(self, source: FileSource, output: str) -> CaptureResult:
-        return CaptureResult._from_wire(await self._host.files.capture(source._wire(), output))
 
 
 # === Public Functions === #

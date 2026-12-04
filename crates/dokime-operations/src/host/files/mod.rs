@@ -11,9 +11,9 @@
 
 /* === Modules === */
 
-pub mod capture;
 pub mod captures;
 pub mod delete;
+pub mod follows;
 pub mod get;
 pub mod read;
 pub mod transfer;

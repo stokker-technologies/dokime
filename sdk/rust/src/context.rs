@@ -38,14 +38,13 @@ use prost_types::Timestamp;
 use crate::client::{ArtifactCreateOptions, NoteCreateOptions, mutations, queries::Paging};
 use crate::operation::FutureResult;
 use crate::plugin::{
-    CaptureMode, HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions,
-    HostEvidenceTraceabilityGetOptions, HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions,
-    Prompt, Step,
+    HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
+    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Prompt, Step,
 };
 use crate::resource;
 use crate::templates::{
-    CaptureResult, DocumentAppendOptions, DocumentPart, Environment, LogAppendOptions, ProgressSetOptions, PromptAnswer,
-    RecordAppendOptions, RecordRow, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
+    DocumentAppendOptions, DocumentPart, Environment, LogAppendOptions, ProgressSetOptions, PromptAnswer, RecordAppendOptions, RecordRow,
+    StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
 use crate::wire::host::EvidenceStatisticsRequest;
 use crate::wire::host::evidence::{LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
@@ -56,8 +55,8 @@ use crate::{
 };
 use crate::{Error, Message, Result, data, requests, requests::Wire};
 use crate::{
-    ExecutionProgressValue, FileSource, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, SettingValue, Severity,
-    Statistics, TraceabilityEntry, Value,
+    ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, SettingValue, Severity, Statistics,
+    TraceabilityEntry, Value,
 };
 use crate::{Origin, Termination, TestCase, origin};
 use crate::{Payload, authoring::build_identifier, payload};
@@ -631,13 +630,6 @@ impl Context {
         Ok(())
     }
 
-    pub async fn capture(&self, source: FileSource, output: impl Into<String>) -> Result<CaptureResult> {
-        let reply = self.host().files.capture(source, output.into()).await?;
-        Ok(CaptureResult {
-            artifacts: reply.artifacts,
-            gaps: reply.gaps,
-        })
-    }
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
         self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
     }
@@ -673,16 +665,6 @@ impl Context {
         let reply =
             self.host().evidence.notes.create_with(AnnotationOwner::default(), NoteWritable { message: text.into() }, options).await?;
         reply.note.ok_or_else(|| Error::Invalid("Create Note: Return Its Acknowledged Value".into()))
-    }
-    pub async fn start_capture(&self, source: FileSource, output: impl Into<String>, mode: CaptureMode) -> Result<u64> {
-        self.host().files.captures.start(source, output.into(), mode).await
-    }
-    pub async fn stop_capture(&self, capture_id: u64) -> Result<CaptureResult> {
-        let reply = self.host().files.captures.stop(capture_id).await?;
-        Ok(CaptureResult {
-            artifacts: reply.artifacts,
-            gaps: reply.gaps,
-        })
     }
     pub async fn environment(&self) -> Result<Environment> {
         let reply = self.host().backend.environment().await?;

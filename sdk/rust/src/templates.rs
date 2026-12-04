@@ -29,7 +29,7 @@ use std::collections::HashMap;
 
 // Local Imports
 use crate::model::Section;
-use crate::{CaptureGap, CapturedArtifact, Card, ReadCut, Statistics, Value};
+use crate::{Card, ReadCut, Statistics, Value};
 
 /* === Constants === */
 
@@ -54,12 +54,6 @@ pub struct PromptAnswer {
     pub accepted: bool,
     pub action: String,
     pub values: HashMap<String, Value>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct CaptureResult {
-    pub artifacts: Vec<CapturedArtifact>,
-    pub gaps: Vec<CaptureGap>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

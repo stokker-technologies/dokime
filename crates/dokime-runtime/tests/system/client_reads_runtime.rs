@@ -90,9 +90,13 @@ fn encoded_invocations_share_product_handlers_and_enforce_callers() -> Result<()
         // Use Local Contracts for Operations Excluded from Client Discovery
         for factory in [
             OperationFactory::protobuf::<host::evidence::records::append::Operation>()?,
-            OperationFactory::protobuf::<host::files::capture::Operation>()?,
-            OperationFactory::protobuf::<host::files::captures::start::Operation>()?,
+            OperationFactory::protobuf::<host::files::captures::copy::Operation>()?,
+            OperationFactory::protobuf::<host::files::captures::stream::Operation>()?,
+            OperationFactory::protobuf::<host::files::captures::mirror::Operation>()?,
             OperationFactory::protobuf::<host::files::captures::stop::Operation>()?,
+            OperationFactory::protobuf::<host::files::follows::open::Operation>()?,
+            OperationFactory::protobuf::<host::files::follows::read::Operation>()?,
+            OperationFactory::protobuf::<host::files::follows::close::Operation>()?,
         ] {
             let contract = factory.contract()?;
             let id = contract.operation().id.as_str();

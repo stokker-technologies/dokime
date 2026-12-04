@@ -61,7 +61,7 @@ class ImpactTests(unittest.TestCase):
             ["crates/dokime-runtime/src/lib.rs"],
             ["sdk/rust/src/lib.rs"],
             ["sdk/rust/tests/consumer/Cargo.lock"],
-            ["sdk/rust/tests/fixtures/capture.rs"],
+            ["sdk/rust/tests/fixtures/secrets.rs"],
             ["crates/dokime-runtime/tests/system/fixtures.rs"],
             ["sdk/tests/fixtures/csharp/SystemPlugin/Plugin.cs"],
             ["sdk/tests/fixtures/cpp/main.cpp"],

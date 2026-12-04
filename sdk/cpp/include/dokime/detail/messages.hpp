@@ -23,6 +23,7 @@
 #include "dokime/host/v1/executions/schemas.pb.h"
 #include "dokime/host/v1/files.pb.h"
 #include "dokime/host/v1/files/captures.pb.h"
+#include "dokime/host/v1/files/follows.pb.h"
 #include "dokime/host/v1/files/uploads.pb.h"
 #include "dokime/host/v1/invocations.pb.h"
 #include "dokime/host/v1/media/captures.pb.h"
@@ -292,16 +293,7 @@ using ::dokime::host::v1::executions::ProgressGetResponse;
 using ::dokime::model::v1::CapturedArtifact;
 using ::dokime::model::v1::CaptureGap;
 using ::dokime::model::v1::CaptureGapReason;
-using ::dokime::model::v1::FileLocation;
-using ::dokime::model::v1::FileRule;
-using ::dokime::model::v1::FileRuleAction;
-using ::dokime::model::v1::FileSelection;
-using ::dokime::model::v1::FileSource;
-using ::dokime::model::v1::FtpLocation;
 using ::dokime::model::v1::TraceabilityEntry;
-inline constexpr auto FILE_RULE_ACTION_UNSPECIFIED = static_cast<::dokime::model::v1::FileRuleAction>(0);
-inline constexpr auto FILE_RULE_ACTION_INCLUDE = static_cast<::dokime::model::v1::FileRuleAction>(1);
-inline constexpr auto FILE_RULE_ACTION_EXCLUDE = static_cast<::dokime::model::v1::FileRuleAction>(2);
 inline constexpr auto CAPTURE_GAP_REASON_UNSPECIFIED = static_cast<::dokime::model::v1::CaptureGapReason>(0);
 inline constexpr auto CAPTURE_GAP_REASON_TRUNCATED = static_cast<::dokime::model::v1::CaptureGapReason>(1);
 inline constexpr auto CAPTURE_GAP_REASON_REPLACED = static_cast<::dokime::model::v1::CaptureGapReason>(2);
@@ -1095,15 +1087,17 @@ using ::dokime::host::v1::evidence::LogsAppendResponse;
 using ::dokime::host::v1::evidence::RecordsAppendResponse;
 using ::dokime::host::v1::evidence::TraceabilitySetResponse;
 using ::dokime::host::v1::executions::ProgressSetResponse;
-using ::dokime::host::v1::files::CapturesStartResponse;
+using ::dokime::host::v1::files::CapturesCopyResponse;
+using ::dokime::host::v1::files::CapturesMirrorResponse;
+using ::dokime::host::v1::files::CapturesStreamResponse;
 namespace host::files {
 using ::dokime::host::v1::files::CapturesStopResponse;
 }
-using ::dokime::host::v1::FilesCaptureResponse;
 using ::dokime::host::v1::PromptsCreateResponse;
-using ::dokime::host::v1::files::CaptureMode;
-using ::dokime::host::v1::files::MirrorCapture;
-using ::dokime::host::v1::files::StreamCapture;
+using ::dokime::host::v1::files::FollowedChunk;
+using ::dokime::host::v1::files::FollowsCloseResponse;
+using ::dokime::host::v1::files::FollowsOpenResponse;
+using ::dokime::host::v1::files::FollowsReadResponse;
 } // namespace plugin
 } // namespace payloads
 } // namespace dokime::detail

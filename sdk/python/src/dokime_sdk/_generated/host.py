@@ -32,6 +32,7 @@ from harmos._generated.proto.model.v1.page_pb2 import PageRequest
 from harmos._generated.proto.model.v1.policy_pb2 import OperationPolicy
 from harmos._generated.proto.model.v1.position_pb2 import Position, ReadCut
 from harmos._generated.proto.model.v1.receipt_pb2 import Receipt
+from harmos._generated.proto.model.v1.source_pb2 import Source
 from harmos._generated.proto.plugin.v1.subscriptions_pb2 import SubscriptionsSubscribeRequest, SubscriptionsSubscribeResponse
 
 import dokime_sdk._generated.proto.model.v1.metadata_pb2
@@ -62,11 +63,23 @@ from dokime_sdk._generated.proto.host.v1.executions.progress_pb2 import (
     ProgressSetResponse,
 )
 from dokime_sdk._generated.proto.host.v1.files.captures_pb2 import (
-    CaptureMode,
-    CapturesStartRequest,
-    CapturesStartResponse,
+    CapturesCopyRequest,
+    CapturesCopyResponse,
+    CapturesMirrorRequest,
+    CapturesMirrorResponse,
     CapturesStopRequest,
     CapturesStopResponse,
+    CapturesStreamRequest,
+    CapturesStreamResponse,
+)
+from dokime_sdk._generated.proto.host.v1.files.follows_pb2 import (
+    FollowedChunk,
+    FollowsCloseRequest,
+    FollowsCloseResponse,
+    FollowsOpenRequest,
+    FollowsOpenResponse,
+    FollowsReadRequest,
+    FollowsReadResponse,
 )
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2 import (
     UploadsAppendRequest,
@@ -83,8 +96,6 @@ from dokime_sdk._generated.proto.host.v1.files.uploads_pb2 import (
     UploadsResumeResponse,
 )
 from dokime_sdk._generated.proto.host.v1.files_pb2 import (
-    FilesCaptureRequest,
-    FilesCaptureResponse,
     FilesDeleteRequest,
     FilesDeleteResponse,
     FilesGetRequest,
@@ -99,7 +110,7 @@ from dokime_sdk._generated.proto.host.v1.secrets_pb2 import SecretsGetRequest, S
 from dokime_sdk._generated.proto.model.v1.documents_pb2 import Card, Section
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import ArtifactScope, EvidenceScope, Severity, Window
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
-from dokime_sdk._generated.proto.model.v1.files_pb2 import FileSource
+from dokime_sdk._generated.proto.model.v1.files_pb2 import CapturedArtifact
 from dokime_sdk._generated.proto.model.v1.prompts_pb2 import Prompt
 from dokime_sdk._generated.proto.model.v1.scalar_pb2 import Value
 from dokime_sdk._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry
@@ -121,8 +132,13 @@ class HostOperation(Enum):
     EVIDENCE_STATISTICS = "dokime.host.v1.Evidence/Statistics"
     EXECUTIONS_PROGRESS_GET = "dokime.host.v1.executions.Progress/Get"
     EXECUTIONS_PROGRESS_SET = "dokime.host.v1.executions.Progress/Set"
-    FILES_CAPTURES_START = "dokime.host.v1.files.Captures/Start"
+    FILES_CAPTURES_COPY = "dokime.host.v1.files.Captures/Copy"
+    FILES_CAPTURES_STREAM = "dokime.host.v1.files.Captures/Stream"
+    FILES_CAPTURES_MIRROR = "dokime.host.v1.files.Captures/Mirror"
     FILES_CAPTURES_STOP = "dokime.host.v1.files.Captures/Stop"
+    FILES_FOLLOWS_OPEN = "dokime.host.v1.files.Follows/Open"
+    FILES_FOLLOWS_READ = "dokime.host.v1.files.Follows/Read"
+    FILES_FOLLOWS_CLOSE = "dokime.host.v1.files.Follows/Close"
     FILES_UPLOADS_CREATE = "dokime.host.v1.files.Uploads/Create"
     FILES_UPLOADS_GET = "dokime.host.v1.files.Uploads/Get"
     FILES_UPLOADS_RESUME = "dokime.host.v1.files.Uploads/Resume"
@@ -133,7 +149,6 @@ class HostOperation(Enum):
     FILES_READ = "dokime.host.v1.Files/Read"
     FILES_WATCH = "dokime.host.v1.Files/Watch"
     FILES_DELETE = "dokime.host.v1.Files/Delete"
-    FILES_CAPTURE = "dokime.host.v1.Files/Capture"
     PROMPTS_CREATE = "dokime.host.v1.Prompts/Create"
     SECRETS_GET = "dokime.host.v1.Secrets/Get"
     INVOCATIONS_GET = "harmos.plugin.v1.Invocations/Get"
@@ -205,11 +220,26 @@ _EXECUTIONS_PROGRESS_GET = Operation(
 _EXECUTIONS_PROGRESS_SET = Operation(
     HostOperation.EXECUTIONS_PROGRESS_SET.value, ProgressSetRequest, ProgressSetResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
-_FILES_CAPTURES_START = Operation(
-    HostOperation.FILES_CAPTURES_START.value, CapturesStartRequest, CapturesStartResponse, visibility=VISIBILITY_PUBLIC, watch=False
+_FILES_CAPTURES_COPY = Operation(
+    HostOperation.FILES_CAPTURES_COPY.value, CapturesCopyRequest, CapturesCopyResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_FILES_CAPTURES_STREAM = Operation(
+    HostOperation.FILES_CAPTURES_STREAM.value, CapturesStreamRequest, CapturesStreamResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_FILES_CAPTURES_MIRROR = Operation(
+    HostOperation.FILES_CAPTURES_MIRROR.value, CapturesMirrorRequest, CapturesMirrorResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _FILES_CAPTURES_STOP = Operation(
     HostOperation.FILES_CAPTURES_STOP.value, CapturesStopRequest, CapturesStopResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_FILES_FOLLOWS_OPEN = Operation(
+    HostOperation.FILES_FOLLOWS_OPEN.value, FollowsOpenRequest, FollowsOpenResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_FILES_FOLLOWS_READ = Operation(
+    HostOperation.FILES_FOLLOWS_READ.value, FollowsReadRequest, FollowsReadResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
+_FILES_FOLLOWS_CLOSE = Operation(
+    HostOperation.FILES_FOLLOWS_CLOSE.value, FollowsCloseRequest, FollowsCloseResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _FILES_UPLOADS_CREATE = Operation(
     HostOperation.FILES_UPLOADS_CREATE.value, UploadsCreateRequest, UploadsCreateResponse, visibility=VISIBILITY_PUBLIC, watch=False
@@ -234,9 +264,6 @@ _FILES_READ = Operation(HostOperation.FILES_READ.value, FilesReadRequest, FilesR
 _FILES_WATCH = Operation(HostOperation.FILES_WATCH.value, FilesWatchRequest, FilesWatchResponse, visibility=VISIBILITY_PUBLIC, watch=True)
 _FILES_DELETE = Operation(
     HostOperation.FILES_DELETE.value, FilesDeleteRequest, FilesDeleteResponse, visibility=VISIBILITY_PUBLIC, watch=False
-)
-_FILES_CAPTURE = Operation(
-    HostOperation.FILES_CAPTURE.value, FilesCaptureRequest, FilesCaptureResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _PROMPTS_CREATE = Operation(
     HostOperation.PROMPTS_CREATE.value, PromptsCreateRequest, PromptsCreateResponse, visibility=VISIBILITY_PUBLIC, watch=False
@@ -303,10 +330,20 @@ def host_requirement(operation: HostOperation) -> Operation[Message, Message]:
             return cast(Operation[Message, Message], _EXECUTIONS_PROGRESS_GET)
         case HostOperation.EXECUTIONS_PROGRESS_SET:
             return cast(Operation[Message, Message], _EXECUTIONS_PROGRESS_SET)
-        case HostOperation.FILES_CAPTURES_START:
-            return cast(Operation[Message, Message], _FILES_CAPTURES_START)
+        case HostOperation.FILES_CAPTURES_COPY:
+            return cast(Operation[Message, Message], _FILES_CAPTURES_COPY)
+        case HostOperation.FILES_CAPTURES_STREAM:
+            return cast(Operation[Message, Message], _FILES_CAPTURES_STREAM)
+        case HostOperation.FILES_CAPTURES_MIRROR:
+            return cast(Operation[Message, Message], _FILES_CAPTURES_MIRROR)
         case HostOperation.FILES_CAPTURES_STOP:
             return cast(Operation[Message, Message], _FILES_CAPTURES_STOP)
+        case HostOperation.FILES_FOLLOWS_OPEN:
+            return cast(Operation[Message, Message], _FILES_FOLLOWS_OPEN)
+        case HostOperation.FILES_FOLLOWS_READ:
+            return cast(Operation[Message, Message], _FILES_FOLLOWS_READ)
+        case HostOperation.FILES_FOLLOWS_CLOSE:
+            return cast(Operation[Message, Message], _FILES_FOLLOWS_CLOSE)
         case HostOperation.FILES_UPLOADS_CREATE:
             return cast(Operation[Message, Message], _FILES_UPLOADS_CREATE)
         case HostOperation.FILES_UPLOADS_GET:
@@ -327,8 +364,6 @@ def host_requirement(operation: HostOperation) -> Operation[Message, Message]:
             return cast(Operation[Message, Message], _FILES_WATCH)
         case HostOperation.FILES_DELETE:
             return cast(Operation[Message, Message], _FILES_DELETE)
-        case HostOperation.FILES_CAPTURE:
-            return cast(Operation[Message, Message], _FILES_CAPTURE)
         case HostOperation.PROMPTS_CREATE:
             return cast(Operation[Message, Message], _PROMPTS_CREATE)
         case HostOperation.SECRETS_GET:
@@ -632,6 +667,7 @@ class HostFilesResource:
     def __init__(self, context: "Context") -> None:
         self._context = context
         self.captures = HostFilesCapturesResource(context)
+        self.follows = HostFilesFollowsResource(context)
         self.uploads = HostFilesUploadsResource(context)
 
     async def get(self, file: FileReference, *, at: ReadCut | None = None, policy: OperationPolicy | None = None) -> FilesGetResponse:
@@ -670,24 +706,49 @@ class HostFilesResource:
             raise ValueError("Read FILES_DELETE: Missing Payload")
         return response.receipt
 
-    async def capture(self, source: FileSource, output: str, *, policy: OperationPolicy | None = None) -> FilesCaptureResponse:
-        request = FilesCaptureRequest(source=source, output=output)
-        response = await self._context._call(_FILES_CAPTURE, request, policy=policy)
-        return response
-
 
 class HostFilesCapturesResource:
     def __init__(self, context: "Context") -> None:
         self._context = context
 
-    async def start(self, source: FileSource, output: str, mode: CaptureMode, *, policy: OperationPolicy | None = None) -> int:
-        request = CapturesStartRequest(source=source, output=output, mode=mode)
-        response = await self._context._call(_FILES_CAPTURES_START, request, policy=policy)
+    async def copy(self, source: Source, output: str, *, policy: OperationPolicy | None = None) -> list[CapturedArtifact]:
+        request = CapturesCopyRequest(source=source, output=output)
+        response = await self._context._call(_FILES_CAPTURES_COPY, request, policy=policy)
+        return list(response.artifacts)
+
+    async def stream(self, source: Source, output: str, interval_ms: int, *, policy: OperationPolicy | None = None) -> int:
+        request = CapturesStreamRequest(source=source, output=output, interval_ms=interval_ms)
+        response = await self._context._call(_FILES_CAPTURES_STREAM, request, policy=policy)
+        return response.capture_id
+
+    async def mirror(self, source: Source, output: str, interval_ms: int, *, policy: OperationPolicy | None = None) -> int:
+        request = CapturesMirrorRequest(source=source, output=output, interval_ms=interval_ms)
+        response = await self._context._call(_FILES_CAPTURES_MIRROR, request, policy=policy)
         return response.capture_id
 
     async def stop(self, capture_id: int, *, policy: OperationPolicy | None = None) -> CapturesStopResponse:
         request = CapturesStopRequest(capture_id=capture_id)
         response = await self._context._call(_FILES_CAPTURES_STOP, request, policy=policy)
+        return response
+
+
+class HostFilesFollowsResource:
+    def __init__(self, context: "Context") -> None:
+        self._context = context
+
+    async def open(self, source: Source, *, policy: OperationPolicy | None = None) -> int:
+        request = FollowsOpenRequest(source=source)
+        response = await self._context._call(_FILES_FOLLOWS_OPEN, request, policy=policy)
+        return response.follow_id
+
+    async def read(self, follow_id: int, *, policy: OperationPolicy | None = None) -> list[FollowedChunk]:
+        request = FollowsReadRequest(follow_id=follow_id)
+        response = await self._context._call(_FILES_FOLLOWS_READ, request, policy=policy)
+        return list(response.chunks)
+
+    async def close(self, follow_id: int, *, policy: OperationPolicy | None = None) -> FollowsCloseResponse:
+        request = FollowsCloseRequest(follow_id=follow_id)
+        response = await self._context._call(_FILES_FOLLOWS_CLOSE, request, policy=policy)
         return response
 
 

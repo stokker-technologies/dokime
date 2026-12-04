@@ -1,6 +1,6 @@
 /* ***
  *
- * dokime-rust-workspace
+ * Dokime
  *
  * SPDX-License-Identifier: Apache-2.0
  *
@@ -20,7 +20,6 @@
 // Third Party Imports
 
 // Local Imports
-
 use crate::host::Context;
 use crate::{Error, Result};
 use dokime_protocol::host::files::{CapturesStopRequest, CapturesStopResponse};
@@ -45,10 +44,8 @@ crate::native::unary!(CapturesStopRequest, CapturesStopResponse, context, "dokim
 
 /* === Public Functions === */
 
-/// Takes the final pass and seals once; a repeated stop returns the same outcome.
-pub async fn handle(context: &Context, request: CapturesStopRequest) -> Result<CapturesStopResponse> {
-    let caller = context.caller.as_ref().ok_or_else(|| Error::Permission(format!("{ID}: Call From a Plugin Execution")))?;
-    context.captures.stop(&caller.execution, request.capture_id).await
+pub async fn handle(_: &Context, _: CapturesStopRequest) -> Result<CapturesStopResponse> {
+    Err(Error::Unimplemented(format!("{ID}: Run a Host Release That Implements File Captures")))
 }
 
 /* === Private Functions === */

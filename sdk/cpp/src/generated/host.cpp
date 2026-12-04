@@ -11,6 +11,7 @@
 #include "dokime/host/v1/executions/progress.pb.h"
 #include "dokime/host/v1/files.pb.h"
 #include "dokime/host/v1/files/captures.pb.h"
+#include "dokime/host/v1/files/follows.pb.h"
 #include "dokime/host/v1/files/uploads.pb.h"
 #include "dokime/host/v1/prompts.pb.h"
 #include "dokime/host/v1/secrets.pb.h"
@@ -21,9 +22,9 @@
 #include "harmos/plugin/v1/subscriptions.pb.h"
 #include "harmos/plugin/v1/time.pb.h"
 using ::dokime::AnnotationOwner;
+using ::dokime::CapturedArtifact;
 using ::dokime::CapturedRecordSelection;
 using ::dokime::ExecutionProgressValue;
-using ::dokime::FileSource;
 using ::dokime::NoteWritable;
 using ::dokime::Output;
 using ::dokime::Severity;
@@ -35,8 +36,6 @@ using ::dokime::host::v1::DocumentsAppendPartsRequest;
 using ::dokime::host::v1::DocumentsAppendPartsResponse;
 using ::dokime::host::v1::EvidenceStatisticsRequest;
 using ::dokime::host::v1::EvidenceStatisticsResponse;
-using ::dokime::host::v1::FilesCaptureRequest;
-using ::dokime::host::v1::FilesCaptureResponse;
 using ::dokime::host::v1::FilesDeleteRequest;
 using ::dokime::host::v1::FilesDeleteResponse;
 using ::dokime::host::v1::FilesGetRequest;
@@ -67,10 +66,20 @@ using ::dokime::host::v1::executions::ProgressGetRequest;
 using ::dokime::host::v1::executions::ProgressGetResponse;
 using ::dokime::host::v1::executions::ProgressSetRequest;
 using ::dokime::host::v1::executions::ProgressSetResponse;
-using ::dokime::host::v1::files::CapturesStartRequest;
-using ::dokime::host::v1::files::CapturesStartResponse;
+using ::dokime::host::v1::files::CapturesCopyRequest;
+using ::dokime::host::v1::files::CapturesCopyResponse;
+using ::dokime::host::v1::files::CapturesMirrorRequest;
+using ::dokime::host::v1::files::CapturesMirrorResponse;
 using ::dokime::host::v1::files::CapturesStopRequest;
 using ::dokime::host::v1::files::CapturesStopResponse;
+using ::dokime::host::v1::files::CapturesStreamRequest;
+using ::dokime::host::v1::files::CapturesStreamResponse;
+using ::dokime::host::v1::files::FollowsCloseRequest;
+using ::dokime::host::v1::files::FollowsCloseResponse;
+using ::dokime::host::v1::files::FollowsOpenRequest;
+using ::dokime::host::v1::files::FollowsOpenResponse;
+using ::dokime::host::v1::files::FollowsReadRequest;
+using ::dokime::host::v1::files::FollowsReadResponse;
 using ::dokime::host::v1::files::UploadsAppendRequest;
 using ::dokime::host::v1::files::UploadsAppendResponse;
 using ::dokime::host::v1::files::UploadsCreateRequest;
@@ -84,13 +93,14 @@ using ::dokime::host::v1::files::UploadsPublishResponse;
 using ::dokime::host::v1::files::UploadsResumeRequest;
 using ::dokime::host::v1::files::UploadsResumeResponse;
 using ::dokime::model::Window;
-using ::dokime::plugin::CaptureMode;
+using ::dokime::plugin::FollowedChunk;
 using ::google::protobuf::Timestamp;
 using ::harmos::DiscoveredOperation;
 using ::harmos::FileMetadata;
 using ::harmos::FileReference;
 using ::harmos::InstanceState;
 using ::harmos::Receipt;
+using ::harmos::Source;
 using ::harmos::Upload;
 using ::harmos::host::v1::InvocationsCancelRequest;
 using ::harmos::host::v1::InvocationsCancelResponse;
@@ -289,13 +299,52 @@ HostInvocationsWatch HostInvocationsResource::watch(const uint64_t &instance, si
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-uint64_t HostFilesCapturesResource::start(const FileSource &source, const string &output, const CaptureMode &mode,
-                                          HostFilesCapturesStartOptions options) {
-  CapturesStartRequest request;
+uint64_t HostFilesFollowsResource::open(const Source &source, HostFilesFollowsOpenOptions options) {
+  FollowsOpenRequest request;
+  *request.mutable_source() = source;
+  auto operation = Operation<FollowsOpenRequest, FollowsOpenResponse>("dokime.host.v1.files.Follows/Open", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response.follow_id();
+}
+vector<FollowedChunk> HostFilesFollowsResource::read(const uint64_t &follow_id, HostFilesFollowsReadOptions options) {
+  FollowsReadRequest request;
+  request.set_follow_id(follow_id);
+  auto operation = Operation<FollowsReadRequest, FollowsReadResponse>("dokime.host.v1.files.Follows/Read", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return vector<FollowedChunk>(response.chunks().begin(), response.chunks().end());
+}
+::dokime::plugin::FollowsCloseResponse HostFilesFollowsResource::close(const uint64_t &follow_id, HostFilesFollowsCloseOptions options) {
+  FollowsCloseRequest request;
+  request.set_follow_id(follow_id);
+  auto operation = Operation<FollowsCloseRequest, FollowsCloseResponse>("dokime.host.v1.files.Follows/Close", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response;
+}
+vector<CapturedArtifact> HostFilesCapturesResource::copy(const Source &source, const string &output, HostFilesCapturesCopyOptions options) {
+  CapturesCopyRequest request;
   *request.mutable_source() = source;
   request.set_output(output);
-  *request.mutable_mode() = mode;
-  auto operation = Operation<CapturesStartRequest, CapturesStartResponse>("dokime.host.v1.files.Captures/Start", VISIBILITY_PUBLIC);
+  auto operation = Operation<CapturesCopyRequest, CapturesCopyResponse>("dokime.host.v1.files.Captures/Copy", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return vector<CapturedArtifact>(response.artifacts().begin(), response.artifacts().end());
+}
+uint64_t HostFilesCapturesResource::stream(const Source &source, const string &output, const uint32_t &interval_ms,
+                                           HostFilesCapturesStreamOptions options) {
+  CapturesStreamRequest request;
+  *request.mutable_source() = source;
+  request.set_output(output);
+  request.set_interval_ms(interval_ms);
+  auto operation = Operation<CapturesStreamRequest, CapturesStreamResponse>("dokime.host.v1.files.Captures/Stream", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response.capture_id();
+}
+uint64_t HostFilesCapturesResource::mirror(const Source &source, const string &output, const uint32_t &interval_ms,
+                                           HostFilesCapturesMirrorOptions options) {
+  CapturesMirrorRequest request;
+  *request.mutable_source() = source;
+  request.set_output(output);
+  request.set_interval_ms(interval_ms);
+  auto operation = Operation<CapturesMirrorRequest, CapturesMirrorResponse>("dokime.host.v1.files.Captures/Mirror", VISIBILITY_PUBLIC);
   auto response = context.operation(operation, request, options.policy).get();
   return response.capture_id();
 }
@@ -364,15 +413,6 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
     throw runtime_error("Read FilesDelete: Missing Payload");
   }
   return std::move(*response.mutable_receipt());
-}
-::dokime::plugin::FilesCaptureResponse HostFilesResource::capture(const FileSource &source, const string &output,
-                                                                  HostFilesCaptureOptions options) {
-  FilesCaptureRequest request;
-  *request.mutable_source() = source;
-  request.set_output(output);
-  auto operation = Operation<FilesCaptureRequest, FilesCaptureResponse>("dokime.host.v1.Files/Capture", VISIBILITY_PUBLIC);
-  auto response = context.operation(operation, request, options.policy).get();
-  return response;
 }
 ::dokime::ProgressGetResponse HostExecutionsProgressResource::get(HostExecutionsProgressGetOptions options) {
   ProgressGetRequest request;
@@ -611,11 +651,22 @@ Registrar &Registrar::add(templates::HostOperation operation) {
     return add(Dependency{Operation<ProgressGetRequest, ProgressGetResponse>("dokime.host.v1.executions.Progress/Get", VISIBILITY_PUBLIC)});
   case HostOperation::ExecutionsProgressSet:
     return add(Dependency{Operation<ProgressSetRequest, ProgressSetResponse>("dokime.host.v1.executions.Progress/Set", VISIBILITY_PUBLIC)});
-  case HostOperation::FilesCapturesStart:
+  case HostOperation::FilesCapturesCopy:
+    return add(Dependency{Operation<CapturesCopyRequest, CapturesCopyResponse>("dokime.host.v1.files.Captures/Copy", VISIBILITY_PUBLIC)});
+  case HostOperation::FilesCapturesStream:
     return add(
-        Dependency{Operation<CapturesStartRequest, CapturesStartResponse>("dokime.host.v1.files.Captures/Start", VISIBILITY_PUBLIC)});
+        Dependency{Operation<CapturesStreamRequest, CapturesStreamResponse>("dokime.host.v1.files.Captures/Stream", VISIBILITY_PUBLIC)});
+  case HostOperation::FilesCapturesMirror:
+    return add(
+        Dependency{Operation<CapturesMirrorRequest, CapturesMirrorResponse>("dokime.host.v1.files.Captures/Mirror", VISIBILITY_PUBLIC)});
   case HostOperation::FilesCapturesStop:
     return add(Dependency{Operation<CapturesStopRequest, CapturesStopResponse>("dokime.host.v1.files.Captures/Stop", VISIBILITY_PUBLIC)});
+  case HostOperation::FilesFollowsOpen:
+    return add(Dependency{Operation<FollowsOpenRequest, FollowsOpenResponse>("dokime.host.v1.files.Follows/Open", VISIBILITY_PUBLIC)});
+  case HostOperation::FilesFollowsRead:
+    return add(Dependency{Operation<FollowsReadRequest, FollowsReadResponse>("dokime.host.v1.files.Follows/Read", VISIBILITY_PUBLIC)});
+  case HostOperation::FilesFollowsClose:
+    return add(Dependency{Operation<FollowsCloseRequest, FollowsCloseResponse>("dokime.host.v1.files.Follows/Close", VISIBILITY_PUBLIC)});
   case HostOperation::FilesUploadsCreate:
     return add(
         Dependency{Operation<UploadsCreateRequest, UploadsCreateResponse>("dokime.host.v1.files.Uploads/Create", VISIBILITY_PUBLIC)});
@@ -641,8 +692,6 @@ Registrar &Registrar::add(templates::HostOperation operation) {
     return add(Dependency{Operation<FilesWatchRequest, FilesWatchResponse>("dokime.host.v1.Files/Watch", VISIBILITY_PUBLIC).watch()});
   case HostOperation::FilesDelete:
     return add(Dependency{Operation<FilesDeleteRequest, FilesDeleteResponse>("dokime.host.v1.Files/Delete", VISIBILITY_PUBLIC)});
-  case HostOperation::FilesCapture:
-    return add(Dependency{Operation<FilesCaptureRequest, FilesCaptureResponse>("dokime.host.v1.Files/Capture", VISIBILITY_PUBLIC)});
   case HostOperation::PromptsCreate:
     return add(Dependency{Operation<PromptsCreateRequest, PromptsCreateResponse>("dokime.host.v1.Prompts/Create", VISIBILITY_PUBLIC)});
   case HostOperation::SecretsGet:

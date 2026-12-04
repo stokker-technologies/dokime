@@ -10,6 +10,7 @@ package dokime.host.v1.files;
 
 import "dokime/model/v1/files.proto";
 import "harmos/model/v1/callers.proto";
+import "harmos/model/v1/source.proto";
 
 // === Options === //
 
@@ -21,13 +22,21 @@ option csharp_namespace = "Dokime.Clients.FilesResources";
 
 // === Services === //
 
-// Owns the Captures resource on the host; callers are checked before handler admission.
+// Owns the Captures resource on the host; every capture belongs to the calling plugin's open execution.
 service Captures {
-  // Start the Captures resource; admission and policy are owned by the executor.
-  rpc Start(.dokime.host.v1.files.CapturesStartRequest) returns (.dokime.host.v1.files.CapturesStartResponse) {
+  // Copy the selected source files once, as they are now, into complete execution artifacts.
+  rpc Copy(.dokime.host.v1.files.CapturesCopyRequest) returns (.dokime.host.v1.files.CapturesCopyResponse) {
     option (harmos.model.v1.callers) = PLUGINS;
   }
-  // Stop the Captures resource; admission and policy are owned by the executor.
+  // Append each selected source file live into one growing execution artifact until the capture stops.
+  rpc Stream(.dokime.host.v1.files.CapturesStreamRequest) returns (.dokime.host.v1.files.CapturesStreamResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+  // Add a complete execution artifact for every new or changed source file, keeping every version, until the capture stops.
+  rpc Mirror(.dokime.host.v1.files.CapturesMirrorRequest) returns (.dokime.host.v1.files.CapturesMirrorResponse) {
+    option (harmos.model.v1.callers) = PLUGINS;
+  }
+  // Stop a stream or mirror; the execution's end stops every capture still running.
   rpc Stop(.dokime.host.v1.files.CapturesStopRequest) returns (.dokime.host.v1.files.CapturesStopResponse) {
     option (harmos.model.v1.callers) = PLUGINS;
   }
@@ -35,15 +44,38 @@ service Captures {
 
 // === Requests and Responses === //
 
-// CapturesStartRequest for Captures.Start.
-message CapturesStartRequest {
-  .dokime.model.v1.FileSource source = 1;
+// CapturesCopyRequest for Captures.Copy.
+message CapturesCopyRequest {
+  .harmos.model.v1.Source source = 1;
   string output = 2;
-  .dokime.host.v1.files.CaptureMode mode = 3;
 }
 
-// CapturesStartResponse for Captures.Start.
-message CapturesStartResponse {
+// CapturesCopyResponse for Captures.Copy.
+message CapturesCopyResponse {
+  repeated .dokime.model.v1.CapturedArtifact artifacts = 1;
+}
+
+// CapturesStreamRequest for Captures.Stream.
+message CapturesStreamRequest {
+  .harmos.model.v1.Source source = 1;
+  string output = 2;
+  uint32 interval_ms = 3;
+}
+
+// CapturesStreamResponse for Captures.Stream.
+message CapturesStreamResponse {
+  uint64 capture_id = 1;
+}
+
+// CapturesMirrorRequest for Captures.Mirror.
+message CapturesMirrorRequest {
+  .harmos.model.v1.Source source = 1;
+  string output = 2;
+  uint32 interval_ms = 3;
+}
+
+// CapturesMirrorResponse for Captures.Mirror.
+message CapturesMirrorResponse {
   uint64 capture_id = 1;
 }
 
@@ -59,21 +91,5 @@ message CapturesStopResponse {
 }
 
 // === Resources === //
-
-// CaptureMode value owned by this resource.
-message CaptureMode {
-  oneof kind {
-    .dokime.host.v1.files.StreamCapture stream = 1;
-    .dokime.host.v1.files.MirrorCapture mirror = 2;
-  }
-}
-
-// StreamCapture value owned by this resource.
-message StreamCapture {}
-
-// MirrorCapture value owned by this resource.
-message MirrorCapture {
-  optional uint32 interval_s = 1;
-}
 
 // === Enums === //

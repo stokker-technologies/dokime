@@ -220,16 +220,7 @@ using ::dokime::detail::payloads::EVIDENCE_CARD_UNSPECIFIED;
 using ::dokime::detail::payloads::EvidenceCard;
 using ::dokime::detail::payloads::EvidenceStatisticsResponse;
 using ::dokime::detail::payloads::ExecutionNoteOwner;
-using ::dokime::detail::payloads::FILE_RULE_ACTION_EXCLUDE;
-using ::dokime::detail::payloads::FILE_RULE_ACTION_INCLUDE;
-using ::dokime::detail::payloads::FILE_RULE_ACTION_UNSPECIFIED;
-using ::dokime::detail::payloads::FileLocation;
-using ::dokime::detail::payloads::FileRule;
-using ::dokime::detail::payloads::FileRuleAction;
-using ::dokime::detail::payloads::FileSelection;
 using ::dokime::detail::payloads::FilesGetResponse;
-using ::dokime::detail::payloads::FileSource;
-using ::dokime::detail::payloads::FtpLocation;
 using ::dokime::detail::payloads::NotesCreateResponse;
 using ::dokime::detail::payloads::NoteWritable;
 using ::dokime::detail::payloads::OperatorNote;
@@ -1029,7 +1020,9 @@ using ::dokime::detail::payloads::client::StreamSchemasListResponse;
 } // namespace dokime::client
 namespace dokime::plugin {
 using ::dokime::detail::payloads::plugin::BackendEnvironmentResponse;
-using ::dokime::detail::payloads::plugin::CapturesStartResponse;
+using ::dokime::detail::payloads::plugin::CapturesCopyResponse;
+using ::dokime::detail::payloads::plugin::CapturesMirrorResponse;
+using ::dokime::detail::payloads::plugin::CapturesStreamResponse;
 using ::dokime::detail::payloads::plugin::DocumentsAppendPartsResponse;
 using ::dokime::detail::payloads::plugin::LogsAppendResponse;
 using ::dokime::detail::payloads::plugin::ProgressSetResponse;
@@ -1038,9 +1031,9 @@ using ::dokime::detail::payloads::plugin::TraceabilitySetResponse;
 namespace host::files {
 using ::dokime::detail::payloads::plugin::host::files::CapturesStopResponse;
 }
-using ::dokime::detail::payloads::plugin::CaptureMode;
-using ::dokime::detail::payloads::plugin::FilesCaptureResponse;
-using ::dokime::detail::payloads::plugin::MirrorCapture;
+using ::dokime::detail::payloads::plugin::FollowedChunk;
+using ::dokime::detail::payloads::plugin::FollowsCloseResponse;
+using ::dokime::detail::payloads::plugin::FollowsOpenResponse;
+using ::dokime::detail::payloads::plugin::FollowsReadResponse;
 using ::dokime::detail::payloads::plugin::PromptsCreateResponse;
-using ::dokime::detail::payloads::plugin::StreamCapture;
 } // namespace dokime::plugin

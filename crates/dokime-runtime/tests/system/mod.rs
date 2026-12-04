@@ -51,7 +51,6 @@ mod manager_lifecycles;
 #[cfg(target_os = "windows")]
 mod owned_processes;
 mod peer_stream_capture;
-mod plugin_captures_device_files;
 mod plugin_reads_only_declared_secrets;
 mod process_interruption;
 mod publication_boundaries;
