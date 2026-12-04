@@ -22,7 +22,7 @@ use std::num::NonZeroUsize;
 // Third Party Imports
 use harmos_operations::storage::watch_file_production_response::Event;
 use harmos_operations::storage::{GetFileProduction, GetFileProductionRequest, WatchFileProduction, WatchFileProductionRequest};
-use harmos_protocol::model::{FileMetadata, FileReference, Upload};
+use harmos_protocol::model::{FileMetadata, FileReference, Upload, UploadState};
 use harmos_runtime::operations::{StreamSettings, native_stream};
 use harmos_runtime::storage::FilePhase;
 use prost::Message;
@@ -176,34 +176,9 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
 pub async fn recover(context: &Context) -> Result<()> {
     for stored in growing(context).await? {
         let execution = owner_execution(&stored);
-        let closed = match abandoned(context, stored).await {
-            Ok(closed) => closed,
-            Err(error) => {
-                tracing::warn!(?execution, %error, "Close Interrupted Growing Artifact");
-                continue;
-            }
-        };
-        let Some(execution) = execution else { continue };
-        let store = context.host.store();
-        if store.metadata(&execution)?.state != ExecutionState::Open {
-            continue;
+        if let Err(error) = interrupted(context, stored).await {
+            tracing::warn!(?execution, %error, "Close Interrupted Growing Artifact");
         }
-        let gap = CaptureGap {
-            path: closed.filename,
-            offset: closed.size_bytes,
-            reason: CaptureGapReason::Interrupted as i32,
-        };
-        let now = context.host.now_ns();
-        store.append(
-            &execution,
-            Evidence {
-                kind: "capture:gap".into(),
-                payload: gap.encode_to_vec(),
-                source_ns: now,
-                receipt_ns: now,
-                ..Default::default()
-            },
-        )?;
     }
     Ok(())
 }
@@ -221,7 +196,12 @@ pub(crate) async fn overlay(context: &Context, artifacts: &mut [ArtifactMetadata
     for artifact in artifacts.iter_mut().filter(|artifact| growing_state(artifact)) {
         let Some(stored) = newest.get(&artifact.artifact_id) else { continue };
         match (&stored.upload, &stored.artifact) {
-            (Some(upload), _) => artifact.size_bytes = live(context, upload).await?.accepted_length,
+            // An Upload Storage No Longer Tracks Keeps Its Recorded Size Until Its Final Record Lands.
+            (Some(upload), _) => {
+                if let Ok(upload) = live(context, upload).await {
+                    artifact.size_bytes = upload.accepted_length;
+                }
+            }
             (None, Some(closed)) => *artifact = closed.clone(),
             (None, None) => {}
         }
@@ -238,6 +218,33 @@ pub(crate) async fn live(context: &Context, upload: &Upload) -> Result<Upload> {
 }
 
 /* === Private Functions === */
+
+async fn interrupted(context: &Context, stored: StoredArtifact) -> Result<()> {
+    let execution = owner_execution(&stored);
+    let closed = abandoned(context, stored).await?;
+    let Some(execution) = execution else { return Ok(()) };
+    let store = context.host.store();
+    if store.metadata(&execution)?.state != ExecutionState::Open {
+        return Ok(());
+    }
+    let gap = CaptureGap {
+        path: closed.filename,
+        offset: closed.size_bytes,
+        reason: CaptureGapReason::Interrupted as i32,
+    };
+    let now = context.host.now_ns();
+    store.append(
+        &execution,
+        Evidence {
+            kind: "capture:gap".into(),
+            payload: gap.encode_to_vec(),
+            source_ns: now,
+            receipt_ns: now,
+            ..Default::default()
+        },
+    )?;
+    Ok(())
+}
 
 fn owner_execution(stored: &StoredArtifact) -> Option<String> {
     stored.request.as_ref().and_then(|request| request.scope.as_ref()).and_then(|scope| scope.execution_id.clone())
@@ -284,9 +291,8 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
     };
     // Each Attempt Claims Its Own Writer, So a Retried Recovery Never Replays a Fenced One.
     let attempt = format!("{}/settle/{}", request.request_id, Uuid::now_v7());
-    let current = live(context, &upload).await?;
-    let file = match current.state {
-        state if state == harmos_protocol::model::UploadState::Producing as i32 => {
+    let file = match live(context, &upload).await {
+        Ok(current) if current.state == UploadState::Producing as i32 => {
             let resumed = uploads::resume::handle(
                 context,
                 UploadsResumeRequest {
@@ -298,7 +304,8 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
             .upload
             .ok_or_else(|| Error::Precondition("Close Artifact: Claim Its Abandoned Writer".into()))?;
             let length = resumed.accepted_length;
-            let sha256 = durable_digest(context, &resumed, length).await?;
+            let sha256 =
+                crate::host::complete("Close Artifact", context.settings.watch_timeout, durable_digest(context, &resumed, length)).await?;
             let published = UploadsPublishRequest {
                 upload: Some(resumed),
                 length,
@@ -310,7 +317,11 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
                 .upload
                 .ok_or_else(|| Error::Precondition("Close Artifact: Return Its Published File".into()))?
         }
-        state if state == harmos_protocol::model::UploadState::Finished as i32 => {
+        Ok(current) if current.state == UploadState::Abandoned as i32 => {
+            return Err(Error::Precondition("Close Artifact: Its Upload Was Abandoned; Restore Its Bytes".into()));
+        }
+        // Publication Finished but Its Final Record Was Lost.
+        _ => {
             let scope = artifact_scope(request.scope.as_ref().unwrap_or(&ArtifactScope::default()))?;
             let item =
                 harmos_runtime::Identifier::new(upload.id.clone()).map_err(|source| Error::Invalid(format!("Close Artifact: {source}")))?;
@@ -319,7 +330,6 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
                 .pop()
                 .ok_or_else(|| Error::NotFound("Close Artifact: Restore Its Published File".into()))?
         }
-        _ => return Err(Error::Precondition("Close Artifact: Its Upload Was Abandoned; Restore Its Bytes".into())),
     };
     complete(context, request, artifact, file).await
 }

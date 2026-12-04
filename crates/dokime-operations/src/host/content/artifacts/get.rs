@@ -63,12 +63,13 @@ pub async fn handle(context: &Context, request: ArtifactsGetRequest) -> Result<A
             .await?;
         reply.resolved_at = Some(cut);
         // A Growing Artifact Reports Its Upload as It Is Now, So Files.Watch Follows Its Live Bytes.
-        if let Some(upload) = reply.upload.take() {
-            let upload = crate::host::content::growing::live(context, &upload).await?;
+        if let Some(upload) = reply.upload.as_mut()
+            && let Ok(live) = crate::host::content::growing::live(context, upload).await
+        {
             if let Some(metadata) = reply.metadata.as_mut() {
-                metadata.size_bytes = upload.accepted_length;
+                metadata.size_bytes = live.accepted_length;
             }
-            reply.upload = Some(upload);
+            *upload = live;
         }
         Ok(reply)
     })

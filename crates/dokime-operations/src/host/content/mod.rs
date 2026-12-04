@@ -266,8 +266,12 @@ pub(crate) async fn artifact_payloads(context: &Context) -> Result<Vec<Vec<u8>>>
     let (entries, _) = administration::scan(context, "content/artifact/", None).await?;
     let mut newest = BTreeMap::new();
     for entry in entries {
-        let artifact = entry.key.rsplit_once('/').map_or(entry.key.as_str(), |(artifact, _)| artifact).to_owned();
-        newest.insert(artifact, ArtifactCommit::decode(entry.payload.as_slice())?.stored);
+        let Some((artifact, _)) = entry.key.strip_prefix("content/artifact/").and_then(|key| key.split_once('/')) else {
+            return Err(Error::Precondition(
+                "Open Artifact Storage: Select a Fresh Storage Root; This Root Keeps Artifacts Without Their Record Sequence".into(),
+            ));
+        };
+        newest.insert(artifact.to_owned(), ArtifactCommit::decode(entry.payload.as_slice())?.stored);
     }
     Ok(newest.into_values().collect())
 }
