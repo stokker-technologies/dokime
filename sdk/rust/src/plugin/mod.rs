@@ -22,7 +22,7 @@ mod types;
 
 pub use crate::prompt::Prompt;
 pub use crate::record::Record;
-pub use crate::stream::{Observer, Stream, WindowObserver};
+pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
 pub use crate::suite::Suite;
 pub use crate::template::{Criterion, Step, Template};
 pub use ::harmos::plugin::{Collection, CollectionOutput, Publisher, Window};
@@ -55,7 +55,7 @@ use crate::message::Wire;
 use crate::operation::{self, Operation};
 use crate::operations;
 use crate::resource::{Resource, Resources};
-use crate::stream::{self, Declared, Sampler};
+use crate::stream::{self, Sampler};
 use crate::template::validate_names;
 use crate::testing::Selected;
 use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
@@ -295,29 +295,25 @@ impl Plugin {
         self.assembly.registrations.push(Box::new(move |plugin, _, _| plugin.register(|registrar| registrar.register(collection))));
         self
     }
-    /// Register Observer Type `T`; Templates Select Its Stream With `uses_observer(T::identifier())`.
+    /// Register Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
     pub fn observer<T: Observer + Default>(self) -> Self {
-        self.observer_as(T::identifier(), stream::label::<T>(T::LABEL), T::default)
+        self.declare(stream::observer(T::identifier(), stream::label::<T>(), T::default))
     }
-    /// Register One Member of an Observer Family Under Its Own Identifier and Label.
-    pub fn observer_as<T: Observer>(
-        self, identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
-    ) -> Self {
-        self.declare(Declared::observer(identifier.into(), label.into(), create))
-    }
-    /// Register Window Observer Type `T`; Templates Select Its Stream With `uses_observer(T::identifier())`.
+    /// Register Window Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
     pub fn window_observer<T: WindowObserver + Default>(self) -> Self {
-        self.window_observer_as(T::identifier(), stream::label::<T>(T::LABEL), T::default)
+        self.window_observer_as(T::identifier(), stream::label::<T>(), T::default)
     }
-    /// Register One Member of a Window Observer Family Under Its Own Identifier and Label.
+    /// Register One of Many Streams Sharing Window Observer Type `T`, Like Python's Observer Classes Built per Stream.
+    ///
+    /// Templates select each with `uses_stream` and its qualified identifier.
     pub fn window_observer_as<T: WindowObserver>(
         self, identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
     ) -> Self {
-        self.declare(Declared::window_observer(identifier.into(), label.into(), create))
+        self.declare(stream::window_observer(identifier.into(), label.into(), create))
     }
-    fn declare(mut self, declared: Result<Declared>) -> Self {
+    fn declare(mut self, declared: Result<(Sampler, stream::Registration)>) -> Self {
         match declared {
-            Ok(Declared { sampler, registration }) => {
+            Ok((sampler, registration)) => {
                 self.assembly.samplers.push(sampler);
                 self.assembly.registrations.push(registration);
             }

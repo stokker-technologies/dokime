@@ -58,11 +58,13 @@ struct StateObserver;
 
 /* === Implementations === */
 
-impl Observer for StateObserver {
+impl Sampling for StateObserver {
     type Row = ResourceState;
     const IDENTIFIER: Option<&'static str> = Some("state");
     const LABEL: Option<&'static str> = Some("Resource State");
+}
 
+impl Observer for StateObserver {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<ResourceState> {
         let signals = ctx.plugin::<Signals>()?;
         let before = ctx.get::<Device>().is_ok();
@@ -94,7 +96,7 @@ fn main() -> Result<()> {
             ctx.set(Device(ctx.plugin::<Signals>()?.dropped.clone()));
             Ok(())
         })
-        .uses_observer(StateObserver::identifier());
+        .uses_observer::<StateObserver>();
     let ready = Operation::new("resources.observer_ready", dokime::Visibility::Protected, async |ctx: &operations::Context, _: ()| {
         ctx.plugin::<Signals>()?.entered.notified().await;
         Ok(())

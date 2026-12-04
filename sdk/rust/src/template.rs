@@ -35,14 +35,14 @@ use crate::plugin::{
 };
 use crate::wire::model;
 use crate::{
-    Context, Error, Message, Payload, Record, Result, Stream,
+    Context, Error, Message, Payload, Record, Result, Sampling, Stream,
     authoring::{build_identifier, code_name, plugin_member},
     context::Executions,
     data,
     message::Wire,
     operation::{self, Action},
     plugin::Prompt,
-    stream::{Registration, Sampler},
+    stream::Registration,
 };
 use crate::{Document, FileParameter, Metadata, Parameter, TestCase, TestCaseTemplate, Value};
 use dokime_protocol::plugin::{
@@ -107,8 +107,6 @@ pub(crate) struct Parts {
     pub materialize: Option<Materializer>,
     pub registrations: Vec<Registration>,
     pub producers: Vec<Producer>,
-    // Always Empty: Observers Belong to the Plugin, Whose Samplers the Harness Reads Beside These.
-    pub samplers: Vec<Sampler>,
 }
 
 /* === Enums === */
@@ -349,11 +347,10 @@ impl Template {
         self.producers.push((stream.identifier.clone(), T::name(), stream.registration()));
         self
     }
-    /// Capture a Plugin Observer's Stream by Its Plugin-Local Identifier, Such as `TemperatureObserver::identifier()`.
-    pub fn uses_observer(mut self, identifier: impl Into<String>) -> Self {
-        let identifier = identifier.into();
-        self.observers.push(identifier.clone());
-        self.streams.push(identifier);
+    /// Capture the Stream of Plugin Observer `T`, as Python's `streams` Takes Observer Classes.
+    pub fn uses_observer<T: Sampling>(mut self) -> Self {
+        self.observers.push(T::identifier());
+        self.streams.push(T::identifier());
         self
     }
     // Subscribe to an Already Declared Stream Without Registering a Second Producer.
@@ -488,7 +485,6 @@ impl Template {
             materialize: self.materialize,
             registrations: self.registrations,
             producers: self.producers,
-            samplers: Vec::new(),
         })
     }
 
@@ -506,7 +502,6 @@ impl Template {
             materialize,
             registrations,
             producers,
-            samplers: _,
         } = self.parts(root)?;
         let identifier = definition.metadata.as_ref().expect("Template Metadata").identifier.clone();
         for (operation, step) in steps {

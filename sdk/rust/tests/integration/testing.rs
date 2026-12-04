@@ -69,12 +69,14 @@ struct OvenTemperature;
 
 /* === Implementations === */
 
-impl Observer for OvenTemperature {
+impl Sampling for OvenTemperature {
     type Row = Temperature;
     const IDENTIFIER: Option<&'static str> = Some("temperature");
     const LABEL: Option<&'static str> = Some("Temperature");
     const INTERVAL: Duration = Duration::from_millis(500);
+}
 
+impl Observer for OvenTemperature {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Temperature> {
         Ok(Temperature { celsius: ctx.get::<Oven>()?.celsius })
     }
@@ -100,7 +102,7 @@ fn plugin() -> Plugin {
         .step(Step::new("Soak", soak).identifier("soak"))
         .criterion(Criterion::new("Held Setpoint", held).identifier("held"))
         .cleanup(async |ctx: &Context| ctx.log(Severity::Info, format!("{:?}", ctx.termination())).await)
-        .uses_observer(OvenTemperature::identifier());
+        .uses_observer::<OvenTemperature>();
     Plugin::of::<()>("1.0.0")
         .identifier("oven")
         .observer::<OvenTemperature>()

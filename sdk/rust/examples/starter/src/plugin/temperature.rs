@@ -23,7 +23,7 @@ use std::time::Duration;
 // Local Imports
 use dokime::Result;
 use dokime::operations::Context;
-use dokime::plugin::Observer;
+use dokime::plugin::{Observer, Sampling};
 
 /* === Constants === */
 
@@ -42,11 +42,13 @@ pub struct Temperature;
 
 /* === Implementations === */
 
-impl Observer for Temperature {
+impl Sampling for Temperature {
     type Row = f64;
     const LABEL: Option<&'static str> = Some("Temperature [°C]");
     const INTERVAL: Duration = Duration::from_millis(100);
+}
 
+impl Observer for Temperature {
     async fn sample(&mut self, _ctx: &Context) -> Result<f64> {
         Ok(21.5)
     }

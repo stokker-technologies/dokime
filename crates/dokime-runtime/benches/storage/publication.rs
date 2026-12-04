@@ -115,12 +115,14 @@ pub(super) struct Fixture {
 
 /* === Implementations === */
 
-impl Observer for ReadingsObserver {
+impl Sampling for ReadingsObserver {
     type Row = Reading;
     const IDENTIFIER: Option<&'static str> = Some("readings");
     const LABEL: Option<&'static str> = Some("Readings");
     const INTERVAL: Duration = Duration::from_millis(1);
+}
 
+impl Observer for ReadingsObserver {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
         let at = ctx.now().await?;
         Ok(Reading {
@@ -130,23 +132,27 @@ impl Observer for ReadingsObserver {
     }
 }
 
-impl Observer for PulseObserver {
+impl Sampling for PulseObserver {
     type Row = Pulse;
     const IDENTIFIER: Option<&'static str> = Some("pulse");
     const LABEL: Option<&'static str> = Some("Pulse");
     const INTERVAL: Duration = Duration::from_millis(1);
+}
 
+impl Observer for PulseObserver {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Pulse> {
         Ok(Pulse { value: observed(ctx)? as f64 })
     }
 }
 
-impl Observer for SpectrumObserver {
+impl Sampling for SpectrumObserver {
     type Row = Pulse;
     const IDENTIFIER: Option<&'static str> = Some("spectrum");
     const LABEL: Option<&'static str> = Some("Spectrum");
     const INTERVAL: Duration = Duration::from_secs(86_400);
+}
 
+impl Observer for SpectrumObserver {
     async fn sample(&mut self, _: &operations::Context) -> Result<Pulse> {
         Ok(Pulse { value: 0.0 })
     }
@@ -232,7 +238,7 @@ pub fn serve() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", capture))
-        .uses_observer(ReadingsObserver::identifier());
+        .uses_observer::<ReadingsObserver>();
     let export = Template::of::<()>()
         .identifier("export")
         .label("Export")
@@ -245,8 +251,8 @@ pub fn serve() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", capture))
-        .uses_observer(PulseObserver::identifier())
-        .uses_observer(SpectrumObserver::identifier());
+        .uses_observer::<PulseObserver>()
+        .uses_observer::<SpectrumObserver>();
     Plugin::of::<()>("1.0.0")
         .identifier("storage.benchmark")
         .observer::<ReadingsObserver>()

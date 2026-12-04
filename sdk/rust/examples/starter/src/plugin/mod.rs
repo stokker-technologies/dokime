@@ -11,9 +11,9 @@
 
 /* === Modules === */
 
-pub mod observers;
 pub mod operations;
 pub mod suites;
+pub mod temperature;
 
 /* === Re-Exports === */
 
@@ -26,7 +26,7 @@ pub mod suites;
 // Local Imports
 use dokime::plugin::Record;
 use dokime::{Plugin, Result};
-use observers::temperature::Temperature;
+use temperature::Temperature;
 
 /* === Constants === */
 

@@ -24,7 +24,7 @@ use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
 use dokime::operations;
-use dokime::plugin::{Criterion, Step, Template, Window, WindowObserver};
+use dokime::plugin::{Criterion, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
 use dokime::{Document, Parameter, Result};
 
@@ -62,12 +62,15 @@ pub struct ComputationObserver;
 
 /* === Implementations === */
 
-impl WindowObserver for ComputationObserver {
+impl Sampling for ComputationObserver {
     type Row = Computation;
-    type Columns = ComputationColumns;
     const IDENTIFIER: Option<&'static str> = Some("samples");
     const LABEL: Option<&'static str> = Some("Heavy Observer Output");
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
+
+impl WindowObserver for ComputationObserver {
+    type Columns = ComputationColumns;
 
     async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ComputationColumns> {
         let iterations = ctx.get::<Iterations>()?.0;
@@ -98,7 +101,7 @@ pub fn template() -> Template {
             .step(Step::new("Capture Observer Output", capture).identifier("capture"))
             .criterion(Criterion::new("Observer Output Captured", captured).identifier("captured"))
             .cleanup(cleanup)
-            .uses_observer(ComputationObserver::identifier())
+            .uses_observer::<ComputationObserver>()
             .document(Document::new("Heavy Observers").id(format!("{TEMPLATE}.report"))),
     )
 }

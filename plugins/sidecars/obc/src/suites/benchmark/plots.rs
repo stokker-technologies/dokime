@@ -28,7 +28,7 @@ use crate::streams::measurement::{self, MeasurementObserver, SAMPLES, charging};
 use crate::suites::{self, parameters, read_supply, supply, timing};
 use dokime::builders::Plot;
 use dokime::operations;
-use dokime::plugin::{Criterion, Observer, Prompt, Record, Step, Template};
+use dokime::plugin::{Criterion, Observer, Prompt, Record, Sampling, Step, Template};
 use dokime::templates::Context;
 use dokime::{
     Card, ContourRender, DataExpression, Document, GridAxisEntry, GridChart, PlotStyle, PromptArchetype, Reduction, ReferenceBand,
@@ -75,12 +75,14 @@ pub struct SurveyObserver;
 
 /* === Implementations === */
 
-impl Observer for SurveyObserver {
+impl Sampling for SurveyObserver {
     type Row = Survey;
     const IDENTIFIER: Option<&'static str> = Some("survey");
     const LABEL: Option<&'static str> = Some("Thermal Channel Survey");
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
 
+impl Observer for SurveyObserver {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Survey> {
         if !suites::captures(ctx) {
             return Ok(Survey::default());
@@ -128,7 +130,7 @@ pub fn template() -> Template {
             .step(Step::new("Confirm Plot Inputs", confirmation).identifier("confirmation"))
             .criterion(Criterion::new("Plot Inputs Captured", captured).identifier("captured"))
             .cleanup(cleanup)
-            .uses_observer(SurveyObserver::identifier())
+            .uses_observer::<SurveyObserver>()
             .document(document()),
     )
 }

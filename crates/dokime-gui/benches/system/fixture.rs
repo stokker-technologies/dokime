@@ -125,12 +125,14 @@ struct SamplesObserver;
 
 /* === Implementations === */
 
-impl Observer for SamplesObserver {
+impl Sampling for SamplesObserver {
     type Row = Row;
     const IDENTIFIER: Option<&'static str> = Some("samples");
     const LABEL: Option<&'static str> = Some("Pipeline Samples");
     const INTERVAL_SETTING: &'static str = "sample_interval";
+}
 
+impl Observer for SamplesObserver {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Row> {
         if ctx.execution_id().is_empty() {
             return Ok(Row {
@@ -397,7 +399,7 @@ pub fn serve() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", publish))
-        .uses_observer(SamplesObserver::identifier())
+        .uses_observer::<SamplesObserver>()
         .document(document(30))
         .document(document(100));
     Plugin::of::<()>("1.0.0")

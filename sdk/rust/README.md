@@ -86,54 +86,43 @@ Authors do not declare host requirements.
 
 ## Observers
 
-Observers are types, one per stream, as in Python. `Observer` answers one sample per
-call; `WindowObserver` answers each granted window with a `Columns` message that
-repeats every `Row` field, one value per sample.
+Observers are types, one per stream, as in Python. `Sampling` declares the row,
+identity and schedule; `Observer` then answers one sample per call, and
+`WindowObserver` answers each granted window with a `Columns` message that repeats
+every `Row` field.
 
 ```rust
 use std::time::Duration;
 use dokime::{Plugin, Result};
 use dokime::operations::Context;
-use dokime::plugin::Observer;
+use dokime::plugin::{Observer, Sampling};
 use dokime::templates::Template;
 
-#[derive(dokime::Row)]
-struct Temperature {
-    celsius: f64,
-}
 #[derive(Default)]
-struct TemperatureObserver {
-    celsius: f64,
-}
-impl Observer for TemperatureObserver {
-    type Row = Temperature;
+struct TemperatureObserver;
+impl Sampling for TemperatureObserver {
+    type Row = f64;
     const LABEL: Option<&'static str> = Some("Temperature [°C]");
     const INTERVAL: Duration = Duration::from_millis(100);
-    async fn sample(&mut self, _: &Context) -> Result<Temperature> {
-        self.celsius += 0.5;
-        Ok(Temperature { celsius: self.celsius })
+}
+impl Observer for TemperatureObserver {
+    async fn sample(&mut self, _: &Context) -> Result<f64> {
+        Ok(21.5)
     }
 }
 struct ExamplePlugin;
-let template = Template::of::<()>().identifier("soak").uses_observer(TemperatureObserver::identifier());
+let template = Template::of::<()>().identifier("soak").uses_observer::<TemperatureObserver>();
 let plugin = Plugin::of::<ExamplePlugin>("0.1.0").observer::<TemperatureObserver>();
 ```
 
-Each sampling period starts a fresh instance from `Default`, keeps it across its
-windows and calls `close` when sampling stops. Identifiers derive from the type name
-by the Python rule (`TemperatureObserver` becomes `temperature_observer`);
-`IDENTIFIER` and `LABEL` override them. `INTERVAL` defaults to one second,
-`INTERVAL_SETTING` names a plugin duration setting that replaces it, and window
-observers may name a `WINDOW_SETTING` that overrides the host's window length.
-Register with `plugin.observer::<T>()` or `plugin.window_observer::<T>()`; register
-a family of streams with `observer_as(identifier, label, constructor)` or
-`window_observer_as`. Templates select a stream with `uses_observer(identifier)`,
-and documents reference its fields with `T::field("celsius")`, which the template
-qualifies under the plugin.
-
-Observers sample with the operation context. `execution_id()` is empty for an
-unscoped demand, `get::<T>()` reads what the capturing execution stored with
-`set`, and plugin records fan out to the capturing executions.
+Each sampling period starts a fresh instance from `Default` and calls `close` when
+sampling stops. Identifiers derive from the type name by the Python rule
+(`temperature_observer`); `IDENTIFIER`, `LABEL`, `INTERVAL`, `INTERVAL_SETTING` and
+`WINDOW_SETTING` override the defaults. Documents reference fields with
+`T::field("value")`. Many streams of one window observer type register with
+`window_observer_as(identifier, label, constructor)` and are selected with
+`uses_stream`. Observers sample with the operation context: `execution_id()` is
+empty for an unscoped demand and `get::<T>()` reads what the execution stored.
 
 ## Collections and Durable Plugin State
 

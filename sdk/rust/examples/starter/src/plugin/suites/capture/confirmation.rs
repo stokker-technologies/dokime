@@ -21,9 +21,8 @@
 
 // Local Imports
 use crate::plugin;
-use crate::plugin::observers::temperature::Temperature;
+use crate::plugin::temperature::Temperature;
 use dokime::Result;
-use dokime::plugin::Observer;
 use dokime::templates::{Context, Criterion, Step, Template};
 
 /* === Constants === */
@@ -45,7 +44,7 @@ pub struct ConfirmationTestTemplate;
 impl ConfirmationTestTemplate {
     pub fn template() -> Template {
         Template::of::<Self>()
-            .uses_observer(Temperature::identifier())
+            .uses_observer::<Temperature>()
             .step(Step::new("Confirm", Self::confirm))
             .criterion(Criterion::new("Confirmed", Self::confirmed))
     }

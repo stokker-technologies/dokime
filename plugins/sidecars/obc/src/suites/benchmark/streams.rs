@@ -28,7 +28,7 @@ use crate::device::Bench;
 use crate::device::{Charger, Power, Supply};
 use crate::settings;
 use dokime::operations;
-use dokime::plugin::{Criterion, Plugin, Step, Template, Window, WindowObserver};
+use dokime::plugin::{Criterion, Plugin, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
 use dokime::{Document, Error, Parameter, Result, Severity};
 
@@ -91,10 +91,13 @@ pub struct ModuleObserver {
 
 /* === Implementations === */
 
-impl WindowObserver for ModuleObserver {
+impl Sampling for ModuleObserver {
     type Row = ModuleTelemetry;
-    type Columns = ModuleTelemetryColumns;
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
+
+impl WindowObserver for ModuleObserver {
+    type Columns = ModuleTelemetryColumns;
 
     async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ModuleTelemetryColumns> {
         let mut columns = ModuleTelemetryColumns::default();
@@ -162,7 +165,7 @@ impl ModuleTelemetryColumns {
 /// Register One Window Observer per Module Stream.
 pub fn observers(mut plugin: Plugin) -> Plugin {
     for module in 0..MODULES {
-        plugin = plugin.window_observer_as(member(module), format!("Module {} Telemetry", module + 1), move || ModuleObserver { module });
+        plugin = plugin.window_observer_as(stream(module), format!("Module {} Telemetry", module + 1), move || ModuleObserver { module });
     }
     plugin
 }
@@ -186,7 +189,7 @@ pub fn template() -> Template {
             )
             .cleanup(cleanup);
     for module in 0..MODULES {
-        template = template.uses_observer(member(module));
+        template = template.uses_stream(stream(module));
     }
     template.document(Document::new("Stream Capture").id(format!("{TEMPLATE}.report")))
 }
@@ -213,7 +216,7 @@ async fn capture(ctx: &Context) -> Result<()> {
 
 async fn captured(ctx: &Context) -> Result<bool> {
     for module in 0..MODULES {
-        let count = ctx.statistics(&member(module), "ac_voltage_v", "").await?.map_or(0, |statistics| statistics.count);
+        let count = ctx.statistics(&stream(module), "ac_voltage_v", "").await?.map_or(0, |statistics| statistics.count);
         if count == 0 {
             return Ok(false);
         }
@@ -227,9 +230,9 @@ async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.log(Severity::Info, "Module Array De-Energized").await
 }
 
-/// The Plugin-Local Stream of One Module.
-fn member(module: usize) -> String {
-    format!("module_{:02}", module + 1)
+/// The Qualified Stream of One Module.
+fn stream(module: usize) -> String {
+    format!("{}.module_{:02}", crate::IDENTIFIER, module + 1)
 }
 
 fn telemetry(charger: &Charger, module: usize, at_s: f64) -> ModuleTelemetry {

@@ -68,10 +68,7 @@ struct Boundary;
 
 /// Two Window Observers at 1 kHz: One Takes the Host Window, One Its Plugin Duration Setting.
 #[derive(Default)]
-struct HostWindow;
-
-#[derive(Default)]
-struct SettingWindow;
+struct GrantedWindow<const SETTING: bool>;
 
 /// One 1 MHz Window Holding More Rows Than the Shared Plugin Publication Pool Admits at Once.
 #[derive(Default)]
@@ -87,12 +84,14 @@ struct LagWindow;
 
 /* === Implementations === */
 
-impl Observer for Boundary {
+impl Sampling for Boundary {
     type Row = Reading;
     const IDENTIFIER: Option<&'static str> = Some("boundary");
     const LABEL: Option<&'static str> = Some("Boundary Samples");
     const INTERVAL: Duration = Duration::from_millis(1);
+}
 
+impl Observer for Boundary {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
         let Ok(published) = ctx.get::<Published>() else {
             return Ok(Reading { value: 0.0 });
@@ -102,37 +101,34 @@ impl Observer for Boundary {
     }
 }
 
-impl WindowObserver for HostWindow {
+impl<const SETTING: bool> Sampling for GrantedWindow<SETTING> {
     type Row = Reading;
-    type Columns = ReadingColumns;
-    const IDENTIFIER: Option<&'static str> = Some("window.host");
-    const LABEL: Option<&'static str> = Some("Host Window Samples");
+    const IDENTIFIER: Option<&'static str> = Some(if SETTING { "window.setting" } else { "window.host" });
+    const LABEL: Option<&'static str> = Some(if SETTING { "Setting Window Samples" } else { "Host Window Samples" });
     const INTERVAL: Duration = Duration::from_millis(1);
+}
+
+/// Each Sample Holds Its Window's Sample Count.
+impl<const SETTING: bool> WindowObserver for GrantedWindow<SETTING> {
+    type Columns = ReadingColumns;
+    const WINDOW_SETTING: &'static str = if SETTING { "sample_window" } else { "" };
 
     async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
-        Ok(granted(window))
+        Ok(ReadingColumns {
+            value: vec![window.count as f64; window.count as usize],
+        })
     }
 }
 
-impl WindowObserver for SettingWindow {
+impl Sampling for OverflowWindow {
     type Row = Reading;
-    type Columns = ReadingColumns;
-    const IDENTIFIER: Option<&'static str> = Some("window.setting");
-    const LABEL: Option<&'static str> = Some("Setting Window Samples");
-    const INTERVAL: Duration = Duration::from_millis(1);
-    const WINDOW_SETTING: &'static str = "sample_window";
-
-    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
-        Ok(granted(window))
-    }
-}
-
-impl WindowObserver for OverflowWindow {
-    type Row = Reading;
-    type Columns = ReadingColumns;
     const IDENTIFIER: Option<&'static str> = Some("window.overflow");
     const LABEL: Option<&'static str> = Some("Overflow Window Samples");
     const INTERVAL: Duration = Duration::from_micros(1);
+}
+
+impl WindowObserver for OverflowWindow {
+    type Columns = ReadingColumns;
     const WINDOW_SETTING: &'static str = "overflow_window";
 
     async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
@@ -140,12 +136,15 @@ impl WindowObserver for OverflowWindow {
     }
 }
 
-impl WindowObserver for LagWindow {
+impl Sampling for LagWindow {
     type Row = Reading;
-    type Columns = ReadingColumns;
     const IDENTIFIER: Option<&'static str> = Some("window.lag");
     const LABEL: Option<&'static str> = Some("Lagging Window Samples");
     const INTERVAL: Duration = Duration::from_millis(1);
+}
+
+impl WindowObserver for LagWindow {
+    type Columns = ReadingColumns;
 
     async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ReadingColumns> {
         if ctx.get::<Lagging>().is_ok() {
@@ -158,13 +157,6 @@ impl WindowObserver for LagWindow {
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-/// Each Sample Holds Its Window's Sample Count.
-fn granted(window: &Window) -> ReadingColumns {
-    ReadingColumns {
-        value: vec![window.count as f64; window.count as usize],
-    }
-}
 
 fn main() -> Result<()> {
     let boundary = Template::of::<()>()
@@ -184,7 +176,7 @@ fn main() -> Result<()> {
             })
             .identifier("capture"),
         )
-        .uses_observer(Boundary::identifier());
+        .uses_observer::<Boundary>();
     let windows = Template::of::<()>()
         .identifier("windows")
         .label("Window Override")
@@ -195,14 +187,14 @@ fn main() -> Result<()> {
             })
             .identifier("capture"),
         )
-        .uses_observer(HostWindow::identifier())
-        .uses_observer(SettingWindow::identifier());
+        .uses_observer::<GrantedWindow<false>>()
+        .uses_observer::<GrantedWindow<true>>();
     // The Step's 10 s Sleep Cuts the Hour-Long Overflow Window, While the Real-Clock Connection Demand Never Reaches Its End.
     let overflow = Template::of::<()>()
         .identifier("overflow")
         .label("Window Overflow")
         .step(Step::new("Capture", async |context: &Context| context.sleep(Duration::from_secs(10)).await).identifier("capture"))
-        .uses_observer(OverflowWindow::identifier());
+        .uses_observer::<OverflowWindow>();
     // The Lag Observer's Wait Advances a Controlled Clock While the Window Stays Unanswered, So the Stream Falls Behind
     // Its Window End.
     let lag = Template::of::<()>()
@@ -213,12 +205,12 @@ fn main() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", async |context: &Context| context.sleep(Duration::from_secs(2)).await).identifier("capture"))
-        .uses_observer(LagWindow::identifier());
+        .uses_observer::<LagWindow>();
     Plugin::of::<()>("1.0.0")
         .identifier("execution")
         .observer::<Boundary>()
-        .window_observer::<HostWindow>()
-        .window_observer::<SettingWindow>()
+        .window_observer::<GrantedWindow<false>>()
+        .window_observer::<GrantedWindow<true>>()
         .window_observer::<OverflowWindow>()
         .window_observer::<LagWindow>()
         .setting(SettingDeclaration {

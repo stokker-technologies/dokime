@@ -25,7 +25,7 @@ use crate::device::Reading;
 use crate::{settings, suites};
 use dokime::builders::Plot;
 use dokime::operations::Context;
-use dokime::plugin::Observer;
+use dokime::plugin::{Observer, Sampling};
 use dokime::templates::Template;
 use dokime::{Document, Result, model};
 
@@ -68,12 +68,14 @@ pub struct MeasurementObserver;
 
 /* === Implementations === */
 
-impl Observer for MeasurementObserver {
+impl Sampling for MeasurementObserver {
     type Row = Measurement;
     const IDENTIFIER: Option<&'static str> = Some("measurement");
     const LABEL: Option<&'static str> = Some("Charger Measurements");
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
 
+impl Observer for MeasurementObserver {
     async fn sample(&mut self, ctx: &Context) -> Result<Measurement> {
         if !suites::captures(ctx) {
             return Ok(Measurement::default());
@@ -105,7 +107,7 @@ impl Measurement {
 /* === Public Functions === */
 
 pub fn catalog(template: Template) -> Template {
-    template.uses_observer(MeasurementObserver::identifier())
+    template.uses_observer::<MeasurementObserver>()
 }
 
 /// AC Waveforms Against Model Time and the Battery Charging Outputs.

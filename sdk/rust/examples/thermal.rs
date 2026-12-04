@@ -113,35 +113,43 @@ impl Default for TemperatureObserver {
     }
 }
 
-impl Observer for TemperatureObserver {
+impl Sampling for TemperatureObserver {
     type Row = Temperature;
     const IDENTIFIER: Option<&'static str> = Some("temperature");
     const LABEL: Option<&'static str> = Some("Temperature [°C]");
+}
 
+impl Observer for TemperatureObserver {
     async fn sample(&mut self, _: &operations::Context) -> Result<Temperature> {
         self.celsius += (84.0 - self.celsius) * 0.25;
         Ok(Temperature { celsius: self.celsius })
     }
 }
 
-impl WindowObserver for CounterObserver {
+impl Sampling for CounterObserver {
     type Row = Counter;
-    type Columns = CounterColumns;
     const IDENTIFIER: Option<&'static str> = Some("counter");
     const LABEL: Option<&'static str> = Some("Exact Counter");
     const INTERVAL: Duration = Duration::from_millis(1);
+}
+
+impl WindowObserver for CounterObserver {
+    type Columns = CounterColumns;
 
     async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<CounterColumns> {
         counter(window)
     }
 }
 
-impl WindowObserver for Burst {
+impl Sampling for Burst {
     type Row = Counter;
-    type Columns = CounterColumns;
     const LABEL: Option<&'static str> = Some("Single-Stream Ceiling");
     const INTERVAL: Duration = Duration::from_millis(1);
     const INTERVAL_SETTING: &'static str = "load_interval";
+}
+
+impl WindowObserver for Burst {
+    type Columns = CounterColumns;
 
     async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<CounterColumns> {
         counter(window)
@@ -185,8 +193,8 @@ fn main() -> Result<()> {
         .step(Step::new("Hold", hold).identifier("hold"))
         .criterion(Criterion::new("Temperature Within Limit", within_limit).identifier("within_limit"))
         .cleanup(cleanup)
-        .uses_observer(TemperatureObserver::identifier())
-        .uses_observer(CounterObserver::identifier())
+        .uses_observer::<TemperatureObserver>()
+        .uses_observer::<CounterObserver>()
         .document(Document::new("Thermal Report").id("thermal.report").section(
             Section::new("Evidence").id("thermal.evidence").plot(plot).card(Card {
                 metadata: Some(Metadata {
@@ -210,11 +218,11 @@ fn main() -> Result<()> {
         });
     let mut plugin = Plugin::of::<ThermalPlugin>("1.0.0").observer::<TemperatureObserver>().window_observer::<CounterObserver>();
     for index in 0..128 {
-        let channel = format!("channel_{index:03}");
+        let channel = format!("thermal.channel_{index:03}");
         plugin = plugin.window_observer_as(&channel, format!("Channel {index:03}"), CounterObserver::default);
-        load = load.uses_observer(channel);
+        load = load.uses_stream(channel);
     }
-    load = load.uses_observer(Burst::identifier());
+    load = load.uses_observer::<Burst>();
     let plugin = plugin
         .window_observer::<Burst>()
         .record(Record::<Door>::new("door", "Door Check"))

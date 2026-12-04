@@ -24,7 +24,7 @@ use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
 use dokime::operations;
-use dokime::plugin::{Criterion, Prompt, Record, Step, Template, Window, WindowObserver};
+use dokime::plugin::{Criterion, Prompt, Record, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
 use dokime::{Aggregate, Document, Error, Parameter, PromptArchetype, Result, Summary, Value, model, value};
 
@@ -72,12 +72,15 @@ pub struct MeterObserver;
 
 /* === Implementations === */
 
-impl WindowObserver for MeterObserver {
+impl Sampling for MeterObserver {
     type Row = MeterRegister;
-    type Columns = MeterRegisterColumns;
     const IDENTIFIER: Option<&'static str> = Some("meter");
     const LABEL: Option<&'static str> = Some("Revenue Meter Register");
     const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
+
+impl WindowObserver for MeterObserver {
+    type Columns = MeterRegisterColumns;
 
     async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<MeterRegisterColumns> {
         if suites::captures(ctx) {
@@ -112,7 +115,7 @@ pub fn template() -> Template {
             .step(Step::new("Confirm Meter Register", confirmation).identifier("confirmation"))
             .criterion(Criterion::new("Exact Meter Register", exact).identifier("exact_register"))
             .cleanup(cleanup)
-            .uses_observer(MeterObserver::identifier())
+            .uses_observer::<MeterObserver>()
             .document(document()),
     )
 }

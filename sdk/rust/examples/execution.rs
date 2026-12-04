@@ -80,11 +80,13 @@ struct ReadingObserver;
 
 /* === Implementations === */
 
-impl Observer for ReadingObserver {
+impl Sampling for ReadingObserver {
     type Row = Reading;
     const IDENTIFIER: Option<&'static str> = Some("reading");
     const LABEL: Option<&'static str> = Some("Reading");
+}
 
+impl Observer for ReadingObserver {
     async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
         Ok(Reading { value: ctx.get::<Bench>()?.value })
     }
@@ -152,7 +154,7 @@ fn main() -> Result<()> {
         })
         .cleanup(cleanup)
         .document(document)
-        .uses_observer(ReadingObserver::identifier());
+        .uses_observer::<ReadingObserver>();
     let plugin = Plugin::of::<ExecutionPlugin>("1.0.0")
         .observer::<ReadingObserver>()
         .suite(Suite::of::<ExecutionSuite>().identifier("execution.execution").template(template));
