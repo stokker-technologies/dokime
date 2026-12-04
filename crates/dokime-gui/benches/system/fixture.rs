@@ -65,12 +65,13 @@ use dokime_client_internal::SnapshotsWatchResponse;
 use dokime_client_internal::{ClientSettings, PlotRequest};
 use dokime_sdk::StorageTransferSettings;
 use dokime_sdk::model::Section;
+use dokime_sdk::operations;
 use dokime_sdk::templates::Context;
 use dokime_sdk::{Result, prelude::*};
 
 use dokime_sdk::{
-    AxisScale, Card, ContourRender, Document, EvidenceScope, FieldReference, GridAxisEntry, GridChart, Metadata, Plot, PlotKind, PlotStyle,
-    Reduction, SettingDeclaration, SettingValue, card, setting_value,
+    AxisScale, Card, ContourRender, Document, EvidenceScope, GridAxisEntry, GridChart, Metadata, Plot, PlotKind, PlotStyle, Reduction,
+    SettingDeclaration, SettingValue, card, setting_value,
 };
 
 /* === Constants === */
@@ -107,11 +108,53 @@ pub struct Fixture {
 
 struct PublicationControl(Mutex<BufReader<TcpStream>>);
 
+#[derive(Default)]
+struct History {
+    next: AtomicUsize,
+    late: AtomicBool,
+    published: AtomicUsize,
+}
+
+/// Replays the Execution's History Rows; an Unscoped Demand Answers the Origin.
+#[derive(Default)]
+struct SamplesObserver;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Sampling for SamplesObserver {
+    type Row = Row;
+    const IDENTIFIER: Option<&'static str> = Some("samples");
+    const LABEL: Option<&'static str> = Some("Pipeline Samples");
+    const INTERVAL_SETTING: &'static str = "sample_interval";
+}
+
+impl Observer for SamplesObserver {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Row> {
+        if ctx.execution_id().is_empty() {
+            return Ok(Row {
+                timestamp: ORIGIN_S,
+                y0: 0.0,
+                y1: 0.0,
+                y2: 0.0,
+            });
+        }
+        let history = ctx.get::<History>()?;
+        let index = history.next.fetch_add(1, Ordering::SeqCst);
+        let late = history.late.load(Ordering::SeqCst);
+        let source_ns = ORIGIN_S as i64 * 1_000_000_000 + index as i64 * sample_ns() + if late { 4 * sample_ns() } else { 0 };
+        history.published.fetch_add(1, Ordering::SeqCst);
+        Ok(Row {
+            timestamp: source_ns as f64 / 1_000_000_000.0,
+            y0: (index % 8) as f64,
+            y1: if late { 150.0 } else { (index % 776) as f64 / 8.0 },
+            y2: ((index / 8) % 8) as f64,
+        })
+    }
+}
 
 impl Fixture {
     pub async fn start(root: &Path, restoring: bool) -> Self {
@@ -342,8 +385,6 @@ impl Fixture {
 /* === Public Functions === */
 
 pub fn serve() -> Result<()> {
-    let stream = Stream::<Row>::new("samples", "Pipeline Samples");
-    let observer = Observer::new(&stream, observe).interval_setting("sample_interval");
     let template = Template::of::<()>()
         .identifier("capture")
         .label("Pipeline Capture")
@@ -358,12 +399,12 @@ pub fn serve() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", publish))
-        .stream(stream)
-        .observer(observer)
+        .uses_observer::<SamplesObserver>()
         .document(document(30))
         .document(document(100));
     Plugin::of::<()>("1.0.0")
         .identifier("desktop.benchmark")
+        .observer::<SamplesObserver>()
         .setting(SettingDeclaration {
             minimum: None,
             maximum: None,
@@ -413,7 +454,7 @@ fn document(count: usize) -> Document {
         PlotKind::Histogram,
         PlotKind::BoxPlot,
     ];
-    let field = |name: &str| FieldReference::new("desktop.benchmark.samples").field(name);
+    let field = SamplesObserver::field;
     let cards = (0..count)
         .map(|index| {
             let kind = if index < count - 9 { PlotKind::TimeSeries } else { kinds[index + 9 - count] };
@@ -520,35 +561,6 @@ async fn publish(context: &Context) -> Result<()> {
         first = if late { rows() - 480 + (sequence - rows()) % 400 } else { sequence };
         count = 8;
     }
-}
-
-#[derive(Default)]
-struct History {
-    next: AtomicUsize,
-    late: AtomicBool,
-    published: AtomicUsize,
-}
-
-async fn observe(context: &Context) -> Result<Row> {
-    if context.execution_id().is_empty() {
-        return Ok(Row {
-            timestamp: ORIGIN_S,
-            y0: 0.0,
-            y1: 0.0,
-            y2: 0.0,
-        });
-    }
-    let history = context.get::<History>()?;
-    let index = history.next.fetch_add(1, Ordering::SeqCst);
-    let late = history.late.load(Ordering::SeqCst);
-    let source_ns = ORIGIN_S as i64 * 1_000_000_000 + index as i64 * sample_ns() + if late { 4 * sample_ns() } else { 0 };
-    history.published.fetch_add(1, Ordering::SeqCst);
-    Ok(Row {
-        timestamp: source_ns as f64 / 1_000_000_000.0,
-        y0: (index % 8) as f64,
-        y1: if late { 150.0 } else { (index % 776) as f64 / 8.0 },
-        y2: ((index / 8) % 8) as f64,
-    })
 }
 
 /* === Tests === */

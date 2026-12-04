@@ -13,11 +13,15 @@
 # Standard Library Imports
 import asyncio
 import json
+import signal
 import unittest
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import UUID
 from zipfile import ZipFile
 
@@ -74,6 +78,8 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.seal_started = asyncio.Event()
         self.outcome = executions_pb2.ExecutionOutcome(evaluated={"status": "RESULT_STATUS_PASSED", "reason": "Evaluated"})
         self.end_unsealed = False
+        self.seal_answers: list[StatusCode] = []
+        self.stopped: asyncio.Event | None = None
         owner = self
         self.trace: list[Message] = []
         trace = self.trace
@@ -218,6 +224,8 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
                 self, request: executions_pb2.ExecutionsStopRequest, context: ServicerContext
             ) -> executions_pb2.ExecutionsStopResponse:
                 trace.append(request)
+                if owner.stopped is not None:
+                    owner.stopped.set()
                 return executions_pb2.ExecutionsStopResponse(execution=detail)
 
             async def Cancel(
@@ -230,6 +238,8 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
                 self, request: executions_pb2.ExecutionsSealRequest, context: ServicerContext
             ) -> executions_pb2.ExecutionsSealResponse:
                 trace.append(request)
+                if owner.seal_answers:
+                    await context.abort(owner.seal_answers.pop(0), "Seal Execution: Still Freezing")
                 return executions_pb2.ExecutionsSealResponse(outcome=owner.outcome)
 
             async def List(
@@ -250,6 +260,8 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
                 yield progress_pb2.ProgressWatchResponse(phase="Cleaning Up", value={"completed": 1, "total": 2})
                 if owner.end_unsealed:
                     return
+                if owner.stopped is not None:
+                    await owner.stopped.wait()
                 yield progress_pb2.ProgressWatchResponse(
                     phase="Sealed", value={"completed": 2, "total": 2}, sealed=True, outcome=owner.outcome
                 )
@@ -452,6 +464,12 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requests[0].subject, reports_pb2.ReportSubject(cycle="cycle"))
         self.assertEqual(requests[0].document_id, "")
 
+        # Save Writes Both Files Into a Directory It Creates.
+        directory = Path(self.enterContext(TemporaryDirectory())) / "output"
+        report, evidence = await cycle.save(directory)
+        self.assertEqual((report, evidence), (directory / "report.html", directory / "evidence.zip"))
+        self.assertEqual((report.read_bytes(), evidence.read_bytes()), (self.data, self.data))
+
     async def test_sealed_execution_note_and_artifact_refusals_are_sdk_errors(self) -> None:
         execution = await self.client.executions.get("execution")
         self.execution_sealed = True
@@ -535,6 +553,37 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         replies = [request for request in self.trace if isinstance(request, answers_pb2.AnswersCreateRequest)]
         self.assertEqual([(reply.parent, reply.action, reply.accepted) for reply in replies], [("question", "accept", True)])
         self.assertTrue(replies[0].request_id)
+
+    async def test_seal_repeats_transient_and_freezing_answers_under_one_identity(self) -> None:
+        # Backoff Waits on a Virtual Clock.
+        self.enterContext(patch("dokime_sdk._transport.sleep", lambda delay_s: asyncio.sleep(0)))
+        execution = await self.client.executions.get("execution")
+        self.trace.clear()
+        self.seal_answers = [StatusCode.UNAVAILABLE, StatusCode.DEADLINE_EXCEEDED]
+        self.assertEqual((await execution.seal(request_id="seal-id")).status, ResultStatus.PASSED)
+        self.assertEqual(self.trace, [executions_pb2.ExecutionsSealRequest(name="execution", request_id="seal-id")] * 3)
+
+        # A Refused Answer Raises at Once.
+        self.trace.clear()
+        self.seal_answers = [StatusCode.FAILED_PRECONDITION]
+        with self.assertRaises(OperationError):
+            await execution.seal(request_id="refused-seal")
+        self.assertEqual(len(self.trace), 1)
+
+    async def test_first_ctrl_c_stops_the_run_and_the_second_raises(self) -> None:
+        execution = await self.client.executions.get("execution")
+        previous = signal.getsignal(signal.SIGINT)
+        self.stopped = asyncio.Event()
+        phases = []
+        async for progress in execution.run():
+            phases.append(progress.phase)
+            if not progress.sealed:
+                signal.raise_signal(signal.SIGINT)
+                with self.assertRaises(KeyboardInterrupt):
+                    signal.raise_signal(signal.SIGINT)
+        self.assertEqual(phases, ["Cleaning Up", "Sealed"])
+        self.assertEqual(len([request for request in self.trace if isinstance(request, executions_pb2.ExecutionsStopRequest)]), 1)
+        self.assertIs(signal.getsignal(signal.SIGINT), previous)
 
     async def test_seal_projects_each_stable_outcome_without_readback(self) -> None:
         execution = await self.client.executions.get("execution")

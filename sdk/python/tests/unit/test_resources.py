@@ -131,6 +131,14 @@ class ResourceTests(IsolatedAsyncioTestCase):
         await registered._release()
         closed.assert_awaited_once_with()
 
+        # A Failed Release Raises One Error Naming Each Resource and Its Failure.
+        await owner._lifecycle("initialize")(object(), transport)
+        await Context(transport, owner).resource(RemoteApi)
+        closed.side_effect = OSError("Device Busy")
+        with self.assertRaises(OperationError) as raised:
+            await owner._close_resources()
+        self.assertEqual(raised.exception.message, "Close Plugin Resources: RemoteApi: OSError: Device Busy")
+
     async def test_resource_types_are_declared_once_and_foreign_types_are_rejected(self) -> None:
         class RemoteApi(Resource):
             pass

@@ -59,10 +59,8 @@ async def rehearse(pairing: Path, template: str, answer: str | None, output: Pat
 
         # Seal the Cycle and Save Its Report and Evidence Archive.
         await cycle.seal()
-        output.mkdir(parents=True, exist_ok=True)
-        (output / "report.html").write_bytes(await cycle.report())
-        (output / "evidence.zip").write_bytes(await cycle.evidence())
-        print(f"Saved {output / 'report.html'} and {output / 'evidence.zip'}")
+        report, evidence = await cycle.save(output)
+        print(f"Saved {report} and {evidence}")
     finally:
         await client.close()
 

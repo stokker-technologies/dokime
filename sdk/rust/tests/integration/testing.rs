@@ -22,6 +22,7 @@ use std::time::Duration;
 use prost_types::Timestamp;
 
 // Local Imports
+use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
 use dokime::testing::{Evaluated, Harness, Logged, Prompted};
@@ -59,20 +60,33 @@ struct Oven {
     celsius: f64,
 }
 
+#[derive(Default)]
+struct OvenTemperature;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
+impl Sampling for OvenTemperature {
+    type Row = Temperature;
+    const IDENTIFIER: Option<&'static str> = Some("temperature");
+    const LABEL: Option<&'static str> = Some("Temperature");
+    const INTERVAL: Duration = Duration::from_millis(500);
+}
+
+impl Observer for OvenTemperature {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Temperature> {
+        Ok(Temperature { celsius: ctx.get::<Oven>()?.celsius })
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
 
 fn plugin() -> Plugin {
-    let temperature = Stream::<Temperature>::new("temperature", "Temperature");
-    let observer = Observer::new(&temperature, async |ctx: &Context| Ok(Temperature { celsius: ctx.get::<Oven>()?.celsius }))
-        .every(std::time::Duration::from_millis(500));
     let soak = Template::of::<()>()
         .identifier("soak")
         .label("Soak")
@@ -88,9 +102,11 @@ fn plugin() -> Plugin {
         .step(Step::new("Soak", soak).identifier("soak"))
         .criterion(Criterion::new("Held Setpoint", held).identifier("held"))
         .cleanup(async |ctx: &Context| ctx.log(Severity::Info, format!("{:?}", ctx.termination())).await)
-        .stream(temperature)
-        .observer(observer);
-    Plugin::of::<()>("1.0.0").identifier("oven").suite(Suite::of::<()>().identifier("oven.oven").label("Oven").template(soak))
+        .uses_observer::<OvenTemperature>();
+    Plugin::of::<()>("1.0.0")
+        .identifier("oven")
+        .observer::<OvenTemperature>()
+        .suite(Suite::of::<()>().identifier("oven.oven").label("Oven").template(soak))
 }
 
 async fn soak(ctx: &Context) -> Result<()> {

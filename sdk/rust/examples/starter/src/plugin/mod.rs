@@ -13,6 +13,7 @@
 
 pub mod operations;
 pub mod suites;
+pub mod temperature;
 
 /* === Re-Exports === */
 
@@ -25,6 +26,7 @@ pub mod suites;
 // Local Imports
 use dokime::plugin::Record;
 use dokime::{Plugin, Result};
+use temperature::Temperature;
 
 /* === Constants === */
 
@@ -51,6 +53,7 @@ pub fn confirmation() -> Record<bool> {
 pub fn plugin() -> Result<Plugin> {
     let plugin = Plugin::of::<ExamplePlugin>(env!("CARGO_PKG_VERSION"))
         .record(confirmation())
+        .observer::<Temperature>()
         .suite(suites::capture::suite()?)
         .operation(operations::echo::operation());
     Ok(plugin)

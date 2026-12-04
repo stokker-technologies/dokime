@@ -7,7 +7,7 @@
  * ***
  */
 
-// Fixed-Cut Typed Evidence Queries
+// Fixed-Cut and Followed Typed Evidence Queries
 
 /* === Modules === */
 
@@ -16,16 +16,33 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashSet, marker::PhantomData};
+use std::{
+    collections::{HashSet, VecDeque},
+    future::Future,
+    marker::PhantomData,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 // Third Party Imports
 use harmos_protocol::schema;
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
 use prost_types::{FileDescriptorSet, Timestamp};
+use tonic::Status;
 
 // Local Imports
-use super::{EvidenceRecordsListOptions, EvidenceSamplesListOptions, Execution, ExecutionsGetOptions, FrozenSchemaCache, sample_row};
+use super::reconnect::Reconnect;
+use super::{
+    EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesListOptions, EvidenceSamplesWatchOptions, Execution,
+    ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching, sample_row,
+};
+use crate::record::Record;
+use crate::stream::Stream;
+use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse};
 use crate::{Error, EvidenceScope, PageRequest, Payload, ReadCut, RecordScope, Result, payload, record_scope};
 
 /* === Constants === */
@@ -33,6 +50,10 @@ use crate::{Error, EvidenceScope, PageRequest, Payload, ReadCut, RecordScope, Re
 /* === Macros === */
 
 /* === Type Aliases === */
+
+// One Watch Frame's Rows Beyond Those Already Followed, or None When the Host Asks for a Resynchronizing Reopen.
+type Batch<R> = Option<Vec<(u64, R)>>;
+type Opening<'a, R> = Pin<Box<dyn Future<Output = Result<Watching<Batch<R>>>> + Send + 'a>>;
 
 /* === Structs === */
 
@@ -55,20 +76,45 @@ pub struct SampleRow<T> {
 
 pub struct Records<T: Payload> {
     execution: Execution,
-    identifier: String,
+    selector: String,
     step: String,
-    marker: PhantomData<T>,
+    marker: PhantomData<fn() -> T>,
 }
 
 pub struct Samples<T: Payload> {
     execution: Execution,
-    identifier: String,
-    marker: PhantomData<T>,
+    selector: String,
+    marker: PhantomData<fn() -> T>,
+}
+
+/// Each Captured Row Once and in Order, Then Each New Row as It Is Captured, Until the Execution Closes.
+/// Dropped Connections and Watch Deadlines Reopen Within the Client's Reconnect Window Without Repeating a Row.
+pub struct Follow<R> {
+    execution: Execution,
+    source: Box<dyn Source<R>>,
+    watch: Option<Watching<Batch<R>>>,
+    rows: VecDeque<R>,
+    after: Option<u64>,
+    final_pass: bool,
+    ended: bool,
+    reconnect: Reconnect,
+}
+
+struct RecordSource<T: Payload> {
+    records: Records<T>,
+    decoder: Option<Arc<Decoder<T>>>,
+}
+
+struct SampleSource<T: Payload> {
+    samples: Samples<T>,
+    latest: Arc<AtomicBool>,
+    decoder: Option<Arc<Decoder<T>>>,
 }
 
 struct Decoder<T: Payload> {
+    name: String,
     descriptor: MessageDescriptor,
-    marker: PhantomData<T>,
+    marker: PhantomData<fn() -> T>,
 }
 
 // One Query Owns Its First Durable Cut and Every Continuation at That Cut.
@@ -83,24 +129,58 @@ pub(crate) struct Paging {
 
 /* === Traits === */
 
+/// A Record or Stream, Selected by Its Frozen Name or by Its Declaration.
+pub trait Selector<T> {
+    fn selector(self) -> String;
+}
+
+// Opens One Watch Pass Whose Frames Carry Decoded Rows Beyond the Last One Followed.
+trait Source<R>: Send {
+    fn open(&mut self, after: Option<u64>) -> Opening<'_, R>;
+}
+
 /* === Implementations === */
 
 impl Execution {
-    pub fn records<T: Payload>(&self, identifier: impl Into<String>) -> Records<T> {
+    pub fn records<T: Payload>(&self, record: impl Selector<T>) -> Records<T> {
         Records {
             execution: self.clone(),
-            identifier: identifier.into(),
+            selector: record.selector(),
             step: String::new(),
             marker: PhantomData,
         }
     }
 
-    pub fn samples<T: Payload>(&self, identifier: impl Into<String>) -> Samples<T> {
+    pub fn samples<T: Payload>(&self, stream: impl Selector<T>) -> Samples<T> {
         Samples {
             execution: self.clone(),
-            identifier: identifier.into(),
+            selector: stream.selector(),
             marker: PhantomData,
         }
+    }
+}
+
+impl<T> Selector<T> for &str {
+    fn selector(self) -> String {
+        self.into()
+    }
+}
+
+impl<T> Selector<T> for String {
+    fn selector(self) -> String {
+        self
+    }
+}
+
+impl<T: Payload> Selector<T> for &Record<T> {
+    fn selector(self) -> String {
+        self.identifier().into()
+    }
+}
+
+impl<T: crate::Message> Selector<T> for &Stream<T> {
+    fn selector(self) -> String {
+        self.identifier().into()
     }
 }
 
@@ -132,94 +212,80 @@ impl<T: Payload> Records<T> {
     }
 
     pub async fn count(&self) -> Result<u64> {
-        let client = &self.execution.client;
-        client.ensure_open()?;
-        let page = client
-            .resources
-            .evidence
-            .records
-            .list_with(
-                &self.identifier,
-                EvidenceRecordsListOptions {
-                    scope: Some(RecordScope {
-                        kind: Some(record_scope::Kind::Execution(self.execution.identifier().into())),
-                    }),
-                    step: Some(self.step.clone()),
-                    page: Some(PageRequest { page_size: 1, ..Default::default() }),
-                    context: client.context.clone(),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        Ok(page.count)
+        let name = resolve(&self.execution.detail().await?, &self.selector)?;
+        Ok(self.page(&name, None, PageRequest { page_size: 1, ..Default::default() }).await?.count)
     }
 
     pub async fn last(&self) -> Result<T> {
-        let client = &self.execution.client;
-        client.ensure_open()?;
-        let page = client
-            .resources
-            .evidence
-            .records
-            .list_with(
-                &self.identifier,
-                EvidenceRecordsListOptions {
-                    scope: Some(RecordScope {
-                        kind: Some(record_scope::Kind::Execution(self.execution.identifier().into())),
-                    }),
-                    step: Some(self.step.clone()),
-                    page: Some(PageRequest { page_size: 1, ..Default::default() }),
-                    context: client.context.clone(),
-                    ..Default::default()
-                },
-            )
-            .await?;
+        let decoder = Decoder::<T>::new(&self.execution, &self.selector).await?;
+        let page = self.page(&decoder.name, None, PageRequest { page_size: 1, ..Default::default() }).await?;
         let record = page.last.ok_or_else(|| Error::Invalid("Read Record: Capture a Value Before Reading It".into()))?;
-        Decoder::<T>::new(&self.execution, &self.identifier).await?.decode(&record.payload)
+        decoder.decode(&record.payload)
     }
 
     pub async fn rows(&self) -> Result<Vec<RecordRow<T>>> {
-        let client = &self.execution.client;
-        client.ensure_open()?;
+        let decoder = Decoder::<T>::new(&self.execution, &self.selector).await?;
         let mut paging = Paging::default();
         let mut rows = Vec::new();
-        let decoder = Decoder::<T>::new(&self.execution, &self.identifier).await?;
         loop {
-            let page = client
-                .resources
-                .evidence
-                .records
-                .list_with(
-                    &self.identifier,
-                    EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(self.execution.identifier().into())),
-                        }),
-                        step: Some(self.step.clone()),
-                        at: paging.at.clone(),
-                        page: Some(PageRequest {
-                            page_token: paging.token.clone(),
-                            ..Default::default()
-                        }),
-                        context: client.context.clone(),
+            let page = self
+                .page(
+                    &decoder.name,
+                    paging.at.clone(),
+                    PageRequest {
+                        page_token: paging.token.clone(),
                         ..Default::default()
                     },
                 )
                 .await?;
             for record in page.records {
-                let value = decoder.decode(&record.payload)?;
-                rows.push(RecordRow {
-                    identifier: record.record_id,
-                    ordinal: record.sequence,
-                    timestamp: record.timestamp,
-                    value,
-                });
+                rows.push(decoder.record(record)?);
             }
             if !paging.advance(page.resolved_at, page.next_page_token)? {
                 break;
             }
         }
         Ok(rows)
+    }
+
+    pub fn follow(&self) -> Follow<RecordRow<T>>
+    where
+        T: Send,
+    {
+        let records = Records {
+            execution: self.execution.clone(),
+            selector: self.selector.clone(),
+            step: self.step.clone(),
+            marker: PhantomData,
+        };
+        Follow::new(&self.execution, "evidence.records.watch", RecordSource { records, decoder: None })
+    }
+
+    async fn page(&self, name: &str, at: Option<ReadCut>, page: PageRequest) -> Result<RecordsListResponse> {
+        let client = &self.execution.client;
+        client.ensure_open()?;
+        Ok(client
+            .resources
+            .evidence
+            .records
+            .list_with(
+                name,
+                EvidenceRecordsListOptions {
+                    scope: Some(self.scope()),
+                    step: Some(self.step.clone()),
+                    at,
+                    page: Some(page),
+                    context: client.context.clone(),
+                    ..Default::default()
+                },
+            )
+            .await?)
+    }
+
+    fn scope(&self) -> RecordScope {
+        RecordScope {
+            kind: Some(record_scope::Kind::Execution(self.execution.identifier().into())),
+        }
     }
 }
 
@@ -233,18 +299,15 @@ impl<T: Payload> Samples<T> {
         client.ensure_open()?;
         let mut paging = Paging::default();
         let mut rows = Vec::new();
-        let decoder = Decoder::<T>::new(&self.execution, &self.identifier).await?;
+        let decoder = Decoder::<T>::new(&self.execution, &self.selector).await?;
         loop {
             let page = client
                 .resources
                 .evidence
                 .samples
                 .list_with(
-                    EvidenceScope {
-                        execution_id: Some(self.execution.identifier().into()),
-                        ..Default::default()
-                    },
-                    vec![self.identifier.clone()],
+                    self.scope(),
+                    vec![decoder.name.clone()],
                     EvidenceSamplesListOptions {
                         at: paging.at.clone(),
                         page: Some(PageRequest {
@@ -257,19 +320,7 @@ impl<T: Payload> Samples<T> {
                 )
                 .await?;
             for row in page.samples {
-                let Some(sample_row::Kind::Raw(sample)) = row.kind else {
-                    return Err(Error::Invalid("Read Samples: Return Raw Rows for an Unbucketed Query".into()));
-                };
-                let value = decoder.decode(&sample.payload)?;
-                rows.push(SampleRow {
-                    identifier: sample.sample_id,
-                    ordinal: sample.sequence,
-                    timestamp: sample.timestamp,
-                    received_at: sample.received_at,
-                    stream: sample.stream,
-                    source: sample.source,
-                    value,
-                });
+                rows.push(decoder.sample(raw(row.kind)?)?);
             }
             if !paging.advance(page.resolved_at, page.next_page_token)? {
                 break;
@@ -277,44 +328,198 @@ impl<T: Payload> Samples<T> {
         }
         Ok(rows)
     }
+
+    pub fn follow(&self) -> Follow<SampleRow<T>>
+    where
+        T: Send,
+    {
+        self.follow_with(Arc::default())
+    }
+
+    // With latest, Every Pass Reads Only the Newest Sample Beyond the Previous One.
+    pub(super) fn follow_with(&self, latest: Arc<AtomicBool>) -> Follow<SampleRow<T>>
+    where
+        T: Send,
+    {
+        let samples = Samples {
+            execution: self.execution.clone(),
+            selector: self.selector.clone(),
+            marker: PhantomData,
+        };
+        Follow::new(&self.execution, "evidence.samples.watch", SampleSource { samples, latest, decoder: None })
+    }
+
+    fn scope(&self) -> EvidenceScope {
+        EvidenceScope {
+            execution_id: Some(self.execution.identifier().into()),
+            ..Default::default()
+        }
+    }
+}
+
+impl<R: Send + 'static> Follow<R> {
+    fn new(execution: &Execution, action: &'static str, source: impl Source<R> + 'static) -> Self {
+        Self {
+            execution: execution.clone(),
+            source: Box::new(source),
+            watch: None,
+            rows: VecDeque::new(),
+            after: None,
+            final_pass: false,
+            ended: false,
+            reconnect: Reconnect::new(action, execution.client.reconnect_timeout),
+        }
+    }
+
+    pub async fn next(&mut self) -> Result<Option<R>> {
+        loop {
+            if let Some(row) = self.rows.pop_front() {
+                return Ok(Some(row));
+            }
+            if self.ended {
+                return Ok(None);
+            }
+            let Some(watch) = self.watch.as_mut() else {
+                self.open().await?;
+                continue;
+            };
+            let frame = watch.next().await;
+            match frame {
+                Ok(Some(batch)) => {
+                    self.reconnect.received();
+                    let Some(batch) = batch else {
+                        self.watch = None;
+                        continue;
+                    };
+                    for (sequence, row) in batch {
+                        self.after = Some(sequence);
+                        self.rows.push_back(row);
+                    }
+                }
+                // Every Pass Replays Its Selection; a Clean End Is Final Only for a Pass Opened After the Execution Closed.
+                Ok(None) => {
+                    self.watch = None;
+                    self.ended = self.final_pass;
+                }
+                Err(status) => {
+                    self.watch = None;
+                    self.reconnect.reopen(status).await?;
+                }
+            }
+        }
+    }
+
+    async fn open(&mut self) -> Result<()> {
+        self.execution.client.ensure_open()?;
+        let detail = match self.execution.detail().await {
+            Ok(detail) => detail,
+            Err(Error::Transport(status)) => return self.reconnect.reopen(status).await,
+            Err(error) => return Err(error),
+        };
+        self.final_pass = detail.summary.is_none_or(|summary| summary.state() != ExecutionState::Open);
+        match self.source.open(self.after).await {
+            Ok(watch) => self.watch = Some(watch),
+            Err(Error::Transport(status)) => self.reconnect.reopen(status).await?,
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+}
+
+impl<T: Payload + Send> Source<RecordRow<T>> for RecordSource<T> {
+    fn open(&mut self, after: Option<u64>) -> Opening<'_, RecordRow<T>> {
+        Box::pin(async move {
+            let decoder = match &self.decoder {
+                Some(decoder) => decoder.clone(),
+                None => self.decoder.insert(Arc::new(Decoder::new(&self.records.execution, &self.records.selector).await?)).clone(),
+            };
+            let client = &self.records.execution.client;
+            let watch = client
+                .resources
+                .evidence
+                .records
+                .watch_with(
+                    self.records.scope(),
+                    &decoder.name,
+                    EvidenceRecordsWatchOptions {
+                        step: Some(self.records.step.clone()),
+                        context: client.context.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            let mut after = after;
+            Ok(watch.map(move |frame| {
+                if frame.resync_required.is_some() {
+                    return Ok(None);
+                }
+                batch(&mut after, frame.records.into_iter().map(|record| Ok((record.sequence, record))), |record| decoder.record(record))
+            }))
+        })
+    }
+}
+
+impl<T: Payload + Send> Source<SampleRow<T>> for SampleSource<T> {
+    fn open(&mut self, after: Option<u64>) -> Opening<'_, SampleRow<T>> {
+        Box::pin(async move {
+            let decoder = match &self.decoder {
+                Some(decoder) => decoder.clone(),
+                None => self.decoder.insert(Arc::new(Decoder::new(&self.samples.execution, &self.samples.selector).await?)).clone(),
+            };
+            let latest = self.latest.load(Ordering::Acquire);
+            let client = &self.samples.execution.client;
+            let watch = client
+                .resources
+                .evidence
+                .samples
+                .watch_with(
+                    self.samples.scope(),
+                    vec![decoder.name.clone()],
+                    EvidenceSamplesWatchOptions {
+                        latest: Some(latest),
+                        page: latest.then(|| PageRequest { page_size: 1, ..Default::default() }),
+                        context: client.context.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            let mut after = after;
+            Ok(watch.map(move |frame| {
+                if frame.resync_required.is_some() {
+                    return Ok(None);
+                }
+                let samples = frame.samples.into_iter().map(|row| raw(row.kind).map(|sample| (sample.sequence, sample)));
+                batch(&mut after, samples, |sample| decoder.sample(sample))
+            }))
+        })
+    }
 }
 
 impl<T: Payload> Decoder<T> {
-    async fn new(execution: &Execution, identifier: &str) -> Result<Self> {
-        let client = &execution.client;
-        let page = client
-            .resources
-            .executions
-            .get_with(
-                execution.identifier(),
-                ExecutionsGetOptions {
-                    context: client.context.clone(),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        let detail = page.execution.ok_or_else(|| Error::Invalid("Decode Evidence: Return the Frozen Execution".into()))?;
+    async fn new(execution: &Execution, selector: &str) -> Result<Self> {
+        let detail = execution.detail().await?;
+        let name = resolve(&detail, selector)?;
         let mut schemas = FrozenSchemaCache::default();
-        let types = schemas.get(client, &detail).await?;
+        let types = schemas.get(&execution.client, &detail).await?;
         let bindings = detail.schemas.as_ref().ok_or_else(|| Error::Invalid("Decode Evidence: Return Frozen Schema Bindings".into()))?;
-        let name = bindings
+        let message = bindings
             .records
             .iter()
-            .find(|record| record.record_type == identifier)
+            .find(|record| record.record_type == name)
             .map(|record| record.message_name.as_str())
-            .or_else(|| bindings.streams.iter().find(|stream| stream.stream == identifier).map(|stream| stream.message_name.as_str()))
+            .or_else(|| bindings.streams.iter().find(|stream| stream.stream == name).map(|stream| stream.message_name.as_str()))
             .ok_or_else(|| Error::Invalid("Decode Evidence: Select a Frozen Record or Stream Identity".into()))?;
         let expected = <T::Message as ::harmos::Message>::name();
-        if name != expected {
-            return Err(Error::Invalid(format!("Decode Evidence: Select the Frozen Row Type {name}, Rather Than {expected}")));
+        if message != expected {
+            return Err(Error::Invalid(format!("Decode Evidence: Select the Frozen Row Type {message}, Rather Than {expected}")));
         }
-        validate_schema::<T>(&types, name)?;
+        validate_schema::<T>(&types, message)?;
         let pool = DescriptorPool::from_file_descriptor_set(types.as_ref().clone())
             .map_err(|error| Error::Invalid(format!("Read Frozen Schemas: {error}")))?;
         let descriptor = pool
-            .get_message_by_name(name)
+            .get_message_by_name(message)
             .ok_or_else(|| Error::Invalid("Decode Evidence: Restore the Frozen Message Descriptor".into()))?;
-        Ok(Self { descriptor, marker: PhantomData })
+        Ok(Self { name, descriptor, marker: PhantomData })
     }
 
     fn decode(&self, bytes: &[u8]) -> Result<T> {
@@ -322,11 +527,69 @@ impl<T: Payload> Decoder<T> {
             .map_err(|error| Error::Invalid(format!("Decode Frozen Evidence: {error}")))?;
         payload::decode(&frozen.encode_to_vec())
     }
+
+    fn record(&self, record: CapturedRecord) -> Result<RecordRow<T>> {
+        Ok(RecordRow {
+            value: self.decode(&record.payload)?,
+            identifier: record.record_id,
+            ordinal: record.sequence,
+            timestamp: record.timestamp,
+        })
+    }
+
+    fn sample(&self, sample: TelemetrySample) -> Result<SampleRow<T>> {
+        Ok(SampleRow {
+            value: self.decode(&sample.payload)?,
+            identifier: sample.sample_id,
+            ordinal: sample.sequence,
+            timestamp: sample.timestamp,
+            received_at: sample.received_at,
+            stream: sample.stream,
+            source: sample.source,
+        })
+    }
 }
 
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+// A Declaration Names Its Local Identifier; It Selects the One Frozen Name Ending With It.
+fn resolve(detail: &ExecutionDetail, selector: &str) -> Result<String> {
+    let bindings = detail.schemas.as_ref().ok_or_else(|| Error::Invalid("Decode Evidence: Return Frozen Schema Bindings".into()))?;
+    let names = bindings.records.iter().map(|record| &record.record_type).chain(bindings.streams.iter().map(|stream| &stream.stream));
+    let suffix = format!(".{selector}");
+    let matches = names.filter(|name| *name == selector || name.ends_with(&suffix)).collect::<Vec<_>>();
+    match matches.as_slice() {
+        [name] => Ok((*name).clone()),
+        [] => Err(Error::Invalid("Decode Evidence: Select a Frozen Record or Stream Identity".into())),
+        _ if matches.iter().any(|name| *name == selector) => Ok(selector.into()),
+        _ => Err(Error::Invalid(format!("Select Evidence: Name {selector} in Full; Several Frozen Identities End With It"))),
+    }
+}
+
+fn raw(kind: Option<sample_row::Kind>) -> Result<TelemetrySample> {
+    let Some(sample_row::Kind::Raw(sample)) = kind else {
+        return Err(Error::Invalid("Read Samples: Return Raw Rows for an Unbucketed Query".into()));
+    };
+    Ok(sample)
+}
+
+// Decode Only the Rows Beyond the Last One Followed; a Reopened Pass Replays the Rest.
+fn batch<V, R>(
+    after: &mut Option<u64>, values: impl IntoIterator<Item = Result<(u64, V)>>, decode: impl Fn(V) -> Result<R>,
+) -> std::result::Result<Batch<R>, Status> {
+    let mut rows = Vec::new();
+    for value in values {
+        let (sequence, value) = value.map_err(|error| Status::data_loss(error.to_string()))?;
+        if after.is_some_and(|after| sequence <= after) {
+            continue;
+        }
+        *after = Some(sequence);
+        rows.push((sequence, decode(value).map_err(|error| Status::data_loss(error.to_string()))?));
+    }
+    Ok(Some(rows))
+}
 
 fn validate_schema<T: Payload>(types: &FileDescriptorSet, name: &str) -> Result<()> {
     let frozen = schema::message_types(types, name).map_err(|error| Error::Invalid(format!("Read Frozen Schema: {error}")))?;
@@ -344,8 +607,9 @@ fn validate_schema<T: Payload>(types: &FileDescriptorSet, name: &str) -> Result<
 mod tests {
     use prost_types::field_descriptor_proto::Type;
 
-    use super::{Paging, validate_schema};
+    use super::{Paging, resolve, validate_schema};
     use crate::Payload;
+    use crate::client::{ExecutionDetail, FrozenSchemas, RecordSchema, TelemetrySchema};
     use crate::{Position, ReadCut};
 
     #[test]
@@ -360,6 +624,29 @@ mod tests {
         assert!(paging.advance(Some(ReadCut::default()), "third".into()).is_err());
         assert!(paging.advance(None, String::new()).is_err());
         assert!(!paging.advance(Some(cut), String::new()).unwrap());
+    }
+
+    #[test]
+    fn declarations_select_the_one_frozen_name_ending_with_their_identifier() {
+        let record = |record_type: &str| RecordSchema {
+            record_type: record_type.into(),
+            ..Default::default()
+        };
+        let detail = ExecutionDetail {
+            schemas: Some(FrozenSchemas {
+                records: vec![record("suite.capture.value"), record("suite.capture.step.value"), record("suite.capture.flag")],
+                streams: vec![TelemetrySchema {
+                    stream: "plugin.readings".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(resolve(&detail, "suite.capture.value").unwrap(), "suite.capture.value");
+        assert_eq!(resolve(&detail, "flag").unwrap(), "suite.capture.flag");
+        assert_eq!(resolve(&detail, "readings").unwrap(), "plugin.readings");
+        assert!(resolve(&detail, "value").is_err() && resolve(&detail, "missing").is_err() && resolve(&detail, "").is_err());
     }
 
     #[test]

@@ -16,6 +16,8 @@ mod files;
 mod handles;
 pub(crate) mod mutations;
 pub(crate) mod queries;
+mod reactions;
+mod reconnect;
 #[allow(dead_code, reason = "The Workspace Client Compiles This Same Internal Schema Decoder")]
 mod schemas;
 #[rustfmt::skip]
@@ -38,7 +40,8 @@ pub use mutations::{
     ArtifactCreateOptions, CaseMaterializeOptions, CycleCreateOptions, CycleSealOptions, ExecutionCancelOptions, ExecutionCreateOptions,
     ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
-pub use queries::{Records, Samples};
+pub use queries::{Follow, RecordRow, Records, SampleRow, Samples, Selector};
+pub use reactions::SampleReaction;
 pub(crate) use resources::*;
 pub(crate) use types::*;
 
@@ -49,7 +52,7 @@ pub(crate) use ::harmos::ClientSettings;
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 // Third Party Imports
 use tonic::transport::Channel;
@@ -69,6 +72,7 @@ use tonic::transport::Channel;
 pub struct Client {
     resources: resources::Root,
     context: CallOptions,
+    reconnect_timeout: Duration,
     lifetime: Arc<handles::Lifetime>,
 }
 
@@ -85,6 +89,7 @@ impl Client {
         Ok(Self {
             resources,
             context: CallOptions::default(),
+            reconnect_timeout: connection::RECONNECT_TIMEOUT,
             lifetime: Arc::new(handles::Lifetime::default()),
         })
     }

@@ -230,7 +230,6 @@ impl Harness {
             materialize,
             registrations: _,
             producers: _,
-            samplers: owned,
         } = template;
         let identifier = definition.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
 
@@ -255,18 +254,14 @@ impl Harness {
         }
 
         // Observers of the Case's Streams Sample From Their First Due Interval.
-        let mut observers = Vec::new();
-        for sampler in owned.into_iter().chain(samplers) {
-            if !case.streams.contains(&sampler.stream) || observers.iter().any(|(known, _): &(Sampler, i64)| known.stream == sampler.stream)
-            {
-                continue;
-            }
-            let Some(interval) = sampler.interval else {
-                return Err(Error::Invalid(format!("Test Template: Give Observer {} a Fixed Interval With every", sampler.stream)));
-            };
-            let interval_ns = i64::try_from(interval.as_nanos()).unwrap_or(i64::MAX).max(1);
-            observers.push((sampler, interval_ns));
-        }
+        let observers = samplers
+            .into_iter()
+            .filter(|sampler| case.streams.contains(&sampler.stream))
+            .map(|sampler| {
+                let interval_ns = i64::try_from(sampler.interval.as_nanos()).unwrap_or(i64::MAX).max(1);
+                (sampler, interval_ns)
+            })
+            .collect::<Vec<_>>();
         let origin = Origin {
             kind: Some(origin::Kind::PluginRun(PluginRun {
                 test_case: Some(case.clone()),
@@ -360,6 +355,12 @@ impl Harness {
             let context = host.context("", 1).with_termination(termination as i32)?;
             if let Err(error) = cleanup.execute(&context).await {
                 termination = Termination::Interrupted;
+                failure.get_or_insert(error);
+            }
+        }
+        // Sampling Ends With the Execution, Closing Each Observer's Instance.
+        for (sampler, _) in &host.observers {
+            if let Err(error) = sampler.sample.stop().await {
                 failure.get_or_insert(error);
             }
         }

@@ -21,6 +21,7 @@
 
 // Local Imports
 use crate::plugin;
+use crate::plugin::temperature::Temperature;
 use dokime::Result;
 use dokime::templates::{Context, Criterion, Step, Template};
 
@@ -42,7 +43,10 @@ pub struct ConfirmationTestTemplate;
 
 impl ConfirmationTestTemplate {
     pub fn template() -> Template {
-        Template::of::<Self>().step(Step::new("Confirm", Self::confirm)).criterion(Criterion::new("Confirmed", Self::confirmed))
+        Template::of::<Self>()
+            .uses_observer::<Temperature>()
+            .step(Step::new("Confirm", Self::confirm))
+            .criterion(Criterion::new("Confirmed", Self::confirmed))
     }
     async fn confirm(ctx: &Context) -> Result<()> {
         let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
