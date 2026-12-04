@@ -45,8 +45,10 @@ pub(super) const RECONNECT_TIMEOUT: Duration = Duration::from_secs(600);
 pub struct ConnectionSettings {
     pub target: Option<String>,
     pub connect_timeout: Duration,
+
     /// Watches, Follows and Closing Calls Keep Reopening Until the Host Stays Unreachable This Long.
     pub reconnect_timeout: Duration,
+
     pub certificate_pem: Option<String>,
     pub access_key: Option<String>,
     pub expected_backend_id: Option<String>,

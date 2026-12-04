@@ -88,11 +88,10 @@ struct Relay {
     refused: Arc<AtomicUsize>,
 }
 
-// The Step Waits for resume After Its First Record, and Ends Only Once Every Sample Was Published.
+// The Step Waits for resume After Its First Record.
 #[derive(Clone, Default)]
-struct Gates {
+struct Gate {
     resume: Arc<Notify>,
-    published: Arc<Notify>,
 }
 
 #[derive(dokime::Row)]
@@ -148,21 +147,19 @@ impl Relay {
 /* === Private Functions === */
 
 fn follow_template() -> Template {
-    let readings = Stream::<Level>::new("readings", "Readings").publish_on(async |context: &Context, publisher| {
+    let readings = Stream::<Level>::new("readings", "Readings").publish_on(async |_: &Context, publisher| {
         for value in 1..=5 {
             publisher.publish(Level { value }).await?;
         }
-        context.plugin::<Gates>()?.published.notify_one();
         Ok(())
     });
     Template::of::<()>().identifier("follow").label("Follow").record(Record::<i64>::new("value", "Value")).stream(readings).step(
         Step::new("Write", async |context: &Context| {
-            let (value, gates) = (Record::<i64>::new("value", "Value"), context.plugin::<Gates>()?);
+            let value = Record::<i64>::new("value", "Value");
             context.record(&value, 1).await?;
-            gates.resume.notified().await;
+            context.plugin::<Gate>()?.resume.notified().await;
             context.record(&value, 2).await?;
             context.record(&value, 3).await?;
-            gates.published.notified().await;
             Ok(())
         })
         .identifier("write"),
@@ -1033,9 +1030,9 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
                 ..Default::default()
             })
             .await?;
-            let gates = Gates::default();
+            let gate = Gate::default();
             let suite = Suite::of::<()>().identifier("follow_fixture.suite").label("Follows").template(follow_template());
-            let plugin = Plugin::of::<()>("1.0.0").identifier("follow_fixture").state(gates.clone()).suite(suite);
+            let plugin = Plugin::of::<()>("1.0.0").identifier("follow_fixture").state(gate.clone()).suite(suite);
             let registered = client.plugins().register(plugin).await?;
             let cases = client.cases().materialize::<()>().await?;
             let cycle = client.cycle("Follows").await?;
@@ -1055,7 +1052,7 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
                 seen.lock().unwrap().push(row.value.value);
                 Ok(())
             })?;
-            let (seen, gate) = (newest.clone(), release.clone());
+            let (seen, held) = (newest.clone(), release.clone());
             let reaction = execution.on_sample("readings", async move |row: SampleRow<Level>| {
                 let first = {
                     let mut seen = seen.lock().unwrap();
@@ -1063,13 +1060,13 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
                     seen.len() == 1
                 };
                 if first {
-                    gate.notified().await;
+                    held.notified().await;
                 }
                 Ok(())
             })?;
             reaction.latest();
 
-            // A Follow Loses Its Connection After the First Row and Reopens Without Repeating One
+            // Follows Lose Their Connection After the First Row and Reopen, Past a Refused Reconnect, Without Repeating One
             let running = tokio::spawn({
                 let execution = execution.clone();
                 async move {
@@ -1080,8 +1077,12 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             });
             let mut follow = execution.records::<i64>("value").follow();
             let mut followed = vec![follow.next().await?.ok_or("Follow Records: Return the First Row")?.value];
-            relay.sever(0);
-            gates.resume.notify_one();
+            relay.sever(1);
+            let mut levels = execution.samples::<Level>("readings").follow();
+            for _ in 1..=5 {
+                levels.next().await?.ok_or("Follow Samples: Return Every Published Sample")?;
+            }
+            gate.resume.notify_one();
             while let Some(row) = follow.next().await? {
                 followed.push(row.value);
             }
@@ -1094,12 +1095,13 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             assert_eq!(*records.lock().unwrap(), [1, 2, 3]);
             assert_eq!(*samples.lock().unwrap(), [1, 2, 3, 4, 5]);
             let newest = newest.lock().unwrap().clone();
-            assert!(newest.last() == Some(&5) && newest.windows(2).all(|pair| pair[0] < pair[1]), "{newest:?}");
+            assert_eq!(newest.last(), Some(&5));
+            assert!(newest.is_sorted_by(|older, newer| older < newer), "{newest:?}");
 
             // Closing Calls Retry Through a Severed Connection and a Refused Reconnect, Then Save Both Files
             relay.sever(1);
             cycle.seal().await?;
-            assert_eq!(relay.refused.load(Ordering::SeqCst), 1);
+            assert_eq!(relay.refused.load(Ordering::SeqCst), 2);
             let (report, evidence) = cycle.save(root.path().join("saved")).await?;
             assert!(!std::fs::read(report)?.is_empty());
             assert!(std::fs::read(evidence)?.starts_with(b"PK"));

@@ -32,7 +32,7 @@ use std::{
 use harmos::plugin::Listener;
 use harmos_protocol::model::Failure;
 use sha2::{Digest, Sha256};
-use tokio::{sync::Mutex, task::JoinSet};
+use tokio::{fs, signal, sync::Mutex, task::JoinSet};
 use tonic::Code;
 
 // Local Imports
@@ -888,15 +888,17 @@ impl Cycle {
         })
         .await
     }
+
     /// Write the Cycle's report.html and evidence.zip Into the Directory, Creating It When Missing.
     pub async fn save(&self, directory: impl AsRef<Path>) -> Result<(PathBuf, PathBuf)> {
         let directory = directory.as_ref();
         let (report, evidence) = (directory.join("report.html"), directory.join("evidence.zip"));
-        tokio::fs::create_dir_all(directory).await?;
-        tokio::fs::write(&report, self.report().await?).await?;
-        tokio::fs::write(&evidence, self.evidence().await?).await?;
+        fs::create_dir_all(directory).await?;
+        fs::write(&report, self.report().await?).await?;
+        fs::write(&evidence, self.evidence().await?).await?;
         Ok((report, evidence))
     }
+
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
         self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
     }
@@ -1062,14 +1064,17 @@ impl Execution {
             .await?;
         self.observe(reply.execution)
     }
+
     /// Progress Until the Execution Is Sealed; Registered Handlers Start With the First Poll.
     pub fn watch(&self) -> ProgressStream {
         ProgressStream::new(self, false)
     }
+
     /// Start, Then Watch; While Polled, the First Ctrl+C Requests Stop Once and the Second Ends the Stream.
     pub fn run(&self) -> ProgressStream {
         ProgressStream::new(self, true)
     }
+
     pub async fn stop(&self) -> Result<()> {
         self.stop_with(ExecutionStopOptions::default()).await
     }
@@ -1111,6 +1116,7 @@ impl Execution {
     pub async fn seal(&self) -> Result<Outcome> {
         self.seal_with(ExecutionSealOptions::default()).await
     }
+
     /// The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds.
     pub async fn seal_with(&self, options: ExecutionSealOptions) -> Result<Outcome> {
         self.client.ensure_open()?;
@@ -1127,6 +1133,7 @@ impl Execution {
         self.reactions.settle().await?;
         Ok(outcome)
     }
+
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
         self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
     }
@@ -1219,8 +1226,8 @@ impl ProgressStream {
                 Interrupt::Ignored => watch.next().await,
                 _ => tokio::select! {
                     frame = watch.next() => frame,
-                    signal = tokio::signal::ctrl_c() => {
-                        self.interrupted(signal).await?;
+                    interrupt = signal::ctrl_c() => {
+                        self.interrupted(interrupt).await?;
                         continue;
                     }
                 },
@@ -1255,8 +1262,8 @@ impl ProgressStream {
         }
     }
 
-    async fn interrupted(&mut self, signal: io::Result<()>) -> Result<()> {
-        if signal.is_err() {
+    async fn interrupted(&mut self, interrupt: io::Result<()>) -> Result<()> {
+        if interrupt.is_err() {
             self.interrupt = Interrupt::Ignored;
             return Ok(());
         }

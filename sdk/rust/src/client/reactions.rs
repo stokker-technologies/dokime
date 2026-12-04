@@ -29,7 +29,11 @@ use std::{
 };
 
 // Third Party Imports
-use tokio::{runtime::Handle, sync::mpsc, task::JoinHandle};
+use tokio::{
+    runtime::Handle,
+    sync::mpsc,
+    task::{self, JoinHandle},
+};
 
 // Local Imports
 use super::Execution;
@@ -70,7 +74,7 @@ struct State {
 }
 
 struct Event {
-    handler: &'static str,
+    handler: Arc<str>,
     handle: Box<dyn FnOnce() -> Handling + Send>,
 }
 
@@ -87,7 +91,8 @@ impl Execution {
         T: Payload + Send,
         H: AsyncFn(RecordRow<T>) -> Result<()> + Send + Sync + 'static,
     {
-        self.react(self.records(record).follow(), handler, None)
+        let record = record.selector();
+        self.react(&record, self.records::<T>(record.as_str()).follow(), handler, None)
     }
 
     /// Handle Every Sample in Order Until the Execution Stops Running.
@@ -96,18 +101,19 @@ impl Execution {
         T: Payload + Send,
         H: AsyncFn(SampleRow<T>) -> Result<()> + Send + Sync + 'static,
     {
-        let latest = Arc::new(AtomicBool::new(false));
-        self.react(self.samples(stream).follow_with(latest.clone()), handler, Some(latest.clone()))?;
+        let (stream, latest) = (stream.selector(), Arc::new(AtomicBool::new(false)));
+        self.react(&stream, self.samples::<T>(stream.as_str()).follow_with(latest.clone()), handler, Some(latest.clone()))?;
         Ok(SampleReaction { latest })
     }
 
-    fn react<R, H>(&self, follow: Follow<R>, handler: H, latest: Option<Arc<AtomicBool>>) -> Result<()>
+    fn react<R, H>(&self, selector: &str, follow: Follow<R>, handler: H, latest: Option<Arc<AtomicBool>>) -> Result<()>
     where
         R: Send + 'static,
         H: AsyncFn(R) -> Result<()> + Send + Sync + 'static,
     {
         self.client.ensure_open()?;
-        let (handler, newest, execution) = (Arc::new(handler), Arc::new(Mutex::new(None)), self.identifier().to_owned());
+        let (handler, newest) = (Arc::new(handler), Arc::new(Mutex::new(None)));
+        let (execution, name): (String, Arc<str>) = (self.identifier().into(), format!("{} on {selector}", type_name::<H>()).into());
         let feeder: Feeder = Box::new(move |events| {
             Box::pin(async move {
                 let mut follow = follow;
@@ -131,7 +137,7 @@ impl Execution {
                                 }
                             })
                         });
-                        let event = Event { handler: type_name::<H>(), handle };
+                        let event = Event { handler: name.clone(), handle };
                         events.send(event).await.map_err(|_| Error::Invalid("React to Evidence: Keep the Handler Task Running".into()))?;
                     }
                     Ok(())
@@ -139,7 +145,7 @@ impl Execution {
                 // A Follow That Ends Early Breaks seal()'s Promise, So seal() Returns Its Failure; the Log Reaches Callers That Never Seal.
                 let fed: Result<()> = fed.await;
                 if let Err(error) = &fed {
-                    log(&format!("Execution {execution}: Follow for Handler {} Ended: {error}", type_name::<H>()));
+                    log(&format!("Execution {execution}: Follow for Handler {name} Ended: {error}"));
                 }
                 fed
             })
@@ -217,7 +223,7 @@ fn spawn(state: &mut State, execution: &Execution, feeder: Feeder) {
 // One Blocking Task Runs Every Handler in Arrival Order, So Handlers May Hold Non-Send State or Block.
 fn work(execution: String, mut queue: mpsc::Receiver<Event>, previous: Option<JoinHandle<()>>) -> JoinHandle<()> {
     let runtime = Handle::current();
-    tokio::task::spawn_blocking(move || {
+    task::spawn_blocking(move || {
         // A Worker Started After the Previous One Ran Dry Handles Its Rows After the Previous One's.
         if let Some(previous) = previous {
             let _ = runtime.block_on(previous);
