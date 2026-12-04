@@ -159,6 +159,8 @@ message ReportExecution {
   .dokime.host.v1.plots.SnapshotsListResponse plots = 6;
   repeated .dokime.host.v1.evidence.TraceabilityGetResponse traceability = 7;
   repeated .dokime.host.v1.executions.SchemasGetResponse schemas = 9;
+  reserved 8;
+  reserved "files";
 }
 
 // Immutable file bytes delivered by the host's bounded Files.Read responses.

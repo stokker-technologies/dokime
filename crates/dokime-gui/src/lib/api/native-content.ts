@@ -75,10 +75,12 @@ export async function fetchNativeExecutionArtifacts(session: SessionIdentity, ex
 
 /**
  * The bounded window reader of one complete artifact. Callers page with
- * `pageArtifact`, which keeps every request within the contract bound.
+ * `pageArtifact`, which keeps every request within the contract bound and
+ * continues from the bytes the host's chunk bound returned.
  */
 export async function openNativeArtifactWindows(session: SessionIdentity, artifactId: string): Promise<ReadArtifactWindow> {
   const file = required((await rpc.contentArtifactsGet(session, { name: artifactId })).file, "Read Artifact File");
+  const chunkBytes = safeNumber((await rpc.filesGet(session, { file })).chunkBytes, "Read File Chunk Bound");
   return async (offset, maxBytes) => {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > ARTIFACT_WINDOW_BYTES) {
       throw new NativeApiLimitError("Files.Read", `max_bytes must be between 1 and ${ARTIFACT_WINDOW_BYTES}`);
@@ -86,8 +88,9 @@ export async function openNativeArtifactWindows(session: SessionIdentity, artifa
     if (!Number.isSafeInteger(offset) || offset < 0) {
       throw new NativeApiLimitError("Files.Read", "offset is invalid");
     }
-    const window = await rpc.filesRead(session, { file, offset: BigInt(offset), maxBytes: BigInt(maxBytes) });
-    if (window.totalLength !== file.length || cutKey(window.sha256) !== cutKey(file.sha256) || window.data.length > maxBytes)
+    const bound = Math.min(maxBytes, chunkBytes);
+    const window = await rpc.filesRead(session, { file, offset: BigInt(offset), maxBytes: BigInt(bound) });
+    if (window.totalLength !== file.length || cutKey(window.sha256) !== cutKey(file.sha256) || window.data.length > bound)
       throw new Error("Read Artifact: Invalid Range or Digest");
     return { offset, observedSizeBytes: safeNumber(window.totalLength, "Read File Length"), data: window.data };
   };
