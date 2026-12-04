@@ -206,12 +206,6 @@ class MeasurementsPlugin(Plugin):
 The thermal example observer starts each sampling period at 23 °C and approaches
 84 °C with each granted sample, retaining its simulated temperature between calls.
 
-`LineFollower(*sources)` follows device logs from an observer or step. Each source
-is a path or a glob, resolved again on every synchronous `read()`, which returns the
-complete `Line(path, text)` values appended since the previous read. Files present at
-construction start at their current size; later files, truncated files and replaced
-files are read from the start. A read takes at most 1 MiB per file.
-
 For window sampling, declare `columns` on the observer and implement
 `sample(self, ctx, window)`. Plugin publishers use `@stream` on plugin methods.
 Typed subscriptions use `await ctx.subscribe(declaration, max_item_bytes=...)`.
@@ -268,6 +262,55 @@ from dokime_sdk.operations import Setting, Settings
 
 class CaptureSettings(Settings):
     sample_count: int = Setting.integer("Sample Count", default=10, min=0, max=100, description="Samples per Capture")
+```
+
+## Captures and Followed Files
+
+`Source` selects files: `Source.plugin(path, *globs)` on the plugin's machine,
+`Source.host(path, *globs)` on the host's, and `Source.ftp(url, *globs, secret=...)` or
+`Source.ssh(host, path, *globs, secret=...)` reached from the host. A path without globs
+is one file, and `.newest()` keeps only the newest match. Template handlers capture a
+source into execution artifacts: `ctx.copy` copies it once, `ctx.stream` appends each
+file's new bytes to one growing artifact, and `ctx.mirror` adds a complete artifact for
+every new or changed file. `await capture.stop()` returns `CaptureResult(artifacts, gaps)`
+from any later handler of the execution, and the execution's end stops every capture
+still running. `interval_setting` names a duration setting that replaces `interval_ms`.
+
+```python
+from dokime_sdk.templates import Source, TestTemplate, step
+
+
+class SoakTestTemplate(TestTemplate):
+    @step("Soak")
+    async def soak(self, ctx):
+        await ctx.copy(Source.plugin("/etc/device/config.toml"), "config.toml")
+        capture = await ctx.stream(Source.plugin("/var/log/device", "*.log"), "logs", interval_ms=500)
+        await ctx.sleep(60)
+        result = await capture.stop()
+        await ctx.note(f"Captured {len(result.artifacts)} Logs With {len(result.gaps)} Gaps")
+```
+
+A `TextObserver` follows its `source` and matches each complete line against named
+`patterns`. Each hit writes `LogMatch(pattern, file, line, groups)` to the
+`<observer>.match` record, which the plugin declares itself, with the pattern's named
+groups. The sample row counts the hits. Lines decode with `encoding`, UTF-8 by default
+with invalid bytes replaced, and a trailing partial line waits for its newline. Override
+the async `sample(self, ctx, lines)` to handle the `Line(path, text)` values yourself. A
+`BinaryObserver` instead hands its async `sample(self, ctx, data)` the new bytes of every
+selected file, joined in file order. An override of `close()` calls `super().close()`.
+
+```python
+from dokime_sdk import Plugin
+from dokime_sdk.templates import Source, TextObserver
+
+
+class DeviceLog(TextObserver):
+    source = Source.plugin("/var/log/device", "*.log")
+    patterns = {"fault": r"FAULT (?P<code>\w+)", "reboot": r"Booting"}
+
+
+class DevicePlugin(Plugin):
+    observers = (DeviceLog,)
 ```
 
 ## Starter

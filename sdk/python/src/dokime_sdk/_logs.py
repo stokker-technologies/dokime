@@ -50,6 +50,7 @@ class _Handler(logging.StreamHandler):
 
 class _Buffer:
     def __init__(self, transport: plugin.Context, execution: str) -> None:
+        self.transport = transport
         self.host = HostRoot(transport)
         self.execution = execution
         self.records: list[logging.LogRecord] = []
@@ -153,6 +154,14 @@ async def run[R](context: "Context", handler: Callable[..., R | Awaitable[R]], *
                 await buffer.flush()
         finally:
             _CURRENT.reset(token)
+
+
+def host() -> HostRoot:
+    """The Running Handler's Host, So a Value One Handler Made Calls Through a Later Handler's Invocation."""
+    buffer = _CURRENT.get()
+    if buffer is None:
+        raise ValueError("Call the Host: Call From a Plugin Handler")
+    return HostRoot(cast(plugin.Context, HostCalls(buffer.transport)))
 
 
 async def flush() -> None:

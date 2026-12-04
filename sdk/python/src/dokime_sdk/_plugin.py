@@ -58,6 +58,7 @@ from ._generated.proto.plugin.v1.test_cases_pb2 import TestCasesMaterializeReque
 from ._payloads import message_type, pack
 from ._values import decode
 from .templates._context import Context
+from .templates._observers import LogMatch, TextObserver, _Follower
 
 # Type Checking Imports
 
@@ -97,7 +98,18 @@ class Plugin:
         self.identifier = build_identifier(type(self).__name__, getattr(type(self), "identifier", None), class_name=True)
         self._label = self.label if self.label is not None else build_label(type(self).__name__)
         self._version = self.version if self.version is not None else _distribution_version(type(self))
-        self._plugin_records = tuple(self.records)
+        # Each Text Observer Writes Its Hits to a `<observer>.match` Record the Plugin Declares for It.
+        self._matches = {
+            declaration: Record(
+                LogMatch,
+                f"{declaration.label or build_label(declaration.__name__)} Match",
+                f"{build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)}.match",
+            )
+            for declaration in self.observers
+            if isinstance(declaration, type) and issubclass(declaration, TextObserver)
+        }
+        self._retired_follows: list[int] = []
+        self._plugin_records = (*self.records, *self._matches.values())
         self._record_identities: dict[int, str] = {}
         record_names: dict[str, str] = {}
         for record in self._plugin_records:
@@ -185,6 +197,10 @@ class Plugin:
         for index, declaration in enumerate(self._observers):
             if not isinstance(declaration, type) or not issubclass(declaration, Observer):
                 raise TypeError("Declare Observers: Supply Observer Classes")
+            if issubclass(declaration, _Follower) and (
+                declaration.columns is not None or not isinstance(getattr(declaration, "source", None), harmos.Source)
+            ):
+                raise TypeError("Declare Observers: Give Each Text or Binary Observer a source and No columns")
             identity = build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)
             if identity in self._streams.values():
                 raise ValueError("Declare Observers: Give Each Stream a Unique Identifier")
@@ -406,8 +422,8 @@ class Plugin:
             if instance is None:
                 raise ValueError("Sample Observer: Start Sampling Before Requesting a Window")
             context = dokime_sdk.operations.Context(transport, self)
-            result = await _logs.run(context, getattr(instance, "sample"), context, *arguments)
-            return pack(declaration.columns or declaration.row, result)
+            result = await _logs.run(context, instance._sample, context, *arguments)
+            return pack(declaration.columns or declaration.row, cast(Any, result))
 
         nanoseconds = round(interval_ms * 1_000_000)
         duration = Duration(seconds=nanoseconds // 1_000_000_000, nanos=nanoseconds % 1_000_000_000)
@@ -460,6 +476,8 @@ class Plugin:
                 if name == "initialize":
                     self._resources_closed = False
                     self._settings_values.clear()
+                    # The Host Forgot Every Follow When the Previous Activation Stopped.
+                    self._retired_follows.clear()
 
                     async def initialize() -> None:
                         try:

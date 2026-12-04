@@ -19,7 +19,7 @@
 from harmos import plugin
 
 from .. import _authoring, _evidence, _messages, _parameters, _values
-from . import _captures, _context, _documents, _lines, _plots
+from . import _captures, _context, _documents, _observers, _plots
 
 # Type Checking Imports
 
@@ -47,11 +47,16 @@ GridHighlight = _messages.GridHighlight
 Prompt = _messages.Prompt
 ReferenceBand = _messages.ReferenceBand
 ReferenceLine = _messages.ReferenceLine
+Capture = _captures.Capture
 CapturedArtifact = _captures.CapturedArtifact
 CaptureGap = _captures.CaptureGap
+CaptureResult = _captures.CaptureResult
 Environment = _captures.Environment
-Line = _lines.Line
-LineFollower = _lines.LineFollower
+Source = _captures.Source
+BinaryObserver = _observers.BinaryObserver
+Line = _observers.Line
+LogMatch = _observers.LogMatch
+TextObserver = _observers.TextObserver
 Termination = _values.Termination
 Context = _context.Context
 RecordsQuery = _evidence.RecordsQuery
