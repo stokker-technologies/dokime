@@ -25,7 +25,7 @@
     isLocalFileHref,
   } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
-  import { isPreviewableTextArtifact } from "../lib/execution-file-text";
+  import { isPreviewableTextArtifact } from "../lib/artifact-text";
   import { isMediaArtifact } from "../lib/media";
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
@@ -164,19 +164,11 @@
 )}
   {@const label = artifactLabel(artifact.label)}
   {@const accessibleLabel = [artifact.fileName, label].filter(Boolean).join(" ")}
-  {@const state =
-    artifact.stream_state === "streaming"
-      ? "Live"
-      : artifact.stream_state === "finalized"
-        ? "Finished"
-        : artifact.stream_state === "interrupted"
-          ? "Interrupted"
-          : null}
+  {@const state = artifact.stream_state === "streaming" ? "Live" : artifact.stream_state === "finalized" ? "Finished" : null}
   {@const details = [state, formatArtifactSize(artifact.size_bytes)].filter(Boolean).join(" · ")}
   {@const href = artifact.href ?? artifact.downloadHref ?? null}
   {@const downloadHref = artifact.downloadHref !== href ? artifact.downloadHref : null}
-  {@const canTransfer =
-    !href && (artifact.group_id !== "execution-files" || Boolean(artifact.scope?.executionId?.trim() && artifact.path.trim()))}
+  {@const canTransfer = !href}
   {@const title = [artifact.fileName, label, artifact.description, artifact.displayPath, details].filter(Boolean).join("\n")}
   {@const fileOpenError = openError?.artifactId === artifact.artifact_id ? openError.message : null}
   {@const fileDownloadError = downloadError?.artifactId === artifact.artifact_id ? downloadError.message : null}

@@ -55,7 +55,7 @@ use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::Reduction;
 use dokime_storage::{
     ArchivedContent, ArchivedNativeFile, BatchSelection, Error, Evidence, ExecutionCut, ExecutionState, KindWindow, NumericWindow, Result,
-    Sample, SampleWindow, Store, StoredArtifact, StoredExecutionFile, storage_defaults,
+    Sample, SampleWindow, Store, StoredArtifact, storage_defaults,
 };
 
 use dokime_protocol::host::UnevaluatedOutcome;
@@ -634,10 +634,7 @@ fn execution_archive_orders_native_content_deterministically() -> Result<()> {
             };
             let mut file = NamedTempFile::new()?;
             file.write_all(data)?;
-            content.files.push(ArchivedNativeFile {
-                reference: reference.clone(),
-                path: file.into_temp_path(),
-            });
+            content.files.push(ArchivedNativeFile { reference, path: file.into_temp_path() });
             let artifact = StoredArtifact {
                 artifact: Some(ArtifactMetadata {
                     artifact_id: name.into(),
@@ -646,10 +643,6 @@ fn execution_archive_orders_native_content_deterministically() -> Result<()> {
                 ..Default::default()
             };
             content.artifacts.push(artifact.encode_to_vec());
-            content.execution_files.push(StoredExecutionFile {
-                file: Some(reference),
-                ..Default::default()
-            });
         }
         let mut archive = Vec::new();
         store.write_execution_archive("execution", &mut archive, content)?;

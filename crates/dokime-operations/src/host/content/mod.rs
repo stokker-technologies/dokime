@@ -12,7 +12,6 @@
 /* === Modules === */
 
 pub mod artifacts;
-pub mod execution_files;
 pub mod growing;
 pub mod transfer;
 
@@ -27,8 +26,7 @@ use std::num::NonZeroUsize;
 // Third Party Imports
 use arrow_array::{Array, BinaryArray, StringArray, StructArray};
 use harmos_operations::storage::{
-    CompoundOutcome, ListRows, ListRowsRequest, Mutate, MutateRequest, MutationId, MutationItem, RowOutput, SchemaInput, SetObject,
-    SetObjectRequest, Source, set_object_response,
+    CompoundOutcome, ListRows, ListRowsRequest, Mutate, MutateRequest, MutationId, MutationItem, RowOutput, Source,
 };
 use harmos_protocol::model::{FileReference, PageRequest, Receipt};
 use harmos_query::arrow::ArrowBatch;
@@ -45,7 +43,6 @@ use harmos_runtime::storage::{
 };
 use prost::Message;
 use sha2::{Digest, Sha256};
-use uuid::Uuid;
 
 // Local Imports
 use crate::{
@@ -53,11 +50,10 @@ use crate::{
     host::{Context, files, storage::administration},
 };
 use dokime_protocol::host::CyclePhase;
-use dokime_protocol::host::FilesGetRequest;
-use dokime_protocol::host::content::{ArtifactsCreateRequest, ArtifactsCreateResponse, ExecutionFileMetadata, ExecutionFileState};
+use dokime_protocol::host::content::{ArtifactsCreateRequest, ArtifactsCreateResponse};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState};
 use dokime_storage::persisted::{self, Administration, Scope};
-use dokime_storage::{ExecutionState, Store, StoredArtifact, StoredExecutionFile};
+use dokime_storage::{ExecutionState, Store, StoredArtifact};
 
 /* === Constants === */
 
@@ -223,18 +219,12 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
                 if keys.is_null(index) || values.is_null(index) {
                     return Err(Error::Precondition("Check Retained Files: Restore Its Complete Administration Object".into()));
                 }
-                let reference = if keys.value(index).starts_with("content/execution-file/") {
-                    StoredExecutionFile::decode(values.value(index))?
-                        .file
-                        .ok_or_else(|| Error::Precondition("Delete File: Restore Its Retained Content Reference".into()))?
-                } else if keys.value(index).starts_with("content/artifact/") {
-                    // A Growing Record Names Only Its Live Upload; Its Complete Record Names the Published File.
-                    let saved = ArtifactCommit::decode(values.value(index))?;
-                    let Some(reference) = decode_artifact(&saved.stored)?.request.and_then(|request| request.file) else {
-                        continue;
-                    };
-                    reference
-                } else {
+                if !keys.value(index).starts_with("content/artifact/") {
+                    continue;
+                }
+                // A Growing Record Names Only Its Live Upload; Its Complete Record Names the Published File.
+                let saved = ArtifactCommit::decode(values.value(index))?;
+                let Some(reference) = decode_artifact(&saved.stored)?.request.and_then(|request| request.file) else {
                     continue;
                 };
                 if same_file(&reference, file) {
@@ -319,84 +309,6 @@ pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequ
         artifact: stored.artifact,
         receipt: Some(receipt),
     })
-}
-
-pub async fn execution_files(context: &Context, execution: &str) -> Result<Vec<StoredExecutionFile>> {
-    crate::host::execution_state::read(context, execution)?;
-    let (entries, _) = administration::scan(context, &format!("content/execution-file/{execution}/"), None).await?;
-    entries.into_iter().map(|entry| Ok(StoredExecutionFile::decode(entry.payload.as_slice())?)).collect()
-}
-
-pub async fn execution_file(context: &Context, execution: &str, path: &str) -> Result<StoredExecutionFile> {
-    crate::host::execution_state::read(context, execution)?;
-    dokime_storage::validate_execution_path(path)?;
-    let (saved, revision) =
-        administration::message::<StoredExecutionFile>(context, &format!("content/execution-file/{execution}/{path}")).await?;
-    if revision.is_empty() {
-        return Err(Error::NotFound("Read Execution File: Select a Registered Logical Path".into()));
-    }
-    Ok(saved)
-}
-
-pub async fn attach_execution_file(
-    context: &Context, execution: &str, mut metadata: ExecutionFileMetadata, file: FileReference,
-) -> Result<Receipt> {
-    dokime_storage::validate_execution_path(&metadata.relative_path)?;
-    let scope = Scope::Execution(execution).identifier()?;
-    if file.metadata.as_ref().and_then(|metadata| metadata.scope.as_deref()) != Some(scope.as_str()) {
-        return Err(Error::Invalid("Attach Execution File: Select a Native File in This Execution's Scope".into()));
-    }
-    crate::host::files::get::handle(context, FilesGetRequest { file: Some(file.clone()), at: None }).await?;
-    let _guard = context.administration.lock().await;
-    crate::host::evidence::require_open(context, None, Some(execution), "Attach Execution File")?;
-    metadata.size_bytes = file.length;
-    metadata.state = ExecutionFileState::Finalized as i32;
-    let key = format!("content/execution-file/{execution}/{}", metadata.relative_path);
-    let (_, revision) = administration::message::<StoredExecutionFile>(context, &key).await?;
-    let saved = StoredExecutionFile {
-        metadata: Some(metadata),
-        file: Some(file),
-    };
-    let request_id = Uuid::now_v7().to_string();
-    let value = Administration {
-        key: key.clone(),
-        scope: Scope::Execution(execution).identifier()?,
-        payload: saved.encode_to_vec(),
-    };
-    let value = persisted::catalog()
-        .encode(&value, NonZeroUsize::new(context.settings.message_bytes).unwrap())
-        .map_err(|source| Error::Invalid(format!("Attach Execution File: {source}")))?;
-    let definition = ObjectDefinition::of::<Administration>();
-    let graph = definition.graph(&Default::default()).map_err(|source| Error::Invalid(format!("Attach Execution File: {source}")))?;
-    let mutation = files::transfer::mutation(context, &key, &request_id).await?;
-    let mut native = SetObjectRequest {
-        mutation: Some(mutation),
-        create_if_absent: revision.is_empty(),
-        expected_revision: revision,
-        schema: Some(SchemaInput {
-            key: Some(value.schema.clone()),
-            graph: Some(graph),
-        }),
-        value: Some(value),
-    };
-    let response = match context.storage::<SetObject>(native.clone()).await {
-        Err(source) if files::transfer::expired(&source) => {
-            native.mutation = Some(files::transfer::mutation(context, &key, &request_id).await?);
-            context.storage::<SetObject>(native).await?
-        }
-        response => response?,
-    };
-    let receipt = match response.outcome {
-        Some(set_object_response::Outcome::Applied(saved)) => {
-            saved.receipt.ok_or_else(|| Error::Precondition("Attach Execution File: Return Its Durable Receipt".into()))?
-        }
-        Some(set_object_response::Outcome::Conflict(_)) => {
-            return Err(Error::Conflict("Attach Execution File: Refresh Its Logical Path Before Saving".into()));
-        }
-        None => return Err(Error::Precondition("Attach Execution File: Return Its Mutation Outcome".into())),
-    };
-    context.host.signal_change();
-    Ok(receipt)
 }
 
 /* === Private Functions === */

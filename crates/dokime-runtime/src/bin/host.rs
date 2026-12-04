@@ -27,19 +27,16 @@ use std::{
 };
 
 // Third Party Imports
-use prost::Message;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader, stdin};
 use tracing::{instrument::WithSubscriber, level_filters::LevelFilter};
 use tracing_subscriber::{EnvFilter, prelude::*};
 
 // Local Imports
 use dokime_runtime::{
-    ControlledClock, CredentialNamespace, Host, HostSettings, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess,
+    ControlledClock, CredentialNamespace, HostSettings, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess,
     SchedulerClock,
     services::{self, ClientSettings, WallClock},
 };
-
-use dokime_storage::StoredExecutionFile;
 
 /* === Constants === */
 
@@ -70,7 +67,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut controlled = false;
     let mut manual = false;
     let mut remove_credentials = false;
-    let mut execution_files = Vec::new();
     let mut environment = None;
     let mut credentials = CredentialNamespace::default();
     while let Some(argument) = arguments.next() {
@@ -81,9 +77,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
             "--controlled-clock" => controlled = true,
             "--manual-clock" => manual = true,
             "--remove-credentials" => remove_credentials = true,
-            "--attach-execution-file" => {
-                execution_files.push(PathBuf::from(arguments.next().ok_or("Register Execution File: Supply Its Encoded Metadata Path")?))
-            }
             "--credential-namespace" => {
                 credentials = CredentialNamespace::new(arguments.next().ok_or("Start Host: Supply --credential-namespace NAME")?)?
             }
@@ -143,25 +136,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let root = root.ok_or("Start Host: Supply --storage PATH")?;
-    if !execution_files.is_empty() {
-        let host = Host::open(&root, host_settings, settings).await?;
-        for path in execution_files {
-            let bytes = fs::read(path)?;
-            let stored = StoredExecutionFile::decode(bytes.as_slice())?;
-            let file = stored.file.ok_or("Register Execution File: Supply Its Native File Reference")?;
-            let execution = file
-                .metadata
-                .as_ref()
-                .and_then(|metadata| metadata.scope.as_deref())
-                .and_then(|scope| scope.strip_prefix("execution/"))
-                .ok_or("Register Execution File: Select Its Execution Scope")?
-                .to_owned();
-            let metadata = stored.metadata.ok_or("Register Execution File: Supply Its Logical Path Metadata")?;
-            host.attach_execution_file(&execution, metadata, file).await?;
-        }
-        host.shutdown().await?;
-        return Ok(());
-    }
     let endpoint = endpoint.ok_or("Start Host: Supply --endpoint HOST:PORT")?;
     // Startup Failures Reach Standard Error With Their Cause Before the Status Layer Exists.
     let startup =

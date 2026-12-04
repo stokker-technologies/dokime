@@ -42,8 +42,7 @@ mod telemetry;
 
 pub use backend::{Backend, BackendLease};
 pub use client_reads::EvidenceOwner;
-pub use content::{ArchivedContent, ArchivedNativeFile, CONTENT_CHUNK_BYTES, StoredArtifact, StoredExecutionFile};
-pub use content_name::{validate_artifact_name, validate_execution_path};
+pub use content::{ArchivedContent, ArchivedNativeFile, CONTENT_CHUNK_BYTES, StoredArtifact};
 pub use error::Error;
 pub use execution::{Evidence, Execution, ExecutionSnapshot, ExecutionState, Sample};
 pub use frozen::{FrozenCatalog, frozen_schemas};

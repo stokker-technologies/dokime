@@ -152,11 +152,6 @@ fn cache_key(source: &ArtifactSource) -> Result<String, String> {
             Err("reports are saved or opened, not previewed as media".into())
         }
         ArtifactSource::Artifact { artifact_id } => Ok(format!("art-{}", cache_identifier(artifact_id)?)),
-        ArtifactSource::ExecutionFile { execution_id, relative_path } => {
-            let id = cache_identifier(execution_id)?;
-            let digest = Sha256::digest(relative_path.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-            Ok(format!("exec-{id}-{digest}"))
-        }
     }
 }
 
@@ -169,20 +164,10 @@ fn cache_identifier(identifier: &str) -> Result<String, String> {
 }
 
 fn parse_cache_key(key: &str) -> Result<String, String> {
-    let digest = |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
-    if let Some(id) = key.strip_prefix("art-")
-        && digest(id)
-    {
-        return Ok(format!("art-{}", id.to_ascii_lowercase()));
+    match key.strip_prefix("art-") {
+        Some(id) if id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit()) => Ok(format!("art-{}", id.to_ascii_lowercase())),
+        _ => Err("Prepare Media: Invalid Cache Key; Reload Its Preview".into()),
     }
-    if let Some(rest) = key.strip_prefix("exec-")
-        && let Some((id, content)) = rest.split_once('-')
-        && digest(id)
-        && digest(content)
-    {
-        return Ok(format!("exec-{}-{}", id.to_ascii_lowercase(), content.to_ascii_lowercase()));
-    }
-    Err("Prepare Media: Invalid Cache Key; Reload Its Preview".into())
 }
 
 fn parse_request_path(path: &str) -> Option<(String, String)> {
@@ -391,12 +376,7 @@ mod tests {
         })
         .unwrap();
         assert_ne!(key, cache_key(&ArtifactSource::Artifact { artifact_id: "other-content".into() }).unwrap());
-        let execution = cache_key(&ArtifactSource::ExecutionFile {
-            execution_id: "imported-execution".into(),
-            relative_path: "images/front.png".into(),
-        })
-        .unwrap();
-        assert_eq!(parse_cache_key(&execution).unwrap(), execution);
+        assert_eq!(parse_cache_key(&key).unwrap(), key);
         assert!(cache_key(&ArtifactSource::Artifact { artifact_id: String::new() }).is_err());
         for path in [format!("/12%2F{key}"), format!("/12/{key}")] {
             let (generation, parsed) = parse_request_path(&path).unwrap();

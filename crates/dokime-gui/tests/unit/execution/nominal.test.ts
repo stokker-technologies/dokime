@@ -23,7 +23,7 @@ import Metric from "@/components/Metric.svelte";
 import OperatorNotes from "@/components/document/OperatorNotes.svelte";
 import ArtifactTreeView from "@/components/ArtifactTreeView.svelte";
 import MediaGalleryView from "@/components/MediaGalleryView.svelte";
-import { artifactContentKey, mediaArtifactSource, mediaBlobType } from "@/components/media-gallery-model";
+import { artifactContentKey, mediaBlobType } from "@/components/media-gallery-model";
 import PromptPanel from "@/components/PromptPanel.svelte";
 import { formatPreview } from "@/components/start-cycle-form-model";
 import ExecutionParameters from "@/features/cycle/ExecutionParameters.svelte";
@@ -59,23 +59,23 @@ import { documentSummaryTile, documentTableRows } from "@/lib/document-presentat
 import { formatRecordValue } from "@/lib/record-display";
 import { durationText } from "@/features/cycle/elapsed";
 import { buildArtifactTree, type ArtifactTreeInput } from "@/lib/artifact-tree";
-import { shouldFollowArtifact } from "@/lib/execution-file-text";
-import { advanceFollowCursor, connectingFollowCursor, followTailOffset } from "@/lib/execution-file-paging";
+import { shouldFollowArtifact } from "@/lib/artifact-text";
+import { advanceFollowCursor, connectingFollowCursor, followTailOffset } from "@/lib/artifact-paging";
 import { defaultPlotNumber, durationParts, formatDecimal, formatDuration, formatNumber, formatUnitLabel } from "@/lib/format";
 import { promptDecision } from "@/lib/prompts";
-import type { DocumentViewCard, ExecutionFileIdentity, ParameterDefinition, PromptField, PromptRequest } from "@/lib/types";
+import type { ArtifactIdentity, DocumentViewCard, ParameterDefinition, PromptField, PromptRequest } from "@/lib/types";
 
 /* === Re-Exports === */
 
 /* === Constants === */
 
-const IDENTITY: ExecutionFileIdentity = {
+const IDENTITY: ArtifactIdentity = {
   store: "store",
   epoch: "epoch",
   fileId: "file",
   executionId: "execution",
-  relativePath: "obc.steady_state.single_phase/stream.000000.log",
-} as ExecutionFileIdentity;
+  filename: "obc.steady_state.single_phase/stream.000000.log",
+};
 
 /* === Types === */
 
@@ -350,12 +350,7 @@ test("File Follow", () => {
   cursor = advanceFollowCursor(cursor, { kind: "chunk", offset: 0, data: bytes(200) });
   cursor = advanceFollowCursor(cursor, { kind: "chunk", offset: 200, data: bytes(114) });
   assert.equal(cursor.offset, 314);
-  cursor = advanceFollowCursor(cursor, {
-    kind: "terminal",
-    phase: "finished",
-    length: 314,
-    sha256: "0".repeat(64),
-  });
+  cursor = advanceFollowCursor(cursor, { kind: "terminal", length: 314, sha256: "0".repeat(64) });
   assert.equal(cursor.phase, "finished");
 
   // A Follow Refuses Gaps, Early Data, Short Terminals and a Replaced Identity
@@ -369,7 +364,7 @@ test("File Follow", () => {
   assert.throws(() => advanceFollowCursor(connectingFollowCursor(), { kind: "chunk", offset: 0, data: bytes(1) }));
   assert.throws(() => advanceFollowCursor(started, { kind: "chunk", offset: 5, data: bytes(1) }));
   assert.throws(() => advanceFollowCursor(started, { kind: "chunk", offset: 0, data: bytes(0) }));
-  assert.throws(() => advanceFollowCursor(started, { kind: "terminal", phase: "abandoned", length: 3, sha256: null }));
+  assert.throws(() => advanceFollowCursor(started, { kind: "terminal", length: 3, sha256: "0".repeat(64) }));
   assert.throws(() =>
     advanceFollowCursor(connectingFollowCursor(IDENTITY, 10), {
       kind: "metadata",
@@ -603,7 +598,6 @@ test("Media Cards and Tree Share Live Uploads", () => {
     label: name,
     path: `media/${name}`,
     media_type: "image/png",
-    group_id: "execution-files",
     scope: { executionId: "running" },
     href: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   };
@@ -618,7 +612,6 @@ test("Media Cards and Tree Share Live Uploads", () => {
   assert.match(markup, /<h3 class="truncate[^"]*" title="/);
   // Names Belong Only In The Footer, Never In The Preview's Action Row.
   assert.equal(markup.includes("line-clamp-2"), false);
-  assert.deepEqual(mediaArtifactSource(image), { kind: "execution_file", executionId: "running", relativePath: image.path });
   assert.equal(mediaBlobType({ ...audio, media_type: "audio/wav; codecs=1" }), "audio/wav");
   assert.equal(mediaBlobType({ ...image, media_type: "application/octet-stream" }), "image/png");
   const saving = { ...image, stream_state: "streaming" as const };

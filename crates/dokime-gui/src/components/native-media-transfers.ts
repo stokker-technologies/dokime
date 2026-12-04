@@ -3,7 +3,6 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ConnectedSession } from "../app/native-session/session";
 import { downloadNativeArtifact, nativeContentSession, openNativeArtifact } from "../lib/api/native-content";
 import { prepareNativeMedia } from "../lib/api/native-delivery";
-import { mediaArtifactSource } from "./media-gallery-model";
 import type { MediaTransfers } from "./media-previews.svelte";
 
 export function nativeMediaTransfers(session: ConnectedSession): MediaTransfers {
@@ -14,7 +13,7 @@ export function nativeMediaTransfers(session: ConnectedSession): MediaTransfers 
     open: (artifact) => openNativeArtifact(content, artifact),
     download: (artifact) => downloadNativeArtifact(content, artifact),
     async prepare(artifact) {
-      const path = await prepareNativeMedia(content, mediaArtifactSource(artifact));
+      const path = await prepareNativeMedia(content, { kind: "artifact", artifactId: artifact.artifact_id });
       return convertFileSrc(path, "dokime-media");
     },
   };

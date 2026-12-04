@@ -20,7 +20,7 @@ import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
 // Local Imports
 import type { CycleSnapshotSource } from "@/features/cycle/snapshot-source";
 import { mapNativeHealth, mapNativeNote } from "@/lib/api/native-annotation-projection";
-import { mapArtifactMetadata, mapExecutionFile } from "@/lib/api/native-content-projection";
+import { mapArtifactMetadata } from "@/lib/api/native-content-projection";
 import { assembleDocument, mapNativeDocument } from "@/lib/api/native-documents";
 import { mapNativeExecution } from "@/lib/api/native-execution-projection";
 import { mapNativeCyclePlan } from "@/lib/api/native-planning-projection";
@@ -144,14 +144,6 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
   const artifacts = capture.artifacts.map((reply) =>
     attachFile(mapArtifactMetadata(required(reply.metadata, "Open Report Artifact")), reply.file, urls),
   );
-  const files = new Map<string, ArtifactRecord[]>();
-  for (const entry of capture.executions) {
-    const id = required(entry.detail?.execution?.summary, "Open Report File Execution").executionId;
-    files.set(
-      id,
-      entry.files.map((reply) => attachFile(mapExecutionFile(id, required(reply.metadata, "Open Report File")), reply.file, urls)),
-    );
-  }
   const cycleTraceability = mapNativeTraceability(
     capture.executions.flatMap((entry) => entry.traceability.flatMap((reply) => reply.snapshots)),
     { cycleId: cycle.cycleId },
@@ -171,7 +163,7 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     health,
     artifacts,
     document: (id) => documents.get(id) ?? null,
-    executionFiles: (id) => (id === null ? [] : (files.get(id) ?? [])),
+    executionArtifacts: (id) => (id === null ? [] : artifacts.filter((artifact) => artifact.scope?.executionId === id)),
     plotPayloads: (id) => ({ plots: id === null ? {} : (plots.get(id) ?? {}) }),
     traceability: (id) => (id === null ? cycleTraceability : (traceability.get(id) ?? null)),
     warnings: metadata.warnings,

@@ -164,12 +164,6 @@ use dokime_protocol::host::content::ArtifactsListRequest;
 use dokime_protocol::host::content::ArtifactsListResponse;
 use dokime_protocol::host::content::ArtifactsWatchRequest;
 use dokime_protocol::host::content::ArtifactsWatchResponse;
-use dokime_protocol::host::content::ExecutionFilesGetRequest;
-use dokime_protocol::host::content::ExecutionFilesGetResponse;
-use dokime_protocol::host::content::ExecutionFilesListRequest;
-use dokime_protocol::host::content::ExecutionFilesListResponse;
-use dokime_protocol::host::content::ExecutionFilesWatchRequest;
-use dokime_protocol::host::content::ExecutionFilesWatchResponse;
 use dokime_protocol::host::evidence::AnnotationOwner;
 use dokime_protocol::host::evidence::AnnotationSelection;
 use dokime_protocol::host::evidence::BucketRequest;
@@ -933,58 +927,6 @@ pub struct ContentArtifactsWatchOptions {
     pub context: CallOptions,
 }
 impl Clone for ContentArtifactsWatchOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            page: self.page.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ContentExecutionFilesGetOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for ContentExecutionFilesGetOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ContentExecutionFilesListOptions {
-    pub at: Option<ReadCut>,
-    pub page: Option<PageRequest>,
-    pub context: CallOptions,
-}
-impl Clone for ContentExecutionFilesListOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            page: self.page.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ContentExecutionFilesWatchOptions {
-    pub at: Option<ReadCut>,
-    pub page: Option<PageRequest>,
-    pub context: CallOptions,
-}
-impl Clone for ContentExecutionFilesWatchOptions {
     fn clone(&self) -> Self {
         Self {
             at: self.at.clone(),
@@ -2986,13 +2928,11 @@ impl Cases {
 #[derive(Clone)]
 pub struct Content {
     pub artifacts: ContentArtifacts,
-    pub execution_files: ContentExecutionFiles,
 }
 impl Content {
     pub fn new(client: ClientTransport) -> Self {
         Self {
             artifacts: ContentArtifacts::new(client.clone()),
-            execution_files: ContentExecutionFiles::new(client.clone()),
         }
     }
 }
@@ -3102,87 +3042,6 @@ impl ContentArtifacts {
             .await
             .map_err(|error| action_error("content.artifacts.watch", error))?;
         let response = response.with_action("content.artifacts.watch");
-        Ok(response)
-    }
-}
-#[derive(Clone)]
-pub struct ContentExecutionFiles {
-    client: ClientTransport,
-}
-impl ContentExecutionFiles {
-    pub fn new(client: ClientTransport) -> Self {
-        Self { client }
-    }
-    pub async fn get(&self, parent: impl Into<String>, name: impl Into<String>) -> Result<ExecutionFilesGetResponse, tonic::Status> {
-        self.get_with(parent, name, ContentExecutionFilesGetOptions::default()).await
-    }
-    pub async fn get_with(
-        &self, parent: impl Into<String>, name: impl Into<String>, options: ContentExecutionFilesGetOptions,
-    ) -> Result<ExecutionFilesGetResponse, tonic::Status> {
-        let value = ExecutionFilesGetRequest {
-            parent: parent.into(),
-            name: name.into(),
-            at: options.at,
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ExecutionFilesGetRequest, ExecutionFilesGetResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.content.ExecutionFiles/Get"),
-                request,
-                ExecutionFilesGetResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("content.execution_files.get", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn list(&self, parent: impl Into<String>) -> Result<ExecutionFilesListResponse, tonic::Status> {
-        self.list_with(parent, ContentExecutionFilesListOptions::default()).await
-    }
-    pub async fn list_with(
-        &self, parent: impl Into<String>, options: ContentExecutionFilesListOptions,
-    ) -> Result<ExecutionFilesListResponse, tonic::Status> {
-        let value = ExecutionFilesListRequest {
-            parent: parent.into(),
-            at: options.at,
-            page: options.page,
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ExecutionFilesListRequest, ExecutionFilesListResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.content.ExecutionFiles/List"),
-                request,
-                ExecutionFilesListResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("content.execution_files.list", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn watch(&self, parent: impl Into<String>) -> Result<Watching<ExecutionFilesWatchResponse>, tonic::Status> {
-        self.watch_with(parent, ContentExecutionFilesWatchOptions::default()).await
-    }
-    pub async fn watch_with(
-        &self, parent: impl Into<String>, options: ContentExecutionFilesWatchOptions,
-    ) -> Result<Watching<ExecutionFilesWatchResponse>, tonic::Status> {
-        let value = ExecutionFilesWatchRequest {
-            parent: parent.into(),
-            at: options.at,
-            page: options.page,
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .watch_known::<ExecutionFilesWatchRequest, ExecutionFilesWatchResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.content.ExecutionFiles/Watch"),
-                request,
-                ExecutionFilesWatchResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("content.execution_files.watch", error))?;
-        let response = response.with_action("content.execution_files.watch");
         Ok(response)
     }
 }
