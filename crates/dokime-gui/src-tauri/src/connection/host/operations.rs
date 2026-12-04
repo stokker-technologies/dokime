@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [158, 50, 103, 56, 232, 43, 78, 106, 48, 194, 11, 207, 139, 120, 249, 64, 31, 20, 209, 209, 48, 195, 100, 37, 86, 83, 70, 162, 185, 196, 149, 131];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [242, 186, 131, 114, 192, 146, 149, 119, 108, 222, 186, 235, 87, 153, 184, 58, 67, 248, 158, 51, 94, 243, 148, 231, 34, 221, 178, 255, 164, 144, 227, 70];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -78,8 +78,6 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.content.Artifacts/Create" => Box::pin(session.call::<host::content::ArtifactsCreateRequest, host::content::ArtifactsCreateResponse>("/dokime.host.v1.content.Artifacts/Create", payload)).await,
         "/dokime.host.v1.content.Artifacts/Get" => Box::pin(session.call::<host::content::ArtifactsGetRequest, host::content::ArtifactsGetResponse>("/dokime.host.v1.content.Artifacts/Get", payload)).await,
         "/dokime.host.v1.content.Artifacts/List" => Box::pin(session.call::<host::content::ArtifactsListRequest, host::content::ArtifactsListResponse>("/dokime.host.v1.content.Artifacts/List", payload)).await,
-        "/dokime.host.v1.content.ExecutionFiles/Get" => Box::pin(session.call::<host::content::ExecutionFilesGetRequest, host::content::ExecutionFilesGetResponse>("/dokime.host.v1.content.ExecutionFiles/Get", payload)).await,
-        "/dokime.host.v1.content.ExecutionFiles/List" => Box::pin(session.call::<host::content::ExecutionFilesListRequest, host::content::ExecutionFilesListResponse>("/dokime.host.v1.content.ExecutionFiles/List", payload)).await,
         "/dokime.host.v1.evidence.HealthEvents/List" => Box::pin(session.call::<host::evidence::HealthEventsListRequest, host::evidence::HealthEventsListResponse>("/dokime.host.v1.evidence.HealthEvents/List", payload)).await,
         "/dokime.host.v1.evidence.Notes/Create" => Box::pin(session.call::<host::evidence::NotesCreateRequest, host::evidence::NotesCreateResponse>("/dokime.host.v1.evidence.Notes/Create", payload)).await,
         "/dokime.host.v1.evidence.Notes/Get" => Box::pin(session.call::<host::evidence::NotesGetRequest, host::evidence::NotesGetResponse>("/dokime.host.v1.evidence.Notes/Get", payload)).await,
@@ -130,7 +128,6 @@ pub(super) async fn watch(session: &Session, path: &str, payload: &[u8]) -> Resu
         "/dokime.host.v1.Status/Watch" => Box::pin(session.watch::<harmos_protocol::host::StatusWatchRequest, host::StatusWatchResponse>("/dokime.host.v1.Status/Watch", payload)).await,
         "/dokime.host.v1.backend.Overview/Watch" => Box::pin(session.watch::<host::backend::OverviewWatchRequest, host::backend::OverviewWatchResponse>("/dokime.host.v1.backend.Overview/Watch", payload)).await,
         "/dokime.host.v1.content.Artifacts/Watch" => Box::pin(session.watch::<host::content::ArtifactsWatchRequest, host::content::ArtifactsWatchResponse>("/dokime.host.v1.content.Artifacts/Watch", payload)).await,
-        "/dokime.host.v1.content.ExecutionFiles/Watch" => Box::pin(session.watch::<host::content::ExecutionFilesWatchRequest, host::content::ExecutionFilesWatchResponse>("/dokime.host.v1.content.ExecutionFiles/Watch", payload)).await,
         "/dokime.host.v1.evidence.HealthEvents/Watch" => Box::pin(session.watch::<host::evidence::HealthEventsWatchRequest, host::evidence::HealthEventsWatchResponse>("/dokime.host.v1.evidence.HealthEvents/Watch", payload)).await,
         "/dokime.host.v1.evidence.Notes/Watch" => Box::pin(session.watch::<host::evidence::NotesWatchRequest, host::evidence::NotesWatchResponse>("/dokime.host.v1.evidence.Notes/Watch", payload)).await,
         "/dokime.host.v1.evidence.Records/Watch" => Box::pin(session.watch::<host::evidence::RecordsWatchRequest, host::evidence::RecordsWatchResponse>("/dokime.host.v1.evidence.Records/Watch", payload)).await,

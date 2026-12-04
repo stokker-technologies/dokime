@@ -1,25 +1,30 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
+  import type { ArtifactMetadata } from "@generated/host/model";
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "@/components/ui/Button.svelte";
-  import { checkpointFileKind, checkpointFileState, checkpointKey, NATIVE_CHECKPOINT_WINDOW_BYTES } from "@/lib/api/native-checkpoints";
-  import { readCheckpointOutput } from "../explore-data-source";
+  import { checkpointKey } from "@/lib/api/native-checkpoints";
+  import { mapContentKind } from "@/lib/api/native-content-projection";
+  import { ARTIFACT_WINDOW_BYTES } from "@/lib/artifact-paging";
+  import type { Wire } from "@/lib/rpc/canonical";
+  import { readCheckpointArtifact } from "../explore-data-source";
   import type { CheckpointProps } from "./checkpoint-view";
+  import CheckpointDownload from "./CheckpointDownload.svelte";
   import ErrorCard from "@/components/ErrorCard.svelte";
   import { failureOf } from "@/lib/notification-details";
 
-  const WINDOW_BYTES = BigInt(NATIVE_CHECKPOINT_WINDOW_BYTES);
-  let { checkpoint, connection, path }: CheckpointProps & { path: string } = $props();
-  let offset = $state(0n);
+  let { checkpoint, connection, artifact }: CheckpointProps & { artifact: Wire<ArtifactMetadata> } = $props();
+  let offset = $state(0);
+  const kind = $derived(mapContentKind(artifact.contentType, artifact.filename));
   const query = createQuery(
     () => {
       const { session } = connection;
       const at = checkpoint;
-      const filename = path;
+      const id = artifact.artifactId;
       const start = offset;
       return {
-        queryKey: ["checkpoint-output", session.generation, checkpointKey(at), filename, start.toString()],
-        queryFn: ({ signal }: { signal: AbortSignal }) => readCheckpointOutput(session, at, filename, start, signal),
+        queryKey: ["checkpoint-artifact", session.generation, checkpointKey(at), id, start],
+        queryFn: ({ signal }: { signal: AbortSignal }) => readCheckpointArtifact(session, at, id, start, signal),
         staleTime: Infinity,
         gcTime: 0,
         retry: false,
@@ -35,30 +40,30 @@
   <ErrorCard failure={failureOf(query.error, "Evidence Unavailable")} onRetry={() => void query.refetch()} />
 {:else}
   {@const file = query.data}
-  {@const end = file.offset + BigInt(file.data.byteLength)}
-  {@const kind = checkpointFileKind(file.kind)}
+  {@const end = file.offset + file.data.byteLength}
   <section class="grid min-w-0 gap-2" aria-label="File Preview">
     <p class="break-all text-sm">
-      {path}
-      · {kind} · {checkpointFileState(file.state)} · bytes {file.offset.toString()}–{end.toString()}
+      {artifact.filename}
+      · {kind} · bytes {file.offset}–{end}
       of
-      {file.observedSizeBytes.toString()}
+      {file.observedSizeBytes}
     </p>
     <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{kind === "text"
           ? new TextDecoder().decode(file.data)
           : Array.from(file.data, (byte) => byte.toString(16).padStart(2, "0")).join(" ")}</pre>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       <Button
         size="sm"
         variant="outline"
-        disabled={offset === 0n}
-        onclick={() => (offset = file.offset > WINDOW_BYTES ? file.offset - WINDOW_BYTES : 0n)}
+        disabled={offset === 0}
+        onclick={() => (offset = Math.max(0, file.offset - ARTIFACT_WINDOW_BYTES))}
       >
         Previous Bytes
       </Button>
       <Button size="sm" variant="outline" disabled={end >= file.observedSizeBytes || !file.data.byteLength} onclick={() => (offset = end)}>
         Next Bytes
       </Button>
+      <CheckpointDownload {checkpoint} {connection} id={artifact.artifactId} name={artifact.filename} />
     </div>
   </section>
 {/if}

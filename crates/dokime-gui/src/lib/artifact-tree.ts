@@ -1,5 +1,6 @@
 import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "@/lib/rpc/canonical";
+import type { ArtifactLifecycle } from "@/lib/types";
 /* ***
  *
  * Dokime
@@ -23,7 +24,7 @@ export type ArtifactTreeInput = {
   downloadHref?: string | null;
   media_type?: string | null;
   content_kind?: "text" | "binary" | "media" | "unknown" | null;
-  stream_state?: "static" | "streaming" | "finalized" | "interrupted" | null;
+  stream_state?: ArtifactLifecycle | null;
   description?: string | null;
   size_bytes?: number | null;
   group_id?: string | null;

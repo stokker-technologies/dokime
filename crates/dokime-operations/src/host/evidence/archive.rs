@@ -267,7 +267,6 @@ fn subject_scope(subject: &EvidenceSubject) -> Result<Identifier> {
 }
 
 async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> {
-    let execution_files = crate::host::content::execution_files(context, execution).await?;
     let files = native_files(context, Scope::Execution(execution).identifier()?).await?;
     let snapshot = crate::host::execution_state::read(context, execution)?;
     let template_label =
@@ -275,7 +274,6 @@ async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> 
     Ok(ArchivedContent {
         template_label,
         files,
-        execution_files,
         ..Default::default()
     })
 }

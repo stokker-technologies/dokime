@@ -44,7 +44,7 @@
     const view = documentView(
       { ...options, document, liveSnapshot: source.runtimeShell },
       {
-        artifacts: source.executionFiles(executionId),
+        artifacts: source.executionArtifacts(executionId),
         notes: source.notes,
         health: source.health,
         records: source.records,

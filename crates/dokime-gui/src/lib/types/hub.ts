@@ -10,6 +10,7 @@
 import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "../rpc/canonical";
 import type { JsonObject } from "../types";
+import type { ArtifactLifecycle } from "./content";
 import type { DocumentViewPayload } from "./document";
 import type { ContractRegistrySnapshot, HubRecord, PromptRequest, Severity } from "./records";
 import type { TelemetryStream } from "./telemetry";
@@ -127,7 +128,7 @@ export type ArtifactRecord = {
   downloadHref?: string | null;
   media_type?: string | null;
   content_kind?: "text" | "binary" | "media" | "unknown" | null;
-  stream_state?: "static" | "streaming" | "finalized" | "interrupted" | null;
+  stream_state?: ArtifactLifecycle | null;
   description?: string | null;
   size_bytes?: number | null;
   group_id?: string | null;
@@ -202,7 +203,6 @@ export type HubRevisionSet = {
   document: number;
   records: number;
   artifacts: number;
-  executionFiles: number;
   notes: number;
   health: number;
   result_summary: number;

@@ -9,39 +9,33 @@
 
 /* Content view models shared by native adapters and the original UI. */
 
-/** Lifecycle of a registered execution file as one bounded read observed it. */
-export type ExecutionFileLifecycle = "static" | "streaming" | "finalized" | "interrupted";
+/** Lifecycle of an artifact: a growing one only gains bytes until it closes complete. */
+export type ArtifactLifecycle = "static" | "streaming" | "finalized";
 
-/** One bounded `ExecutionFiles.Get` window, mapped from the wire. */
-export type ExecutionFileReadWindow = {
+/** One bounded `Files.Read` window of a complete artifact, mapped from the wire. */
+export type ArtifactReadWindow = {
   offset: number;
   observedSizeBytes: number;
   data: Uint8Array;
-  state: ExecutionFileLifecycle;
 };
 
 /** The retained-content identity a follow resumes from at a nonzero offset. */
-export type ExecutionFileIdentity = {
+export type ArtifactIdentity = {
   store: string;
   epoch: string;
   fileId: string;
   executionId: string;
-  relativePath: string;
+  filename: string;
 };
 
-/** One `ExecutionFiles.Get` frame, mapped from the wire. */
-export type ExecutionFileFollowEvent =
+/** One `Files.Watch` frame of a followed artifact, mapped from the wire. */
+export type ArtifactFollowEvent =
   | {
       kind: "metadata";
-      identity: ExecutionFileIdentity;
-      phase: "producing" | "finished" | "abandoned";
+      identity: ArtifactIdentity;
+      phase: "producing" | "finished";
       availableLength: number;
       offset: number;
     }
   | { kind: "chunk"; offset: number; data: Uint8Array }
-  | {
-      kind: "terminal";
-      phase: "finished" | "abandoned";
-      length: number;
-      sha256: string | null;
-    };
+  | { kind: "terminal"; length: number; sha256: string };

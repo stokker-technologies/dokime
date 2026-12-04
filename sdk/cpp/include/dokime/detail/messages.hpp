@@ -8,7 +8,6 @@
 #include "dokime/host/v1/backend/overview.pb.h"
 #include "dokime/host/v1/cases.pb.h"
 #include "dokime/host/v1/content/artifacts.pb.h"
-#include "dokime/host/v1/content/execution_files.pb.h"
 #include "dokime/host/v1/cycles.pb.h"
 #include "dokime/host/v1/documents.pb.h"
 #include "dokime/host/v1/evidence.pb.h"
@@ -307,7 +306,6 @@ inline constexpr auto CAPTURE_GAP_REASON_UNSPECIFIED = static_cast<::dokime::mod
 inline constexpr auto CAPTURE_GAP_REASON_TRUNCATED = static_cast<::dokime::model::v1::CaptureGapReason>(1);
 inline constexpr auto CAPTURE_GAP_REASON_REPLACED = static_cast<::dokime::model::v1::CaptureGapReason>(2);
 inline constexpr auto CAPTURE_GAP_REASON_VANISHED = static_cast<::dokime::model::v1::CaptureGapReason>(3);
-inline constexpr auto CAPTURE_GAP_REASON_RESUME_UNSUPPORTED = static_cast<::dokime::model::v1::CaptureGapReason>(4);
 inline constexpr auto CAPTURE_GAP_REASON_INTERRUPTED = static_cast<::dokime::model::v1::CaptureGapReason>(5);
 using ::dokime::host::v1::FileBatch;
 using ::dokime::host::v1::FileCompletion;
@@ -684,21 +682,6 @@ inline constexpr auto CASE_STATUS_STOPPED = static_cast<::dokime::host::v1::Case
 using ::dokime::host::v1::content::ArtifactsGetResponse;
 using ::dokime::host::v1::content::ArtifactsListResponse;
 using ::dokime::host::v1::content::ArtifactsWatchResponse;
-using ::dokime::host::v1::content::ExecutionFileKind;
-using ::dokime::host::v1::content::ExecutionFileMetadata;
-using ::dokime::host::v1::content::ExecutionFilesGetResponse;
-using ::dokime::host::v1::content::ExecutionFilesListResponse;
-using ::dokime::host::v1::content::ExecutionFileState;
-using ::dokime::host::v1::content::ExecutionFilesWatchResponse;
-inline constexpr auto EXECUTION_FILE_KIND_UNSPECIFIED = static_cast<::dokime::host::v1::content::ExecutionFileKind>(0);
-inline constexpr auto EXECUTION_FILE_KIND_TEXT = static_cast<::dokime::host::v1::content::ExecutionFileKind>(1);
-inline constexpr auto EXECUTION_FILE_KIND_BINARY = static_cast<::dokime::host::v1::content::ExecutionFileKind>(2);
-inline constexpr auto EXECUTION_FILE_KIND_MEDIA = static_cast<::dokime::host::v1::content::ExecutionFileKind>(3);
-inline constexpr auto EXECUTION_FILE_KIND_UNKNOWN = static_cast<::dokime::host::v1::content::ExecutionFileKind>(4);
-inline constexpr auto EXECUTION_FILE_STATE_UNSPECIFIED = static_cast<::dokime::host::v1::content::ExecutionFileState>(0);
-inline constexpr auto EXECUTION_FILE_STATE_STREAMING = static_cast<::dokime::host::v1::content::ExecutionFileState>(1);
-inline constexpr auto EXECUTION_FILE_STATE_FINALIZED = static_cast<::dokime::host::v1::content::ExecutionFileState>(2);
-inline constexpr auto EXECUTION_FILE_STATE_INTERRUPTED = static_cast<::dokime::host::v1::content::ExecutionFileState>(3);
 using ::dokime::host::v1::plots::ContourGrid;
 using ::dokime::host::v1::plots::GridCell;
 using ::dokime::host::v1::plots::GridFrame;

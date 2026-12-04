@@ -26,8 +26,8 @@ import type { RpcError } from "./rpc";
  * `artifact` does not cross IPC as base64 JSON: it is
  * delivered through `desktopArtifactDeliver`'s verified server pull. The
  * support archive does: it is assembled in the webview from
- * `Backend.CollectDiagnostics` frames and so has no artifact, execution-file or
- * cycle id to pull it by, so `diagnostics_bundle` crosses inline under the
+ * `Backend.CollectDiagnostics` frames and so has no artifact or cycle id to pull
+ * it by, so `diagnostics_bundle` crosses inline under the
  * 32 MiB document bound. Its extension is required rather than
  * appended: a `diagnostics_bundle` filename must already name a `.tar`.
  * `json_document` is JSON assembled in the webview, such as an execution's
@@ -50,7 +50,6 @@ export type DesktopSaveDocument = {
  */
 export type ArtifactSource =
   | { kind: "artifact"; artifactId: string }
-  | { kind: "execution_file"; executionId: string; relativePath: string }
   | { kind: "execution_evidence"; executionId: string }
   | { kind: "cycle_evidence"; cycleId: string }
   | { kind: "cycle_report"; cycleId: string; name?: string }

@@ -6,16 +6,7 @@ import * as hostModel from "@generated/host/model";
 
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import type { CapturedRecord, ExecutionDetail } from "@generated/host/model";
-import {
-  ArtifactState,
-  ExecutionFileKind,
-  ExecutionFileState,
-  ExecutionState,
-  ReadCutSchema,
-  ResultStatus,
-  type ExecutionOutcome,
-  type ReadCut,
-} from "@generated/host/model";
+import { ArtifactState, ExecutionState, ReadCutSchema, ResultStatus, type ExecutionOutcome, type ReadCut } from "@generated/host/model";
 
 import { CyclePhase, type CycleSummary } from "@generated/host/model";
 
@@ -32,7 +23,8 @@ import type {
   ExecutionCheckpoint,
   SavedCycleSummary,
 } from "@/lib/types/browse";
-import { readFileReference } from "./native-content";
+import { ARTIFACT_WINDOW_BYTES } from "@/lib/artifact-paging";
+import { openNativeArtifactWindows, readFileReference } from "./native-content";
 import { fetchNativeDocument } from "./native-document-session";
 import { listNativeCycles } from "./native-planning";
 import { mapCyclePhase, mapStepStatus, projectExecutionStatus } from "@/lib/api/native-planning-projection";
@@ -41,14 +33,12 @@ import { NATIVE_MAX_PAGES, NATIVE_PAGE_SIZE, safeNumber, timestampIso } from "@/
 
 /* === Constants === */
 
-export const NATIVE_CHECKPOINT_WINDOW_BYTES = 65_536;
 export const NATIVE_CHECKPOINT_ARTIFACT_BYTES = 33_554_432;
 
 /* === Types === */
 
 type ExecutionStatus = ExecutionState;
 type Severity = hostModel.Severity;
-type ExecutionFileMetadata = Wire<hostModel.ExecutionFileMetadata>;
 type ArtifactMetadata = Wire<hostModel.ArtifactMetadata>;
 export interface NativeCheckpointSession extends SessionIdentity {
   own(dispose: () => void): () => void;
@@ -270,21 +260,16 @@ export async function fetchNativeCheckpointDocument(session: SessionIdentity, ch
 
 export async function fetchNativeCheckpointEvidence(session: SessionIdentity, checkpoint: CheckpointReference, signal?: AbortSignal) {
   const execution = await executionAt(session, checkpoint, signal);
-  const page = (pageToken: string) => ({ pageSize: NATIVE_PAGE_SIZE, pageToken });
-  const outputs = await readPages("Read Checkpoint Files", undefined, async (at, pageToken) => {
-    const reply = await rpc.contentExecutionFilesList(session, { parent: checkpoint.executionIdentifier, at, page: page(pageToken) });
-    return { ...reply, items: reply.files };
-  });
   const artifacts = await readPages("Read Checkpoint Artifacts", undefined, async (at, pageToken) => {
     const reply = await rpc.contentArtifactsList(session, {
       scope: { executionId: checkpoint.executionIdentifier },
       at,
-      page: page(pageToken),
+      page: { pageSize: NATIVE_PAGE_SIZE, pageToken },
     });
     return { ...reply, items: reply.artifacts };
   });
   assertActive(session, signal, "Read Checkpoint Evidence");
-  return { outputs, artifacts, telemetryTables: execution.schemas?.streams.map((schema) => ({ table: schema.stream, schema })) ?? [] };
+  return { artifacts, telemetryTables: execution.schemas?.streams.map((schema) => ({ table: schema.stream, schema })) ?? [] };
 }
 
 export async function fetchNativeCheckpointRecords(
@@ -366,23 +351,17 @@ export async function fetchNativeCheckpointContext(session: SessionIdentity, che
   return { cycle: cycle.cycle, notes, health, prompts, document };
 }
 
-export async function readNativeCheckpointOutput(
+/** One bounded window of a checkpoint's complete artifact. */
+export async function readNativeCheckpointArtifact(
   session: SessionIdentity,
   checkpoint: CheckpointReference,
-  relativePath: string,
-  options: { offset?: bigint; maxBytes?: number } = {},
+  artifactId: string,
+  offset: number,
   signal?: AbortSignal,
 ) {
   await executionAt(session, checkpoint, signal);
-  const item = await rpc.contentExecutionFilesGet(session, { parent: checkpoint.executionIdentifier, name: relativePath });
-  const file = required(item.file, "Read Checkpoint File");
-  const offset = options.offset ?? 0n;
-  const maxBytes = options.maxBytes ?? NATIVE_CHECKPOINT_WINDOW_BYTES;
-  if (offset < 0n || maxBytes < 1 || maxBytes > NATIVE_CHECKPOINT_WINDOW_BYTES) throw new Error("Read Checkpoint File: Invalid Window");
-  const reply = await rpc.filesRead(session, { file, offset, maxBytes: BigInt(maxBytes) });
-  if (reply.data.length > maxBytes || reply.totalLength !== file.length || cutKey(reply.sha256) !== cutKey(file.sha256))
-    throw new Error("Read Checkpoint File: Invalid Range or Digest");
-  return { ...required(item.metadata, "Read Checkpoint File Metadata"), offset, data: reply.data, observedSizeBytes: reply.totalLength };
+  const read = await openNativeArtifactWindows(session, artifactId);
+  return read(offset, ARTIFACT_WINDOW_BYTES);
 }
 
 export async function downloadNativeCheckpointArtifact(
@@ -435,40 +414,6 @@ function mapResultStatus(status: ResultStatus | undefined): "pending" | "passed"
       return "cancelled";
     default:
       return "pending";
-  }
-}
-
-export function checkpointFileLabel(file: ExecutionFileMetadata): string {
-  return `${file.relativePath} · ${file.sizeBytes.toString()} bytes · ${fileStateLabel(file.state)}`;
-}
-
-export function checkpointFileKind(kind: ExecutionFileKind | undefined): "text" | "binary" | "media" | "unknown" {
-  switch (kind) {
-    case ExecutionFileKind.TEXT:
-      return "text";
-    case ExecutionFileKind.BINARY:
-      return "binary";
-    case ExecutionFileKind.MEDIA:
-      return "media";
-    default:
-      return "unknown";
-  }
-}
-
-export function checkpointFileState(state: ExecutionFileState | undefined): string {
-  return fileStateLabel(state);
-}
-
-function fileStateLabel(state: ExecutionFileState | undefined): string {
-  switch (state) {
-    case ExecutionFileState.STREAMING:
-      return "streaming";
-    case ExecutionFileState.FINALIZED:
-      return "finalized";
-    case ExecutionFileState.INTERRUPTED:
-      return "interrupted";
-    default:
-      return "unspecified";
   }
 }
 

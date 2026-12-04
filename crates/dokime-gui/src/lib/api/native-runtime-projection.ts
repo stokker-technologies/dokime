@@ -150,7 +150,6 @@ function revisions(revision: number): HubLiveState["revisions"] {
     document: revision,
     records: revision,
     artifacts: revision,
-    executionFiles: revision,
     notes: revision,
     health: revision,
     result_summary: revision,

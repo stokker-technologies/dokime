@@ -324,41 +324,6 @@ pub(super) async fn collect(
             }
         }
         tracing::debug!(phase = "traceability", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
-        let phase = Instant::now();
-        let mut at = None;
-        let mut token = String::new();
-        loop {
-            let reply = crate::host::content::execution_files::list::handle(
-                context,
-                content::ExecutionFilesListRequest {
-                    parent: id.clone(),
-                    at: at.clone(),
-                    page: Some(PageRequest { page_token: token, ..Default::default() }),
-                },
-            )
-            .await?;
-            at = reply.resolved_at;
-            token = reply.next_page_token;
-            for file in reply.files {
-                let reply = crate::host::content::execution_files::get::handle(
-                    context,
-                    content::ExecutionFilesGetRequest {
-                        parent: id.clone(),
-                        name: file.relative_path,
-                        ..Default::default()
-                    },
-                )
-                .await?;
-                if let Some(file) = &reply.file {
-                    capture.files.push(read_file(context, file).await?);
-                }
-                captured.files.push(reply);
-            }
-            if token.is_empty() {
-                break;
-            }
-        }
-        tracing::debug!(phase = "execution_files", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
         capture.executions.push(captured);
     }
     if execution.is_none() && !cuts.is_empty() {

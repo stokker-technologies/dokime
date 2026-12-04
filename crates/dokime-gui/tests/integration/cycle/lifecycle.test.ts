@@ -40,7 +40,7 @@ import { observeRuntime } from "@/app/live/runtime-stream";
 import { toast } from "@/lib/notifications";
 import { normalizeRpcError } from "@/lib/rpc/errors";
 import { hubStore } from "@/stores/hub-store";
-import { fetchNativeArtifactBytes } from "@/lib/api/native-content";
+import { readFileReference } from "@/lib/api/native-content";
 import { openNativeExecutionProgressStream, openNativeRuntimeStream } from "@/lib/api/native-observation";
 import { previewNativeTestCycle } from "@/lib/api/native-planning";
 import { fetchNativePendingPrompts, respondNativePrompt } from "@/lib/api/native-prompts";
@@ -607,9 +607,6 @@ test("Artifact Ranges Require a Stable Cut and Verified Digest", async () => {
   const at = { positions: [{ history: { store: "files", epoch: "one" }, sequence: 1n }] };
   let corrupt = false;
   fixture.extra.mockImplementation(async (path, request) => {
-    if (path === "/dokime.host.v1.content.Artifacts/Get") {
-      return { file: { length: 4n, sha256: digest }, resolvedAt: at };
-    }
     if (path === "/dokime.host.v1.Files/Get") {
       return { file: { length: 4n, sha256: digest }, chunkBytes: 2n, messageBytes: 1024n, resolvedAt: at };
     }
@@ -619,10 +616,10 @@ test("Artifact Ranges Require a Stable Cut and Verified Digest", async () => {
     const selected = corrupt ? new Uint8Array([4, 3, 2, 1]) : data;
     return { data: selected.slice(Number(request.offset), Number(request.offset) + 2), totalLength: 4n, sha256: digest, resolvedAt: at };
   });
-  const owned = { ...session, own: () => () => undefined };
-  assert.deepEqual(await fetchNativeArtifactBytes(owned, "attachment"), data);
+  const file = { length: 4n, sha256: digest };
+  assert.deepEqual(await readFileReference(session, file), data);
   corrupt = true;
-  await assert.rejects(fetchNativeArtifactBytes(owned, "attachment"));
+  await assert.rejects(readFileReference(session, file));
 });
 
 test("Default Execution Documents Preserve Ordered Frames Across Unary Pages", async () => {
@@ -719,24 +716,20 @@ test("Checkpoint View Reads Continue With the Cut the Host Returned", async () =
       return { execution: { seal: checkpoint.version, summary: { executionId: "run" } } };
     }
     cuts[path] = [...(cuts[path] ?? []), request.at];
-    if (path === "/dokime.host.v1.content.ExecutionFiles/List") {
-      return {
-        files: [{ relativePath: request.page.pageToken ? "b.txt" : "a.txt" }],
-        resolvedAt: view,
-        nextPageToken: request.page.pageToken ? "" : "next",
-      };
-    }
     assert.equal(path, "/dokime.host.v1.content.Artifacts/List");
-    return { artifacts: [], resolvedAt: view };
+    return {
+      artifacts: [{ artifactId: request.page.pageToken ? "b" : "a", filename: request.page.pageToken ? "b.txt" : "a.txt" }],
+      resolvedAt: view,
+      nextPageToken: request.page.pageToken ? "" : "next",
+    };
   });
   const evidence = await fetchNativeCheckpointEvidence(session, checkpoint);
-  assert.equal(evidence.outputs.length, 2);
+  assert.equal(evidence.artifacts.length, 2);
   // A View Is Selected By Its First Page And Continued Only With Its Returned Cut.
   assert.deepEqual(
-    cuts["/dokime.host.v1.content.ExecutionFiles/List"]?.map((at) => (at ? toJson(ReadCutSchema, at as never) : null)),
+    cuts["/dokime.host.v1.content.Artifacts/List"]?.map((at) => (at ? toJson(ReadCutSchema, at as never) : null)),
     [null, toJson(ReadCutSchema, create(ReadCutSchema, view))],
   );
-  assert.deepEqual(cuts["/dokime.host.v1.content.Artifacts/List"], [undefined]);
 });
 
 test("Notes Publish Through Canonical Owner and Keep Their Mutation Identity", async () => {

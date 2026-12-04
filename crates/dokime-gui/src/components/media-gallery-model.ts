@@ -21,8 +21,7 @@ import type { EvidenceScope } from "@generated/host/model";
 
 // Local Imports
 import type { Wire } from "@/lib/rpc/canonical";
-import type { ExecutionFileLifecycle } from "@/lib/types";
-import type { ArtifactSource } from "../lib/contracts/delivery";
+import type { ArtifactLifecycle } from "@/lib/types";
 import type { MediaArtifactKind } from "../lib/media";
 
 /* === Re-Exports === */
@@ -42,7 +41,7 @@ export type MediaGalleryArtifact = {
   media_type?: string | null;
   description?: string | null;
   size_bytes?: number | null;
-  stream_state?: ExecutionFileLifecycle | null;
+  stream_state?: ArtifactLifecycle | null;
   group_id?: string | null;
   group_label?: string | null;
   scope?: Wire<EvidenceScope> | null;
@@ -102,25 +101,6 @@ export function mediaBlobType(artifact: MediaGalleryArtifact): string | null {
 
 function safeMediaType(value: string): boolean {
   return SAFE_IMAGE_TYPES.has(value) || SAFE_VIDEO_TYPES.has(value) || SAFE_AUDIO_TYPES.has(value);
-}
-
-export function isNativeArtifactSource(artifact: MediaGalleryArtifact): boolean {
-  if (artifact.group_id === "execution-files") {
-    return Boolean(artifact.scope?.executionId?.trim() && artifact.path.trim());
-  }
-  return true;
-}
-
-/** Route registry artifacts and execution-file snapshots to their distinct verified pull source. */
-export function mediaArtifactSource(artifact: MediaGalleryArtifact): ArtifactSource {
-  if (artifact.group_id === "execution-files") {
-    const executionId = artifact.scope?.executionId?.trim();
-    if (!executionId) {
-      throw new Error("Execution media requires a test execution scope.");
-    }
-    return { kind: "execution_file", executionId, relativePath: artifact.path };
-  }
-  return { kind: "artifact", artifactId: artifact.artifact_id };
 }
 
 /* === Private Functions === */

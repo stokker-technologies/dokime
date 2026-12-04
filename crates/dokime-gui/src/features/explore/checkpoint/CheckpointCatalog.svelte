@@ -4,10 +4,9 @@
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "@/components/ui/Button.svelte";
   import SelectField from "@/components/ui/SelectField.svelte";
-  import { checkpointArtifactLabel, checkpointFileLabel, checkpointKey } from "@/lib/api/native-checkpoints";
+  import { checkpointArtifactLabel, checkpointKey } from "@/lib/api/native-checkpoints";
   import { fetchCheckpointEvidence } from "../explore-data-source";
   import type { CheckpointProps } from "./checkpoint-view";
-  import CheckpointDownload from "./CheckpointDownload.svelte";
   import CheckpointFilePreview from "./CheckpointFilePreview.svelte";
   import CheckpointTelemetryRows from "./CheckpointTelemetryRows.svelte";
   import ErrorCard from "@/components/ErrorCard.svelte";
@@ -15,7 +14,7 @@
 
   let { checkpoint, connection, panel }: CheckpointProps & { panel: "Telemetry" | "Files" } = $props();
   const client = () => connection.queryClient;
-  let selectedFile = $state<string | null>(null);
+  let selectedId = $state<string | null>(null);
   let selectedTable = $state<string | null>(null);
   const streamId = $props.id();
 
@@ -38,6 +37,7 @@
     })) ?? [],
   );
   const table = $derived(selectedTable ?? streams[0]?.value);
+  const selected = $derived(query.data?.artifacts.find((artifact) => artifact.artifactId === selectedId));
 </script>
 
 {#if query.isPending}
@@ -66,35 +66,28 @@
     </div>
   {:else}
     <div class="grid min-w-0 gap-3">
-      <h3 class="font-medium">Output Files</h3>
-      {#if !query.data.outputs.length}
-        <p>No output files.</p>
-      {/if}
-      {#each query.data.outputs as file (file.relativePath)}
-        <Button
-          class="h-auto justify-start whitespace-normal break-all"
-          variant="outline"
-          onclick={() => (selectedFile = file.relativePath)}
-        >
-          {checkpointFileLabel(file)}
-        </Button>
-      {/each}
-      {#if selectedFile}
-        {#key selectedFile}
-          <CheckpointFilePreview {checkpoint} {connection} path={selectedFile} />
-        {/key}
-      {/if}
-      <h3 class="font-medium">Attachments</h3>
+      <h3 class="font-medium">Files</h3>
       {#if !query.data.artifacts.length}
-        <p>No attachments.</p>
+        <p>No files.</p>
       {/if}
       {#each query.data.artifacts as artifact (artifact.artifactId)}
         {#if artifact.state === ArtifactState.COMPLETE}
-          <CheckpointDownload {checkpoint} {connection} id={artifact.artifactId} name={artifact.filename} />
+          <Button
+            class="h-auto justify-start whitespace-normal break-all"
+            variant="outline"
+            onclick={() => (selectedId = artifact.artifactId)}
+          >
+            {checkpointArtifactLabel(artifact)}
+          </Button>
         {:else}
           <p>{checkpointArtifactLabel(artifact)}</p>
         {/if}
       {/each}
+      {#if selected}
+        {#key selected.artifactId}
+          <CheckpointFilePreview {checkpoint} {connection} artifact={selected} />
+        {/key}
+      {/if}
     </div>
   {/if}
 {/if}

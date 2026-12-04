@@ -38,7 +38,6 @@ use crate::{Error, Evidence, Execution, Report, Result, StatisticsRead, Store};
 use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
-use dokime_protocol::host::content::ExecutionFileMetadata;
 use dokime_protocol::host::evidence::OperatorNote;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::model::{ArtifactMetadata, MapValue, RecordContracts, origin};
@@ -63,8 +62,6 @@ pub struct ArchivedContent {
     /// Original StoredArtifact protobuf bytes retained by the content owner.
     pub artifacts: Vec<Vec<u8>>,
 
-    pub execution_files: Vec<StoredExecutionFile>,
-
     pub notes: Vec<OperatorNote>,
 
     pub report: Option<ArchivedNativeFile>,
@@ -76,7 +73,6 @@ struct ArchivedExecution {
     seal: Vec<u8>,
     reports: Vec<Report>,
     artifacts: Vec<StoredArtifact>,
-    files: Vec<StoredExecutionFile>,
     notes: Vec<OperatorNote>,
 }
 
@@ -96,15 +92,6 @@ pub struct StoredArtifact {
 
     #[prost(message, optional, tag = "3")]
     pub upload: Option<Upload>,
-}
-
-#[derive(Clone, PartialEq, Message)]
-pub struct StoredExecutionFile {
-    #[prost(message, optional, tag = "1")]
-    pub metadata: Option<ExecutionFileMetadata>,
-
-    #[prost(message, optional, tag = "2")]
-    pub file: Option<FileReference>,
 }
 
 /* === Enums === */
@@ -209,7 +196,6 @@ impl Store {
     ) -> Result<Vec<serde_json::Value>> {
         content.files.sort_by_cached_key(|file| file.reference.encode_to_vec());
         content.artifacts.sort();
-        content.execution_files.sort_by_cached_key(Message::encode_to_vec);
         content.notes.sort_by(|left, right| left.note_id.cmp(&right.note_id));
         let metadata = self.execution_archive(execution, &content)?;
         let timestamp = metadata
@@ -231,7 +217,7 @@ impl Store {
         })? {
             let (id, stream, length, sha256) = row?;
             let member = format!("{prefix}telemetry/{}.arrow", stream.replace('.', "-"));
-            crate::validate_execution_path(&member)?;
+            crate::content_name::validate_member_path(&member)?;
             let path = crate::telemetry::catalog::path(self.database.parent().unwrap(), &id)?;
             entries.push(write_file(archive, &member, options.clone(), &path, length, &sha256)?);
         }
@@ -296,7 +282,6 @@ impl Store {
             seal,
             reports,
             artifacts: content.artifacts.iter().map(|bytes| Ok(StoredArtifact::decode(bytes.as_slice())?)).collect::<Result<Vec<_>>>()?,
-            files: content.execution_files.clone(),
             notes: content.notes.clone(),
         })
     }
@@ -426,7 +411,6 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
         "parameters",
         "outcome",
         "artifacts",
-        "files",
         "execution",
         "execution-failures",
         "stream-failures",
@@ -532,9 +516,6 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
     }
     for artifact in &archive.artifacts {
         kinds.get_mut("artifacts").unwrap().push(artifact_projection(artifact)?);
-    }
-    for file in &archive.files {
-        kinds.get_mut("files").unwrap().push(serde_json::json!({"metadata":file.metadata.as_ref().map(|metadata| project_message("dokime.host.v1.content.ExecutionFileMetadata", &metadata.encode_to_vec())).transpose()?}));
     }
     if let Some(outcome) = &execution.outcome {
         kinds.get_mut("outcome").unwrap().push(project_message("dokime.host.v1.ExecutionOutcome", &outcome.encode_to_vec())?);
@@ -777,7 +758,6 @@ mod tests {
             "documents",
             "execution",
             "execution-failures",
-            "files",
             "logs",
             "notes",
             "outcome",
@@ -913,7 +893,6 @@ mod tests {
             seal: Vec::new(),
             reports: Vec::new(),
             artifacts: Vec::new(),
-            files: Vec::new(),
         };
         let projection = evidence_projection(&archive)?;
         assert_eq!(projection["records"][0]["payload"]["payload"]["unsigned_integer"], u64::MAX);

@@ -107,10 +107,6 @@ pub enum ArtifactSource {
     Artifact {
         artifact_id: String,
     },
-    ExecutionFile {
-        execution_id: String,
-        relative_path: String,
-    },
     ExecutionEvidence {
         execution_id: String,
     },

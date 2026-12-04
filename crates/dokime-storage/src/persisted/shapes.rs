@@ -188,14 +188,6 @@ pub struct Artifact {
 }
 
 #[derive(harmos_domain::Message, Clone, Debug, PartialEq)]
-pub struct ExecutionFile {
-    pub key: String,
-    pub scope: Identifier,
-    pub logical_path: String,
-    pub file: Protobuf,
-}
-
-#[derive(harmos_domain::Message, Clone, Debug, PartialEq)]
 pub struct Preview {
     pub key: String,
     pub scope: Identifier,
@@ -230,7 +222,6 @@ object!(Document, "dokime.document", ["execution"]);
 object!(PreparedReport, "dokime.prepared-report", ["execution", "cycle"]);
 object!(Report, "dokime.report", ["execution", "cycle"]);
 object!(Artifact, "dokime.artifact", ["execution", "cycle"]);
-object!(ExecutionFile, "dokime.execution-file", ["execution"]);
 object!(Preview, "dokime.preview", ["execution"]);
 
 /* === Public Functions === */
@@ -249,7 +240,6 @@ pub fn catalog() -> ObjectCatalog {
         .entry(ObjectDefinition::of::<PreparedReport>())
         .entry(ObjectDefinition::of::<Report>())
         .entry(ObjectDefinition::of::<Artifact>())
-        .entry(ObjectDefinition::of::<ExecutionFile>())
         .entry(ObjectDefinition::of::<Preview>())
 }
 

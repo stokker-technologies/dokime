@@ -44,13 +44,13 @@ namespace Dokime;
             "bhgDIAEoDjIhLmRva2ltZS5tb2RlbC52MS5DYXB0dXJlR2FwUmVhc29uUgZy",
             "ZWFzb24qbgoORmlsZVJ1bGVBY3Rpb24SIAocRklMRV9SVUxFX0FDVElPTl9V",
             "TlNQRUNJRklFRBAAEhwKGEZJTEVfUlVMRV9BQ1RJT05fSU5DTFVERRABEhwK",
-            "GEZJTEVfUlVMRV9BQ1RJT05fRVhDTFVERRACKukBChBDYXB0dXJlR2FwUmVh",
+            "GEZJTEVfUlVMRV9BQ1RJT05fRVhDTFVERRACKusBChBDYXB0dXJlR2FwUmVh",
             "c29uEiIKHkNBUFRVUkVfR0FQX1JFQVNPTl9VTlNQRUNJRklFRBAAEiAKHENB",
             "UFRVUkVfR0FQX1JFQVNPTl9UUlVOQ0FURUQQARIfChtDQVBUVVJFX0dBUF9S",
             "RUFTT05fUkVQTEFDRUQQAhIfChtDQVBUVVJFX0dBUF9SRUFTT05fVkFOSVNI",
-            "RUQQAxIpCiVDQVBUVVJFX0dBUF9SRUFTT05fUkVTVU1FX1VOU1VQUE9SVEVE",
-            "EAQSIgoeQ0FQVFVSRV9HQVBfUkVBU09OX0lOVEVSUlVQVEVEEAVCCaoCBkRv",
-            "a2ltZWIGcHJvdG8z"));
+            "RUQQAxIiCh5DQVBUVVJFX0dBUF9SRUFTT05fSU5URVJSVVBURUQQBSIECAQQ",
+            "BColQ0FQVFVSRV9HQVBfUkVBU09OX1JFU1VNRV9VTlNVUFBPUlRFREIJqgIG",
+            "RG9raW1lYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.FileRuleAction), typeof(global::Dokime.CaptureGapReason), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -78,7 +78,6 @@ namespace Dokime;
     [pbr::OriginalName("CAPTURE_GAP_REASON_TRUNCATED")] Truncated = 1,
     [pbr::OriginalName("CAPTURE_GAP_REASON_REPLACED")] Replaced = 2,
     [pbr::OriginalName("CAPTURE_GAP_REASON_VANISHED")] Vanished = 3,
-    [pbr::OriginalName("CAPTURE_GAP_REASON_RESUME_UNSUPPORTED")] ResumeUnsupported = 4,
     [pbr::OriginalName("CAPTURE_GAP_REASON_INTERRUPTED")] Interrupted = 5,
   }
 

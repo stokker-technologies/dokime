@@ -7,7 +7,6 @@ from dokime_sdk._generated.proto.host.v1 import backend_pb2 as _backend_pb2
 from dokime_sdk._generated.proto.host.v1.backend import overview_pb2 as _overview_pb2
 from dokime_sdk._generated.proto.host.v1 import cases_pb2 as _cases_pb2
 from dokime_sdk._generated.proto.host.v1.content import artifacts_pb2 as _artifacts_pb2
-from dokime_sdk._generated.proto.host.v1.content import execution_files_pb2 as _execution_files_pb2
 from dokime_sdk._generated.proto.host.v1 import cycles_pb2 as _cycles_pb2
 from dokime_sdk._generated.proto.host.v1 import documents_pb2 as _documents_pb2
 from dokime_sdk._generated.proto.host.v1.evidence import health_events_pb2 as _health_events_pb2
@@ -191,7 +190,6 @@ class ReportExecution(_message.Message, metaclass=GeneratedProtocolMessageType):
     DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     PLOTS_FIELD_NUMBER: _ClassVar[int]
     TRACEABILITY_FIELD_NUMBER: _ClassVar[int]
-    FILES_FIELD_NUMBER: _ClassVar[int]
     SCHEMAS_FIELD_NUMBER: _ClassVar[int]
     detail: _executions_pb2.ExecutionsGetResponse
     inputs: _executions_pb2.ExecutionsParametersResponse
@@ -200,9 +198,8 @@ class ReportExecution(_message.Message, metaclass=GeneratedProtocolMessageType):
     document: _documents_pb2.DocumentsGetResponse
     plots: _snapshots_pb2.SnapshotsListResponse
     traceability: _containers.RepeatedCompositeFieldContainer[_traceability_pb2.TraceabilityGetResponse]
-    files: _containers.RepeatedCompositeFieldContainer[_execution_files_pb2.ExecutionFilesGetResponse]
     schemas: _containers.RepeatedCompositeFieldContainer[_schemas_pb2.SchemasGetResponse]
-    def __init__(self, detail: _Optional[_Union[_executions_pb2.ExecutionsGetResponse, _Mapping]] = ..., inputs: _Optional[_Union[_executions_pb2.ExecutionsParametersResponse, _Mapping]] = ..., outputs: _Optional[_Union[_executions_pb2.ExecutionsParametersResponse, _Mapping]] = ..., steps: _Optional[_Union[_executions_pb2.ExecutionsStepsResponse, _Mapping]] = ..., document: _Optional[_Union[_documents_pb2.DocumentsGetResponse, _Mapping]] = ..., plots: _Optional[_Union[_snapshots_pb2.SnapshotsListResponse, _Mapping]] = ..., traceability: _Optional[_Iterable[_Union[_traceability_pb2.TraceabilityGetResponse, _Mapping]]] = ..., files: _Optional[_Iterable[_Union[_execution_files_pb2.ExecutionFilesGetResponse, _Mapping]]] = ..., schemas: _Optional[_Iterable[_Union[_schemas_pb2.SchemasGetResponse, _Mapping]]] = ...) -> None: ...
+    def __init__(self, detail: _Optional[_Union[_executions_pb2.ExecutionsGetResponse, _Mapping]] = ..., inputs: _Optional[_Union[_executions_pb2.ExecutionsParametersResponse, _Mapping]] = ..., outputs: _Optional[_Union[_executions_pb2.ExecutionsParametersResponse, _Mapping]] = ..., steps: _Optional[_Union[_executions_pb2.ExecutionsStepsResponse, _Mapping]] = ..., document: _Optional[_Union[_documents_pb2.DocumentsGetResponse, _Mapping]] = ..., plots: _Optional[_Union[_snapshots_pb2.SnapshotsListResponse, _Mapping]] = ..., traceability: _Optional[_Iterable[_Union[_traceability_pb2.TraceabilityGetResponse, _Mapping]]] = ..., schemas: _Optional[_Iterable[_Union[_schemas_pb2.SchemasGetResponse, _Mapping]]] = ...) -> None: ...
 
 @final
 class ReportFile(_message.Message, metaclass=GeneratedProtocolMessageType):

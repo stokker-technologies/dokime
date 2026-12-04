@@ -17,7 +17,7 @@
   import { failureOf, type NotificationFailure } from "../lib/notification-details";
   import ErrorCard from "./ErrorCard.svelte";
   import MediaGalleryCard from "./MediaGalleryCard.svelte";
-  import { isNativeArtifactSource, mediaBlobType, type MediaGalleryProps } from "./media-gallery-model";
+  import { mediaBlobType, type MediaGalleryProps } from "./media-gallery-model";
   import { mediaPreviews, type MediaTransfers } from "./media-previews.svelte";
   import { buttonVariants } from "./ui/button-variants";
   import Button from "./ui/Button.svelte";
@@ -48,7 +48,7 @@
       ...artifact,
       href: artifact.href ?? artifact.downloadHref ?? preview.get(artifact.artifact_id)?.url ?? null,
       downloadHref: artifact.downloadHref ?? artifact.href ?? null,
-      nativeTransfer: Boolean(transfers && !artifact.href && !artifact.downloadHref && isNativeArtifactSource(artifact)),
+      nativeTransfer: Boolean(transfers && !artifact.href && !artifact.downloadHref),
     })),
   );
   const selected = $derived(resolved.find((artifact) => artifact.artifact_id === selectedId));

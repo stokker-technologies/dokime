@@ -185,7 +185,7 @@ pub async fn recover(context: &Context) -> Result<()> {
 
 /// Each Growing Artifact in `artifacts` Takes Its Live Size, Read From Its Upload Now; One That Closed Since Takes Its Final Record.
 pub(crate) async fn overlay(context: &Context, artifacts: &mut [ArtifactMetadata]) -> Result<()> {
-    if !artifacts.iter().any(|artifact| growing_state(artifact)) {
+    if !artifacts.iter().any(growing_state) {
         return Ok(());
     }
     let newest = artifact_records(context)

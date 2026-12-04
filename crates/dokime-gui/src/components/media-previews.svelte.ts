@@ -2,7 +2,7 @@
 import { untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { failureOf, type NotificationFailure } from "../lib/notification-details";
-import { artifactContentKey, isNativeArtifactSource, mediaBlobType, type MediaGalleryArtifact } from "./media-gallery-model";
+import { artifactContentKey, mediaBlobType, type MediaGalleryArtifact } from "./media-gallery-model";
 
 export type MediaTransfers = {
   generation: string;
@@ -62,7 +62,7 @@ export function mediaPreviews(
     if (transfers) {
       for (const artifact of artifacts) {
         const id = artifact.artifact_id;
-        if (!requested.has(id) || artifact.href || artifact.downloadHref || !isNativeArtifactSource(artifact) || !mediaBlobType(artifact)) {
+        if (!requested.has(id) || artifact.href || artifact.downloadHref || !mediaBlobType(artifact)) {
           continue;
         }
         const key = artifactContentKey(artifact);

@@ -14,18 +14,17 @@ import {
   fetchNativeCheckpointRecords,
   fetchNativeCheckpointTelemetry,
   fetchNativeExecutionPage,
-  NATIVE_CHECKPOINT_WINDOW_BYTES,
   type NativeExecutionSelection,
-  readNativeCheckpointOutput,
+  readNativeCheckpointArtifact,
 } from "@/lib/api/native-checkpoints";
 
 type CheckpointEvidence = Awaited<ReturnType<typeof fetchNativeCheckpointEvidence>>;
 type CheckpointRecordPage = Awaited<ReturnType<typeof fetchNativeCheckpointRecords>>;
 type CheckpointTelemetryPage = Awaited<ReturnType<typeof fetchNativeCheckpointTelemetry>>;
 type CheckpointContext = Awaited<ReturnType<typeof fetchNativeCheckpointContext>>;
-type ExecutionFileWindow = Awaited<ReturnType<typeof readNativeCheckpointOutput>>;
 
 import type { SessionIdentity } from "@/lib/rpc/transport";
+import type { ArtifactReadWindow } from "@/lib/types";
 import type {
   ExecutionBrowseCycle,
   ExecutionBrowseEntry,
@@ -77,14 +76,14 @@ export function fetchCheckpointContext(
 ): Promise<CheckpointContext> {
   return fetchNativeCheckpointContext(session, checkpoint, signal);
 }
-export function readCheckpointOutput(
+export function readCheckpointArtifact(
   session: SessionIdentity,
   checkpoint: ExecutionCheckpoint,
-  relativePath: string,
-  offset: bigint,
+  artifactId: string,
+  offset: number,
   signal?: AbortSignal,
-): Promise<ExecutionFileWindow> {
-  return readNativeCheckpointOutput(session, checkpoint, relativePath, { offset, maxBytes: NATIVE_CHECKPOINT_WINDOW_BYTES }, signal);
+): Promise<ArtifactReadWindow> {
+  return readNativeCheckpointArtifact(session, checkpoint, artifactId, offset, signal);
 }
 /** The one suite label every entry of this cycle agrees on, or its identifier. */
 function suiteTitle(entries: ExecutionBrowseEntry[], cycleId: string): string {

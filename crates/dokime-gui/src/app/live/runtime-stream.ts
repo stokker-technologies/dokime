@@ -56,15 +56,15 @@ export function observeRuntime(session: ConnectedSession): () => void {
     if (!active || !session.identity.isCurrent()) {
       return;
     }
-    await queryClient.invalidateQueries({ queryKey: [...workflowQueryKeys.all, "execution-files"] }, { cancelRefetch: false });
+    await queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() }, { cancelRefetch: false });
   });
   const fileRefresh = createEvidenceRefresh(() => {
-    const ensureTrailing = queryClient.isFetching({ queryKey: [...workflowQueryKeys.all, "execution-files"] }) > 0;
+    const ensureTrailing = queryClient.isFetching({ queryKey: workflowQueryKeys.artifacts() }) > 0;
     void fileCoordinator.request({ ensureTrailing }).catch((error: unknown) => {
       if (!active || !session.identity.isCurrent()) {
         return;
       }
-      toast.error(failureOf(error, "Execution Files Failed"), { context: "background" });
+      toast.error(failureOf(error, "Execution Artifacts Failed"), { context: "background" });
     });
   }, GUI_FILE_REFRESH_MS);
   const documentRefresh = createEvidenceRefresh(() => {

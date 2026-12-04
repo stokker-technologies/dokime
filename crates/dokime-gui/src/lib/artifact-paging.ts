@@ -7,7 +7,7 @@
  * ***
  */
 
-/* Bounded paging and follow bookkeeping for registered execution files.
+/* Bounded paging and follow bookkeeping for artifacts.
 
    This module owns the published read bound and stays free of runtime imports:
    the transport is injected, so the same logic runs under the node test runner
@@ -15,36 +15,35 @@
 
 /* === Local Imports === */
 
-import type { ExecutionFileFollowEvent, ExecutionFileIdentity, ExecutionFileLifecycle, ExecutionFileReadWindow } from "@/lib/types";
+import type { ArtifactFollowEvent, ArtifactIdentity, ArtifactReadWindow } from "@/lib/types";
 
 /* === Constants === */
 
 const GUI_FILE_WINDOW_BYTES = 65_536;
 
-/** The contract's bound on one `ReadExecutionFile` window and one follow chunk. */
-export const EXECUTION_FILE_WINDOW_BYTES = GUI_FILE_WINDOW_BYTES;
+/** The contract's bound on one `Files.Read` window and one follow chunk. */
+export const ARTIFACT_WINDOW_BYTES = GUI_FILE_WINDOW_BYTES;
 
 /* === Types === */
 
-export type ReadExecutionFileWindow = (offset: number, maxBytes: number) => Promise<ExecutionFileReadWindow>;
+export type ReadArtifactWindow = (offset: number, maxBytes: number) => Promise<ArtifactReadWindow>;
 
 /** The contiguous bytes one paged read retained, and why it stopped. */
-export type ExecutionFilePage = {
+export type ArtifactPage = {
   startOffset: number;
   nextOffset: number;
   observedSizeBytes: number;
   data: Uint8Array;
-  state: ExecutionFileLifecycle;
   stop: "complete" | "budget" | "stalled";
   requests: number;
 };
 
 /** Where a follow stands after the frames it has accepted so far. */
-export type ExecutionFileFollowCursor = {
-  identity: ExecutionFileIdentity | null;
+export type ArtifactFollowCursor = {
+  identity: ArtifactIdentity | null;
   offset: number;
   availableLength: number;
-  phase: "connecting" | "producing" | "finished" | "abandoned";
+  phase: "connecting" | "producing" | "finished";
 };
 
 /* === Public Functions === */
@@ -55,15 +54,15 @@ export type ExecutionFileFollowCursor = {
  * window before the observed end stops the read as `stalled` rather than
  * asking again, so a server that cannot make progress is never polled in a loop.
  */
-export async function pageExecutionFile(
-  read: ReadExecutionFileWindow,
+export async function pageArtifact(
+  read: ReadArtifactWindow,
   { offset = 0, budgetBytes }: { offset?: number; budgetBytes: number },
-): Promise<ExecutionFilePage> {
+): Promise<ArtifactPage> {
   if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new RangeError("execution file offset is invalid");
+    throw new RangeError("artifact offset is invalid");
   }
   if (!Number.isSafeInteger(budgetBytes) || budgetBytes < 1) {
-    throw new RangeError("execution file read budget is invalid");
+    throw new RangeError("artifact read budget is invalid");
   }
 
   // Phase: First Window Establishes Where The Server Actually Started
@@ -73,26 +72,24 @@ export async function pageExecutionFile(
   let startOffset = offset;
   let nextOffset = offset;
   let observedSizeBytes = 0;
-  let state: ExecutionFileLifecycle = "static";
-  let stop: ExecutionFilePage["stop"] = "budget";
+  let stop: ArtifactPage["stop"] = "budget";
 
   // Phase: Bounded Continuation From The Bytes Actually Returned
   while (retained < budgetBytes) {
-    const maxBytes = Math.min(EXECUTION_FILE_WINDOW_BYTES, budgetBytes - retained);
+    const maxBytes = Math.min(ARTIFACT_WINDOW_BYTES, budgetBytes - retained);
     const window = await read(nextOffset, maxBytes);
     requests += 1;
     if (window.data.byteLength > maxBytes) {
-      throw new RangeError("execution file window exceeds the requested bound");
+      throw new RangeError("artifact window exceeds the requested bound");
     }
     if (requests === 1) {
       // The server clamps an offset past the end to that end.
       startOffset = window.offset;
       nextOffset = window.offset;
     } else if (window.offset !== nextOffset) {
-      throw new Error("execution file changed while it was being paged");
+      throw new Error("artifact changed while it was being paged");
     }
     observedSizeBytes = window.observedSizeBytes;
-    state = window.state;
     if (window.data.byteLength > 0) {
       chunks.push(window.data);
       retained += window.data.byteLength;
@@ -113,14 +110,13 @@ export async function pageExecutionFile(
     nextOffset,
     observedSizeBytes,
     data: concatenate(chunks, retained),
-    state,
     stop,
     requests,
   };
 }
 
 /** A cursor that has accepted nothing yet; a resume carries its identity. */
-export function connectingFollowCursor(identity: ExecutionFileIdentity | null = null, offset = 0): ExecutionFileFollowCursor {
+export function connectingFollowCursor(identity: ArtifactIdentity | null = null, offset = 0): ArtifactFollowCursor {
   return { identity, offset, availableLength: offset, phase: "connecting" };
 }
 
@@ -128,7 +124,7 @@ export function connectingFollowCursor(identity: ExecutionFileIdentity | null = 
  * Accept one follow frame, or refuse it. A refusal is a protocol failure the
  * viewer reports; it is never retried silently.
  */
-export function advanceFollowCursor(cursor: ExecutionFileFollowCursor, event: ExecutionFileFollowEvent): ExecutionFileFollowCursor {
+export function advanceFollowCursor(cursor: ArtifactFollowCursor, event: ArtifactFollowEvent): ArtifactFollowCursor {
   switch (event.kind) {
     case "metadata": {
       if (cursor.phase !== "connecting") {
@@ -151,7 +147,7 @@ export function advanceFollowCursor(cursor: ExecutionFileFollowCursor, event: Ex
       if (cursor.phase === "connecting") {
         throw new Error("follow sent data before its metadata");
       }
-      if (event.offset !== cursor.offset || event.data.byteLength === 0 || event.data.byteLength > EXECUTION_FILE_WINDOW_BYTES) {
+      if (event.offset !== cursor.offset || event.data.byteLength === 0 || event.data.byteLength > ARTIFACT_WINDOW_BYTES) {
         throw new Error("follow chunks are empty, oversized or not contiguous");
       }
       const offset = cursor.offset + event.data.byteLength;
@@ -168,10 +164,7 @@ export function advanceFollowCursor(cursor: ExecutionFileFollowCursor, event: Ex
       if (event.length !== cursor.offset) {
         throw new Error("follow terminal length differs from the bytes delivered");
       }
-      if (event.phase === "finished" && event.sha256 === null) {
-        throw new Error("finished follow carries no sealed digest");
-      }
-      return { ...cursor, availableLength: event.length, phase: event.phase };
+      return { ...cursor, availableLength: event.length, phase: "finished" };
     }
   }
 }
@@ -183,13 +176,13 @@ export function followTailOffset(availableLength: number, tailBytes: number): nu
 
 /* === Private Functions === */
 
-function sameIdentity(left: ExecutionFileIdentity, right: ExecutionFileIdentity): boolean {
+function sameIdentity(left: ArtifactIdentity, right: ArtifactIdentity): boolean {
   return (
     left.store === right.store &&
     left.epoch === right.epoch &&
     left.fileId === right.fileId &&
     left.executionId === right.executionId &&
-    left.relativePath === right.relativePath
+    left.filename === right.filename
   );
 }
 
