@@ -33,56 +33,57 @@ namespace Dokime.Clients.ContentResources;
             "b24ucHJvdG8aHWhhcm1vcy9tb2RlbC92MS9yZWNlaXB0LnByb3RvIl8KE0Fy",
             "dGlmYWN0c0dldFJlcXVlc3QSEgoEbmFtZRgBIAEoCVIEbmFtZRItCgJhdBha",
             "IAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0SABSAmF0iAEBQgUKA19h",
-            "dCLEAQoUQXJ0aWZhY3RzR2V0UmVzcG9uc2USPQoIbWV0YWRhdGEYASABKAsy",
+            "dCL1AQoUQXJ0aWZhY3RzR2V0UmVzcG9uc2USPQoIbWV0YWRhdGEYASABKAsy",
             "IS5kb2tpbWUubW9kZWwudjEuQXJ0aWZhY3RNZXRhZGF0YVIIbWV0YWRhdGES",
             "MgoEZmlsZRgCIAEoCzIeLmhhcm1vcy5tb2RlbC52MS5GaWxlUmVmZXJlbmNl",
-            "UgRmaWxlEjkKC3Jlc29sdmVkX2F0GFogASgLMhguaGFybW9zLm1vZGVsLnYx",
-            "LlJlYWRDdXRSCnJlc29sdmVkQXQiuAIKFkFydGlmYWN0c0NyZWF0ZVJlcXVl",
-            "c3QSMgoEZmlsZRgBIAEoCzIeLmhhcm1vcy5tb2RlbC52MS5GaWxlUmVmZXJl",
-            "bmNlUgRmaWxlEjkKBXNjb3BlGAIgASgLMh4uZG9raW1lLm1vZGVsLnYxLkFy",
-            "dGlmYWN0U2NvcGVIAFIFc2NvcGWIAQESGgoIZmlsZW5hbWUYAyABKAlSCGZp",
-            "bGVuYW1lEiEKDGNvbnRlbnRfdHlwZRgEIAEoCVILY29udGVudFR5cGUSHQoK",
-            "cmVxdWVzdF9pZBgFIAEoCVIJcmVxdWVzdElkEjoKCG1ldGFkYXRhGAYgASgL",
-            "MhkuZG9raW1lLm1vZGVsLnYxLk1ldGFkYXRhSAFSCG1ldGFkYXRhiAEBQggK",
-            "Bl9zY29wZUILCglfbWV0YWRhdGEijAEKF0FydGlmYWN0c0NyZWF0ZVJlc3Bv",
-            "bnNlEj0KCGFydGlmYWN0GAEgASgLMiEuZG9raW1lLm1vZGVsLnYxLkFydGlm",
-            "YWN0TWV0YWRhdGFSCGFydGlmYWN0EjIKB3JlY2VpcHQYAiABKAsyGC5oYXJt",
-            "b3MubW9kZWwudjEuUmVjZWlwdFIHcmVjZWlwdCLCAQoUQXJ0aWZhY3RzTGlz",
-            "dFJlcXVlc3QSNAoFc2NvcGUYASABKAsyHi5kb2tpbWUubW9kZWwudjEuQXJ0",
-            "aWZhY3RTY29wZVIFc2NvcGUSLQoCYXQYWiABKAsyGC5oYXJtb3MubW9kZWwu",
-            "djEuUmVhZEN1dEgAUgJhdIgBARI1CgRwYWdlGFsgASgLMhwuaGFybW9zLm1v",
-            "ZGVsLnYxLlBhZ2VSZXF1ZXN0SAFSBHBhZ2WIAQFCBQoDX2F0QgcKBV9wYWdl",
-            "IrsBChVBcnRpZmFjdHNMaXN0UmVzcG9uc2USPwoJYXJ0aWZhY3RzGAEgAygL",
-            "MiEuZG9raW1lLm1vZGVsLnYxLkFydGlmYWN0TWV0YWRhdGFSCWFydGlmYWN0",
-            "cxI5CgtyZXNvbHZlZF9hdBhaIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFk",
-            "Q3V0UgpyZXNvbHZlZEF0EiYKD25leHRfcGFnZV90b2tlbhhbIAEoCVINbmV4",
-            "dFBhZ2VUb2tlbiLDAQoVQXJ0aWZhY3RzV2F0Y2hSZXF1ZXN0EjQKBXNjb3Bl",
-            "GAEgASgLMh4uZG9raW1lLm1vZGVsLnYxLkFydGlmYWN0U2NvcGVSBXNjb3Bl",
-            "Ei0KAmF0GFogASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRIAFICYXSI",
-            "AQESNQoEcGFnZRhbIAEoCzIcLmhhcm1vcy5tb2RlbC52MS5QYWdlUmVxdWVz",
-            "dEgBUgRwYWdliAEBQgUKA19hdEIHCgVfcGFnZSLxAQoWQXJ0aWZhY3RzV2F0",
-            "Y2hSZXNwb25zZRI/CglhcnRpZmFjdHMYASADKAsyIS5kb2tpbWUubW9kZWwu",
-            "djEuQXJ0aWZhY3RNZXRhZGF0YVIJYXJ0aWZhY3RzEjkKC3Jlc29sdmVkX2F0",
-            "GFogASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRSCnJlc29sdmVkQXQS",
-            "GAoHb3BlbmluZxhbIAEoCFIHb3BlbmluZxJBCg9yZXN5bmNfcmVxdWlyZWQY",
-            "XCABKAsyGC5oYXJtb3MubW9kZWwudjEuRmFpbHVyZVIOcmVzeW5jUmVxdWly",
-            "ZWQyvwMKCUFydGlmYWN0cxJmCgNHZXQSKy5kb2tpbWUuaG9zdC52MS5jb250",
-            "ZW50LkFydGlmYWN0c0dldFJlcXVlc3QaLC5kb2tpbWUuaG9zdC52MS5jb250",
-            "ZW50LkFydGlmYWN0c0dldFJlc3BvbnNlIgTI8xgBEm8KBkNyZWF0ZRIuLmRv",
-            "a2ltZS5ob3N0LnYxLmNvbnRlbnQuQXJ0aWZhY3RzQ3JlYXRlUmVxdWVzdBov",
-            "LmRva2ltZS5ob3N0LnYxLmNvbnRlbnQuQXJ0aWZhY3RzQ3JlYXRlUmVzcG9u",
-            "c2UiBMjzGAMSaQoETGlzdBIsLmRva2ltZS5ob3N0LnYxLmNvbnRlbnQuQXJ0",
-            "aWZhY3RzTGlzdFJlcXVlc3QaLS5kb2tpbWUuaG9zdC52MS5jb250ZW50LkFy",
-            "dGlmYWN0c0xpc3RSZXNwb25zZSIEyPMYARJuCgVXYXRjaBItLmRva2ltZS5o",
-            "b3N0LnYxLmNvbnRlbnQuQXJ0aWZhY3RzV2F0Y2hSZXF1ZXN0Gi4uZG9raW1l",
-            "Lmhvc3QudjEuY29udGVudC5BcnRpZmFjdHNXYXRjaFJlc3BvbnNlIgTI8xgB",
-            "MAFCIqoCH0Rva2ltZS5DbGllbnRzLkNvbnRlbnRSZXNvdXJjZXNiBnByb3Rv",
-            "Mw=="));
+            "UgRmaWxlEi8KBnVwbG9hZBgDIAEoCzIXLmhhcm1vcy5tb2RlbC52MS5VcGxv",
+            "YWRSBnVwbG9hZBI5CgtyZXNvbHZlZF9hdBhaIAEoCzIYLmhhcm1vcy5tb2Rl",
+            "bC52MS5SZWFkQ3V0UgpyZXNvbHZlZEF0IrgCChZBcnRpZmFjdHNDcmVhdGVS",
+            "ZXF1ZXN0EjIKBGZpbGUYASABKAsyHi5oYXJtb3MubW9kZWwudjEuRmlsZVJl",
+            "ZmVyZW5jZVIEZmlsZRI5CgVzY29wZRgCIAEoCzIeLmRva2ltZS5tb2RlbC52",
+            "MS5BcnRpZmFjdFNjb3BlSABSBXNjb3BliAEBEhoKCGZpbGVuYW1lGAMgASgJ",
+            "UghmaWxlbmFtZRIhCgxjb250ZW50X3R5cGUYBCABKAlSC2NvbnRlbnRUeXBl",
+            "Eh0KCnJlcXVlc3RfaWQYBSABKAlSCXJlcXVlc3RJZBI6CghtZXRhZGF0YRgG",
+            "IAEoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YUgBUghtZXRhZGF0YYgB",
+            "AUIICgZfc2NvcGVCCwoJX21ldGFkYXRhIowBChdBcnRpZmFjdHNDcmVhdGVS",
+            "ZXNwb25zZRI9CghhcnRpZmFjdBgBIAEoCzIhLmRva2ltZS5tb2RlbC52MS5B",
+            "cnRpZmFjdE1ldGFkYXRhUghhcnRpZmFjdBIyCgdyZWNlaXB0GAIgASgLMhgu",
+            "aGFybW9zLm1vZGVsLnYxLlJlY2VpcHRSB3JlY2VpcHQiwgEKFEFydGlmYWN0",
+            "c0xpc3RSZXF1ZXN0EjQKBXNjb3BlGAEgASgLMh4uZG9raW1lLm1vZGVsLnYx",
+            "LkFydGlmYWN0U2NvcGVSBXNjb3BlEi0KAmF0GFogASgLMhguaGFybW9zLm1v",
+            "ZGVsLnYxLlJlYWRDdXRIAFICYXSIAQESNQoEcGFnZRhbIAEoCzIcLmhhcm1v",
+            "cy5tb2RlbC52MS5QYWdlUmVxdWVzdEgBUgRwYWdliAEBQgUKA19hdEIHCgVf",
+            "cGFnZSK7AQoVQXJ0aWZhY3RzTGlzdFJlc3BvbnNlEj8KCWFydGlmYWN0cxgB",
+            "IAMoCzIhLmRva2ltZS5tb2RlbC52MS5BcnRpZmFjdE1ldGFkYXRhUglhcnRp",
+            "ZmFjdHMSOQoLcmVzb2x2ZWRfYXQYWiABKAsyGC5oYXJtb3MubW9kZWwudjEu",
+            "UmVhZEN1dFIKcmVzb2x2ZWRBdBImCg9uZXh0X3BhZ2VfdG9rZW4YWyABKAlS",
+            "DW5leHRQYWdlVG9rZW4iwwEKFUFydGlmYWN0c1dhdGNoUmVxdWVzdBI0CgVz",
+            "Y29wZRgBIAEoCzIeLmRva2ltZS5tb2RlbC52MS5BcnRpZmFjdFNjb3BlUgVz",
+            "Y29wZRItCgJhdBhaIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0SABS",
+            "AmF0iAEBEjUKBHBhZ2UYWyABKAsyHC5oYXJtb3MubW9kZWwudjEuUGFnZVJl",
+            "cXVlc3RIAVIEcGFnZYgBAUIFCgNfYXRCBwoFX3BhZ2Ui8QEKFkFydGlmYWN0",
+            "c1dhdGNoUmVzcG9uc2USPwoJYXJ0aWZhY3RzGAEgAygLMiEuZG9raW1lLm1v",
+            "ZGVsLnYxLkFydGlmYWN0TWV0YWRhdGFSCWFydGlmYWN0cxI5CgtyZXNvbHZl",
+            "ZF9hdBhaIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZl",
+            "ZEF0EhgKB29wZW5pbmcYWyABKAhSB29wZW5pbmcSQQoPcmVzeW5jX3JlcXVp",
+            "cmVkGFwgASgLMhguaGFybW9zLm1vZGVsLnYxLkZhaWx1cmVSDnJlc3luY1Jl",
+            "cXVpcmVkMr8DCglBcnRpZmFjdHMSZgoDR2V0EisuZG9raW1lLmhvc3QudjEu",
+            "Y29udGVudC5BcnRpZmFjdHNHZXRSZXF1ZXN0GiwuZG9raW1lLmhvc3QudjEu",
+            "Y29udGVudC5BcnRpZmFjdHNHZXRSZXNwb25zZSIEyPMYARJvCgZDcmVhdGUS",
+            "Li5kb2tpbWUuaG9zdC52MS5jb250ZW50LkFydGlmYWN0c0NyZWF0ZVJlcXVl",
+            "c3QaLy5kb2tpbWUuaG9zdC52MS5jb250ZW50LkFydGlmYWN0c0NyZWF0ZVJl",
+            "c3BvbnNlIgTI8xgDEmkKBExpc3QSLC5kb2tpbWUuaG9zdC52MS5jb250ZW50",
+            "LkFydGlmYWN0c0xpc3RSZXF1ZXN0Gi0uZG9raW1lLmhvc3QudjEuY29udGVu",
+            "dC5BcnRpZmFjdHNMaXN0UmVzcG9uc2UiBMjzGAESbgoFV2F0Y2gSLS5kb2tp",
+            "bWUuaG9zdC52MS5jb250ZW50LkFydGlmYWN0c1dhdGNoUmVxdWVzdBouLmRv",
+            "a2ltZS5ob3N0LnYxLmNvbnRlbnQuQXJ0aWZhY3RzV2F0Y2hSZXNwb25zZSIE",
+            "yPMYATABQiKqAh9Eb2tpbWUuQ2xpZW50cy5Db250ZW50UmVzb3VyY2VzYgZw",
+            "cm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.EvidenceReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.FileReflection.Descriptor, global::Harmos.PageReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ContentResources.ArtifactsGetRequest), global::Dokime.Clients.ContentResources.ArtifactsGetRequest.Parser, new[]{ "Name", "At" }, new[]{ "At" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ContentResources.ArtifactsGetResponse), global::Dokime.Clients.ContentResources.ArtifactsGetResponse.Parser, new[]{ "Metadata", "File", "ResolvedAt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ContentResources.ArtifactsGetResponse), global::Dokime.Clients.ContentResources.ArtifactsGetResponse.Parser, new[]{ "Metadata", "File", "Upload", "ResolvedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ContentResources.ArtifactsCreateRequest), global::Dokime.Clients.ContentResources.ArtifactsCreateRequest.Parser, new[]{ "File", "Scope", "Filename", "ContentType", "RequestId", "Metadata" }, new[]{ "Scope", "Metadata" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ContentResources.ArtifactsCreateResponse), global::Dokime.Clients.ContentResources.ArtifactsCreateResponse.Parser, new[]{ "Artifact", "Receipt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ContentResources.ArtifactsListRequest), global::Dokime.Clients.ContentResources.ArtifactsListRequest.Parser, new[]{ "Scope", "At", "Page" }, new[]{ "At", "Page" }, null, null, null),
@@ -376,6 +377,7 @@ namespace Dokime.Clients.ContentResources;
     public ArtifactsGetResponse(ArtifactsGetResponse other) : this() {
       metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
       file_ = other.file_ != null ? other.file_.Clone() : null;
+      upload_ = other.upload_ != null ? other.upload_.Clone() : null;
       resolvedAt_ = other.resolvedAt_ != null ? other.resolvedAt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -410,6 +412,18 @@ namespace Dokime.Clients.ContentResources;
       }
     }
 
+    /// <summary>Field number for the "upload" field.</summary>
+    public const int UploadFieldNumber = 3;
+    private global::Harmos.Upload upload_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Harmos.Upload Upload {
+      get { return upload_; }
+      set {
+        upload_ = value;
+      }
+    }
+
     /// <summary>Field number for the "resolved_at" field.</summary>
     public const int ResolvedAtFieldNumber = 90;
     private global::Harmos.ReadCut resolvedAt_;
@@ -439,6 +453,7 @@ namespace Dokime.Clients.ContentResources;
       }
       if (!object.Equals(Metadata, other.Metadata)) return false;
       if (!object.Equals(File, other.File)) return false;
+      if (!object.Equals(Upload, other.Upload)) return false;
       if (!object.Equals(ResolvedAt, other.ResolvedAt)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -449,6 +464,7 @@ namespace Dokime.Clients.ContentResources;
       int hash = 1;
       if (metadata_ != null) hash ^= Metadata.GetHashCode();
       if (file_ != null) hash ^= File.GetHashCode();
+      if (upload_ != null) hash ^= Upload.GetHashCode();
       if (resolvedAt_ != null) hash ^= ResolvedAt.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -476,6 +492,10 @@ namespace Dokime.Clients.ContentResources;
         output.WriteRawTag(18);
         output.WriteMessage(File);
       }
+      if (upload_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Upload);
+      }
       if (resolvedAt_ != null) {
         output.WriteRawTag(210, 5);
         output.WriteMessage(ResolvedAt);
@@ -498,6 +518,10 @@ namespace Dokime.Clients.ContentResources;
         output.WriteRawTag(18);
         output.WriteMessage(File);
       }
+      if (upload_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Upload);
+      }
       if (resolvedAt_ != null) {
         output.WriteRawTag(210, 5);
         output.WriteMessage(ResolvedAt);
@@ -517,6 +541,9 @@ namespace Dokime.Clients.ContentResources;
       }
       if (file_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(File);
+      }
+      if (upload_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Upload);
       }
       if (resolvedAt_ != null) {
         size += 2 + pb::CodedOutputStream.ComputeMessageSize(ResolvedAt);
@@ -544,6 +571,12 @@ namespace Dokime.Clients.ContentResources;
           File = new global::Harmos.FileReference();
         }
         File.MergeFrom(other.File);
+      }
+      if (other.upload_ != null) {
+        if (upload_ == null) {
+          Upload = new global::Harmos.Upload();
+        }
+        Upload.MergeFrom(other.Upload);
       }
       if (other.resolvedAt_ != null) {
         if (resolvedAt_ == null) {
@@ -584,6 +617,13 @@ namespace Dokime.Clients.ContentResources;
             input.ReadMessage(File);
             break;
           }
+          case 26: {
+            if (upload_ == null) {
+              Upload = new global::Harmos.Upload();
+            }
+            input.ReadMessage(Upload);
+            break;
+          }
           case 722: {
             if (resolvedAt_ == null) {
               ResolvedAt = new global::Harmos.ReadCut();
@@ -622,6 +662,13 @@ namespace Dokime.Clients.ContentResources;
               File = new global::Harmos.FileReference();
             }
             input.ReadMessage(File);
+            break;
+          }
+          case 26: {
+            if (upload_ == null) {
+              Upload = new global::Harmos.Upload();
+            }
+            input.ReadMessage(Upload);
             break;
           }
           case 722: {

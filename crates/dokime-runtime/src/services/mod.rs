@@ -15,6 +15,8 @@ mod access_credentials;
 mod clock;
 pub(crate) mod composition;
 #[cfg(test)]
+mod growing_artifacts;
+#[cfg(test)]
 mod plot_views;
 #[cfg(test)]
 mod record_fanout;
@@ -351,6 +353,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         .set(Arc::downgrade(&runtime))
         .map_err(|_| Error::Invalid("Bind Execution Runtime: Assemble Once".into()))?;
     host.executions.inner.library_plugins.set(plugins).map_err(|_| Error::Invalid("Bind Execution Plugins: Assemble Once".into()))?;
+    host.executions.recover().await?;
     // Retire Dead Attempts Before Recovery Reads Can Retain Their Native Bytes.
     seal::recover(&context).await?;
     let now = host.now_ns();

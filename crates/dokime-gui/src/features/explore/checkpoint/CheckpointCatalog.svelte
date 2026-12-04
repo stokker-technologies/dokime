@@ -4,7 +4,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "@/components/ui/Button.svelte";
   import SelectField from "@/components/ui/SelectField.svelte";
-  import { artifactStateLabel, checkpointFileLabel, checkpointKey } from "@/lib/api/native-checkpoints";
+  import { checkpointArtifactLabel, checkpointFileLabel, checkpointKey } from "@/lib/api/native-checkpoints";
   import { fetchCheckpointEvidence } from "../explore-data-source";
   import type { CheckpointProps } from "./checkpoint-view";
   import CheckpointDownload from "./CheckpointDownload.svelte";
@@ -92,7 +92,7 @@
         {#if artifact.state === ArtifactState.COMPLETE}
           <CheckpointDownload {checkpoint} {connection} id={artifact.artifactId} name={artifact.filename} />
         {:else}
-          <p>{artifact.filename} · {artifactStateLabel(artifact.state)}</p>
+          <p>{checkpointArtifactLabel(artifact)}</p>
         {/if}
       {/each}
     </div>

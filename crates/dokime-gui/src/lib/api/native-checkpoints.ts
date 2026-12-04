@@ -49,6 +49,7 @@ export const NATIVE_CHECKPOINT_ARTIFACT_BYTES = 33_554_432;
 type ExecutionStatus = ExecutionState;
 type Severity = hostModel.Severity;
 type ExecutionFileMetadata = Wire<hostModel.ExecutionFileMetadata>;
+type ArtifactMetadata = Wire<hostModel.ArtifactMetadata>;
 export interface NativeCheckpointSession extends SessionIdentity {
   own(dispose: () => void): () => void;
 }
@@ -471,16 +472,16 @@ function fileStateLabel(state: ExecutionFileState | undefined): string {
   }
 }
 
-export function artifactStateLabel(state: ArtifactState | undefined): string {
+export function checkpointArtifactLabel(artifact: Pick<ArtifactMetadata, "filename" | "sizeBytes" | "state">): string {
+  return `${artifact.filename} · ${artifact.sizeBytes.toString()} bytes · ${artifactStateLabel(artifact.state)}`;
+}
+
+function artifactStateLabel(state: ArtifactState | undefined): string {
   switch (state) {
     case ArtifactState.COMPLETE:
       return "complete";
-    case ArtifactState.CANCELLED:
-      return "cancelled";
-    case ArtifactState.REJECTED:
-      return "rejected";
-    case ArtifactState.FAILED:
-      return "failed";
+    case ArtifactState.GROWING:
+      return "growing";
     default:
       return "unspecified";
   }

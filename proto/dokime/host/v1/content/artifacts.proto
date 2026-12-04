@@ -56,9 +56,11 @@ message ArtifactsGetRequest {
 }
 
 // ArtifactsGetResponse for Artifacts.Get.
+// A complete artifact names its published file; a growing one names its live upload, which Files.Watch follows.
 message ArtifactsGetResponse {
   .dokime.model.v1.ArtifactMetadata metadata = 1;
   .harmos.model.v1.FileReference file = 2;
+  .harmos.model.v1.Upload upload = 3;
   .harmos.model.v1.ReadCut resolved_at = 90;
 }
 

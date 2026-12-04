@@ -62,7 +62,6 @@ message ArtifactMetadata {
   string sha256 = 7;
   .dokime.model.v1.ArtifactState state = 8;
   .google.protobuf.Timestamp created_at = 9;
-  optional string error = 10;
 }
 
 // ArtifactScope value owned by this resource.
@@ -129,11 +128,9 @@ enum StreamMatchOperator {
   STREAM_MATCH_OPERATOR_WITHIN = 7;
 }
 
-// ArtifactState choices.
+// ArtifactState choices; a growing artifact only ever gains bytes until its final complete record.
 enum ArtifactState {
   ARTIFACT_STATE_UNSPECIFIED = 0;
   ARTIFACT_STATE_COMPLETE = 1;
-  ARTIFACT_STATE_CANCELLED = 2;
-  ARTIFACT_STATE_REJECTED = 3;
-  ARTIFACT_STATE_FAILED = 4;
+  ARTIFACT_STATE_GROWING = 2;
 }

@@ -50,6 +50,7 @@ use crate::{
     prompts::PromptManager,
 };
 use crate::{clock, execution};
+use dokime_operations::host::content;
 use dokime_operations::host::{Context, Progress};
 use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::execution_outcome::Attribution;
@@ -104,29 +105,6 @@ impl ExecutionManager {
     pub(crate) fn new(
         store: Store, settings: HostSettings, prompts: Arc<PromptManager>, changed: Sender<u64>, root_lease: RootLease,
     ) -> Result<Self> {
-        // Recover Only Executions Driven by a Plugin Run
-        for identifier in store.identifiers()? {
-            let snapshot = store.cut(&identifier)?;
-            let is_run = snapshot.execution.origin.as_ref().is_some_and(|origin| matches!(origin.kind, Some(origin::Kind::PluginRun(_))));
-            let started = snapshot.frontier != 0;
-            if snapshot.state == ExecutionState::Open && is_run && started {
-                store.close_streams(&identifier)?;
-                store.close(
-                    &identifier,
-                    Termination::Interrupted,
-                    ExecutionOutcome {
-                        attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                            termination: Termination::Interrupted as i32,
-                            reason: "Host Restarted During Execution".into(),
-                        })),
-                    },
-                )?;
-                store.seal(&identifier, clock::date(settings.clock.now_ns()).into())?;
-            } else if snapshot.state == ExecutionState::Closed && is_run {
-                store.seal(&identifier, clock::date(settings.clock.now_ns()).into())?;
-            }
-        }
-
         for mut cycle in store.client_cycles()? {
             if !cycle.sealed && cycle.phase == CyclePhase::Sealing as i32 {
                 cycle.phase = CyclePhase::SealFailed as i32;
@@ -154,6 +132,35 @@ impl ExecutionManager {
                 progress: Mutex::new(HashMap::new()),
             }),
         })
+    }
+    /// Closes What a Previous Host Run Left Open: First Its Growing Artifacts, Then the Plugin Runs It Interrupted.
+    pub(crate) async fn recover(&self) -> Result<()> {
+        if let Some(context) = self.inner.context.get().and_then(Weak::upgrade) {
+            content::growing::recover(&context).await?;
+        }
+        let store = &self.inner.store;
+        for identifier in store.identifiers()? {
+            let snapshot = store.cut(&identifier)?;
+            let is_run = snapshot.execution.origin.as_ref().is_some_and(|origin| matches!(origin.kind, Some(origin::Kind::PluginRun(_))));
+            let started = snapshot.frontier != 0;
+            if snapshot.state == ExecutionState::Open && is_run && started {
+                store.close_streams(&identifier)?;
+                store.close(
+                    &identifier,
+                    Termination::Interrupted,
+                    ExecutionOutcome {
+                        attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
+                            termination: Termination::Interrupted as i32,
+                            reason: "Host Restarted During Execution".into(),
+                        })),
+                    },
+                )?;
+                store.seal(&identifier, clock::date(self.now_ns()).into())?;
+            } else if snapshot.state == ExecutionState::Closed && is_run {
+                store.seal(&identifier, clock::date(self.now_ns()).into())?;
+            }
+        }
+        Ok(())
     }
     pub(crate) fn bind_context(&self, context: &Arc<Context>) -> Result<()> {
         self.inner.context.set(Arc::downgrade(context)).map_err(|_| Error::Invalid("Bind Host Context: Assemble the Host Only Once".into()))
@@ -359,10 +366,13 @@ impl ExecutionManager {
         self.signal_change();
         Ok(())
     }
-    /// Seals the execution's running file captures before its evidence closes.
-    pub(crate) async fn settle_captures(&self, execution: &str) {
+    /// Seals the Execution's Running File Captures, Then Closes Its Growing Artifacts, Before Its Evidence Closes.
+    pub(crate) async fn settle_content(&self, execution: &str) {
         if let Some(context) = self.inner.context.get().and_then(Weak::upgrade) {
             context.captures.settle(execution).await;
+            if let Err(error) = content::growing::settle(&context, execution).await {
+                tracing::warn!(%execution, %error, "Close Growing Artifacts");
+            }
         }
     }
     pub(crate) fn finish_progress(&self, execution: &str, failure: Option<String>) -> Result<()> {
@@ -494,6 +504,7 @@ mod tests {
             manager.inner.changed.clone(),
             manager.inner._root_lease.clone(),
         )?;
+        recovered.recover().await?;
         let after = recovered.inner.store.cut("execution")?;
         assert_eq!(after.state, ExecutionState::Open);
         assert!(after.execution.outcome.is_none());
@@ -525,6 +536,7 @@ mod tests {
             manager.inner.changed.clone(),
             manager.inner._root_lease.clone(),
         )?;
+        recovered.recover().await?;
         let cut = recovered.inner.store.cut("execution")?;
         assert_eq!(cut.state, ExecutionState::Sealed);
         let Some(Attribution::NotEvaluated(outcome)) = cut.execution.outcome.and_then(|outcome| outcome.attribution) else {

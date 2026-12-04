@@ -43,7 +43,7 @@ namespace Dokime;
             "ASgOMiQuZG9raW1lLm1vZGVsLnYxLlN0cmVhbU1hdGNoT3BlcmF0b3JSCG9w",
             "ZXJhdG9yEi4KBnRhcmdldBgEIAEoCzIWLmRva2ltZS5tb2RlbC52MS5WYWx1",
             "ZVIGdGFyZ2V0EiEKCXRvbGVyYW5jZRgFIAEoAUgAUgl0b2xlcmFuY2WIAQFC",
-            "DAoKX3RvbGVyYW5jZSKoAwoQQXJ0aWZhY3RNZXRhZGF0YRIfCgthcnRpZmFj",
+            "DAoKX3RvbGVyYW5jZSKDAwoQQXJ0aWZhY3RNZXRhZGF0YRIfCgthcnRpZmFj",
             "dF9pZBgBIAEoCVIKYXJ0aWZhY3RJZBIbCgl1cGxvYWRfaWQYAiABKAlSCHVw",
             "bG9hZElkEjQKBXNjb3BlGAMgASgLMh4uZG9raW1lLm1vZGVsLnYxLkFydGlm",
             "YWN0U2NvcGVSBXNjb3BlEhoKCGZpbGVuYW1lGAQgASgJUghmaWxlbmFtZRIm",
@@ -51,43 +51,41 @@ namespace Dokime;
             "ZV9ieXRlcxgGIAEoBFIJc2l6ZUJ5dGVzEhYKBnNoYTI1NhgHIAEoCVIGc2hh",
             "MjU2EjQKBXN0YXRlGAggASgOMh4uZG9raW1lLm1vZGVsLnYxLkFydGlmYWN0",
             "U3RhdGVSBXN0YXRlEjkKCmNyZWF0ZWRfYXQYCSABKAsyGi5nb29nbGUucHJv",
-            "dG9idWYuVGltZXN0YW1wUgljcmVhdGVkQXQSGQoFZXJyb3IYCiABKAlIAVIF",
-            "ZXJyb3KIAQFCDwoNX2NvbnRlbnRfdHlwZUIICgZfZXJyb3IinwEKDUFydGlm",
-            "YWN0U2NvcGUSHgoIY3ljbGVfaWQYASABKAlIAFIHY3ljbGVJZIgBARIcCgdj",
-            "YXNlX2lkGAIgASgJSAFSBmNhc2VJZIgBARImCgxleGVjdXRpb25faWQYAyAB",
-            "KAlIAlILZXhlY3V0aW9uSWSIAQFCCwoJX2N5Y2xlX2lkQgoKCF9jYXNlX2lk",
-            "Qg8KDV9leGVjdXRpb25faWQiSQoORXZpZGVuY2VPcmlnaW4SNwoEa2luZBgB",
-            "IAEoCzIjLmRva2ltZS5tb2RlbC52MS5FdmlkZW5jZU9yaWdpbktpbmRSBGtp",
-            "bmQiqAEKEkV2aWRlbmNlT3JpZ2luS2luZBIaCgdkZWZhdWx0GAEgASgISABS",
-            "B2RlZmF1bHQSKAoOaW5pdGlhbGl6YXRpb24YAiABKAhIAFIOaW5pdGlhbGl6",
-            "YXRpb24SKAoPc3RlcF9hdHRlbXB0X2lkGAMgASgJSABSDXN0ZXBBdHRlbXB0",
-            "SWQSGgoHY2xlYW51cBgEIAEoCEgAUgdjbGVhbnVwQgYKBGtpbmQi0QMKDUV2",
-            "aWRlbmNlU2NvcGUSIgoKc2Vzc2lvbl9pZBgBIAEoCUgAUglzZXNzaW9uSWSI",
-            "AQESHgoIY3ljbGVfaWQYAiABKAlIAVIHY3ljbGVJZIgBARIcCgdjYXNlX2lk",
-            "GAMgASgJSAJSBmNhc2VJZIgBARImCgxleGVjdXRpb25faWQYBCABKAlIA1IL",
-            "ZXhlY3V0aW9uSWSIAQESHAoHc3RlcF9pZBgFIAEoCUgEUgZzdGVwSWSIAQES",
-            "JgoMY3JpdGVyaW9uX2lkGAYgASgJSAVSC2NyaXRlcmlvbklkiAEBEiQKC3Rl",
-            "bXBsYXRlX2lkGAcgASgJSAZSCnRlbXBsYXRlSWSIAQESHgoIc3VpdGVfaWQY",
-            "CCABKAlIB1IHc3VpdGVJZIgBARI3CgZvcmlnaW4YCSABKAsyHy5kb2tpbWUu",
-            "bW9kZWwudjEuRXZpZGVuY2VPcmlnaW5SBm9yaWdpbkINCgtfc2Vzc2lvbl9p",
-            "ZEILCglfY3ljbGVfaWRCCgoIX2Nhc2VfaWRCDwoNX2V4ZWN1dGlvbl9pZEIK",
-            "Cghfc3RlcF9pZEIPCg1fY3JpdGVyaW9uX2lkQg4KDF90ZW1wbGF0ZV9pZEIL",
-            "Cglfc3VpdGVfaWQiaAoGV2luZG93EjAKBXN0YXJ0GAEgASgLMhouZ29vZ2xl",
-            "LnByb3RvYnVmLlRpbWVzdGFtcFIFc3RhcnQSLAoDZW5kGAIgASgLMhouZ29v",
-            "Z2xlLnByb3RvYnVmLlRpbWVzdGFtcFIDZW5kKncKCFNldmVyaXR5EhgKFFNF",
-            "VkVSSVRZX1VOU1BFQ0lGSUVEEAASEgoOU0VWRVJJVFlfREVCVUcQARIRCg1T",
-            "RVZFUklUWV9JTkZPEAISFAoQU0VWRVJJVFlfV0FSTklORxADEhQKEFNFVkVS",
-            "SVRZX0ZBSUxVUkUQBCqWAgoTU3RyZWFtTWF0Y2hPcGVyYXRvchIlCiFTVFJF",
-            "QU1fTUFUQ0hfT1BFUkFUT1JfVU5TUEVDSUZJRUQQABIgChxTVFJFQU1fTUFU",
-            "Q0hfT1BFUkFUT1JfRVhJU1RTEAESHAoYU1RSRUFNX01BVENIX09QRVJBVE9S",
-            "X0VREAISHAoYU1RSRUFNX01BVENIX09QRVJBVE9SX0dUEAMSHAoYU1RSRUFN",
-            "X01BVENIX09QRVJBVE9SX0dFEAQSHAoYU1RSRUFNX01BVENIX09QRVJBVE9S",
-            "X0xUEAUSHAoYU1RSRUFNX01BVENIX09QRVJBVE9SX0xFEAYSIAocU1RSRUFN",
-            "X01BVENIX09QRVJBVE9SX1dJVEhJThAHKqIBCg1BcnRpZmFjdFN0YXRlEh4K",
-            "GkFSVElGQUNUX1NUQVRFX1VOU1BFQ0lGSUVEEAASGwoXQVJUSUZBQ1RfU1RB",
-            "VEVfQ09NUExFVEUQARIcChhBUlRJRkFDVF9TVEFURV9DQU5DRUxMRUQQAhIb",
-            "ChdBUlRJRkFDVF9TVEFURV9SRUpFQ1RFRBADEhkKFUFSVElGQUNUX1NUQVRF",
-            "X0ZBSUxFRBAEQgmqAgZEb2tpbWViBnByb3RvMw=="));
+            "dG9idWYuVGltZXN0YW1wUgljcmVhdGVkQXRCDwoNX2NvbnRlbnRfdHlwZSKf",
+            "AQoNQXJ0aWZhY3RTY29wZRIeCghjeWNsZV9pZBgBIAEoCUgAUgdjeWNsZUlk",
+            "iAEBEhwKB2Nhc2VfaWQYAiABKAlIAVIGY2FzZUlkiAEBEiYKDGV4ZWN1dGlv",
+            "bl9pZBgDIAEoCUgCUgtleGVjdXRpb25JZIgBAUILCglfY3ljbGVfaWRCCgoI",
+            "X2Nhc2VfaWRCDwoNX2V4ZWN1dGlvbl9pZCJJCg5FdmlkZW5jZU9yaWdpbhI3",
+            "CgRraW5kGAEgASgLMiMuZG9raW1lLm1vZGVsLnYxLkV2aWRlbmNlT3JpZ2lu",
+            "S2luZFIEa2luZCKoAQoSRXZpZGVuY2VPcmlnaW5LaW5kEhoKB2RlZmF1bHQY",
+            "ASABKAhIAFIHZGVmYXVsdBIoCg5pbml0aWFsaXphdGlvbhgCIAEoCEgAUg5p",
+            "bml0aWFsaXphdGlvbhIoCg9zdGVwX2F0dGVtcHRfaWQYAyABKAlIAFINc3Rl",
+            "cEF0dGVtcHRJZBIaCgdjbGVhbnVwGAQgASgISABSB2NsZWFudXBCBgoEa2lu",
+            "ZCLRAwoNRXZpZGVuY2VTY29wZRIiCgpzZXNzaW9uX2lkGAEgASgJSABSCXNl",
+            "c3Npb25JZIgBARIeCghjeWNsZV9pZBgCIAEoCUgBUgdjeWNsZUlkiAEBEhwK",
+            "B2Nhc2VfaWQYAyABKAlIAlIGY2FzZUlkiAEBEiYKDGV4ZWN1dGlvbl9pZBgE",
+            "IAEoCUgDUgtleGVjdXRpb25JZIgBARIcCgdzdGVwX2lkGAUgASgJSARSBnN0",
+            "ZXBJZIgBARImCgxjcml0ZXJpb25faWQYBiABKAlIBVILY3JpdGVyaW9uSWSI",
+            "AQESJAoLdGVtcGxhdGVfaWQYByABKAlIBlIKdGVtcGxhdGVJZIgBARIeCghz",
+            "dWl0ZV9pZBgIIAEoCUgHUgdzdWl0ZUlkiAEBEjcKBm9yaWdpbhgJIAEoCzIf",
+            "LmRva2ltZS5tb2RlbC52MS5FdmlkZW5jZU9yaWdpblIGb3JpZ2luQg0KC19z",
+            "ZXNzaW9uX2lkQgsKCV9jeWNsZV9pZEIKCghfY2FzZV9pZEIPCg1fZXhlY3V0",
+            "aW9uX2lkQgoKCF9zdGVwX2lkQg8KDV9jcml0ZXJpb25faWRCDgoMX3RlbXBs",
+            "YXRlX2lkQgsKCV9zdWl0ZV9pZCJoCgZXaW5kb3cSMAoFc3RhcnQYASABKAsy",
+            "Gi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgVzdGFydBIsCgNlbmQYAiAB",
+            "KAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgNlbmQqdwoIU2V2ZXJp",
+            "dHkSGAoUU0VWRVJJVFlfVU5TUEVDSUZJRUQQABISCg5TRVZFUklUWV9ERUJV",
+            "RxABEhEKDVNFVkVSSVRZX0lORk8QAhIUChBTRVZFUklUWV9XQVJOSU5HEAMS",
+            "FAoQU0VWRVJJVFlfRkFJTFVSRRAEKpYCChNTdHJlYW1NYXRjaE9wZXJhdG9y",
+            "EiUKIVNUUkVBTV9NQVRDSF9PUEVSQVRPUl9VTlNQRUNJRklFRBAAEiAKHFNU",
+            "UkVBTV9NQVRDSF9PUEVSQVRPUl9FWElTVFMQARIcChhTVFJFQU1fTUFUQ0hf",
+            "T1BFUkFUT1JfRVEQAhIcChhTVFJFQU1fTUFUQ0hfT1BFUkFUT1JfR1QQAxIc",
+            "ChhTVFJFQU1fTUFUQ0hfT1BFUkFUT1JfR0UQBBIcChhTVFJFQU1fTUFUQ0hf",
+            "T1BFUkFUT1JfTFQQBRIcChhTVFJFQU1fTUFUQ0hfT1BFUkFUT1JfTEUQBhIg",
+            "ChxTVFJFQU1fTUFUQ0hfT1BFUkFUT1JfV0lUSElOEAcqaAoNQXJ0aWZhY3RT",
+            "dGF0ZRIeChpBUlRJRkFDVF9TVEFURV9VTlNQRUNJRklFRBAAEhsKF0FSVElG",
+            "QUNUX1NUQVRFX0NPTVBMRVRFEAESGgoWQVJUSUZBQ1RfU1RBVEVfR1JPV0lO",
+            "RxACQgmqAgZEb2tpbWViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.ScalarReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Severity), typeof(global::Dokime.StreamMatchOperator), typeof(global::Dokime.ArtifactState), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -95,7 +93,7 @@ namespace Dokime;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.EvidenceConditions), global::Dokime.EvidenceConditions.Parser, new[]{ "Conditions" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.RecordMatch), global::Dokime.RecordMatch.Parser, new[]{ "Kind", "Fields" }, null, null, null, new pbr::GeneratedClrTypeInfo[] { null, }),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.StreamMatch), global::Dokime.StreamMatch.Parser, new[]{ "Stream", "Field", "Operator", "Target", "Tolerance" }, new[]{ "Tolerance" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArtifactMetadata), global::Dokime.ArtifactMetadata.Parser, new[]{ "ArtifactId", "UploadId", "Scope", "Filename", "ContentType", "SizeBytes", "Sha256", "State", "CreatedAt", "Error" }, new[]{ "ContentType", "Error" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArtifactMetadata), global::Dokime.ArtifactMetadata.Parser, new[]{ "ArtifactId", "UploadId", "Scope", "Filename", "ContentType", "SizeBytes", "Sha256", "State", "CreatedAt" }, new[]{ "ContentType" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArtifactScope), global::Dokime.ArtifactScope.Parser, new[]{ "CycleId", "CaseId", "ExecutionId" }, new[]{ "CycleId", "CaseId", "ExecutionId" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.EvidenceOrigin), global::Dokime.EvidenceOrigin.Parser, new[]{ "Kind" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.EvidenceOriginKind), global::Dokime.EvidenceOriginKind.Parser, new[]{ "Default", "Initialization", "StepAttemptId", "Cleanup" }, new[]{ "Kind" }, null, null, null),
@@ -129,9 +127,7 @@ namespace Dokime;
   public enum ArtifactState {
     [pbr::OriginalName("ARTIFACT_STATE_UNSPECIFIED")] Unspecified = 0,
     [pbr::OriginalName("ARTIFACT_STATE_COMPLETE")] Complete = 1,
-    [pbr::OriginalName("ARTIFACT_STATE_CANCELLED")] Cancelled = 2,
-    [pbr::OriginalName("ARTIFACT_STATE_REJECTED")] Rejected = 3,
-    [pbr::OriginalName("ARTIFACT_STATE_FAILED")] Failed = 4,
+    [pbr::OriginalName("ARTIFACT_STATE_GROWING")] Growing = 2,
   }
 
   #endregion
@@ -1364,7 +1360,6 @@ namespace Dokime;
       sha256_ = other.sha256_;
       state_ = other.state_;
       createdAt_ = other.createdAt_ != null ? other.createdAt_.Clone() : null;
-      error_ = other.error_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1496,32 +1491,6 @@ namespace Dokime;
       }
     }
 
-    /// <summary>Field number for the "error" field.</summary>
-    public const int ErrorFieldNumber = 10;
-    private readonly static string ErrorDefaultValue = "";
-
-    private string error_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Error {
-      get { return error_ ?? ErrorDefaultValue; }
-      set {
-        error_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-    /// <summary>Gets whether the "error" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasError {
-      get { return error_ != null; }
-    }
-    /// <summary>Clears the value of the "error" field</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearError() {
-      error_ = null;
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1546,7 +1515,6 @@ namespace Dokime;
       if (Sha256 != other.Sha256) return false;
       if (State != other.State) return false;
       if (!object.Equals(CreatedAt, other.CreatedAt)) return false;
-      if (Error != other.Error) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1563,7 +1531,6 @@ namespace Dokime;
       if (Sha256.Length != 0) hash ^= Sha256.GetHashCode();
       if (State != global::Dokime.ArtifactState.Unspecified) hash ^= State.GetHashCode();
       if (createdAt_ != null) hash ^= CreatedAt.GetHashCode();
-      if (HasError) hash ^= Error.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1618,10 +1585,6 @@ namespace Dokime;
         output.WriteRawTag(74);
         output.WriteMessage(CreatedAt);
       }
-      if (HasError) {
-        output.WriteRawTag(82);
-        output.WriteString(Error);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1668,10 +1631,6 @@ namespace Dokime;
         output.WriteRawTag(74);
         output.WriteMessage(CreatedAt);
       }
-      if (HasError) {
-        output.WriteRawTag(82);
-        output.WriteString(Error);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1708,9 +1667,6 @@ namespace Dokime;
       }
       if (createdAt_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(CreatedAt);
-      }
-      if (HasError) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Error);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -1756,9 +1712,6 @@ namespace Dokime;
           CreatedAt = new global::Google.Protobuf.WellKnownTypes.Timestamp();
         }
         CreatedAt.MergeFrom(other.CreatedAt);
-      }
-      if (other.HasError) {
-        Error = other.Error;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -1821,10 +1774,6 @@ namespace Dokime;
             input.ReadMessage(CreatedAt);
             break;
           }
-          case 82: {
-            Error = input.ReadString();
-            break;
-          }
         }
       }
     #endif
@@ -1884,10 +1833,6 @@ namespace Dokime;
               CreatedAt = new global::Google.Protobuf.WellKnownTypes.Timestamp();
             }
             input.ReadMessage(CreatedAt);
-            break;
-          }
-          case 82: {
-            Error = input.ReadString();
             break;
           }
         }

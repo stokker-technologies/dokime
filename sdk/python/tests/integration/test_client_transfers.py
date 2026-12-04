@@ -26,7 +26,7 @@ from harmos import OperationPolicy, plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
-from dokime_sdk import Plugin, Suite, operations
+from dokime_sdk import ArtifactState, Plugin, Suite, operations
 from dokime_sdk._client import Case, Cycle, Execution
 from dokime_sdk._connection import connect
 from dokime_sdk._generated.proto.host.v1 import documents_pb2, evidence_pb2
@@ -139,6 +139,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
                         "content_type": request.content_type,
                         "size_bytes": request.file.length,
                         "sha256": request.file.sha256.hex(),
+                        "state": ArtifactState.COMPLETE,
                         "scope": request.scope,
                     }
                 )
@@ -231,8 +232,8 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
             self.identities, ["attach/create", "attach/append/0", "attach/append/2", "attach/append/4", "attach/publish", "attach/attach"]
         )
         self.assertEqual(
-            (artifact.name, artifact.mime, artifact.size_bytes, artifact.sha256, artifact.cycle),
-            ("capture.bin", "test/data", 5, sha256(b"abcde").digest(), "cycle"),
+            (artifact.name, artifact.mime, artifact.size_bytes, artifact.sha256, artifact.state, artifact.cycle),
+            ("capture.bin", "test/data", 5, sha256(b"abcde").digest(), ArtifactState.COMPLETE, "cycle"),
         )
         self.assertIsNone(artifact.execution)
 

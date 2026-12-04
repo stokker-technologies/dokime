@@ -3,7 +3,7 @@ import type { EvidenceScope } from "@generated/host/model";
 import { createQuery } from "@tanstack/svelte-query";
 import type { ConnectedSession } from "../../app/native-session/session";
 import { fetchNativeHealth, fetchNativeNotes } from "../../lib/api/native-annotations";
-import { fetchNativeExecutionFiles } from "../../lib/api/native-content";
+import { fetchNativeExecutionContent } from "../../lib/api/native-content";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
 import { fetchNativeTraceability } from "../../lib/api/native-observation";
 import { orderedDocumentSections } from "../../lib/document-layout";
@@ -87,7 +87,7 @@ export function createLiveDocumentSurface(
     const id = executionId;
     return {
       enabled: Boolean(id && filesShown),
-      queryFn: () => fetchNativeExecutionFiles(identity, id ?? ""),
+      queryFn: () => fetchNativeExecutionContent(identity, id ?? ""),
       queryKey: [...workflowQueryKeys.executionFiles(id), identity.generation],
       staleTime: Infinity,
     };

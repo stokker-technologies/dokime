@@ -16,6 +16,8 @@ pub struct ArtifactsGetResponse {
     >,
     #[prost(message, optional, tag = "2")]
     pub file: ::core::option::Option<::harmos_protocol::model::FileReference>,
+    #[prost(message, optional, tag = "3")]
+    pub upload: ::core::option::Option<::harmos_protocol::model::Upload>,
     #[prost(message, optional, tag = "90")]
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }

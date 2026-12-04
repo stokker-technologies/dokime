@@ -73,13 +73,14 @@ pub async fn handle(context: &Context, request: ArtifactsListRequest) -> Result<
             Ok(ArtifactsListResponse { artifacts, ..Default::default() })
         })
         .await?;
-        let (artifacts, next_page_token) = crate::host::views::page(
+        let (mut artifacts, next_page_token) = crate::host::views::page(
             saved.artifacts,
             &cut,
             request.page.as_ref(),
             context.settings.page_items,
             context.settings.message_bytes,
         )?;
+        crate::host::content::growing::overlay(context, &mut artifacts).await?;
         crate::host::bounded_reply(
             context,
             ArtifactsListResponse {

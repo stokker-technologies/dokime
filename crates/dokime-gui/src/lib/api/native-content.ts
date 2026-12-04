@@ -43,6 +43,12 @@ type ArtifactScope = NonNullable<ArtifactMetadata["scope"]>;
 
 type ExecutionFilesCursor = NonNullable<Wire<Awaited<ReturnType<typeof rpc.contentExecutionFilesList>>>["resolvedAt"]>;
 
+type ArtifactsCursor = NonNullable<Wire<Awaited<ReturnType<typeof rpc.contentArtifactsList>>>["resolvedAt"]>;
+
+type FileWatch = Awaited<ReturnType<typeof rpc.filesWatch>>;
+
+type FollowStart = Omit<Extract<ExecutionFileFollowEvent, { kind: "metadata" }>, "kind" | "offset">;
+
 const NATIVE_CONTENT_BYTES = GUI_CONTENT_BYTES;
 const NATIVE_UPLOAD_SLICE_BYTES = desktopProtocol.UPLOAD_SLICE_BYTES;
 
@@ -55,7 +61,37 @@ export function nativeContentSession(session: SessionIdentity, own: NativeConten
   return { ...session, own };
 }
 
-export async function fetchNativeExecutionFiles(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
+/** Every file an execution holds: its registered execution files, then its artifacts, growing ones with their live size. */
+export async function fetchNativeExecutionContent(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
+  const [files, artifacts] = await Promise.all([
+    fetchNativeExecutionFiles(session, executionId),
+    fetchNativeExecutionArtifacts(session, executionId),
+  ]);
+  return [...files, ...artifacts];
+}
+
+async function fetchNativeExecutionArtifacts(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
+  const artifacts: ArtifactMetadata[] = [];
+  let pageToken = "";
+  let at: ArtifactsCursor | undefined;
+  const tokens = new Set<string>();
+  for (let index = 0; index < NATIVE_MAX_PAGES; index++) {
+    const reply = await rpc.contentArtifactsList(session, {
+      scope: { executionId },
+      at,
+      page: { pageSize: GUI_SMALL_PAGE_ITEMS, pageToken },
+    });
+    at = required(reply.resolvedAt, "List Execution Artifacts Cut");
+    artifacts.push(...reply.artifacts);
+    if (!reply.nextPageToken) return artifacts.map((artifact) => mapArtifactMetadata(artifact));
+    if (tokens.has(reply.nextPageToken)) throw new Error("List Execution Artifacts: Repeated Page Token");
+    pageToken = reply.nextPageToken;
+    tokens.add(pageToken);
+  }
+  throw new NativeApiLimitError("Artifacts.List", "Page Budget Reached");
+}
+
+async function fetchNativeExecutionFiles(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
   const files: ExecutionFileMetadata[] = [];
   let pageToken = "";
   let at: ExecutionFilesCursor | undefined;
@@ -133,46 +169,116 @@ export async function followNativeExecutionFile(
     target: { case: "file", value: file },
     offset: BigInt(offset),
   });
+  const state = required(item.metadata, "Follow Execution File State").state;
+  const start: FollowStart = {
+    identity: { store: history.store, epoch: history.epoch, fileId: id, executionId, relativePath: path },
+    phase:
+      state === hostModel.ExecutionFileState.STREAMING
+        ? "producing"
+        : state === hostModel.ExecutionFileState.INTERRUPTED
+          ? "abandoned"
+          : "finished",
+    availableLength: safeNumber(file.length, "Follow File Length"),
+  };
+  return followFrames(stream, start, offset, async () =>
+    hex(required((await rpc.filesGet(session, { file })).file, "Follow Finalized File").sha256),
+  );
+}
+
+/**
+ * Follow a registry artifact from `offset`: a growing one through its live
+ * upload, a complete one through its published file. A nonzero offset resumes
+ * the content `identity` names, which a growing artifact keeps once it closes.
+ */
+export async function followNativeArtifact(
+  session: SessionIdentity,
+  artifactId: string,
+  { identity, offset = 0 }: { identity?: ExecutionFileIdentity | null; offset?: number } = {},
+): Promise<NativeStream<ExecutionFileFollowEvent>> {
+  if (!Number.isSafeInteger(offset) || offset < 0 || (offset > 0 && !identity)) {
+    throw new NativeApiLimitError("Artifacts.Get", "a resume offset requires the original identity");
+  }
+  const item = await rpc.contentArtifactsGet(session, { name: artifactId });
+  const metadata = required(item.metadata, "Follow Artifact Metadata");
+  const upload = item.upload;
+  const file = upload ? undefined : required(item.file, "Follow Artifact File");
+  const history = required(upload ? upload.history : file?.position?.history, "Follow Artifact History");
+  const start: FollowStart = {
+    identity: {
+      store: history.store,
+      epoch: history.epoch,
+      fileId: upload ? upload.id : required(file?.metadata, "Follow Artifact File Metadata").id,
+      executionId: metadata.scope?.executionId ?? "",
+      relativePath: metadata.filename,
+    },
+    phase: upload ? "producing" : "finished",
+    // A Growing Artifact Is Followed Through Its Durable Bytes.
+    availableLength: safeNumber(upload ? upload.durableLength : (file?.length ?? 0n), "Follow Artifact Length"),
+  };
+  if (identity && (identity.store !== history.store || identity.epoch !== history.epoch || identity.fileId !== start.identity.fileId))
+    throw new Error("Follow Artifact: Original Identity Changed");
+  const stream = await rpc.filesWatch(session, {
+    target: upload ? { case: "upload", value: upload } : { case: "file", value: required(file, "Follow Artifact File") },
+    offset: BigInt(offset),
+  });
+  return followFrames(stream, start, offset, async () =>
+    file ? hex(file.sha256) : closedDigest(session, artifactId, start.identity.executionId),
+  );
+}
+
+/** The digest of the complete record that supersedes a growing artifact once its upload is published. */
+async function closedDigest(session: SessionIdentity, artifactId: string, executionId: string): Promise<string> {
+  const watch = await rpc.contentArtifactsWatch(session, { scope: { executionId } });
+  try {
+    for await (const frame of watch) {
+      const closed = frame.artifacts.find(
+        (artifact) => artifact.artifactId === artifactId && artifact.state === hostModel.ArtifactState.COMPLETE,
+      );
+      if (closed) return closed.sha256;
+    }
+  } finally {
+    await watch.cancel();
+  }
+  throw new Error("Follow Artifact: Watch Ended Before Its Complete Record");
+}
+
+/** One Files.Watch subscription as follow events: its metadata, contiguous chunks, then its terminal length and digest. */
+function followFrames(
+  stream: FileWatch,
+  start: FollowStart,
+  offset: number,
+  digest: () => Promise<string | null>,
+): NativeStream<ExecutionFileFollowEvent> {
   return {
     cancel: () => stream.cancel(),
     async *[Symbol.asyncIterator]() {
       let length = offset;
       let completed = false;
-      const state = required(item.metadata, "Follow Execution File State").state;
-      yield {
-        kind: "metadata",
-        identity: { store: history.store, epoch: history.epoch, fileId: id, executionId, relativePath: path },
-        phase:
-          state === hostModel.ExecutionFileState.STREAMING
-            ? "producing"
-            : state === hostModel.ExecutionFileState.INTERRUPTED
-              ? "abandoned"
-              : "finished",
-        availableLength: safeNumber(file.length, "Follow File Length"),
-        offset,
-      } as ExecutionFileFollowEvent;
+      yield { kind: "metadata", ...start, offset } as ExecutionFileFollowEvent;
       for await (const frame of stream) {
         const data = frame.data;
         if (data) {
           const position = safeNumber(data.offset, "Follow File Offset");
-          if (position !== length) throw new Error("Follow Execution File: Noncontiguous Range");
+          if (position !== length) throw new Error("Follow File: Noncontiguous Range");
           yield { kind: "chunk", offset: position, data: data.bytes } as ExecutionFileFollowEvent;
           length += data.bytes.length;
         }
         if (frame.completion) completed = true;
-        if (frame.completion && frame.completion.bytes !== BigInt(length))
-          throw new Error("Follow Execution File: Invalid Terminal Length");
+        if (frame.completion && frame.completion.bytes !== BigInt(length)) throw new Error("Follow File: Invalid Terminal Length");
       }
-      if (!completed) throw new Error("Follow Execution File: Stream Closed Before Completion");
-      const finalFile = required((await rpc.filesGet(session, { file })).file, "Follow Finalized File");
+      if (!completed) throw new Error("Follow File: Stream Closed Before Completion");
       yield {
         kind: "terminal",
-        phase: state === hostModel.ExecutionFileState.INTERRUPTED ? "abandoned" : "finished",
+        phase: start.phase === "abandoned" ? "abandoned" : "finished",
         length,
-        sha256: [...finalFile.sha256].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
+        sha256: await digest(),
       } as ExecutionFileFollowEvent;
     },
   };
+}
+
+function hex(bytes: Uint8Array): string {
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /**

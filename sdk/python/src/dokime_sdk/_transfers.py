@@ -33,7 +33,7 @@ from ._generated.proto.host.v1.files.uploads_pb2 import (
 from ._generated.proto.host.v1.reports_pb2 import ReportSubject
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
 from ._transport import call, invalid
-from ._values import Artifact
+from ._values import Artifact, ArtifactState
 
 # Type Checking Imports
 
@@ -91,6 +91,7 @@ async def publish_artifact(
         value.content_type,
         value.size_bytes,
         bytes.fromhex(value.sha256),
+        ArtifactState(value.state),
         value.scope.cycle_id or None,
         value.scope.execution_id or None,
     )

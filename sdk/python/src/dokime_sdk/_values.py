@@ -49,6 +49,12 @@ class ResultStatus(IntEnum):
     CANCELLED = 5
 
 
+class ArtifactState(IntEnum):
+    UNSPECIFIED = 0
+    COMPLETE = 1
+    GROWING = 2
+
+
 class Termination(IntEnum):
     UNSPECIFIED = 0
     COMPLETED = 1
@@ -94,6 +100,7 @@ class Artifact:
     mime: str
     size_bytes: int
     sha256: bytes
+    state: ArtifactState
     cycle: str | None
     execution: str | None
 

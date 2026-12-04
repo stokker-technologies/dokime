@@ -23,6 +23,7 @@ class CaptureGapReason(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CAPTURE_GAP_REASON_REPLACED: _ClassVar[CaptureGapReason]
     CAPTURE_GAP_REASON_VANISHED: _ClassVar[CaptureGapReason]
     CAPTURE_GAP_REASON_RESUME_UNSUPPORTED: _ClassVar[CaptureGapReason]
+    CAPTURE_GAP_REASON_INTERRUPTED: _ClassVar[CaptureGapReason]
 FILE_RULE_ACTION_UNSPECIFIED: FileRuleAction
 FILE_RULE_ACTION_INCLUDE: FileRuleAction
 FILE_RULE_ACTION_EXCLUDE: FileRuleAction
@@ -31,6 +32,7 @@ CAPTURE_GAP_REASON_TRUNCATED: CaptureGapReason
 CAPTURE_GAP_REASON_REPLACED: CaptureGapReason
 CAPTURE_GAP_REASON_VANISHED: CaptureGapReason
 CAPTURE_GAP_REASON_RESUME_UNSUPPORTED: CaptureGapReason
+CAPTURE_GAP_REASON_INTERRUPTED: CaptureGapReason
 
 @final
 class FileSource(_message.Message, metaclass=GeneratedProtocolMessageType):
