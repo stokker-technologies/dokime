@@ -211,6 +211,16 @@ sample rows also retain receipt time, stream and source.
 Readers verify the frozen descriptor digest and message binding before decoding
 payloads, and reject empty `last()` selections.
 
+`records(..)` and `samples(..)` take a frozen name or a declaration. `.follow()` yields
+each captured row once, then each new row until the execution closes, reopening within
+`ConnectionSettings::reconnect_timeout` (10 minutes) without repeating a row.
+`execution.on_record(record, handler)` and `execution.on_sample(stream, handler)?.latest()`
+run async handlers in arrival order once `run()` or `watch()` is polled; a failing handler
+is logged and the run continues, and `seal()` returns once every row is handled. Seal,
+report and evidence retry transient answers; `cycle.save(directory)` writes `report.html`
+and `evidence.zip`. While `run()` is polled, the first Ctrl+C (or Ctrl+Break on Windows)
+requests `stop()` and the second ends the stream.
+
 Cycle/execution creation, execution controls, cycle sealing, notes and artifacts
 offer `_with` methods accepting operation-specific request identity options.
 Reuse a request identity with identical inputs when replaying a mutation.

@@ -197,7 +197,7 @@ impl Reactions {
 /* === Public Functions === */
 
 pub(super) fn log(message: &str) {
-    eprintln!("{message}");
+    tracing::error!("{message}");
 }
 
 /* === Private Functions === */

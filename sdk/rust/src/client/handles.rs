@@ -197,7 +197,7 @@ pub enum Attribution {
     Declared,
 }
 
-// While run() Is Polled, the First Ctrl+C Requests Stop and the Second Ends the Stream.
+// While run() Is Polled, the First Ctrl+C or Ctrl+Break Requests Stop and the Second Ends the Stream.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Interrupt {
     Ignored,
@@ -1070,7 +1070,7 @@ impl Execution {
         ProgressStream::new(self, false)
     }
 
-    /// Start, Then Watch; While Polled, the First Ctrl+C Requests Stop Once and the Second Ends the Stream.
+    /// Start, Then Watch; While Polled, the First Ctrl+C or Ctrl+Break Requests Stop Once and the Second Ends the Stream.
     pub fn run(&self) -> ProgressStream {
         ProgressStream::new(self, true)
     }
@@ -1221,12 +1221,12 @@ impl ProgressStream {
                 }
                 continue;
             };
-            // The Ctrl+C Listener Exists Only While This Poll Waits for a Frame.
+            // The Interrupt Listeners Exist Only While This Poll Waits for a Frame.
             let frame = match self.interrupt {
                 Interrupt::Ignored => watch.next().await,
                 _ => tokio::select! {
                     frame = watch.next() => frame,
-                    interrupt = signal::ctrl_c() => {
+                    interrupt = interruption() => {
                         self.interrupted(interrupt).await?;
                         continue;
                     }
@@ -1271,7 +1271,7 @@ impl ProgressStream {
             return Err(Failure {
                 classification: Classification::Cancelled as i32,
                 code: "interrupted".into(),
-                message: "A Second Ctrl+C Interrupted the Run".into(),
+                message: "A Second Ctrl+C or Ctrl+Break Interrupted the Run".into(),
                 action: "Inspect the Execution; Its Stop Was Requested".into(),
                 operation: "executions.run".into(),
                 ..Default::default()
@@ -1280,7 +1280,7 @@ impl ProgressStream {
         }
         self.interrupt = Interrupt::Stopping;
         if let Err(error) = self.execution.stop().await {
-            reactions::log(&format!("Execution {}: Stop on Ctrl+C Failed: {error}", self.execution.identifier()));
+            reactions::log(&format!("Execution {}: Stop on Interrupt Failed: {error}", self.execution.identifier()));
         }
         Ok(())
     }
@@ -1289,6 +1289,20 @@ impl ProgressStream {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+// Ctrl+C, and Ctrl+Break on Windows.
+async fn interruption() -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut ctrl_break = signal::windows::ctrl_break()?;
+        tokio::select! {
+            interrupt = signal::ctrl_c() => interrupt,
+            received = ctrl_break.recv() => received.ok_or_else(|| io::Error::other("Ctrl+Break Listener Closed")),
+        }
+    }
+    #[cfg(not(windows))]
+    signal::ctrl_c().await
+}
 
 fn result_status(value: i32) -> Result<ResultStatus> {
     match ResultStatus::try_from(value) {
