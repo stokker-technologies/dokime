@@ -53,6 +53,7 @@ message CapturesCopyRequest {
 // CapturesCopyResponse for Captures.Copy.
 message CapturesCopyResponse {
   repeated .dokime.model.v1.CapturedArtifact artifacts = 1;
+  repeated .dokime.model.v1.CaptureGap gaps = 2;
 }
 
 // CapturesStreamRequest for Captures.Stream.

@@ -110,7 +110,6 @@ from dokime_sdk._generated.proto.host.v1.secrets_pb2 import SecretsGetRequest, S
 from dokime_sdk._generated.proto.model.v1.documents_pb2 import Card, Section
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import ArtifactScope, EvidenceScope, Severity, Window
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
-from dokime_sdk._generated.proto.model.v1.files_pb2 import CapturedArtifact
 from dokime_sdk._generated.proto.model.v1.prompts_pb2 import Prompt
 from dokime_sdk._generated.proto.model.v1.scalar_pb2 import Value
 from dokime_sdk._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry
@@ -711,10 +710,10 @@ class HostFilesCapturesResource:
     def __init__(self, context: "Context") -> None:
         self._context = context
 
-    async def copy(self, source: Source, output: str, *, policy: OperationPolicy | None = None) -> list[CapturedArtifact]:
+    async def copy(self, source: Source, output: str, *, policy: OperationPolicy | None = None) -> CapturesCopyResponse:
         request = CapturesCopyRequest(source=source, output=output)
         response = await self._context._call(_FILES_CAPTURES_COPY, request, policy=policy)
-        return list(response.artifacts)
+        return response
 
     async def stream(self, source: Source, output: str, interval_ms: int, *, policy: OperationPolicy | None = None) -> int:
         request = CapturesStreamRequest(source=source, output=output, interval_ms=interval_ms)

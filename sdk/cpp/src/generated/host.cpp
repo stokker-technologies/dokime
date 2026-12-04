@@ -22,7 +22,6 @@
 #include "harmos/plugin/v1/subscriptions.pb.h"
 #include "harmos/plugin/v1/time.pb.h"
 using ::dokime::AnnotationOwner;
-using ::dokime::CapturedArtifact;
 using ::dokime::CapturedRecordSelection;
 using ::dokime::ExecutionProgressValue;
 using ::dokime::NoteWritable;
@@ -320,13 +319,14 @@ vector<FollowedChunk> HostFilesFollowsResource::read(const uint64_t &follow_id, 
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-vector<CapturedArtifact> HostFilesCapturesResource::copy(const Source &source, const string &output, HostFilesCapturesCopyOptions options) {
+::dokime::plugin::CapturesCopyResponse HostFilesCapturesResource::copy(const Source &source, const string &output,
+                                                                       HostFilesCapturesCopyOptions options) {
   CapturesCopyRequest request;
   *request.mutable_source() = source;
   request.set_output(output);
   auto operation = Operation<CapturesCopyRequest, CapturesCopyResponse>("dokime.host.v1.files.Captures/Copy", VISIBILITY_PUBLIC);
   auto response = context.operation(operation, request, options.policy).get();
-  return vector<CapturedArtifact>(response.artifacts().begin(), response.artifacts().end());
+  return response;
 }
 uint64_t HostFilesCapturesResource::stream(const Source &source, const string &output, const uint32_t &interval_ms,
                                            HostFilesCapturesStreamOptions options) {

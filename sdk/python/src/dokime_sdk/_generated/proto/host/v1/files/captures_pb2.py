@@ -27,7 +27,7 @@ from harmos._generated.proto.model.v1 import callers_pb2 as harmos_dot_model_dot
 from harmos._generated.proto.model.v1 import source_pb2 as harmos_dot_model_dot_v1_dot_source__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n#dokime/host/v1/files/captures.proto\x12\x14\x64okime.host.v1.files\x1a\x1b\x64okime/model/v1/files.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1charmos/model/v1/source.proto\"N\n\x13\x43\x61pturesCopyRequest\x12\'\n\x06source\x18\x01 \x01(\x0b\x32\x17.harmos.model.v1.Source\x12\x0e\n\x06output\x18\x02 \x01(\t\"L\n\x14\x43\x61pturesCopyResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.CapturedArtifact\"e\n\x15\x43\x61pturesStreamRequest\x12\'\n\x06source\x18\x01 \x01(\x0b\x32\x17.harmos.model.v1.Source\x12\x0e\n\x06output\x18\x02 \x01(\t\x12\x13\n\x0binterval_ms\x18\x03 \x01(\r\",\n\x16\x43\x61pturesStreamResponse\x12\x12\n\ncapture_id\x18\x01 \x01(\x04\"e\n\x15\x43\x61pturesMirrorRequest\x12\'\n\x06source\x18\x01 \x01(\x0b\x32\x17.harmos.model.v1.Source\x12\x0e\n\x06output\x18\x02 \x01(\t\x12\x13\n\x0binterval_ms\x18\x03 \x01(\r\",\n\x16\x43\x61pturesMirrorResponse\x12\x12\n\ncapture_id\x18\x01 \x01(\x04\")\n\x13\x43\x61pturesStopRequest\x12\x12\n\ncapture_id\x18\x01 \x01(\x04\"w\n\x14\x43\x61pturesStopResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.CapturedArtifact\x12)\n\x04gaps\x18\x02 \x03(\x0b\x32\x1b.dokime.model.v1.CaptureGap2\xaa\x03\n\x08\x43\x61ptures\x12\x63\n\x04\x43opy\x12).dokime.host.v1.files.CapturesCopyRequest\x1a*.dokime.host.v1.files.CapturesCopyResponse\"\x04\xc8\xf3\x18\x02\x12i\n\x06Stream\x12+.dokime.host.v1.files.CapturesStreamRequest\x1a,.dokime.host.v1.files.CapturesStreamResponse\"\x04\xc8\xf3\x18\x02\x12i\n\x06Mirror\x12+.dokime.host.v1.files.CapturesMirrorRequest\x1a,.dokime.host.v1.files.CapturesMirrorResponse\"\x04\xc8\xf3\x18\x02\x12\x63\n\x04Stop\x12).dokime.host.v1.files.CapturesStopRequest\x1a*.dokime.host.v1.files.CapturesStopResponse\"\x04\xc8\xf3\x18\x02\x42 \xaa\x02\x1d\x44okime.Clients.FilesResourcesb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n#dokime/host/v1/files/captures.proto\x12\x14\x64okime.host.v1.files\x1a\x1b\x64okime/model/v1/files.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1charmos/model/v1/source.proto\"N\n\x13\x43\x61pturesCopyRequest\x12\'\n\x06source\x18\x01 \x01(\x0b\x32\x17.harmos.model.v1.Source\x12\x0e\n\x06output\x18\x02 \x01(\t\"w\n\x14\x43\x61pturesCopyResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.CapturedArtifact\x12)\n\x04gaps\x18\x02 \x03(\x0b\x32\x1b.dokime.model.v1.CaptureGap\"e\n\x15\x43\x61pturesStreamRequest\x12\'\n\x06source\x18\x01 \x01(\x0b\x32\x17.harmos.model.v1.Source\x12\x0e\n\x06output\x18\x02 \x01(\t\x12\x13\n\x0binterval_ms\x18\x03 \x01(\r\",\n\x16\x43\x61pturesStreamResponse\x12\x12\n\ncapture_id\x18\x01 \x01(\x04\"e\n\x15\x43\x61pturesMirrorRequest\x12\'\n\x06source\x18\x01 \x01(\x0b\x32\x17.harmos.model.v1.Source\x12\x0e\n\x06output\x18\x02 \x01(\t\x12\x13\n\x0binterval_ms\x18\x03 \x01(\r\",\n\x16\x43\x61pturesMirrorResponse\x12\x12\n\ncapture_id\x18\x01 \x01(\x04\")\n\x13\x43\x61pturesStopRequest\x12\x12\n\ncapture_id\x18\x01 \x01(\x04\"w\n\x14\x43\x61pturesStopResponse\x12\x34\n\tartifacts\x18\x01 \x03(\x0b\x32!.dokime.model.v1.CapturedArtifact\x12)\n\x04gaps\x18\x02 \x03(\x0b\x32\x1b.dokime.model.v1.CaptureGap2\xaa\x03\n\x08\x43\x61ptures\x12\x63\n\x04\x43opy\x12).dokime.host.v1.files.CapturesCopyRequest\x1a*.dokime.host.v1.files.CapturesCopyResponse\"\x04\xc8\xf3\x18\x02\x12i\n\x06Stream\x12+.dokime.host.v1.files.CapturesStreamRequest\x1a,.dokime.host.v1.files.CapturesStreamResponse\"\x04\xc8\xf3\x18\x02\x12i\n\x06Mirror\x12+.dokime.host.v1.files.CapturesMirrorRequest\x1a,.dokime.host.v1.files.CapturesMirrorResponse\"\x04\xc8\xf3\x18\x02\x12\x63\n\x04Stop\x12).dokime.host.v1.files.CapturesStopRequest\x1a*.dokime.host.v1.files.CapturesStopResponse\"\x04\xc8\xf3\x18\x02\x42 \xaa\x02\x1d\x44okime.Clients.FilesResourcesb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -46,19 +46,19 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_CAPTURESCOPYREQUEST']._serialized_start=151
   _globals['_CAPTURESCOPYREQUEST']._serialized_end=229
   _globals['_CAPTURESCOPYRESPONSE']._serialized_start=231
-  _globals['_CAPTURESCOPYRESPONSE']._serialized_end=307
-  _globals['_CAPTURESSTREAMREQUEST']._serialized_start=309
-  _globals['_CAPTURESSTREAMREQUEST']._serialized_end=410
-  _globals['_CAPTURESSTREAMRESPONSE']._serialized_start=412
-  _globals['_CAPTURESSTREAMRESPONSE']._serialized_end=456
-  _globals['_CAPTURESMIRRORREQUEST']._serialized_start=458
-  _globals['_CAPTURESMIRRORREQUEST']._serialized_end=559
-  _globals['_CAPTURESMIRRORRESPONSE']._serialized_start=561
-  _globals['_CAPTURESMIRRORRESPONSE']._serialized_end=605
-  _globals['_CAPTURESSTOPREQUEST']._serialized_start=607
-  _globals['_CAPTURESSTOPREQUEST']._serialized_end=648
-  _globals['_CAPTURESSTOPRESPONSE']._serialized_start=650
-  _globals['_CAPTURESSTOPRESPONSE']._serialized_end=769
-  _globals['_CAPTURES']._serialized_start=772
-  _globals['_CAPTURES']._serialized_end=1198
+  _globals['_CAPTURESCOPYRESPONSE']._serialized_end=350
+  _globals['_CAPTURESSTREAMREQUEST']._serialized_start=352
+  _globals['_CAPTURESSTREAMREQUEST']._serialized_end=453
+  _globals['_CAPTURESSTREAMRESPONSE']._serialized_start=455
+  _globals['_CAPTURESSTREAMRESPONSE']._serialized_end=499
+  _globals['_CAPTURESMIRRORREQUEST']._serialized_start=501
+  _globals['_CAPTURESMIRRORREQUEST']._serialized_end=602
+  _globals['_CAPTURESMIRRORRESPONSE']._serialized_start=604
+  _globals['_CAPTURESMIRRORRESPONSE']._serialized_end=648
+  _globals['_CAPTURESSTOPREQUEST']._serialized_start=650
+  _globals['_CAPTURESSTOPREQUEST']._serialized_end=691
+  _globals['_CAPTURESSTOPRESPONSE']._serialized_start=693
+  _globals['_CAPTURESSTOPRESPONSE']._serialized_end=812
+  _globals['_CAPTURES']._serialized_start=815
+  _globals['_CAPTURES']._serialized_end=1241
 # @@protoc_insertion_point(module_scope)

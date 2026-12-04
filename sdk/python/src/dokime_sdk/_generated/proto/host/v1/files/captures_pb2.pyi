@@ -25,8 +25,10 @@ class CapturesCopyRequest(_message.Message, metaclass=GeneratedProtocolMessageTy
 class CapturesCopyResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     ARTIFACTS_FIELD_NUMBER: _ClassVar[int]
+    GAPS_FIELD_NUMBER: _ClassVar[int]
     artifacts: _containers.RepeatedCompositeFieldContainer[_files_pb2.CapturedArtifact]
-    def __init__(self, artifacts: _Optional[_Iterable[_Union[_files_pb2.CapturedArtifact, _Mapping]]] = ...) -> None: ...
+    gaps: _containers.RepeatedCompositeFieldContainer[_files_pb2.CaptureGap]
+    def __init__(self, artifacts: _Optional[_Iterable[_Union[_files_pb2.CapturedArtifact, _Mapping]]] = ..., gaps: _Optional[_Iterable[_Union[_files_pb2.CaptureGap, _Mapping]]] = ...) -> None: ...
 
 @final
 class CapturesStreamRequest(_message.Message, metaclass=GeneratedProtocolMessageType):

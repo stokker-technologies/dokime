@@ -14,6 +14,8 @@ pub struct CapturesCopyResponse {
     pub artifacts: ::prost::alloc::vec::Vec<
         super::super::super::model::v1::CapturedArtifact,
     >,
+    #[prost(message, repeated, tag = "2")]
+    pub gaps: ::prost::alloc::vec::Vec<super::super::super::model::v1::CaptureGap>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

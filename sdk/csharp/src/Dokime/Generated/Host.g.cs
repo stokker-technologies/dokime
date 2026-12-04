@@ -476,7 +476,7 @@ internal sealed class HostFilesResource(Context context)
 }
 internal sealed class HostFilesCapturesResource(Context context)
 {
-  public async Task<IReadOnlyList<global::Dokime.CapturedArtifact>> Copy(global::Harmos.Source source, string output, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Dokime.Clients.FilesResources.CapturesCopyResponse> Copy(global::Harmos.Source source, string output, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.FilesResources.CapturesCopyRequest
     {
@@ -484,7 +484,7 @@ internal sealed class HostFilesCapturesResource(Context context)
       Output = output,
     };
     var response = await context.Operation(HostContracts.FilesCapturesCopy, request, policy, cancellationToken);
-    return response.Artifacts;
+    return response;
   }
   public async Task<ulong> Stream(global::Harmos.Source source, string output, uint interval_ms, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {

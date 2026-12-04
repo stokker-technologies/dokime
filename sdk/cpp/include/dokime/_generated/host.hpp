@@ -284,8 +284,8 @@ struct HostFilesFollowsResource {
 struct HostFilesCapturesResource {
   Context context;
   HostFilesCapturesResource(Context context_value) : context(context_value) {}
-  std::vector<::dokime::CapturedArtifact> copy(const ::harmos::Source &source, const std::string &output,
-                                               HostFilesCapturesCopyOptions options = {});
+  ::dokime::plugin::CapturesCopyResponse copy(const ::harmos::Source &source, const std::string &output,
+                                              HostFilesCapturesCopyOptions options = {});
   std::uint64_t stream(const ::harmos::Source &source, const std::string &output, const std::uint32_t &interval_ms,
                        HostFilesCapturesStreamOptions options = {});
   std::uint64_t mirror(const ::harmos::Source &source, const std::string &output, const std::uint32_t &interval_ms,
