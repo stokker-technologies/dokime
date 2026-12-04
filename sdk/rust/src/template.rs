@@ -92,6 +92,8 @@ pub struct Template {
     errors: Vec<String>,
     pub(crate) records: Vec<crate::RecordContract>,
     pub(crate) prompts: Vec<crate::Prompt>,
+    // Plugin Observers the Template Selects, by Plugin-Local Identifier.
+    pub(crate) observers: Vec<String>,
 }
 
 // A Validated Template: Its Frozen Case Skeleton and the Handlers Behind Each Operation.
@@ -228,6 +230,7 @@ impl Template {
             errors: Vec::new(),
             records: Vec::new(),
             prompts: Vec::new(),
+            observers: Vec::new(),
         }
     }
     pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
@@ -348,7 +351,9 @@ impl Template {
     }
     /// Capture a Plugin Observer's Stream by Its Plugin-Local Identifier, Such as `TemperatureObserver::identifier()`.
     pub fn uses_observer(mut self, identifier: impl Into<String>) -> Self {
-        self.streams.push(identifier.into());
+        let identifier = identifier.into();
+        self.observers.push(identifier.clone());
+        self.streams.push(identifier);
         self
     }
     // Subscribe to an Already Declared Stream Without Registering a Second Producer.

@@ -507,6 +507,11 @@ mod tests {
         };
         let Some(data_expression::Kind::Stream(reference)) = &plot.y[0].kind else { panic!("Stream Field") };
         assert_eq!(reference.identifier, "probe.http_probe_observer");
+        // Python Refuses a Template Selecting an Observer Its Plugin Does Not Declare.
+        let unregistered = Template::of::<()>().identifier("probe").uses_observer("missing");
+        let plugin =
+            Plugin::of::<()>("1.0.0").identifier("probe").suite(Suite::of::<()>().identifier("probe.probe").template(unregistered));
+        assert!(plugin.declarations().is_err());
         Ok(())
     }
 

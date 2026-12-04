@@ -335,6 +335,7 @@ impl Plugin {
         if !self.assembly.errors.is_empty() {
             return Err(Error::Invalid(self.assembly.errors.join("; ")));
         }
+        self.selected_observers()?;
         let mut selected = Vec::new();
         for suite in self.assembly.suites {
             selected.extend(suite.templates.into_iter().filter(|candidate| candidate.id() == template));
@@ -370,7 +371,19 @@ impl Plugin {
         self.with_requirements().assemble()
     }
 
+    /// Refuse a Template Selecting an Observer the Plugin Does Not Register, as Python Does.
+    fn selected_observers(&self) -> Result<()> {
+        let member = |local: &str| authoring::plugin_member(&self.assembly.identifier, local);
+        let declared = self.assembly.samplers.iter().map(|sampler| member(&sampler.stream)).collect::<HashSet<_>>();
+        let templates = self.assembly.suites.iter().flat_map(|suite| &suite.templates);
+        match templates.flat_map(|template| &template.observers).find(|local| !declared.contains(&member(local))) {
+            Some(missing) => Err(Error::Invalid(format!("Use Observer {missing}: Declare It on the Plugin"))),
+            None => Ok(()),
+        }
+    }
+
     fn assemble(self) -> Result<plugin::Plugin> {
+        self.selected_observers()?;
         let Assembly {
             identifier,
             version,
