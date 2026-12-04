@@ -307,18 +307,20 @@ inline constexpr auto CAPTURE_GAP_REASON_TRUNCATED = static_cast<::dokime::model
 inline constexpr auto CAPTURE_GAP_REASON_REPLACED = static_cast<::dokime::model::v1::CaptureGapReason>(2);
 inline constexpr auto CAPTURE_GAP_REASON_VANISHED = static_cast<::dokime::model::v1::CaptureGapReason>(3);
 inline constexpr auto CAPTURE_GAP_REASON_INTERRUPTED = static_cast<::dokime::model::v1::CaptureGapReason>(5);
-using ::dokime::host::v1::FileBatch;
-using ::dokime::host::v1::FileCompletion;
-using ::dokime::host::v1::FilesDeleteResponse;
 using ::dokime::host::v1::FilesGetResponse;
-using ::dokime::host::v1::FilesReadResponse;
-using ::dokime::host::v1::FilesWatchResponse;
 using ::dokime::host::v1::files::UploadsAppendResponse;
 using ::dokime::host::v1::files::UploadsCreateResponse;
 using ::dokime::host::v1::files::UploadsDeleteResponse;
 using ::dokime::host::v1::files::UploadsGetResponse;
 using ::dokime::host::v1::files::UploadsPublishResponse;
 using ::dokime::host::v1::files::UploadsResumeResponse;
+namespace host {
+using ::dokime::host::v1::FilesReadResponse;
+}
+using ::dokime::host::v1::FileBatch;
+using ::dokime::host::v1::FileCompletion;
+using ::dokime::host::v1::FilesDeleteResponse;
+using ::dokime::host::v1::FilesWatchResponse;
 using ::dokime::model::v1::AnswerBinaryPredicate;
 using ::dokime::model::v1::AnswerOperator;
 using ::dokime::model::v1::AnswerPredicate;

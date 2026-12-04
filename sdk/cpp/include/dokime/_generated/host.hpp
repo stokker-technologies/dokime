@@ -271,8 +271,8 @@ struct HostFilesResource {
   HostFilesUploadsResource uploads;
   HostFilesResource(Context context_value) : context(context_value), captures(context_value), uploads(context_value) {}
   ::dokime::FilesGetResponse get(const ::harmos::FileReference &file, HostFilesGetOptions options = {});
-  ::dokime::FilesReadResponse read(const ::harmos::FileReference &file, const std::uint64_t &offset, const std::uint64_t &max_bytes,
-                                   HostFilesReadOptions options = {});
+  ::dokime::host::FilesReadResponse read(const ::harmos::FileReference &file, const std::uint64_t &offset, const std::uint64_t &max_bytes,
+                                         HostFilesReadOptions options = {});
   HostFilesWatch watch(const std::uint64_t &offset, std::size_t max_item_bytes, HostFilesWatchOptions options = {});
   ::harmos::Receipt delete_(const ::harmos::FileReference &file, HostFilesDeleteOptions options = {});
   ::dokime::plugin::FilesCaptureResponse capture(const ::dokime::FileSource &source, const std::string &output,

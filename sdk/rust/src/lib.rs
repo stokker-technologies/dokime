@@ -25,8 +25,10 @@ mod data;
 pub mod operations;
 mod payload;
 pub mod templates;
+// The Generated Host Requests; `host` Is the Public Home of Host Types Whose Names a Library Type Shares.
 #[rustfmt::skip]
-mod host;
+#[path = "host.rs"]
+mod requests;
 mod message;
 mod operation;
 pub mod plugin;

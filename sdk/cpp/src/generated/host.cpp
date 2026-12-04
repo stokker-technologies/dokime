@@ -317,8 +317,8 @@ uint64_t HostFilesCapturesResource::start(const FileSource &source, const string
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-::dokime::FilesReadResponse HostFilesResource::read(const FileReference &file, const uint64_t &offset, const uint64_t &max_bytes,
-                                                    HostFilesReadOptions options) {
+::dokime::host::FilesReadResponse HostFilesResource::read(const FileReference &file, const uint64_t &offset, const uint64_t &max_bytes,
+                                                          HostFilesReadOptions options) {
   FilesReadRequest request;
   *request.mutable_file() = file;
   request.set_offset(offset);

@@ -6,7 +6,6 @@ pub use crate::wire::host::FileBatch;
 pub use crate::wire::host::FileCompletion;
 pub use crate::wire::host::FilesDeleteResponse;
 pub use crate::wire::host::FilesGetResponse;
-pub use crate::wire::host::FilesReadResponse;
 pub use crate::wire::host::FilesWatchResponse;
 pub use crate::wire::host::Output;
 pub use crate::wire::host::Schema;
@@ -196,6 +195,9 @@ pub use harmos_protocol::model::SettingDeclaration;
 pub use harmos_protocol::model::SettingValue;
 pub use harmos_protocol::model::SettingValues;
 pub use harmos_protocol::model::SettingsDeclarations;
+pub use harmos_protocol::model::Source;
+pub use harmos_protocol::model::SourceFile;
+pub use harmos_protocol::model::SshLocation;
 pub use harmos_protocol::model::StorageTransferSettings;
 pub use harmos_protocol::model::StreamDeclaration;
 pub use harmos_protocol::model::TransferFraming;
@@ -204,11 +206,15 @@ pub use harmos_protocol::model::UploadState;
 pub use harmos_protocol::model::Visibility;
 pub use harmos_protocol::model::lane_declaration;
 pub use harmos_protocol::model::setting_value;
+pub use harmos_protocol::model::source;
 pub mod harmos {
     pub mod model {
         pub use harmos_protocol::model::Failure;
         pub use harmos_protocol::model::Section;
     }
+}
+pub mod host {
+    pub use crate::wire::host::FilesReadResponse;
 }
 pub mod model {
     pub use crate::wire::model::Section;

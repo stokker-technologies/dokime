@@ -54,7 +54,7 @@ use crate::{
     ArtifactMetadata,
     transfers::{self, Uploads},
 };
-use crate::{Error, Message, Result, data, host, host::Wire};
+use crate::{Error, Message, Result, data, requests, requests::Wire};
 use crate::{
     ExecutionProgressValue, FileSource, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, SettingValue, Severity,
     Statistics, TraceabilityEntry, Value,
@@ -366,7 +366,7 @@ impl Context {
         T::from_value(value).map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
     }
 
-    pub(crate) async fn operation_with<Q: host::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
+    pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
             Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
             Transport::Local(local) => {
@@ -386,7 +386,7 @@ impl Context {
             )),
         }
     }
-    pub(crate) async fn watch<Q: host::Request>(&self, request: Q, max_item_bytes: NonZeroUsize) -> Result<Watching<Q::Response>> {
+    pub(crate) async fn watch<Q: requests::Request>(&self, request: Q, max_item_bytes: NonZeroUsize) -> Result<Watching<Q::Response>> {
         match &self.transport {
             Transport::Harmos(transport) => Ok(Watching {
                 incoming: transport.watch(Wire(request), max_item_bytes).await?,
