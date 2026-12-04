@@ -47,7 +47,9 @@ export type Browser = Awaited<ReturnType<typeof openBrowser>>;
 
 /** Open A Page In Chromium On `profile`; Every Wait Ends Only When The Test's `signal` Aborts. */
 export async function openBrowser(profile: string, signal: AbortSignal) {
-  if (process.platform === "win32") assert.ok(existsSync(browserPath), "Chromium is available for canvas proof");
+  if (process.platform === "win32") {
+    assert.ok(existsSync(browserPath), "Chromium is available for canvas proof");
+  }
   const child = spawn(
     browserPath,
     [
@@ -63,7 +65,9 @@ export async function openBrowser(profile: string, signal: AbortSignal) {
   );
   const closed = new Promise((accept) => child.once("close", accept));
   const kill = async () => {
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+    }
     await closed;
   };
   let diagnostics = "";
@@ -80,7 +84,9 @@ export async function openBrowser(profile: string, signal: AbortSignal) {
       child.stderr?.on("data", (chunk) => {
         diagnostics += chunk.toString();
         const port = diagnostics.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/)?.[1];
-        if (port) accept(`http://127.0.0.1:${port}`);
+        if (port) {
+          accept(`http://127.0.0.1:${port}`);
+        }
       });
     });
     const target = await fetch(`${endpoint}/json/new?about:blank`, { method: "PUT", signal }).then((response) => response.json());
@@ -93,7 +99,9 @@ export async function openBrowser(profile: string, signal: AbortSignal) {
   const replies = new EventEmitter();
   socket.addEventListener("message", (event) => {
     const reply = JSON.parse(event.data) as Reply;
-    if (reply.id) replies.emit(`${reply.id}`, reply);
+    if (reply.id) {
+      replies.emit(`${reply.id}`, reply);
+    }
   });
   let sequence = 0;
   const command = async (method: string, params: Record<string, unknown>) => {
