@@ -124,6 +124,71 @@ sampling stops. Identifiers derive from the type name by the Python rule
 `uses_stream`. Observers sample with the operation context: `execution_id()` is
 empty for an unscoped demand and `get::<T>()` reads what the execution stored.
 
+## Captures and Followed Files
+
+`dokime::templates::Source` selects files: `Source::plugin(path)` on the plugin's machine,
+`Source::host(path)` on the host's, and `Source::ftp(url)` or `Source::ssh(host, path)`
+reached from the host, with `.glob(pattern)` and `.secret(identifier)`. A path without
+globs is one file, and `.newest()` keeps only the newest match. Template handlers capture
+a source into execution artifacts: `ctx.copy` copies it once, `ctx.stream` appends each
+file's new bytes to one growing artifact, and `ctx.mirror` adds a complete artifact for
+every new or changed file. Streams and mirrors pass every second unless
+`.interval(duration)` or `.interval_setting(name)`, a duration setting, says otherwise.
+`capture.stop().await?` from any later handler of the execution returns
+`CaptureResult { artifacts, gaps }`, where each `CaptureGap { path, offset, reason }`
+carries a `CaptureGapReason`. The execution's end stops every capture still running.
+
+```rust
+use std::time::Duration;
+use dokime::Result;
+use dokime::templates::{Context, Source};
+
+async fn soak(ctx: &Context) -> Result<()> {
+    ctx.copy(Source::plugin("/etc/device/config.toml"), "config.toml").await?;
+    let capture = ctx.stream(Source::plugin("/var/log/device").glob("*.log"), "logs").interval(Duration::from_millis(500)).await?;
+    ctx.sleep(Duration::from_secs(60)).await?;
+    let result = capture.stop().await?;
+    ctx.note(format!("Captured {} Logs With {} Gaps", result.artifacts.len(), result.gaps.len())).await?;
+    Ok(())
+}
+```
+
+A `TextObserver` follows its `source()` and matches each complete line against the named
+regular expressions in `PATTERNS`. Each hit writes `LogMatch { pattern, file, line, groups }`
+to the `<observer>.match` record, `T::matches()`, which `text_observer::<T>()` declares,
+with the named groups that took part. The sample row counts the hits. Lines decode as
+UTF-8 with invalid bytes replaced. A trailing partial line waits for its newline until it
+holds 1 MiB, then is emitted as a line. Override `sample(&mut self, ctx, lines)` to handle
+the `Line { path, text }` values yourself. A `BinaryObserver` registered with
+`binary_observer::<T>()` instead hands its `sample(&mut self, ctx, data)` the new `Bytes`
+of its one file, a path without globs or `.newest()`.
+
+```rust
+use dokime::Plugin;
+use dokime::plugin::{Sampling, TextObserver};
+use dokime::templates::Source;
+
+#[derive(Default)]
+struct DeviceLog;
+impl Sampling for DeviceLog {
+    type Row = i64;
+}
+impl TextObserver for DeviceLog {
+    const PATTERNS: &'static [(&'static str, &'static str)] = &[("fault", r"FAULT (?P<code>\w+)"), ("reboot", r"Booting")];
+    fn source(&self) -> Source {
+        Source::plugin("/var/log/device").glob("*.log")
+    }
+}
+struct DevicePlugin;
+let plugin = Plugin::of::<DevicePlugin>("0.1.0").text_observer::<DeviceLog>();
+```
+
+### Limitations
+
+An observer's `close` cannot reach the host, so a follow it opened closes on the
+plugin's next text or binary observer sample, or when the plugin stops. `PATTERNS` use
+the `regex` crate's syntax, which has no lookaround or backreferences.
+
 ## Collections and Durable Plugin State
 
 `Plugin::collection` registers the library `Collection` directly. Declare native

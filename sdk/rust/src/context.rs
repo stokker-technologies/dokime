@@ -63,6 +63,11 @@ use crate::{Payload, authoring::build_identifier, payload};
 
 /* === Constants === */
 
+tokio::task_local! {
+    // The Running Template Handler, So a Capture Started by an Earlier Step Stops Through a Later One.
+    static HANDLER: Context;
+}
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -490,7 +495,7 @@ impl Context {
     }
 
     // Streams Belong to the Plugin: Select the One Frozen Case Stream Named by the Identifier.
-    fn stream(&self, local: &str) -> Result<String> {
+    fn case_stream(&self, local: &str) -> Result<String> {
         let streams = &self.test_case()?.streams;
         if streams.iter().any(|stream| stream == local) {
             return Ok(local.into());
@@ -579,7 +584,7 @@ impl Context {
         let response = self
             .operation_with(
                 EvidenceStatisticsRequest {
-                    stream: self.stream(stream.as_ref())?,
+                    stream: self.case_stream(stream.as_ref())?,
                     field: field.into(),
                     at: options.at,
                     step: if step.is_empty() { step } else { self.resolve(&step)? },
@@ -835,6 +840,16 @@ impl Drop for EndExecution {
 }
 
 /* === Public Functions === */
+
+/// Run a Template Handler With Its Context as the Current One.
+pub(crate) fn scope<F: Future>(context: &Context, handler: F) -> impl Future<Output = F::Output> {
+    HANDLER.scope(context.clone(), handler)
+}
+
+/// The Context of the Template Handler Now Running.
+pub(crate) fn current() -> Option<Context> {
+    HANDLER.try_with(Context::clone).ok()
+}
 
 pub(crate) fn clear(executions: &Executions) -> Result<()> {
     let retired = executions

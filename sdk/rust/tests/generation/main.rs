@@ -21,7 +21,7 @@
 
 // Local Imports
 use dokime::client::Client;
-use dokime::templates::Context;
+use dokime::templates::{Context, Source};
 use std::error;
 
 /* === Constants === */
@@ -43,6 +43,7 @@ use std::error;
 // Compiler Story: No Host, Runtime, Storage or Fixtures Are Required.
 pub async fn generated_surface(client: &Client, context: &Context) -> Result<(), Box<dyn error::Error>> {
     let _ = client.plugins().list().await?;
+    let _ = context.copy(Source::default(), String::new()).await?;
     let _ = context.artifact("capture.bin", Vec::new(), "application/octet-stream").await?;
     let _ = context.statistics(String::new(), String::new(), String::new()).await?;
     Ok(())

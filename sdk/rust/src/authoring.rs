@@ -40,8 +40,9 @@ use std::any;
 /* === Public Functions === */
 
 pub(crate) fn code_name<T>(type_name: bool) -> String {
+    // A Closure Is Anonymous; a Function Declared Inside One, Such as in an Async Test, Keeps Its Own Name.
     let full = any::type_name::<T>();
-    if full.contains("{{closure}}") || full.starts_with("fn(") {
+    if full.starts_with("fn(") || full.rsplit("::").next().is_some_and(|last| last.starts_with("{{closure}}")) {
         return String::new();
     }
     let name = short_name::<T>();
@@ -172,5 +173,13 @@ mod tests {
             assert_eq!(build_identifier("accuracy.voltage", name, true), "accuracy.voltage.read_voltage");
         }
         assert_eq!(build_identifier("chosen", "RMS", false), "chosen.RMS");
+        fn name_of<H>(_: &H) -> String {
+            code_name::<H>(false)
+        }
+        let nested = || {
+            fn read_voltage() {}
+            name_of(&read_voltage)
+        };
+        assert_eq!((nested(), name_of(&|| ())), ("read_voltage".into(), String::new()));
     }
 }

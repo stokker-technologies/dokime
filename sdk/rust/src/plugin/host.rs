@@ -70,7 +70,6 @@ use dokime_protocol::host::files::UploadsPublishResponse;
 use dokime_protocol::host::files::UploadsResumeRequest;
 use dokime_protocol::host::files::UploadsResumeResponse;
 use dokime_protocol::model::ArtifactScope;
-use dokime_protocol::model::CapturedArtifact;
 use dokime_protocol::model::Card;
 use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::ExecutionProgressValue;
@@ -902,13 +901,13 @@ impl HostFilesCapturesResource {
     fn new(context: Context) -> Self {
         Self { context }
     }
-    pub async fn copy(&self, source: Source, output: String) -> Result<Vec<CapturedArtifact>> {
+    pub async fn copy(&self, source: Source, output: String) -> Result<CapturesCopyResponse> {
         self.copy_with(source, output, HostFilesCapturesCopyOptions::default()).await
     }
-    pub async fn copy_with(&self, source: Source, output: String, options: HostFilesCapturesCopyOptions) -> Result<Vec<CapturedArtifact>> {
+    pub async fn copy_with(&self, source: Source, output: String, options: HostFilesCapturesCopyOptions) -> Result<CapturesCopyResponse> {
         let request = CapturesCopyRequest { source: Some(source), output };
         let response: CapturesCopyResponse = self.context.operation_with(request, options.policy).await?;
-        Ok(response.artifacts)
+        Ok(response)
     }
     pub async fn stream(&self, source: Source, output: String, interval_ms: u32) -> Result<u64> {
         self.stream_with(source, output, interval_ms, HostFilesCapturesStreamOptions::default()).await

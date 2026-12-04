@@ -20,6 +20,7 @@ mod types;
 
 /* === Re-Exports === */
 
+pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
 pub use crate::prompt::Prompt;
 pub use crate::record::Record;
 pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
@@ -60,7 +61,7 @@ use crate::template::validate_names;
 use crate::testing::Selected;
 use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
 use crate::{PromptDefinitions, RecordContracts, Suites};
-use crate::{authoring, client, configuration};
+use crate::{authoring, client, configuration, follow};
 
 /* === Constants === */
 
@@ -90,6 +91,7 @@ struct Assembly {
     failure: Option<FailureMapper>,
     requirements: Vec<&'static str>,
     samplers: Vec<Sampler>,
+    follows: follow::Retired,
     collections: bool,
     dependencies: Vec<DependencyRegistration>,
     suites: Vec<Suite>,
@@ -184,6 +186,7 @@ impl Plugin {
                 failure: None,
                 requirements: Vec::new(),
                 samplers: Vec::new(),
+                follows: follow::Retired::default(),
                 collections: false,
                 dependencies: Vec::new(),
                 suites: Vec::new(),
@@ -299,6 +302,16 @@ impl Plugin {
     pub fn observer<T: Observer + Default>(self) -> Self {
         self.declare(stream::observer(T::identifier(), stream::label::<T>(), T::default))
     }
+    /// Register Text Observer Type `T` and Its `<observer>.match` Record; Templates Select Its Stream With `uses_observer::<T>()`.
+    pub fn text_observer<T: TextObserver + Default>(self) -> Self {
+        let declared = follow::text_observer::<T>(&self.assembly.follows);
+        self.record(T::matches()).declare(declared)
+    }
+    /// Register Binary Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
+    pub fn binary_observer<T: BinaryObserver + Default>(self) -> Self {
+        let declared = follow::binary_observer::<T>(&self.assembly.follows);
+        self.declare(declared)
+    }
     /// Register Window Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
     pub fn window_observer<T: WindowObserver + Default>(self) -> Self {
         self.window_observer_as(T::identifier(), stream::label::<T>(), T::default)
@@ -388,6 +401,7 @@ impl Plugin {
             failure,
             requirements: _,
             samplers: _,
+            follows: _,
             collections: _,
             dependencies,
             suites,
@@ -421,7 +435,7 @@ impl Plugin {
         for mut record in plugin_records {
             let metadata = record.metadata.as_mut().expect("Record Metadata");
             let local = metadata.identifier.clone();
-            metadata.identifier = authoring::build_identifier(&identifier, &local, false);
+            metadata.identifier = authoring::plugin_member(&identifier, &local);
             record_bindings.insert(local, metadata.identifier.clone());
             records.push(record);
         }

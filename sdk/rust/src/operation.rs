@@ -26,7 +26,7 @@ use ::harmos::plugin;
 // Local Imports
 use crate::operations;
 use crate::templates::Context;
-use crate::{Error, Lane, Message, Payload, Result, context::Executions, stream::Registration};
+use crate::{Error, Lane, Message, Payload, Result, context, context::Executions, stream::Registration};
 
 /* === Constants === */
 
@@ -119,7 +119,7 @@ where
     H: for<'a> AsyncFn(&'a Context) -> Result<T> + Send + Sync + 'static,
 {
     fn execute<'a>(&'a self, context: &'a Context) -> FutureResult<'a, T> {
-        Box::pin((self.0)(context))
+        Box::pin(context::scope(context, (self.0)(context)))
     }
 }
 

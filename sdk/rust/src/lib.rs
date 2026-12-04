@@ -18,10 +18,12 @@ mod wire {
 }
 
 mod authoring;
+mod capture;
 pub mod client;
 mod configuration;
 mod context;
 mod data;
+mod follow;
 pub mod operations;
 mod payload;
 pub mod templates;
