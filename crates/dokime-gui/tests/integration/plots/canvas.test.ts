@@ -25,7 +25,7 @@ import { build } from "vite";
 import { test } from "vitest";
 
 // Local Imports
-import { type Browser, openBrowser } from "../browser";
+import { type Browser, openBrowser } from "../../../e2e/browser.ts";
 
 /* === Re-Exports === */
 
