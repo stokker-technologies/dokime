@@ -30,6 +30,8 @@ pub mod suites;
 // Local Imports
 use dokime::plugin::Plugin;
 use dokime::{Declarations, Result};
+use streams::measurement::MeasurementObserver;
+use suites::benchmark::{self, exact_values::MeterObserver, observers::ComputationObserver, plots::SurveyObserver};
 
 /* === Constants === */
 
@@ -51,12 +53,17 @@ pub const IDENTIFIER: &str = "obc";
 
 /// Compose the Plugin-Level Catalogs and the Execution-Owned Templates.
 pub fn plugin() -> Result<Plugin> {
-    let mut plugin = Plugin::of::<()>(env!("CARGO_PKG_VERSION")).identifier(IDENTIFIER);
+    let plugin = Plugin::of::<()>(env!("CARGO_PKG_VERSION"))
+        .identifier(IDENTIFIER)
+        .observer::<MeasurementObserver>()
+        .observer::<SurveyObserver>()
+        .window_observer::<MeterObserver>()
+        .window_observer::<ComputationObserver>();
+    let mut plugin = benchmark::streams::observers(plugin);
     for suite in suites::catalog() {
         plugin = plugin.suite(suite);
     }
-    let plugin = operations::catalog(plugin)?;
-    let mut plugin = plugin;
+    let mut plugin = operations::catalog(plugin)?;
     for setting in settings::catalog() {
         plugin = plugin.setting(setting);
     }

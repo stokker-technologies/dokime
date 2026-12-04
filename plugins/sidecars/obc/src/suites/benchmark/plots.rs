@@ -24,20 +24,20 @@ use std::sync::{Mutex, PoisonError};
 use crate::device::{Bench, Power};
 use crate::records::charger;
 use crate::settings;
-use crate::streams::measurement::{self, SAMPLES, charging};
+use crate::streams::measurement::{self, MeasurementObserver, SAMPLES, charging};
 use crate::suites::{self, parameters, read_supply, supply, timing};
 use dokime::builders::Plot;
-use dokime::plugin::{Criterion, Observer, Prompt, Record, Step, Stream, Template};
+use dokime::operations;
+use dokime::plugin::{Criterion, Observer, Prompt, Record, Sampling, Step, Template};
 use dokime::templates::Context;
 use dokime::{
-    Card, ContourRender, DataExpression, Document, FieldReference, GridAxisEntry, GridChart, PlotStyle, PromptArchetype, Reduction,
-    ReferenceBand, ReferenceLine, Result, Value, XyInterval, data_expression, model, value,
+    Card, ContourRender, DataExpression, Document, GridAxisEntry, GridChart, PlotStyle, PromptArchetype, Reduction, ReferenceBand,
+    ReferenceLine, Result, Value, XyInterval, data_expression, model, value,
 };
 
 /* === Constants === */
 
 pub const TEMPLATE: &str = "obc.benchmark.plots";
-pub const SURVEY: &str = "obc.survey";
 const STARTED: &str = "obc.benchmark.plots.started";
 const COMPLETED: &str = "obc.benchmark.plots.completed";
 
@@ -65,11 +65,49 @@ struct Scan {
     point: Mutex<u64>,
 }
 
+/// Scans the Thermal Channels Point by Point While the Bench Runs.
+#[derive(Default)]
+pub struct SurveyObserver;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Sampling for SurveyObserver {
+    type Row = Survey;
+    const IDENTIFIER: Option<&'static str> = Some("survey");
+    const LABEL: Option<&'static str> = Some("Thermal Channel Survey");
+    const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
+
+impl Observer for SurveyObserver {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Survey> {
+        if !suites::captures(ctx) {
+            return Ok(Survey::default());
+        }
+        let scan = ctx.get::<Scan>()?;
+        let point = {
+            let mut point = scan.point.lock().unwrap_or_else(PoisonError::into_inner);
+            let next = *point;
+            *point += 1;
+            next
+        };
+        let sweep = (point / 32) as f64;
+        let module = ((point % 32) / 8) as f64;
+        let sensor = (point % 8) as f64;
+        let bench = ctx.get::<Bench>()?;
+        let charger = bench.charger();
+        let load = if charger.power == Power::Running { charger.reading(bench.now_s()).input_power_w / 600.0 } else { 0.0 };
+        Ok(Survey {
+            sweep,
+            module,
+            sensor,
+            rise_k: module * 1.5 + sensor * 0.4 + 12.0 * load * (1.0 - (-sweep / 20.0).exp()),
+        })
+    }
+}
 
 /* === Public Functions === */
 
@@ -83,8 +121,6 @@ pub fn prompt() -> Prompt {
         .action("no", "No")
 }
 pub fn template() -> Template {
-    let survey = Stream::<Survey>::new("survey", "Thermal Channel Survey");
-    let observer = Observer::new(&survey, scan).interval_setting(settings::SAMPLE_INTERVAL);
     let template = parameters(Template::of::<()>().identifier("plots").label("Plot Families"), supply());
     let template = charger::catalog(template).record(contracts()).prompt(prompt());
     measurement::catalog(
@@ -94,8 +130,7 @@ pub fn template() -> Template {
             .step(Step::new("Confirm Plot Inputs", confirmation).identifier("confirmation"))
             .criterion(Criterion::new("Plot Inputs Captured", captured).identifier("captured"))
             .cleanup(cleanup)
-            .stream(survey)
-            .observer(observer)
+            .uses_observer::<SurveyObserver>()
             .document(document()),
     )
 }
@@ -137,40 +172,12 @@ async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();
     Ok(())
 }
-async fn scan(ctx: &Context) -> Result<Survey> {
-    if !suites::captures(ctx, SURVEY) {
-        return Ok(Survey::default());
-    }
-    let scan = ctx.get::<Scan>()?;
-    let point = {
-        let mut point = scan.point.lock().unwrap_or_else(PoisonError::into_inner);
-        let next = *point;
-        *point += 1;
-        next
-    };
-    let sweep = (point / 32) as f64;
-    let module = ((point % 32) / 8) as f64;
-    let sensor = (point % 8) as f64;
-    let bench = ctx.get::<Bench>()?;
-    let charger = bench.charger();
-    let load = if charger.power == Power::Running { charger.reading(bench.now_s()).input_power_w / 600.0 } else { 0.0 };
-    Ok(Survey {
-        sweep,
-        module,
-        sensor,
-        rise_k: module * 1.5 + sensor * 0.4 + 12.0 * load * (1.0 - (-sweep / 20.0).exp()),
-    })
-}
-
 /// All Ten Plot Families and One Hundred Independent Time Series.
 pub fn document() -> Document {
-    let mut voltage = Plot::time_series(FieldReference::new(SAMPLES).field("voltage_v"))
-        .id("obc.benchmark.plots.signals")
-        .label("AC Voltage")
-        .unit("V")
-        .message;
+    let mut voltage =
+        Plot::time_series(MeasurementObserver::field("voltage_v")).id("obc.benchmark.plots.signals").label("AC Voltage").unit("V").message;
     voltage.style = PlotStyle::LinePoints as i32;
-    voltage.y = vec![FieldReference::new(SAMPLES).field("voltage_v"), FieldReference::new(SAMPLES).field("voltage_rms_v")];
+    voltage.y = vec![MeasurementObserver::field("voltage_v"), MeasurementObserver::field("voltage_rms_v")];
     voltage.marker_records = vec![STARTED.into(), COMPLETED.into()];
     voltage.reference_bands.push(ReferenceBand {
         center: Some(parameter("ac_voltage_v")),
@@ -184,31 +191,31 @@ pub fn document() -> Document {
     let timeline = model::Section::new("Signal Timeline").id("obc.benchmark.plots.timeline").plot(voltage);
 
     // Scattered Electrical Samples and the Independent Thermal Survey
-    let mut surface = Plot::contour(FieldReference::new(SAMPLES).field("input_power_w"))
+    let mut surface = Plot::contour(MeasurementObserver::field("input_power_w"))
         .id("obc.benchmark.plots.power_map")
         .label("Input Power Map")
         .unit("W")
         .message;
-    surface.x = Some(FieldReference::new(SAMPLES).field("voltage_v"));
-    surface.y = vec![FieldReference::new(SAMPLES).field("current_a")];
+    surface.x = Some(MeasurementObserver::field("voltage_v"));
+    surface.y = vec![MeasurementObserver::field("current_a")];
     surface.reduction = Some(Reduction::Mean as i32);
     surface.render = ContourRender::Bands as i32;
-    let trajectory = Plot::trajectory(FieldReference::new(SAMPLES).field("current_a"))
-        .x(FieldReference::new(SAMPLES).field("voltage_v"))
+    let trajectory = Plot::trajectory(MeasurementObserver::field("current_a"))
+        .x(MeasurementObserver::field("voltage_v"))
         .id("obc.benchmark.plots.trajectory")
         .label("Electrical Trajectory")
         .unit("A")
         .message;
-    let mut grid = Plot::grid_chart(FieldReference::new(SURVEY).field("rise_k"))
+    let mut grid = Plot::grid_chart(SurveyObserver::field("rise_k"))
         .id("obc.benchmark.plots.channel_survey")
         .label("Channel Survey")
         .unit("K")
         .message;
     grid.reduction = Some(Reduction::Mean as i32);
     grid.grid = Some(GridChart {
-        row: Some(FieldReference::new(SURVEY).field("module")),
-        column: Some(FieldReference::new(SURVEY).field("sensor")),
-        frame: Some(FieldReference::new(SURVEY).field("sweep")),
+        row: Some(SurveyObserver::field("module")),
+        column: Some(SurveyObserver::field("sensor")),
+        frame: Some(SurveyObserver::field("sweep")),
         rows: ["A", "B", "C", "D"].iter().enumerate().map(|(index, name)| axis(index, format!("Module {name}"))).collect(),
         columns: (0..8).map(|index| axis(index, format!("Sensor {}", index + 1))).collect(),
         summary_label: "Total Rise".into(),
@@ -220,25 +227,25 @@ pub fn document() -> Document {
         .card(Card::plot(trajectory).columns(6))
         .card(Card::plot(grid).columns(12));
 
-    let voltages = Plot::histogram(FieldReference::new(SAMPLES).field("voltage_v"))
-        .y(FieldReference::new(SAMPLES).field("voltage_v"))
+    let voltages = Plot::histogram(MeasurementObserver::field("voltage_v"))
+        .y(MeasurementObserver::field("voltage_v"))
         .id("obc.benchmark.plots.voltage_distribution")
         .label("Voltage Distribution")
         .unit("V")
         .message;
-    let currents = Plot::histogram(FieldReference::new(SAMPLES).field("current_a"))
-        .y(FieldReference::new(SAMPLES).field("current_a"))
+    let currents = Plot::histogram(MeasurementObserver::field("current_a"))
+        .y(MeasurementObserver::field("current_a"))
         .id("obc.benchmark.plots.current_distribution")
         .label("Current Distribution")
         .unit("A")
         .message;
-    let mut by_phase = Plot::box_plot(FieldReference::new(SAMPLES).field("voltage_v"))
+    let mut by_phase = Plot::box_plot(MeasurementObserver::field("voltage_v"))
         .id("obc.benchmark.plots.voltage_by_phase")
         .label("Voltage by Phase")
         .unit("V")
         .message;
-    by_phase.series_by = Some(FieldReference::new(SAMPLES).field("phase"));
-    let mut spectrum = Plot::frequency_series(FieldReference::new(SAMPLES).field("voltage_v"))
+    by_phase.series_by = Some(MeasurementObserver::field("phase"));
+    let mut spectrum = Plot::frequency_series(MeasurementObserver::field("voltage_v"))
         .id("obc.benchmark.plots.spectrum")
         .label("Voltage Spectrum")
         .unit("V")
@@ -251,44 +258,44 @@ pub fn document() -> Document {
         .plot(by_phase)
         .plot(spectrum);
 
-    let mut means = Plot::bar(FieldReference::new(SAMPLES).field("voltage_v"))
+    let mut means = Plot::bar(MeasurementObserver::field("voltage_v"))
         .id("obc.benchmark.plots.mean_signal_by_phase")
         .label("Mean Signal by Phase")
         .unit("V")
         .message;
-    means.x = Some(FieldReference::new(SAMPLES).field("phase"));
-    means.y = vec![FieldReference::new(SAMPLES).field("voltage_v").mean(), FieldReference::new(SAMPLES).field("voltage_rms_v").mean()];
-    let mut counts = Plot::bar(FieldReference::new(SAMPLES).field("sample_index"))
+    means.x = Some(MeasurementObserver::field("phase"));
+    means.y = vec![MeasurementObserver::field("voltage_v").mean(), MeasurementObserver::field("voltage_rms_v").mean()];
+    let mut counts = Plot::bar(MeasurementObserver::field("sample_index"))
         .id("obc.benchmark.plots.sample_count_by_phase")
         .label("Sample Count by Phase")
         .unit("samples")
         .message;
-    counts.x = Some(FieldReference::new(SAMPLES).field("phase"));
-    counts.y = vec![FieldReference::new(SAMPLES).field("sample_index").count()];
-    let mut share = Plot::pie(FieldReference::new(SAMPLES).field("sample_index"))
+    counts.x = Some(MeasurementObserver::field("phase"));
+    counts.y = vec![MeasurementObserver::field("sample_index").count()];
+    let mut share = Plot::pie(MeasurementObserver::field("sample_index"))
         .id("obc.benchmark.plots.phase_share")
         .label("Samples by Phase")
         .unit("samples")
         .message;
-    share.x = Some(FieldReference::new(SAMPLES).field("phase"));
-    share.y = vec![FieldReference::new(SAMPLES).field("sample_index").count()];
+    share.x = Some(MeasurementObserver::field("phase"));
+    share.y = vec![MeasurementObserver::field("sample_index").count()];
     share.hole = Some(0.5);
-    let mut totals = Plot::bar(FieldReference::new(SAMPLES).field("sample_index"))
+    let mut totals = Plot::bar(MeasurementObserver::field("sample_index"))
         .id("obc.benchmark.plots.phase_totals")
         .label("Phase Sample Totals")
         .unit("samples")
         .message;
-    totals.x = Some(FieldReference::new(SAMPLES).field("phase"));
-    totals.y = vec![FieldReference::new(SAMPLES).field("sample_index").count()];
+    totals.x = Some(MeasurementObserver::field("phase"));
+    totals.y = vec![MeasurementObserver::field("sample_index").count()];
     totals.pareto = true;
-    let mut correlation = Plot::xy(FieldReference::new(SAMPLES).field("current_a"))
+    let mut correlation = Plot::xy(MeasurementObserver::field("current_a"))
         .id("obc.benchmark.plots.signal_correlation")
         .label("Signal Correlation")
         .unit("A")
         .message;
     correlation.style = PlotStyle::Points as i32;
-    correlation.x = Some(FieldReference::new(SAMPLES).field("voltage_v"));
-    correlation.series_by = Some(FieldReference::new(SAMPLES).field("phase"));
+    correlation.x = Some(MeasurementObserver::field("voltage_v"));
+    correlation.series_by = Some(MeasurementObserver::field("phase"));
     correlation.interval = Some(XyInterval::Sigma as i32);
     let breakdown = model::Section::new("Phase Breakdown")
         .id("obc.benchmark.plots.breakdown")
@@ -298,12 +305,9 @@ pub fn document() -> Document {
         .plot(totals)
         .plot(correlation);
 
-    let mut current = Plot::time_series(FieldReference::new(SAMPLES).field("current_a"))
-        .id("obc.benchmark.plots.current")
-        .label("AC Current")
-        .unit("A")
-        .message;
-    current.y = vec![FieldReference::new(SAMPLES).field("current_a"), FieldReference::new(SAMPLES).field("current_rms_a")];
+    let mut current =
+        Plot::time_series(MeasurementObserver::field("current_a")).id("obc.benchmark.plots.current").label("AC Current").unit("A").message;
+    current.y = vec![MeasurementObserver::field("current_a"), MeasurementObserver::field("current_rms_a")];
     current.reference_lines.push(ReferenceLine {
         value: Some(parameter("current_limit_a")),
         label: "RMS Current Limit".into(),
@@ -314,7 +318,7 @@ pub fn document() -> Document {
 
     let mut load = model::Section::new("Plot Load").id(format!("{TEMPLATE}.load"));
     for index in 0..100 {
-        let plot = Plot::time_series(FieldReference::new(SAMPLES).field("voltage_v"))
+        let plot = Plot::time_series(MeasurementObserver::field("voltage_v"))
             .id(format!("{TEMPLATE}.signal_{index}"))
             .label(format!("Signal {}", index + 1))
             .unit("V");

@@ -24,9 +24,10 @@ use crate::device::Bench;
 use crate::device::Reading;
 use crate::{settings, suites};
 use dokime::builders::Plot;
-use dokime::plugin::{Observer, Stream};
-use dokime::templates::Context;
-use dokime::{Document, FieldReference, Result, model};
+use dokime::operations::Context;
+use dokime::plugin::{Observer, Sampling};
+use dokime::templates::Template;
+use dokime::{Document, Result, model};
 
 /* === Constants === */
 
@@ -57,11 +58,32 @@ pub struct Measurement {
     pub phase: String,
 }
 
+/// Reads the Execution's Bench Once per Sample.
+#[derive(Default)]
+pub struct MeasurementObserver;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Sampling for MeasurementObserver {
+    type Row = Measurement;
+    const IDENTIFIER: Option<&'static str> = Some("measurement");
+    const LABEL: Option<&'static str> = Some("Charger Measurements");
+    const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
+
+impl Observer for MeasurementObserver {
+    async fn sample(&mut self, ctx: &Context) -> Result<Measurement> {
+        if !suites::captures(ctx) {
+            return Ok(Measurement::default());
+        }
+        let (index, reading, phase) = ctx.get::<Bench>()?.sample();
+        Ok(Measurement::new(index, reading, phase))
+    }
+}
 
 impl Measurement {
     pub fn new(index: u64, reading: Reading, phase: &str) -> Self {
@@ -84,29 +106,19 @@ impl Measurement {
 
 /* === Public Functions === */
 
-pub fn catalog(template: dokime::templates::Template) -> dokime::templates::Template {
-    let stream = Stream::<Measurement>::new(SAMPLES, "Charger Measurements");
-    let observer = Observer::new(&stream, measure).interval_setting(settings::SAMPLE_INTERVAL);
-    template.stream(stream).observer(observer)
-}
-
-async fn measure(ctx: &Context) -> Result<Measurement> {
-    if !suites::captures(ctx, SAMPLES) {
-        return Ok(Measurement::default());
-    }
-    let (index, reading, phase) = ctx.get::<Bench>()?.sample();
-    Ok(Measurement::new(index, reading, phase))
+pub fn catalog(template: Template) -> Template {
+    template.uses_observer::<MeasurementObserver>()
 }
 
 /// AC Waveforms Against Model Time and the Battery Charging Outputs.
 pub fn document(id: &str, title: &str) -> Document {
     let mut waveforms = model::Section::new("AC Waveforms").id(format!("{id}.waveforms"));
     for (name, label, unit) in [("voltage_v", "Voltage", "V"), ("current_a", "Current", "A")] {
-        let chart = Plot::xy(FieldReference::new(SAMPLES).field(name))
+        let chart = Plot::xy(MeasurementObserver::field(name))
             .id(format!("{id}.{name}"))
             .label(label)
             .unit(unit)
-            .x(FieldReference::new(SAMPLES).field("elapsed_s"));
+            .x(MeasurementObserver::field("elapsed_s"));
         waveforms = waveforms.plot(chart);
     }
     Document::new(title).id(format!("{id}.report")).section(waveforms).section(charging(id))
@@ -118,7 +130,7 @@ pub fn charging(id: &str) -> model::Section {
     for (name, label, unit) in
         [("dc_voltage_v", "Battery Voltage", "V"), ("dc_current_a", "Charging Current", "A"), ("input_power_w", "AC Input Power", "W")]
     {
-        let chart = Plot::time_series(FieldReference::new(SAMPLES).field(name)).id(format!("{id}.{name}")).label(label).unit(unit);
+        let chart = Plot::time_series(MeasurementObserver::field(name)).id(format!("{id}.{name}")).label(label).unit(unit);
         section = section.plot(chart);
     }
     section

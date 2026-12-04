@@ -22,7 +22,7 @@ mod types;
 
 pub use crate::prompt::Prompt;
 pub use crate::record::Record;
-pub use crate::stream::{Observer, Stream};
+pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
 pub use crate::suite::Suite;
 pub use crate::template::{Criterion, Step, Template};
 pub use ::harmos::plugin::{Collection, CollectionOutput, Publisher, Window};
@@ -295,14 +295,30 @@ impl Plugin {
         self.assembly.registrations.push(Box::new(move |plugin, _, _| plugin.register(|registrar| registrar.register(collection))));
         self
     }
-    pub fn observer(mut self, observer: Observer) -> Self {
-        if observer.execution {
-            self.assembly
-                .errors
-                .push("Declare Plugin Observer: Use Observer::operation or Observer::operation_window With an Operation Context".into());
+    /// Register Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
+    pub fn observer<T: Observer + Default>(self) -> Self {
+        self.declare(stream::observer(T::identifier(), stream::label::<T>(), T::default))
+    }
+    /// Register Window Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
+    pub fn window_observer<T: WindowObserver + Default>(self) -> Self {
+        self.window_observer_as(T::identifier(), stream::label::<T>(), T::default)
+    }
+    /// Register One of Many Streams Sharing Window Observer Type `T`, Like Python's Observer Classes Built per Stream.
+    ///
+    /// Templates select each with `uses_stream` and its qualified identifier.
+    pub fn window_observer_as<T: WindowObserver>(
+        self, identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
+    ) -> Self {
+        self.declare(stream::window_observer(identifier.into(), label.into(), create))
+    }
+    fn declare(mut self, declared: Result<(Sampler, stream::Registration)>) -> Self {
+        match declared {
+            Ok((sampler, registration)) => {
+                self.assembly.samplers.push(sampler);
+                self.assembly.registrations.push(registration);
+            }
+            Err(error) => self.assembly.errors.push(error.to_string()),
         }
-        self.assembly.samplers.push(observer.sampler.clone());
-        self.assembly.registrations.push(observer.registration());
         self
     }
     // Select One Template and What an In-Process Host Needs to Run It.
@@ -315,6 +331,7 @@ impl Plugin {
         if !self.assembly.errors.is_empty() {
             return Err(Error::Invalid(self.assembly.errors.join("; ")));
         }
+        self.selected_observers()?;
         let mut selected = Vec::new();
         for suite in self.assembly.suites {
             selected.extend(suite.templates.into_iter().filter(|candidate| candidate.id() == template));
@@ -329,8 +346,7 @@ impl Plugin {
         for sampler in &mut samplers {
             sampler.stream = authoring::plugin_member(&self.assembly.identifier, &sampler.stream);
         }
-        let needs_collection =
-            template.case.streams.iter().any(|stream| !template.samplers.iter().chain(&samplers).any(|sampler| &sampler.stream == stream));
+        let needs_collection = template.case.streams.iter().any(|stream| !samplers.iter().any(|sampler| &sampler.stream == stream));
         if self.assembly.collections && needs_collection {
             return Err(Error::Invalid(
                 "Test Collection Streams: Register the Plugin With a Product Host to Use Library-Owned Windows".into(),
@@ -351,7 +367,19 @@ impl Plugin {
         self.with_requirements().assemble()
     }
 
+    /// Refuse a Template Selecting an Observer the Plugin Does Not Register, as Python Does.
+    fn selected_observers(&self) -> Result<()> {
+        let member = |local: &str| authoring::plugin_member(&self.assembly.identifier, local);
+        let declared = self.assembly.samplers.iter().map(|sampler| member(&sampler.stream)).collect::<HashSet<_>>();
+        let templates = self.assembly.suites.iter().flat_map(|suite| &suite.templates);
+        match templates.flat_map(|template| &template.observers).find(|local| !declared.contains(&member(local))) {
+            Some(missing) => Err(Error::Invalid(format!("Use Observer {missing}: Declare It on the Plugin"))),
+            None => Ok(()),
+        }
+    }
+
     fn assemble(self) -> Result<plugin::Plugin> {
+        self.selected_observers()?;
         let Assembly {
             identifier,
             version,

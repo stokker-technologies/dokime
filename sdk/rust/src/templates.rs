@@ -17,7 +17,7 @@ pub use crate::client::queries::{RecordRow, SampleRow};
 pub use crate::context::{Context, RecordsQuery};
 pub use crate::prompt::Prompt;
 pub use crate::record::Record;
-pub use crate::stream::{Observer, Stream};
+pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
 pub use crate::template::{Criterion, Step, Template};
 
 /* === Imports === */

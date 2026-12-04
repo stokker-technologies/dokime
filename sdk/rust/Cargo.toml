@@ -37,6 +37,7 @@ harmos-protocol = { workspace = true }
 # Error Handling
 
 # Logging
+tracing = { workspace = true }
 
 # Utilities
 uuid = { workspace = true }

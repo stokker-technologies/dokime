@@ -494,14 +494,19 @@ class Plugin:
             async with lock:
                 pass
         while self._resource_values:
-            _, value = self._resource_values.popitem()
+            resource, value = self._resource_values.popitem()
             try:
                 await value.close()
             except Exception as error:
-                failures.append(error)
+                failures.append(f"{resource.__name__}: {type(error).__name__}: {error}")
         self._settings_values.clear()
         if failures:
-            raise ExceptionGroup("Close Plugin Resources: Resolve the Release Failures, Then Restart", failures)
+            raise harmos.OperationError(
+                "permanent",
+                code="cleanup_failed",
+                message=f"Close Plugin Resources: {'; '.join(failures)}",
+                action="Resolve Each Release Failure, Then Restart",
+            )
 
 
 # === Public Functions === #

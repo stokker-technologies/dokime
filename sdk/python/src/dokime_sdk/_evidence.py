@@ -299,8 +299,12 @@ class SamplesQuery[T: Payload]:
             raise invalid("evidence.samples.list", "The Selected Samples Are Empty")
         return (await self._decode(reply.samples[-1])).value
 
-    async def follow(self) -> AsyncGenerator[SampleRow[T]]:
+    def follow(self) -> AsyncGenerator[SampleRow[T]]:
         """Yield the Captured Samples, Then Each New Sample as It Is Captured, Until the Execution Closes."""
+        return self._follow(latest=False)
+
+    async def _follow(self, *, latest: bool) -> AsyncGenerator[SampleRow[T]]:
+        # With latest, Every Pass Reads Only the Newest Sample Beyond the Previous One.
         await _prepare(self._execution, self._name)
         samples = self._execution._client._transport.evidence.samples
         frames = _frames(
@@ -315,7 +319,8 @@ class SamplesQuery[T: Payload]:
                 [],
                 self._between,
                 BucketRequest(),
-                False,
+                latest,
+                page=PageRequest(page_size=1) if latest else None,
             ),
         )
         after = -1

@@ -36,6 +36,7 @@ use criterion::{Criterion, SamplingMode};
 use tokio::runtime::Runtime;
 
 // Local Imports
+use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
 use dokime_protocol::host::PromptsCreateRequest;
@@ -89,6 +90,17 @@ struct Observed {
     count: AtomicU64,
 }
 
+/// Stamps Each Capture Row With Host Time and the Execution's Running Count.
+#[derive(Default)]
+struct ReadingsObserver;
+
+#[derive(Default)]
+struct PulseObserver;
+
+/// The Spectrum's First Scheduled Sample Is Outside These Short Captures.
+#[derive(Default)]
+struct SpectrumObserver;
+
 pub(super) struct Fixture {
     pub host: Host,
     pub root: PathBuf,
@@ -102,6 +114,49 @@ pub(super) struct Fixture {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Sampling for ReadingsObserver {
+    type Row = Reading;
+    const IDENTIFIER: Option<&'static str> = Some("readings");
+    const LABEL: Option<&'static str> = Some("Readings");
+    const INTERVAL: Duration = Duration::from_millis(1);
+}
+
+impl Observer for ReadingsObserver {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
+        let at = ctx.now().await?;
+        Ok(Reading {
+            timestamp: at.to_string(),
+            value: (observed(ctx)? % 1024) as f64,
+        })
+    }
+}
+
+impl Sampling for PulseObserver {
+    type Row = Pulse;
+    const IDENTIFIER: Option<&'static str> = Some("pulse");
+    const LABEL: Option<&'static str> = Some("Pulse");
+    const INTERVAL: Duration = Duration::from_millis(1);
+}
+
+impl Observer for PulseObserver {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Pulse> {
+        Ok(Pulse { value: observed(ctx)? as f64 })
+    }
+}
+
+impl Sampling for SpectrumObserver {
+    type Row = Pulse;
+    const IDENTIFIER: Option<&'static str> = Some("spectrum");
+    const LABEL: Option<&'static str> = Some("Spectrum");
+    const INTERVAL: Duration = Duration::from_secs(86_400);
+}
+
+impl Observer for SpectrumObserver {
+    async fn sample(&mut self, _: &operations::Context) -> Result<Pulse> {
+        Ok(Pulse { value: 0.0 })
+    }
+}
 
 impl Fixture {
     pub(super) async fn new(settings: HostSettings, endpoint: &str, template: &str, rows: usize) -> Self {
@@ -171,21 +226,6 @@ impl Fixture {
 /* === Public Functions === */
 
 pub fn serve() -> Result<()> {
-    let stream = Stream::<Reading>::new("readings", "Readings");
-    let observer = Observer::new(&stream, async |context: &Context| {
-        let at = context.now().await?;
-        let index = if context.test_case().is_ok_and(|case| case.streams.iter().any(|stream| stream == "storage.benchmark.readings")) {
-            let observed = context.get::<Observed>()?;
-            observed.count.fetch_add(1, Ordering::SeqCst)
-        } else {
-            0
-        };
-        Ok(Reading {
-            timestamp: at.to_string(),
-            value: (index % 1024) as f64,
-        })
-    })
-    .every(Duration::from_millis(1));
     let template = Template::of::<()>()
         .identifier("capture")
         .label("Capture")
@@ -198,20 +238,8 @@ pub fn serve() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", capture))
-        .stream(stream)
-        .observer(observer);
-    let pulse = Stream::<Pulse>::new("pulse", "Pulse");
-    let observer = Observer::new(&pulse, async |context: &Context| {
-        let index = if context.test_case().is_ok_and(|case| case.streams.iter().any(|stream| stream == "storage.benchmark.pulse")) {
-            let observed = context.get::<Observed>()?;
-            observed.count.fetch_add(1, Ordering::SeqCst)
-        } else {
-            0
-        };
-        Ok(Pulse { value: index as f64 })
-    })
-    .every(Duration::from_millis(1));
-    let mut export = Template::of::<()>()
+        .uses_observer::<ReadingsObserver>();
+    let export = Template::of::<()>()
         .identifier("export")
         .label("Export")
         .record(Record::<Produced>::new("produced", "Produced"))
@@ -223,14 +251,13 @@ pub fn serve() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", capture))
-        .stream(pulse)
-        .observer(observer);
-    // The Spectrum's First Scheduled Sample Is Outside These Short Captures.
-    let spectrum = Stream::<Pulse>::new("spectrum", "Spectrum");
-    let spectrum_observer = Observer::new(&spectrum, async |_: &Context| Ok(Pulse { value: 0.0 })).every(Duration::from_secs(86_400));
-    export = export.stream(spectrum).observer(spectrum_observer);
+        .uses_observer::<PulseObserver>()
+        .uses_observer::<SpectrumObserver>();
     Plugin::of::<()>("1.0.0")
         .identifier("storage.benchmark")
+        .observer::<ReadingsObserver>()
+        .observer::<PulseObserver>()
+        .observer::<SpectrumObserver>()
         .suite(Suite::of::<()>().identifier("storage.benchmark").label("Storage Benchmark").template(template).template(export))
         .run()
 }
@@ -390,6 +417,14 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
 }
 
 /* === Private Functions === */
+
+/// The Execution's Next Row Index; an Unscoped Demand on the Stream Answers Zero.
+fn observed(ctx: &operations::Context) -> Result<u64> {
+    if ctx.execution_id().is_empty() {
+        return Ok(0);
+    }
+    Ok(ctx.get::<Observed>()?.count.fetch_add(1, Ordering::SeqCst))
+}
 
 /// This Bench Process's Own Credential Namespace, So Benches Never Touch the Operator's Credentials.
 pub(super) fn credentials() -> CredentialNamespace {

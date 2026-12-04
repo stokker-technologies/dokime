@@ -28,6 +28,7 @@ use crate::device::Bench;
 use crate::device::Supply;
 use crate::settings;
 use dokime::Error;
+use dokime::operations;
 use dokime::plugin::{Suite, Template};
 use dokime::templates::Context;
 use dokime::{Parameter, Result, Value};
@@ -79,8 +80,9 @@ pub async fn wait(ctx: &Context, bench: &Bench, samples: u64) -> Result<()> {
     }
 }
 
-pub fn captures(ctx: &Context, stream: &str) -> bool {
-    !ctx.execution_id().is_empty() && ctx.test_case().is_ok_and(|case| case.streams.iter().any(|captured| captured == stream))
+/// Whether an Observer Samples for an Execution; the Host Grants Execution Windows Only for Its Case Streams.
+pub fn captures(ctx: &operations::Context) -> bool {
+    !ctx.execution_id().is_empty()
 }
 
 /// Declare Parameters in Order on a Template.

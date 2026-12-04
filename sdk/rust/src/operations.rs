@@ -71,6 +71,14 @@ impl Context {
     pub fn state(&self) -> Result<StateHandle> {
         self.inner.state()
     }
+    /// The Calling Execution, Empty Outside an Execution Scope Such as a Viewer's Unscoped Samples.
+    pub fn execution_id(&self) -> &str {
+        self.inner.execution_id()
+    }
+    /// Read a Value the Calling Execution's Template Stored With `set`.
+    pub fn get<T: Send + Sync + 'static>(&self) -> Result<Arc<T>> {
+        self.inner.get::<T>()
+    }
     pub fn attempt(&self) -> u32 {
         self.inner.attempt()
     }

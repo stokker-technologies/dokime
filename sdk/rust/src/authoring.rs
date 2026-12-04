@@ -40,10 +40,11 @@ use std::any;
 /* === Public Functions === */
 
 pub(crate) fn code_name<T>(type_name: bool) -> String {
-    let name = any::type_name::<T>().rsplit("::").next().unwrap_or_default();
-    if name.contains("closure") || name.starts_with("fn(") {
+    let full = any::type_name::<T>();
+    if full.contains("{{closure}}") || full.starts_with("fn(") {
         return String::new();
     }
+    let name = short_name::<T>();
     let name = if type_name {
         name.strip_suffix("TestTemplate").or_else(|| name.strip_suffix("Plugin")).or_else(|| name.strip_suffix("Suite")).unwrap_or(name)
     } else {
@@ -83,7 +84,7 @@ pub(crate) fn plugin_member(plugin: &str, local: &str) -> String {
 }
 
 pub(crate) fn type_label<T>() -> String {
-    let name = any::type_name::<T>().rsplit("::").next().unwrap_or_default();
+    let name = short_name::<T>();
     let name =
         name.strip_suffix("TestTemplate").or_else(|| name.strip_suffix("Plugin")).or_else(|| name.strip_suffix("Suite")).unwrap_or(name);
     let characters = name.chars().collect::<Vec<_>>();
@@ -144,6 +145,11 @@ pub(crate) fn type_label<T>() -> String {
 
 /* === Private Functions === */
 
+/// The Type's Own Name Without Its Module Path or Generic Arguments, as Python's `__name__`.
+fn short_name<T>() -> &'static str {
+    any::type_name::<T>().split('<').next().unwrap_or_default().rsplit("::").next().unwrap_or_default()
+}
+
 /* === Tests === */
 
 #[cfg(test)]
@@ -152,6 +158,7 @@ mod tests {
     struct HTTPAccuracySuite;
     struct VoltageAccuracyTestTemplate;
     struct NumberOfRowsPlugin;
+    struct LevelObserver<T>(T);
     #[test]
     fn names_follow_code_boundaries_and_preserve_explicit_identifiers() {
         assert_eq!(code_name::<HTTPAccuracySuite>(true), "http_accuracy");
@@ -160,6 +167,7 @@ mod tests {
         assert_eq!(code_name::<NumberOfRowsPlugin>(true), "number_of_rows");
         assert_eq!(code_name::<HTTPAccuracySuite>(false), "http_accuracy_suite");
         assert_eq!(code_name::<VoltageAccuracyTestTemplate>(true), "voltage_accuracy");
+        assert_eq!(code_name::<LevelObserver<HTTPAccuracySuite>>(true), "level_observer");
         for name in ["ReadVoltage", "readVoltage", "read_voltage"] {
             assert_eq!(build_identifier("accuracy.voltage", name, true), "accuracy.voltage.read_voltage");
         }

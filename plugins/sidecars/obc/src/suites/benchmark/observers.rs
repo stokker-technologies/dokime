@@ -23,14 +23,14 @@
 use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
-use dokime::plugin::{Criterion, Observer, Step, Stream, Template, Window};
+use dokime::operations;
+use dokime::plugin::{Criterion, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
 use dokime::{Document, Parameter, Result};
 
 /* === Constants === */
 
 pub const TEMPLATE: &str = "obc.benchmark.observers";
-pub const SAMPLES: &str = "obc.samples";
 
 /* === Macros === */
 
@@ -49,17 +49,48 @@ pub struct ComputationColumns {
     pub value: Vec<f64>,
 }
 
+/// The Frozen Case's Work per Sample, Stored Before Sampling Can Start.
+struct Iterations(u64);
+
+/// Spends the Case's Iterations on Every Sample, Then Advances the Bench by the Window.
+#[derive(Default)]
+pub struct ComputationObserver;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
+impl Sampling for ComputationObserver {
+    type Row = Computation;
+    const IDENTIFIER: Option<&'static str> = Some("samples");
+    const LABEL: Option<&'static str> = Some("Heavy Observer Output");
+    const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+}
+
+impl WindowObserver for ComputationObserver {
+    type Columns = ComputationColumns;
+
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ComputationColumns> {
+        let iterations = ctx.get::<Iterations>()?.0;
+        let mut value = Vec::new();
+        for sample in 0..window.count {
+            let mut sum = 0.0;
+            for index in 1..=iterations {
+                let angle = (window.sequence - 1 + sample) as f64 * 0.001 + index as f64;
+                sum += angle.sin().powi(2) / index as f64;
+            }
+            value.push(sum);
+        }
+        ctx.get::<Bench>()?.advance_by(window.count);
+        Ok(ComputationColumns { value })
+    }
+}
+
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    let samples = Stream::<Computation>::new("samples", "Heavy Observer Output");
-    let observer = Observer::window(&samples, compute).interval_setting(settings::SAMPLE_INTERVAL);
     charger::catalog(
         Template::of::<()>()
             .identifier("observers")
@@ -70,12 +101,12 @@ pub fn template() -> Template {
             .step(Step::new("Capture Observer Output", capture).identifier("capture"))
             .criterion(Criterion::new("Observer Output Captured", captured).identifier("captured"))
             .cleanup(cleanup)
-            .stream(samples)
-            .observer(observer)
+            .uses_observer::<ComputationObserver>()
             .document(Document::new("Heavy Observers").id(format!("{TEMPLATE}.report"))),
     )
 }
 async fn initialize(ctx: &Context) -> Result<()> {
+    ctx.set(Iterations(ctx.parameter("iterations")?));
     suites::open(ctx, Supply::default(), None).await
 }
 async fn capture(ctx: &Context) -> Result<()> {
@@ -89,20 +120,6 @@ async fn captured(ctx: &Context) -> Result<bool> {
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();
     Ok(())
-}
-async fn compute(ctx: &Context, window: &Window) -> Result<ComputationColumns> {
-    let iterations: u64 = ctx.parameter("iterations")?;
-    let mut value = Vec::new();
-    for sample in 0..window.count {
-        let mut sum = 0.0;
-        for index in 1..=iterations {
-            let angle = (window.sequence - 1 + sample) as f64 * 0.001 + index as f64;
-            sum += angle.sin().powi(2) / index as f64;
-        }
-        value.push(sum);
-    }
-    ctx.get::<Bench>()?.advance_by(window.count);
-    Ok(ComputationColumns { value })
 }
 
 /* === Private Functions === */

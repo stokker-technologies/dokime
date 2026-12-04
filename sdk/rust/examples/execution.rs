@@ -24,10 +24,11 @@ use std::time::Duration;
 // Local Imports
 use dokime::RetryPolicy;
 use dokime::model::Section;
+use dokime::operations;
 use dokime::templates::Context;
 use dokime::templates::StatisticsReadOptions;
 use dokime::{Classification, Plot, PlotKind, prelude::*};
-use dokime::{Document, FieldReference, Severity, value::Kind};
+use dokime::{Document, Severity, value::Kind};
 
 /* === Constants === */
 
@@ -69,25 +70,39 @@ struct Bench {
     fail_attempts: u32,
 }
 
+/// Reports the Execution's Configured Value on Each Sample.
+#[derive(Default)]
+struct ReadingObserver;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
+impl Sampling for ReadingObserver {
+    type Row = Reading;
+    const IDENTIFIER: Option<&'static str> = Some("reading");
+    const LABEL: Option<&'static str> = Some("Reading");
+}
+
+impl Observer for ReadingObserver {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
+        Ok(Reading { value: ctx.get::<Bench>()?.value })
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let reading = Stream::<Reading>::new("reading", "Reading");
-    let observer = Observer::new(&reading, read).every(Duration::from_secs(1));
     let plot = Plot {
         kind: PlotKind::TimeSeries as i32,
-        y: vec![FieldReference::new("execution.reading").field("value")],
+        y: vec![ReadingObserver::field("value")],
         ..Default::default()
     };
-    let heat = dokime::builders::Plot::heat_strip(FieldReference::new("execution.reading").field("value"))
+    let heat = dokime::builders::Plot::heat_strip(ReadingObserver::field("value"))
         .cells(dokime::DataExpression {
             kind: Some(dokime::data_expression::Kind::Literal(dokime::Value { kind: Some(Kind::Text("Reading".into())) })),
             ..Default::default()
@@ -139,10 +154,10 @@ fn main() -> Result<()> {
         })
         .cleanup(cleanup)
         .document(document)
-        .stream(reading)
-        .observer(observer);
-    let plugin =
-        Plugin::of::<ExecutionPlugin>("1.0.0").suite(Suite::of::<ExecutionSuite>().identifier("execution.execution").template(template));
+        .uses_observer::<ReadingObserver>();
+    let plugin = Plugin::of::<ExecutionPlugin>("1.0.0")
+        .observer::<ReadingObserver>()
+        .suite(Suite::of::<ExecutionSuite>().identifier("execution.execution").template(template));
     plugin.run()
 }
 
@@ -190,10 +205,6 @@ async fn measure(ctx: &Context) -> Result<()> {
         return Err(Error::failure(Classification::Transient, "measurement_failed", "Measurement Failed", "Retry the Measurement"));
     }
     Ok(())
-}
-
-async fn read(ctx: &Context) -> Result<Reading> {
-    Ok(Reading { value: ctx.get::<Bench>()?.value })
 }
 
 async fn own_measurements(ctx: &Context) -> Result<bool> {

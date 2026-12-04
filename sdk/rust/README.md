@@ -83,10 +83,46 @@ Operation handlers receive `dokime::operations::Context`; template handlers rece
 `dokime::templates::Context`. Both read plugin-owned state through `plugin::<T>()`.
 Template state uses `set(value)` and `get::<T>()` and lasts for one execution.
 Authors do not declare host requirements.
-Template observers use `Observer::new` or `Observer::window` with the template
-context. Plugin-wide observers use `Observer::operation` or
-`Observer::operation_window` with the operation context; they read plugin-owned
-state and have no execution-only methods.
+
+## Observers
+
+Observers are types, one per stream, as in Python. `Sampling` declares the row,
+identity and schedule; `Observer` then answers one sample per call, and
+`WindowObserver` answers each granted window with a `Columns` message that repeats
+every `Row` field.
+
+```rust
+use std::time::Duration;
+use dokime::{Plugin, Result};
+use dokime::operations::Context;
+use dokime::plugin::{Observer, Sampling};
+use dokime::templates::Template;
+
+#[derive(Default)]
+struct TemperatureObserver;
+impl Sampling for TemperatureObserver {
+    type Row = f64;
+    const LABEL: Option<&'static str> = Some("Temperature [°C]");
+    const INTERVAL: Duration = Duration::from_millis(100);
+}
+impl Observer for TemperatureObserver {
+    async fn sample(&mut self, _: &Context) -> Result<f64> {
+        Ok(21.5)
+    }
+}
+struct ExamplePlugin;
+let template = Template::of::<()>().identifier("soak").uses_observer::<TemperatureObserver>();
+let plugin = Plugin::of::<ExamplePlugin>("0.1.0").observer::<TemperatureObserver>();
+```
+
+Each sampling period starts a fresh instance from `Default` and calls `close` when
+sampling stops. Identifiers derive from the type name by the Python rule
+(`temperature_observer`); `IDENTIFIER`, `LABEL`, `INTERVAL`, `INTERVAL_SETTING` and
+`WINDOW_SETTING` override the defaults. Documents reference fields with
+`T::field("value")`. Many streams of one window observer type register with
+`window_observer_as(identifier, label, constructor)` and are selected with
+`uses_stream`. Observers sample with the operation context: `execution_id()` is
+empty for an unscoped demand and `get::<T>()` reads what the execution stored.
 
 ## Collections and Durable Plugin State
 
@@ -174,6 +210,16 @@ Rows preserve their acknowledged identity, ordinal and exact timestamp;
 sample rows also retain receipt time, stream and source.
 Readers verify the frozen descriptor digest and message binding before decoding
 payloads, and reject empty `last()` selections.
+
+`records(..)` and `samples(..)` take a frozen name or a declaration. `.follow()` yields
+each captured row once, then each new row until the execution closes, reopening within
+`ConnectionSettings::reconnect_timeout` (10 minutes) without repeating a row.
+`execution.on_record(record, handler)` and `execution.on_sample(stream, handler)?.latest()`
+run async handlers in arrival order once `run()` or `watch()` is polled; a failing handler
+is logged and the run continues, and `seal()` returns once every row is handled. Seal,
+report and evidence retry transient answers; `cycle.save(directory)` writes `report.html`
+and `evidence.zip`. While `run()` is polled, the first Ctrl+C (or Ctrl+Break on Windows)
+requests `stop()` and the second ends the stream.
 
 Cycle/execution creation, execution controls, cycle sealing, notes and artifacts
 offer `_with` methods accepting operation-specific request identity options.
