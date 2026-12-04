@@ -11,21 +11,16 @@
   import DialogContent from "./ui/DialogContent.svelte";
   import Switch from "./ui/Switch.svelte";
   import { buttonVariants } from "./ui/button-variants";
-  import {
-    fetchNativeArtifactText,
-    followNativeArtifact,
-    followNativeExecutionFile,
-    readNativeExecutionFileWindow,
-  } from "@/lib/api/native-content";
+  import { followNativeArtifact, openNativeArtifactWindows } from "@/lib/api/native-content";
   import { formatArtifactSize } from "@/lib/artifact-tree";
   import { artifactLabel } from "@/lib/dashboard";
   import {
     advanceFollowCursor,
+    type ArtifactFollowCursor,
     connectingFollowCursor,
-    type ExecutionFileFollowCursor,
     followTailOffset,
-    pageExecutionFile,
-  } from "@/lib/execution-file-paging";
+    pageArtifact,
+  } from "@/lib/artifact-paging";
   import {
     appendBoundedText,
     detectTextArtifactLanguage,
@@ -37,18 +32,15 @@
     TEXT_FILE_PREVIEW_BUDGET_BYTES,
     type TextHighlightKind,
     type TextHighlightToken,
-  } from "@/lib/execution-file-text";
+  } from "@/lib/artifact-text";
   import type { NativeStream } from "@/lib/rpc/transport";
-  import type { ArtifactRecord, ExecutionFileFollowEvent, ExecutionFileIdentity } from "@/lib/types";
+  import type { ArtifactFollowEvent, ArtifactIdentity, ArtifactRecord } from "@/lib/types";
   import { occurrenceKeys } from "@/lib/utils";
 
   type TextViewerArtifact = Pick<
     ArtifactRecord,
-    "artifact_id" | "downloadHref" | "group_id" | "href" | "label" | "path" | "scope" | "size_bytes" | "stream_state"
+    "artifact_id" | "downloadHref" | "href" | "label" | "path" | "size_bytes" | "stream_state"
   >;
-
-  /** Opens One Follow Subscription From a Cursor's Identity and Offset. */
-  type FollowSource = (at: { identity: ExecutionFileIdentity | null; offset: number }) => Promise<NativeStream<ExecutionFileFollowEvent>>;
 
   type Props = {
     session: ConnectedSession | null;
@@ -64,7 +56,6 @@
     | { kind: "paused"; bytes: number }
     | { kind: "snapshot"; bytes: number; observed: number }
     | { kind: "finished"; bytes: number }
-    | { kind: "abandoned"; bytes: number }
     | { kind: "error"; message: string; failure?: unknown };
 
   function requireSession(session: ConnectedSession | null) {
@@ -86,15 +77,13 @@
         return `${formatArtifactSize(status.bytes)} of ${formatArtifactSize(status.observed)}`;
       case "finished":
         return `Finished · ${formatArtifactSize(status.bytes)}`;
-      case "abandoned":
-        return `Abandoned · ${formatArtifactSize(status.bytes)}`;
       case "error":
         return status.message;
     }
   }
 
   /** A resumable follow is one that knows its identity and has not settled. */
-  function resumable(cursor: ExecutionFileFollowCursor | null): cursor is ExecutionFileFollowCursor {
+  function resumable(cursor: ArtifactFollowCursor | null): cursor is ArtifactFollowCursor {
     return cursor?.identity != null && cursor.phase === "producing";
   }
 
@@ -125,12 +114,9 @@
   }
 
   let { artifact, open, onOpenChange, session }: Props = $props();
-  // Registered Execution Files Read by Path; Every Other Artifact Reads by Its Identifier.
-  const executionId = $derived(artifact?.group_id === "execution-files" ? (artifact.scope?.executionId ?? null) : null);
   const artifactId = $derived(artifact?.artifact_id ?? null);
-  const path = $derived(artifact?.path ?? null);
   const streamed = $derived(shouldFollowArtifact(artifact));
-  const fileKey = $derived(`${executionId ?? ""}\u0000${artifactId ?? ""}\u0000${path ?? ""}`);
+  const fileKey = $derived(artifactId ?? "");
   let followChoice = $state<{ fileKey: string; follow: boolean } | null>(null);
   const follow = $derived(followChoice?.fileKey === fileKey ? followChoice.follow : streamed);
   let text = $state("");
@@ -141,7 +127,7 @@
   let wrap = $state(true);
   let codePane: HTMLElement | undefined = $state();
   // Keep The Accepted Follow Position Across Follow Toggles.
-  let acceptedCursor: ExecutionFileFollowCursor | null = null;
+  let acceptedCursor: ArtifactFollowCursor | null = null;
   let previousRead: { fileKey: string; generation: number; session: ConnectedSession | null } | undefined;
 
   $effect(() => {
@@ -150,9 +136,7 @@
     const connection = session;
     const following = follow;
     const file = artifactId;
-    const name = path;
-    const execution = executionId;
-    if (!open || !file || !name) {
+    if (!open || !file) {
       previousRead = undefined;
       return;
     }
@@ -165,32 +149,18 @@
       copyStatus = "idle";
     }
     previousRead = { fileKey: key, generation: revision, session: connection };
-    return untrack(() => readFile(connection, file, name, execution, following));
+    return untrack(() => readFile(connection, file, following));
   });
 
-  function readFile(connection: ConnectedSession | null, artifactId: string, path: string, executionId: string | null, following: boolean) {
+  function readFile(connection: ConnectedSession | null, artifactId: string, following: boolean) {
     const controller = new AbortController();
     const signal = controller.signal;
-    let stream: NativeStream<ExecutionFileFollowEvent> | null = null;
+    let stream: NativeStream<ArtifactFollowEvent> | null = null;
 
-    const readStatic = async () => {
+    const readPages = async () => {
       const connected = requireSession(connection);
-      const content = await fetchNativeArtifactText({ ...connected.identity, own: connected.own }, artifactId, signal);
-      if (signal.aborted) {
-        return;
-      }
-      const bytes = new TextEncoder().encode(content).length;
-      text = content.slice(0, TEXT_FILE_BUFFER_MAX_CHARS);
-      truncated = content.length > TEXT_FILE_BUFFER_MAX_CHARS;
-      status = { kind: "finished", bytes };
-    };
-
-    const readPages = async (execution: string) => {
-      const connected = requireSession(connection);
-      const page = await pageExecutionFile(
-        (offset, maxBytes) => readNativeExecutionFileWindow(connected.identity, execution, path, offset, maxBytes),
-        { budgetBytes: TEXT_FILE_PREVIEW_BUDGET_BYTES },
-      );
+      const read = await openNativeArtifactWindows(connected.identity, artifactId);
+      const page = await pageArtifact(read, { budgetBytes: TEXT_FILE_PREVIEW_BUDGET_BYTES });
       if (signal.aborted) {
         return;
       }
@@ -201,16 +171,14 @@
           kind: "error",
           message: `Read stalled at ${formatArtifactSize(page.nextOffset)} of ${formatArtifactSize(page.observedSizeBytes)}. Refresh to retry.`,
         };
-      } else if (page.state === "finalized" && page.stop === "complete") {
+      } else if (page.stop === "complete") {
         status = { kind: "finished", bytes: page.nextOffset };
-      } else if (page.state === "interrupted" && page.stop === "complete") {
-        status = { kind: "abandoned", bytes: page.nextOffset };
       } else {
         status = { kind: "snapshot", bytes: page.nextOffset, observed: page.observedSizeBytes };
       }
     };
 
-    const readFollowing = async (source: FollowSource) => {
+    const readFollowing = async (connected: ConnectedSession) => {
       const previous = acceptedCursor;
       let cursor = resumable(previous) ? connectingFollowCursor(previous.identity, previous.offset) : connectingFollowCursor();
       // A fresh follow may jump once to the tail; a resume continues its text.
@@ -221,7 +189,10 @@
       }
       const decoder = new TextDecoder();
       for (;;) {
-        const subscription = await source({ identity: cursor.identity, offset: cursor.offset });
+        const subscription = await followNativeArtifact(connected.identity, artifactId, {
+          identity: cursor.identity,
+          offset: cursor.offset,
+        });
         stream = subscription;
         if (signal.aborted) {
           await subscription.cancel();
@@ -258,7 +229,7 @@
                 text = appendBoundedText(text, rest);
               }
               acceptedCursor = cursor;
-              status = { kind: event.phase, bytes: cursor.offset };
+              status = { kind: "finished", bytes: cursor.offset };
               return;
             }
             acceptedCursor = cursor;
@@ -281,26 +252,15 @@
 
     const run = async () => {
       if (following) {
-        const connected = requireSession(connection);
-        await readFollowing((at) =>
-          executionId
-            ? followNativeExecutionFile(connected.identity, executionId, path, at)
-            : followNativeArtifact(connected.identity, artifactId, at),
-        );
+        await readFollowing(requireSession(connection));
       } else if (acceptedCursor) {
         // Pausing keeps what the follow delivered; resuming appends from there.
-        const cursor = acceptedCursor;
-        status = {
-          kind: cursor.phase === "producing" ? "paused" : cursor.phase === "abandoned" ? "abandoned" : "finished",
-          bytes: cursor.offset,
-        };
-      } else if (executionId) {
-        await readPages(executionId);
+        status = { kind: acceptedCursor.phase === "producing" ? "paused" : "finished", bytes: acceptedCursor.offset };
       } else if (streamed) {
         // A Growing Artifact Has No Published Bytes Until It Closes; Following Reads Them.
         status = { kind: "paused", bytes: 0 };
       } else {
-        await readStatic();
+        await readPages();
       }
     };
 

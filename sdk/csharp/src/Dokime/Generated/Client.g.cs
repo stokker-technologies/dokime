@@ -543,11 +543,9 @@ internal sealed class CasesResource
 internal sealed class ContentResource
 {
   public ContentArtifactsResource Artifacts { get; }
-  public ContentExecutionFilesResource ExecutionFiles { get; }
   public ContentResource(CallInvoker invoker)
   {
     Artifacts = new ContentArtifactsResource(invoker);
-    ExecutionFiles = new ContentExecutionFilesResource(invoker);
   }
 }
 internal sealed class ContentArtifactsResource
@@ -672,107 +670,6 @@ internal sealed class ContentArtifactsResource
       catch (RpcException error)
       {
         throw new RpcException(new Status(error.StatusCode, "Call content.artifacts.watch: " + error.Status.Detail), error.Trailers);
-      }
-      if (!available)
-      {
-        yield break;
-      }
-      var response = call.ResponseStream.Current;
-      yield return response;
-    }
-  }
-}
-internal sealed class ContentExecutionFilesResource
-{
-  private readonly CallInvoker invoker;
-  public ContentExecutionFilesResource(CallInvoker invoker)
-  {
-    this.invoker = invoker;
-  }
-  public async Task<global::Dokime.Clients.ContentResources.ExecutionFilesGetResponse> Get(string parent, string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.ContentResources.ExecutionFilesGetRequest
-    {
-      Parent = parent,
-      Name = name,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.ContentResources.ExecutionFilesGetRequest, global::Dokime.Clients.ContentResources.ExecutionFilesGetResponse>(MethodType.Unary, "dokime.host.v1.content.ExecutionFiles", "Get",
-        Marshallers.Create<global::Dokime.Clients.ContentResources.ExecutionFilesGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ExecutionFilesGetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ContentResources.ExecutionFilesGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ExecutionFilesGetResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.ContentResources.ExecutionFilesGetResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call content.execution_files.get: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async Task<global::Dokime.Clients.ContentResources.ExecutionFilesListResponse> List(string parent, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.ContentResources.ExecutionFilesListRequest
-    {
-      Parent = parent,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    if (page is not null)
-    {
-      request.Page = page;
-    }
-    var method = new Method<global::Dokime.Clients.ContentResources.ExecutionFilesListRequest, global::Dokime.Clients.ContentResources.ExecutionFilesListResponse>(MethodType.Unary, "dokime.host.v1.content.ExecutionFiles", "List",
-        Marshallers.Create<global::Dokime.Clients.ContentResources.ExecutionFilesListRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ExecutionFilesListRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ContentResources.ExecutionFilesListResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ExecutionFilesListResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.ContentResources.ExecutionFilesListResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call content.execution_files.list: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async IAsyncEnumerable<global::Dokime.Clients.ContentResources.ExecutionFilesWatchResponse> Watch(string parent, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-  {
-    var request = new global::Dokime.Clients.ContentResources.ExecutionFilesWatchRequest
-    {
-      Parent = parent,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    if (page is not null)
-    {
-      request.Page = page;
-    }
-    var method = new Method<global::Dokime.Clients.ContentResources.ExecutionFilesWatchRequest, global::Dokime.Clients.ContentResources.ExecutionFilesWatchResponse>(MethodType.ServerStreaming, "dokime.host.v1.content.ExecutionFiles", "Watch",
-        Marshallers.Create<global::Dokime.Clients.ContentResources.ExecutionFilesWatchRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ExecutionFilesWatchRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ContentResources.ExecutionFilesWatchResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ContentResources.ExecutionFilesWatchResponse.Parser.ParseFrom(bytes)));
-    using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, cancellationToken);
-    using var call = invoker.AsyncServerStreamingCall(method, null, context.WithCancellationToken(linked.Token), request);
-    while (true)
-    {
-      bool available;
-      try
-      {
-        available = await call.ResponseStream.MoveNext(linked.Token);
-      }
-      catch (RpcException error)
-      {
-        throw new RpcException(new Status(error.StatusCode, "Call content.execution_files.watch: " + error.Status.Detail), error.Trailers);
       }
       if (!available)
       {

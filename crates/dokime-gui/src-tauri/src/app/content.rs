@@ -27,10 +27,7 @@ use tokio::fs::{self, File};
 use tokio::io::AsyncWriteExt;
 
 // Local Imports
-use dokime_client_internal::{
-    ContentArtifactsGetOptions, ContentExecutionFilesGetOptions, EvidenceArchiveOptions, FilesGetOptions, FilesReadOptions,
-    ReportsGetOptions,
-};
+use dokime_client_internal::{ContentArtifactsGetOptions, EvidenceArchiveOptions, FilesGetOptions, FilesReadOptions, ReportsGetOptions};
 
 use super::desktop::ArtifactSource;
 use crate::connection::{SessionLease, host};
@@ -133,19 +130,6 @@ pub(crate) async fn fetch_verified(
                 ..Default::default()
             };
             let reply = session.execute("Content.Artifacts.Get", client.content.artifacts.get_with(artifact_id.clone(), options)).await?;
-            (reply.file, None)
-        }
-        ArtifactSource::ExecutionFile { execution_id, relative_path } => {
-            let options = ContentExecutionFilesGetOptions {
-                context: session.call_options()?,
-                ..Default::default()
-            };
-            let reply = session
-                .execute(
-                    "content.execution_files.get",
-                    client.content.execution_files.get_with(execution_id.clone(), relative_path.clone(), options),
-                )
-                .await?;
             (reply.file, None)
         }
         ArtifactSource::ExecutionEvidence { execution_id } => {

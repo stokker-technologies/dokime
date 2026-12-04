@@ -25,7 +25,6 @@ use crate::{Error, Result};
 
 /* === Constants === */
 
-const MAX_NAME_BYTES: usize = 255;
 const MAX_PATH_BYTES: usize = 1024;
 
 /* === Macros === */
@@ -42,17 +41,9 @@ const MAX_PATH_BYTES: usize = 1024;
 
 /* === Public Functions === */
 
-pub fn validate_artifact_name(name: &str) -> Result<()> {
-    if name.len() > MAX_NAME_BYTES || !is_relative_path(name) {
-        return Err(Error::Invalid("Upload Artifact: Supply a Safe Relative Name of at Most 255 Bytes".into()));
-    }
-    Ok(())
-}
-pub fn validate_execution_path(path: &str) -> Result<()> {
+pub(crate) fn validate_member_path(path: &str) -> Result<()> {
     if !is_relative_path(path) {
-        return Err(Error::Invalid(
-            "Read Execution File: Select a Registered Relative Path Without Parent, Device or Absolute Names".into(),
-        ));
+        return Err(Error::Invalid("Export Evidence: Name Each Archive Member Without Parent, Device or Absolute Path Segments".into()));
     }
     Ok(())
 }

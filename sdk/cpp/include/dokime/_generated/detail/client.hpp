@@ -8,7 +8,6 @@
 #include "dokime/host/v1/backend/overview.grpc.pb.h"
 #include "dokime/host/v1/cases.grpc.pb.h"
 #include "dokime/host/v1/content/artifacts.grpc.pb.h"
-#include "dokime/host/v1/content/execution_files.grpc.pb.h"
 #include "dokime/host/v1/cycles.grpc.pb.h"
 #include "dokime/host/v1/documents.grpc.pb.h"
 #include "dokime/host/v1/evidence.grpc.pb.h"
@@ -405,33 +404,6 @@ using ::dokime::host::v1::content::ArtifactsWatchResponse;
 }
 namespace dokime::host::content {
 using ::dokime::host::v1::content::Artifacts;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFilesGetRequest;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFilesGetResponse;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFiles;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFilesListRequest;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFilesListResponse;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFiles;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFilesWatchRequest;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFilesWatchResponse;
-}
-namespace dokime::host::content {
-using ::dokime::host::v1::content::ExecutionFiles;
 }
 namespace dokime::host::plots {
 using ::dokime::host::v1::plots::SnapshotsListRequest;

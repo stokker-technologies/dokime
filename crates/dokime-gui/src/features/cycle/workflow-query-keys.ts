@@ -5,7 +5,10 @@ import type { Wire } from "../../lib/rpc/canonical";
 
 export const workflowQueryKeys = {
   all: ["workflow"] as const,
-  artifacts: () => [...workflowQueryKeys.all, "artifacts"] as const,
+  artifacts: (executionId?: string | null) =>
+    executionId === undefined
+      ? ([...workflowQueryKeys.all, "artifacts"] as const)
+      : ([...workflowQueryKeys.all, "artifacts", executionId ?? ""] as const),
   cycleDetails: () => [...workflowQueryKeys.all, "cycles", "detail"] as const,
   cycleDetail: (cycleId: string | null = null) => [...workflowQueryKeys.all, "cycles", "detail", cycleId ?? "current"] as const,
   cycleHistory: () => [...workflowQueryKeys.all, "cycles", "history"] as const,
@@ -14,7 +17,6 @@ export const workflowQueryKeys = {
     [...workflowQueryKeys.all, "documents", "execution", cycleId ?? "", executionId ?? ""] as const,
   executionDetails: () => [...workflowQueryKeys.all, "execution-detail"] as const,
   executionDetail: (executionId: string | null = null) => [...workflowQueryKeys.all, "execution-detail", executionId ?? ""] as const,
-  executionFiles: (executionId: string | null) => [...workflowQueryKeys.all, "execution-files", executionId ?? ""] as const,
   health: () => [...workflowQueryKeys.all, "health"] as const,
   notes: () => [...workflowQueryKeys.all, "notes"] as const,
   prompts: () => [...workflowQueryKeys.all, "prompts"] as const,

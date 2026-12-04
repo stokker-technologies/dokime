@@ -1579,7 +1579,6 @@ pub enum CaptureGapReason {
     Truncated = 1,
     Replaced = 2,
     Vanished = 3,
-    ResumeUnsupported = 4,
     Interrupted = 5,
 }
 impl CaptureGapReason {
@@ -1593,7 +1592,6 @@ impl CaptureGapReason {
             Self::Truncated => "CAPTURE_GAP_REASON_TRUNCATED",
             Self::Replaced => "CAPTURE_GAP_REASON_REPLACED",
             Self::Vanished => "CAPTURE_GAP_REASON_VANISHED",
-            Self::ResumeUnsupported => "CAPTURE_GAP_REASON_RESUME_UNSUPPORTED",
             Self::Interrupted => "CAPTURE_GAP_REASON_INTERRUPTED",
         }
     }
@@ -1604,7 +1602,6 @@ impl CaptureGapReason {
             "CAPTURE_GAP_REASON_TRUNCATED" => Some(Self::Truncated),
             "CAPTURE_GAP_REASON_REPLACED" => Some(Self::Replaced),
             "CAPTURE_GAP_REASON_VANISHED" => Some(Self::Vanished),
-            "CAPTURE_GAP_REASON_RESUME_UNSUPPORTED" => Some(Self::ResumeUnsupported),
             "CAPTURE_GAP_REASON_INTERRUPTED" => Some(Self::Interrupted),
             _ => None,
         }

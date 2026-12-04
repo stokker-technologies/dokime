@@ -259,11 +259,11 @@ test("Live Evidence Refresh", () => {
   }
 });
 
-test("Saved Capture Refreshes Active Execution Files", async () => {
+test("Saved Capture Refreshes Active Execution Artifacts", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let files: { path: string }[] = [];
   const observer = new QueryObserver(client, {
-    queryKey: workflowQueryKeys.executionFiles("running"),
+    queryKey: workflowQueryKeys.artifacts("running"),
     queryFn: async () => files,
     staleTime: Infinity,
   });

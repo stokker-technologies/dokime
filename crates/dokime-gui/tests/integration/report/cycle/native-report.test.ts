@@ -32,15 +32,14 @@ import { defaultBrand } from "@/lib/brand";
 import { materializeReport, readReportCapture, reportOutcome } from "@/report/native-report";
 import { applyReportAppearance } from "@/report/report-appearance";
 import {
+  ArtifactState,
+  ArtifactsGetResponseSchema,
   BackendAppearanceResponseSchema,
   CaseStatus,
   CyclePhase,
   CycleStatus,
   DocumentCardKind,
   DocumentsGetResponseSchema,
-  ExecutionFileKind,
-  ExecutionFileState,
-  ExecutionFilesGetResponseSchema,
   PlotCartesianMode,
   PlotKind,
   ExecutionState,
@@ -402,15 +401,16 @@ test("Embedded File Bytes Retain Their Resource Media Type and Digest", async ()
   });
   capture.files.push(captured);
   const metadata = {
-    relativePath: "frame.png",
+    artifactId: "frame",
+    scope: { executionId: "execution" },
+    filename: "frame.png",
     contentType: "image/png",
-    kind: ExecutionFileKind.MEDIA,
-    state: ExecutionFileState.FINALIZED,
     sizeBytes: 3n,
+    state: ArtifactState.COMPLETE,
   };
-  capture.executions[0].files.push(create(ExecutionFilesGetResponseSchema, { metadata, file }));
+  capture.artifacts.push(create(ArtifactsGetResponseSchema, { metadata, file }));
   const report = await materializeReport(capture);
-  assert.equal(report.source.executionFiles("execution")[0].href, "data:image/png;base64,AQID");
+  assert.equal(report.source.executionArtifacts("execution")[0].href, "data:image/png;base64,AQID");
   data[0] ^= 1;
   await assert.rejects(materializeReport(capture));
 });

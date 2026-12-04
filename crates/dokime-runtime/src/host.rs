@@ -50,7 +50,6 @@ use dokime_operations::host::evidence::archive;
 use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_packaging::bundle;
-use dokime_protocol::host::content::ExecutionFileMetadata;
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::{
@@ -429,16 +428,6 @@ impl Host {
             bytes.extend(response.data);
         }
         Ok(bytes)
-    }
-    pub async fn attach_execution_file(&self, execution: &str, metadata: ExecutionFileMetadata, file: FileReference) -> Result<Receipt> {
-        let context = self
-            .executions
-            .inner
-            .context
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| Error::Invalid("Attach Execution File: Open the Host Before Registering Content".into()))?;
-        content::attach_execution_file(&context, execution, metadata, file).await.map_err(|source| Error::Invalid(source.to_string()))
     }
     pub fn now_ns(&self) -> i64 {
         self.settings.clock.now_ns()

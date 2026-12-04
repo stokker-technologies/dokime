@@ -92,14 +92,6 @@ from dokime_sdk._generated.proto.host.v1.content.artifacts_pb2 import (
     ArtifactsWatchRequest,
     ArtifactsWatchResponse,
 )
-from dokime_sdk._generated.proto.host.v1.content.execution_files_pb2 import (
-    ExecutionFilesGetRequest,
-    ExecutionFilesGetResponse,
-    ExecutionFilesListRequest,
-    ExecutionFilesListResponse,
-    ExecutionFilesWatchRequest,
-    ExecutionFilesWatchResponse,
-)
 from dokime_sdk._generated.proto.host.v1.cycles_pb2 import (
     CycleFilter,
     CycleOrder,
@@ -636,85 +628,6 @@ class ContentArtifactsResource:
                 yield response
         except AioRpcError as error:
             raise call_error("content.artifacts.watch", error) from error
-        finally:
-            call.cancel()
-
-
-class ContentExecutionFilesResource:
-    def __init__(self, channel: Channel) -> None:
-        self._channel = channel
-
-    async def get(
-        self,
-        parent: str,
-        name: str,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> ExecutionFilesGetResponse:
-        request = ExecutionFilesGetRequest(parent=parent, name=name, at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.content.ExecutionFiles/Get",
-            request,
-            ExecutionFilesGetResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="content.execution_files.get",
-        )
-        return response
-
-    async def list(
-        self,
-        parent: str,
-        *,
-        at: ReadCut | None = None,
-        page: PageRequest | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> ExecutionFilesListResponse:
-        request = ExecutionFilesListRequest(parent=parent, at=at, page=page)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.content.ExecutionFiles/List",
-            request,
-            ExecutionFilesListResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="content.execution_files.list",
-        )
-        return response
-
-    async def watch(
-        self,
-        parent: str,
-        *,
-        at: ReadCut | None = None,
-        page: PageRequest | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> AsyncGenerator[ExecutionFilesWatchResponse]:
-        request = ExecutionFilesWatchRequest(parent=parent, at=at, page=page)
-        call = stream(
-            self._channel,
-            "/dokime.host.v1.content.ExecutionFiles/Watch",
-            request,
-            ExecutionFilesWatchResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-        )
-        try:
-            async for response in call:
-                yield response
-        except AioRpcError as error:
-            raise call_error("content.execution_files.watch", error) from error
         finally:
             call.cancel()
 
@@ -2185,15 +2098,10 @@ class ContentResource:
     def __init__(self, channel: Channel) -> None:
         self._channel = channel
         self._resource_artifacts = ContentArtifactsResource(channel)
-        self._resource_execution_files = ContentExecutionFilesResource(channel)
 
     @property
     def artifacts(self) -> ContentArtifactsResource:
         return self._resource_artifacts
-
-    @property
-    def execution_files(self) -> ContentExecutionFilesResource:
-        return self._resource_execution_files
 
 
 class CyclesResource:

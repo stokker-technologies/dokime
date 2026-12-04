@@ -12116,8 +12116,6 @@ pub struct ReportExecution {
     pub plots: ::core::option::Option<plots::SnapshotsListResponse>,
     #[prost(message, repeated, tag = "7")]
     pub traceability: ::prost::alloc::vec::Vec<evidence::TraceabilityGetResponse>,
-    #[prost(message, repeated, tag = "8")]
-    pub files: ::prost::alloc::vec::Vec<content::ExecutionFilesGetResponse>,
     #[prost(message, repeated, tag = "9")]
     pub schemas: ::prost::alloc::vec::Vec<executions::SchemasGetResponse>,
 }

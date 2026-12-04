@@ -66,8 +66,8 @@ export async function saveNativeDocument(session: SessionIdentity, request: Nati
  * where it landed.
  *
  * The archive is assembled in the webview from `Status.Diagnostics.Get`
- * ranges, so it has no artifact, execution-file or cycle id for the verified
- * server pull to address; it crosses inline under the 32 MiB document bound.
+ * ranges, so it has no artifact or cycle id for the verified server pull to
+ * address; it crosses inline under the 32 MiB document bound.
  * Its own command, rather than `desktop_save_document`, because
  * this is the one save whose *path* the caller needs: the row offers the
  * folder the operator chose, and only the shell knows what that was.

@@ -343,15 +343,6 @@ async fn registered_shapes_round_trip_at_native_cuts() -> Proof {
             fixture.bytes,
         )?,
         io::encode(
-            &shapes::ExecutionFile {
-                key: "execution/file".into(),
-                scope: scope.clone(),
-                logical_path: "file".into(),
-                file: value.clone(),
-            },
-            fixture.bytes,
-        )?,
-        io::encode(
             &shapes::Preview {
                 key: "execution/preview".into(),
                 scope,

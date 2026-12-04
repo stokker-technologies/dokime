@@ -170,20 +170,6 @@ struct ContentArtifactsWatchOptions {
   std::optional<::harmos::PageRequest> page;
   std::shared_ptr<grpc::ClientContext> context;
 };
-struct ContentExecutionFilesGetOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct ContentExecutionFilesListOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::optional<::harmos::PageRequest> page;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct ContentExecutionFilesWatchOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::optional<::harmos::PageRequest> page;
-  std::shared_ptr<grpc::ClientContext> context;
-};
 struct PlotsSnapshotsListOptions {
   std::optional<::harmos::ReadCut> at;
   std::optional<::harmos::PageRequest> page;
@@ -750,68 +736,6 @@ struct ContentArtifactsResource {
                 const auto status = reader->Finish();
                 if (!status.ok()) {
                   throw ::dokime::detail::rpc_error("content.artifacts.watch", status, *context);
-                }
-                return {};
-              }
-              return response;
-            }};
-  }
-};
-struct ContentExecutionFilesResource {
-  std::shared_ptr<grpc::Channel> channel;
-  explicit ContentExecutionFilesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::ExecutionFilesGetResponse get(const std::string &parent, const std::string &name,
-                                                  client::ContentExecutionFilesGetOptions options = {}) {
-    detail::packages::dokime::host::content::ExecutionFilesGetRequest request;
-    request.set_parent(parent);
-    request.set_name(name);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::content::ExecutionFilesGetResponse response;
-    const auto status = detail::packages::dokime::host::content::ExecutionFiles::NewStub(channel)->Get(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("content.execution_files.get", status, *context);
-    }
-    return response;
-  }
-  ::dokime::client::ExecutionFilesListResponse list(const std::string &parent, client::ContentExecutionFilesListOptions options = {}) {
-    detail::packages::dokime::host::content::ExecutionFilesListRequest request;
-    request.set_parent(parent);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    if (options.page) {
-      *request.mutable_page() = *options.page;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::content::ExecutionFilesListResponse response;
-    const auto status = detail::packages::dokime::host::content::ExecutionFiles::NewStub(channel)->List(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("content.execution_files.list", status, *context);
-    }
-    return response;
-  }
-  ::harmos::ClientStream<::dokime::client::ExecutionFilesWatchResponse> watch(const std::string &parent,
-                                                                              client::ContentExecutionFilesWatchOptions options = {}) {
-    detail::packages::dokime::host::content::ExecutionFilesWatchRequest request;
-    request.set_parent(parent);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    if (options.page) {
-      *request.mutable_page() = *options.page;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    auto reader = std::shared_ptr<grpc::ClientReader<detail::packages::dokime::host::content::ExecutionFilesWatchResponse>>(
-        detail::packages::dokime::host::content::ExecutionFiles::NewStub(channel)->Watch(context.get(), request));
-    return {context, [reader, context]() -> std::optional<::dokime::client::ExecutionFilesWatchResponse> {
-              detail::packages::dokime::host::content::ExecutionFilesWatchResponse response;
-              if (!reader->Read(&response)) {
-                const auto status = reader->Finish();
-                if (!status.ok()) {
-                  throw ::dokime::detail::rpc_error("content.execution_files.watch", status, *context);
                 }
                 return {};
               }
@@ -1856,8 +1780,7 @@ struct CasesResource {
 };
 struct ContentResource {
   ContentArtifactsResource artifacts;
-  ContentExecutionFilesResource execution_files;
-  explicit ContentResource(std::shared_ptr<grpc::Channel> connection) : artifacts(connection), execution_files(connection) {}
+  explicit ContentResource(std::shared_ptr<grpc::Channel> connection) : artifacts(connection) {}
 };
 struct CyclesResource {
   std::shared_ptr<grpc::Channel> channel;

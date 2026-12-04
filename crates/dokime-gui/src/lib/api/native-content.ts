@@ -13,24 +13,16 @@
 
 /* === Local Imports === */
 
-import type { ArtifactSource } from "@/lib/contracts/delivery";
-import { EXECUTION_FILE_WINDOW_BYTES } from "@/lib/execution-file-paging";
+import { ARTIFACT_WINDOW_BYTES, type ReadArtifactWindow } from "@/lib/artifact-paging";
 import * as rpc from "@/lib/host/client";
 import { openNativeArtifactUpload } from "@/lib/rpc/artifact-upload";
 import type { Wire } from "@/lib/rpc/canonical";
 import { cutKey, required } from "@/lib/rpc/canonical";
 import type { NativeStream, SessionIdentity } from "@/lib/rpc/transport";
-import type { ArtifactRecord, ExecutionFileFollowEvent, ExecutionFileIdentity, ExecutionFileReadWindow } from "@/lib/types";
+import type { ArtifactFollowEvent, ArtifactIdentity, ArtifactRecord } from "@/lib/types";
 import * as desktopProtocol from "@generated/typescript/desktop-protocol";
 import * as hostModel from "@generated/host/model";
-import {
-  type ArtifactMetadata,
-  type ExecutionFileMetadata,
-  type NativeArtifactUploadOptions,
-  mapArtifactMetadata,
-  mapExecutionFile,
-  mapFileState,
-} from "@/lib/api/native-content-projection";
+import { type ArtifactMetadata, type NativeArtifactUploadOptions, mapArtifactMetadata } from "@/lib/api/native-content-projection";
 import { deliverNativeArtifact } from "./native-delivery";
 import { NATIVE_MAX_PAGES, NativeApiLimitError, safeNumber, sha256Hex } from "@/lib/api/native-values";
 
@@ -41,13 +33,11 @@ const GUI_SMALL_PAGE_ITEMS = 100;
 
 type ArtifactScope = NonNullable<ArtifactMetadata["scope"]>;
 
-type ExecutionFilesCursor = NonNullable<Wire<Awaited<ReturnType<typeof rpc.contentExecutionFilesList>>>["resolvedAt"]>;
-
 type ArtifactsCursor = NonNullable<Wire<Awaited<ReturnType<typeof rpc.contentArtifactsList>>>["resolvedAt"]>;
 
 type FileWatch = Awaited<ReturnType<typeof rpc.filesWatch>>;
 
-type FollowStart = Omit<Extract<ExecutionFileFollowEvent, { kind: "metadata" }>, "kind" | "offset">;
+type FollowStart = Omit<Extract<ArtifactFollowEvent, { kind: "metadata" }>, "kind" | "offset">;
 
 const NATIVE_CONTENT_BYTES = GUI_CONTENT_BYTES;
 const NATIVE_UPLOAD_SLICE_BYTES = desktopProtocol.UPLOAD_SLICE_BYTES;
@@ -61,16 +51,8 @@ export function nativeContentSession(session: SessionIdentity, own: NativeConten
   return { ...session, own };
 }
 
-/** Every file an execution holds: its registered execution files, then its artifacts, growing ones with their live size. */
-export async function fetchNativeExecutionContent(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
-  const [files, artifacts] = await Promise.all([
-    fetchNativeExecutionFiles(session, executionId),
-    fetchNativeExecutionArtifacts(session, executionId),
-  ]);
-  return [...files, ...artifacts];
-}
-
-async function fetchNativeExecutionArtifacts(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
+/** Every artifact an execution holds, growing ones with their live size. */
+export async function fetchNativeExecutionArtifacts(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
   const artifacts: ArtifactMetadata[] = [];
   let pageToken = "";
   let at: ArtifactsCursor | undefined;
@@ -91,98 +73,24 @@ async function fetchNativeExecutionArtifacts(session: SessionIdentity, execution
   throw new NativeApiLimitError("Artifacts.List", "Page Budget Reached");
 }
 
-async function fetchNativeExecutionFiles(session: SessionIdentity, executionId: string): Promise<ArtifactRecord[]> {
-  const files: ExecutionFileMetadata[] = [];
-  let pageToken = "";
-  let at: ExecutionFilesCursor | undefined;
-  const tokens = new Set<string>();
-  for (let index = 0; index < NATIVE_MAX_PAGES; index++) {
-    const reply = await rpc.contentExecutionFilesList(session, {
-      parent: executionId,
-      at,
-      page: { pageSize: GUI_SMALL_PAGE_ITEMS, pageToken },
-    });
-    const cut = required(reply.resolvedAt, "List Execution Files Cut");
-    if (at && cutKey(at) !== cutKey(cut)) throw new Error("List Execution Files: Retained Cut Changed");
-    at = cut;
-    files.push(...reply.files);
-    if (!reply.nextPageToken) return files.map((file) => mapExecutionFile(executionId, file));
-    if (tokens.has(reply.nextPageToken)) throw new Error("List Execution Files: Repeated Page Token");
-    pageToken = reply.nextPageToken;
-    tokens.add(pageToken);
-  }
-  throw new NativeApiLimitError("ExecutionFiles.List", "Page Budget Reached");
-}
-
 /**
- * Read one bounded window of a registered execution file. Callers page with
- * `pageExecutionFile`, which keeps every request within the contract bound.
+ * The bounded window reader of one complete artifact. Callers page with
+ * `pageArtifact`, which keeps every request within the contract bound.
  */
-export async function readNativeExecutionFileWindow(
-  session: SessionIdentity,
-  executionId: string,
-  path: string,
-  offset: number,
-  maxBytes: number,
-): Promise<ExecutionFileReadWindow> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > EXECUTION_FILE_WINDOW_BYTES) {
-    throw new NativeApiLimitError("ExecutionFiles.Get", `max_bytes must be between 1 and ${EXECUTION_FILE_WINDOW_BYTES}`);
-  }
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new NativeApiLimitError("ExecutionFiles.Get", "offset is invalid");
-  }
-  const item = await rpc.contentExecutionFilesGet(session, { parent: executionId, name: path });
-  const file = required(item.file, "Read Execution File");
-  const metadata = required(item.metadata, "Read Execution File Metadata");
-  const window = await rpc.filesRead(session, { file, offset: BigInt(offset), maxBytes: BigInt(maxBytes) });
-  if (window.totalLength !== file.length || cutKey(window.sha256) !== cutKey(file.sha256) || window.data.length > maxBytes)
-    throw new Error("Read Execution File: Invalid Range or Digest");
-  return {
-    offset,
-    observedSizeBytes: safeNumber(window.totalLength, "Read File Length"),
-    data: window.data,
-    state: mapFileState(metadata.state),
+export async function openNativeArtifactWindows(session: SessionIdentity, artifactId: string): Promise<ReadArtifactWindow> {
+  const file = required((await rpc.contentArtifactsGet(session, { name: artifactId })).file, "Read Artifact File");
+  return async (offset, maxBytes) => {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > ARTIFACT_WINDOW_BYTES) {
+      throw new NativeApiLimitError("Files.Read", `max_bytes must be between 1 and ${ARTIFACT_WINDOW_BYTES}`);
+    }
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw new NativeApiLimitError("Files.Read", "offset is invalid");
+    }
+    const window = await rpc.filesRead(session, { file, offset: BigInt(offset), maxBytes: BigInt(maxBytes) });
+    if (window.totalLength !== file.length || cutKey(window.sha256) !== cutKey(file.sha256) || window.data.length > maxBytes)
+      throw new Error("Read Artifact: Invalid Range or Digest");
+    return { offset, observedSizeBytes: safeNumber(window.totalLength, "Read File Length"), data: window.data };
   };
-}
-
-/**
- * Follow a registered execution file from `offset`. A nonzero offset resumes
- * the retained content `identity` names; the first event is always metadata.
- * Cancelling the returned stream ends this subscription, never the producer.
- */
-export async function followNativeExecutionFile(
-  session: SessionIdentity,
-  executionId: string,
-  path: string,
-  { identity, offset = 0 }: { identity?: ExecutionFileIdentity | null; offset?: number } = {},
-): Promise<NativeStream<ExecutionFileFollowEvent>> {
-  if (!Number.isSafeInteger(offset) || offset < 0 || (offset > 0 && !identity)) {
-    throw new NativeApiLimitError("ExecutionFiles.Get", "a resume offset requires the original identity");
-  }
-  const item = await rpc.contentExecutionFilesGet(session, { parent: executionId, name: path });
-  const file = required(item.file, "Follow Execution File");
-  const history = required(file.position?.history, "Follow Execution File History");
-  const id = required(file.metadata, "Follow Execution File Metadata").id;
-  if (identity && (identity.store !== history.store || identity.epoch !== history.epoch || identity.fileId !== id))
-    throw new Error("Follow Execution File: Original Identity Changed");
-  const stream = await rpc.filesWatch(session, {
-    target: { case: "file", value: file },
-    offset: BigInt(offset),
-  });
-  const state = required(item.metadata, "Follow Execution File State").state;
-  const start: FollowStart = {
-    identity: { store: history.store, epoch: history.epoch, fileId: id, executionId, relativePath: path },
-    phase:
-      state === hostModel.ExecutionFileState.STREAMING
-        ? "producing"
-        : state === hostModel.ExecutionFileState.INTERRUPTED
-          ? "abandoned"
-          : "finished",
-    availableLength: safeNumber(file.length, "Follow File Length"),
-  };
-  return followFrames(stream, start, offset, async () =>
-    hex(required((await rpc.filesGet(session, { file })).file, "Follow Finalized File").sha256),
-  );
 }
 
 /**
@@ -193,8 +101,8 @@ export async function followNativeExecutionFile(
 export async function followNativeArtifact(
   session: SessionIdentity,
   artifactId: string,
-  { identity, offset = 0 }: { identity?: ExecutionFileIdentity | null; offset?: number } = {},
-): Promise<NativeStream<ExecutionFileFollowEvent>> {
+  { identity, offset = 0 }: { identity?: ArtifactIdentity | null; offset?: number } = {},
+): Promise<NativeStream<ArtifactFollowEvent>> {
   if (!Number.isSafeInteger(offset) || offset < 0 || (offset > 0 && !identity)) {
     throw new NativeApiLimitError("Artifacts.Get", "a resume offset requires the original identity");
   }
@@ -209,7 +117,7 @@ export async function followNativeArtifact(
       epoch: history.epoch,
       fileId: upload ? upload.id : required(file?.metadata, "Follow Artifact File Metadata").id,
       executionId: metadata.scope?.executionId ?? "",
-      relativePath: metadata.filename,
+      filename: metadata.filename,
     },
     phase: upload ? "producing" : "finished",
     // A Growing Artifact Is Followed Through Its Durable Bytes.
@@ -247,32 +155,27 @@ function followFrames(
   stream: FileWatch,
   start: FollowStart,
   offset: number,
-  digest: () => Promise<string | null>,
-): NativeStream<ExecutionFileFollowEvent> {
+  digest: () => Promise<string>,
+): NativeStream<ArtifactFollowEvent> {
   return {
     cancel: () => stream.cancel(),
     async *[Symbol.asyncIterator]() {
       let length = offset;
       let completed = false;
-      yield { kind: "metadata", ...start, offset } as ExecutionFileFollowEvent;
+      yield { kind: "metadata", ...start, offset } as ArtifactFollowEvent;
       for await (const frame of stream) {
         const data = frame.data;
         if (data) {
           const position = safeNumber(data.offset, "Follow File Offset");
           if (position !== length) throw new Error("Follow File: Noncontiguous Range");
-          yield { kind: "chunk", offset: position, data: data.bytes } as ExecutionFileFollowEvent;
+          yield { kind: "chunk", offset: position, data: data.bytes } as ArtifactFollowEvent;
           length += data.bytes.length;
         }
         if (frame.completion) completed = true;
         if (frame.completion && frame.completion.bytes !== BigInt(length)) throw new Error("Follow File: Invalid Terminal Length");
       }
       if (!completed) throw new Error("Follow File: Stream Closed Before Completion");
-      yield {
-        kind: "terminal",
-        phase: start.phase === "abandoned" ? "abandoned" : "finished",
-        length,
-        sha256: await digest(),
-      } as ExecutionFileFollowEvent;
+      yield { kind: "terminal", length, sha256: await digest() } as ArtifactFollowEvent;
     },
   };
 }
@@ -281,28 +184,7 @@ function hex(bytes: Uint8Array): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/**
- * Read a static artifact through the native server stream. The original UI
- * uses this for report and operator artifacts that are identified by an
- * admitted artifact id; no public URL is constructed.
- */
-export async function fetchNativeArtifactText(session: NativeContentSession, artifactId: string, signal?: AbortSignal): Promise<string> {
-  const bytes = await fetchNativeArtifactBytes(session, artifactId, signal);
-  return new TextDecoder().decode(bytes);
-}
-
-/** Download and verify one static artifact without routing bytes through HTTP. */
-export async function fetchNativeArtifactBytes(
-  session: NativeContentSession,
-  artifactId: string,
-  signal?: AbortSignal,
-): Promise<Uint8Array> {
-  const reply = await rpc.contentArtifactsGet(session, { name: artifactId });
-  const reference = required(reply.file, "Read Artifact File");
-  return readFileReference(session, reference, signal);
-}
-
-type NativeContentArtifact = Pick<ArtifactRecord, "artifact_id" | "group_id" | "label" | "path" | "scope">;
+type NativeContentArtifact = Pick<ArtifactRecord, "artifact_id" | "label" | "path">;
 
 /**
  * Save one verified native content item through the native file picker.
@@ -318,7 +200,7 @@ export async function downloadNativeArtifact(
 ): Promise<boolean> {
   if (signal?.aborted) throw new Error("Artifact transfer cancelled.");
   return deliverNativeArtifact(session, {
-    source: nativeArtifactSource(artifact),
+    source: { kind: "artifact", artifactId: artifact.artifact_id },
     kind: "artifact",
     filename: nativeArtifactFilename(artifact),
     action: "save",
@@ -333,7 +215,7 @@ export async function openNativeArtifact(
 ): Promise<boolean> {
   if (signal?.aborted) throw new Error("Artifact transfer cancelled.");
   return deliverNativeArtifact(session, {
-    source: nativeArtifactSource(artifact),
+    source: { kind: "artifact", artifactId: artifact.artifact_id },
     kind: "artifact",
     filename: nativeArtifactFilename(artifact),
     action: "open",
@@ -413,31 +295,6 @@ function nativeArtifactFilename(artifact: Pick<ArtifactRecord, "artifact_id" | "
   return filename || artifact.label.trim() || artifact.artifact_id.trim();
 }
 
-function nativeExecutionFileReference(artifact: Pick<ArtifactRecord, "path" | "scope">): {
-  executionId: string;
-  relativePath: string;
-} {
-  const executionId = artifact.scope?.executionId?.trim();
-  const relativePath = artifact.path;
-  if (!executionId || !relativePath.trim()) {
-    throw new Error("Execution-file content requires a test execution scope and relative path.");
-  }
-  return { executionId, relativePath };
-}
-
-/** Route registry artifacts and execution-file snapshots to their distinct verified pull source. */
-function nativeArtifactSource(artifact: Pick<ArtifactRecord, "artifact_id" | "group_id" | "path" | "scope">): ArtifactSource {
-  if (artifact.group_id === "execution-files") {
-    const reference = nativeExecutionFileReference(artifact);
-    return {
-      kind: "execution_file",
-      executionId: reference.executionId,
-      relativePath: reference.relativePath,
-    };
-  }
-  return { kind: "artifact", artifactId: artifact.artifact_id };
-}
-
 /** Bounded Library Range Reads, Pinned to One Returned Cut and Verified Digest. */
 export async function readFileReference(
   session: SessionIdentity,
@@ -457,7 +314,7 @@ export async function readFileReference(
     const reply = await rpc.filesRead(session, {
       file,
       offset: BigInt(offset),
-      maxBytes: BigInt(Math.min(EXECUTION_FILE_WINDOW_BYTES, chunkBytes, length - offset)),
+      maxBytes: BigInt(Math.min(ARTIFACT_WINDOW_BYTES, chunkBytes, length - offset)),
       at,
     });
     const cut = required(reply.resolvedAt, "Read File Cut");
@@ -466,7 +323,7 @@ export async function readFileReference(
       reply.totalLength !== BigInt(length) ||
       cutKey(reply.sha256) !== cutKey(file.sha256) ||
       !reply.data.length ||
-      reply.data.length > Math.min(EXECUTION_FILE_WINDOW_BYTES, chunkBytes, length - offset)
+      reply.data.length > Math.min(ARTIFACT_WINDOW_BYTES, chunkBytes, length - offset)
     )
       throw new Error("Read File: Invalid Range, Digest or Retained Cut");
     at = cut;
