@@ -227,6 +227,7 @@ Reuse a request identity with identical inputs when replaying a mutation.
 Execution creation derives the same execution UUID from that identity.
 Template contexts also support `artifact()` and `artifact_with()`; they share the
 client's fenced upload implementation and attach only to the calling execution.
+Their `note()` and `note_with()` write on the calling execution, authored by the plugin's identifier.
 Context records, progress, logs, traceability and document mutations also
 accept operation-specific request identity options through `_with` methods.
 

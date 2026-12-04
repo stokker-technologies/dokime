@@ -42,9 +42,9 @@ use super::mutations::{
     ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
 use super::{
-    AnnotationOwner, AnnotationOwnerOwner, CaseSummary, CycleFilter, CycleOrder, CyclePhase, CycleSelection, CycleSummary, EvidenceSubject,
-    ExecutionBinding, ExecutionDetail, ExecutionMode, ExecutionNoteOwner, ExecutionOutcome, NoteWritable, OperatorNote,
-    ProgressWatchResponse, RegisteredSelection, ResultStatus, SelectionPlan, annotation_owner_owner, evidence_subject, execution_outcome,
+    CaseSummary, CycleFilter, CycleOrder, CyclePhase, CycleSelection, CycleSummary, EvidenceSubject, ExecutionBinding, ExecutionDetail,
+    ExecutionMode, ExecutionOutcome, ProgressWatchResponse, RegisteredSelection, ResultStatus, SelectionPlan, evidence_subject,
+    execution_outcome,
 };
 use super::{
     CasesCreateOptions, CasesGetOptions, CasesParametersOptions, ContentArtifactsCreateOptions, CyclesCreateOptions, CyclesGetOptions,
@@ -64,8 +64,8 @@ use super::{
     reconnect::{Reconnect, settle},
 };
 use crate::{
-    ArtifactMetadata, ArtifactScope, Classification, Client, Error, FileReference, Message, Metadata, PageRequest, Plugin, Result,
-    Termination, Value,
+    AnnotationOwner, AnnotationOwnerOwner, ArtifactMetadata, ArtifactScope, Classification, Client, Error, ExecutionNoteOwner,
+    FileReference, Message, Metadata, NoteWritable, OperatorNote, PageRequest, Plugin, Result, Termination, Value, annotation_owner_owner,
 };
 
 /* === Constants === */

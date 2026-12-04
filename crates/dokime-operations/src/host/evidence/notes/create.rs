@@ -22,10 +22,11 @@ use prost::Message;
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use crate::host::Context;
 use crate::host::storage::administration;
+use crate::host::{Context, execution_state};
 use crate::{Error, Result};
-use dokime_protocol::host::evidence::{NotesCreateRequest, NotesCreateResponse, OperatorNote};
+use dokime_protocol::host::evidence::{AnnotationOwner, NotesCreateRequest, NotesCreateResponse, OperatorNote, annotation_owner_owner};
+use dokime_protocol::model::EvidenceScope;
 
 /* === Constants === */
 
@@ -51,16 +52,23 @@ pub async fn handle(context: &Context, request: NotesCreateRequest) -> Result<No
         if value.message.trim().is_empty() || value.message.len() > context.settings.message_bytes / 2 {
             return Err(Error::Invalid("Create Note: Supply a Bounded Nonempty Message".into()));
         }
-        let owner = request.owner.as_ref().ok_or_else(|| Error::Invalid("Create Note: Select Its Owner".into()))?;
+        // A Plugin Omitting the Owner Selects Its Own Execution.
+        let owner = request.owner.clone().or_else(|| context.caller.is_some().then(AnnotationOwner::default));
+        let owner = owner.ok_or_else(|| Error::Invalid("Create Note: Select Its Owner".into()))?;
         if request.request_id.is_empty() {
             return Err(Error::Invalid("Create Note: Supply a Request ID".into()));
         }
+        // A Plugin Repeats Its Request IDs in Every Execution, So Its Note Identity Also Names That Execution.
+        let identity = match &context.caller {
+            Some(caller) => format!("{}/{}", caller.execution, request.request_id),
+            None => request.request_id.clone(),
+        };
         let _guard = context.administration.lock().await;
-        let note_id = crate::host::views::hex(&Sha256::digest(format!("{}/{}", context.host.identity().backend_id, request.request_id)));
+        let note_id = crate::host::views::hex(&Sha256::digest(format!("{}/{identity}", context.host.identity().backend_id)));
         let key = format!("note:{note_id}");
         let existing = administration::read(context, &key, &[], None).await?;
         let saved = (!existing.payload.is_empty()).then(|| OperatorNote::decode(existing.payload.as_slice())).transpose()?;
-        let scope = super::owner(context, owner)?;
+        let scope = scoped(context, &owner)?;
         if saved.is_none() {
             crate::host::evidence::require_open(context, scope.cycle_id.as_deref(), scope.execution_id.as_deref(), "Write Note")?;
         }
@@ -68,7 +76,7 @@ pub async fn handle(context: &Context, request: NotesCreateRequest) -> Result<No
         let note = OperatorNote {
             note_id,
             scope: Some(scope),
-            author: Some("local-client".into()),
+            author: Some(context.caller.as_ref().map_or("local-client", |caller| caller.plugin.name.as_str()).into()),
             message: value.message.clone(),
             created_at: saved.and_then(|note| note.created_at).or_else(|| Some(crate::host::projection::timestamp(context.host.now_ns()))),
         };
@@ -85,6 +93,29 @@ pub async fn handle(context: &Context, request: NotesCreateRequest) -> Result<No
 
 /* === Private Functions === */
 
-/* === Tests === */
-
 crate::native::unary!(NotesCreateRequest, NotesCreateResponse, context, "dokime.host.v1.evidence", "Notes", "Create");
+
+// Clients Select Any Owner; a Plugin Writes Only on Its Own Open Execution.
+fn scoped(context: &Context, owner: &AnnotationOwner) -> Result<EvidenceScope> {
+    let Some(caller) = &context.caller else {
+        return super::owner(context, owner);
+    };
+    caller.check_action_scope(&caller.execution, ID)?;
+    let selected = match owner.owner.as_ref().and_then(|owner| owner.kind.as_ref()) {
+        None => None,
+        Some(annotation_owner_owner::Kind::Execution(selected)) => Some(selected),
+        Some(_) => return Err(Error::Permission(format!("{ID}: Select Only the Calling Execution"))),
+    };
+    let execution = context.resolve_execution(selected.map(|selected| selected.execution_id.as_str()).filter(|id| !id.is_empty()), ID)?;
+    let cycle = execution_state::read(context, execution)?.execution.cycle;
+    if selected.is_some_and(|selected| !selected.cycle_id.is_empty() && selected.cycle_id != cycle) {
+        return Err(Error::Invalid(format!("Create Note: Select Execution {execution} in Its Own Cycle {cycle}")));
+    }
+    Ok(EvidenceScope {
+        cycle_id: Some(cycle),
+        execution_id: Some(execution.into()),
+        ..Default::default()
+    })
+}
+
+/* === Tests === */

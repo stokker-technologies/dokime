@@ -24,6 +24,7 @@ from harmos import plugin
 # Local Imports
 from .. import operations
 from .._authoring import PromptDeclaration, Record, _Template, prompt
+from .._client import create_note
 from .._evidence import RecordsQuery
 from .._generated.proto.model.v1.documents_pb2 import Card
 from .._generated.proto.model.v1.evidence_pb2 import ArtifactScope, Window
@@ -33,7 +34,6 @@ from .._generated.proto.model.v1.traceability_pb2 import TraceabilityEntry
 from .._parameters import Parameters
 from .._payloads import Payload, pack
 from .._transfers import publish_artifact
-from .._transport import refused
 from .._values import Artifact, Note, Scalar, Statistics, Termination, decode, encode
 from ._captures import CaptureMode, CaptureResult, Environment, FileSource
 from ._documents import Document, Section
@@ -187,11 +187,7 @@ class Context(operations.Context):
         )
 
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
-        raise refused(
-            "evidence.notes.create",
-            "Plugin Note Publication Is Not Admitted by the Host Contract",
-            "Admit Notes/Create for Plugin Callers and Regenerate the Host Bindings",
-        )
+        return await create_note(self._host, "", self.execution, text, request_id)
 
     async def artifact(self, name: str, data: bytes, *, mime: str | None = None, request_id: str | None = None) -> Artifact:
         return await publish_artifact(self._host, ArtifactScope(execution_id=self.execution), name, data, mime=mime, request_id=request_id)
