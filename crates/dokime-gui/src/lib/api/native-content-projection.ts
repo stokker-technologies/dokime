@@ -71,7 +71,7 @@ export function mapArtifactMetadata(metadata: ArtifactMetadata, overrides?: Nati
     media_type: contentType ?? null,
     content_kind: mapContentKind(contentType, filename),
     stream_state: mapArtifactState(metadata.state),
-    description: metadata.error ?? overrides?.description ?? null,
+    description: overrides?.description ?? null,
     size_bytes: safeNumber(metadata.sizeBytes, "Artifact Metadata size"),
     group_id: overrides?.groupId ?? "cycle-artifacts",
     group_label: overrides?.groupLabel ?? "Cycle Artifacts",
@@ -116,14 +116,12 @@ export function mapFileState(state: ExecutionFileState): ExecutionFileLifecycle 
 
 /* === Private Functions === */
 
-function mapArtifactState(state: ArtifactState): "static" | "streaming" | "finalized" | "interrupted" {
+function mapArtifactState(state: ArtifactState): "static" | "streaming" | "finalized" {
   switch (state) {
+    case hostModel.ArtifactState.GROWING:
+      return "streaming";
     case hostModel.ArtifactState.COMPLETE:
       return "finalized";
-    case hostModel.ArtifactState.CANCELLED:
-    case hostModel.ArtifactState.REJECTED:
-    case hostModel.ArtifactState.FAILED:
-      return "interrupted";
     default:
       return "static";
   }

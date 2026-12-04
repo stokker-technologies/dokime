@@ -43,7 +43,7 @@ vi.mock("@/lib/api/native-documents", () => ({
   nativeDocumentCardKey: (_capture: unknown, id: string) => id,
 }));
 vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: async () => [], fetchNativeHealth: async () => [] }));
-vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionFiles: async () => [] }));
+vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionContent: async () => [] }));
 vi.mock("@/lib/api/native-observation", () => ({ fetchNativeTraceability: async () => null }));
 vi.mock("@/lib/api/native-plots", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-plots")>()),

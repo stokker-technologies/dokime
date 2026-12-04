@@ -138,9 +138,7 @@ inline constexpr auto STREAM_MATCH_OPERATOR_LE = static_cast<::dokime::model::v1
 inline constexpr auto STREAM_MATCH_OPERATOR_WITHIN = static_cast<::dokime::model::v1::StreamMatchOperator>(7);
 inline constexpr auto ARTIFACT_STATE_UNSPECIFIED = static_cast<::dokime::model::v1::ArtifactState>(0);
 inline constexpr auto ARTIFACT_STATE_COMPLETE = static_cast<::dokime::model::v1::ArtifactState>(1);
-inline constexpr auto ARTIFACT_STATE_CANCELLED = static_cast<::dokime::model::v1::ArtifactState>(2);
-inline constexpr auto ARTIFACT_STATE_REJECTED = static_cast<::dokime::model::v1::ArtifactState>(3);
-inline constexpr auto ARTIFACT_STATE_FAILED = static_cast<::dokime::model::v1::ArtifactState>(4);
+inline constexpr auto ARTIFACT_STATE_GROWING = static_cast<::dokime::model::v1::ArtifactState>(2);
 using ::dokime::model::v1::Criterion;
 using ::dokime::model::v1::ExecutionProgressValue;
 using ::dokime::model::v1::Import;
@@ -310,6 +308,7 @@ inline constexpr auto CAPTURE_GAP_REASON_TRUNCATED = static_cast<::dokime::model
 inline constexpr auto CAPTURE_GAP_REASON_REPLACED = static_cast<::dokime::model::v1::CaptureGapReason>(2);
 inline constexpr auto CAPTURE_GAP_REASON_VANISHED = static_cast<::dokime::model::v1::CaptureGapReason>(3);
 inline constexpr auto CAPTURE_GAP_REASON_RESUME_UNSUPPORTED = static_cast<::dokime::model::v1::CaptureGapReason>(4);
+inline constexpr auto CAPTURE_GAP_REASON_INTERRUPTED = static_cast<::dokime::model::v1::CaptureGapReason>(5);
 using ::dokime::host::v1::FileBatch;
 using ::dokime::host::v1::FileCompletion;
 using ::dokime::host::v1::FilesDeleteResponse;

@@ -289,13 +289,19 @@ async fn inventory(
         let Some(scope) = scope else {
             continue;
         };
-        if let Some(execution) = scope.execution_id.as_ref() {
-            if let Some(content) = executions.get_mut(execution) {
-                content.artifacts.push(payload);
-            }
-        } else if scope.cycle_id.as_deref() == Some(cycle) {
-            owned.artifacts.push(payload);
+        let content = match scope.execution_id.as_ref() {
+            Some(execution) => executions.get_mut(execution),
+            None if scope.cycle_id.as_deref() == Some(cycle) => Some(&mut *owned),
+            None => None,
+        };
+        let Some(content) = content else {
+            continue;
+        };
+        // Sealing Closes Every Growing Artifact First, So Archived Evidence Holds Only Complete Ones.
+        if entry.upload.is_some() {
+            return Err(Error::Precondition("Archive Evidence: Seal the Execution So Its Growing Artifacts Close".into()));
         }
+        content.artifacts.push(payload);
     }
     let selection = AnnotationSelection {
         owner: Some(AnnotationOwner {
@@ -322,77 +328,13 @@ async fn native_files(context: &Context, scope: Identifier) -> Result<Vec<Archiv
     let saved = context.storage::<CreateSnapshot>(CreateSnapshotRequest { at: None }).await?;
     let result = async {
         let mut files = Vec::new();
-        let mut token = String::new();
-        loop {
-            let page = context
-                .storage::<ListRows>(ListRowsRequest {
-                    source: Some(Source::Files(FileSelection { scope: Some(scope.clone()), item: None })),
-                    merge: None,
-                    transforms: Vec::new(),
-                    at: saved.resolved_at.clone(),
-                    page: Some(PageRequest {
-                        page_size: context.settings.page_items as u32,
-                        page_token: token,
-                        ..Default::default()
-                    }),
-                })
-                .await?;
-            for row in page.rows {
-                let RowOutput::Batch(bytes) = row else { continue };
-                let decoded =
-                    ArrowBatch::from_ipc(bytes).map_err(|source| Error::Invalid(format!("Read Native File Inventory: {source}")))?;
-                let batch = decoded.as_record_batch();
-                let text = |name: &str| -> Result<&StringArray> {
-                    batch
-                        .column_by_name(name)
-                        .and_then(|value| value.as_any().downcast_ref::<StringArray>())
-                        .ok_or_else(|| Error::Precondition(format!("Read Native File Inventory: Restore Its {name} Column")))
-                };
-                let number = |name: &str| -> Result<&UInt64Array> {
-                    batch
-                        .column_by_name(name)
-                        .and_then(|value| value.as_any().downcast_ref::<UInt64Array>())
-                        .ok_or_else(|| Error::Precondition(format!("Read Native File Inventory: Restore Its {name} Column")))
-                };
-                let binary = |name: &str| -> Result<&BinaryArray> {
-                    batch
-                        .column_by_name(name)
-                        .and_then(|value| value.as_any().downcast_ref::<BinaryArray>())
-                        .ok_or_else(|| Error::Precondition(format!("Read Native File Inventory: Restore Its {name} Column")))
-                };
-                for index in 0..batch.num_rows() {
-                    // Derived Views and Exports Are Not Source Evidence.
-                    let item = text("item")?.value(index);
-                    if item.starts_with("view/") || item.starts_with("temporary-evidence/") || item.starts_with("prepared-report/") {
-                        continue;
-                    }
-                    let expected_length = number("expected_length")?;
-                    let expected_sha256 = binary("expected_sha256")?;
-                    let reference = FileReference {
-                        position: Some(Position {
-                            history: Some(History {
-                                store: text("store")?.value(index).into(),
-                                epoch: text("epoch")?.value(index).into(),
-                            }),
-                            sequence: number("position")?.value(index),
-                        }),
-                        metadata: Some(FileMetadata {
-                            id: item.into(),
-                            scope: Some(scope.to_string()),
-                            media_type: text("media_type")?.value(index).into(),
-                            expected_length: (!expected_length.is_null(index)).then(|| expected_length.value(index)),
-                            expected_sha256: (!expected_sha256.is_null(index)).then(|| expected_sha256.value(index).to_vec()),
-                        }),
-                        length: number("length")?.value(index),
-                        sha256: binary("sha256")?.value(index).to_vec(),
-                    };
-                    files.push(native_file(context, reference, saved.resolved_at.clone()).await?);
-                }
+        for reference in published(context, scope, None, saved.resolved_at.clone()).await? {
+            // Derived Views and Exports Are Not Source Evidence.
+            let item = reference.metadata.as_ref().map_or("", |metadata| metadata.id.as_str());
+            if item.starts_with("view/") || item.starts_with("temporary-evidence/") || item.starts_with("prepared-report/") {
+                continue;
             }
-            token = page.next_page_token;
-            if token.is_empty() {
-                break;
-            }
+            files.push(native_file(context, reference, saved.resolved_at.clone()).await?);
         }
         Ok(files)
     }
@@ -402,6 +344,81 @@ async fn native_files(context: &Context, scope: Identifier) -> Result<Vec<Archiv
         (Err(source), Err(cleanup)) => Err(Error::Invalid(format!("Export Native Files: {source}; Release Its Snapshot: {cleanup}"))),
         (Err(source), Ok(_)) | (Ok(_), Err(source)) => Err(source),
         (Ok(files), Ok(_)) => Ok(files),
+    }
+}
+
+/// The Published Files of One Scope, or Only the Selected Item, With Their Complete References.
+pub(crate) async fn published(
+    context: &Context, scope: Identifier, item: Option<Identifier>, at: Option<ReadCut>,
+) -> Result<Vec<FileReference>> {
+    let mut files = Vec::new();
+    let mut token = String::new();
+    loop {
+        let page = context
+            .storage::<ListRows>(ListRowsRequest {
+                source: Some(Source::Files(FileSelection {
+                    scope: Some(scope.clone()),
+                    item: item.clone(),
+                })),
+                merge: None,
+                transforms: Vec::new(),
+                at: at.clone(),
+                page: Some(PageRequest {
+                    page_size: context.settings.page_items as u32,
+                    page_token: token,
+                    ..Default::default()
+                }),
+            })
+            .await?;
+        for row in page.rows {
+            let RowOutput::Batch(bytes) = row else { continue };
+            let decoded = ArrowBatch::from_ipc(bytes).map_err(|source| Error::Invalid(format!("Read Native File Inventory: {source}")))?;
+            let batch = decoded.as_record_batch();
+            let text = |name: &str| -> Result<&StringArray> {
+                batch
+                    .column_by_name(name)
+                    .and_then(|value| value.as_any().downcast_ref::<StringArray>())
+                    .ok_or_else(|| Error::Precondition(format!("Read Native File Inventory: Restore Its {name} Column")))
+            };
+            let number = |name: &str| -> Result<&UInt64Array> {
+                batch
+                    .column_by_name(name)
+                    .and_then(|value| value.as_any().downcast_ref::<UInt64Array>())
+                    .ok_or_else(|| Error::Precondition(format!("Read Native File Inventory: Restore Its {name} Column")))
+            };
+            let binary = |name: &str| -> Result<&BinaryArray> {
+                batch
+                    .column_by_name(name)
+                    .and_then(|value| value.as_any().downcast_ref::<BinaryArray>())
+                    .ok_or_else(|| Error::Precondition(format!("Read Native File Inventory: Restore Its {name} Column")))
+            };
+            for index in 0..batch.num_rows() {
+                let expected_length = number("expected_length")?;
+                let expected_sha256 = binary("expected_sha256")?;
+                files.push(FileReference {
+                    position: Some(Position {
+                        history: Some(History {
+                            store: text("store")?.value(index).into(),
+                            epoch: text("epoch")?.value(index).into(),
+                        }),
+                        sequence: number("position")?.value(index),
+                    }),
+                    metadata: Some(FileMetadata {
+                        id: text("item")?.value(index).into(),
+                        scope: Some(scope.to_string()),
+                        media_type: text("media_type")?.value(index).into(),
+                        expected_length: (!expected_length.is_null(index)).then(|| expected_length.value(index)),
+                        expected_sha256: (!expected_sha256.is_null(index)).then(|| expected_sha256.value(index).to_vec()),
+                    }),
+                    length: number("length")?.value(index),
+                    sha256: binary("sha256")?.value(index).to_vec(),
+                });
+            }
+        }
+        token = page.next_page_token;
+        if token.is_empty() {
+            return Ok(files);
+        }
     }
 }
 

@@ -11,7 +11,12 @@
   import DialogContent from "./ui/DialogContent.svelte";
   import Switch from "./ui/Switch.svelte";
   import { buttonVariants } from "./ui/button-variants";
-  import { fetchNativeArtifactText, followNativeExecutionFile, readNativeExecutionFileWindow } from "@/lib/api/native-content";
+  import {
+    fetchNativeArtifactText,
+    followNativeArtifact,
+    followNativeExecutionFile,
+    readNativeExecutionFileWindow,
+  } from "@/lib/api/native-content";
   import { formatArtifactSize } from "@/lib/artifact-tree";
   import { artifactLabel } from "@/lib/dashboard";
   import {
@@ -34,13 +39,16 @@
     type TextHighlightToken,
   } from "@/lib/execution-file-text";
   import type { NativeStream } from "@/lib/rpc/transport";
-  import type { ArtifactRecord, ExecutionFileFollowEvent } from "@/lib/types";
+  import type { ArtifactRecord, ExecutionFileFollowEvent, ExecutionFileIdentity } from "@/lib/types";
   import { occurrenceKeys } from "@/lib/utils";
 
   type TextViewerArtifact = Pick<
     ArtifactRecord,
-    "artifact_id" | "downloadHref" | "href" | "label" | "path" | "scope" | "size_bytes" | "stream_state"
+    "artifact_id" | "downloadHref" | "group_id" | "href" | "label" | "path" | "scope" | "size_bytes" | "stream_state"
   >;
+
+  /** Opens One Follow Subscription From a Cursor's Identity and Offset. */
+  type FollowSource = (at: { identity: ExecutionFileIdentity | null; offset: number }) => Promise<NativeStream<ExecutionFileFollowEvent>>;
 
   type Props = {
     session: ConnectedSession | null;
@@ -117,7 +125,8 @@
   }
 
   let { artifact, open, onOpenChange, session }: Props = $props();
-  const executionId = $derived(artifact?.scope?.executionId ?? null);
+  // Registered Execution Files Read by Path; Every Other Artifact Reads by Its Identifier.
+  const executionId = $derived(artifact?.group_id === "execution-files" ? (artifact.scope?.executionId ?? null) : null);
   const artifactId = $derived(artifact?.artifact_id ?? null);
   const path = $derived(artifact?.path ?? null);
   const streamed = $derived(shouldFollowArtifact(artifact));
@@ -201,8 +210,7 @@
       }
     };
 
-    const readFollowing = async (execution: string) => {
-      const connected = requireSession(connection);
+    const readFollowing = async (source: FollowSource) => {
       const previous = acceptedCursor;
       let cursor = resumable(previous) ? connectingFollowCursor(previous.identity, previous.offset) : connectingFollowCursor();
       // A fresh follow may jump once to the tail; a resume continues its text.
@@ -213,10 +221,7 @@
       }
       const decoder = new TextDecoder();
       for (;;) {
-        const subscription = await followNativeExecutionFile(connected.identity, execution, path, {
-          identity: cursor.identity,
-          offset: cursor.offset,
-        });
+        const subscription = await source({ identity: cursor.identity, offset: cursor.offset });
         stream = subscription;
         if (signal.aborted) {
           await subscription.cancel();
@@ -275,10 +280,13 @@
     };
 
     const run = async () => {
-      if (!executionId) {
-        await readStatic();
-      } else if (following) {
-        await readFollowing(executionId);
+      if (following) {
+        const connected = requireSession(connection);
+        await readFollowing((at) =>
+          executionId
+            ? followNativeExecutionFile(connected.identity, executionId, path, at)
+            : followNativeArtifact(connected.identity, artifactId, at),
+        );
       } else if (acceptedCursor) {
         // Pausing keeps what the follow delivered; resuming appends from there.
         const cursor = acceptedCursor;
@@ -286,8 +294,13 @@
           kind: cursor.phase === "producing" ? "paused" : cursor.phase === "abandoned" ? "abandoned" : "finished",
           bytes: cursor.offset,
         };
-      } else {
+      } else if (executionId) {
         await readPages(executionId);
+      } else if (streamed) {
+        // A Growing Artifact Has No Published Bytes Until It Closes; Following Reads Them.
+        status = { kind: "paused", bytes: 0 };
+      } else {
+        await readStatic();
       }
     };
 

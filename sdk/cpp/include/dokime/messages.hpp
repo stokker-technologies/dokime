@@ -58,10 +58,8 @@ using ::dokime::detail::payloads::ValueType;
 namespace model {
 using ::dokime::detail::payloads::model::Window;
 }
-using ::dokime::detail::payloads::ARTIFACT_STATE_CANCELLED;
 using ::dokime::detail::payloads::ARTIFACT_STATE_COMPLETE;
-using ::dokime::detail::payloads::ARTIFACT_STATE_FAILED;
-using ::dokime::detail::payloads::ARTIFACT_STATE_REJECTED;
+using ::dokime::detail::payloads::ARTIFACT_STATE_GROWING;
 using ::dokime::detail::payloads::ARTIFACT_STATE_UNSPECIFIED;
 using ::dokime::detail::payloads::ArtifactsCreateResponse;
 using ::dokime::detail::payloads::ArtifactState;
@@ -210,6 +208,7 @@ using ::dokime::detail::payloads::AnswerBinaryPredicate;
 using ::dokime::detail::payloads::AnswerOperator;
 using ::dokime::detail::payloads::AnswerPredicate;
 using ::dokime::detail::payloads::AnswerRule;
+using ::dokime::detail::payloads::CAPTURE_GAP_REASON_INTERRUPTED;
 using ::dokime::detail::payloads::CAPTURE_GAP_REASON_REPLACED;
 using ::dokime::detail::payloads::CAPTURE_GAP_REASON_RESUME_UNSUPPORTED;
 using ::dokime::detail::payloads::CAPTURE_GAP_REASON_TRUNCATED;

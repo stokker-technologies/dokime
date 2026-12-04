@@ -56,11 +56,20 @@ pub async fn handle(context: &Context, request: ArtifactsGetRequest) -> Result<A
                 Ok(ArtifactsGetResponse {
                     metadata: stored.artifact,
                     file: stored.request.and_then(|request| request.file),
+                    upload: stored.upload,
                     ..Default::default()
                 })
             })
             .await?;
         reply.resolved_at = Some(cut);
+        // A Growing Artifact Reports Its Upload as It Is Now, So Files.Watch Follows Its Live Bytes.
+        if let Some(upload) = reply.upload.take() {
+            let upload = crate::host::content::growing::live(context, &upload).await?;
+            if let Some(metadata) = reply.metadata.as_mut() {
+                metadata.size_bytes = upload.accepted_length;
+            }
+            reply.upload = Some(upload);
+        }
         Ok(reply)
     })
     .await

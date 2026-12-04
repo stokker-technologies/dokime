@@ -31,11 +31,13 @@ class ArtifactsGetResponse(_message.Message, metaclass=GeneratedProtocolMessageT
     __slots__: tuple[str, ...]
     METADATA_FIELD_NUMBER: _ClassVar[int]
     FILE_FIELD_NUMBER: _ClassVar[int]
+    UPLOAD_FIELD_NUMBER: _ClassVar[int]
     RESOLVED_AT_FIELD_NUMBER: _ClassVar[int]
     metadata: _evidence_pb2.ArtifactMetadata
     file: _file_pb2.FileReference
+    upload: _file_pb2.Upload
     resolved_at: _position_pb2.ReadCut
-    def __init__(self, metadata: _Optional[_Union[_evidence_pb2.ArtifactMetadata, _Mapping]] = ..., file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, metadata: _Optional[_Union[_evidence_pb2.ArtifactMetadata, _Mapping]] = ..., file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., upload: _Optional[_Union[_file_pb2.Upload, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class ArtifactsCreateRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
