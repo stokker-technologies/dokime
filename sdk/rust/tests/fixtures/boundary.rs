@@ -22,6 +22,7 @@ use std::time::Duration;
 // Third Party Imports
 
 // Local Imports
+use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
 use dokime::{SettingDeclaration, SettingValue, setting_value};
@@ -61,27 +62,111 @@ struct Published {
 /// Marks the Lag Template's Scope, Whose Lagging Observer Waits Inside Each Window.
 struct Lagging;
 
+/// Counts the Boundary Template's Rows in Its Own Scope; Any Other Demand on the Stream Answers Zero.
+#[derive(Default)]
+struct Boundary;
+
+/// Two Window Observers at 1 kHz: One Takes the Host Window, One Its Plugin Duration Setting.
+#[derive(Default)]
+struct HostWindow;
+
+#[derive(Default)]
+struct SettingWindow;
+
+/// One 1 MHz Window Holding More Rows Than the Shared Plugin Publication Pool Admits at Once.
+#[derive(Default)]
+struct OverflowWindow;
+
+/// Waits 100 ms of Host Time Inside Each Window of the Lag Template's Own Scope.
+#[derive(Default)]
+struct LagWindow;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
 
-/* === Public Functions === */
+impl Observer for Boundary {
+    type Row = Reading;
+    const IDENTIFIER: Option<&'static str> = Some("boundary");
+    const LABEL: Option<&'static str> = Some("Boundary Samples");
+    const INTERVAL: Duration = Duration::from_millis(1);
 
-/* === Private Functions === */
-
-fn main() -> Result<()> {
-    let boundary_stream = Stream::<Reading>::new("boundary", "Boundary Samples");
-    let boundary_observer = Observer::new(&boundary_stream, async |context: &Context| {
-        // Only the Boundary Template's Own Scope Counts Its Rows; Any Other Demand on the Stream Answers Zero.
-        let Ok(published) = context.get::<Published>() else {
+    async fn sample(&mut self, ctx: &operations::Context) -> Result<Reading> {
+        let Ok(published) = ctx.get::<Published>() else {
             return Ok(Reading { value: 0.0 });
         };
         let index = published.count.fetch_add(1, Ordering::SeqCst);
         Ok(Reading { value: index as f64 })
-    })
-    .every(Duration::from_millis(1));
+    }
+}
+
+impl WindowObserver for HostWindow {
+    type Row = Reading;
+    type Columns = ReadingColumns;
+    const IDENTIFIER: Option<&'static str> = Some("window.host");
+    const LABEL: Option<&'static str> = Some("Host Window Samples");
+    const INTERVAL: Duration = Duration::from_millis(1);
+
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
+        Ok(granted(window))
+    }
+}
+
+impl WindowObserver for SettingWindow {
+    type Row = Reading;
+    type Columns = ReadingColumns;
+    const IDENTIFIER: Option<&'static str> = Some("window.setting");
+    const LABEL: Option<&'static str> = Some("Setting Window Samples");
+    const INTERVAL: Duration = Duration::from_millis(1);
+    const WINDOW_SETTING: &'static str = "sample_window";
+
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
+        Ok(granted(window))
+    }
+}
+
+impl WindowObserver for OverflowWindow {
+    type Row = Reading;
+    type Columns = ReadingColumns;
+    const IDENTIFIER: Option<&'static str> = Some("window.overflow");
+    const LABEL: Option<&'static str> = Some("Overflow Window Samples");
+    const INTERVAL: Duration = Duration::from_micros(1);
+    const WINDOW_SETTING: &'static str = "overflow_window";
+
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
+        Ok(ReadingColumns { value: vec![0.0; window.count as usize] })
+    }
+}
+
+impl WindowObserver for LagWindow {
+    type Row = Reading;
+    type Columns = ReadingColumns;
+    const IDENTIFIER: Option<&'static str> = Some("window.lag");
+    const LABEL: Option<&'static str> = Some("Lagging Window Samples");
+    const INTERVAL: Duration = Duration::from_millis(1);
+
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<ReadingColumns> {
+        if ctx.get::<Lagging>().is_ok() {
+            ctx.sleep(Duration::from_millis(100)).await?;
+        }
+        Ok(ReadingColumns { value: vec![0.0; window.count as usize] })
+    }
+}
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+/// Each Sample Holds Its Window's Sample Count.
+fn granted(window: &Window) -> ReadingColumns {
+    ReadingColumns {
+        value: vec![window.count as f64; window.count as usize],
+    }
+}
+
+fn main() -> Result<()> {
     let boundary = Template::of::<()>()
         .identifier("boundary")
         .label("Publication Boundary")
@@ -99,18 +184,7 @@ fn main() -> Result<()> {
             })
             .identifier("capture"),
         )
-        .stream(boundary_stream)
-        .observer(boundary_observer);
-    // Two Window Observers at 1 kHz: One Takes the Host Window, One Its Plugin Duration Setting.
-    let granted = async |_: &Context, window: &Window| {
-        Ok(ReadingColumns {
-            value: vec![window.count as f64; window.count as usize],
-        })
-    };
-    let host_stream = Stream::<Reading>::new("window.host", "Host Window Samples");
-    let host_observer = Observer::window(&host_stream, granted).every(Duration::from_millis(1));
-    let setting_stream = Stream::<Reading>::new("window.setting", "Setting Window Samples");
-    let setting_observer = Observer::window(&setting_stream, granted).every(Duration::from_millis(1)).window_setting("sample_window");
+        .uses_observer(Boundary::identifier());
     let windows = Template::of::<()>()
         .identifier("windows")
         .label("Window Override")
@@ -121,34 +195,16 @@ fn main() -> Result<()> {
             })
             .identifier("capture"),
         )
-        .stream(host_stream)
-        .observer(host_observer)
-        .stream(setting_stream)
-        .observer(setting_observer);
-    // One 1 MHz Window Holding More Rows Than the Shared Plugin Publication Pool Admits at Once: the Step's
-    // 10 s Sleep Cuts the Hour-Long Window, While the Real-Clock Connection Demand Never Reaches Its End.
-    let overflow_stream = Stream::<Reading>::new("window.overflow", "Overflow Window Samples");
-    let overflow_observer = Observer::window(&overflow_stream, async |_: &Context, window: &Window| {
-        Ok(ReadingColumns { value: vec![0.0; window.count as usize] })
-    })
-    .every(Duration::from_micros(1))
-    .window_setting("overflow_window");
+        .uses_observer(HostWindow::identifier())
+        .uses_observer(SettingWindow::identifier());
+    // The Step's 10 s Sleep Cuts the Hour-Long Overflow Window, While the Real-Clock Connection Demand Never Reaches Its End.
     let overflow = Template::of::<()>()
         .identifier("overflow")
         .label("Window Overflow")
         .step(Step::new("Capture", async |context: &Context| context.sleep(Duration::from_secs(10)).await).identifier("capture"))
-        .stream(overflow_stream)
-        .observer(overflow_observer);
-    // A 1 kHz Stream Whose Observer, in the Lag Template's Own Scope, Waits 100 ms of Host Time Inside Each Window: the
-    // Wait Advances a Controlled Clock While the Window Stays Unanswered, So the Stream Falls Behind Its Window End.
-    let lag_stream = Stream::<Reading>::new("window.lag", "Lagging Window Samples");
-    let lag_observer = Observer::window(&lag_stream, async |context: &Context, window: &Window| {
-        if context.get::<Lagging>().is_ok() {
-            context.sleep(Duration::from_millis(100)).await?;
-        }
-        Ok(ReadingColumns { value: vec![0.0; window.count as usize] })
-    })
-    .every(Duration::from_millis(1));
+        .uses_observer(OverflowWindow::identifier());
+    // The Lag Observer's Wait Advances a Controlled Clock While the Window Stays Unanswered, So the Stream Falls Behind
+    // Its Window End.
     let lag = Template::of::<()>()
         .identifier("lag")
         .label("Window Lag")
@@ -157,10 +213,14 @@ fn main() -> Result<()> {
             Ok(())
         })
         .step(Step::new("Capture", async |context: &Context| context.sleep(Duration::from_secs(2)).await).identifier("capture"))
-        .stream(lag_stream)
-        .observer(lag_observer);
+        .uses_observer(LagWindow::identifier());
     Plugin::of::<()>("1.0.0")
         .identifier("execution")
+        .observer::<Boundary>()
+        .window_observer::<HostWindow>()
+        .window_observer::<SettingWindow>()
+        .window_observer::<OverflowWindow>()
+        .window_observer::<LagWindow>()
         .setting(SettingDeclaration {
             minimum: None,
             maximum: None,

@@ -19,6 +19,7 @@
 use std::{
     any::TypeId,
     collections::{HashMap, HashSet},
+    mem,
     sync::Arc,
 };
 
@@ -26,6 +27,7 @@ use std::{
 use ::harmos::OperationPolicy;
 use ::harmos::Visibility;
 use ::harmos::plugin;
+use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports
 use crate::plugin::{
@@ -33,7 +35,7 @@ use crate::plugin::{
 };
 use crate::wire::model;
 use crate::{
-    Context, Error, Message, Observer, Payload, Record, Result, Stream,
+    Context, Error, Message, Payload, Record, Result, Stream,
     authoring::{build_identifier, code_name, plugin_member},
     context::Executions,
     data,
@@ -87,7 +89,6 @@ pub struct Template {
     registrations: Vec<Registration>,
     producers: Vec<Producer>,
     materialize: Option<Materializer>,
-    samplers: Vec<Sampler>,
     errors: Vec<String>,
     pub(crate) records: Vec<crate::RecordContract>,
     pub(crate) prompts: Vec<crate::Prompt>,
@@ -104,6 +105,7 @@ pub(crate) struct Parts {
     pub materialize: Option<Materializer>,
     pub registrations: Vec<Registration>,
     pub producers: Vec<Producer>,
+    // Always Empty: Observers Belong to the Plugin, Whose Samplers the Harness Reads Beside These.
     pub samplers: Vec<Sampler>,
 }
 
@@ -223,7 +225,6 @@ impl Template {
             registrations: Vec::new(),
             producers: Vec::new(),
             materialize: None,
-            samplers: Vec::new(),
             errors: Vec::new(),
             records: Vec::new(),
             prompts: Vec::new(),
@@ -345,9 +346,9 @@ impl Template {
         self.producers.push((stream.identifier.clone(), T::name(), stream.registration()));
         self
     }
-    pub fn observer(mut self, observer: Observer) -> Self {
-        self.samplers.push(observer.sampler.clone());
-        self.producers.push((observer.sampler.stream.clone(), observer.sampler.name.clone(), observer.registration()));
+    /// Capture a Plugin Observer's Stream by Its Plugin-Local Identifier, Such as `TemperatureObserver::identifier()`.
+    pub fn uses_observer(mut self, identifier: impl Into<String>) -> Self {
+        self.streams.push(identifier.into());
         self
     }
     // Subscribe to an Already Declared Stream Without Registering a Second Producer.
@@ -399,13 +400,17 @@ impl Template {
         if !self.errors.is_empty() {
             return Err(Error::Invalid(self.errors.join("; ")));
         }
+        let mut qualified = HashMap::new();
         for stream in &mut self.streams {
             if !self.external_streams.contains(stream) {
-                *stream = plugin_member(plugin, stream);
+                let local = mem::replace(stream, plugin_member(plugin, stream));
+                qualified.insert(local, stream.clone());
             }
         }
-        for sampler in &mut self.samplers {
-            sampler.stream = plugin_member(plugin, &sampler.stream);
+        for document in &mut self.definition.documents {
+            let mut message = document.transcode_to_dynamic();
+            qualify_streams(&mut message, &qualified);
+            *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document Streams: {error}")))?;
         }
         for (stream, _, _) in &mut self.producers {
             *stream = plugin_member(plugin, stream);
@@ -478,7 +483,7 @@ impl Template {
             materialize: self.materialize,
             registrations: self.registrations,
             producers: self.producers,
-            samplers: self.samplers,
+            samplers: Vec::new(),
         })
     }
 
@@ -662,6 +667,30 @@ pub(crate) fn validate_names<'a>(names: impl IntoIterator<Item = &'a str>, kind:
 }
 
 /* === Private Functions === */
+
+/// Qualify Stream Field References Naming a Local Template Stream, as Python's Template Binding Does.
+fn qualify_streams(message: &mut DynamicMessage, qualified: &HashMap<String, String>) {
+    if message.descriptor().full_name() == "dokime.model.v1.DataExpression"
+        && message.has_field_by_name("stream")
+        && let Some(prost_reflect::Value::Message(reference)) = message.get_field_by_name_mut("stream")
+        && let Some(prost_reflect::Value::String(identifier)) = reference.get_field_by_name_mut("identifier")
+        && let Some(stream) = qualified.get(identifier.as_str())
+    {
+        identifier.clone_from(stream);
+    }
+    for (_, value) in message.fields_mut() {
+        let children: Vec<&mut prost_reflect::Value> = match value {
+            prost_reflect::Value::List(values) => values.iter_mut().collect(),
+            prost_reflect::Value::Map(values) => values.values_mut().collect(),
+            value => vec![value],
+        };
+        for child in children {
+            if let prost_reflect::Value::Message(child) = child {
+                qualify_streams(child, qualified);
+            }
+        }
+    }
+}
 
 /* === Tests === */
 

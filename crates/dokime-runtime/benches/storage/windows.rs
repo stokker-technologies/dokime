@@ -32,6 +32,7 @@ use tokio::runtime::Runtime;
 // Local Imports
 use super::publication::{Fixture, settings};
 use dokime::SettingDeclaration;
+use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
@@ -61,6 +62,10 @@ const CASES: [(u64, u64, u64); 6] = [
 
 /// The Window 1 MHz Streams Take From Their Plugin Setting Instead of the Host's `interval_window`.
 const MHZ_WINDOW: Duration = Duration::from_millis(10);
+
+/// The Two Sample Periods the Cases Use.
+const KILOHERTZ: Duration = Duration::from_millis(1);
+const MEGAHERTZ: Duration = Duration::from_micros(1);
 
 /// Iterations a `--once` Run Measures per Case for Its Reported Median.
 const ONCE_ITERATIONS: u64 = 5;
@@ -105,11 +110,40 @@ struct Capture {
     rows: u64,
 }
 
+/// A 1 kHz Level Stream Taking the Host Window.
+#[derive(Default)]
+struct KilohertzLevel;
+
+/// A 1 MHz Level Stream Taking Its Window From the Plugin Setting, as the Library's 1 MHz Bench Does.
+#[derive(Default)]
+struct MegahertzLevel;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl WindowObserver for KilohertzLevel {
+    type Row = Level;
+    type Columns = LevelColumns;
+    const INTERVAL: Duration = KILOHERTZ;
+
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<LevelColumns> {
+        Ok(levels(ctx, window))
+    }
+}
+
+impl WindowObserver for MegahertzLevel {
+    type Row = Level;
+    type Columns = LevelColumns;
+    const INTERVAL: Duration = MEGAHERTZ;
+    const WINDOW_SETTING: &'static str = "sample_window";
+
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<LevelColumns> {
+        Ok(levels(ctx, window))
+    }
+}
 
 /* === Public Functions === */
 
@@ -132,26 +166,18 @@ pub fn serve() -> Result<()> {
         .prompt(Prompt::new("captured", "Captured", "Continue the Measurement?").action("0", "Continue"))
         .parameters(Capture { rows: 1 })
         .step(Step::new("Capture", async move |context: &Context| capture(context, period).await).identifier("capture"));
-    for index in 0..streams {
-        let stream = Stream::<Level>::new(format!("level_stream_{index:03}"), format!("Level {}", index + 1));
-        let observer = Observer::window(&stream, async |context: &Context, window: &Window| {
-            if context.execution_id().is_empty() {
-                UNSCOPED.fetch_add(window.count, Ordering::SeqCst);
-            } else {
-                ANSWERED.fetch_add(window.count, Ordering::SeqCst);
-            }
-            Ok(LevelColumns {
-                value: (0..window.count).map(|offset| ((window.sequence + offset) % 1024) as f64).collect(),
-            })
-        })
-        .every(period);
-        // Each 1 MHz Stream Takes Its Window From the Plugin Setting, as the Library's 1 MHz Bench Does.
-        let observer = if period == Duration::from_micros(1) { observer.window_setting("sample_window") } else { observer };
-        template = template.stream(stream).observer(observer);
-    }
     let window = prost_types::Duration::try_from(MHZ_WINDOW).map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?;
-    Plugin::of::<()>("1.0.0")
-        .identifier("storage.windows")
+    let mut plugin = Plugin::of::<()>("1.0.0").identifier("storage.windows");
+    for index in 0..streams {
+        let (identifier, label) = (format!("level_stream_{index:03}"), format!("Level {}", index + 1));
+        plugin = match period {
+            KILOHERTZ => plugin.window_observer_as(&identifier, label, KilohertzLevel::default),
+            MEGAHERTZ => plugin.window_observer_as(&identifier, label, MegahertzLevel::default),
+            _ => return Err(Error::Invalid("Serve Window Benchmark: Sample Every 1 ms or 1 µs".into())),
+        };
+        template = template.uses_observer(identifier);
+    }
+    plugin
         .setting(SettingDeclaration {
             minimum: None,
             maximum: None,
@@ -277,6 +303,18 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
 }
 
 /* === Private Functions === */
+
+/// Count the Answered Samples and Number Each by Its Window Sequence.
+fn levels(ctx: &operations::Context, window: &Window) -> LevelColumns {
+    if ctx.execution_id().is_empty() {
+        UNSCOPED.fetch_add(window.count, Ordering::SeqCst);
+    } else {
+        ANSWERED.fetch_add(window.count, Ordering::SeqCst);
+    }
+    LevelColumns {
+        value: (0..window.count).map(|offset| ((window.sequence + offset) % 1024) as f64).collect(),
+    }
+}
 
 async fn capture(context: &Context, period: Duration) -> Result<()> {
     context.prompt(Prompt::new("ready", "Ready", "Continue the Measurement?").action("0", "Continue"), &[]).await?;

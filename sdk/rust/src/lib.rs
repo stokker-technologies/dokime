@@ -58,7 +58,7 @@ pub use payload::Payload;
 
 pub use plugin::Plugin;
 use record::Record;
-use stream::{Observer, Stream};
+use stream::Stream;
 pub use suite::Suite;
 
 /* === Imports === */

@@ -23,9 +23,10 @@
 use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
-use dokime::plugin::{Criterion, Observer, Prompt, Record, Step, Stream, Template, Window};
+use dokime::operations;
+use dokime::plugin::{Criterion, Prompt, Record, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Aggregate, Document, Error, FieldReference, Parameter, PromptArchetype, Result, Summary, Value, model, value};
+use dokime::{Aggregate, Document, Error, Parameter, PromptArchetype, Result, Summary, Value, model, value};
 
 /* === Constants === */
 
@@ -61,11 +62,31 @@ pub struct Confirmation {
     pub accepted: bool,
 }
 
+/// Reports the Exact Register Each Sample and Advances the Bench by Each Captured Window.
+#[derive(Default)]
+pub struct MeterObserver;
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl WindowObserver for MeterObserver {
+    type Row = MeterRegister;
+    type Columns = MeterRegisterColumns;
+    const IDENTIFIER: Option<&'static str> = Some("meter");
+    const LABEL: Option<&'static str> = Some("Revenue Meter Register");
+    const INTERVAL_SETTING: &'static str = settings::SAMPLE_INTERVAL;
+
+    async fn sample(&mut self, ctx: &operations::Context, window: &Window) -> Result<MeterRegisterColumns> {
+        if suites::captures(ctx) {
+            ctx.get::<Bench>()?.advance_by(window.count);
+        }
+        let samples = usize::try_from(window.count).map_err(|_| Error::Invalid("Read Register: Shorten the Window".into()))?;
+        Ok(MeterRegisterColumns { energy_register: vec![REGISTER; samples] })
+    }
+}
 
 /* === Public Functions === */
 
@@ -79,8 +100,6 @@ pub fn prompt() -> Prompt {
         .action("no", "No")
 }
 pub fn template() -> Template {
-    let meter = Stream::<MeterRegister>::new("meter", "Revenue Meter Register");
-    let observer = Observer::window(&meter, read_register).interval_setting(settings::SAMPLE_INTERVAL);
     charger::catalog(
         Template::of::<()>()
             .identifier("exact_values")
@@ -93,13 +112,12 @@ pub fn template() -> Template {
             .step(Step::new("Confirm Meter Register", confirmation).identifier("confirmation"))
             .criterion(Criterion::new("Exact Meter Register", exact).identifier("exact_register"))
             .cleanup(cleanup)
-            .stream(meter)
-            .observer(observer)
+            .uses_observer(MeterObserver::identifier())
             .document(document()),
     )
 }
 pub fn document() -> Document {
-    let register = || FieldReference::new(METER).field("energy_register");
+    let register = || MeterObserver::field("energy_register");
     let mut summary = Summary::new();
     for (name, kind, rank) in [
         ("Count", Aggregate::Count, 0.0),
@@ -147,13 +165,6 @@ async fn exact(ctx: &Context) -> Result<bool> {
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();
     Ok(())
-}
-async fn read_register(ctx: &Context, window: &Window) -> Result<MeterRegisterColumns> {
-    if suites::captures(ctx, METER) {
-        ctx.get::<Bench>()?.advance_by(window.count);
-    }
-    let samples = usize::try_from(window.count).map_err(|_| Error::Invalid("Read Register: Shorten the Window".into()))?;
-    Ok(MeterRegisterColumns { energy_register: vec![REGISTER; samples] })
 }
 
 /* === Private Functions === */

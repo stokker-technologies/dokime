@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Mutex;
 use std::time::Duration;
 
 // Third Party Imports
@@ -27,7 +26,7 @@ use dokime::model::Section;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{Card, Document, EvidenceCard, FieldReference, Metadata, Plot, PlotKind, Severity, card, value};
+use dokime::{Card, Document, EvidenceCard, Metadata, Plot, PlotKind, Severity, card, value};
 use dokime::{SettingDeclaration, SettingValue, setting_value};
 
 /* === Constants === */
@@ -88,8 +87,19 @@ struct CounterColumns {
 
 struct Bench {
     limit: f64,
-    celsius: Mutex<f64>,
 }
+
+/// Approaches the Chamber Target on Each Granted Sample.
+struct TemperatureObserver {
+    celsius: f64,
+}
+
+/// A 1 kHz Stream Answers Each Host Window at Once.
+#[derive(Default)]
+struct CounterObserver;
+
+#[derive(Default)]
+struct Burst;
 
 /* === Enums === */
 
@@ -97,16 +107,52 @@ struct Bench {
 
 /* === Implementations === */
 
+impl Default for TemperatureObserver {
+    fn default() -> Self {
+        Self { celsius: 23.0 }
+    }
+}
+
+impl Observer for TemperatureObserver {
+    type Row = Temperature;
+    const IDENTIFIER: Option<&'static str> = Some("temperature");
+    const LABEL: Option<&'static str> = Some("Temperature [°C]");
+
+    async fn sample(&mut self, _: &operations::Context) -> Result<Temperature> {
+        self.celsius += (84.0 - self.celsius) * 0.25;
+        Ok(Temperature { celsius: self.celsius })
+    }
+}
+
+impl WindowObserver for CounterObserver {
+    type Row = Counter;
+    type Columns = CounterColumns;
+    const IDENTIFIER: Option<&'static str> = Some("counter");
+    const LABEL: Option<&'static str> = Some("Exact Counter");
+    const INTERVAL: Duration = Duration::from_millis(1);
+
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<CounterColumns> {
+        counter(window)
+    }
+}
+
+impl WindowObserver for Burst {
+    type Row = Counter;
+    type Columns = CounterColumns;
+    const LABEL: Option<&'static str> = Some("Single-Stream Ceiling");
+    const INTERVAL: Duration = Duration::from_millis(1);
+    const INTERVAL_SETTING: &'static str = "load_interval";
+
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<CounterColumns> {
+        counter(window)
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let temperature = Stream::<Temperature>::new("temperature", "Temperature [°C]");
-    let observer = Observer::new(&temperature, read_temperature).every(Duration::from_secs(1));
-    let counter = Stream::<Counter>::new("counter", "Exact Counter");
-    // A 1 kHz Stream Answers Each Host Window at Once.
-    let counter_observer = Observer::window(&counter, read_counter).every(Duration::from_millis(1));
     let plot = Plot {
         metadata: Some(Metadata {
             identifier: "thermal.temperature.plot".into(),
@@ -114,7 +160,7 @@ fn main() -> Result<()> {
             ..Default::default()
         }),
         kind: PlotKind::TimeSeries as i32,
-        y: vec![FieldReference::new("thermal.temperature").field("celsius")],
+        y: vec![TemperatureObserver::field("celsius")],
         unit: "°C".into(),
         ..Default::default()
     };
@@ -139,10 +185,8 @@ fn main() -> Result<()> {
         .step(Step::new("Hold", hold).identifier("hold"))
         .criterion(Criterion::new("Temperature Within Limit", within_limit).identifier("within_limit"))
         .cleanup(cleanup)
-        .stream(temperature)
-        .observer(observer)
-        .stream(counter)
-        .observer(counter_observer)
+        .uses_observer(TemperatureObserver::identifier())
+        .uses_observer(CounterObserver::identifier())
         .document(Document::new("Thermal Report").id("thermal.report").section(
             Section::new("Evidence").id("thermal.evidence").plot(plot).card(Card {
                 metadata: Some(Metadata {
@@ -164,15 +208,15 @@ fn main() -> Result<()> {
             case.streams.retain(|stream| stream.ends_with(".burst") == burst);
             Ok(case)
         });
+    let mut plugin = Plugin::of::<ThermalPlugin>("1.0.0").observer::<TemperatureObserver>().window_observer::<CounterObserver>();
     for index in 0..128 {
-        let stream = Stream::<Counter>::new(format!("channel_{index:03}"), format!("Channel {index:03}"));
-        let observer = Observer::window(&stream, read_counter).every(Duration::from_millis(1));
-        load = load.stream(stream).observer(observer);
+        let channel = format!("channel_{index:03}");
+        plugin = plugin.window_observer_as(&channel, format!("Channel {index:03}"), CounterObserver::default);
+        load = load.uses_observer(channel);
     }
-    let burst = Stream::<Counter>::new("burst", "Single-Stream Ceiling");
-    let observer = Observer::window(&burst, read_counter).every(Duration::from_millis(1)).interval_setting("load_interval");
-    load = load.stream(burst).observer(observer);
-    let plugin = Plugin::of::<ThermalPlugin>("1.0.0")
+    load = load.uses_observer(Burst::identifier());
+    let plugin = plugin
+        .window_observer::<Burst>()
         .record(Record::<Door>::new("door", "Door Check"))
         .operation(Operation::new("thermal.echo", Visibility::Public, echo))
         .setting(SettingDeclaration {
@@ -201,10 +245,7 @@ async fn load_hold(ctx: &Context) -> Result<()> {
 
 async fn initialize(ctx: &Context) -> Result<()> {
     let parameters = ctx.parameters::<Parameters>()?;
-    ctx.set(Bench {
-        limit: parameters.limit,
-        celsius: Mutex::new(23.0),
-    });
+    ctx.set(Bench { limit: parameters.limit });
     ctx.log(Severity::Info, "Initialized").await
 }
 
@@ -220,19 +261,11 @@ async fn hold(ctx: &Context) -> Result<()> {
     ctx.progress(2, 2, "Hold").await
 }
 
-async fn read_counter(_: &Context, window: &Window) -> Result<CounterColumns> {
+fn counter(window: &Window) -> Result<CounterColumns> {
     let samples = usize::try_from(window.count).map_err(|_| Error::Invalid("Read Counter: Shorten the Window".into()))?;
     Ok(CounterColumns {
         value: vec![1_152_921_504_606_847_975; samples],
     })
-}
-
-async fn read_temperature(ctx: &Context) -> Result<Temperature> {
-    // Approach the Chamber Target on Each Granted Sample.
-    let bench = ctx.get::<Bench>()?;
-    let mut celsius = bench.celsius.lock().map_err(|_| Error::Invalid("Read Temperature: Restart the Execution".into()))?;
-    *celsius += (84.0 - *celsius) * 0.25;
-    Ok(Temperature { celsius: *celsius })
 }
 
 async fn within_limit(ctx: &Context) -> Result<bool> {

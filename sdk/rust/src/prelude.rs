@@ -17,6 +17,7 @@ pub use crate::client::Client;
 pub use crate::operations::Operation;
 pub use crate::plugin::{
     Collection, CollectionOutput, Criterion, Observer, Plugin, Prompt, Publisher, Record, Step, Stream, Suite, Template, Window,
+    WindowObserver,
 };
 pub use crate::{Error, Lane, Message, OperationPolicy, Parameters, Result, Row, Visibility};
 
