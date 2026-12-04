@@ -81,14 +81,14 @@ vector<std::uint8_t> archive(const shared_ptr<ClientState> &client, const client
 }
 Note create_note(const shared_ptr<ClientState> &client, const string &cycle, const string &execution, const string &text,
                  optional<string> request_id) {
-  client::AnnotationOwner owner;
+  AnnotationOwner owner;
   if (execution.empty())
     owner.mutable_owner()->set_cycle_id(cycle);
   else {
     owner.mutable_owner()->mutable_execution()->set_cycle_id(cycle);
     owner.mutable_owner()->mutable_execution()->set_execution_id(execution);
   }
-  client::NoteWritable writable;
+  NoteWritable writable;
   writable.set_message(text);
   client::EvidenceNotesCreateOptions options;
   options.request_id = mutation_identity(move(request_id));
