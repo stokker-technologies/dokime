@@ -84,7 +84,11 @@ pub(crate) fn failure(action: &str, error: storage::Error) -> Error {
 /// The Selected Source; Requests Must Carry One.
 pub(crate) fn source(action: &str, source: Option<Source>) -> Result<Source> {
     let source = source.filter(|source| source.location.is_some());
-    source.ok_or_else(|| Error::Invalid(format!("{action}: Select a Source With Source.plugin, Source.host, Source.ftp or Source.ssh")))
+    source.ok_or_else(|| {
+        Error::Invalid(format!(
+            "{action}: Select a Source With Source.plugin, Source.host or Source.ftp; Source.ssh Needs a Host Built With the Library's `ssh` Feature, Which Dokime Builds Do Not Enable for Now"
+        ))
+    })
 }
 
 /// A Single-File Source Names Its Artifact With the Whole Output; a Selection Puts Each File Below It.

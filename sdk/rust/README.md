@@ -128,11 +128,13 @@ empty for an unscoped demand and `get::<T>()` reads what the execution stored.
 
 `dokime::templates::Source` selects files: `Source::plugin(path)` on the plugin's machine,
 `Source::host(path)` on the host's, and `Source::ftp(url)` or `Source::ssh(host, path)`
-reached from the host, with `.glob(pattern)` and `.secret(identifier)`. A path without
-globs is one file, and `.newest()` keeps only the newest match. Template handlers capture
-a source into execution artifacts: `ctx.copy` copies it once, `ctx.stream` appends each
-file's new bytes to one growing artifact, and `ctx.mirror` adds a complete artifact for
-every new or changed file. Streams and mirrors pass every second unless
+reached from the host, with `.glob(pattern)` and `.secret(identifier)`. SSH sources need
+a host built with the library's `ssh` feature, which Dokime builds do not enable for now;
+other hosts refuse them. A path without globs is one file, and `.newest()` keeps only
+the newest match. Template handlers capture a source into execution artifacts:
+`ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
+artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
+Streams and mirrors pass every second unless
 `.interval(duration)` or `.interval_setting(name)`, a duration setting, says otherwise.
 `capture.stop().await?` from any later handler of the execution returns
 `CaptureResult { artifacts, gaps }`, where each `CaptureGap { path, offset, reason }`

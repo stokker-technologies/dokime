@@ -268,11 +268,13 @@ class CaptureSettings(Settings):
 
 `Source` selects files: `Source.plugin(path, *globs)` on the plugin's machine,
 `Source.host(path, *globs)` on the host's, and `Source.ftp(url, *globs, secret=...)` or
-`Source.ssh(host, path, *globs, secret=...)` reached from the host. A path without globs
-is one file, and `.newest()` keeps only the newest match. Template handlers capture a
-source into execution artifacts: `ctx.copy` copies it once, `ctx.stream` appends each
-file's new bytes to one growing artifact, and `ctx.mirror` adds a complete artifact for
-every new or changed file. `await capture.stop()` from any later handler of the
+`Source.ssh(host, path, *globs, secret=...)` reached from the host. SSH sources need a
+host built with the library's `ssh` feature, which Dokime builds do not enable for now;
+other hosts refuse them. A path without globs is one file, and `.newest()` keeps only
+the newest match. Template handlers capture a source into execution artifacts:
+`ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
+artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
+`await capture.stop()` from any later handler of the
 execution returns `CaptureResult(artifacts, gaps)`, where each
 `CaptureGap(path, offset, reason)` carries a `CaptureGapReason`. The execution's end
 stops every capture still running. `interval_setting` names a duration setting that

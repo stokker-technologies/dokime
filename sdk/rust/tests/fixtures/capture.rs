@@ -106,6 +106,7 @@ fn main() -> Result<()> {
         .step(Step::new("Rewrite", rewrite))
         .step(Step::new("Stop", stop));
     let watch = template("watch", "Watch the Device Log").uses_observer::<DeviceLogObserver>().step(Step::new("Watch", watch));
+    let ssh = template("ssh", "Copy Over SSH").step(Step::new("Copy", ssh));
     let interval = SettingDeclaration {
         name: "capture_interval".into(),
         title: "Capture Interval".into(),
@@ -119,7 +120,7 @@ fn main() -> Result<()> {
         .identifier("capture")
         .setting(interval)
         .text_observer::<DeviceLogObserver>()
-        .suite(suite.template(copy).template(window).template(unstopped).template(mirror).template(watch))
+        .suite(suite.template(copy).template(window).template(unstopped).template(mirror).template(watch).template(ssh))
         .run()
 }
 
@@ -141,6 +142,11 @@ async fn copy(ctx: &Context) -> Result<()> {
     let device = ctx.parameters::<Device>()?;
     let copied = ctx.copy(Source::plugin(&device.root).glob("**"), "device").await?;
     record(ctx, copied).await
+}
+
+async fn ssh(ctx: &Context) -> Result<()> {
+    ctx.copy(Source::ssh("device@127.0.0.1", "/var/log/device.log"), "ssh").await?;
+    Ok(())
 }
 
 async fn stream(ctx: &Context) -> Result<()> {

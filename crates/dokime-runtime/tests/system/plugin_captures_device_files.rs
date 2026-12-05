@@ -227,6 +227,10 @@ fn plugin_captures_device_files() -> Result<(), Box<dyn error::Error>> {
             };
             assert_eq!(record::<LogMatch>(&client, &watched).await?, matched);
 
+            // A Host Built Without the Library's `ssh` Feature Refuses an SSH Source, Naming the Feature
+            let refused = run(&client, "capture.capture.ssh", device, reports).await.expect_err("Refuse an SSH Source").to_string();
+            assert!(refused.contains("Read SSH Sources: Build the Host With the `ssh` Feature"), "{refused}");
+
             server.close().await?;
             plugin.close().await?;
             Ok::<(), Box<dyn error::Error>>(())
