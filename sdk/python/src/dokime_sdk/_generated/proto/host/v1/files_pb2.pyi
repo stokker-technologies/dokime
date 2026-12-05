@@ -1,15 +1,13 @@
 from google.protobuf.reflection import GeneratedProtocolMessageType
 from typing import final
 
-from dokime_sdk._generated.proto.model.v1 import files_pb2 as _files_pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as _callers_pb2
 from harmos._generated.proto.model.v1 import file_pb2 as _file_pb2
 from harmos._generated.proto.model.v1 import position_pb2 as _position_pb2
 from harmos._generated.proto.model.v1 import receipt_pb2 as _receipt_pb2
-from google.protobuf.internal import containers as _containers
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
-from collections.abc import Iterable as _Iterable, Mapping as _Mapping
+from collections.abc import Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
@@ -101,24 +99,6 @@ class FilesDeleteResponse(_message.Message, metaclass=GeneratedProtocolMessageTy
     RECEIPT_FIELD_NUMBER: _ClassVar[int]
     receipt: _receipt_pb2.Receipt
     def __init__(self, receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
-
-@final
-class FilesCaptureRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    SOURCE_FIELD_NUMBER: _ClassVar[int]
-    OUTPUT_FIELD_NUMBER: _ClassVar[int]
-    source: _files_pb2.FileSource
-    output: str
-    def __init__(self, source: _Optional[_Union[_files_pb2.FileSource, _Mapping]] = ..., output: _Optional[str] = ...) -> None: ...
-
-@final
-class FilesCaptureResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    ARTIFACTS_FIELD_NUMBER: _ClassVar[int]
-    GAPS_FIELD_NUMBER: _ClassVar[int]
-    artifacts: _containers.RepeatedCompositeFieldContainer[_files_pb2.CapturedArtifact]
-    gaps: _containers.RepeatedCompositeFieldContainer[_files_pb2.CaptureGap]
-    def __init__(self, artifacts: _Optional[_Iterable[_Union[_files_pb2.CapturedArtifact, _Mapping]]] = ..., gaps: _Optional[_Iterable[_Union[_files_pb2.CaptureGap, _Mapping]]] = ...) -> None: ...
 
 @final
 class FileBatch(_message.Message, metaclass=GeneratedProtocolMessageType):

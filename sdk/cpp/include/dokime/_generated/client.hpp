@@ -2215,8 +2215,8 @@ struct FilesResource {
     }
     return response;
   }
-  ::dokime::FilesReadResponse read(const ::harmos::FileReference &file, const std::uint64_t &offset, const std::uint64_t &max_bytes,
-                                   client::FilesReadOptions options = {}) {
+  ::dokime::host::FilesReadResponse read(const ::harmos::FileReference &file, const std::uint64_t &offset, const std::uint64_t &max_bytes,
+                                         client::FilesReadOptions options = {}) {
     detail::packages::dokime::host::FilesReadRequest request;
     *request.mutable_file() = file;
     request.set_offset(offset);

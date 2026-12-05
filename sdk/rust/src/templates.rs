@@ -13,12 +13,15 @@
 
 /* === Re-Exports === */
 
+pub use crate::capture::{Capture, CaptureStart};
 pub use crate::client::queries::{RecordRow, SampleRow};
 pub use crate::context::{Context, RecordsQuery};
+pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
 pub use crate::prompt::Prompt;
 pub use crate::record::Record;
 pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
 pub use crate::template::{Criterion, Step, Template};
+pub use crate::{CaptureGapReason, Source};
 
 /* === Imports === */
 
@@ -29,7 +32,7 @@ use std::collections::HashMap;
 
 // Local Imports
 use crate::model::Section;
-use crate::{CaptureGap, CapturedArtifact, Card, ReadCut, Statistics, Value};
+use crate::{Card, ReadCut, Statistics, Value};
 
 /* === Constants === */
 
@@ -56,7 +59,23 @@ pub struct PromptAnswer {
     pub values: HashMap<String, Value>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// One Artifact a Capture Wrote Into Its Execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CapturedArtifact {
+    pub artifact: String,
+    pub size_bytes: u64,
+}
+
+/// Bytes a Capture Could Not Take: Where the Source File Stopped Continuing and Why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptureGap {
+    pub path: String,
+    pub offset: u64,
+    pub reason: CaptureGapReason,
+}
+
+/// The Artifacts a Capture Wrote and the Gaps It Met.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CaptureResult {
     pub artifacts: Vec<CapturedArtifact>,
     pub gaps: Vec<CaptureGap>,

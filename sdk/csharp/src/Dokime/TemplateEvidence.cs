@@ -45,21 +45,6 @@ public sealed partial class Context
   {
     await Host.Documents.AppendParts(Execution, document, section, card: part.Clone(), request_id: Client.Identity(requestId), cancellationToken: cancellationToken);
   }
-  public async Task<CaptureResult> CaptureAsync(FileSource source, string output, CancellationToken cancellationToken = default)
-  {
-    var reply = await Host.Files.Capture(source, output, cancellationToken: cancellationToken);
-    return new CaptureResult(reply.Artifacts.Select(value => value.Clone()).ToArray(), reply.Gaps.Select(value => value.Clone()).ToArray());
-  }
-  public async Task<ulong> StartCaptureAsync(FileSource source, string output, CaptureMode mode, CancellationToken cancellationToken = default)
-  {
-    var reply = await Host.Files.Captures.Start(source, output, mode.ToWire(), cancellationToken: cancellationToken);
-    return reply;
-  }
-  public async Task<CaptureResult> StopCaptureAsync(ulong captureId, CancellationToken cancellationToken = default)
-  {
-    var reply = await Host.Files.Captures.Stop(captureId, cancellationToken: cancellationToken);
-    return new CaptureResult(reply.Artifacts.Select(value => value.Clone()).ToArray(), reply.Gaps.Select(value => value.Clone()).ToArray());
-  }
   public async Task<Environment> EnvironmentAsync(CancellationToken cancellationToken = default)
   {
     var reply = await Host.Backend.Environment(cancellationToken: cancellationToken);
@@ -67,29 +52,4 @@ public sealed partial class Context
   }
 }
 
-public sealed record CaptureResult(IReadOnlyList<CapturedArtifact> Artifacts, IReadOnlyList<CaptureGap> Gaps);
 public sealed record Environment(uint BackendPid, bool InStep);
-
-public sealed record CaptureMode(StreamCapture? Stream = null, MirrorCapture? Mirror = null)
-{
-  internal Dokime.Clients.FilesResources.CaptureMode ToWire()
-  {
-    if ((Stream is null) == (Mirror is null))
-      throw new ArgumentException("Start File Capture: Select Exactly One Stream or Mirror Mode");
-    if (Mirror is not null)
-      return new()
-      {
-        Mirror = Mirror.IntervalSeconds is { } seconds ? new()
-        {
-          IntervalS = seconds
-        } : new()
-      };
-    return new()
-    {
-      Stream = new()
-    };
-  }
-}
-
-public sealed record StreamCapture;
-public sealed record MirrorCapture(uint? IntervalSeconds = null);

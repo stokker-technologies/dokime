@@ -74,6 +74,9 @@ class Observer[T: Payload = float]:
         identifier = build_identifier(cls.__name__, cls.identifier, class_name=True)
         return Expression(DataExpression(stream={"identifier": identifier, "field": name}))
 
+    def _sample(self, ctx: "operations.Context", *arguments: object) -> object:
+        return getattr(self, "sample")(ctx, *arguments)
+
     async def close(self) -> None:
         pass
 

@@ -38,14 +38,13 @@ use prost_types::Timestamp;
 use crate::client::{ArtifactCreateOptions, NoteCreateOptions, mutations, queries::Paging};
 use crate::operation::FutureResult;
 use crate::plugin::{
-    CaptureMode, HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions,
-    HostEvidenceTraceabilityGetOptions, HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions,
-    Prompt, Step,
+    HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
+    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Prompt, Step,
 };
 use crate::resource;
 use crate::templates::{
-    CaptureResult, DocumentAppendOptions, DocumentPart, Environment, LogAppendOptions, ProgressSetOptions, PromptAnswer,
-    RecordAppendOptions, RecordRow, StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
+    DocumentAppendOptions, DocumentPart, Environment, LogAppendOptions, ProgressSetOptions, PromptAnswer, RecordAppendOptions, RecordRow,
+    StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
 use crate::wire::host::EvidenceStatisticsRequest;
 use crate::wire::host::evidence::{LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
@@ -54,15 +53,20 @@ use crate::{
     ArtifactMetadata,
     transfers::{self, Uploads},
 };
-use crate::{Error, Message, Result, data, host, host::Wire};
+use crate::{Error, Message, Result, data, requests, requests::Wire};
 use crate::{
-    ExecutionProgressValue, FileSource, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, SettingValue, Severity,
-    Statistics, TraceabilityEntry, Value,
+    ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, SettingValue, Severity, Statistics,
+    TraceabilityEntry, Value,
 };
 use crate::{Origin, Termination, TestCase, origin};
 use crate::{Payload, authoring::build_identifier, payload};
 
 /* === Constants === */
+
+tokio::task_local! {
+    // The Running Template Handler, So a Capture Started by an Earlier Step Stops Through a Later One.
+    static HANDLER: Context;
+}
 
 /* === Macros === */
 
@@ -366,7 +370,7 @@ impl Context {
         T::from_value(value).map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
     }
 
-    pub(crate) async fn operation_with<Q: host::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
+    pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
             Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
             Transport::Local(local) => {
@@ -386,7 +390,7 @@ impl Context {
             )),
         }
     }
-    pub(crate) async fn watch<Q: host::Request>(&self, request: Q, max_item_bytes: NonZeroUsize) -> Result<Watching<Q::Response>> {
+    pub(crate) async fn watch<Q: requests::Request>(&self, request: Q, max_item_bytes: NonZeroUsize) -> Result<Watching<Q::Response>> {
         match &self.transport {
             Transport::Harmos(transport) => Ok(Watching {
                 incoming: transport.watch(Wire(request), max_item_bytes).await?,
@@ -491,7 +495,7 @@ impl Context {
     }
 
     // Streams Belong to the Plugin: Select the One Frozen Case Stream Named by the Identifier.
-    fn stream(&self, local: &str) -> Result<String> {
+    fn case_stream(&self, local: &str) -> Result<String> {
         let streams = &self.test_case()?.streams;
         if streams.iter().any(|stream| stream == local) {
             return Ok(local.into());
@@ -580,7 +584,7 @@ impl Context {
         let response = self
             .operation_with(
                 EvidenceStatisticsRequest {
-                    stream: self.stream(stream.as_ref())?,
+                    stream: self.case_stream(stream.as_ref())?,
                     field: field.into(),
                     at: options.at,
                     step: if step.is_empty() { step } else { self.resolve(&step)? },
@@ -631,13 +635,6 @@ impl Context {
         Ok(())
     }
 
-    pub async fn capture(&self, source: FileSource, output: impl Into<String>) -> Result<CaptureResult> {
-        let reply = self.host().files.capture(source, output.into()).await?;
-        Ok(CaptureResult {
-            artifacts: reply.artifacts,
-            gaps: reply.gaps,
-        })
-    }
     pub async fn artifact(&self, name: &str, data: Vec<u8>, mime: &str) -> Result<ArtifactMetadata> {
         self.artifact_with(name, data, mime, ArtifactCreateOptions::default()).await
     }
@@ -673,16 +670,6 @@ impl Context {
         let reply =
             self.host().evidence.notes.create_with(AnnotationOwner::default(), NoteWritable { message: text.into() }, options).await?;
         reply.note.ok_or_else(|| Error::Invalid("Create Note: Return Its Acknowledged Value".into()))
-    }
-    pub async fn start_capture(&self, source: FileSource, output: impl Into<String>, mode: CaptureMode) -> Result<u64> {
-        self.host().files.captures.start(source, output.into(), mode).await
-    }
-    pub async fn stop_capture(&self, capture_id: u64) -> Result<CaptureResult> {
-        let reply = self.host().files.captures.stop(capture_id).await?;
-        Ok(CaptureResult {
-            artifacts: reply.artifacts,
-            gaps: reply.gaps,
-        })
     }
     pub async fn environment(&self) -> Result<Environment> {
         let reply = self.host().backend.environment().await?;
@@ -853,6 +840,16 @@ impl Drop for EndExecution {
 }
 
 /* === Public Functions === */
+
+/// Run a Template Handler With Its Context as the Current One.
+pub(crate) fn scope<F: Future>(context: &Context, handler: F) -> impl Future<Output = F::Output> {
+    HANDLER.scope(context.clone(), handler)
+}
+
+/// The Context of the Template Handler Now Running.
+pub(crate) fn current() -> Option<Context> {
+    HANDLER.try_with(Context::clone).ok()
+}
 
 pub(crate) fn clear(executions: &Executions) -> Result<()> {
     let retired = executions

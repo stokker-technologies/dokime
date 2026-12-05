@@ -46,21 +46,45 @@ namespace Dokime.Clients.FilesResources;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesStartRequest> __Marshaller_dokime_host_v1_files_CapturesStartRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesStartRequest.Parser));
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesCopyRequest> __Marshaller_dokime_host_v1_files_CapturesCopyRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesCopyRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesStartResponse> __Marshaller_dokime_host_v1_files_CapturesStartResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesStartResponse.Parser));
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesCopyResponse> __Marshaller_dokime_host_v1_files_CapturesCopyResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesCopyResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesStreamRequest> __Marshaller_dokime_host_v1_files_CapturesStreamRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesStreamRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesStreamResponse> __Marshaller_dokime_host_v1_files_CapturesStreamResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesStreamResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesMirrorRequest> __Marshaller_dokime_host_v1_files_CapturesMirrorRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesMirrorRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesMirrorResponse> __Marshaller_dokime_host_v1_files_CapturesMirrorResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesMirrorResponse.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesStopRequest> __Marshaller_dokime_host_v1_files_CapturesStopRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesStopRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.FilesResources.CapturesStopResponse> __Marshaller_dokime_host_v1_files_CapturesStopResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.FilesResources.CapturesStopResponse.Parser));
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Dokime.Clients.FilesResources.CapturesStartRequest, global::Dokime.Clients.FilesResources.CapturesStartResponse> __Method_Start = new grpc::Method<global::Dokime.Clients.FilesResources.CapturesStartRequest, global::Dokime.Clients.FilesResources.CapturesStartResponse>(
+    static readonly grpc::Method<global::Dokime.Clients.FilesResources.CapturesCopyRequest, global::Dokime.Clients.FilesResources.CapturesCopyResponse> __Method_Copy = new grpc::Method<global::Dokime.Clients.FilesResources.CapturesCopyRequest, global::Dokime.Clients.FilesResources.CapturesCopyResponse>(
         grpc::MethodType.Unary,
         __ServiceName,
-        "Start",
-        __Marshaller_dokime_host_v1_files_CapturesStartRequest,
-        __Marshaller_dokime_host_v1_files_CapturesStartResponse);
+        "Copy",
+        __Marshaller_dokime_host_v1_files_CapturesCopyRequest,
+        __Marshaller_dokime_host_v1_files_CapturesCopyResponse);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Clients.FilesResources.CapturesStreamRequest, global::Dokime.Clients.FilesResources.CapturesStreamResponse> __Method_Stream = new grpc::Method<global::Dokime.Clients.FilesResources.CapturesStreamRequest, global::Dokime.Clients.FilesResources.CapturesStreamResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Stream",
+        __Marshaller_dokime_host_v1_files_CapturesStreamRequest,
+        __Marshaller_dokime_host_v1_files_CapturesStreamResponse);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Clients.FilesResources.CapturesMirrorRequest, global::Dokime.Clients.FilesResources.CapturesMirrorResponse> __Method_Mirror = new grpc::Method<global::Dokime.Clients.FilesResources.CapturesMirrorRequest, global::Dokime.Clients.FilesResources.CapturesMirrorResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Mirror",
+        __Marshaller_dokime_host_v1_files_CapturesMirrorRequest,
+        __Marshaller_dokime_host_v1_files_CapturesMirrorResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.FilesResources.CapturesStopRequest, global::Dokime.Clients.FilesResources.CapturesStopResponse> __Method_Stop = new grpc::Method<global::Dokime.Clients.FilesResources.CapturesStopRequest, global::Dokime.Clients.FilesResources.CapturesStopResponse>(
@@ -81,7 +105,19 @@ namespace Dokime.Clients.FilesResources;
     public abstract partial class CapturesBase
     {
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.FilesResources.CapturesStartResponse> Start(global::Dokime.Clients.FilesResources.CapturesStartRequest request, grpc::ServerCallContext context)
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.FilesResources.CapturesCopyResponse> Copy(global::Dokime.Clients.FilesResources.CapturesCopyRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.FilesResources.CapturesStreamResponse> Stream(global::Dokime.Clients.FilesResources.CapturesStreamRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.FilesResources.CapturesMirrorResponse> Mirror(global::Dokime.Clients.FilesResources.CapturesMirrorRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -122,24 +158,64 @@ namespace Dokime.Clients.FilesResources;
       }
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.FilesResources.CapturesStartResponse Start(global::Dokime.Clients.FilesResources.CapturesStartRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      public virtual global::Dokime.Clients.FilesResources.CapturesCopyResponse Copy(global::Dokime.Clients.FilesResources.CapturesCopyRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
-        return Start(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+        return Copy(request, new grpc::CallOptions(headers, deadline, cancellationToken));
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.FilesResources.CapturesStartResponse Start(global::Dokime.Clients.FilesResources.CapturesStartRequest request, grpc::CallOptions options)
+      public virtual global::Dokime.Clients.FilesResources.CapturesCopyResponse Copy(global::Dokime.Clients.FilesResources.CapturesCopyRequest request, grpc::CallOptions options)
       {
-        return CallInvoker.BlockingUnaryCall(__Method_Start, null, options, request);
+        return CallInvoker.BlockingUnaryCall(__Method_Copy, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesStartResponse> StartAsync(global::Dokime.Clients.FilesResources.CapturesStartRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesCopyResponse> CopyAsync(global::Dokime.Clients.FilesResources.CapturesCopyRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
-        return StartAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+        return CopyAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesStartResponse> StartAsync(global::Dokime.Clients.FilesResources.CapturesStartRequest request, grpc::CallOptions options)
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesCopyResponse> CopyAsync(global::Dokime.Clients.FilesResources.CapturesCopyRequest request, grpc::CallOptions options)
       {
-        return CallInvoker.AsyncUnaryCall(__Method_Start, null, options, request);
+        return CallInvoker.AsyncUnaryCall(__Method_Copy, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.FilesResources.CapturesStreamResponse Stream(global::Dokime.Clients.FilesResources.CapturesStreamRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Stream(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.FilesResources.CapturesStreamResponse Stream(global::Dokime.Clients.FilesResources.CapturesStreamRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Stream, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesStreamResponse> StreamAsync(global::Dokime.Clients.FilesResources.CapturesStreamRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return StreamAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesStreamResponse> StreamAsync(global::Dokime.Clients.FilesResources.CapturesStreamRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Stream, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.FilesResources.CapturesMirrorResponse Mirror(global::Dokime.Clients.FilesResources.CapturesMirrorRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Mirror(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.FilesResources.CapturesMirrorResponse Mirror(global::Dokime.Clients.FilesResources.CapturesMirrorRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Mirror, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesMirrorResponse> MirrorAsync(global::Dokime.Clients.FilesResources.CapturesMirrorRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return MirrorAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.FilesResources.CapturesMirrorResponse> MirrorAsync(global::Dokime.Clients.FilesResources.CapturesMirrorRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Mirror, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::Dokime.Clients.FilesResources.CapturesStopResponse Stop(global::Dokime.Clients.FilesResources.CapturesStopRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
@@ -175,7 +251,9 @@ namespace Dokime.Clients.FilesResources;
     public static grpc::ServerServiceDefinition BindService(CapturesBase serviceImpl)
     {
       return grpc::ServerServiceDefinition.CreateBuilder()
-          .AddMethod(__Method_Start, serviceImpl.Start)
+          .AddMethod(__Method_Copy, serviceImpl.Copy)
+          .AddMethod(__Method_Stream, serviceImpl.Stream)
+          .AddMethod(__Method_Mirror, serviceImpl.Mirror)
           .AddMethod(__Method_Stop, serviceImpl.Stop).Build();
     }
 
@@ -186,7 +264,9 @@ namespace Dokime.Clients.FilesResources;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     public static void BindService(grpc::ServiceBinderBase serviceBinder, CapturesBase serviceImpl)
     {
-      serviceBinder.AddMethod(__Method_Start, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesResources.CapturesStartRequest, global::Dokime.Clients.FilesResources.CapturesStartResponse>(serviceImpl.Start));
+      serviceBinder.AddMethod(__Method_Copy, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesResources.CapturesCopyRequest, global::Dokime.Clients.FilesResources.CapturesCopyResponse>(serviceImpl.Copy));
+      serviceBinder.AddMethod(__Method_Stream, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesResources.CapturesStreamRequest, global::Dokime.Clients.FilesResources.CapturesStreamResponse>(serviceImpl.Stream));
+      serviceBinder.AddMethod(__Method_Mirror, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesResources.CapturesMirrorRequest, global::Dokime.Clients.FilesResources.CapturesMirrorResponse>(serviceImpl.Mirror));
       serviceBinder.AddMethod(__Method_Stop, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.FilesResources.CapturesStopRequest, global::Dokime.Clients.FilesResources.CapturesStopResponse>(serviceImpl.Stop));
     }
 

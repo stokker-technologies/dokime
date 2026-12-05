@@ -33,7 +33,7 @@ class CapturesStub:
 
     === Services === //
 
-    Owns the Captures resource on the host; callers are checked before handler admission.
+    Owns the Captures resource on the host; every capture belongs to the calling plugin's open execution.
     """
 
     def __init__(self, channel):
@@ -42,10 +42,20 @@ class CapturesStub:
         Args:
             channel: A grpc.Channel.
         """
-        self.Start = channel.unary_unary(
-                '/dokime.host.v1.files.Captures/Start',
-                request_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStartRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStartResponse.FromString,
+        self.Copy = channel.unary_unary(
+                '/dokime.host.v1.files.Captures/Copy',
+                request_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesCopyRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesCopyResponse.FromString,
+                _registered_method=True)
+        self.Stream = channel.unary_unary(
+                '/dokime.host.v1.files.Captures/Stream',
+                request_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStreamRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStreamResponse.FromString,
+                _registered_method=True)
+        self.Mirror = channel.unary_unary(
+                '/dokime.host.v1.files.Captures/Mirror',
+                request_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesMirrorRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesMirrorResponse.FromString,
                 _registered_method=True)
         self.Stop = channel.unary_unary(
                 '/dokime.host.v1.files.Captures/Stop',
@@ -61,18 +71,32 @@ class CapturesServicer:
 
     === Services === //
 
-    Owns the Captures resource on the host; callers are checked before handler admission.
+    Owns the Captures resource on the host; every capture belongs to the calling plugin's open execution.
     """
 
-    def Start(self, request, context):
-        """Start the Captures resource; admission and policy are owned by the executor.
+    def Copy(self, request, context):
+        """Copy the selected source files once, as they are now, into complete execution artifacts.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Stream(self, request, context):
+        """Append each selected source file live into one growing execution artifact until the capture stops.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Mirror(self, request, context):
+        """Add a complete execution artifact for every new or changed source file, keeping every version, until the capture stops.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Stop(self, request, context):
-        """Stop the Captures resource; admission and policy are owned by the executor.
+        """Stop a stream or mirror; the execution's end stops every capture still running.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -81,10 +105,20 @@ class CapturesServicer:
 
 def add_CapturesServicer_to_server(servicer, server):
     rpc_method_handlers = {
-            'Start': grpc.unary_unary_rpc_method_handler(
-                    servicer.Start,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStartRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStartResponse.SerializeToString,
+            'Copy': grpc.unary_unary_rpc_method_handler(
+                    servicer.Copy,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesCopyRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesCopyResponse.SerializeToString,
+            ),
+            'Stream': grpc.unary_unary_rpc_method_handler(
+                    servicer.Stream,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStreamRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStreamResponse.SerializeToString,
+            ),
+            'Mirror': grpc.unary_unary_rpc_method_handler(
+                    servicer.Mirror,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesMirrorRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesMirrorResponse.SerializeToString,
             ),
             'Stop': grpc.unary_unary_rpc_method_handler(
                     servicer.Stop,
@@ -106,11 +140,11 @@ class Captures:
 
     === Services === //
 
-    Owns the Captures resource on the host; callers are checked before handler admission.
+    Owns the Captures resource on the host; every capture belongs to the calling plugin's open execution.
     """
 
     @staticmethod
-    def Start(request,
+    def Copy(request,
             target,
             options=(),
             channel_credentials=None,
@@ -123,9 +157,63 @@ class Captures:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/dokime.host.v1.files.Captures/Start',
-            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStartRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStartResponse.FromString,
+            '/dokime.host.v1.files.Captures/Copy',
+            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesCopyRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesCopyResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Stream(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.host.v1.files.Captures/Stream',
+            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStreamRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesStreamResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Mirror(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.host.v1.files.Captures/Mirror',
+            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesMirrorRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_files_dot_captures__pb2.CapturesMirrorResponse.FromString,
             options,
             channel_credentials,
             insecure,

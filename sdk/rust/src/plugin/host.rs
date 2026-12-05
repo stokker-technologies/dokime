@@ -7,8 +7,6 @@ use dokime_protocol::host::DocumentsAppendPartsRequest;
 use dokime_protocol::host::DocumentsAppendPartsResponse;
 use dokime_protocol::host::EvidenceStatisticsRequest;
 use dokime_protocol::host::EvidenceStatisticsResponse;
-use dokime_protocol::host::FilesCaptureRequest;
-use dokime_protocol::host::FilesCaptureResponse;
 use dokime_protocol::host::FilesDeleteRequest;
 use dokime_protocol::host::FilesDeleteResponse;
 use dokime_protocol::host::FilesGetRequest;
@@ -44,11 +42,21 @@ use dokime_protocol::host::executions::ProgressGetRequest;
 use dokime_protocol::host::executions::ProgressGetResponse;
 use dokime_protocol::host::executions::ProgressSetRequest;
 use dokime_protocol::host::executions::ProgressSetResponse;
-use dokime_protocol::host::files::CaptureMode;
-use dokime_protocol::host::files::CapturesStartRequest;
-use dokime_protocol::host::files::CapturesStartResponse;
+use dokime_protocol::host::files::CapturesCopyRequest;
+use dokime_protocol::host::files::CapturesCopyResponse;
+use dokime_protocol::host::files::CapturesMirrorRequest;
+use dokime_protocol::host::files::CapturesMirrorResponse;
 use dokime_protocol::host::files::CapturesStopRequest;
 use dokime_protocol::host::files::CapturesStopResponse;
+use dokime_protocol::host::files::CapturesStreamRequest;
+use dokime_protocol::host::files::CapturesStreamResponse;
+use dokime_protocol::host::files::FollowedChunk;
+use dokime_protocol::host::files::FollowsCloseRequest;
+use dokime_protocol::host::files::FollowsCloseResponse;
+use dokime_protocol::host::files::FollowsOpenRequest;
+use dokime_protocol::host::files::FollowsOpenResponse;
+use dokime_protocol::host::files::FollowsReadRequest;
+use dokime_protocol::host::files::FollowsReadResponse;
 use dokime_protocol::host::files::UploadsAppendRequest;
 use dokime_protocol::host::files::UploadsAppendResponse;
 use dokime_protocol::host::files::UploadsCreateRequest;
@@ -65,7 +73,6 @@ use dokime_protocol::model::ArtifactScope;
 use dokime_protocol::model::Card;
 use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::ExecutionProgressValue;
-use dokime_protocol::model::FileSource;
 use dokime_protocol::model::Metadata;
 use dokime_protocol::model::Prompt;
 use dokime_protocol::model::Section;
@@ -99,6 +106,7 @@ use harmos_protocol::model::PageRequest;
 use harmos_protocol::model::Position;
 use harmos_protocol::model::ReadCut;
 use harmos_protocol::model::Receipt;
+use harmos_protocol::model::Source;
 use harmos_protocol::model::Upload;
 use harmos_protocol::plugin::SubscriptionsSubscribeRequest;
 use prost_types::Timestamp;
@@ -116,8 +124,13 @@ pub enum HostOperation {
     EvidenceStatistics,
     ExecutionsProgressGet,
     ExecutionsProgressSet,
-    FilesCapturesStart,
+    FilesCapturesCopy,
+    FilesCapturesStream,
+    FilesCapturesMirror,
     FilesCapturesStop,
+    FilesFollowsOpen,
+    FilesFollowsRead,
+    FilesFollowsClose,
     FilesUploadsCreate,
     FilesUploadsGet,
     FilesUploadsResume,
@@ -128,7 +141,6 @@ pub enum HostOperation {
     FilesRead,
     FilesWatch,
     FilesDelete,
-    FilesCapture,
     PromptsCreate,
     SecretsGet,
     InvocationsGet,
@@ -144,7 +156,7 @@ pub enum HostOperation {
     TimeSleep,
 }
 impl HostOperation {
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 42] = [
         Self::BackendEnvironment,
         Self::ContentArtifactsCreate,
         Self::DocumentsAppendParts,
@@ -157,8 +169,13 @@ impl HostOperation {
         Self::EvidenceStatistics,
         Self::ExecutionsProgressGet,
         Self::ExecutionsProgressSet,
-        Self::FilesCapturesStart,
+        Self::FilesCapturesCopy,
+        Self::FilesCapturesStream,
+        Self::FilesCapturesMirror,
         Self::FilesCapturesStop,
+        Self::FilesFollowsOpen,
+        Self::FilesFollowsRead,
+        Self::FilesFollowsClose,
         Self::FilesUploadsCreate,
         Self::FilesUploadsGet,
         Self::FilesUploadsResume,
@@ -169,7 +186,6 @@ impl HostOperation {
         Self::FilesRead,
         Self::FilesWatch,
         Self::FilesDelete,
-        Self::FilesCapture,
         Self::PromptsCreate,
         Self::SecretsGet,
         Self::InvocationsGet,
@@ -200,8 +216,13 @@ impl Registration for HostOperation {
             HostOperation::EvidenceStatistics => ctx.register(Dependency::<EvidenceStatisticsRequest>::new()),
             HostOperation::ExecutionsProgressGet => ctx.register(Dependency::<ProgressGetRequest>::new()),
             HostOperation::ExecutionsProgressSet => ctx.register(Dependency::<ProgressSetRequest>::new()),
-            HostOperation::FilesCapturesStart => ctx.register(Dependency::<CapturesStartRequest>::new()),
+            HostOperation::FilesCapturesCopy => ctx.register(Dependency::<CapturesCopyRequest>::new()),
+            HostOperation::FilesCapturesStream => ctx.register(Dependency::<CapturesStreamRequest>::new()),
+            HostOperation::FilesCapturesMirror => ctx.register(Dependency::<CapturesMirrorRequest>::new()),
             HostOperation::FilesCapturesStop => ctx.register(Dependency::<CapturesStopRequest>::new()),
+            HostOperation::FilesFollowsOpen => ctx.register(Dependency::<FollowsOpenRequest>::new()),
+            HostOperation::FilesFollowsRead => ctx.register(Dependency::<FollowsReadRequest>::new()),
+            HostOperation::FilesFollowsClose => ctx.register(Dependency::<FollowsCloseRequest>::new()),
             HostOperation::FilesUploadsCreate => ctx.register(Dependency::<UploadsCreateRequest>::new()),
             HostOperation::FilesUploadsGet => ctx.register(Dependency::<UploadsGetRequest>::new()),
             HostOperation::FilesUploadsResume => ctx.register(Dependency::<UploadsResumeRequest>::new()),
@@ -212,7 +233,6 @@ impl Registration for HostOperation {
             HostOperation::FilesRead => ctx.register(Dependency::<FilesReadRequest>::new()),
             HostOperation::FilesWatch => ctx.register(Dependency::<FilesWatchRequest>::new()),
             HostOperation::FilesDelete => ctx.register(Dependency::<FilesDeleteRequest>::new()),
-            HostOperation::FilesCapture => ctx.register(Dependency::<FilesCaptureRequest>::new()),
             HostOperation::PromptsCreate => ctx.register(Dependency::<PromptsCreateRequest>::new()),
             HostOperation::SecretsGet => ctx.register(Dependency::<SecretsGetRequest>::new()),
             HostOperation::InvocationsGet => ctx.register(Dependency::<InvocationsGetRequest>::new()),
@@ -347,11 +367,31 @@ pub struct HostExecutionsProgressSetOptions {
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
-pub struct HostFilesCapturesStartOptions {
+pub struct HostFilesCapturesCopyOptions {
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostFilesCapturesStreamOptions {
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostFilesCapturesMirrorOptions {
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
 pub struct HostFilesCapturesStopOptions {
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostFilesFollowsOpenOptions {
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostFilesFollowsReadOptions {
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostFilesFollowsCloseOptions {
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
@@ -414,10 +454,6 @@ impl HostFilesWatch {
 #[derive(Default)]
 pub struct HostFilesDeleteOptions {
     pub request_id: Option<String>,
-    pub policy: Option<OperationPolicy>,
-}
-#[derive(Default)]
-pub struct HostFilesCaptureOptions {
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
@@ -790,12 +826,14 @@ impl HostExecutionsProgressResource {
 pub struct HostFilesResource {
     context: Context,
     pub captures: HostFilesCapturesResource,
+    pub follows: HostFilesFollowsResource,
     pub uploads: HostFilesUploadsResource,
 }
 impl HostFilesResource {
     fn new(context: Context) -> Self {
         Self {
             captures: HostFilesCapturesResource::new(context.clone()),
+            follows: HostFilesFollowsResource::new(context.clone()),
             uploads: HostFilesUploadsResource::new(context.clone()),
             context,
         }
@@ -854,14 +892,6 @@ impl HostFilesResource {
         let response: FilesDeleteResponse = self.context.operation_with(request, options.policy).await?;
         response.receipt.ok_or_else(|| Error::Invalid("Read FilesDelete: Missing Payload".into()))
     }
-    pub async fn capture(&self, source: FileSource, output: String) -> Result<FilesCaptureResponse> {
-        self.capture_with(source, output, HostFilesCaptureOptions::default()).await
-    }
-    pub async fn capture_with(&self, source: FileSource, output: String, options: HostFilesCaptureOptions) -> Result<FilesCaptureResponse> {
-        let request = FilesCaptureRequest { source: Some(source), output };
-        let response: FilesCaptureResponse = self.context.operation_with(request, options.policy).await?;
-        Ok(response)
-    }
 }
 #[derive(Clone)]
 pub struct HostFilesCapturesResource {
@@ -871,18 +901,40 @@ impl HostFilesCapturesResource {
     fn new(context: Context) -> Self {
         Self { context }
     }
-    pub async fn start(&self, source: FileSource, output: String, mode: CaptureMode) -> Result<u64> {
-        self.start_with(source, output, mode, HostFilesCapturesStartOptions::default()).await
+    pub async fn copy(&self, source: Source, output: String) -> Result<CapturesCopyResponse> {
+        self.copy_with(source, output, HostFilesCapturesCopyOptions::default()).await
     }
-    pub async fn start_with(
-        &self, source: FileSource, output: String, mode: CaptureMode, options: HostFilesCapturesStartOptions,
+    pub async fn copy_with(&self, source: Source, output: String, options: HostFilesCapturesCopyOptions) -> Result<CapturesCopyResponse> {
+        let request = CapturesCopyRequest { source: Some(source), output };
+        let response: CapturesCopyResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response)
+    }
+    pub async fn stream(&self, source: Source, output: String, interval_ms: u32) -> Result<u64> {
+        self.stream_with(source, output, interval_ms, HostFilesCapturesStreamOptions::default()).await
+    }
+    pub async fn stream_with(
+        &self, source: Source, output: String, interval_ms: u32, options: HostFilesCapturesStreamOptions,
     ) -> Result<u64> {
-        let request = CapturesStartRequest {
+        let request = CapturesStreamRequest {
             source: Some(source),
             output,
-            mode: Some(mode),
+            interval_ms,
         };
-        let response: CapturesStartResponse = self.context.operation_with(request, options.policy).await?;
+        let response: CapturesStreamResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response.capture_id)
+    }
+    pub async fn mirror(&self, source: Source, output: String, interval_ms: u32) -> Result<u64> {
+        self.mirror_with(source, output, interval_ms, HostFilesCapturesMirrorOptions::default()).await
+    }
+    pub async fn mirror_with(
+        &self, source: Source, output: String, interval_ms: u32, options: HostFilesCapturesMirrorOptions,
+    ) -> Result<u64> {
+        let request = CapturesMirrorRequest {
+            source: Some(source),
+            output,
+            interval_ms,
+        };
+        let response: CapturesMirrorResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response.capture_id)
     }
     pub async fn stop(&self, capture_id: u64) -> Result<CapturesStopResponse> {
@@ -891,6 +943,39 @@ impl HostFilesCapturesResource {
     pub async fn stop_with(&self, capture_id: u64, options: HostFilesCapturesStopOptions) -> Result<CapturesStopResponse> {
         let request = CapturesStopRequest { capture_id };
         let response: CapturesStopResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response)
+    }
+}
+#[derive(Clone)]
+pub struct HostFilesFollowsResource {
+    context: Context,
+}
+impl HostFilesFollowsResource {
+    fn new(context: Context) -> Self {
+        Self { context }
+    }
+    pub async fn open(&self, source: Source) -> Result<u64> {
+        self.open_with(source, HostFilesFollowsOpenOptions::default()).await
+    }
+    pub async fn open_with(&self, source: Source, options: HostFilesFollowsOpenOptions) -> Result<u64> {
+        let request = FollowsOpenRequest { source: Some(source) };
+        let response: FollowsOpenResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response.follow_id)
+    }
+    pub async fn read(&self, follow_id: u64) -> Result<Vec<FollowedChunk>> {
+        self.read_with(follow_id, HostFilesFollowsReadOptions::default()).await
+    }
+    pub async fn read_with(&self, follow_id: u64, options: HostFilesFollowsReadOptions) -> Result<Vec<FollowedChunk>> {
+        let request = FollowsReadRequest { follow_id };
+        let response: FollowsReadResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response.chunks)
+    }
+    pub async fn close(&self, follow_id: u64) -> Result<FollowsCloseResponse> {
+        self.close_with(follow_id, HostFilesFollowsCloseOptions::default()).await
+    }
+    pub async fn close_with(&self, follow_id: u64, options: HostFilesFollowsCloseOptions) -> Result<FollowsCloseResponse> {
+        let request = FollowsCloseRequest { follow_id };
+        let response: FollowsCloseResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response)
     }
 }

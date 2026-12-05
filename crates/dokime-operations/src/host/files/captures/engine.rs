@@ -1,13 +1,13 @@
 /* ***
  *
- * dokime-rust-workspace
+ * Dokime
  *
  * SPDX-License-Identifier: Apache-2.0
  *
  * ***
  */
 
-// Local File Capture Engine
+// File Capture Passes Over Harmos Sources
 
 /* === Modules === */
 
@@ -16,82 +16,66 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeMap;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+use std::time::Duration;
 
 // Third Party Imports
 use prost::Message;
-use regex::Regex;
-use sha2::{Digest, Sha256};
+use tokio::sync::watch;
+use tokio::time::{Instant, MissedTickBehavior};
 
 // Local Imports
 use crate::host::Context;
-use crate::host::content::artifacts;
-use crate::host::files::uploads;
+use crate::host::content::growing::{self, GrowingArtifact};
+use crate::host::files::sources::{self, Change, Chunk, Cursor, Source, SourceFile};
 use crate::{Error, Result};
-use dokime_protocol::host::content::ArtifactsCreateRequest;
-use dokime_protocol::host::files::{
-    CaptureMode, CapturesStopResponse, UploadsAppendRequest, UploadsCreateRequest, UploadsDeleteRequest, UploadsPublishRequest,
-    capture_mode,
-};
-use dokime_protocol::model::{
-    CaptureGap, CaptureGapReason, CapturedArtifact, FileLocation, FileRule, FileRuleAction, FileSource, file_location, file_source,
-};
-use harmos_protocol::model::FileMetadata;
+use dokime_protocol::host::files::{CapturesCopyResponse, CapturesStopResponse};
+use dokime_protocol::model::{ArtifactScope, CaptureGap, CaptureGapReason, CapturedArtifact};
 
 /* === Constants === */
-
-const MAX_RULES: usize = 64;
-const MAX_GLOB_BYTES: usize = 1024;
 
 /* === Macros === */
 
 /* === Type Aliases === */
 
-// Matched files by forward-slash path relative to the source root.
-type Listing = BTreeMap<String, Entry>;
-
 /* === Structs === */
 
-/// One Admitted Capture: Its Caller, Source, Output and Baseline.
+/// One Capture of a Source Into Its Caller's Execution: What It Tracks per File and What It Produced.
 pub(crate) struct Capture {
     context: Context,
-    identifier: u64,
     action: &'static str,
+    plugin: String,
+    execution: String,
     source: Source,
     output: String,
     mode: Mode,
-    baseline: Listing,
+    files: BTreeMap<String, Tracked>,
+    artifacts: Vec<CapturedArtifact>,
+    gaps: Vec<CaptureGap>,
+    failing: bool,
 }
 
-struct Source {
-    root: PathBuf,
-    rules: Vec<(Regex, bool)>,
-    single: bool,
-    newest: Option<String>,
-    top_level: bool,
-    scan_entries: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Entry {
-    size: u64,
-    modified: Option<SystemTime>,
-    identity: Option<(u64, u64)>,
+/// What a Capture Knows About One Source File.
+#[derive(Default)]
+struct Tracked {
+    /// Stream: Where the File Was Read Up To; None Reads It From the Start.
+    cursor: Option<Cursor>,
+    /// Stream: The One Growing Artifact Its Bytes Append To.
+    artifact: Option<GrowingArtifact>,
+    /// Mirror: The Listing of the Last Version Copied Whole.
+    copied: Option<SourceFile>,
 }
 
 /* === Enums === */
 
-/// What a Capture Does to a Selected File's Bytes at Its Final Pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
-    /// Each selected file once, as it is now.
+    /// Every Selected File Once, Whole.
     Copy,
-    /// Bytes written after the baseline: existing files from their baseline length, later files whole.
+    /// New Bytes of Every Selected File Appended to One Growing Artifact per File.
     Stream,
-    /// Each selected file whole, as it is when the capture stops.
+    /// Every New or Changed Selected File Whole, as a New Artifact per Version.
     Mirror,
 }
 
@@ -99,270 +83,274 @@ pub(crate) enum Mode {
 
 /* === Implementations === */
 
-impl Mode {
-    pub(crate) fn of(action: &str, mode: Option<&CaptureMode>) -> Result<Self> {
-        match mode.and_then(|mode| mode.kind.as_ref()) {
-            Some(capture_mode::Kind::Stream(_)) => Ok(Self::Stream),
-            Some(capture_mode::Kind::Mirror(_)) => Ok(Self::Mirror),
-            None => Err(Error::Invalid(format!("{action}: Select Stream or Mirror Capture"))),
-        }
-    }
-}
-
 impl Capture {
-    /// Validates the request, admits its local root and takes the baseline.
-    pub(crate) async fn open(
-        context: &Context, action: &'static str, source: Option<&FileSource>, output: &str, mode: Mode,
-    ) -> Result<Self> {
+    /// Admits the Caller's Source Before the Call Returns: a Stream Starts Existing Files at Their Current End and a Mirror
+    /// Copies the Current Selection.
+    pub(crate) async fn open(context: &Context, action: &'static str, source: Option<Source>, output: String, mode: Mode) -> Result<Self> {
         let caller = context.caller.as_ref().ok_or_else(|| Error::Permission(format!("{action}: Call From a Plugin Execution")))?;
-        caller.check_action_scope(&caller.execution, action)?;
-        let source =
-            source.and_then(|source| source.kind.as_ref()).ok_or_else(|| Error::Invalid(format!("{action}: Select a File Source")))?;
-        let newest = matches!(source, file_source::Kind::Newest(_));
-        let settings = context.captures.settings();
-        let (location, rules, single) = match source {
-            file_source::Kind::File(location) => {
-                let path = local(action, location)?;
-                let name = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .ok_or_else(|| Error::Invalid(format!("{action}: Name a Local File")))?;
-                let parent = path.parent().ok_or_else(|| Error::Invalid(format!("{action}: Name a Local File")))?;
-                let rule = FileRule {
-                    glob: literal(name),
-                    action: FileRuleAction::Include as i32,
-                };
-                (parent.to_path_buf(), vec![rule], true)
-            }
-            file_source::Kind::Tree(selection) | file_source::Kind::Newest(selection) => {
-                let root = selection.root.as_ref().ok_or_else(|| Error::Invalid(format!("{action}: Select the Source Root")))?;
-                (local(action, root)?, selection.rules.clone(), false)
-            }
-        };
-        validate_output(action, output, single)?;
-        let rules = if rules.is_empty() {
-            vec![FileRule {
-                glob: "**".into(),
-                action: FileRuleAction::Include as i32,
-            }]
-        } else {
-            rules
-        };
-        let top_level = single
-            || !rules
-                .iter()
-                .any(|rule| rule.action == FileRuleAction::Include as i32 && (rule.glob.contains('/') || rule.glob.contains("**")));
-        let rules = compile(action, &rules)?;
-        let root = admit_root(action, &location)?;
-        let mut source = Source {
-            root,
-            rules,
-            single,
-            newest: None,
-            top_level,
-            scan_entries: settings.scan_entries,
-        };
-        let listing = source.scan(action).await?;
-        if single && listing.is_empty() {
-            return Err(Error::NotFound(format!("{action}: Name an Existing File")));
-        }
-        if newest {
-            let newest = listing
-                .iter()
-                .max_by(|(left_path, left), (right_path, right)| left.modified.cmp(&right.modified).then_with(|| right_path.cmp(left_path)))
-                .map(|(path, _)| path.clone())
-                .ok_or_else(|| Error::NotFound(format!("{action}: Add a Matching File Before Capturing the Newest")))?;
-            source.newest = Some(newest);
-        }
-        let baseline = if mode == Mode::Stream { source.select(listing) } else { Listing::new() };
-        Ok(Self {
+        let source = sources::source(action, source)?;
+        sources::validate_output(action, &output, source.globs.is_empty())?;
+        let mut capture = Self {
             context: context.clone(),
-            identifier: context.captures.identifier(),
             action,
+            plugin: caller.plugin.name.clone(),
+            execution: caller.execution.clone(),
             source,
-            output: output.to_owned(),
+            output,
             mode,
-            baseline,
-        })
-    }
-    pub(crate) fn identifier(&self) -> u64 {
-        self.identifier
+            files: BTreeMap::new(),
+            artifacts: Vec::new(),
+            gaps: Vec::new(),
+            failing: false,
+        };
+        match mode {
+            Mode::Stream => {
+                for file in capture.list().await? {
+                    let cursor = Cursor {
+                        identity: file.identity,
+                        offset: file.size,
+                    };
+                    capture.files.insert(
+                        file.path,
+                        Tracked {
+                            cursor: Some(cursor),
+                            ..Tracked::default()
+                        },
+                    );
+                }
+            }
+            Mode::Mirror => capture.pass(false).await?,
+            Mode::Copy => {}
+        }
+        Ok(capture)
     }
     pub(crate) fn execution(&self) -> &str {
-        self.context.caller.as_ref().map_or("", |caller| caller.execution.as_str())
+        &self.execution
     }
-    /// Takes the final pass and attaches every captured file to the execution.
-    ///
-    /// Gaps and an early end become execution evidence; what was captured before a failure stays attached.
-    pub(crate) async fn seal(self) -> Result<CapturesStopResponse> {
-        let mut artifacts = Vec::new();
-        let mut gaps = Vec::new();
-        let sealed = self.pass(&mut artifacts, &mut gaps).await;
-        if let Err(error) = &sealed
-            && let Some(caller) = &self.context.caller
-            && let Err(cause) = caller.failure("capture", error)
-        {
-            tracing::warn!(%cause, "Record File Capture Failure");
+    /// Copies Every Selected File Once; a Single-File Source Must Name an Existing File.
+    pub(crate) async fn copy(mut self) -> Result<CapturesCopyResponse> {
+        let single = self.source.globs.is_empty();
+        self.pass(true).await?;
+        if single && self.artifacts.is_empty() {
+            return Err(Error::NotFound(format!("{}: Name an Existing Source File", self.action)));
         }
-        sealed?;
-        Ok(CapturesStopResponse { artifacts, gaps })
+        Ok(CapturesCopyResponse {
+            artifacts: self.artifacts,
+            gaps: self.gaps,
+        })
     }
-    async fn pass(&self, artifacts: &mut Vec<CapturedArtifact>, gaps: &mut Vec<CaptureGap>) -> Result<()> {
-        let settings = self.context.captures.settings();
-        let listing = match self.source.scan(self.action).await {
-            Ok(listing) => self.source.select(listing),
-            Err(Error::NotFound(_)) if self.mode == Mode::Stream => Listing::new(),
-            Err(error) => return Err(error),
+    /// Passes Every Interval Until Stopped or the Host Shuts Down, Then Takes the Final Pass.
+    pub(crate) async fn run(mut self, mut stop: watch::Receiver<bool>, interval: Duration) -> CapturesStopResponse {
+        let host = self.context.host.clone();
+        let mut changes = host.changes();
+        // The Call Already Took the First Pass, So the Next Runs One Interval Later.
+        let mut ticks = tokio::time::interval_at(Instant::now() + interval, interval);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                () = stopped(&mut stop) => break,
+                changed = changes.changed() => if changed.is_err() || host.shutting_down() { break },
+                _ = ticks.tick() => self.live().await,
+            }
+        }
+        self.finish().await
+    }
+    // A Failed Pass Loses Nothing: Cursors Stay Put and the Next Interval Retries, Logging Once per Outage.
+    async fn live(&mut self) {
+        match self.pass(false).await {
+            Ok(()) if self.failing => {
+                self.failing = false;
+                tracing::info!(execution = %self.execution, action = self.action, "File Capture Resumed");
+            }
+            Err(error) if !self.failing => {
+                self.failing = true;
+                tracing::warn!(execution = %self.execution, %error, "File Capture Pass Failed; Retrying Every Interval");
+            }
+            _ => {}
+        }
+    }
+    async fn finish(mut self) -> CapturesStopResponse {
+        if let Err(error) = self.pass(true).await {
+            tracing::warn!(execution = %self.execution, %error, "Final File Capture Pass Failed");
+        }
+        for tracked in mem::take(&mut self.files).into_values() {
+            let Some(artifact) = tracked.artifact else { continue };
+            match artifact.close().await {
+                Ok(closed) => self.artifacts.push(CapturedArtifact {
+                    artifact: closed.filename,
+                    size_bytes: closed.size_bytes,
+                }),
+                // Sealing Closes an Artifact Left Growing With Every Byte It Holds.
+                Err(error) => tracing::warn!(execution = %self.execution, %error, "Close Streamed Artifact"),
+            }
+        }
+        CapturesStopResponse {
+            artifacts: self.artifacts,
+            gaps: self.gaps,
+        }
+    }
+    /// One Pass Over the Current Selection; the Final One Reads Every Stream to Its Current End.
+    async fn pass(&mut self, last: bool) -> Result<()> {
+        let listing = match self.list().await {
+            Ok(listing) => listing,
+            Err(error) => {
+                if last {
+                    self.interrupted(self.files.keys().cloned().collect());
+                }
+                return Err(error);
+            }
         };
-        // Files the Baseline Held That Are Gone Leave a Gap; They Contribute No Bytes.
-        for (path, before) in &self.baseline {
-            if !listing.contains_key(path) {
-                self.gap(gaps, path, before.size, CaptureGapReason::Vanished)?;
+        // A File Leaving a Newest Selection Still Exists; Any Other Leaving Stream File Vanished.
+        if self.mode == Mode::Stream && !self.source.newest {
+            let listed = listing.iter().map(|file| file.path.as_str()).collect::<BTreeSet<_>>();
+            let gone = self.files.keys().filter(|path| !listed.contains(path.as_str())).cloned().collect::<Vec<_>>();
+            for path in gone {
+                self.vanished(&path)?;
             }
         }
-        if listing.len() > settings.maximum_files {
-            return Err(Error::Bound(format!("{}: Narrow the Source Rules or Raise the Host's Capture File Limit", self.action)));
-        }
-        let mut captured = 0_u64;
-        for (path, entry) in &listing {
-            let offset = match (self.mode, self.baseline.get(path)) {
-                (Mode::Stream, Some(before)) if before.identity.is_some() && before.identity != entry.identity => {
-                    self.gap(gaps, path, before.size, CaptureGapReason::Replaced)?;
-                    0
-                }
-                (Mode::Stream, Some(before)) if entry.size < before.size => {
-                    self.gap(gaps, path, before.size, CaptureGapReason::Truncated)?;
-                    0
-                }
-                (Mode::Stream, Some(before)) if entry.size == before.size => continue,
-                (Mode::Stream, Some(before)) => before.size,
-                _ => 0,
+        let mut failure = None;
+        for file in listing {
+            let taken = match self.mode {
+                Mode::Stream => self.stream(&file, last).await,
+                Mode::Copy | Mode::Mirror => self.version(&file).await,
             };
-            let length = entry.size - offset;
-            captured = captured.saturating_add(length);
-            if captured > settings.maximum_bytes {
-                return Err(Error::Bound(format!("{}: Narrow the Source Rules or Raise the Host's Capture Byte Limit", self.action)));
+            if let Err(error) = taken {
+                if last {
+                    self.interrupted(vec![file.path.clone()]);
+                }
+                failure.get_or_insert(error);
             }
-            artifacts.push(self.attach(path, offset, length).await?);
+        }
+        failure.map_or(Ok(()), Err)
+    }
+    // Appends the File's New Bytes; Truncation and Replacement Restart It at Offset 0 Behind a Gap.
+    async fn stream(&mut self, file: &SourceFile, last: bool) -> Result<()> {
+        let name = sources::artifact_name(self.action, &self.output, &file.path)?;
+        let limit = self.limit();
+        loop {
+            let cursor = self.files.get(&file.path).and_then(|tracked| tracked.cursor.clone());
+            let chunk = self.read(file, cursor.as_ref()).await?;
+            match (chunk.change, &cursor) {
+                (Some(Change::Vanished), _) => return self.vanished(&file.path),
+                (Some(change), Some(cursor)) => self.gap(&name, cursor.offset, sources::reason(change)),
+                _ => {}
+            }
+            let read = chunk.data.len() as u64;
+            let tracked = self.files.entry(file.path.clone()).or_default();
+            if !chunk.data.is_empty() {
+                let artifact = match &mut tracked.artifact {
+                    Some(artifact) => artifact,
+                    None => tracked.artifact.insert(open(&self.context, &self.execution, &name).await?),
+                };
+                artifact.append(&chunk.data).await?;
+            }
+            tracked.cursor = Some(chunk.cursor);
+            if !last || read < limit {
+                return Ok(());
+            }
+        }
+    }
+    // Copies a New or Changed File Whole as Its Own Complete Artifact; a Change Mid-Copy Ends That Version Early.
+    async fn version(&mut self, file: &SourceFile) -> Result<()> {
+        if self.files.get(&file.path).and_then(|tracked| tracked.copied.as_ref()) == Some(file) {
+            return Ok(());
+        }
+        let name = sources::artifact_name(self.action, &self.output, &file.path)?;
+        let limit = self.limit();
+        let mut artifact = None;
+        let mut cursor: Option<Cursor> = None;
+        let copied = loop {
+            let chunk = match self.read(file, cursor.as_ref()).await {
+                Ok(chunk) => chunk,
+                Err(error) => {
+                    if let Some(artifact) = artifact {
+                        let offset = cursor.map_or(0, |cursor| cursor.offset);
+                        self.close(artifact).await?;
+                        self.gap(&name, offset, CaptureGapReason::Interrupted);
+                    }
+                    return Err(error);
+                }
+            };
+            if let Some(change) = chunk.change {
+                // A File Gone Before Its First Byte Is Simply Not Selected.
+                if let Some(cursor) = &cursor {
+                    self.gap(&name, cursor.offset, sources::reason(change));
+                }
+                break false;
+            }
+            let artifact = match &mut artifact {
+                Some(artifact) => artifact,
+                None => artifact.insert(open(&self.context, &self.execution, &name).await?),
+            };
+            artifact.append(&chunk.data).await?;
+            let read = chunk.data.len() as u64;
+            cursor = Some(chunk.cursor);
+            if read < limit {
+                break true;
+            }
+        };
+        if let Some(artifact) = artifact {
+            self.close(artifact).await?;
+        }
+        if copied && self.mode == Mode::Mirror {
+            self.files.entry(file.path.clone()).or_default().copied = Some(file.clone());
         }
         Ok(())
     }
-    fn gap(&self, gaps: &mut Vec<CaptureGap>, path: &str, offset: u64, reason: CaptureGapReason) -> Result<()> {
+    async fn close(&mut self, artifact: GrowingArtifact) -> Result<()> {
+        let closed = artifact.close().await?;
+        self.artifacts.push(CapturedArtifact {
+            artifact: closed.filename,
+            size_bytes: closed.size_bytes,
+        });
+        Ok(())
+    }
+    // A Stream File Vanishes Once: Its Cursor Clears, So It Restarts From 0 If It Appears Again.
+    fn vanished(&mut self, path: &str) -> Result<()> {
+        let Some(cursor) = self.files.get_mut(path).and_then(|tracked| tracked.cursor.take()) else { return Ok(()) };
+        let name = sources::artifact_name(self.action, &self.output, path)?;
+        self.gap(&name, cursor.offset, CaptureGapReason::Vanished);
+        Ok(())
+    }
+    // A Final Pass That Could Not Read a Stream File Leaves Its Bytes Past the Cursor Uncaptured.
+    fn interrupted(&mut self, paths: Vec<String>) {
+        for path in paths {
+            let Some(offset) = self.files.get(&path).and_then(|tracked| tracked.cursor.as_ref()).map(|cursor| cursor.offset) else {
+                continue;
+            };
+            if let Ok(name) = sources::artifact_name(self.action, &self.output, &path) {
+                self.gap(&name, offset, CaptureGapReason::Interrupted);
+            }
+        }
+    }
+    /// Records a Gap as `capture:gap` Evidence and in the Result.
+    fn gap(&mut self, path: &str, offset: u64, reason: CaptureGapReason) {
         let gap = CaptureGap {
             path: path.to_owned(),
             offset,
             reason: reason as i32,
         };
-        if let Some(caller) = &self.context.caller {
-            caller.evidence("capture:gap", gap.encode_to_vec(), None)?;
+        if let Some(caller) = &self.context.caller
+            && let Err(error) = caller.evidence("capture:gap", gap.encode_to_vec(), None)
+        {
+            tracing::warn!(execution = %self.execution, %error, "Record File Capture Gap");
         }
-        gaps.push(gap);
-        Ok(())
+        self.gaps.push(gap);
     }
-    // Uploads One Byte Range Through the Native File Path, Then Names It in the Execution.
-    async fn attach(&self, path: &str, offset: u64, length: u64) -> Result<CapturedArtifact> {
-        let context = &self.context;
-        let name = if self.source.single {
-            self.output.clone()
-        } else if self.output.is_empty() {
-            path.to_owned()
-        } else {
-            format!("{}/{path}", self.output)
-        };
-        let request = |step: &str| format!("capture/{}/{name}/{step}", self.identifier);
-        let created = uploads::create::handle(
-            context,
-            UploadsCreateRequest {
-                metadata: Some(FileMetadata {
-                    id: String::new(),
-                    scope: None,
-                    media_type: media_type(&name).into(),
-                    expected_length: Some(length),
-                    expected_sha256: None,
-                }),
-                request_id: request("create"),
-            },
-        )
-        .await?;
-        let upload = created.upload.ok_or_else(|| Error::Precondition(format!("{}: Return the Native Upload", self.action)))?;
-        let file = self.source.root.join(path);
-        let transferred = async {
-            let mut digest = Sha256::new();
-            let mut written = 0_u64;
-            while written < length {
-                let count = (length - written).min(created.chunk_bytes.max(1));
-                let data = read(self.action, &file, offset + written, count).await?;
-                digest.update(&data);
-                uploads::append::handle(
-                    context,
-                    UploadsAppendRequest {
-                        upload: Some(upload.clone()),
-                        offset: written,
-                        data,
-                        request_id: request(&format!("append/{written}")),
-                    },
-                )
-                .await?;
-                written += count;
-            }
-            let published = uploads::publish::handle(
-                context,
-                UploadsPublishRequest {
-                    upload: Some(upload.clone()),
-                    length,
-                    sha256: digest.finalize().to_vec(),
-                    request_id: request("publish"),
-                },
-            )
-            .await?;
-            published.upload.ok_or_else(|| Error::Precondition(format!("{}: Return the Published File", self.action)))
+    async fn list(&self) -> Result<Vec<SourceFile>> {
+        let captures = &self.context.captures;
+        let files = captures.sources().list(&self.plugin, &self.source).await.map_err(|error| sources::failure(self.action, error))?;
+        if files.len() > captures.settings().maximum_files {
+            return Err(Error::Bound(format!("{}: Narrow the Source Globs or Raise the Host's Capture File Limit", self.action)));
         }
-        .await;
-        let reference = match transferred {
-            Ok(reference) => reference,
-            Err(error) => {
-                let removal = UploadsDeleteRequest {
-                    upload: Some(upload),
-                    request_id: request("delete"),
-                };
-                if let Err(cleanup) = uploads::delete::handle(context, removal).await {
-                    tracing::warn!(%cleanup, "Remove Failed Capture Upload");
-                }
-                return Err(error);
-            }
-        };
-        artifacts::create::handle(
-            context,
-            ArtifactsCreateRequest {
-                file: Some(reference),
-                scope: None,
-                filename: name.clone(),
-                content_type: media_type(&name).into(),
-                request_id: request("artifact"),
-                metadata: None,
-            },
-        )
-        .await?;
-        Ok(CapturedArtifact { artifact: name, size_bytes: length })
+        Ok(files)
     }
-}
-
-impl Source {
-    async fn scan(&self, action: &'static str) -> Result<Listing> {
-        let root = self.root.clone();
-        let rules = self.rules.clone();
-        let depth = if self.top_level { 1 } else { usize::MAX };
-        let limit = self.scan_entries;
-        tokio::task::spawn_blocking(move || walk(action, &root, &rules, depth, limit))
-            .await
-            .map_err(|error| Error::Unavailable(format!("{action}: Retry the Directory Scan: {error}")))?
+    async fn read(&self, file: &SourceFile, cursor: Option<&Cursor>) -> Result<Chunk> {
+        let read = self.context.captures.sources().read_since(&self.plugin, &self.source, file, cursor, self.limit());
+        read.await.map_err(|error| sources::failure(self.action, error))
     }
-    // Newest Follows Its Selected Path; Other Sources Keep Every Match.
-    fn select(&self, mut listing: Listing) -> Listing {
-        if let Some(newest) = &self.newest {
-            listing.retain(|path, _| path == newest);
-        }
-        listing
+    fn limit(&self) -> u64 {
+        self.context.captures.settings().read_limit_bytes.max(1)
     }
 }
 
@@ -370,252 +358,17 @@ impl Source {
 
 /* === Private Functions === */
 
-fn local(action: &str, location: &FileLocation) -> Result<PathBuf> {
-    match location.kind.as_ref() {
-        Some(file_location::Kind::Local(path)) => {
-            let path = PathBuf::from(path);
-            if !path.is_absolute() {
-                return Err(Error::Invalid(format!("{action}: Name an Absolute Local Path")));
-            }
-            Ok(path)
-        }
-        Some(file_location::Kind::Ftp(_)) => {
-            Err(Error::Unimplemented(format!("{action}: FTP and FTPS Capture Is Deferred; Capture a Local Directory Instead")))
-        }
-        None => Err(Error::Invalid(format!("{action}: Select a Local Path"))),
-    }
+// Ends Once the Capture Is Told to Stop or Its Registry Entry Is Gone.
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
-// The Source Root Is an Existing Directory, Resolved Through Its Links.
-fn admit_root(action: &str, root: &Path) -> Result<PathBuf> {
-    let resolved = std::fs::canonicalize(root).map_err(|error| match error.kind() {
-        std::io::ErrorKind::NotFound => Error::NotFound(format!("{action}: Name an Existing Source Directory")),
-        _ => Error::Unavailable(format!("{action}: Make the Source Directory Readable: {error}")),
-    })?;
-    if !resolved.is_dir() {
-        return Err(Error::Invalid(format!("{action}: Name a Source Directory")));
-    }
-    Ok(resolved)
-}
-
-fn walk(action: &str, root: &Path, rules: &[(Regex, bool)], depth: usize, limit: usize) -> Result<Listing> {
-    let mut listing = Listing::new();
-    let mut pending = vec![(root.to_path_buf(), String::new(), 1_usize)];
-    let mut visited = 0_usize;
-    while let Some((directory, prefix, level)) = pending.pop() {
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound && level > 1 => continue,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Err(Error::NotFound(format!("{action}: Name an Existing Source Directory")));
-            }
-            Err(error) => return Err(Error::Unavailable(format!("{action}: Make the Source Directory Readable: {error}"))),
-        };
-        for entry in entries {
-            visited += 1;
-            if visited > limit {
-                return Err(Error::Bound(format!("{action}: Narrow the Source Directory to Fewer Entries")));
-            }
-            // A Concurrently Removed Entry Is Simply Absent from This Pass.
-            let Ok(entry) = entry else { continue };
-            let Ok(metadata) = std::fs::symlink_metadata(entry.path()) else { continue };
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
-            let relative = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
-            if metadata.is_dir() {
-                if level < depth {
-                    pending.push((entry.path(), relative, level + 1));
-                }
-                continue;
-            }
-            if !metadata.is_file() || !matches(rules, &relative) {
-                continue;
-            }
-            listing.insert(
-                relative,
-                Entry {
-                    size: metadata.len(),
-                    modified: metadata.modified().ok(),
-                    identity: identity(&metadata),
-                },
-            );
-        }
-    }
-    Ok(listing)
-}
-
-// The Last Matching Rule Wins.
-fn matches(rules: &[(Regex, bool)], relative: &str) -> bool {
-    rules.iter().rev().find(|(glob, _)| glob.is_match(relative)).is_some_and(|(_, include)| *include)
-}
-
-fn compile(action: &str, rules: &[FileRule]) -> Result<Vec<(Regex, bool)>> {
-    if rules.len() > MAX_RULES || !rules.iter().any(|rule| rule.action == FileRuleAction::Include as i32) {
-        return Err(Error::Invalid(format!("{action}: Supply 1 to {MAX_RULES} Rules With at Least One Include")));
-    }
-    let mut compiled = Vec::with_capacity(rules.len());
-    for rule in rules {
-        let include = match FileRuleAction::try_from(rule.action) {
-            Ok(FileRuleAction::Include) => true,
-            Ok(FileRuleAction::Exclude) => false,
-            _ => return Err(Error::Invalid(format!("{action}: Choose Include or Exclude for Every Rule"))),
-        };
-        if rule.glob.is_empty() || rule.glob.len() > MAX_GLOB_BYTES || rule.glob.starts_with('/') || rule.glob.contains('\\') {
-            return Err(Error::Invalid(format!("{action}: Write Rule Globs as Relative Forward-Slash Paths")));
-        }
-        let pattern = glob(&rule.glob).ok_or_else(|| Error::Invalid(format!("{action}: Close Every Character Class in Rule Globs")))?;
-        let pattern = Regex::new(&pattern).map_err(|error| Error::Invalid(format!("{action}: Correct the Rule Glob: {error}")))?;
-        compiled.push((pattern, include));
-    }
-    Ok(compiled)
-}
-
-// `*` and `?` stay within one segment, `**` spans segments and `[...]` selects one character.
-fn glob(pattern: &str) -> Option<String> {
-    let characters = pattern.chars().collect::<Vec<_>>();
-    let mut expression = String::from("^");
-    let mut index = 0;
-    while index < characters.len() {
-        match characters[index] {
-            '*' if characters.get(index + 1) == Some(&'*') => {
-                if characters.get(index + 2) == Some(&'/') {
-                    expression.push_str("(?:.*/)?");
-                    index += 3;
-                } else {
-                    expression.push_str(".*");
-                    index += 2;
-                }
-                continue;
-            }
-            '*' => expression.push_str("[^/]*"),
-            '?' => expression.push_str("[^/]"),
-            '[' => {
-                let end = characters[index + 1..].iter().position(|character| *character == ']')? + index + 1;
-                let mut class = characters[index + 1..end].iter().collect::<String>();
-                let negated = class.starts_with('!');
-                if negated {
-                    class.remove(0);
-                }
-                let class = class.replace('\\', "\\\\").replace('[', "\\[").replace('^', "\\^");
-                expression.push_str(&format!("[{}{class}]", if negated { "^" } else { "" }));
-                index = end;
-            }
-            character => expression.push_str(&regex::escape(&character.to_string())),
-        }
-        index += 1;
-    }
-    expression.push('$');
-    Some(expression)
-}
-
-// A Glob Matching Exactly This Name: Every Metacharacter in Its Own Class.
-fn literal(name: &str) -> String {
-    name.chars()
-        .map(|character| match character {
-            '*' | '?' | '[' | ']' => format!("[{character}]"),
-            other => other.to_string(),
-        })
-        .collect()
-}
-
-fn validate_output(action: &str, output: &str, single: bool) -> Result<()> {
-    if output.is_empty() && !single {
-        return Ok(());
-    }
-    let valid = !output.is_empty()
-        && !output.contains(['\\', ':'])
-        && output.split('/').all(|segment| !segment.is_empty() && segment != "." && segment != "..");
-    if !valid {
-        return Err(Error::Invalid(format!("{action}: Name the Output as a Relative Forward-Slash Path Without Traversal")));
-    }
-    Ok(())
-}
-
-async fn read(action: &'static str, path: &Path, offset: u64, length: u64) -> Result<Vec<u8>> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        let failure = |error: std::io::Error| Error::Unavailable(format!("{action}: Keep the Captured File Readable: {error}"));
-        let mut file = std::fs::File::open(&path).map_err(failure)?;
-        file.seek(SeekFrom::Start(offset)).map_err(failure)?;
-        let mut data = Vec::with_capacity(length as usize);
-        file.take(length).read_to_end(&mut data).map_err(failure)?;
-        if (data.len() as u64) < length {
-            return Err(Error::Conflict(format!("{action}: Keep the Captured File From Shrinking While It Is Read")));
-        }
-        Ok(data)
-    })
-    .await
-    .map_err(|error| Error::Unavailable(format!("{action}: Retry the File Read: {error}")))?
-}
-
-fn media_type(name: &str) -> &'static str {
-    match name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).as_deref() {
-        Some("log" | "txt") => "text/plain",
-        Some("csv") => "text/csv",
-        Some("json") => "application/json",
-        Some("xml") => "application/xml",
-        Some("zip") => "application/zip",
-        _ => "application/octet-stream",
-    }
-}
-
-#[cfg(unix)]
-fn identity(metadata: &std::fs::Metadata) -> Option<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    Some((metadata.dev(), metadata.ino()))
-}
-
-// Windows Exposes No Stable File Index Here; Creation Time Distinguishes a Replacement.
-#[cfg(not(unix))]
-fn identity(metadata: &std::fs::Metadata) -> Option<(u64, u64)> {
-    let created = metadata.created().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    Some((created.as_secs(), u64::from(created.subsec_nanos())))
+async fn open(context: &Context, execution: &str, name: &str) -> Result<GrowingArtifact> {
+    let scope = ArtifactScope {
+        execution_id: Some(execution.to_owned()),
+        ..Default::default()
+    };
+    growing::open_artifact(context, scope, name, sources::media_type(name)).await
 }
 
 /* === Tests === */
-
-#[cfg(test)]
-mod tests {
-    use super::{admit_root, glob, matches, validate_output};
-    use crate::Error;
-    use regex::Regex;
-
-    fn rules(rules: &[(&str, bool)]) -> Vec<(Regex, bool)> {
-        rules.iter().map(|(pattern, include)| (Regex::new(&glob(pattern).unwrap()).unwrap(), *include)).collect()
-    }
-
-    #[test]
-    fn rules_select_depth_and_the_last_matching_rule_wins() {
-        let top = rules(&[("*.log", true)]);
-        assert!(matches(&top, "device.log"));
-        assert!(!matches(&top, "nested/device.log"));
-        let deep = rules(&[("**/*.log", true), ("archive/**", false)]);
-        assert!(matches(&deep, "device.log"));
-        assert!(matches(&deep, "nested/device.log"));
-        assert!(!matches(&deep, "archive/device.log"));
-        let classes = rules(&[("run[0-9].bin", true), ("run[!0-4].bin", false)]);
-        assert!(matches(&classes, "run3.bin"));
-        assert!(!matches(&classes, "run7.bin"));
-        assert!(glob("run[0-9.bin").is_none());
-    }
-
-    #[test]
-    fn sources_resolve_to_existing_directories() {
-        let source = tempfile::tempdir().unwrap();
-        std::fs::create_dir(source.path().join("device")).unwrap();
-        std::fs::write(source.path().join("device.log"), b"").unwrap();
-        let resolved = admit_root("Capture", &source.path().join("device/../device")).unwrap();
-        assert_eq!(resolved, std::fs::canonicalize(source.path().join("device")).unwrap());
-        assert!(matches!(admit_root("Capture", &source.path().join("device.log")), Err(Error::Invalid(_))));
-        assert!(matches!(admit_root("Capture", &source.path().join("missing")), Err(Error::NotFound(_))));
-    }
-
-    #[test]
-    fn outputs_stay_relative_and_within_the_execution() {
-        assert!(validate_output("Capture", "", false).is_ok());
-        assert!(validate_output("Capture", "device/logs", false).is_ok());
-        assert!(validate_output("Capture", "", true).is_err());
-        for invalid in ["/absolute", "a/../b", "a//b", "c:\\device", "./device"] {
-            assert!(validate_output("Capture", invalid, false).is_err(), "{invalid}");
-        }
-    }
-}

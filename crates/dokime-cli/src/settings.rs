@@ -79,7 +79,8 @@ pub(crate) struct Settings {
     pub max_cases: NonZeroUsize,
     pub page_items: NonZeroUsize,
     pub capture_files: NonZeroUsize,
-    pub capture_bytes: NonZeroU64,
+    /// Bytes One Capture or Follow Pass Reads From One File.
+    pub capture_read_bytes: NonZeroU64,
     pub captures: NonZeroUsize,
     /// The Prefix of the Host's Native Credentials; Default `dokime`.
     pub credential_namespace: String,
@@ -116,7 +117,7 @@ impl Default for Settings {
             max_cases: NonZeroUsize::new(1000).unwrap(),
             page_items: NonZeroUsize::new(1000).unwrap(),
             capture_files: NonZeroUsize::new(CaptureSettings::default().maximum_files).unwrap(),
-            capture_bytes: NonZeroU64::new(CaptureSettings::default().maximum_bytes).unwrap(),
+            capture_read_bytes: NonZeroU64::new(CaptureSettings::default().read_limit_bytes).unwrap(),
             captures: NonZeroUsize::new(CaptureSettings::default().maximum_captures).unwrap(),
             credential_namespace: CredentialNamespace::DEFAULT.into(),
         }
@@ -179,9 +180,8 @@ impl Settings {
             },
             capture: CaptureSettings {
                 maximum_files: self.capture_files.get(),
-                maximum_bytes: self.capture_bytes.get(),
+                read_limit_bytes: self.capture_read_bytes.get(),
                 maximum_captures: self.captures.get(),
-                ..CaptureSettings::default()
             },
         })
     }

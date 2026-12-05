@@ -111,8 +111,8 @@ dokime-protocol = { path = "../../../../crates/dokime-protocol" }
 dokime-runtime = { path = "../../../../crates/dokime-runtime" }
 
 # Library
-harmos-protocol = { version = "0.1.17" }
-harmos-runtime = { version = "0.1.17", default-features = false, features = ["grpc"] }
+harmos-protocol = { version = "0.1.20" }
+harmos-runtime = { version = "0.1.20", default-features = false, features = ["grpc"] }
 
 # Error Handling
 
@@ -171,6 +171,13 @@ path = "../integration/main.rs"
 # === Lints === #
 
 # === Profiles === #
+
+# Keep Development Plugin Binaries Within the Bundle File Bound While Retaining Story Source Locations.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 # === Patches === #
 

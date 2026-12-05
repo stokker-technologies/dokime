@@ -276,8 +276,6 @@ class Client:
                         identity,
                     )
                     answered.add(prompt.prompt_id)
-        except AioRpcError as error:
-            raise transport_error("prompts.watch", error) from error
         finally:
             await watch.aclose()
 
@@ -769,6 +767,7 @@ class Cycle:
                 CycleOrder(),
             ),
             self._client._reconnect_timeout,
+            request_id=identity,
         )
         try:
             async for frame in watch:
@@ -783,8 +782,6 @@ class Cycle:
                 if cycle.sealed and cycle.phase == CYCLE_PHASE_SEALED:
                     return
             raise invalid("cycles.seal", "Cycle Observation Closed Before Seal Settlement", request_id=identity)
-        except AioRpcError as error:
-            raise transport_error("cycles.seal", error, identity) from error
         finally:
             await watch.aclose()
 
@@ -907,8 +904,6 @@ class Execution:
                 if progress.sealed:
                     return
             raise invalid("executions.progress.watch", "Execution Observation Closed Without Sealed State")
-        except AioRpcError as error:
-            raise transport_error("executions.progress.watch", error) from error
         finally:
             await watch.aclose()
 

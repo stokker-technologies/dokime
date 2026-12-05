@@ -1464,66 +1464,6 @@ pub struct TraceabilityEntry {
     pub unit: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FileSource {
-    #[prost(oneof = "file_source::Kind", tags = "1, 2, 3")]
-    pub kind: ::core::option::Option<file_source::Kind>,
-}
-/// Nested message and enum types in `FileSource`.
-pub mod file_source {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(message, tag = "1")]
-        File(super::FileLocation),
-        #[prost(message, tag = "2")]
-        Tree(super::FileSelection),
-        #[prost(message, tag = "3")]
-        Newest(super::FileSelection),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FileLocation {
-    #[prost(oneof = "file_location::Kind", tags = "1, 2")]
-    pub kind: ::core::option::Option<file_location::Kind>,
-}
-/// Nested message and enum types in `FileLocation`.
-pub mod file_location {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(string, tag = "1")]
-        Local(::prost::alloc::string::String),
-        #[prost(message, tag = "2")]
-        Ftp(super::FtpLocation),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FtpLocation {
-    #[prost(string, tag = "1")]
-    pub url: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "2")]
-    pub secret_id: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FileSelection {
-    #[prost(message, optional, tag = "1")]
-    pub root: ::core::option::Option<FileLocation>,
-    #[prost(message, repeated, tag = "2")]
-    pub rules: ::prost::alloc::vec::Vec<FileRule>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FileRule {
-    #[prost(string, tag = "1")]
-    pub glob: ::prost::alloc::string::String,
-    #[prost(enumeration = "FileRuleAction", tag = "2")]
-    pub action: i32,
-}
-#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CapturedArtifact {
     #[prost(string, tag = "1")]
@@ -1540,36 +1480,6 @@ pub struct CaptureGap {
     pub offset: u64,
     #[prost(enumeration = "CaptureGapReason", tag = "3")]
     pub reason: i32,
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum FileRuleAction {
-    Unspecified = 0,
-    Include = 1,
-    Exclude = 2,
-}
-impl FileRuleAction {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "FILE_RULE_ACTION_UNSPECIFIED",
-            Self::Include => "FILE_RULE_ACTION_INCLUDE",
-            Self::Exclude => "FILE_RULE_ACTION_EXCLUDE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "FILE_RULE_ACTION_UNSPECIFIED" => Some(Self::Unspecified),
-            "FILE_RULE_ACTION_INCLUDE" => Some(Self::Include),
-            "FILE_RULE_ACTION_EXCLUDE" => Some(Self::Exclude),
-            _ => None,
-        }
-    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

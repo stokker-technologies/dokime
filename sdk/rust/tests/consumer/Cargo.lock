@@ -756,6 +756,7 @@ dependencies = [
  "prost",
  "prost-reflect",
  "prost-types",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -1240,9 +1241,9 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fb985381a5b34d5bc0b6111dd6c0529d1c7b12b723e95cc8326feb231061270"
+checksum = "5d7c4dcc1580debb070dd104f5aa944fa0f0e9c530ea9379bed41860140d7f22"
 dependencies = [
  "bytes",
  "futures-core",
@@ -1263,9 +1264,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb122070f74b9f638799220a8450fa680c1c8d3c852bbd35ce3b2cb20401560f"
+checksum = "baa23cd2660d6774c876c72a096fcb7329e517b6110a2848afac81ecb95c412e"
 dependencies = [
  "harmos-protocol",
  "harmos-sdk-derive",
@@ -1283,9 +1284,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75b8ad066161c05d7bd5c2c5dc33d0fb90f3d387f8d1e13d55f0700860778055"
+checksum = "f8ca7a83f06de4d9b0e355dae286bf244ba8d81a243c4a653853ae1fda39a841"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -1310,9 +1311,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f15d46e30a54a74a1e9a3c4dd34fdf8fddf695335168b8023e1691688ea65646"
+checksum = "9de4e312f119ddca7cc307b55181bc05a49b415d4e5496d41a64954fe0ef0831"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -1329,10 +1330,11 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c57aab3180219bc870f304f43a8715e2253449ffe6039250c4df76bec16bc870"
+checksum = "66a397e86d2c58ea7057cb271b8da5e3032cd624b76cca248ecca8f0d6a25de0"
 dependencies = [
+ "globset",
  "prost",
  "prost-reflect",
  "prost-types",
@@ -1341,13 +1343,14 @@ dependencies = [
  "thiserror",
  "tonic",
  "tonic-prost",
+ "winapi-util",
 ]
 
 [[package]]
 name = "harmos-query"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d285ad2afd523841cd148ef5add55da4a485772d1f617c69708a8e23e1c6b85d"
+checksum = "ec0d69e3212606f0ebf7b703aba85b06206acb1613dad8e66d1b39ef047189b5"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -1369,9 +1372,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "49314b2f149cbd129483a1edfd7d9c8c1d75028a1a4775e541755011f043aa49"
+checksum = "7b80a415f023c587c0c5eb83b0640338e3a178a7ef5a7246389103e2a497c652"
 dependencies = [
  "bytes",
  "futures-core",
@@ -1411,9 +1414,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e885f661908414fb098632344880bd2f469550b025e525f3420bc20cccd719e2"
+checksum = "1e884e1a5d1d036007f32c40657f19b2c8d8ea6e83815a74bd6e9b898a25ec32"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1424,15 +1427,16 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.17"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81077cc112fc25fe319532eaf8a26961e9e62ead4e87da567abe1af2cf958fd6"
+checksum = "d5ac75427363475c0641c7c681c938a0e3e026db1f094af229705cd53557ce55"
 dependencies = [
  "arrow-array",
  "arrow-data",
  "arrow-schema",
  "arrow-select",
  "base64 0.23.1",
+ "bytes",
  "futures-util",
  "getrandom 0.4.3",
  "globset",
@@ -1445,6 +1449,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "suppaftp",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1853,6 +1858,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jiff"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "jni"
 version = "0.22.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1961,6 +2001,29 @@ checksum = "07293a4e297ac234359b510362495713f75ea345d5307140414f20c69ffeb087"
 dependencies = [
  "bitflags",
  "libc",
+]
+
+[[package]]
+name = "lazy-regex"
+version = "3.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0a2cce8a22920a29fdcc8c9170aa5d29edd9fbcf8bea856e24c2cb1c2419f67"
+dependencies = [
+ "lazy-regex-proc_macros",
+ "once_cell",
+ "regex",
+]
+
+[[package]]
+name = "lazy-regex-proc_macros"
+version = "3.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f1e4b1f1d8c71edb4ff2b2150ec4606445fd2ddf67ddc097655daf59286baa6"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "regex",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2370,6 +2433,21 @@ dependencies = [
  "pin-project-lite",
  "rustix",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
 ]
 
 [[package]]
@@ -2985,6 +3063,23 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+
+[[package]]
+name = "suppaftp"
+version = "13.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e378a4b12a2879eb3949d64f529ca1e6039cfe9d965d0015b2f647f18843e24"
+dependencies = [
+ "async-trait",
+ "jiff",
+ "lazy-regex",
+ "log",
+ "pin-project",
+ "rustls-pki-types",
+ "thiserror",
+ "tokio",
+ "tokio-rustls",
+]
 
 [[package]]
 name = "syn"

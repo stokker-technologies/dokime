@@ -437,9 +437,13 @@ Plugin &Plugin::context_operations() {
   registrar.add(HostOperation::FilesUploadsAppend);
   registrar.add(HostOperation::FilesUploadsPublish);
   registrar.add(HostOperation::FilesUploadsDelete);
-  registrar.add(HostOperation::FilesCapture);
-  registrar.add(HostOperation::FilesCapturesStart);
+  registrar.add(HostOperation::FilesCapturesCopy);
+  registrar.add(HostOperation::FilesCapturesStream);
+  registrar.add(HostOperation::FilesCapturesMirror);
   registrar.add(HostOperation::FilesCapturesStop);
+  registrar.add(HostOperation::FilesFollowsOpen);
+  registrar.add(HostOperation::FilesFollowsRead);
+  registrar.add(HostOperation::FilesFollowsClose);
   registrar.add(HostOperation::PromptsCreate);
   registrar.add(HostOperation::PluginsSettingsList);
   registrar.add(HostOperation::SecretsGet);

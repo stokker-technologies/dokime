@@ -18,41 +18,6 @@ option csharp_namespace = "Dokime";
 
 // === Resources === //
 
-// FileSource value owned by this resource.
-message FileSource {
-  oneof kind {
-    .dokime.model.v1.FileLocation file = 1;
-    .dokime.model.v1.FileSelection tree = 2;
-    .dokime.model.v1.FileSelection newest = 3;
-  }
-}
-
-// FileLocation value owned by this resource.
-message FileLocation {
-  oneof kind {
-    string local = 1;
-    .dokime.model.v1.FtpLocation ftp = 2;
-  }
-}
-
-// FtpLocation value owned by this resource.
-message FtpLocation {
-  string url = 1;
-  optional string secret_id = 2;
-}
-
-// FileSelection value owned by this resource.
-message FileSelection {
-  .dokime.model.v1.FileLocation root = 1;
-  repeated .dokime.model.v1.FileRule rules = 2;
-}
-
-// FileRule value owned by this resource.
-message FileRule {
-  string glob = 1;
-  .dokime.model.v1.FileRuleAction action = 2;
-}
-
 // CapturedArtifact value owned by this resource.
 message CapturedArtifact {
   string artifact = 1;
@@ -67,13 +32,6 @@ message CaptureGap {
 }
 
 // === Enums === //
-
-// FileRuleAction choices.
-enum FileRuleAction {
-  FILE_RULE_ACTION_UNSPECIFIED = 0;
-  FILE_RULE_ACTION_INCLUDE = 1;
-  FILE_RULE_ACTION_EXCLUDE = 2;
-}
 
 // CaptureGapReason choices.
 enum CaptureGapReason {

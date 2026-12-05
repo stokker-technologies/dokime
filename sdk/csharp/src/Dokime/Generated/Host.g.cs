@@ -33,8 +33,13 @@ internal enum HostOperation
   EvidenceStatistics,
   ExecutionsProgressGet,
   ExecutionsProgressSet,
-  FilesCapturesStart,
+  FilesCapturesCopy,
+  FilesCapturesStream,
+  FilesCapturesMirror,
   FilesCapturesStop,
+  FilesFollowsOpen,
+  FilesFollowsRead,
+  FilesFollowsClose,
   FilesUploadsCreate,
   FilesUploadsGet,
   FilesUploadsResume,
@@ -45,7 +50,6 @@ internal enum HostOperation
   FilesRead,
   FilesWatch,
   FilesDelete,
-  FilesCapture,
   PromptsCreate,
   SecretsGet,
   InvocationsGet,
@@ -74,8 +78,13 @@ internal static class HostContracts
   internal static readonly Operation<global::Dokime.Clients.EvidenceStatisticsRequest, global::Dokime.Clients.EvidenceStatisticsResponse> EvidenceStatistics = new("dokime.host.v1.Evidence/Statistics", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.ExecutionsResources.ProgressGetRequest, global::Dokime.Clients.ExecutionsResources.ProgressGetResponse> ExecutionsProgressGet = new("dokime.host.v1.executions.Progress/Get", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.ExecutionsResources.ProgressSetRequest, global::Dokime.Clients.ExecutionsResources.ProgressSetResponse> ExecutionsProgressSet = new("dokime.host.v1.executions.Progress/Set", Visibility.Public, watch: false);
-  internal static readonly Operation<global::Dokime.Clients.FilesResources.CapturesStartRequest, global::Dokime.Clients.FilesResources.CapturesStartResponse> FilesCapturesStart = new("dokime.host.v1.files.Captures/Start", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.FilesResources.CapturesCopyRequest, global::Dokime.Clients.FilesResources.CapturesCopyResponse> FilesCapturesCopy = new("dokime.host.v1.files.Captures/Copy", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.FilesResources.CapturesStreamRequest, global::Dokime.Clients.FilesResources.CapturesStreamResponse> FilesCapturesStream = new("dokime.host.v1.files.Captures/Stream", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.FilesResources.CapturesMirrorRequest, global::Dokime.Clients.FilesResources.CapturesMirrorResponse> FilesCapturesMirror = new("dokime.host.v1.files.Captures/Mirror", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.FilesResources.CapturesStopRequest, global::Dokime.Clients.FilesResources.CapturesStopResponse> FilesCapturesStop = new("dokime.host.v1.files.Captures/Stop", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.FilesResources.FollowsOpenRequest, global::Dokime.Clients.FilesResources.FollowsOpenResponse> FilesFollowsOpen = new("dokime.host.v1.files.Follows/Open", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.FilesResources.FollowsReadRequest, global::Dokime.Clients.FilesResources.FollowsReadResponse> FilesFollowsRead = new("dokime.host.v1.files.Follows/Read", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.FilesResources.FollowsCloseRequest, global::Dokime.Clients.FilesResources.FollowsCloseResponse> FilesFollowsClose = new("dokime.host.v1.files.Follows/Close", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.FilesResources.UploadsCreateRequest, global::Dokime.Clients.FilesResources.UploadsCreateResponse> FilesUploadsCreate = new("dokime.host.v1.files.Uploads/Create", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.FilesResources.UploadsGetRequest, global::Dokime.Clients.FilesResources.UploadsGetResponse> FilesUploadsGet = new("dokime.host.v1.files.Uploads/Get", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.FilesResources.UploadsResumeRequest, global::Dokime.Clients.FilesResources.UploadsResumeResponse> FilesUploadsResume = new("dokime.host.v1.files.Uploads/Resume", Visibility.Public, watch: false);
@@ -86,7 +95,6 @@ internal static class HostContracts
   internal static readonly Operation<global::Dokime.Clients.FilesReadRequest, global::Dokime.Clients.FilesReadResponse> FilesRead = new("dokime.host.v1.Files/Read", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.FilesWatchRequest, global::Dokime.Clients.FilesWatchResponse> FilesWatch = new("dokime.host.v1.Files/Watch", Visibility.Public, watch: true);
   internal static readonly Operation<global::Dokime.Clients.FilesDeleteRequest, global::Dokime.Clients.FilesDeleteResponse> FilesDelete = new("dokime.host.v1.Files/Delete", Visibility.Public, watch: false);
-  internal static readonly Operation<global::Dokime.Clients.FilesCaptureRequest, global::Dokime.Clients.FilesCaptureResponse> FilesCapture = new("dokime.host.v1.Files/Capture", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.PromptsCreateRequest, global::Dokime.Clients.PromptsCreateResponse> PromptsCreate = new("dokime.host.v1.Prompts/Create", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.SecretsGetRequest, global::Dokime.Clients.SecretsGetResponse> SecretsGet = new("dokime.host.v1.Secrets/Get", Visibility.Public, watch: false);
 }
@@ -106,8 +114,13 @@ internal static class HostRequirements
     HostOperation.EvidenceStatistics => plugin.Requires(HostContracts.EvidenceStatistics),
     HostOperation.ExecutionsProgressGet => plugin.Requires(HostContracts.ExecutionsProgressGet),
     HostOperation.ExecutionsProgressSet => plugin.Requires(HostContracts.ExecutionsProgressSet),
-    HostOperation.FilesCapturesStart => plugin.Requires(HostContracts.FilesCapturesStart),
+    HostOperation.FilesCapturesCopy => plugin.Requires(HostContracts.FilesCapturesCopy),
+    HostOperation.FilesCapturesStream => plugin.Requires(HostContracts.FilesCapturesStream),
+    HostOperation.FilesCapturesMirror => plugin.Requires(HostContracts.FilesCapturesMirror),
     HostOperation.FilesCapturesStop => plugin.Requires(HostContracts.FilesCapturesStop),
+    HostOperation.FilesFollowsOpen => plugin.Requires(HostContracts.FilesFollowsOpen),
+    HostOperation.FilesFollowsRead => plugin.Requires(HostContracts.FilesFollowsRead),
+    HostOperation.FilesFollowsClose => plugin.Requires(HostContracts.FilesFollowsClose),
     HostOperation.FilesUploadsCreate => plugin.Requires(HostContracts.FilesUploadsCreate),
     HostOperation.FilesUploadsGet => plugin.Requires(HostContracts.FilesUploadsGet),
     HostOperation.FilesUploadsResume => plugin.Requires(HostContracts.FilesUploadsResume),
@@ -118,7 +131,6 @@ internal static class HostRequirements
     HostOperation.FilesRead => plugin.Requires(HostContracts.FilesRead),
     HostOperation.FilesWatch => plugin.Requires(HostContracts.FilesWatch),
     HostOperation.FilesDelete => plugin.Requires(HostContracts.FilesDelete),
-    HostOperation.FilesCapture => plugin.Requires(HostContracts.FilesCapture),
     HostOperation.PromptsCreate => plugin.Requires(HostContracts.PromptsCreate),
     HostOperation.SecretsGet => plugin.Requires(HostContracts.SecretsGet),
     HostOperation.InvocationsGet => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsGet),
@@ -398,6 +410,7 @@ internal sealed class HostExecutionsProgressResource(Context context)
 internal sealed class HostFilesResource(Context context)
 {
   public HostFilesCapturesResource Captures { get; } = new(context);
+  public HostFilesFollowsResource Follows { get; } = new(context);
   public HostFilesUploadsResource Uploads { get; } = new(context);
   public async Task<global::Dokime.Clients.FilesGetResponse> Get(global::Harmos.FileReference file, global::Harmos.ReadCut? at = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
@@ -460,28 +473,39 @@ internal sealed class HostFilesResource(Context context)
     var response = await context.Operation(HostContracts.FilesDelete, request, policy, cancellationToken);
     return response.Receipt ?? throw new InvalidOperationException("Read FilesDelete: Missing Payload");
   }
-  public async Task<global::Dokime.Clients.FilesCaptureResponse> Capture(global::Dokime.FileSource source, string output, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
-  {
-    var request = new global::Dokime.Clients.FilesCaptureRequest
-    {
-      Source = source,
-      Output = output,
-    };
-    var response = await context.Operation(HostContracts.FilesCapture, request, policy, cancellationToken);
-    return response;
-  }
 }
 internal sealed class HostFilesCapturesResource(Context context)
 {
-  public async Task<ulong> Start(global::Dokime.FileSource source, string output, global::Dokime.Clients.FilesResources.CaptureMode mode, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Dokime.Clients.FilesResources.CapturesCopyResponse> Copy(global::Harmos.Source source, string output, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
-    var request = new global::Dokime.Clients.FilesResources.CapturesStartRequest
+    var request = new global::Dokime.Clients.FilesResources.CapturesCopyRequest
     {
       Source = source,
       Output = output,
-      Mode = mode,
     };
-    var response = await context.Operation(HostContracts.FilesCapturesStart, request, policy, cancellationToken);
+    var response = await context.Operation(HostContracts.FilesCapturesCopy, request, policy, cancellationToken);
+    return response;
+  }
+  public async Task<ulong> Stream(global::Harmos.Source source, string output, uint interval_ms, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.FilesResources.CapturesStreamRequest
+    {
+      Source = source,
+      Output = output,
+      IntervalMs = interval_ms,
+    };
+    var response = await context.Operation(HostContracts.FilesCapturesStream, request, policy, cancellationToken);
+    return response.CaptureId;
+  }
+  public async Task<ulong> Mirror(global::Harmos.Source source, string output, uint interval_ms, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.FilesResources.CapturesMirrorRequest
+    {
+      Source = source,
+      Output = output,
+      IntervalMs = interval_ms,
+    };
+    var response = await context.Operation(HostContracts.FilesCapturesMirror, request, policy, cancellationToken);
     return response.CaptureId;
   }
   public async Task<global::Dokime.Clients.FilesResources.CapturesStopResponse> Stop(ulong capture_id, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
@@ -491,6 +515,36 @@ internal sealed class HostFilesCapturesResource(Context context)
       CaptureId = capture_id,
     };
     var response = await context.Operation(HostContracts.FilesCapturesStop, request, policy, cancellationToken);
+    return response;
+  }
+}
+internal sealed class HostFilesFollowsResource(Context context)
+{
+  public async Task<ulong> Open(global::Harmos.Source source, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.FilesResources.FollowsOpenRequest
+    {
+      Source = source,
+    };
+    var response = await context.Operation(HostContracts.FilesFollowsOpen, request, policy, cancellationToken);
+    return response.FollowId;
+  }
+  public async Task<IReadOnlyList<global::Dokime.Clients.FilesResources.FollowedChunk>> Read(ulong follow_id, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.FilesResources.FollowsReadRequest
+    {
+      FollowId = follow_id,
+    };
+    var response = await context.Operation(HostContracts.FilesFollowsRead, request, policy, cancellationToken);
+    return response.Chunks;
+  }
+  public async Task<global::Dokime.Clients.FilesResources.FollowsCloseResponse> Close(ulong follow_id, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.FilesResources.FollowsCloseRequest
+    {
+      FollowId = follow_id,
+    };
+    var response = await context.Operation(HostContracts.FilesFollowsClose, request, policy, cancellationToken);
     return response;
   }
 }

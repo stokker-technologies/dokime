@@ -69,17 +69,6 @@ Artifact Context::artifact(const string &name, const vector<std::uint8_t> &data,
   const auto result = resources.content.artifacts.create(file, name, mime, options);
   return dokime::detail::artifact_value(result.artifact());
 }
-CaptureResult Context::capture(const FileSource &source, const string &output) {
-  const auto result = host().files.capture(source, output);
-  return {{result.artifacts().begin(), result.artifacts().end()}, {result.gaps().begin(), result.gaps().end()}};
-}
-std::uint64_t Context::start_capture(const FileSource &source, const string &output, const plugin::CaptureMode &mode) {
-  return host().files.captures.start(source, output, mode);
-}
-CaptureResult Context::stop_capture(std::uint64_t capture_id) {
-  const auto result = host().files.captures.stop(capture_id);
-  return {{result.artifacts().begin(), result.artifacts().end()}, {result.gaps().begin(), result.gaps().end()}};
-}
 Environment Context::environment() {
   const auto result = host().backend.environment();
   return {result.backend_pid(), result.in_step()};

@@ -99,6 +99,13 @@ tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 
 # === Profiles === #
 
+# Keep Development Plugin Binaries Within the Bundle File Bound While Retaining Project Source Locations.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # === Patches === #
 
 # === Other === #

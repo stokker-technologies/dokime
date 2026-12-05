@@ -17,15 +17,9 @@
 <script lang="ts">
   import { Boxes, ChevronDown, ChevronRight, Download, FileAudio, FileText, FileVideo, Folder, FolderOpen, Image } from "lucide-svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import {
-    type ArtifactTreeFolder,
-    artifactDisplayPath,
-    buildArtifactTree,
-    formatArtifactSize,
-    isLocalFileHref,
-  } from "../lib/artifact-tree";
-  import { artifactLabel } from "../lib/dashboard";
   import { isPreviewableTextArtifact } from "../lib/artifact-text";
+  import { type ArtifactTreeFolder, buildArtifactTree, formatArtifactSize, isLocalFileHref } from "../lib/artifact-tree";
+  import { artifactLabel } from "../lib/dashboard";
   import { isMediaArtifact } from "../lib/media";
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
@@ -43,14 +37,12 @@
   let openError = $state<{ artifactId: string; message: string } | null>(null);
   let downloadError = $state<{ artifactId: string; message: string } | null>(null);
   const tree = $derived.by(() => {
+    // Each Artifact Stays Listed, So Mirrored Versions of One File Show Side by Side.
     const visible = new Map<string, ArtifactTreeInput>();
     for (const artifact of artifacts) {
-      if (isMediaArtifact(artifact)) {
-        continue;
+      if (!isMediaArtifact(artifact)) {
+        visible.set(artifact.artifact_id, artifact);
       }
-      const path = artifactDisplayPath(artifact, runDir).toLowerCase();
-      const label = artifactLabel(artifact.label).toLowerCase();
-      visible.set(`${path}::${label}`, artifact);
     }
     return buildArtifactTree([...visible.values()], runDir);
   });

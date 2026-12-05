@@ -57,6 +57,7 @@ sha2 = { workspace = true }
 # Filesystem
 
 # Parsing
+regex = { workspace = true }
 
 # Concurrency
 

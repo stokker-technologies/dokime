@@ -28,6 +28,7 @@ use prost_types::Timestamp;
 
 // Local Imports
 use crate::context::{self, Executions};
+use crate::plugin::HostRoot;
 use crate::templates::Environment;
 use crate::{Message, Payload, Record, Result};
 
@@ -64,6 +65,9 @@ impl Context {
         Ok(Self {
             inner: context::Context::invocation(transport, executions)?,
         })
+    }
+    pub(crate) fn host(&self) -> HostRoot {
+        self.inner.host()
     }
     pub fn plugin<T: Send + Sync + 'static>(&self) -> Result<&T> {
         self.inner.plugin::<T>()
