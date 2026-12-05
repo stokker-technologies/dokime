@@ -172,6 +172,13 @@ path = "../integration/main.rs"
 
 # === Profiles === #
 
+# Keep Development Plugin Binaries Within the Bundle File Bound While Retaining Story Source Locations.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # === Patches === #
 
 # === Other === #
