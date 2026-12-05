@@ -16,7 +16,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from time import monotonic
 
 # Third Party Imports
-from google.protobuf.message import DecodeError
+from google.protobuf.message import DecodeError, Message
 from grpc import StatusCode
 from grpc.aio import AioRpcError
 from harmos import OperationError
@@ -185,21 +185,47 @@ async def settle[T](operation: str, attempt: Callable[[], Awaitable[T]], reconne
             await reconnect.wait(error)
 
 
-async def reopen[F](operation: str, watch: Callable[[], AsyncGenerator[F]], reconnect_timeout: float) -> AsyncGenerator[F]:
-    # The Host Bounds Each Watch; Reopen After Its Deadline, Back Off While It Is Unreachable, and Raise Every Other Failure Unchanged.
+async def reopen[F: Message](
+    operation: str,
+    watch: Callable[[], AsyncGenerator[F]],
+    reconnect_timeout: float,
+    *,
+    closed: Callable[[], Awaitable[bool]] | None = None,
+    request_id: str | None = None,
+) -> AsyncGenerator[F]:
+    """Reopen a Watch After the Host's Per-Watch Deadline, Backing Off While the Host Is Unreachable; Other Failures Raise.
+
+    With `closed`, Every Pass Replays Its Selection: a Resync Opens a New Pass, and a Clean End Is Final Only for a Pass
+    Opened Once `closed` Held. Without It, the First Clean End Is Final.
+    """
     reconnect = Reconnect(operation, reconnect_timeout)
     while True:
+        final = True
+        if closed is not None:
+            try:
+                final = await closed()
+            except OperationError as error:
+                # A Check Over a Dropped Connection Shares the Watch's Reconnect Window; Every Other Failure Raises.
+                dropped = error.__cause__
+                if not isinstance(dropped, AioRpcError) or dropped.code() != StatusCode.UNAVAILABLE:
+                    raise
+                await reconnect.wait(dropped)
+                continue
         frames = watch()
         try:
             async for frame in frames:
                 reconnect.received()
+                if closed is not None and frame.HasField("resync_required"):
+                    break
                 yield frame
-            return
+            else:
+                if final:
+                    return
         except AioRpcError as error:
             if error.code() == StatusCode.UNAVAILABLE:
                 await reconnect.wait(error)
             elif error.code() != StatusCode.DEADLINE_EXCEEDED:
-                raise
+                raise transport_error(operation, error, request_id) from error
         finally:
             await frames.aclose()
 

@@ -46,6 +46,7 @@ MODULES = [
     "dokime_sdk.templates._documents",
     "dokime_sdk.templates._plots",
     "dokime_sdk.templates._captures",
+    "dokime_sdk.templates._observers",
     "dokime_sdk._generated.client",
 ]
 

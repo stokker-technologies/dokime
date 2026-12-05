@@ -6,7 +6,6 @@ pub use crate::wire::host::FileBatch;
 pub use crate::wire::host::FileCompletion;
 pub use crate::wire::host::FilesDeleteResponse;
 pub use crate::wire::host::FilesGetResponse;
-pub use crate::wire::host::FilesReadResponse;
 pub use crate::wire::host::FilesWatchResponse;
 pub use crate::wire::host::Output;
 pub use crate::wire::host::Schema;
@@ -76,15 +75,9 @@ pub use crate::wire::model::ExecutionProgressValue;
 pub use crate::wire::model::FftDetrend;
 pub use crate::wire::model::FftWindow;
 pub use crate::wire::model::FieldReference;
-pub use crate::wire::model::FileLocation;
 pub use crate::wire::model::FileParameter;
-pub use crate::wire::model::FileRule;
-pub use crate::wire::model::FileRuleAction;
-pub use crate::wire::model::FileSelection;
-pub use crate::wire::model::FileSource;
 pub use crate::wire::model::FilterOperator;
 pub use crate::wire::model::FrequencyLevelUnit;
-pub use crate::wire::model::FtpLocation;
 pub use crate::wire::model::GridAxisEntry;
 pub use crate::wire::model::GridChart;
 pub use crate::wire::model::GridHighlight;
@@ -158,8 +151,6 @@ pub use crate::wire::model::card;
 pub use crate::wire::model::data_expression;
 pub use crate::wire::model::evidence_condition;
 pub use crate::wire::model::evidence_origin_kind;
-pub use crate::wire::model::file_location;
-pub use crate::wire::model::file_source;
 pub use crate::wire::model::origin;
 pub use crate::wire::model::parameter_expansion;
 pub use crate::wire::model::parameter_expression;
@@ -196,6 +187,9 @@ pub use harmos_protocol::model::SettingDeclaration;
 pub use harmos_protocol::model::SettingValue;
 pub use harmos_protocol::model::SettingValues;
 pub use harmos_protocol::model::SettingsDeclarations;
+pub use harmos_protocol::model::Source;
+pub use harmos_protocol::model::SourceFile;
+pub use harmos_protocol::model::SshLocation;
 pub use harmos_protocol::model::StorageTransferSettings;
 pub use harmos_protocol::model::StreamDeclaration;
 pub use harmos_protocol::model::TransferFraming;
@@ -204,11 +198,15 @@ pub use harmos_protocol::model::UploadState;
 pub use harmos_protocol::model::Visibility;
 pub use harmos_protocol::model::lane_declaration;
 pub use harmos_protocol::model::setting_value;
+pub use harmos_protocol::model::source;
 pub mod harmos {
     pub mod model {
         pub use harmos_protocol::model::Failure;
         pub use harmos_protocol::model::Section;
     }
+}
+pub mod host {
+    pub use crate::wire::host::FilesReadResponse;
 }
 pub mod model {
     pub use crate::wire::model::Section;

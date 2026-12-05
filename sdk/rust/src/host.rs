@@ -71,14 +71,39 @@ impl Request for dokime_protocol::host::executions::ProgressSetRequest {
     const ID: &'static str = "dokime.host.v1.executions.Progress/Set";
     const WATCH: bool = false;
 }
-impl Request for dokime_protocol::host::files::CapturesStartRequest {
-    type Response = dokime_protocol::host::files::CapturesStartResponse;
-    const ID: &'static str = "dokime.host.v1.files.Captures/Start";
+impl Request for dokime_protocol::host::files::CapturesCopyRequest {
+    type Response = dokime_protocol::host::files::CapturesCopyResponse;
+    const ID: &'static str = "dokime.host.v1.files.Captures/Copy";
+    const WATCH: bool = false;
+}
+impl Request for dokime_protocol::host::files::CapturesStreamRequest {
+    type Response = dokime_protocol::host::files::CapturesStreamResponse;
+    const ID: &'static str = "dokime.host.v1.files.Captures/Stream";
+    const WATCH: bool = false;
+}
+impl Request for dokime_protocol::host::files::CapturesMirrorRequest {
+    type Response = dokime_protocol::host::files::CapturesMirrorResponse;
+    const ID: &'static str = "dokime.host.v1.files.Captures/Mirror";
     const WATCH: bool = false;
 }
 impl Request for dokime_protocol::host::files::CapturesStopRequest {
     type Response = dokime_protocol::host::files::CapturesStopResponse;
     const ID: &'static str = "dokime.host.v1.files.Captures/Stop";
+    const WATCH: bool = false;
+}
+impl Request for dokime_protocol::host::files::FollowsOpenRequest {
+    type Response = dokime_protocol::host::files::FollowsOpenResponse;
+    const ID: &'static str = "dokime.host.v1.files.Follows/Open";
+    const WATCH: bool = false;
+}
+impl Request for dokime_protocol::host::files::FollowsReadRequest {
+    type Response = dokime_protocol::host::files::FollowsReadResponse;
+    const ID: &'static str = "dokime.host.v1.files.Follows/Read";
+    const WATCH: bool = false;
+}
+impl Request for dokime_protocol::host::files::FollowsCloseRequest {
+    type Response = dokime_protocol::host::files::FollowsCloseResponse;
+    const ID: &'static str = "dokime.host.v1.files.Follows/Close";
     const WATCH: bool = false;
 }
 impl Request for dokime_protocol::host::files::UploadsCreateRequest {
@@ -129,11 +154,6 @@ impl Request for dokime_protocol::host::FilesWatchRequest {
 impl Request for dokime_protocol::host::FilesDeleteRequest {
     type Response = dokime_protocol::host::FilesDeleteResponse;
     const ID: &'static str = "dokime.host.v1.Files/Delete";
-    const WATCH: bool = false;
-}
-impl Request for dokime_protocol::host::FilesCaptureRequest {
-    type Response = dokime_protocol::host::FilesCaptureResponse;
-    const ID: &'static str = "dokime.host.v1.Files/Capture";
     const WATCH: bool = false;
 }
 impl Request for dokime_protocol::host::PromptsCreateRequest {

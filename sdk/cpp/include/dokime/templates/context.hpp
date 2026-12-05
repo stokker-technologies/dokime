@@ -39,10 +39,6 @@ struct Environment {
   std::uint32_t backend_pid;
   bool in_step;
 };
-struct CaptureResult {
-  std::vector<CapturedArtifact> artifacts;
-  std::vector<CaptureGap> gaps;
-};
 class Context;
 struct Step;
 struct Criterion;
@@ -133,9 +129,6 @@ public:
   void document(std::string document, Card part, std::string section = {}, std::optional<std::string> request_id = {});
   Artifact artifact(const std::string &name, const std::vector<std::uint8_t> &data, const std::string &mime = "application/octet-stream",
                     std::optional<std::string> request_id = {});
-  CaptureResult capture(const FileSource &source, const std::string &output);
-  std::uint64_t start_capture(const FileSource &source, const std::string &output, const plugin::CaptureMode &mode);
-  CaptureResult stop_capture(std::uint64_t capture_id);
   Environment environment();
   std::string prompt(std::string text, std::vector<std::string> choices = {});
   std::string prompt(Prompt definition);
@@ -201,6 +194,7 @@ private:
   friend struct HostExecutionsProgressResource;
   friend struct HostFilesResource;
   friend struct HostFilesCapturesResource;
+  friend struct HostFilesFollowsResource;
   friend struct HostFilesUploadsResource;
   friend struct HostInvocationsResource;
   friend struct HostOperationsResource;

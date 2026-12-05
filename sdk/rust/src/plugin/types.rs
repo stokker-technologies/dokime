@@ -1,17 +1,18 @@
 // @generated from protocol descriptors; do not edit.
 pub use crate::wire::host::BackendEnvironmentResponse;
 pub use crate::wire::host::DocumentsAppendPartsResponse;
-pub use crate::wire::host::FilesCaptureResponse;
 pub use crate::wire::host::PromptsCreateResponse;
 pub use crate::wire::host::evidence::LogsAppendResponse;
 pub use crate::wire::host::evidence::RecordsAppendResponse;
 pub use crate::wire::host::evidence::TraceabilitySetResponse;
 pub use crate::wire::host::executions::ProgressSetResponse;
-pub use crate::wire::host::files::CaptureMode;
-pub use crate::wire::host::files::CapturesStartResponse;
-pub use crate::wire::host::files::MirrorCapture;
-pub use crate::wire::host::files::StreamCapture;
-pub use crate::wire::host::files::capture_mode;
+pub use crate::wire::host::files::CapturesCopyResponse;
+pub use crate::wire::host::files::CapturesMirrorResponse;
+pub use crate::wire::host::files::CapturesStreamResponse;
+pub use crate::wire::host::files::FollowedChunk;
+pub use crate::wire::host::files::FollowsCloseResponse;
+pub use crate::wire::host::files::FollowsOpenResponse;
+pub use crate::wire::host::files::FollowsReadResponse;
 pub use crate::wire::plugin::CriteriaEvaluateResponse;
 pub use crate::wire::plugin::ExecutionsCleanupResponse;
 pub use crate::wire::plugin::ExecutionsInitializeResponse;

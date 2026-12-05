@@ -7,7 +7,7 @@
  * ***
  */
 
-// Plugin Captures Device Files Into Its Execution
+// Plugin Captures Device Files Into Its Executions and Matches Its Log
 
 /* === Modules === */
 
@@ -16,9 +16,11 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::error;
+use std::fs::{self, File};
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 // Third Party Imports
 use dokime_protocol::host::plugin_placement;
@@ -32,8 +34,6 @@ use dokime::Value;
 use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
-use dokime_client_internal::ExecutionsCancelOptions;
-use dokime_client_internal::ExecutionsProgressWatchOptions;
 use dokime_client_internal::host::PluginPlacement;
 use dokime_client_internal::host::PluginRemote;
 use dokime_client_internal::host::PluginValue;
@@ -49,6 +49,8 @@ use dokime_runtime::services;
 
 /* === Type Aliases === */
 
+type Artifacts = Vec<(String, Vec<u8>)>;
+
 /* === Structs === */
 
 #[derive(PartialEq, Message)]
@@ -63,6 +65,21 @@ struct Captured {
     gaps: u32,
 }
 
+#[derive(PartialEq, Message)]
+struct LogMatch {
+    #[prost(string, tag = "1")]
+    pattern: String,
+
+    #[prost(string, tag = "2")]
+    file: String,
+
+    #[prost(string, tag = "3")]
+    line: String,
+
+    #[prost(map = "string, string", tag = "4")]
+    groups: HashMap<String, String>,
+}
+
 /* === Enums === */
 
 /* === Traits === */
@@ -73,28 +90,25 @@ struct Captured {
 
 /* === Private Functions === */
 
-async fn admit(client: &Client, template: &str, device: &Path) -> Result<String, Box<dyn error::Error>> {
+async fn run(client: &Client, template: &str, device: &Path, reports: &Path) -> Result<String, Box<dyn error::Error>> {
     let text = |path: &Path| {
         vec![Value {
             kind: Some(value::Kind::Text(path.display().to_string())),
         }]
     };
-    let parameters = HashMap::from([("root".into(), text(device))]);
+    let parameters = HashMap::from([("root".into(), text(device)), ("reports".into(), text(reports))]);
     let cases = super::support::materialize(client, "capture.capture", template, parameters).await?;
-    Ok(super::support::admit(client, cases).await?.remove(0))
-}
-
-async fn settle(client: &Client, execution: &str) -> Result<i32, Box<dyn error::Error>> {
-    let mut progress = client.executions.progress.watch(execution.to_owned()).await?;
+    let execution = super::support::admit(client, cases).await?.remove(0);
+    let mut progress = client.executions.progress.watch(execution.clone()).await?;
     while let Some(frame) = progress.next().await? {
         if frame.sealed {
             break;
         }
     }
-    let outcome = client.executions.get(execution.to_owned()).await?.execution.and_then(|execution| execution.outcome);
+    let outcome = client.executions.get(execution.clone()).await?.execution.and_then(|execution| execution.outcome);
     match outcome.and_then(|outcome| outcome.attribution) {
-        Some(Attribution::NotEvaluated(outcome)) => Ok(outcome.termination),
-        other => Err(format!("Settle Capture Execution: Unexpected Outcome {other:?}").into()),
+        Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Completed as i32 => Ok(execution),
+        other => Err(format!("Run Capture Template {template}: Unexpected Outcome {other:?}").into()),
     }
 }
 
@@ -122,25 +136,26 @@ async fn record<T: Message + Default>(client: &Client, execution: &str) -> Resul
     Ok(T::decode(record.payload.as_slice())?)
 }
 
-// Every Artifact the Execution Holds, by Name, With Its Exact Bytes.
-async fn artifacts(client: &Client, execution: &str) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn error::Error>> {
+// Every Artifact the Execution Holds, by Name, With Its Exact Bytes; Versions of One File Share a Name.
+async fn artifacts(client: &Client, execution: &str) -> Result<Artifacts, Box<dyn error::Error>> {
     let scope = ArtifactScope {
         execution_id: Some(execution.to_owned()),
         ..Default::default()
     };
-    let mut contents = BTreeMap::new();
+    let mut contents = Vec::new();
     for artifact in client.content.artifacts.list(scope).await?.artifacts {
         let file = client.content.artifacts.get(artifact.artifact_id).await?.file.ok_or("Read Captured Artifact: Missing File")?;
         let mut bytes = Vec::new();
         while (bytes.len() as u64) < file.length {
             bytes.extend(client.files.read(file.clone(), bytes.len() as u64, 1024).await?.data);
         }
-        contents.insert(artifact.filename, bytes);
+        contents.push((artifact.filename, bytes));
     }
+    contents.sort();
     Ok(contents)
 }
 
-fn expected(entries: &[(&str, &[u8])]) -> BTreeMap<String, Vec<u8>> {
+fn expected(entries: &[(&str, &[u8])]) -> Artifacts {
     entries.iter().map(|(name, bytes)| ((*name).to_owned(), bytes.to_vec())).collect()
 }
 
@@ -150,68 +165,71 @@ fn expected(entries: &[(&str, &[u8])]) -> BTreeMap<String, Vec<u8>> {
 fn plugin_captures_device_files() -> Result<(), Box<dyn error::Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
-            // Allow One Running Capture
+            // A Device Tree, and Reports Whose Newest Is b.txt
             let root = super::support::tempdir()?;
             let device = super::support::tempdir()?;
-            std::fs::create_dir(device.path().join("nested"))?;
-            std::fs::write(device.path().join("device.log"), b"boot\n")?;
-            std::fs::write(device.path().join("nested/trace.bin"), [0_u8, 1, 2])?;
-            let mut settings = super::support::settings();
-            settings.capture.maximum_captures = 1;
+            let reports = super::support::tempdir()?;
+            fs::create_dir(device.path().join("nested"))?;
+            fs::write(device.path().join("device.log"), b"boot\n")?;
+            fs::write(device.path().join("nested/trace.bin"), [0_u8, 1, 2])?;
+            fs::write(reports.path().join("a.txt"), b"a\n")?;
+            File::options().write(true).open(reports.path().join("a.txt"))?.set_modified(SystemTime::now() - Duration::from_secs(3600))?;
+            fs::write(reports.path().join("b.txt"), b"b1\n")?;
+
+            // Serve the Capture Plugin, Whose Log Observer Follows the Device
+            let settings = super::support::settings();
             let server = services::serve("127.0.0.1:0".parse()?, root.path(), settings.clone(), super::support::service_settings()).await?;
             let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
-            let mut plugin = PluginProcess::start(&super::support::capture_fixture()?, true, &settings.placement).await?;
+            let environment = [("DOKIME_CAPTURE_DEVICE".to_owned(), device.path().display().to_string())];
+            let fixture = super::support::capture_fixture()?;
+            let mut plugin = PluginProcess::start_with_environment(&fixture, true, &settings.placement, &environment).await?;
             let placement = PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
             let created = client.plugins.create("capture", placement, PluginValue { enabled: true }).await?;
             super::support::plugin_state(&client.plugins, created.entry.unwrap(), dokime_protocol::host::PluginState::Ready).await?;
+            let (device, reports) = (device.path(), reports.path());
 
             // Copy the Device Tree Once, Preserving Relative Paths
-            let copied = admit(&client, "capture.capture.copy", device.path()).await?;
-            assert_eq!(settle(&client, &copied).await?, Termination::Completed as i32);
+            let copied = run(&client, "capture.capture.copy", device, reports).await?;
             assert_eq!(record::<Captured>(&client, &copied).await?, Captured { files: 2, bytes: 8, gaps: 0 });
             assert_eq!(
                 artifacts(&client, &copied).await?,
                 expected(&[("device/device.log", b"boot\n"), ("device/nested/trace.bin", &[0, 1, 2])])
             );
 
-            // Capture Only What the Device Wrote Between Start and Stop
-            let window = admit(&client, "capture.capture.window", device.path()).await?;
-            assert_eq!(settle(&client, &window).await?, Termination::Completed as i32);
+            // Stream Only What the Device Wrote Between Start and a Later Step's Stop
+            let window = run(&client, "capture.capture.window", device, reports).await?;
             assert_eq!(record::<Captured>(&client, &window).await?, Captured { files: 2, bytes: 11, gaps: 0 });
             assert_eq!(artifacts(&client, &window).await?, expected(&[("window/device.log", b"late\n"), ("window/fresh.log", b"fresh\n")]));
 
-            // A Cancelled Execution Still Seals Its Running Capture
-            std::fs::remove_file(device.path().join("fresh.log"))?;
-            let cancelled = admit(&client, "capture.capture.cancelled", device.path()).await?;
-            let mut progress = client
-                .executions
-                .progress
-                .watch_with(cancelled.clone(), ExecutionsProgressWatchOptions { at: None, ..Default::default() })
-                .await?;
-            while let Some(frame) = progress.next().await? {
-                if frame.phase == "prompt" {
-                    break;
-                }
-            }
-            let options = ExecutionsCancelOptions {
-                request_id: Some("cancel-capture".into()),
-                ..Default::default()
-            };
-            client.executions.cancel_with(cancelled.clone(), options).await?;
-            assert_eq!(settle(&client, &cancelled).await?, Termination::Cancelled as i32);
+            // The Execution's End Stops a Stream Its Steps Left Running
+            fs::remove_file(device.join("fresh.log"))?;
+            let unstopped = run(&client, "capture.capture.unstopped", device, reports).await?;
             assert_eq!(
-                artifacts(&client, &cancelled).await?,
+                artifacts(&client, &unstopped).await?,
                 expected(&[("window/device.log", b"late\n"), ("window/fresh.log", b"fresh\n")])
             );
 
-            // The Sealed Capture Released Its Only Slot for the Next Execution
-            std::fs::remove_file(device.path().join("fresh.log"))?;
-            let again = admit(&client, "capture.capture.window", device.path()).await?;
-            assert_eq!(settle(&client, &again).await?, Termination::Completed as i32);
-            assert_eq!(record::<Captured>(&client, &again).await?, Captured { files: 2, bytes: 11, gaps: 0 });
+            // Mirror the Newest Report, Keeping Both Versions of the Rewritten File
+            let mirrored = run(&client, "capture.capture.mirror", device, reports).await?;
+            assert_eq!(record::<Captured>(&client, &mirrored).await?, Captured { files: 2, bytes: 7, gaps: 0 });
+            assert_eq!(artifacts(&client, &mirrored).await?, expected(&[("mirror/b.txt", b"b1\n"), ("mirror/b.txt", b"b22\n")]));
+
+            // The Log Observer Records Only the Error the Device Wrote While It Sampled
+            let watched = run(&client, "capture.capture.watch", device, reports).await?;
+            let matched = LogMatch {
+                pattern: "error".into(),
+                file: "device.log".into(),
+                line: "ERROR 42".into(),
+                groups: HashMap::from([("code".into(), "42".into())]),
+            };
+            assert_eq!(record::<LogMatch>(&client, &watched).await?, matched);
+
+            // A Host Built Without the Library's `ssh` Feature Refuses an SSH Source, Naming the Feature
+            let refused = run(&client, "capture.capture.ssh", device, reports).await.expect_err("Refuse an SSH Source").to_string();
+            assert!(refused.contains("Read SSH Sources: Build the Host With the `ssh` Feature"), "{refused}");
 
             server.close().await?;
             plugin.close().await?;

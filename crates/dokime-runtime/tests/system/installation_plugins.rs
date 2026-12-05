@@ -189,7 +189,7 @@ fn installation_plugins_mirror_bundles_across_restarts() -> Result<(), Box<dyn E
             // Keep a Disabled User Install Beside the Shipped Set.
             let user = install_user(
                 &client,
-                shipped_bundle(&support::capture_fixture()?, "example_pack_user", "1.0.0")?,
+                shipped_bundle(&support::secrets_fixture()?, "example_pack_user", "1.0.0")?,
                 "example_pack_user",
                 false,
             )

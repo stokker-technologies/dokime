@@ -2,7 +2,7 @@
 name = "dokime-tools"
 version = "0.0.0"
 requires-python = ">=3.13,<3.16"
-dependencies = ["packaging==26.3", "harmos-sdk~=0.1.17"]
+dependencies = ["packaging==26.3", "harmos-sdk~=0.1.20"]
 
 [dependency-groups]
 dev = ["hatchling==1.33.0", "ty==0.0.86", "ruff==0.17.0"]

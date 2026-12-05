@@ -13,6 +13,7 @@
 # Standard Library Imports
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from datetime import datetime
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Protocol, TypeVar, cast
 
@@ -20,9 +21,7 @@ from typing import TYPE_CHECKING, ClassVar, Protocol, TypeVar, cast
 from google.protobuf.descriptor_pb2 import DescriptorProto
 from google.protobuf.message import DecodeError, Message
 from google.protobuf.timestamp_pb2 import Timestamp
-from grpc import StatusCode
-from grpc.aio import AioRpcError
-from harmos import OperationError, PageRequest, ReadCut
+from harmos import PageRequest, ReadCut
 
 # Local Imports
 from ._authoring import Record, Stream
@@ -31,14 +30,13 @@ from ._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecordSelection,
     RecordScope,
     RecordsListResponse,
-    RecordsWatchResponse,
 )
-from ._generated.proto.host.v1.evidence.samples_pb2 import BucketRequest, SamplesListResponse, SamplesWatchResponse
+from ._generated.proto.host.v1.evidence.samples_pb2 import BucketRequest, SamplesListResponse
 from ._generated.proto.host.v1.evidence.samples_pb2 import SampleRow as SampleRowMessage
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
 from ._payloads import Payload, message_type, unpack
-from ._transport import Reconnect, call, invalid, transport_error
+from ._transport import call, invalid, reopen
 from ._values import RecordRow, SampleRow, Scalar, decode
 
 # Type Checking Imports
@@ -195,10 +193,11 @@ class RecordsQuery[T: Payload]:
             raise ValueError("Follow Records: Select Them Through a Client Execution")
         await _prepare(execution, self._name)
         records = execution._client._transport.evidence.records
-        frames = _frames(
-            execution,
+        frames = reopen(
             "evidence.records.watch",
             lambda: records.watch(RecordScope(execution=self._execution), self._name, [], Window(), self._step, CapturedRecordSelection()),
+            execution._client._reconnect_timeout,
+            closed=partial(_closed, execution),
         )
         after = -1
         try:
@@ -307,8 +306,7 @@ class SamplesQuery[T: Payload]:
         # With latest, Every Pass Reads Only the Newest Sample Beyond the Previous One.
         await _prepare(self._execution, self._name)
         samples = self._execution._client._transport.evidence.samples
-        frames = _frames(
-            self._execution,
+        frames = reopen(
             "evidence.samples.watch",
             lambda: samples.watch(
                 EvidenceScope(execution_id=self._execution.identifier),
@@ -322,6 +320,8 @@ class SamplesQuery[T: Payload]:
                 latest,
                 page=PageRequest(page_size=1) if latest else None,
             ),
+            self._execution._client._reconnect_timeout,
+            closed=partial(_closed, self._execution),
         )
         after = -1
         try:
@@ -395,40 +395,10 @@ def _selector[T: Payload](
     raise ValueError("Read Evidence: Select a Declaration Bound to This Execution's Registered Template")
 
 
-async def _frames[F: (RecordsWatchResponse, SamplesWatchResponse)](
-    execution: "Execution", operation: str, watch: Callable[[], AsyncGenerator[F]]
-) -> AsyncGenerator[F]:
+async def _closed(execution: "Execution") -> bool:
     # Every Pass Replays Its Selection; a Clean End Is Final Only for a Pass Opened After the Execution Closed.
-    reconnect = Reconnect(operation, execution._client._reconnect_timeout)
-    while True:
-        try:
-            await execution.refresh()
-        except OperationError as error:
-            # A Refresh Over a Dropped Connection Shares the Watch's Reconnect Window; Every Other Failure Raises.
-            dropped = error.__cause__
-            if not isinstance(dropped, AioRpcError) or dropped.code() != StatusCode.UNAVAILABLE:
-                raise
-            await reconnect.wait(dropped)
-            continue
-        closed = execution._detail.summary.state != EXECUTION_STATE_OPEN
-        frames = watch()
-        try:
-            async for frame in frames:
-                reconnect.received()
-                if frame.HasField("resync_required"):
-                    break
-                yield frame
-            else:
-                if closed:
-                    return
-        except AioRpcError as error:
-            # The Host Bounds Each Watch; Reopen After Its Deadline, and Back Off While It Is Unreachable.
-            if error.code() == StatusCode.UNAVAILABLE:
-                await reconnect.wait(error)
-            elif error.code() != StatusCode.DEADLINE_EXCEEDED:
-                raise transport_error(operation, error) from error
-        finally:
-            await frames.aclose()
+    await execution.refresh()
+    return execution._detail.summary.state != EXECUTION_STATE_OPEN
 
 
 async def _prepare(execution: "Execution", name: str) -> None:
