@@ -643,12 +643,12 @@ test("A Large Document Uses Independent Bounded Watches", async () => {
   const view = await mountPlotView(Array.from({ length: 65 }, (_, index) => `plot-${index}`));
   assert.deepEqual(
     refreshFixture.watch.mock.calls.map((call) => call[1].length),
-    [32, 32, 1],
+    [8, 8, 8, 8, 8, 8, 8, 8, 1],
   );
   const initial = snapshotEnvelopes(view.plots);
   await updatePlots(async () => {
     for (let index = 0; index < view.streams.length; index++) {
-      view.streams[index].push(...initial.slice(index * 32, (index + 1) * 32).map((frame) => ({ ...frame, kind: "snapshot" as const })));
+      view.streams[index].push(...initial.slice(index * 8, (index + 1) * 8).map((frame) => ({ ...frame, kind: "snapshot" as const })));
     }
   });
   await view.advance();
@@ -656,49 +656,58 @@ test("A Large Document Uses Independent Bounded Watches", async () => {
   assert.equal(view.button().disabled, false);
   const retained = view.states()["plot-64"].payload;
   await updatePlots(async () => summaryWindowStore.getState().setSummaryWindow("plot-0", { from: 0, to: 1 }));
-  assert.equal(refreshFixture.watch.mock.calls.length, 4);
-  assert.equal(view.streams[0].cancel.mock.calls.length, 1);
-  assert.equal(view.streams[1].cancel.mock.calls.length, 0);
-  assert.equal(view.streams[2].cancel.mock.calls.length, 0);
+  assert.equal(refreshFixture.watch.mock.calls.length, 10);
+  assert.deepEqual(
+    view.streams.map((stream) => stream.cancel.mock.calls.length),
+    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  );
   assert.equal(view.states()["plot-64"].payload, retained);
   await updatePlots(async () =>
-    view.streams[2].push({ ...initial[64], kind: "replace", revision: 2, payload: hostFrame([2, 3], [[4, 5]]) }),
+    view.streams[8].push({ ...initial[64], kind: "replace", revision: 2, payload: hostFrame([2, 3], [[4, 5]]) }),
   );
   await view.advance();
   assert.equal(view.states()["plot-64"].revision, 2);
 });
 
-test("Viewport Prefetch Follows Visible Data Without Restarting Drawn Groups", async () => {
+test("Only Plots Near the Viewport Watch, Whatever the Document's Length", async () => {
   vi.stubGlobal("IntersectionObserver", class {});
-  const ids = Array.from({ length: 65 }, (_, index) => `plot-${index}`);
-  const view = await mountPlotView(ids, [ids[0], ids[32]]);
-  assert.equal(view.streams.length, 2);
-  const initial = snapshotEnvelopes(view.plots).map((frame) => ({ ...frame, kind: "snapshot" as const }));
-  await updatePlots(async () => view.streams[0].push(...initial.slice(0, 32)));
-  await view.advance();
-  assert.deepEqual(
-    refreshFixture.watch.mock.calls.map((call) => call[1].length),
-    [32, 32],
-  );
+  const watched = async (length: number) => {
+    const ids = Array.from({ length }, (_, index) => `plot-${index}`);
+    const view = await mountPlotView(ids, ids.slice(0, 6));
+    const initial = snapshotEnvelopes(view.plots).map((frame) => ({ ...frame, kind: "snapshot" as const }));
+    await updatePlots(async () => view.streams[0].push(...initial.slice(0, 8)));
+    await view.advance();
+    const requests = refreshFixture.watch.mock.calls.map((call) => call[1].map((request: { plotId: string }) => request.plotId));
+    return { ids, initial, requests, view };
+  };
+
+  // Six Visible Plots Open One Watch of Their Run; a Drawn Run Prefetches Nothing Further Down.
+  const short = await watched(30);
+  const { ids, initial, requests, view } = await watched(100);
+  assert.deepEqual(requests, short.requests);
+  assert.deepEqual(requests, [ids.slice(0, 8)]);
+
+  // A Plot Scrolled Into View Opens Its Own Run, Without Restarting the Drawn One.
   const retained = view.states()[ids[0]];
-  await updatePlots(async () => view.streams[1].push(initial[32]));
-  await view.advance();
-  assert.equal(view.streams.length, 2);
-  await updatePlots(async () => view.streams[1].push(...initial.slice(33, 64)));
-  await view.advance();
-  assert.deepEqual(
-    refreshFixture.watch.mock.calls.map((call) => call[1].length),
-    [32, 32, 1],
-  );
   await updatePlots(async () => summaryWindowStore.getState().setVisible(ids[64], true));
-  assert.equal(view.streams.length, 3);
-  assert.equal(view.states()[ids[0]], retained);
+  assert.equal(view.streams.length, 2);
+  assert.deepEqual(
+    refreshFixture.watch.mock.calls[1][1].map((request: { plotId: string }) => request.plotId),
+    ids.slice(64, 72),
+  );
   assert.equal(view.streams[0].cancel.mock.calls.length, 0);
-  const sibling = view.states()[ids[32]];
+  assert.equal(view.states()[ids[0]], retained);
+  await updatePlots(async () => view.streams[1].push(...initial.slice(64, 72)));
+  await view.advance();
+  const sibling = view.states()[ids[64]];
   await updatePlots(async () => summaryWindowStore.getState().setSummaryWindow(ids[0], { from: 0, to: 1 }));
   assert.equal(view.streams[1].cancel.mock.calls.length, 0);
-  assert.equal(view.streams[2].cancel.mock.calls.length, 0);
-  assert.equal(view.states()[ids[32]], sibling);
+  assert.equal(view.states()[ids[64]], sibling);
+
+  // A Run Leaving the Viewport Closes Its Watch and Keeps Its Last Frames.
+  await updatePlots(async () => summaryWindowStore.getState().setVisible(ids[64], false));
+  assert.equal(view.streams[1].cancel.mock.calls.length, 1);
+  assert.equal(view.states()[ids[64]].payload, sibling.payload);
 });
 
 test("Refresh Failure", async () => {
@@ -2435,9 +2444,9 @@ test("Two Clients Load One Hundred Producing Plots and Fence a Reconnect", async
   );
   try {
     await tick();
-    assert.equal(streams.filter((group) => group.generation === "1").length, 4);
-    assert.equal(streams.filter((group) => group.generation === "2").length, 4);
-    assert.ok(streams.every((group) => group.ids.length <= 32));
+    assert.equal(streams.filter((group) => group.generation === "1").length, 13);
+    assert.equal(streams.filter((group) => group.generation === "2").length, 13);
+    assert.ok(streams.every((group) => group.ids.length <= 8));
     current = false;
     await probes[0].rerender({ session: replacement });
     await updatePlots(async () => {
