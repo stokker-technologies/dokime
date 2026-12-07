@@ -784,6 +784,12 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     let median = reader.series_summary(&window)?.median;
     assert_eq!(reader.histogram_window(window, 24)?.statistics.unwrap().median, median);
     assert_eq!(reader.numeric_statistics(&window)?.median, median);
+
+    // A Sealed Sub-Range Ranks Its Own Values; the Field's Full-Range Median Never Stands In
+    let recent = NumericWindow { start_ns: 1_000_000_000, ..window };
+    let own = reader.series_summary(&recent)?.median;
+    assert!(own.is_some() && own != median);
+    assert_eq!((reader.histogram_window(recent, 24)?.statistics.unwrap().median, reader.numeric_statistics(&recent)?.median), (own.clone(), own));
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
     assert_eq!(Store::open(sealed_root.path())?.series_summary(&window)?.median, median);
