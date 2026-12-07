@@ -112,11 +112,12 @@ pub(super) async fn launch(
         .checked_sub(TransferFraming::Bytes as usize)
         .and_then(NonZeroUsize::new)
         .ok_or_else(|| Error::Invalid("Start Storage Transfers: Allow Transfer Framing Within the Message Capacity".into()))?;
-    let (clock, controller) = source.execution_clock();
-    let clock =
-        if controller.is_some() { clock::Clock::real_at(clock.date()) } else { clock::Clock::with_clock(SchedulerSource::new(source)) };
+    let (_, controller) = source.execution_clock();
+    // Storage Paces Its Flushes on Wall Time, So a Held Scheduler Clock Never Strands a Queued Write.
+    let paced = clock::Clock::real_at(crate::clock::date(source.now_ns()));
+    let clock = if controller.is_some() { paced.clone() } else { clock::Clock::with_clock(SchedulerSource::new(source)) };
     let catalog = manager::catalog().extend(persisted::catalog());
-    let (backends, lease) = Backend::open_with_execution(store, catalog.clone(), clock.clone())?;
+    let (backends, lease) = Backend::open_with_execution(store, catalog.clone(), paced)?;
     let storage = StorageManager::with_catalog(
         catalog,
         backends,
