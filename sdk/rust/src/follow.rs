@@ -117,7 +117,7 @@ pub trait TextObserver: Sampling<Row = i64> + Sized {
 
 /// An Observer Over the Bytes Its One Source File Gained Since the Previous Sample.
 pub trait BinaryObserver: Sampling + Sized {
-    /// The One File This Observer Follows: a Path Without Globs, or `newest()`.
+    /// The One File This Observer Follows: a Path Without Includes, or `newest()` of One Include.
     fn source(&self) -> Source;
 
     fn sample(&mut self, ctx: &operations::Context, data: Bytes) -> impl Future<Output = Result<Self::Row>>;
@@ -282,10 +282,11 @@ pub(crate) fn text_observer<T: TextObserver + Default>(retired: &Retired) -> Res
 
 /// Declare a Binary Observer, Refusing a Source That Can Select More Than One File.
 pub(crate) fn binary_observer<T: BinaryObserver + Default>(retired: &Retired) -> Result<(Sampler, stream::Registration)> {
+    // Newest Keeps One File per Include, So Only a Single Include Narrows to One File.
     let source = T::default().source();
-    if !source.globs.is_empty() && !source.newest {
+    if !source.include.is_empty() && !(source.newest && source.include.len() == 1) {
         return Err(Error::Invalid(format!(
-            "Declare Binary Observer {}: Give It One File, a Path Without Globs or .newest()",
+            "Declare Binary Observer {}: Give It One File, a Path Without Includes or .newest() of One Include",
             T::identifier()
         )));
     }
@@ -375,7 +376,7 @@ mod tests {
         const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
 
         fn source(&self) -> Source {
-            Source::plugin("/var/log").glob("*.log")
+            Source::plugin("/var/log").include("*.log")
         }
     }
 
@@ -397,7 +398,7 @@ mod tests {
 
     impl BinaryObserver for TraceObserver {
         fn source(&self) -> Source {
-            Source::plugin("/var/trace").glob("*.bin")
+            Source::plugin("/var/trace").include("*.bin")
         }
 
         async fn sample(&mut self, _: &operations::Context, data: Bytes) -> Result<i64> {
@@ -463,7 +464,7 @@ mod tests {
     }
 
     #[test]
-    fn binary_observers_refuse_globs_that_can_select_several_files() {
+    fn binary_observers_refuse_sources_that_can_select_several_files() {
         assert!(Plugin::of::<()>("1.0.0").identifier("probe").binary_observer::<TraceObserver>().declarations().is_err());
     }
 }

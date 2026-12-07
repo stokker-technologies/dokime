@@ -151,7 +151,7 @@ impl Follows {
     async fn list(&self, action: &str, plugin: &str, source: &Source) -> Result<Vec<SourceFile>> {
         let files = self.sources.list(plugin, source).await.map_err(|error| sources::failure(action, error))?;
         if files.len() > self.settings.maximum_files {
-            return Err(Error::Bound(format!("{action}: Narrow the Source Globs or Raise the Host's Capture File Limit")));
+            return Err(Error::Bound(format!("{action}: Narrow the Source Selection or Raise the Host's Capture File Limit")));
         }
         Ok(files)
     }

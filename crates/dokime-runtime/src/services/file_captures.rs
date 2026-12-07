@@ -156,7 +156,7 @@ fn caller(host: &Host, execution: &str) -> Context {
 }
 
 fn logs(directory: &Path) -> Option<Source> {
-    Some(Source::host(directory.to_string_lossy()).glob("*.log"))
+    Some(Source::host(directory.to_string_lossy()).include("*.log"))
 }
 
 // Writes Beside the Target, Then Renames Over It, So a Live Pass Never Sees a Partial File.
@@ -352,16 +352,17 @@ fn a_mirror_keeps_every_version_of_the_newest_file() -> Proof {
 #[test]
 fn a_copy_takes_each_selected_file_once() -> Proof {
     credentials::run(Box::pin(async {
-        // Copy Every Text File Below a Folder
+        // Copy Every Text File Below a Folder; an Excluded One Is Never Listed or Read, Though an Include Matches It
         let root = credentials::tempdir()?;
         let device = credentials::tempdir()?;
         fs::create_dir(device.path().join("nested"))?;
         fs::write(device.path().join("alpha.txt"), b"alpha")?;
         fs::write(device.path().join("nested/beta.txt"), b"beta")?;
+        fs::write(device.path().join("nested/secret.txt"), b"secret")?;
         fs::write(device.path().join("skipped.bin"), b"binary")?;
         let host = Host::open(root.path(), settings(), operations()).await?;
         let context = execution(&host, "execution")?;
-        let tree = Source::host(device.path().to_string_lossy()).glob("**/*.txt");
+        let tree = Source::host(device.path().to_string_lossy()).include("**/*.txt").exclude("**/secret.txt");
         let copied = captures::copy::handle(
             &context,
             CapturesCopyRequest {
@@ -386,6 +387,14 @@ fn a_copy_takes_each_selected_file_once() -> Proof {
             output: "missing.txt".into(),
         };
         assert!(matches!(captures::copy::handle(&context, missing).await, Err(HostError::NotFound(_))));
+
+        // An Exclude Without an Include Is Refused Before Anything Is Listed
+        let unanchored = CapturesCopyRequest {
+            source: Some(Source::host(device.path().to_string_lossy()).exclude("**/secret.txt")),
+            output: "refused".into(),
+        };
+        let refused = captures::copy::handle(&context, unanchored).await;
+        assert!(matches!(refused, Err(HostError::Invalid(message)) if message.contains("Add an Include Glob")));
         assert_eq!(
             shape(&listed(&context, "execution").await?),
             vec![

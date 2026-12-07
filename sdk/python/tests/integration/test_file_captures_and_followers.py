@@ -70,7 +70,7 @@ from dokime_sdk.templates import (
 
 # === Constants === #
 
-LOGS = Source.host("/var/log/device", "*.log")
+LOGS = Source.host("/var/log/device", include=("*.log",))
 
 # === Types === #
 
@@ -166,7 +166,7 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
 
         class Frames(BinaryObserver[int]):
             row = int
-            source = Source.plugin("/dev/device", "*.bin").newest()
+            source = Source.plugin("/dev/device", include=("*.bin",)).newest()
 
             async def sample(self, ctx: ObserverContext, data: bytes) -> int:
                 seen.append(data)
@@ -228,9 +228,13 @@ class FollowedFilesStory(IsolatedAsyncioTestCase):
         await cast(Any, definition.on_start)(transport)
         self.assertEqual((await cast(Any, sample)(transport)).value, 3)
         self.assertEqual(seen, [b"\x01\x02\x03"])
-        Frames.source = Source.plugin("/dev/device", "*.bin")
-        with self.assertRaisesRegex(ValueError, "One File, a Path Without Globs"):
-            DevicePlugin()
+        for several in (
+            Source.plugin("/dev/device", include=("*.bin",)),
+            Source.plugin("/dev/device", include=("*.bin", "*.dat")).newest(),
+        ):
+            Frames.source = several
+            with self.assertRaisesRegex(ValueError, "One File, a Path Without Includes"):
+                DevicePlugin()
 
 
 class _Follows:
