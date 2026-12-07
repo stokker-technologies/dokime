@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from dokime_sdk._generated.proto.model.v1 import metadata_pb2 as dokime_dot_model_dot_v1_dot_metadata__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1d\x64okime/model/v1/secrets.proto\x12\x0f\x64okime.model.v1\x1a\x1e\x64okime/model/v1/metadata.proto\"J\n\x13SecretsDeclarations\x12\x33\n\x07secrets\x18\x01 \x03(\x0b\x32\".dokime.model.v1.SecretDeclaration\"R\n\x11SecretDeclaration\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12\x10\n\x08required\x18\x02 \x01(\x08\x42\t\xaa\x02\x06\x44okimeb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1d\x64okime/model/v1/secrets.proto\x12\x0f\x64okime.model.v1\x1a\x1e\x64okime/model/v1/metadata.proto\"J\n\x13SecretsDeclarations\x12\x33\n\x07secrets\x18\x01 \x03(\x0b\x32\".dokime.model.v1.SecretDeclaration\"t\n\x11SecretDeclaration\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12\x10\n\x08required\x18\x02 \x01(\x08\x12\x14\n\x07\x64\x65\x66\x61ult\x18\x03 \x01(\tH\x00\x88\x01\x01\x42\n\n\x08_defaultB\t\xaa\x02\x06\x44okimeb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -36,5 +36,5 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_SECRETSDECLARATIONS']._serialized_start=82
   _globals['_SECRETSDECLARATIONS']._serialized_end=156
   _globals['_SECRETDECLARATION']._serialized_start=158
-  _globals['_SECRETDECLARATION']._serialized_end=240
+  _globals['_SECRETDECLARATION']._serialized_end=274
 # @@protoc_insertion_point(module_scope)

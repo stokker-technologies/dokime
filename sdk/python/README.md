@@ -102,6 +102,9 @@ Outside execution scopes, records are written to plugin stderr for host diagnost
 Declare resource classes in `resources`, settings classes in `settings`, and secret
 names in `secrets`. Handlers look up resources and settings by type without importing
 the plugin class. Secrets return UTF-8 text and name the recovery action when missing.
+`Secret(identifier, label, default="...")` carries a factory value, such as a device's
+FTP password: the host stores it under that identifier when the plugin registers while
+Secret Storage lacks it, and never replaces a stored secret, so owners change it there.
 
 ```python
 from datetime import timedelta
@@ -126,7 +129,7 @@ class RemoteApi(Resource):
 class ConnectionPlugin(Plugin):
     resources = (RemoteApi,)
     settings = (ConnectionSettings,)
-    secrets = (Secret("api_token", "Remote API Token"),)
+    secrets = (Secret("api_token", "Remote API Token"), Secret("example.ftp_password", "FTP Password", default="admin"))
 ```
 
 Use `api = await ctx.resource(RemoteApi)` and
