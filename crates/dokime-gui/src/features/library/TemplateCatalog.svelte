@@ -101,7 +101,9 @@
         orders[suite.suite_id],
       )}
       <details class="overflow-hidden rounded-lg border bg-card text-card-foreground">
-        <summary class="cursor-pointer px-4 py-3 text-sm font-semibold">
+        <summary
+          class="cursor-pointer px-4 py-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
           {suite.name} <span class="ml-2 font-normal text-muted-foreground">{suite.members.length} Templates</span>
           {#if suite.description}
             <span class="mt-1 block text-xs font-normal text-muted-foreground">{suite.description}</span>
