@@ -89,6 +89,7 @@ message RecordsWatchRequest {
 }
 
 // RecordsWatchResponse for Records.Watch.
+// Only a frame that completes its cut carries resolved_at, the cut a reopened watch resumes after.
 message RecordsWatchResponse {
   repeated .dokime.host.v1.evidence.CapturedRecord records = 1;
   reserved 2;

@@ -82,9 +82,10 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
             loop {
                 let cut = page.resolved_at.clone();
                 let token = page.next_page_token;
+                // Only a Frame Completing Its Cut Names It, So a Client Resumes After Records It Already Holds.
                 let frame = RecordsWatchResponse {
                     records: page.records,
-                    resolved_at: cut.clone(),
+                    resolved_at: if token.is_empty() { cut.clone() } else { None },
                     opening,
                     resync_required: None,
                 };
