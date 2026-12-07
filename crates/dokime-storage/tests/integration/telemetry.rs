@@ -491,13 +491,13 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         column: Some(cell),
         label: "Selected Cell".into(),
     };
-    let read_grid = |store: &Store, highlights: &[GridHighlight]| {
+    let read_grid = |store: &Store, frames: usize, highlights: &[GridHighlight]| {
         let kind = KindWindow {
             window: numeric(fixed),
             x: Some("value"),
             z: Some("value"),
             group: None,
-            limit: 18,
+            limit: 9 * frames,
         };
         let chart = GridChart {
             rows: axes.to_vec(),
@@ -507,20 +507,21 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         };
         store.grid_window(kind, &chart, Reduction::Mean)
     };
-    let (grid, count) = read_grid(&store, &[highlight.clone()])?;
+    let (grid, count) = read_grid(&store, 2, &[highlight.clone()])?;
 
-    // A Grid Reads Its Window in One Pass, as a Box Summary Does, and Once More per Highlight
-    let listed = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
+    // A Grid Reads Only the Block Holding Its Latest Frames, Highlights Included, Where a Box Summary Reads Them All
+    let blocks = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
         let (mut reader, _cancellation) = store.read_session()?;
         reader.reuse_sample_reads()?;
         read(&reader)?;
-        Ok(reader.sample_read_work().1)
+        Ok(reader.sample_read_work().0)
     };
-    let one = listed(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
-    let passes =
-        (listed(&|reader| read_grid(reader, &[]).map(drop))?, listed(&|reader| read_grid(reader, &[highlight.clone()]).map(drop))?);
-    assert_eq!((one > 0, passes), (true, (one, 2 * one)));
-    assert_eq!(count, 2048);
+    let all = blocks(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
+    let latest =
+        (blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?, blocks(&|reader| read_grid(reader, 2, &[highlight.clone()]).map(drop))?);
+    assert_eq!((all, latest, count), (64, (1, 1), 2));
+    let history = read_grid(&store, 2048, &[highlight.clone()])?.0.frames;
+    assert_eq!((history.len(), &history[2046..]), (2048, &grid.frames[..]));
     assert_eq!(
         grid.frames.iter().map(|frame| frame.instant.as_str()).collect::<Vec<_>>(),
         ["1970-01-04T00:00:14Z", "1970-01-04T00:00:15Z"]

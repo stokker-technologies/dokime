@@ -605,6 +605,16 @@ impl Store {
         };
         let mut row_keys = definition.rows.iter().map(|axis| axis.key.clone()).collect::<BTreeSet<_>>();
         let mut column_keys = definition.columns.iter().map(|axis| axis.key.clone()).collect::<BTreeSet<_>>();
+        // Declared Axes Fix the Frames a Grid Holds, So Source-Time Frames Read Only From the Earliest Frame Kept.
+        let cells = row_keys.len().saturating_mul(column_keys.len());
+        let earliest = if cells == 0 || cells > request.limit { None } else { self.latest_frames(&request, request.limit / cells)? };
+        let request = KindWindow {
+            window: NumericWindow {
+                start_ns: earliest.unwrap_or(request.window.start_ns),
+                ..request.window
+            },
+            ..request
+        };
         let mut grouped = BTreeMap::<FrameKey, GridReduction>::new();
         let mut examined = 0;
         self.kind_values(&request, false, |row| {
@@ -902,6 +912,39 @@ struct Input {
     g: ScalarValue,
 }
 impl Store {
+    /// The Earliest of the Latest `frames` Source Instants With a Grid Cell, Read From the Newest Chunks Back; None When
+    /// Frames Come From a Field or a Projection, or Fewer Instants Exist, So Every Row Can Matter.
+    fn latest_frames(&self, request: &KindWindow<'_>, frames: usize) -> Result<Option<i64>> {
+        let window = request.window;
+        let (None, Some(x), Some(z)) = (request.group, request.x, request.z) else {
+            return Ok(None);
+        };
+        for field in [window.field, x, z] {
+            if self.has_projection(NumericWindow { field, ..window })? {
+                return Ok(None);
+            }
+        }
+        let fields = [window.field, x, z].map(str::to_owned);
+        let [y, x, z] = fields.clone().map(|field| FieldPath::from(format!("values.{field}").as_str()));
+        let earliest = |instants: &BTreeSet<i64>| instants.first().copied().filter(|_| instants.len() == frames);
+        let mut instants = BTreeSet::new();
+        self.ordered_batches(BatchSelection::from(window), &fields, true, |batch, _| {
+            let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
+            let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+            for row in 0..batch.num_rows() {
+                if scalar::number(&y.value(&batch, row)?).is_some() && !missing(&x.value(&batch, row)?) && !missing(&z.value(&batch, row)?)
+                {
+                    instants.insert(times.value(row));
+                    if instants.len() > frames {
+                        instants.pop_first();
+                    }
+                }
+            }
+            // Once Full, Only Chunks Reaching the Earliest Kept Instant Can Change the Frames.
+            Ok(earliest(&instants).unwrap_or(i64::MIN))
+        })?;
+        Ok(earliest(&instants))
+    }
     fn kind_values(&self, request: &KindWindow<'_>, retain_absent: bool, mut read: impl FnMut(Input) -> Result<()>) -> Result<()> {
         let fields =
             iter::once(request.window.field).chain(request.x).chain(request.z).chain(request.group).map(str::to_owned).collect::<Vec<_>>();
