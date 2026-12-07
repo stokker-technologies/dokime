@@ -171,9 +171,11 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
     Ok(())
 }
 
-/// Closes Every Growing Artifact a Previous Host Run Left Open and Records the Interruption in Its Open Execution.
+/// Indexes Artifacts Saved Before Scope Markers, Then Closes Every Growing Artifact a Previous Host Run Left Open and Records the Interruption in Its Open Execution.
 pub async fn recover(context: &Context) -> Result<()> {
-    for stored in artifact_records(context).await?.into_iter().filter(|stored| stored.upload.is_some()) {
+    let records = artifact_records(context).await?;
+    super::index_scopes(context, &records).await?;
+    for stored in records.into_iter().filter(|stored| stored.upload.is_some()) {
         let execution = owner_execution(&stored);
         if let Err(error) = interrupted(context, stored).await {
             tracing::warn!(?execution, %error, "Close Interrupted Growing Artifact");

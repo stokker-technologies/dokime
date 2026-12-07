@@ -57,6 +57,8 @@ use dokime_storage::{ExecutionState, Store, StoredArtifact};
 
 /* === Constants === */
 
+const SCOPES_INDEXED: &str = "content/scopes-indexed";
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -279,6 +281,19 @@ pub(crate) async fn scoped_records(context: &Context, cycle: &str, execution: Op
         records.push(artifact(context, marker.key.rsplit('/').next().unwrap_or_default()).await?);
     }
     Ok(records)
+}
+
+/// Gives Every Artifact a Root Saved Before Scope Markers Its Marker, Once and Additively, So Scoped Lists Find It.
+pub(crate) async fn index_scopes(context: &Context, records: &[StoredArtifact]) -> Result<()> {
+    let root = Scope::Root(&context.host.identity().backend_id).identifier()?;
+    if !administration::message::<()>(context, SCOPES_INDEXED).await?.1.is_empty() {
+        return Ok(());
+    }
+    for stored in records {
+        let scope = stored.request.as_ref().and_then(|request| request.scope.as_ref()).cloned().unwrap_or_default();
+        administration::retain(context, &scope_key(stored), artifact_scope(&scope)?, &()).await?;
+    }
+    administration::retain(context, SCOPES_INDEXED, root, &()).await
 }
 
 pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequest) -> Result<ArtifactsCreateResponse> {
