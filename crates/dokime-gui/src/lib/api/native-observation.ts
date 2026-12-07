@@ -23,7 +23,7 @@ export type RuntimeStateFrame = Wire<
 
 import type { NativeStream, SessionIdentity } from "@/lib/rpc/transport";
 import type { HubLiveState, TraceabilitySnapshot } from "@/lib/types";
-import { listNativeCycles } from "./native-planning";
+import { fetchNativeCycle } from "./native-planning";
 import { NATIVE_MAX_PAGES, NATIVE_PAGE_SIZE, NativeApiLimitError } from "@/lib/api/native-values";
 
 /* === Types === */
@@ -39,15 +39,14 @@ type TraceabilityCut = Wire<NonNullable<Awaited<ReturnType<typeof rpc.evidenceTr
 /* === Runtime shell === */
 
 export async function fetchNativeRuntimeShell(session: SessionIdentity, cycleId: string): Promise<HubLiveState> {
-  const cycleSnapshots = await fetchRuntimeShellCycles(session);
+  const cycleSnapshots = await fetchRuntimeShellCycles(session, cycleId);
   return mapRuntimeShell(cycleSnapshots, cycleId);
 }
 
-async function fetchRuntimeShellCycles(session: SessionIdentity): Promise<RuntimeShellSnapshot[]> {
-  const reply = await rpc.backendOverviewGet(session, {});
+async function fetchRuntimeShellCycles(session: SessionIdentity, cycleId: string): Promise<RuntimeShellSnapshot[]> {
+  const [reply, cycle] = await Promise.all([rpc.backendOverviewGet(session, {}), fetchNativeCycle(session, cycleId)]);
   const snapshot = required(reply.overview, "Read Backend Overview");
-  const cycles = await listNativeCycles(session);
-  return [{ ...snapshot, cycleSummaries: cycles }];
+  return [{ ...snapshot, cycleSummaries: cycle ? [cycle] : [] }];
 }
 
 type TraceabilityResponse = Awaited<ReturnType<typeof rpc.evidenceTraceabilityGet>>;

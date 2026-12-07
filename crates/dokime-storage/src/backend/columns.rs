@@ -248,7 +248,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             cancel,
         )?);
     };
-    let complete = last >= snapshot.at.sequence
+    let mut complete = last >= snapshot.at.sequence
         || !state
             .connection
             .query_row(
@@ -257,7 +257,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
                 |row| row.get::<_, bool>(0),
             )
             .map_err(db)?;
-    let mut pruned = false;
+    let (mut pruned, mut skipped) = (false, last);
     if let Some(predicate) = &read.predicate {
         let (minimum, maximum): (Option<f64>, Option<f64>) = state
             .connection
@@ -267,17 +267,29 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             .map_err(db)?;
         pruned |= predicate.lower.zip(maximum).is_some_and(|(lower, maximum)| maximum < lower)
             || predicate.upper.zip(minimum).is_some_and(|(upper, minimum)| minimum >= upper);
-        // Object Chunks Contain One Durable Key; Reject Its Prefix Before Opening Arrow.
+        // Object Chunks Contain One Durable Key; One Outside the Prefix Seeks the Next Object Under It Through the Item Index,
+        // So a Prefix Read Skips Every Other Object in One Step.
         if read.source.kind == ColumnKind::Objects
             && predicate.column == "_storage.item"
             && let Some(prefix) = &predicate.prefix
-        {
-            let matches: bool = state.connection.query_row(
+            && !state.connection.query_row(
                 "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=1 AND schema_key=?1 AND position>=?2 AND position<=?3 AND substr(CAST(item AS BLOB),1,length(CAST(?4 AS BLOB)))=CAST(?4 AS BLOB))",
                 params![text(&read.source.schema)?, integer(first)?, integer(last)?, prefix],
-                |row| row.get(0),
-            ).map_err(db)?;
-            pruned |= !matches;
+                |row| row.get::<_, bool>(0),
+            ).map_err(db)?
+        {
+            let upper = successor(prefix);
+            let bound = if upper.is_some() { "item<?3" } else { "?3 IS NULL" };
+            let next: Option<i64> = state
+                .connection
+                .query_row(
+                    &format!("SELECT MIN(position) FROM storage_rows INDEXED BY storage_object_item WHERE kind=1 AND schema_key=?1 AND item>=?2 AND {bound} AND position>?4 AND position<=?5"),
+                    params![text(&read.source.schema)?, prefix, upper, integer(last)?, integer(snapshot.at.sequence)?],
+                    |row| row.get(0),
+                )
+                .map_err(db)?;
+            (pruned, skipped) = (true, next.map_or(snapshot.at.sequence, |position| position as u64 - 1));
+            complete |= next.is_none();
         }
     }
     if let Some(time) = &read.time {
@@ -303,7 +315,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             cancel,
         )?;
         if let Some(next) = &mut page.next {
-            next.position = last.min(snapshot.at.sequence);
+            next.position = skipped.min(snapshot.at.sequence);
         }
         return Ok(page);
     }
@@ -425,6 +437,18 @@ pub(super) fn collect_orphans(connection: &Connection) -> Result<()> {
 }
 
 /* === Private Functions === */
+
+/// The Least String Above Every String Starting With `prefix`; None When Every String From `prefix` Up Starts With It.
+fn successor(prefix: &str) -> Option<String> {
+    let mut chars = prefix.chars().collect::<Vec<_>>();
+    while let Some(last) = chars.pop() {
+        if let Some(next) = (last as u32 + 1..=char::MAX as u32).find_map(char::from_u32) {
+            chars.push(next);
+            return Some(chars.into_iter().collect());
+        }
+    }
+    None
+}
 
 fn positions(batch: &RecordBatch) -> Result<&UInt64Array> {
     batch

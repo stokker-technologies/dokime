@@ -229,6 +229,7 @@ impl Backend {
             CREATE INDEX IF NOT EXISTS storage_sample_source ON storage_sample_ranges(schema_key,first,last);
             CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
             CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
+            CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
             CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, file TEXT NOT NULL, block BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
             CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));

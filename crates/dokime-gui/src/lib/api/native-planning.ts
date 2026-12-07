@@ -28,6 +28,7 @@ import {
 import { jsonToNativeValue, metadataJson, nativeValuesToJson } from "@/lib/host/values";
 import type { Wire } from "@/lib/rpc/canonical";
 import { cutKey, required } from "@/lib/rpc/canonical";
+import { isNotFound } from "@/lib/rpc/errors";
 import type { SessionIdentity } from "@/lib/rpc/transport";
 import type { PreviewTestCycleRequest, PreviewTestCycleResponse, TestCyclePlan, TestCycleSelection } from "@/lib/types";
 import { fetchNativeSuite } from "../host/suite-session";
@@ -118,12 +119,18 @@ export async function appendNativeTestCycle(
 
 /** The cycle's plan, or `null` when the backend no longer holds that cycle. */
 export async function fetchNativeTestCyclePlan(session: SessionIdentity, cycleId: string): Promise<TestCyclePlan | null> {
-  const summaries = await listNativeCycles(session);
-  const summary = summaries.find((candidate) => candidate.cycleId === cycleId);
-  if (!summary) {
-    return null;
+  const summary = await fetchNativeCycle(session, cycleId);
+  return summary ? assembleNativeCyclePlan(session, summary) : null;
+}
+
+/** One cycle's summary, read by its identifier; a cycle the host does not hold is null. */
+export async function fetchNativeCycle(session: SessionIdentity, cycleId: string): Promise<CycleSummary | null> {
+  try {
+    return required((await cyclesGet(session, { name: cycleId })).cycle, "Read Cycle");
+  } catch (error) {
+    if (isNotFound(error)) return null;
+    throw error;
   }
-  return assembleNativeCyclePlan(session, summary);
 }
 
 /* === Private Cycle Assembly === */

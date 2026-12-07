@@ -55,7 +55,7 @@ pub const ID: &str = "dokime.host.v1.executions.Progress/Watch";
 pub async fn handle(context: &Context, request: ProgressWatchRequest) -> Result<Output<ProgressWatchResponse>> {
     crate::host::complete(ID, context.settings.watch_timeout, async {
         let mut runtime = context.host.progress(&request.name)?;
-        let mut storage = context.host.store().subscribe();
+        let mut storage = context.host.store().subscribe_evidence();
         let (sender, output) = mpsc::channel(context.settings.stream_buffer.saturating_add(1));
         let terminal =
             sender.clone().reserve_owned().await.map_err(|_| Error::Invalid("Watch Progress: Reconnect the Client Stream".into()))?;

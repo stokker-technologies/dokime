@@ -199,6 +199,12 @@ export function isClientCancellation(error: unknown): boolean {
  * reopened: the routine end of a stream, never a failure. A call that itself
  * ran out of time carries no such request and stays a failure.
  */
+/** Whether the host refused a read because the resource it names does not exist. */
+export function isNotFound(error: unknown): boolean {
+  const failure = error as { kind?: unknown; detail?: { code?: unknown } } | null;
+  return failure?.kind === "grpc" && failure.detail?.code === 5;
+}
+
 export function isHostReopen(error: unknown): boolean {
   const failure = error as { kind?: unknown; detail?: { code?: unknown; message?: unknown } } | null;
   return (
