@@ -23,7 +23,10 @@ use std::{
     num::NonZeroUsize,
     path::Path,
     result,
-    sync::{Arc, Mutex, atomic::Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 // Third Party Imports
@@ -31,7 +34,7 @@ use arrow_array::{BinaryArray, BooleanArray, Int64Array, RecordBatch, StructArra
 use arrow_schema::{DataType, Field, Schema};
 use arrow_select::filter::filter_record_batch;
 use harmos_query::{Table, TableWriter};
-use rusqlite::params;
+use rusqlite::{Connection, Row, params};
 
 // Local Imports
 use super::catalog;
@@ -60,6 +63,7 @@ pub struct BatchSelection<'a> {
 #[derive(Default)]
 pub(crate) struct SampleReads {
     blocks: Mutex<BTreeMap<(String, u64), Arc<SampleBlock>>>,
+    listed: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -161,6 +165,14 @@ impl Store {
         Ok(())
     }
 
+    /// The Distinct Saved Source Blocks This Request Has Read and the Catalog Chunks It Has Listed, Once It Retains Its
+    /// Reads.
+    pub fn sample_read_work(&self) -> (usize, usize) {
+        self.sample_reads
+            .as_ref()
+            .map_or((0, 0), |reads| (reads.blocks.lock().map_or(0, |blocks| blocks.len()), reads.listed.load(Ordering::Relaxed)))
+    }
+
     /// Isolate Mutable Expression Bindings While Sharing This Request's Cut, Cancellation and Results.
     pub fn independent_projection(&self) -> Self {
         let mut reader = self.clone();
@@ -209,33 +221,30 @@ impl Store {
         let mut samples = 0;
         self.ordered_batches(selection, columns, false, |batch, _| {
             samples += batch.num_rows() as u64;
-            read(batch)
+            Ok(if read(batch)? { i64::MIN } else { i64::MAX })
         })?;
         span.record("samples", samples);
         Ok(())
     }
+    /// A Selection's Saved and Pending Chunks Through `read`, Which Answers the Least Chunk End It Still Wants.
+    ///
+    /// Forward, chunks come in position order and an answer of `i64::MAX` ends the walk. With `latest`, pending chunks
+    /// come first, then saved chunks by descending end in catalog pages that begin at the latest end a chunk starting
+    /// by the selection's end can reach, and the first chunk ending before the answer ends the walk unread, so an early
+    /// stop lists and reads only the chunks it reached, never the stream's history.
     pub(crate) fn ordered_batches(
-        &self, selection: BatchSelection<'_>, columns: &[String], latest: bool, mut read: impl FnMut(RecordBatch, i64) -> Result<bool>,
+        &self, selection: BatchSelection<'_>, columns: &[String], latest: bool, mut read: impl FnMut(RecordBatch, i64) -> Result<i64>,
     ) -> Result<()> {
         let connection = self.lock()?;
         let codec = self.codec(&connection, selection.execution, selection.stream)?;
         let id = catalog::identifier(selection.execution, selection.stream, &codec.digest);
-        let order = if latest { "b.end_ns DESC,b.first_position DESC" } else { "b.first_position" };
-        let mut query=connection.prepare(&format!("SELECT b.offset,b.metadata_bytes,b.body_bytes,b.rows,b.sha256,b.end_ns,b.first_position>?3 AND b.last_position<=?4 AND b.start_ns>=?6 AND b.end_ns<=?5 FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE b.file=?1 AND f.schema_hash=?2 AND b.last_position>?3 AND b.first_position<=?4 AND b.start_ns<=?5 AND b.end_ns>=?6 ORDER BY {order}"))?;
-        let indices = query
-            .query_map(
-                params![
-                    id,
-                    codec.digest,
-                    selection.after as i64,
-                    selection.through.min(i64::MAX as u64) as i64,
-                    selection.end_ns,
-                    selection.start_ns
-                ],
-                |row| Ok((catalog::index(row)?, row.get::<_, i64>(5)?, row.get::<_, bool>(6)?)),
-            )?
-            .collect::<result::Result<Vec<_>, _>>()?;
-        drop(query);
+        let forward = if latest { Vec::new() } else { catalog_chunks(&connection, &id, &codec.digest, &selection, None)? };
+        self.count_listed(forward.len());
+        let span: Option<i64> = if latest {
+            connection.query_row("SELECT MAX(end_ns-start_ns) FROM telemetry_batches WHERE file=?1", [&id], |row| row.get(0))?
+        } else {
+            None
+        };
         let batches = self.pending_batches(selection.execution, selection.stream)?;
         let tail = batches.iter().map(|batch| tail(batch, &selection)).collect::<Result<Vec<_>>>()?;
         let maximum = self.settings.query_bytes.get();
@@ -287,27 +296,16 @@ impl Store {
             let batch = RecordBatch::try_from_iter(vec![("_storage", batch.column(0).clone()), ("values", Arc::new(values) as _)])?;
             pending.push((batch, end_ns));
         }
-        if latest {
-            for (batch, _) in pending.drain(..) {
-                self.check_read()?;
-                if !read(batch, i64::MAX)? {
-                    return Ok(());
-                }
-            }
-        }
         let mut file = None;
-        for (index, end_ns, inside) in indices {
+        let mut saved = |index: &BatchIndex, inside: bool| -> Result<RecordBatch> {
             self.check_read()?;
             let batch = match &self.sample_reads {
-                Some(reads) => reads.batch(self, &path, &mut file, &index, &projection, maximum)?,
-                None => ipc::read_query_batch(opened(&mut file, &path)?, &index, &projection, maximum)?,
+                Some(reads) => reads.batch(self, &path, &mut file, index, &projection, maximum)?,
+                None => ipc::read_query_batch(opened(&mut file, &path)?, index, &projection, maximum)?,
             };
             // A Chunk Wholly Inside the Selection Needs No Row Filter.
             if inside {
-                if !read(batch, end_ns)? {
-                    return Ok(());
-                }
-                continue;
+                return Ok(batch);
             }
             let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("metadata layout differs"))?;
             let positions = storage.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
@@ -320,18 +318,60 @@ impl Store {
                         && times.value(row) <= selection.end_ns,
                 )
             }));
-            let batch = filter_record_batch(&batch, &keep)?;
-            if batch.num_rows() > 0 && !read(batch, end_ns)? {
+            Ok(filter_record_batch(&batch, &keep)?)
+        };
+        if !latest {
+            for (index, end_ns, inside, _) in forward {
+                let batch = saved(&index, inside)?;
+                if batch.num_rows() > 0 && read(batch, end_ns)? == i64::MAX {
+                    return Ok(());
+                }
+            }
+            for (batch, end_ns) in pending {
+                self.check_read()?;
+                if read(batch, end_ns)? == i64::MAX {
+                    break;
+                }
+            }
+            return Ok(());
+        }
+        let mut least = i64::MIN;
+        for (batch, _) in pending {
+            self.check_read()?;
+            least = read(batch, i64::MAX)?;
+            if least == i64::MAX {
                 return Ok(());
             }
         }
-        for (batch, end_ns) in pending {
-            self.check_read()?;
-            if !read(batch, end_ns)? {
-                break;
+        let Some(span) = span else { return Ok(()) };
+        let mut cursor = (selection.end_ns.saturating_add(span), i64::MAX);
+        let mut limit = 4;
+        loop {
+            let page = catalog_chunks(&*self.lock()?, &id, &codec.digest, &selection, Some((least, cursor, limit)))?;
+            self.count_listed(page.len());
+            for (index, end_ns, inside, first) in &page {
+                if *end_ns < least {
+                    return Ok(());
+                }
+                cursor = (*end_ns, *first);
+                let batch = saved(index, *inside)?;
+                if batch.num_rows() > 0 {
+                    least = read(batch, *end_ns)?;
+                    if least == i64::MAX {
+                        return Ok(());
+                    }
+                }
             }
+            if page.len() < limit {
+                return Ok(());
+            }
+            limit = (limit * 2).min(1024);
         }
-        Ok(())
+    }
+    fn count_listed(&self, chunks: usize) {
+        if let Some(reads) = &self.sample_reads {
+            reads.listed.fetch_add(chunks, Ordering::Relaxed);
+        }
     }
     pub(crate) fn check_read(&self) -> Result<()> {
         if self.cancelled.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire)) {
@@ -413,6 +453,48 @@ fn positions(batch: &RecordBatch) -> &UInt64Array {
 }
 
 /// The Accepted Rows of One Pending Batch Inside a Selection's Positions and Source Times.
+/// A Selection's Saved Chunks With Their End, Whether They Lie Wholly Inside It, and Their First Position: All in
+/// Position Order, or One Latest-First `page` of at Most Its Limit Ending at or After Its Least End, Below Its Cursor.
+fn catalog_chunks(
+    connection: &Connection, id: &str, digest: &[u8], selection: &BatchSelection<'_>, page: Option<(i64, (i64, i64), usize)>,
+) -> Result<Vec<(BatchIndex, i64, bool, i64)>> {
+    const CHUNKS: &str = "SELECT b.offset,b.metadata_bytes,b.body_bytes,b.rows,b.sha256,b.end_ns,b.first_position>?3 AND b.last_position<=?4 AND b.start_ns>=?6 AND b.end_ns<=?5,b.first_position FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE b.file=?1 AND f.schema_hash=?2 AND b.last_position>?3 AND b.first_position<=?4 AND b.start_ns<=?5 AND b.end_ns>=?6";
+    let through = selection.through.min(i64::MAX as u64) as i64;
+    let chunk = |row: &Row<'_>| Ok((catalog::index(row)?, row.get::<_, i64>(5)?, row.get::<_, bool>(6)?, row.get::<_, i64>(7)?));
+    let chunks = match page {
+        None => {
+            let mut statement = connection.prepare_cached(&format!("{CHUNKS} ORDER BY b.first_position"))?;
+            let chunks = statement
+                .query_map(params![id, digest, selection.after as i64, through, selection.end_ns, selection.start_ns], chunk)?
+                .collect::<result::Result<Vec<_>, _>>()?;
+            chunks
+        }
+        Some((least, (end, first), limit)) => {
+            let mut statement = connection.prepare_cached(&format!(
+                "{CHUNKS} AND b.end_ns>=?7 AND (b.end_ns,b.first_position)<(?8,?9) ORDER BY b.end_ns DESC,b.first_position DESC LIMIT ?10"
+            ))?;
+            let chunks = statement
+                .query_map(
+                    params![
+                        id,
+                        digest,
+                        selection.after as i64,
+                        through,
+                        selection.end_ns,
+                        selection.start_ns,
+                        least,
+                        end,
+                        first,
+                        limit as i64
+                    ],
+                    chunk,
+                )?
+                .collect::<result::Result<Vec<_>, _>>()?;
+            chunks
+        }
+    };
+    Ok(chunks)
+}
 pub(super) fn tail(batch: &RecordBatch, selection: &BatchSelection<'_>) -> Result<RecordBatch> {
     let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("metadata layout differs"))?;
     let times = storage.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();

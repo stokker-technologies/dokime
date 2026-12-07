@@ -4,6 +4,7 @@
   import { tick } from "svelte";
   import type { ConnectedSession } from "@/app/native-session/session";
   import PlotGroupGrid from "@/components/document/PlotGroupGrid.svelte";
+  import { createPlotWindow } from "@/features/cycle/plot-window-state";
   import type { Wire } from "@/lib/rpc/canonical";
   import type { DocumentViewPlot } from "@/lib/types";
   import { createLivePlotPayloads } from "@/plots/live-data.svelte";
@@ -19,8 +20,11 @@
     scope: Wire<EvidenceScope>;
     session: ConnectedSession;
   } = $props();
+  // A Timed Window Watches Live; It Spans the Three-Day History.
+  const plotWindow = createPlotWindow();
+  plotWindow.setState({ option: { label: "3 d", detail: "the three-day history", value: 259200 } });
   const live = createLivePlotPayloads(
-    () => ({ enabled: true, plots, scope, windowS: 259200 }),
+    () => ({ enabled: true, plots, scope, window: plotWindow }),
     () => session,
   );
 
@@ -32,7 +36,7 @@
 
   $effect(() => {
     const observation = globalThis.__desktopBench;
-    const states = Object.entries(live.states);
+    const states = [...live.states];
     const refused = (state: LivePlotState) => state.status === "error" || Boolean(state.failure && !state.payload);
     const failures = states.filter(([, state]) => refused(state));
     observation.errors = failures.map(([plotId, state]) => `${plotId}: ${state.error ?? state.failure?.message ?? "Plot Data Failed"}`);

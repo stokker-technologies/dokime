@@ -5,7 +5,7 @@ import { createSubscriber, SvelteMap } from "svelte/reactivity";
 import type { ConnectedSession } from "@/app/native-session/session";
 import type { PlotRefreshState } from "@/features/cycle/plot-window";
 import type { PlotWindow } from "@/features/cycle/plot-window-state";
-import { fetchNativePlotPayloads, NATIVE_PLOT_MAX_REQUESTS, type NativePlotStream, openNativePlotStream } from "@/lib/api/native-plots";
+import { fetchNativePlotPayloads, type NativePlotStream, openNativePlotStream } from "@/lib/api/native-plots";
 import { NativeApiLimitError } from "@/lib/api/native-values";
 import { failureOf } from "@/lib/notification-details";
 import { isHostReopen } from "@/lib/rpc/errors";
@@ -26,6 +26,8 @@ import {
 import { DEFAULT_PLOT_MAX_POINTS } from "./reduce";
 
 const HIDDEN_PLOT_STREAM_FLUSH_MS = 1_000;
+/** One Watch's Plots: About a Viewport's Rows, So Scrolling Opens and Closes Runs at Its Edges. */
+const WATCH_PLOTS = 8;
 const RECONNECT_INITIAL_MS = 1_000;
 const RECONNECT_MAX_MS = 10_000;
 
@@ -85,7 +87,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
     const groups: DocumentViewPlot[][] = [];
     for (const plot of requestPlots) {
       const last = groups.at(-1);
-      if (!last || last.length === NATIVE_PLOT_MAX_REQUESTS || last[0].plot_type !== plot.plot_type) {
+      if (!last || last.length === WATCH_PLOTS || last[0].plot_type !== plot.plot_type) {
         groups.push([plot]);
       } else {
         last.push(plot);
@@ -93,14 +95,10 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
     }
     return groups;
   });
-  const visibleGroups = $derived(
-    requestGroups.map((group) => typeof IntersectionObserver === "undefined" || group.some((plot) => visible[plot.plot_id] === true)),
+  // Only Runs Near the Viewport Watch, So a Refresh Costs What Is Drawn; Others Keep Their Frames Until Shown.
+  const shownGroups = $derived(
+    requestGroups.filter((group) => typeof IntersectionObserver === "undefined" || group.some((plot) => visible[plot.plot_id] === true)),
   );
-  // Visible Groups Finish Loading Before Prefetch Starts.
-  const visibleReady = $derived(
-    requestGroups.every((group, index) => !visibleGroups[index] || group.every((plot) => states.get(plot.plot_id)?.payload)),
-  );
-  const shownGroups = $derived(requestGroups.filter((_, index) => visibleGroups[index] || (visibleReady && visibleGroups[index - 1])));
   const shownPlots = $derived(shownGroups.flat());
   const shownKey = $derived(shownPlots.map((plot) => plot.plot_id).join(";"));
   const summaryKey = $derived(

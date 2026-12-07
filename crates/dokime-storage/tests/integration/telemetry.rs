@@ -486,27 +486,42 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         })),
         ..Default::default()
     };
-    let (grid, count) = store.grid_window(
-        KindWindow {
+    let highlight = GridHighlight {
+        row: Some(cell.clone()),
+        column: Some(cell),
+        label: "Selected Cell".into(),
+    };
+    let read_grid = |store: &Store, frames: usize, highlights: &[GridHighlight]| {
+        let kind = KindWindow {
             window: numeric(fixed),
             x: Some("value"),
             z: Some("value"),
             group: None,
-            limit: 18,
-        },
-        &GridChart {
+            limit: 9 * frames,
+        };
+        let chart = GridChart {
             rows: axes.to_vec(),
             columns: axes.to_vec(),
-            highlights: vec![GridHighlight {
-                row: Some(cell.clone()),
-                column: Some(cell),
-                label: "Selected Cell".into(),
-            }],
+            highlights: highlights.to_vec(),
             ..Default::default()
-        },
-        Reduction::Mean,
-    )?;
-    assert_eq!(count, 2048);
+        };
+        store.grid_window(kind, &chart, Reduction::Mean)
+    };
+    let (grid, count) = read_grid(&store, 2, &[highlight.clone()])?;
+
+    // A Grid Reads Only the Block Holding Its Latest Frames, Highlights Included, Where a Box Summary Reads Them All
+    let blocks = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
+        let (mut reader, _cancellation) = store.read_session()?;
+        reader.reuse_sample_reads()?;
+        read(&reader)?;
+        Ok(reader.sample_read_work().0)
+    };
+    let all = blocks(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
+    let latest =
+        (blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?, blocks(&|reader| read_grid(reader, 2, &[highlight.clone()]).map(drop))?);
+    assert_eq!((all, latest, count), (64, (1, 1), 2));
+    let history = read_grid(&store, 2048, &[highlight.clone()])?.0.frames;
+    assert_eq!((history.len(), &history[2046..]), (2048, &grid.frames[..]));
     assert_eq!(
         grid.frames.iter().map(|frame| frame.instant.as_str()).collect::<Vec<_>>(),
         ["1970-01-04T00:00:14Z", "1970-01-04T00:00:15Z"]
@@ -784,6 +799,15 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     let median = reader.series_summary(&window)?.median;
     assert_eq!(reader.histogram_window(window, 24)?.statistics.unwrap().median, median);
     assert_eq!(reader.numeric_statistics(&window)?.median, median);
+
+    // A Sealed Sub-Range Ranks Its Own Values; the Field's Full-Range Median Never Stands In
+    let recent = NumericWindow { start_ns: 1_000_000_000, ..window };
+    let own = reader.series_summary(&recent)?.median;
+    assert!(own.is_some() && own != median);
+    assert_eq!(
+        (reader.histogram_window(recent, 24)?.statistics.unwrap().median, reader.numeric_statistics(&recent)?.median),
+        (own.clone(), own)
+    );
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
     assert_eq!(Store::open(sealed_root.path())?.series_summary(&window)?.median, median);
@@ -798,6 +822,109 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     let finite = rows.iter().filter(|row| Reading::decode(row.row.as_slice()).unwrap().value.is_some_and(f64::is_finite)).count();
     assert_eq!(incremental.1.count, finite as u64);
     assert_eq!(incremental.2.bins.iter().map(|bin| bin.count).sum::<u64>(), finite as u64);
+    Ok(())
+}
+
+#[test]
+fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
+    #[derive(Clone, PartialEq, Message)]
+    struct Reading {
+        #[prost(double, optional, tag = "1")]
+        value: Option<f64>,
+    }
+
+    // Save Missing, Nonfinite, Ordinary and Far Values in Blocks of 1500 Rows
+    let values = (0..30_000usize)
+        .map(|index| match (index % 13, index % 50) {
+            (0, _) => None,
+            (1, _) => Some(f64::NAN),
+            (2, _) => Some(f64::INFINITY),
+            (_, 7) => Some(index as f64 * if index % 100 == 7 { 1e4 } else { -1e4 }),
+            _ => Some(((index * 7919) % 1009) as f64 * 0.25 - 100.0),
+        })
+        .collect::<Vec<_>>();
+    let open = |query_bytes: usize| -> Result<(tempfile::TempDir, Store)> {
+        let root = tempfile::tempdir()?;
+        let mut settings = storage_defaults();
+        settings.query_bytes = NonZeroUsize::new(query_bytes).unwrap();
+        let store = Store::open_with(root.path(), settings)?;
+        let mut execution = fixture::execution();
+        let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+        let file = &mut catalog.types.as_mut().unwrap().file[0];
+        file.syntax = Some("proto2".into());
+        file.message_type[0].field[0].r#type = Some(Type::Double as i32);
+        execution.catalog = catalog.encode_to_vec();
+        store.create(&execution)?;
+        store.open_stream("execution", "readings")?;
+        let rows = values
+            .iter()
+            .enumerate()
+            .map(|(index, value)| Sample {
+                stream: "readings".into(),
+                source_ns: index as i64 * 1_000_000,
+                sequence: index as u64,
+                row: Reading { value: *value }.encode_to_vec(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        for chunk in rows.chunks(1500) {
+            store.sample_batch("execution", chunk)?;
+            store.flush_samples()?;
+        }
+        Ok((root, store))
+    };
+
+    // The Library Summarizes the Window's Finite Values in Row Order
+    let window = NumericWindow {
+        start_ns: 999_500_000,
+        ..numeric(values.len() as u64)
+    };
+    let finite = values[1000..].iter().flatten().copied().filter(|value| value.is_finite()).collect::<Vec<_>>();
+    let schema =
+        std::sync::Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new("y", arrow_schema::DataType::Float64, false)]));
+    let mut writer = harmos_query::TableWriter::new(schema.clone())?;
+    writer.push(
+        &arrow_array::RecordBatch::try_new(schema, vec![std::sync::Arc::new(arrow_array::Float64Array::from(finite.clone()))])?,
+        &mut || Ok(()),
+    )?;
+    let plan = harmos_query::transform::Transform::BoxSummary(harmos_domain::model::storage::query::transform::statistics::BoxSummary {
+        field: harmos_query::transform::FieldPath::from("y"),
+        max_outliers: 8,
+        memory_bytes: 1 << 20,
+        scratch_bytes: 1 << 20,
+    });
+    let library = writer.finish()?.transform(&plan, &mut || Ok(()))?.reader()?.next(&mut || Ok(()))?.unwrap();
+    let column = |name: &str| library.column_by_name(name).unwrap().as_any().downcast_ref::<arrow_array::Float64Array>().unwrap().value(0);
+    let outliers = library.column_by_name("outliers").unwrap().as_any().downcast_ref::<arrow_array::ListArray>().unwrap().value(0);
+    let mut outliers = outliers.as_any().downcast_ref::<arrow_array::Float64Array>().unwrap().values().to_vec();
+    outliers.sort_by(f64::total_cmp);
+    let number = |value: f64| Some(model::Value { kind: Some(value::Kind::Number(value)) });
+    let expected = (
+        (finite.len() as u64, number(finite.iter().copied().fold(f64::INFINITY, f64::min))),
+        (number(column("q1")), number(column("median")), number(column("q3"))),
+        (column("lower_whisker"), column("upper_whisker"), outliers),
+    );
+    assert!(expected.2.2.len() == 8 && finite.iter().filter(|value| value.abs() >= 1e4).count() > 8);
+
+    // One Pass Within the Query Budget Equals It; a Window Beyond the Budget Reads Once More for Its Whiskers
+    for (query_bytes, passes) in [(storage_defaults().query_bytes.get(), 1), (256 * 1024, 2)] {
+        let (_root, store) = open(query_bytes)?;
+        let pass = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
+            let (mut reader, _cancellation) = store.read_session()?;
+            reader.reuse_sample_reads()?;
+            read(&reader)?;
+            Ok(reader.sample_read_work().1)
+        };
+        let listed = pass(&|reader| reader.box_window(window, 8).map(drop))?;
+        assert_eq!(listed, passes * pass(&|reader| reader.series_summary(&window).map(drop))?);
+        let summary = store.box_window(window, 8)?;
+        let actual = (
+            (summary.count, summary.min),
+            (summary.q1, summary.median, summary.q3),
+            (summary.lower_whisker, summary.upper_whisker, summary.outliers),
+        );
+        assert_eq!(actual, expected);
+    }
     Ok(())
 }
 

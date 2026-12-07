@@ -260,10 +260,6 @@ function plotStreamKind(value: PlotStreamKind): PlotPayloadStreamMessage["kind"]
       return "snapshot";
     case PlotStreamKind.REPLACE:
       return "replace";
-    case PlotStreamKind.DELTA:
-      return "delta";
-    case PlotStreamKind.STATISTICS:
-      return "statistics";
     case PlotStreamKind.ERROR:
       return "error";
     default:

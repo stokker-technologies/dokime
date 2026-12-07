@@ -14,7 +14,7 @@ import type { SeriesSummary, StatisticValue, StatsSummary } from "../statistics"
 import type { JsonObject } from "../types";
 import type { DocumentDataExpression } from "./document";
 
-export type PlotPayloadStreamKind = "snapshot" | "replace" | "delta" | "statistics" | "error";
+export type PlotPayloadStreamKind = "snapshot" | "replace" | "error";
 
 /* === Plot & telemetry types ===
    PlotPoint/Series/Domain/Cartesian/Marker, the document plot-config types
@@ -200,9 +200,6 @@ export type PlotPayload = Pick<Wire<model.PlotPayload>, "stream"> & {
   markers?: PlotMarker[];
   /** One per series of a time series or scatter plot, over the shown window. */
   summaries?: SeriesSummary[];
-  bucket_width_s?: number | null;
-  bucket_window?: { from: number; to: number } | null;
-  replaced_buckets?: number[];
 };
 
 export type PlotPayloadEnvelope = Pick<Wire<model.PlotEnvelope>, "epoch" | "selection" | "warnings"> & {

@@ -108,7 +108,9 @@ export function liveCartesianXRange(
   let earliest = Number.POSITIVE_INFINITY;
   let latest = Number.NEGATIVE_INFINITY;
   for (const series of cartesian?.series ?? []) {
-    for (const value of series.x) {
+    // An Aligned Frame's Shared Time Column Ascends, So Its Ends Bound It Whatever Its Length.
+    const values = cartesian?.mode === "aligned" && series.x.length > 2 ? [series.x[0], series.x[series.x.length - 1]] : series.x;
+    for (const value of values) {
       if (!Number.isFinite(value)) {
         continue;
       }

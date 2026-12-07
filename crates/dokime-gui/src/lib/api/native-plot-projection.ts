@@ -151,9 +151,6 @@ export function mapNativePlotPayload(payload: NativePlotPayload, plotType?: Docu
     x_format: payload.xFormat ?? null,
     run_started_at: payload.runStartedAt ?? null,
     cycle_started_at: payload.cycleStartedAt ?? null,
-    bucket_width_s: payload.bucketWidthS ?? null,
-    bucket_window: payload.bucketWindow ? { from: payload.bucketWindow.from, to: payload.bucketWindow.to } : null,
-    replaced_buckets: payload.replacedBuckets,
     summaries: payload.summaries.map((summary) => ({
       series_id: summary.seriesId,
       count: safeNumber(summary.count, "plot summary count"),

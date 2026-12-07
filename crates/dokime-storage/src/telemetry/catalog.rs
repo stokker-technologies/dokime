@@ -39,6 +39,12 @@ CREATE INDEX telemetry_ranges ON telemetry_batches(file,first_position,last_posi
 CREATE TABLE telemetry_garbage(id TEXT PRIMARY KEY);
 ";
 
+/// Latest-First Seeks Walk Chunks by End, Bounded by the Longest Chunk Span, so Every Root Carries These Indexes.
+pub(crate) const SEEKS: &str = "
+CREATE INDEX IF NOT EXISTS telemetry_ends ON telemetry_batches(file,end_ns,first_position);
+CREATE INDEX IF NOT EXISTS telemetry_spans ON telemetry_batches(file,end_ns-start_ns);
+";
+
 /* === Macros === */
 
 /* === Type Aliases === */

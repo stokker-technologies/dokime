@@ -664,5 +664,17 @@ test("Live and Frozen Histograms Keep Every Statistic in One Plain Table Inside 
         );
       }
     }
+    // A Histogram Whose Refresh Fails Keeps Its Last Frame With a Stale Marker While Its Watch Retries.
+    const failure = failureOf(new Error("Operation Deadline Expired"), "Plot Stream Failed");
+    const stale = { ...state, status: "reconnecting" as const, error: failure.message, failure };
+    const { container: host } = render(PlotGroupGrid, {
+      title: "Distributions",
+      documentPlots: [plot],
+      liveStates: new Map([[plot.plot_id, stale]]),
+      viewportMode: "live",
+    });
+    assert.equal(host.querySelectorAll('table[aria-label="Histogram Statistics"] tbody tr').length, count);
+    assert.equal(host.querySelector('[role="alert"]'), null);
+    assert.equal(host.querySelector("[data-plot-stale]")?.textContent?.trim(), "Stale · Retrying");
   }
 });

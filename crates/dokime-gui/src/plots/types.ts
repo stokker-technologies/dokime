@@ -80,6 +80,8 @@ export type PlotCardSpec = {
   summaries?: SeriesSummary[] | null;
   /** A new window's statistics are in flight, so the shown ones are dimmed. */
   summaryPending?: boolean;
+  /** The drawn frame outlived a failed refresh: a compact marker, never a replacement. */
+  stale?: { label: string; detail: string } | null;
 };
 
 export type PlotViewportMode = "fit" | "live";
