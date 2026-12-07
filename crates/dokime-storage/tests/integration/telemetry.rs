@@ -784,13 +784,23 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     let median = reader.series_summary(&window)?.median;
     assert_eq!(reader.histogram_window(window, 24)?.statistics.unwrap().median, median);
     assert_eq!(reader.numeric_statistics(&window)?.median, median);
+
+    // A Sealed Sub-Range Ranks Its Own Values; the Field's Full-Range Median Never Stands In
+    let recent = NumericWindow { start_ns: 1_000_000_000, ..window };
+    let own = reader.series_summary(&recent)?.median;
+    assert!(own.is_some() && own != median);
+    assert_eq!(
+        (reader.histogram_window(recent, 24)?.statistics.unwrap().median, reader.numeric_statistics(&recent)?.median),
+        (own.clone(), own)
+    );
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
     assert_eq!(Store::open(sealed_root.path())?.series_summary(&window)?.median, median);
+
+    // Without Saved Statistics an Open Execution's Pass Still Leaves the Median to the Seal; Evidence Statistics Rank It
     Connection::open(whole_root.path().join("execution.sqlite3"))?.execute("DELETE FROM telemetry_previews", [])?;
     let (reader, _cancellation) = whole.read_session()?;
-    let (mut summary, mut histogram) = (reader.series_summary(&window)?, reader.histogram_window(window, 24)?);
-    assert_eq!((summary.median.take(), histogram.statistics.as_mut().unwrap().median.take()), (median.clone(), median.clone()));
+    let (summary, histogram) = (reader.series_summary(&window)?, reader.histogram_window(window, 24)?);
     assert_eq!(median, reader.numeric_statistics(&window)?.median);
     assert_eq!((bounds(&reader)?, summary, histogram), (once.0, once.1, once.2));
 

@@ -1205,7 +1205,11 @@ mod tests {
 
     #[tokio::test]
     async fn default_window_reports_every_statistic_from_constructed_rows() {
+        // A Sealed Execution's Window Ranks Its Own Rows for the Median.
         let (_root, store, _) = waveform(1_000_000_000);
+        store.close_streams("execution").unwrap();
+        store.close("execution", dokime_protocol::model::Termination::Completed, Default::default()).unwrap();
+        store.seal("execution", Default::default()).unwrap();
         let mut cut = store.cut("execution").unwrap();
         cut.frontier = 5;
         let (reader, _cancellation) = store.read_session().unwrap();
@@ -1482,8 +1486,8 @@ mod tests {
         assert_eq!(Some(percentile), number(4.0));
 
         // Check Histograms of Streams and of Status Events Bin Only Finite Samples
-        // A Filtered Selection Ranks Its Own Rows; the Open Stream's Full History Waits for Its Seal.
-        for (payload, count, median) in [(&histogram, 5, None), (&sampled, 4, number(2.0)), (&lost_histogram, 0, None)] {
+        // An Open Execution's Medians Wait for Its Seal, Whether the Selection Is Filtered or Its Full History.
+        for (payload, count, median) in [(&histogram, 5, None), (&sampled, 4, None), (&lost_histogram, 0, None)] {
             let Some(plot_analysis_result::Kind::Histogram(analysis)) = payload.analysis.clone().and_then(|analysis| analysis.result?.kind)
             else {
                 panic!("expected a histogram");
