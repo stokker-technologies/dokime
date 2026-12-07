@@ -574,6 +574,10 @@ test("Live Frames Coalesce and Resume", async () => {
       view.streams[0].push(...initial.map((frame) => ({ ...frame, revision, kind: "snapshot" as const })));
     });
   };
+  // Updates While the Opening Read Is Slow Keep Its Watch: the Host Says a Refresh Is Pending, Never a Reopen.
+  for (let notice = 0; notice < 32; notice++) {
+    await updatePlots(async () => view.streams[0].push({ kind: "pending", plot_id: "pulse" }));
+  }
   const before = view.commits.length;
   for (let revision = 1; revision <= 128; revision++) {
     await push(revision);
@@ -582,6 +586,7 @@ test("Live Frames Coalesce and Resume", async () => {
   await view.advance(16);
   assert.equal(view.states().pulse.revision, 128);
   assert.equal(view.commits.length - before, 1);
+  assert.deepEqual([refreshFixture.watch.mock.calls.length, view.streams[0].cancel.mock.calls.length], [1, 0]);
 
   // Hidden Frames Retain Only the Latest Revision Until Their Throttle Fires.
   await view.setRenderActive(false);
