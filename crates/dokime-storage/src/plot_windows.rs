@@ -61,7 +61,7 @@ use dokime_protocol::model::value;
 
 /* === Structs === */
 
-/// One Window's Moments, Its Exact Median (None While Its Execution Is Open) and What a Plot Draws.
+/// One Window's Moments, Its Exact Median (None While a Live Full History Waits for Its Seal) and What a Plot Draws.
 struct Selected {
     moments: NumericSummary,
     median: Option<ScalarValue>,
@@ -181,7 +181,7 @@ impl Store {
     pub fn numeric_rms(&self, window: &NumericWindow<'_>) -> Result<f64> {
         Ok(self.numeric_summary(*window)?.rms)
     }
-    /// A Series' Moments Over Its Window, and Its Exact Median Once Sealed.
+    /// A Series' Moments and Exact Median Over Its Window.
     pub fn series_summary(&self, window: &NumericWindow<'_>) -> Result<PlotSeriesSummary> {
         series(&self.selected(*window, false, false)?, self.boolean_window(*window)?)
     }
@@ -190,8 +190,8 @@ impl Store {
         let selected = self.selected(window, true, false)?;
         Ok((series(&selected, boolean)?, selected.bins))
     }
-    /// A Window's Moments, Median and, When Asked, Display Bins or Value Histogram: the Field's Incremental
-    /// Statistics When the Window Selects Every Value, Otherwise One Pass Over It. The Median Waits for the Seal.
+    /// A Window's Moments, Exact Median and, When Asked, Display Bins or Value Histogram: the Field's Incremental
+    /// Statistics When the Window Selects Every Value, Whose Median Waits for the Seal, Otherwise One Pass Over It.
     fn selected(&self, window: NumericWindow<'_>, bins: bool, histogram: bool) -> Result<Selected> {
         if let Some(mut envelope) = self.envelope(window)? {
             if bins {
@@ -206,15 +206,12 @@ impl Store {
         }
         let settings = self.storage_settings();
         let mut running = Running::default();
-        // A Sealed Sub-Range Ranks Its Own Values; the Field's Full-Range Ranks Never Stand In for It.
-        let mut ranked = self.sealed(window.execution)?.then(|| Ranked::new(settings.query_bytes.get()));
+        let mut ranked = Ranked::new(settings.query_bytes.get());
         let mut display = bins.then(|| WindowBins::new(&window)).transpose()?;
         let mut grid = histogram.then(|| Grid::new(settings.previews.histogram_bins.get()));
         self.numeric_batches(window, |batch, column| {
             running.extend(&column.values, |row| column.valid(row));
-            if let Some(ranked) = &mut ranked {
-                ranked.extend(&column.values, |row| column.valid(row))?;
-            }
+            ranked.extend(&column.values, |row| column.valid(row))?;
             if let Some(grid) = &mut grid {
                 grid.extend(&column.values, |row| column.valid(row));
             }
@@ -225,18 +222,16 @@ impl Store {
         })?;
         Ok(Selected {
             moments: running.finish()?,
-            median: ranked.map(|ranked| ranked.finish(&[Aggregate::Median])).transpose()?.map(|mut values| values.remove(0)),
+            median: Some(ranked.finish(&[Aggregate::Median])?.remove(0)),
             bins: display.map_or_else(Vec::new, WindowBins::finish),
             grid,
         })
     }
-    fn sealed(&self, execution: &str) -> Result<bool> {
-        let sealed = self.lock()?.query_row("SELECT state=2 FROM executions WHERE id=?1", [execution], |row| row.get(0)).optional()?;
-        Ok(sealed == Some(true))
-    }
     /// A Sealed Field's Exact Full-Range Ranks, Ranked Once; None While Its Execution Is Open.
     fn sealed_ranks(&self, window: NumericWindow<'_>) -> Result<Option<Ranks>> {
-        if !self.sealed(window.execution)? {
+        let sealed =
+            self.lock()?.query_row("SELECT state=2 FROM executions WHERE id=?1", [window.execution], |row| row.get(0)).optional()?;
+        if sealed != Some(true) {
             return Ok(None);
         }
         let key =
