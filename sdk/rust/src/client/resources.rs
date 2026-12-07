@@ -1153,6 +1153,7 @@ pub struct EvidenceRecordsListOptions {
     pub between: Option<Window>,
     pub step: Option<String>,
     pub selection: Option<CapturedRecordSelection>,
+    pub latest: Option<bool>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
     pub context: CallOptions,
@@ -1165,6 +1166,7 @@ impl Clone for EvidenceRecordsListOptions {
             between: self.between,
             step: self.step.clone(),
             selection: self.selection.clone(),
+            latest: self.latest,
             at: self.at.clone(),
             page: self.page.clone(),
             context: CallOptions {
@@ -3565,6 +3567,7 @@ impl EvidenceRecords {
             between: options.between,
             step: options.step.unwrap_or_default(),
             selection: options.selection,
+            latest: options.latest.unwrap_or_default(),
             at: options.at,
             page: options.page,
         };

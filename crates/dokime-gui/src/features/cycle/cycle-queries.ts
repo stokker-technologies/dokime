@@ -22,6 +22,7 @@ import { createMutation, type QueryClient } from "@tanstack/svelte-query";
 
 import type { ConnectedSession } from "@/app/native-session/session";
 import type { SessionIdentity } from "@/lib/rpc/transport";
+import type { PromptRequest } from "@/lib/types";
 import { deliverNativeArtifact } from "@/lib/api/native-delivery";
 import {
   appendNativeCaseAttempt,
@@ -43,10 +44,12 @@ import {
   updateNativeTestCyclePolicy,
 } from "@/lib/api/native-execution";
 import { fetchNativeRuntimeShell } from "@/lib/api/native-observation";
-import { fetchNativePendingPrompts } from "@/lib/api/native-prompts";
+import { fetchNativeAnsweredPrompts, fetchNativePendingPrompts } from "@/lib/api/native-prompts";
 import { downloadNativeReport } from "@/lib/api/native-reports";
 import { reportFilename } from "@/features/cycle/cycle-workspace-model";
 import { invalidateWorkflowResourceQueries } from "./server-state";
+import { executionPagePrompts } from "./execution-sections-model";
+import { answeredPromptRequests } from "./prompt-banner-model";
 import { workflowQueryKeys } from "./workflow-query-keys";
 
 /* === Private Functions === */
@@ -90,6 +93,15 @@ export function cyclePromptQueryOptions(identity: SessionIdentity, cycleId: stri
   return {
     queryFn: () => fetchNativePendingPrompts(identity, { cycleId }),
     queryKey: [...workflowQueryKeys.prompts(), cycleId, identity.generation],
+  };
+}
+
+/** The prompts a page has answered, read from the host's prompt list: an execution's own, or the cycle's — `null`. */
+export function answeredPromptQueryOptions(identity: SessionIdentity, cycleId: string, executionId: string | null) {
+  return {
+    queryFn: () => fetchNativeAnsweredPrompts(identity, cycleId),
+    queryKey: [...workflowQueryKeys.prompts(), cycleId, "answered", identity.generation],
+    select: (prompts: PromptRequest[]) => answeredPromptRequests(executionPagePrompts(prompts, executionId)),
   };
 }
 

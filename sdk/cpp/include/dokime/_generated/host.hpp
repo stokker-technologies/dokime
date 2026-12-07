@@ -329,7 +329,8 @@ struct HostEvidenceRecordsResource {
   HostEvidenceRecordsResource(Context context_value) : context(context_value) {}
   ::dokime::RecordsListResponse list(const std::string &record_type, const std::vector<std::uint32_t> &versions,
                                      const ::dokime::model::Window &between, const std::string &step,
-                                     const ::dokime::CapturedRecordSelection &selection, HostEvidenceRecordsListOptions options = {});
+                                     const ::dokime::CapturedRecordSelection &selection, const bool &latest,
+                                     HostEvidenceRecordsListOptions options = {});
   ::dokime::plugin::RecordsAppendResponse append(const std::string &execution, const std::string &kind, const std::string &payload,
                                                  const ::google::protobuf::Timestamp &source_at,
                                                  HostEvidenceRecordsAppendOptions options = {});

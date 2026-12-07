@@ -4,27 +4,26 @@
   import { stepRecordLabel } from "../../components/document/step-records";
   import Badge from "../../components/ui/Badge.svelte";
   import { recordLevelLabel, recordLevelVariant } from "../../lib/record-display";
-  import type { HubRecord, PromptRequest, StepExecutionRecord } from "../../lib/types";
+  import type { PromptRequest, StepExecutionRecord } from "../../lib/types";
   import ActivePrompt from "./ActivePrompt.svelte";
   import { STATUS_PILL_CLASS } from "./cycle-workspace-model";
   import ExecutionSectionCard from "./ExecutionSectionCard.svelte";
   import PromptAnswers from "./PromptAnswers.svelte";
-  import { answeredPrompts, pendingPromptCountLabel, queuePrompts } from "./prompt-banner-model";
+  import { type AnsweredPrompt, pendingPromptCountLabel, queuePrompts } from "./prompt-banner-model";
 
   // Keep The Current Prompt's Draft Through Polls And Reset It When The Queue Advances.
   let {
     prompts,
-    records,
+    answered,
     session,
     steps = [],
   }: {
     prompts: PromptRequest[];
-    records: readonly HubRecord[];
+    answered: AnsweredPrompt[];
     session: ConnectedSession | null;
     steps?: readonly StepExecutionRecord[];
   } = $props();
   const queue = $derived(queuePrompts(prompts));
-  const answered = $derived(answeredPrompts(records));
 </script>
 
 {#if queue.length || answered.length}

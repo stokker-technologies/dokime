@@ -885,7 +885,8 @@ struct EvidenceRecordsResource {
   explicit EvidenceRecordsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
   ::dokime::RecordsListResponse list(const std::string &record_type, const std::vector<std::uint32_t> &versions,
                                      const ::dokime::model::Window &between, const std::string &step,
-                                     const ::dokime::CapturedRecordSelection &selection, client::EvidenceRecordsListOptions options = {}) {
+                                     const ::dokime::CapturedRecordSelection &selection, const bool &latest,
+                                     client::EvidenceRecordsListOptions options = {}) {
     detail::packages::dokime::host::evidence::RecordsListRequest request;
     if (options.scope) {
       *request.mutable_scope() = *options.scope;
@@ -895,6 +896,7 @@ struct EvidenceRecordsResource {
     *request.mutable_between() = between;
     request.set_step(step);
     *request.mutable_selection() = selection;
+    request.set_latest(latest);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }

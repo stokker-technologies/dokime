@@ -204,7 +204,7 @@
           </ExecutionSectionCard>
         {/if}
 
-        <RecordsSection {live} records={view.records} />
+        <RecordsSection {live} records={view.records} total={view.recordTotal} />
 
         {#if present.has("traceability")}
           <ExecutionSectionCard empty={hasTraceability ? null : "No traceability information available."} title="Traceability">

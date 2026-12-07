@@ -77,7 +77,7 @@
   const readDensity = storeState(uiStore, (state) => state.density);
   const { setConsoleState } = uiStore.getState();
   const drawer = $derived(readDrawer());
-  const unseen = $derived(cycleId ? consoleAttentionCount(records.data ?? [], drawer.lastOpenedAt) : 0);
+  const unseen = $derived(cycleId ? consoleAttentionCount(records.data?.records ?? [], drawer.lastOpenedAt) : 0);
 
   $effect(() => observeRuntime(session));
   $effect(() => {

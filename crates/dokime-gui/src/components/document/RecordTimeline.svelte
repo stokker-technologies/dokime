@@ -3,7 +3,8 @@
   import type { HubRecord } from "../../lib/types";
   import { recordMessage, recordTitle } from "../../lib/dashboard";
 
-  export type RecordTimelineProps = { live?: boolean; records: HubRecord[] };
+  /** `total` counts the records the host holds; the timeline shows only the newest of them. */
+  export type RecordTimelineProps = { live?: boolean; records: HubRecord[]; total?: number };
 
   function compareRecordTimelineOrder(left: HubRecord, right: HubRecord): number {
     const timestamp = right.timestamp.localeCompare(left.timestamp);
@@ -44,7 +45,7 @@
   import { badgeVariants } from "../ui/badge-variants";
   import Button from "../ui/Button.svelte";
 
-  let { live = true, records }: RecordTimelineProps = $props();
+  let { live = true, records, total }: RecordTimelineProps = $props();
   const searchText = new Map<string, string[]>();
   let query = $state("");
   let deferredQuery = $state("");
@@ -186,7 +187,7 @@
   <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b pb-1 text-xs text-muted-foreground">
     <span class="truncate">
       {live
-        ? `Showing ${visibleRecords.length} of ${records.length} records`
+        ? `Showing ${visibleRecords.length} of ${total ?? records.length} records`
         : `${records.length} ${records.length === 1 ? "record" : "records"}`}
     </span>
     <span class="justify-self-end">Newest First</span>

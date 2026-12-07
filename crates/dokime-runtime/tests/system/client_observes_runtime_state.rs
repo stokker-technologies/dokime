@@ -179,8 +179,15 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             let scope = RecordScope {
                 kind: Some(record_scope::Kind::Execution(identifier.clone())),
             };
-            let mut records = client.evidence.records.watch_with(scope, String::new(), options).await?;
-            assert!(records.next().await?.is_some_and(|frame| frame.opening));
+            let mut records = client.evidence.records.watch_with(scope.clone(), String::new(), options.clone()).await?;
+            let opened = records.next().await?.unwrap();
+            assert!(opened.opening && !opened.records.is_empty());
+
+            // A Watch Reopened at the Cut Its Client Holds Delivers Only Later Records
+            let at = opened.resolved_at;
+            let mut resumed =
+                client.evidence.records.watch_with(scope, String::new(), EvidenceRecordsWatchOptions { at, ..options }).await?;
+            assert!(resumed.next().await?.is_some_and(|frame| frame.opening && frame.records.is_empty()));
             process.close().await?;
             let mut stopped = false;
             while let Some(frame) = watch.next().await? {
@@ -189,6 +196,7 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             assert!(stopped);
             while traceability.next().await?.is_some() {}
             while records.next().await?.is_some() {}
+            while resumed.next().await?.is_some() {}
             plugin.close().await?;
             Ok::<_, Box<dyn Error>>(())
         })

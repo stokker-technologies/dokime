@@ -1240,7 +1240,7 @@ internal sealed class EvidenceRecordsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.EvidenceResources.RecordsListResponse> List(string recordType, IReadOnlyList<uint> versions, global::Dokime.Window between, string step, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, global::Dokime.Clients.EvidenceResources.RecordScope? scope = null, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.EvidenceResources.RecordsListResponse> List(string recordType, IReadOnlyList<uint> versions, global::Dokime.Window between, string step, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, bool latest, global::Dokime.Clients.EvidenceResources.RecordScope? scope = null, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.EvidenceResources.RecordsListRequest
     {
@@ -1248,6 +1248,7 @@ internal sealed class EvidenceRecordsResource
       Between = between,
       Step = step,
       Selection = selection,
+      Latest = latest,
     };
     request.Versions.Add(versions);
     if (scope is not null)

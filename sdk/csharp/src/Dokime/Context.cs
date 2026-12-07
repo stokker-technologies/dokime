@@ -109,7 +109,7 @@ public sealed class RecordsQuery<T>
 
   public async Task<T> LastAsync(CancellationToken cancellationToken = default)
   {
-    var response = await context.Host.Evidence.Records.List(identifier, [], new Dokime.Window(), step, new CapturedRecordSelection(), cancellationToken: cancellationToken);
+    var response = await context.Host.Evidence.Records.List(identifier, [], new Dokime.Window(), step, new CapturedRecordSelection(), false, cancellationToken: cancellationToken);
     if (response.Last is null)
       throw new InvalidOperationException("Read Last Record: Capture a Record Before Reading It");
     return Payload<T>.Unpack(response.Last.Payload);

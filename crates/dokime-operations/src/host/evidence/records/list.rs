@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 
 // Third Party Imports
@@ -26,14 +26,17 @@ use prost_reflect::Kind;
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use crate::{Error, Result, host::Context};
+use crate::{
+    Error, Result,
+    host::{ClientSettings, Context},
+};
 use dokime_protocol::host::evidence::CapturedRecord;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
 use dokime_protocol::host::evidence::record_scope;
 use dokime_protocol::host::{Field, FieldType, Schema};
-use dokime_protocol::model::RecordContracts;
-use dokime_storage::{EvidenceOwner, ExecutionCut, Store};
+use dokime_protocol::model::{EvidenceScope, RecordContracts};
+use dokime_storage::{Evidence, EvidenceOwner, ExecutionCut, Store};
 
 /* === Constants === */
 
@@ -57,7 +60,8 @@ pub async fn handle(context: &Context, request: RecordsListRequest) -> Result<Re
     crate::host::complete(ID, context.settings.read_timeout, async { read_page(context, request, None) }).await
 }
 
-pub(crate) fn read_page(context: &Context, mut request: RecordsListRequest, after: Option<&ReadCut>) -> Result<RecordsListResponse> {
+/// One Page at a Cut; a Watch Passes the Cut It Sent Last, So Its Page Holds Only Later Records.
+pub(crate) fn read_page(context: &Context, request: RecordsListRequest, after: Option<&ReadCut>) -> Result<RecordsListResponse> {
     let selection = request.selection.clone().unwrap_or_default();
     crate::host::evidence::selection::validate(&selection)?;
     let mut scope = selection.scope.clone().unwrap_or_default();
@@ -104,12 +108,27 @@ pub(crate) fn read_page(context: &Context, mut request: RecordsListRequest, afte
             return Err(Error::Permission("List Records: Select the Calling Execution's Cycle".into()));
         }
     }
+    let response = read(&context.host.store(), &context.settings, &scope, request, after)?;
+    crate::host::bounded_reply(context, response)
+}
+
+/* === Private Functions === */
+
+/// One Page at a Cut; Only a List's Opening Page Carries the Population, So Each Cut Computes It Once.
+fn read(
+    store: &Store, settings: &ClientSettings, scope: &EvidenceScope, mut request: RecordsListRequest, after: Option<&ReadCut>,
+) -> Result<RecordsListResponse> {
+    let owner = match (&scope.execution_id, &scope.cycle_id) {
+        (Some(execution), _) => EvidenceOwner::Execution(execution),
+        (None, Some(cycle)) => EvidenceOwner::Cycle(cycle),
+        (None, None) => return Err(Error::Invalid("List Records: Select an Execution or Cycle".into())),
+    };
     let page = request.page.take().unwrap_or_default();
-    let limit = crate::host::projection::limit(page.page_size, context.settings.page_items);
+    let limit = crate::host::projection::limit(page.page_size, settings.page_items);
     let maximum = if page.max_bytes == 0 {
-        context.settings.message_bytes
+        settings.message_bytes
     } else {
-        usize::try_from(page.max_bytes).unwrap_or(usize::MAX).min(context.settings.message_bytes)
+        usize::try_from(page.max_bytes).unwrap_or(usize::MAX).min(settings.message_bytes)
     };
     if !page.page_token.is_empty() && request.at.is_none() {
         return Err(Error::Invalid("List Records: Continue with the Returned Read Cut".into()));
@@ -119,9 +138,9 @@ pub(crate) fn read_page(context: &Context, mut request: RecordsListRequest, afte
         if at.positions.len() != 1 || !at.revisions.is_empty() {
             return Err(Error::Invalid("List Records: Use Its Returned Evidence Cut".into()));
         }
-        context.host.store().evidence_position(at.positions.first())?
+        store.evidence_position(at.positions.first())?
     } else {
-        context.host.store().evidence_position(None)?
+        store.evidence_position(None)?
     };
     let cut = ReadCut {
         positions: vec![position.clone()],
@@ -154,100 +173,131 @@ pub(crate) fn read_page(context: &Context, mut request: RecordsListRequest, afte
             return Err(Error::Invalid("List Records: Keep the Selection and Cut for Every Page".into()));
         }
     }
-    let store = context.host.store();
     let (reader, _cancellation) = store.read_session()?;
     reader.evidence_position(Some(&position))?;
-    // Scoped Selections Read Only Their Owner's Evidence, Never the Store's Whole History.
-    let owner = match (&scope.execution_id, &scope.cycle_id) {
-        (Some(execution), _) => EvidenceOwner::Execution(execution),
-        (None, Some(cycle)) => EvidenceOwner::Cycle(cycle),
-        (None, None) => EvidenceOwner::Store,
-    };
+    let batch = NonZeroUsize::new(limit + 1).unwrap();
     let mut executions = HashMap::new();
-    let entries =
-        reader.evidence_entries(owner, scanned, position.sequence, NonZeroUsize::new(context.settings.page_items + 1).unwrap(), false)?;
     let mut response = RecordsListResponse {
         resolved_at: Some(cut),
         ..Default::default()
     };
-    let mut more = false;
-    for (index, (sequence, execution, evidence)) in entries.into_iter().enumerate() {
-        if index == context.settings.page_items {
-            more = true;
+    if after.is_none() && page.page_token.is_empty() {
+        (response.count, response.last, response.schema) =
+            population(&reader, owner, scope, &request, position.sequence, batch, &mut executions)?;
+        if response.encoded_len() > maximum {
+            return Err(Error::Bound("List Records: Narrow the Selection to Fit Its Population Metadata".into()));
+        }
+    }
+    let logs = kind_matches(&request, "dokime.log");
+    let mut through = position.sequence;
+    let mut more;
+    'read: loop {
+        let entries = reader.evidence_entries(owner, scanned, through, batch, request.latest, logs)?;
+        more = entries.len() == batch.get();
+        for (sequence, execution, evidence) in entries.into_iter().take(limit) {
+            let frozen = metadata(&reader, &mut executions, &execution)?;
+            if let Some(record) = matching(scope, &request, frozen, &evidence)? {
+                response.records.push(record);
+                response.next_page_token = format!("{binding}:{sequence}");
+                if response.encoded_len() > maximum {
+                    response.records.pop();
+                    if response.records.is_empty() {
+                        return Err(Error::Bound("List Records: Narrow the Record to Fit the Reply Byte Bound".into()));
+                    }
+                    more = true;
+                    break 'read;
+                }
+                if request.latest && response.records.len() == limit {
+                    break 'read;
+                }
+            }
+            if request.latest {
+                through = sequence - 1;
+            } else {
+                scanned = sequence;
+            }
+        }
+        // A Latest Page Reads Older Batches Until It Fills; Other Pages Continue From Their Token.
+        if !(request.latest && more) {
             break;
         }
-        let frozen = metadata(&reader, &mut executions, &execution)?;
-        if !crate::host::evidence::selection::scope_matches(Some(&scope), frozen, &evidence) {
-            scanned = sequence;
-            continue;
-        }
-        let Some(record) = crate::host::evidence::selection::project(frozen, &evidence)? else {
-            scanned = sequence;
-            continue;
-        };
-        if record_matches(&request, &record) {
-            if response.records.len() == limit {
-                more = true;
-                break;
-            }
-            response.records.push(record);
-            response.next_page_token = format!("{binding}:{sequence}");
-            if response.encoded_len() > maximum {
-                response.records.pop();
-                if response.records.is_empty() {
-                    return Err(Error::Bound("List Records: Narrow the Record to Fit the Reply Byte Bound".into()));
-                }
-                more = true;
-                break;
-            }
-        }
-        scanned = sequence;
     }
+    if request.latest {
+        response.records.reverse();
+        more = false;
+    }
+    response.next_page_token = if more { format!("{binding}:{scanned}") } else { String::new() };
+    Ok(response)
+}
+
+/// The Selection's Count, Last Record and Frozen Schema at a Cut.
+fn population(
+    reader: &Store, owner: EvidenceOwner<'_>, scope: &EvidenceScope, request: &RecordsListRequest, through: u64, batch: NonZeroUsize,
+    executions: &mut HashMap<String, ExecutionCut>,
+) -> Result<(u64, Option<CapturedRecord>, Option<Schema>)> {
+    // Owner and Record-Type Selections Add Each Kind's Stored Count; Any Other Filter Reads the Owner's Records Once.
+    let tallied = request.between.is_none()
+        && request.versions.is_empty()
+        && request.selection.as_ref().is_none_or(|selection| selection.sources.is_empty() && selection.severities.is_empty())
+        && *scope
+            == EvidenceScope {
+                execution_id: scope.execution_id.clone(),
+                cycle_id: scope.cycle_id.clone(),
+                ..Default::default()
+            };
+    let logs = kind_matches(request, "dokime.log");
+    let (mut count, mut last, mut schema, mut heterogeneous) = (0, None::<(u64, CapturedRecord)>, None, false);
+    let mut compared = HashSet::new();
+    let mut entries = if tallied { reader.evidence_tallies(owner, through)? } else { Vec::new() };
     let mut cursor = 0;
-    let mut schema = None;
-    let mut heterogeneous = false;
     loop {
-        let entries =
-            reader.evidence_entries(owner, cursor, position.sequence, NonZeroUsize::new(context.settings.page_items).unwrap(), false)?;
+        if !tallied {
+            let page = reader.evidence_entries(owner, cursor, through, batch, false, logs)?;
+            entries = page.into_iter().map(|(sequence, execution, evidence)| (sequence, 1, execution, evidence)).collect();
+        }
         if entries.is_empty() {
             break;
         }
-        for (sequence, execution, evidence) in entries {
+        for (sequence, weight, execution, evidence) in entries.drain(..) {
             cursor = sequence;
-            let frozen = metadata(&reader, &mut executions, &execution)?;
-            if !crate::host::evidence::selection::scope_matches(Some(&scope), frozen, &evidence) {
-                continue;
-            }
-            let Some(record) = crate::host::evidence::selection::project(frozen, &evidence)? else {
+            let frozen = metadata(reader, executions, &execution)?;
+            let Some(record) = matching(scope, request, frozen, &evidence)? else {
                 continue;
             };
-            if record_matches(&request, &record) {
-                response.count += 1;
-                if !heterogeneous {
-                    let candidate = record_schema(&reader, frozen, &record.record_type)?;
-                    if schema.as_ref().is_some_and(|saved| Some(saved) != candidate.as_ref()) {
-                        if !request.record_type.is_empty() {
-                            return Err(Error::Invalid("List Records: Select One Frozen Record Schema Across Executions".into()));
-                        }
-                        heterogeneous = true;
-                        schema = None;
-                    } else {
-                        schema = candidate;
+            count += weight;
+            // Each Execution's Record Type Has One Frozen Schema, So It Is Compared Once.
+            if !heterogeneous && compared.insert((execution, record.record_type.clone())) {
+                let candidate = record_schema(reader, frozen, &record.record_type)?;
+                if compared.len() == 1 {
+                    schema = candidate;
+                } else if schema != candidate {
+                    if !request.record_type.is_empty() {
+                        return Err(Error::Invalid("List Records: Select One Frozen Record Schema Across Executions".into()));
                     }
+                    heterogeneous = true;
+                    schema = None;
                 }
-                response.last = Some(record);
+            }
+            if last.as_ref().is_none_or(|(newest, _)| *newest < sequence) {
+                last = Some((sequence, record));
             }
         }
+        if tallied {
+            break;
+        }
     }
-    response.schema = schema;
-    response.next_page_token = if more { format!("{binding}:{scanned}") } else { String::new() };
-    if response.encoded_len() > maximum {
-        return Err(Error::Bound("List Records: Narrow the Selection to Fit Its Population Metadata".into()));
-    }
-    crate::host::bounded_reply(context, response)
+    Ok((count, last.map(|(_, record)| record), schema))
 }
 
-/* === Private Functions === */
+/// The Record an Evidence Entry Projects When It Matches the Scope and Selection.
+fn matching(
+    scope: &EvidenceScope, request: &RecordsListRequest, cut: &ExecutionCut, evidence: &Evidence,
+) -> Result<Option<CapturedRecord>> {
+    if !crate::host::evidence::selection::scope_matches(Some(scope), cut, evidence) {
+        return Ok(None);
+    }
+    Ok(crate::host::evidence::selection::project(cut, evidence)?.filter(|record| record_matches(request, record)))
+}
 
 /// Each Execution's Frozen Metadata, Read Once per Page.
 fn metadata<'a>(reader: &Store, executions: &'a mut HashMap<String, ExecutionCut>, execution: &str) -> Result<&'a ExecutionCut> {
@@ -318,16 +368,19 @@ fn record_schema(reader: &Store, cut: &ExecutionCut, kind: &str) -> Result<Optio
     }))
 }
 
+/// Whether a Request Selects a Record Type; Logs Join Records Only When Selected by Name or Pattern.
+fn kind_matches(request: &RecordsListRequest, record_type: &str) -> bool {
+    let record_types = request.selection.as_ref().map_or(&[][..], |selection| selection.record_types.as_slice());
+    if request.record_type.is_empty() && record_types.is_empty() {
+        return record_type != "dokime.log";
+    }
+    (request.record_type.is_empty() || request.record_type == record_type)
+        && (record_types.is_empty() || record_types.iter().any(|pattern| crate::host::evidence::selection::matches(pattern, record_type)))
+}
+
 fn record_matches(request: &RecordsListRequest, record: &CapturedRecord) -> bool {
     let selection = request.selection.as_ref();
-    let record_types = selection.map_or(&[][..], |selection| selection.record_types.as_slice());
-    let kind_matches = if request.record_type.is_empty() && record_types.is_empty() {
-        record.record_type != "dokime.log"
-    } else {
-        (request.record_type.is_empty() || request.record_type == record.record_type)
-            && (record_types.is_empty()
-                || record_types.iter().any(|pattern| crate::host::evidence::selection::matches(pattern, &record.record_type)))
-    };
+    let kind_matches = kind_matches(request, &record.record_type);
     let source_matches = selection.is_none_or(|selection| {
         selection.sources.is_empty()
             || selection.sources.iter().any(|pattern| crate::host::evidence::selection::matches(pattern, &record.source))
@@ -347,10 +400,99 @@ fn record_matches(request: &RecordsListRequest, record: &CapturedRecord) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{CapturedRecord, RecordsListRequest, record_matches};
-    use dokime_protocol::host::evidence::CapturedRecordSelection;
-    use dokime_protocol::model::{Severity, Window};
+    use super::{CapturedRecord, ClientSettings, EvidenceScope, Message, RecordsListRequest, read, record_matches};
+    use dokime_protocol::host::evidence::{CapturedRecordSelection, RecordsAppendRequest};
+    use dokime_protocol::model::{Import, Origin, Severity, Window, origin};
+    use dokime_storage::{Evidence, Execution, Store};
+    use harmos_protocol::model::PageRequest;
     use prost_types::Timestamp;
+    use std::time::Duration;
+
+    #[test]
+    fn the_newest_page_and_a_resumed_read_cost_the_same_however_long_the_run() -> crate::Result<()> {
+        let settings = ClientSettings {
+            read_timeout: Duration::from_secs(1),
+            mutation_timeout: Duration::from_secs(1),
+            watch_timeout: Duration::from_secs(1),
+            max_cases: 1,
+            page_items: 100,
+            message_bytes: 1 << 20,
+            stream_buffer: 1,
+        };
+        let scope = EvidenceScope {
+            execution_id: Some("run".into()),
+            ..Default::default()
+        };
+        let newest = RecordsListRequest {
+            latest: true,
+            page: Some(PageRequest { page_size: 10, ..Default::default() }),
+            ..Default::default()
+        };
+        let mut costs = Vec::new();
+        for older in [20, 400] {
+            // A Run Holds Older Records Between Its Logs, Then Its Ten Newest.
+            let root = tempfile::tempdir().map_err(dokime_storage::Error::from)?;
+            let store = Store::open(root.path())?;
+            store.create(&Execution {
+                identifier: "run".into(),
+                cycle: "cycle".into(),
+                origin: Some(Origin {
+                    kind: Some(origin::Kind::Import(Import::default())),
+                }),
+                ..Default::default()
+            })?;
+            let append = |kind: &str, payload: Vec<u8>| {
+                store.append(
+                    "run",
+                    Evidence {
+                        kind: kind.into(),
+                        payload,
+                        ..Default::default()
+                    },
+                )
+            };
+            let record = |value: u32| {
+                let request = RecordsAppendRequest {
+                    payload: value.to_be_bytes().to_vec(),
+                    ..Default::default()
+                };
+                append("record:reading", request.encode_to_vec())
+            };
+            for value in 0..older + 10 {
+                record(value)?;
+                if value % 10 == 0 {
+                    append("log", Vec::new())?;
+                }
+            }
+
+            // The Operator Opens the Newest Page With the Run's Population.
+            let steps = store.evidence_steps();
+            let page = read(&store, &settings, &scope, newest.clone(), None)?;
+            let opened = store.evidence_steps() - steps;
+            let values = page.records.iter().map(|record| u32::from_be_bytes(record.payload[..].try_into().unwrap())).collect::<Vec<_>>();
+            assert_eq!(values, (older..older + 10).collect::<Vec<_>>());
+            assert_eq!(page.count, u64::from(older + 10));
+            assert_eq!(page.last.as_ref(), page.records.last());
+            assert!(page.next_page_token.is_empty());
+            let mut filtered = newest.clone();
+            filtered.selection = Some(CapturedRecordSelection {
+                sources: vec!["*".into()],
+                ..Default::default()
+            });
+            assert_eq!(read(&store, &settings, &scope, filtered, None)?.count, page.count);
+
+            // A Reopened Watch Resumes From the Page's Cut and Delivers Only the Record Appended Since.
+            record(older + 10)?;
+            let steps = store.evidence_steps();
+            let resumed = read(&store, &settings, &scope, RecordsListRequest::default(), page.resolved_at.as_ref())?;
+            let reopened = store.evidence_steps() - steps;
+            assert_eq!(resumed.records.len(), 1);
+            assert_eq!(resumed.records[0].payload, (older + 10).to_be_bytes());
+            costs.push((opened, reopened));
+        }
+        assert_eq!(costs[0], costs[1]);
+        Ok(())
+    }
 
     #[test]
     fn record_population_and_page_use_the_same_type_version_and_source_window() {

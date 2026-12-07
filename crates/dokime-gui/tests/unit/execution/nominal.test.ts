@@ -45,6 +45,7 @@ import {
 } from "@/features/cycle/operator-notes-model";
 import {
   answerablePrompts,
+  answeredPromptRequests,
   answeredPrompts,
   highestPromptLevel,
   orderPendingPrompts,
@@ -462,6 +463,23 @@ test("Prompt Queue", () => {
     { answer: "Confirm", at: "2026-10-13T08:03:00Z", promptId: "p2", question: "Confirm Wiring" },
     { answer: "Expired", at: "2026-10-13T08:05:00Z", promptId: "p3", question: "Too Late" },
   ]);
+
+  // A Live Queue Reads the Same Rows From the Host's Prompt List
+  const listed = (id: string, title: string, response: Partial<NonNullable<PromptRequest["response"]>> | null) =>
+    ({
+      correlation_id: id,
+      fields: [{ label: "Measured Voltage", name: "voltage" }],
+      response: response && { action: "submit", values: {}, ...response },
+      title,
+    }) as unknown as PromptRequest;
+  assert.deepEqual(
+    answeredPromptRequests([
+      listed("p2", "Confirm Wiring", { action: "confirm", responded_at: "2026-10-13T08:03:00Z" }),
+      listed("p4", "Still Open", null),
+      listed("p1", "Read the Meter", { responded_at: "2026-10-13T08:01:00Z", values: { voltage: 230 } }),
+    ]),
+    answeredPrompts(records).slice(0, 2),
+  );
 });
 
 test("Prompt Decisions", () => {

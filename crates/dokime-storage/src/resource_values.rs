@@ -218,10 +218,7 @@ impl Store {
             }
             let position = reserved.take();
             evidence.position = position;
-            transaction.execute(
-                "INSERT INTO evidence(execution,position,payload,kind) VALUES (?1,?2,?3,?4)",
-                params![execution, position as i64, evidence.encode_to_vec(), evidence.kind],
-            )?;
+            crate::store::insert_evidence(&transaction, execution, &evidence)?;
             transaction.execute(
                 "INSERT INTO resource_values VALUES (?1,?2,?3,?4)",
                 params![execution, resource, position as i64, evidence.payload],

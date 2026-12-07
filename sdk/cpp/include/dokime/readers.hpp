@@ -118,7 +118,7 @@ private:
     options.page.emplace().set_page_size(size);
     options.page->set_page_token(token);
     options.context = execution_->client->context();
-    const auto result = execution_->client->transport->evidence.records.list(name_, {}, {}, step_, {}, options);
+    const auto result = execution_->client->transport->evidence.records.list(name_, {}, {}, step_, {}, false, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Records: Retain the Original Evidence Cut");
     at_ = result.resolved_at();

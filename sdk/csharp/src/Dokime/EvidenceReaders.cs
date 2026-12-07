@@ -27,7 +27,7 @@ public sealed class RecordsReader<T>
   private async Task<RecordsListResponse> PageAsync(PageRequest page, CancellationToken cancellationToken)
   {
     await execution.PrepareAsync<T>(identifier, false, cancellationToken);
-    var reply = await execution.Client.Transport.Evidence.Records.List(identifier, [], new Window(), step, new CapturedRecordSelection(),
+    var reply = await execution.Client.Transport.Evidence.Records.List(identifier, [], new Window(), step, new CapturedRecordSelection(), false,
       new RecordScope { Execution = execution.Identifier }, at, page, execution.Client.Options(cancellationToken));
     at = Paging.Cut(at, reply.ResolvedAt);
     return reply;

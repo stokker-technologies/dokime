@@ -29,6 +29,7 @@ class RecordsListRequest(_message.Message, metaclass=GeneratedProtocolMessageTyp
     BETWEEN_FIELD_NUMBER: _ClassVar[int]
     STEP_FIELD_NUMBER: _ClassVar[int]
     SELECTION_FIELD_NUMBER: _ClassVar[int]
+    LATEST_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
     scope: RecordScope
@@ -37,9 +38,10 @@ class RecordsListRequest(_message.Message, metaclass=GeneratedProtocolMessageTyp
     between: _evidence_pb2.Window
     step: str
     selection: CapturedRecordSelection
+    latest: bool
     at: _position_pb2.ReadCut
     page: _page_pb2.PageRequest
-    def __init__(self, scope: _Optional[_Union[RecordScope, _Mapping]] = ..., record_type: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., step: _Optional[str] = ..., selection: _Optional[_Union[CapturedRecordSelection, _Mapping]] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[RecordScope, _Mapping]] = ..., record_type: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., step: _Optional[str] = ..., selection: _Optional[_Union[CapturedRecordSelection, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
 
 @final
 class RecordsListResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -83,16 +85,14 @@ class RecordsWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageTy
 class RecordsWatchResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     RECORDS_FIELD_NUMBER: _ClassVar[int]
-    SCHEMA_FIELD_NUMBER: _ClassVar[int]
     RESOLVED_AT_FIELD_NUMBER: _ClassVar[int]
     OPENING_FIELD_NUMBER: _ClassVar[int]
     RESYNC_REQUIRED_FIELD_NUMBER: _ClassVar[int]
     records: _containers.RepeatedCompositeFieldContainer[CapturedRecord]
-    schema: _record_schemas_pb2.Schema
     resolved_at: _position_pb2.ReadCut
     opening: bool
     resync_required: _failure_pb2.Failure
-    def __init__(self, records: _Optional[_Iterable[_Union[CapturedRecord, _Mapping]]] = ..., schema: _Optional[_Union[_record_schemas_pb2.Schema, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ...) -> None: ...
+    def __init__(self, records: _Optional[_Iterable[_Union[CapturedRecord, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ...) -> None: ...
 
 @final
 class RecordsAppendRequest(_message.Message, metaclass=GeneratedProtocolMessageType):

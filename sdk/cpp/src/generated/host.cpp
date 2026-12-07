@@ -477,7 +477,7 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
 }
 ::dokime::RecordsListResponse HostEvidenceRecordsResource::list(const string &record_type, const vector<uint32_t> &versions,
                                                                 const Window &between, const string &step,
-                                                                const CapturedRecordSelection &selection,
+                                                                const CapturedRecordSelection &selection, const bool &latest,
                                                                 HostEvidenceRecordsListOptions options) {
   RecordsListRequest request;
   if (options.scope) {
@@ -488,6 +488,7 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
   *request.mutable_between() = between;
   request.set_step(step);
   *request.mutable_selection() = selection;
+  request.set_latest(latest);
   if (options.at) {
     *request.mutable_at() = *options.at;
   }

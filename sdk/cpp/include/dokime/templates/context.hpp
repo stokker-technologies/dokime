@@ -248,13 +248,13 @@ std::uint64_t Context::record(const Record<T> &declaration, const std::type_iden
   return host().evidence.records.append(execution(), kind, message.SerializeAsString(), transport_.now(), options).ordinal();
 }
 template <class T> T Context::RecordsQuery<T>::last() {
-  const auto response = context_.host().evidence.records.list(context_.resolve(declaration_), {}, {}, step_, {});
+  const auto response = context_.host().evidence.records.list(context_.resolve(declaration_), {}, {}, step_, {}, false);
   if (!response.has_last())
     throw std::invalid_argument("Read Last Record: Append a Matching Record Before Reading It");
   return detail::decode<T>(response.last().payload());
 }
 template <class T> std::uint64_t Context::RecordsQuery<T>::count() {
-  return context_.host().evidence.records.list(context_.resolve(declaration_), {}, {}, step_, {}).count();
+  return context_.host().evidence.records.list(context_.resolve(declaration_), {}, {}, step_, {}, false).count();
 }
 template <class T> Statistics Context::statistics(const Stream<T> &stream, std::string field) {
   return host().evidence.statistics(resolve(stream), {}, {}, {}, field, {}).statistics();

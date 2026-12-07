@@ -23,7 +23,7 @@ import type { HubRecord } from "@/lib/types";
 
 /* === Constants === */
 
-const pending: RecordTail[] = [];
+const pending: Omit<RecordTail, "total">[] = [];
 let wake: (() => void) | undefined;
 let sequence = 0;
 export let detailReads = 0;
@@ -58,7 +58,7 @@ export function record(): HubRecord {
 }
 
 export async function fetchNativeRecordTail(): Promise<RecordTail> {
-  return { records: Array.from({ length: 1_000 }, record), cursor: null };
+  return { records: Array.from({ length: 1_000 }, record), cursor: null, total: 1_000 };
 }
 
 export async function openNativeRecordStream() {
