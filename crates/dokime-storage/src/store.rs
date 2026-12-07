@@ -21,6 +21,7 @@ use std::io::{self, Write};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -88,6 +89,8 @@ pub struct Store {
     pub(crate) summaries: Option<Arc<Mutex<SummaryReads>>>,
 
     pub(crate) sample_reads: Option<Arc<telemetry::SampleReads>>,
+    /// SQLite Steps Spent Reading Records, Shared With Read Sessions So Bounded Reads Can Be Proven.
+    pub(crate) evidence_steps: Arc<AtomicU64>,
     pub(crate) live_samples: Option<Arc<telemetry::LiveSamples>>,
 
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
@@ -190,9 +193,11 @@ impl Store {
             let response_column: bool =
                 connection
                     .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('deletions') WHERE name='response')", [], |row| row.get(0))?;
-            let evidence_kind: bool =
-                connection
-                    .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('evidence') WHERE name='kind')", [], |row| row.get(0))?;
+            let evidence_kind: bool = connection.query_row(
+                "SELECT COUNT(*)=3 FROM pragma_table_info('evidence') WHERE name IN ('cycle','kind','ordinal')",
+                [],
+                |row| row.get(0),
+            )?;
             let preview_bounds: bool = connection.query_row(
                 "SELECT COUNT(*)=3 FROM pragma_table_info('telemetry_previews') WHERE name IN ('start_ns','end_ns','encoding')",
                 [],
@@ -211,8 +216,10 @@ impl Store {
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
                 CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL);
                 CREATE INDEX executions_cycle ON executions(cycle,id);
-                CREATE TABLE evidence(sequence INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL REFERENCES executions(id), position INTEGER NOT NULL, payload BLOB NOT NULL, kind TEXT NOT NULL, UNIQUE(execution,position));
+                CREATE TABLE evidence(sequence INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL REFERENCES executions(id), cycle TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, payload BLOB NOT NULL, UNIQUE(execution,position));
                 CREATE INDEX evidence_kind_position ON evidence(execution,kind,position);
+                CREATE INDEX evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
+                CREATE INDEX evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
                 CREATE TABLE evidence_reads(position INTEGER PRIMARY KEY);
                 CREATE TABLE attempts(execution TEXT NOT NULL REFERENCES executions(id), step TEXT NOT NULL, operation TEXT NOT NULL, attempt INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,step,operation,attempt,position));
                 {telemetry_schema}
@@ -289,6 +296,7 @@ impl Store {
             cancelled: None,
             summaries: None,
             sample_reads: None,
+            evidence_steps: Arc::default(),
             live_samples: None,
             statistics: Arc::new(Mutex::new(HashMap::new())),
             ranks: Arc::default(),
@@ -335,6 +343,7 @@ impl Store {
             cancelled: Some(cancelled.clone()),
             summaries: Some(self.summaries.clone().unwrap_or_else(|| Arc::new(Mutex::new(BTreeMap::new())))),
             sample_reads: self.sample_reads.clone(),
+            evidence_steps: self.evidence_steps.clone(),
             live_samples: self.live_samples.clone(),
             statistics: self.statistics.clone(),
             ranks: self.ranks.clone(),
@@ -583,12 +592,13 @@ impl Store {
 
 /* === Private Functions === */
 
-/// Insert Evidence at the Position Its Barrier Reserved.
-fn insert_evidence(transaction: &Transaction<'_>, execution: &str, evidence: &Evidence) -> Result<()> {
+/// Insert Evidence at the Position Its Barrier Reserved, Counting It Among Its Execution's Evidence of Its Kind.
+pub(crate) fn insert_evidence(transaction: &Transaction<'_>, execution: &str, evidence: &Evidence) -> Result<()> {
     require_open(transaction, execution)?;
     transaction.execute(
-        "INSERT INTO evidence(execution,position,payload,kind) VALUES (?1,?2,?3,?4)",
-        params![execution, evidence.position as i64, evidence.encode_to_vec(), evidence.kind],
+        "INSERT INTO evidence(execution,cycle,position,kind,ordinal,payload) VALUES (?1,(SELECT cycle FROM executions WHERE id=?1),?2,?3,
+            COALESCE((SELECT ordinal FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND kind=?3 ORDER BY position DESC LIMIT 1),0)+1,?4)",
+        params![execution, evidence.position as i64, evidence.kind, evidence.encode_to_vec()],
     )?;
     if evidence.kind == "attempt:start" {
         transaction.execute(

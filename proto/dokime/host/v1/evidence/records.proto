@@ -55,11 +55,14 @@ message RecordsListRequest {
   .dokime.model.v1.Window between = 4;
   string step = 5;
   .dokime.host.v1.evidence.CapturedRecordSelection selection = 6;
+  // The newest matching records that fit the page, oldest first, without a continuation.
+  bool latest = 7;
   optional .harmos.model.v1.ReadCut at = 90;
   optional .harmos.model.v1.PageRequest page = 91;
 }
 
 // RecordsListResponse for Records.List.
+// The opening page of a cut carries its population; continuation pages carry records only.
 message RecordsListResponse {
   repeated .dokime.host.v1.evidence.CapturedRecord records = 1;
   .dokime.host.v1.Schema schema = 2;
@@ -73,6 +76,7 @@ message RecordsListResponse {
 }
 
 // RecordsWatchRequest for Records.Watch.
+// With at, a cut an earlier list or frame returned, the watch delivers only records after it; without, it replays from the start.
 message RecordsWatchRequest {
   .dokime.host.v1.evidence.RecordScope scope = 1;
   string record_type = 2;
@@ -87,7 +91,8 @@ message RecordsWatchRequest {
 // RecordsWatchResponse for Records.Watch.
 message RecordsWatchResponse {
   repeated .dokime.host.v1.evidence.CapturedRecord records = 1;
-  .dokime.host.v1.Schema schema = 2;
+  reserved 2;
+  reserved "schema";
   .harmos.model.v1.ReadCut resolved_at = 90;
   bool opening = 91;
   .harmos.model.v1.Failure resync_required = 92;

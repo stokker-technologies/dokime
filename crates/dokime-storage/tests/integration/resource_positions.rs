@@ -143,7 +143,9 @@ fn issued_positions_and_original_append_receipts_survive_restart() -> Result<()>
     let current = store.evidence_position(None)?;
     assert!(current.sequence > cut.sequence);
     assert_eq!(
-        store.evidence_entries(dokime_storage::EvidenceOwner::Store, 0, cut.sequence, NonZeroUsize::new(10).unwrap(), false)?.len(),
+        store
+            .evidence_entries(dokime_storage::EvidenceOwner::Cycle("cycle"), 0, cut.sequence, NonZeroUsize::new(10).unwrap(), false, true)?
+            .len(),
         1
     );
 

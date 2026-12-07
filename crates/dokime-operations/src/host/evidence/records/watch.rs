@@ -18,7 +18,7 @@
 // Standard Library Imports
 
 // Third Party Imports
-use harmos_protocol::model::Failure;
+use harmos_protocol::model::{Failure, Position, ReadCut};
 
 // Local Imports
 use crate::{
@@ -51,6 +51,17 @@ pub const ID: &str = "dokime.host.v1.evidence.Records/Watch";
 pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<Output<RecordsWatchResponse>> {
     let mut changes = context.host.store().subscribe();
     let mut runtime = context.host.changes();
+    // A Watch Resumes After the Cut Its Client Holds; Without One It Replays the Current History From Its Start.
+    let mut after = Some(match request.at {
+        Some(at) => at,
+        None => ReadCut {
+            positions: vec![Position {
+                sequence: 0,
+                ..context.host.store().current_evidence_position()?
+            }],
+            revisions: Vec::new(),
+        },
+    });
     let mut selection = RecordsListRequest {
         scope: request.scope,
         record_type: request.record_type,
@@ -58,23 +69,21 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
         between: request.between,
         step: request.step,
         selection: request.selection,
-        at: request.at,
         page: request.page,
+        ..Default::default()
     };
-    let first = crate::host::evidence::records::list::read_page(context, selection.clone(), None)?;
+    let first = crate::host::evidence::records::list::read_page(context, selection.clone(), after.as_ref())?;
     let context = context.clone();
     let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
     tokio::spawn(async move {
         let work = async {
             let mut page = first;
             let mut opening = true;
-            let mut after = None;
             loop {
                 let cut = page.resolved_at.clone();
                 let token = page.next_page_token;
                 let frame = RecordsWatchResponse {
                     records: page.records,
-                    schema: page.schema,
                     resolved_at: cut.clone(),
                     opening,
                     resync_required: None,

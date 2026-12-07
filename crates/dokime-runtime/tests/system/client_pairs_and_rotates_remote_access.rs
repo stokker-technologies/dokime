@@ -330,6 +330,7 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                         between: Some(((request.clone()).between).unwrap_or_default()),
                         step: Some((request.clone()).step),
                         selection: Some(((request.clone()).selection).unwrap_or_default()),
+                        latest: Some(request.latest),
                         at: (request.clone()).at,
                         page: (request.clone()).page,
                         context: context_request,

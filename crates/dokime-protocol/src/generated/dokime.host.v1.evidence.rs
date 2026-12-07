@@ -1546,6 +1546,8 @@ pub struct RecordsListRequest {
     pub step: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "6")]
     pub selection: ::core::option::Option<CapturedRecordSelection>,
+    #[prost(bool, tag = "7")]
+    pub latest: bool,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
     #[prost(message, optional, tag = "91")]
@@ -1592,8 +1594,6 @@ pub struct RecordsWatchRequest {
 pub struct RecordsWatchResponse {
     #[prost(message, repeated, tag = "1")]
     pub records: ::prost::alloc::vec::Vec<CapturedRecord>,
-    #[prost(message, optional, tag = "2")]
-    pub schema: ::core::option::Option<super::Schema>,
     #[prost(message, optional, tag = "90")]
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
     #[prost(bool, tag = "91")]

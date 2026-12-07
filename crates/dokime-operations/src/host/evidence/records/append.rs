@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::num::NonZeroUsize;
 
 // Third Party Imports
 use prost::Message;
@@ -82,24 +81,7 @@ fn append(resources: &Resources, request: RecordsAppendRequest) -> Result<Record
         request.encode_to_vec(),
         source,
     )?;
-    let mut after = 0;
-    let mut ordinal = 0;
-    let kind = format!("record:{}", request.kind);
-    loop {
-        let entries = resources.store.evidence_page(
-            &resources.execution,
-            after,
-            position,
-            NonZeroUsize::new(resources.context.settings.page_items).unwrap(),
-        )?;
-        if entries.is_empty() {
-            break;
-        }
-        for entry in entries {
-            after = entry.position;
-            ordinal += u64::from(entry.kind == kind);
-        }
-    }
+    let ordinal = resources.store.evidence_ordinal(&resources.execution, position)?;
     Ok(RecordsAppendResponse { ordinal, receipt: Some(receipt) })
 }
 
