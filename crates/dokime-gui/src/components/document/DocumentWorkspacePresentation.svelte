@@ -37,6 +37,7 @@
     document: DocumentViewPayload | null | undefined;
     emptyMessage?: string;
     records: HubRecord[];
+    recordTotal?: number;
     health: HealthItem[];
     mediaArtifacts: MediaGalleryArtifact[];
     notes: OperatorNote[];
@@ -98,6 +99,9 @@
       },
       get records() {
         return props.records;
+      },
+      get recordTotal() {
+        return props.recordTotal;
       },
       get health() {
         return props.health;

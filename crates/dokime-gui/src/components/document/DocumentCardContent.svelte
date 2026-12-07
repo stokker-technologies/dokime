@@ -27,6 +27,7 @@
     criterionRecords: StepExecutionRecord[];
     documentId?: string;
     records: HubRecord[];
+    recordTotal?: number;
     health: HealthItem[];
     mediaArtifacts: MediaGalleryArtifact[];
     notes: OperatorNote[];
@@ -160,5 +161,5 @@
 {:else if card.kind === "health"}
   <DocumentStatus health={props.health} />
 {:else if card.kind === "records"}
-  <RecordTimeline live={!report} records={props.records} />
+  <RecordTimeline live={!report} records={props.records} total={props.recordTotal} />
 {/if}

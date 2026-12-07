@@ -61,7 +61,7 @@
         {:else}
           <DocumentViewPresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
         {/if}
-        <RecordsSection {live} records={surface.view.records} />
+        <RecordsSection {live} records={surface.view.records} total={surface.view.recordTotal} />
         {#if !surface.options.live}
           <FrozenConsole records={surface.view.records} />
         {/if}

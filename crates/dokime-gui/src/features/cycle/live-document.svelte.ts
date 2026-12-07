@@ -19,7 +19,7 @@ import {
   surfacePlots,
 } from "./document-view-model";
 import { mergeParameterContexts, plotContextTelemetrySnapshot, uniqueArtifacts } from "./model-document";
-import { holdRecordTail, type RecordTailDelivery, selectRecords } from "./server-state";
+import { holdRecordTail, type RecordTailDelivery } from "./server-state";
 import { workflowQueryKeys } from "./workflow-query-keys";
 
 const GUI_EVIDENCE_GC_MS = 30_000;
@@ -45,7 +45,6 @@ export function createRecordsQuery(
       queryKey,
       queryFn: () => (source?.fetch ?? fetchNativeRecordTail)(identity, held),
       gcTime: GUI_EVIDENCE_GC_MS,
-      select: selectRecords,
       staleTime: Number.POSITIVE_INFINITY,
     };
   }, client);
@@ -126,7 +125,9 @@ export function createLiveDocumentSurface(
   const linked = $derived(surfaceArtifacts(artifacts, true));
   const visibleNotes = $derived(scopedNotes(notes.data ?? [], scope, options.noteElapsedStart));
   const visibleHealth = $derived((health.data ?? []).filter((item) => scopeVisibleIn(item.scope, scope)));
-  const visibleRecords = $derived((records.data ?? []).filter((record) => scopeVisibleIn(record.scope, scope)));
+  const visibleRecords = $derived((records.data?.records ?? []).filter((record) => scopeVisibleIn(record.scope, scope)));
+  // The Host Counts the Scope's Records; the Tail Holds Only Its Newest.
+  const recordTotal = $derived(records.data?.total ?? 0);
   const stepRecords = $derived(executionRecords(options.execution, "step"));
   const criterionRecords = $derived(executionRecords(options.execution, "criterion"));
   const streams = $derived(options.snapshot ? Object.values(options.snapshot.telemetry) : []);
@@ -165,6 +166,9 @@ export function createLiveDocumentSurface(
       },
       get records() {
         return visibleRecords;
+      },
+      get recordTotal() {
+        return recordTotal;
       },
       reportPayloads: null,
       get stepRecords() {
@@ -213,6 +217,9 @@ export function createLiveDocumentSurface(
       },
       get records() {
         return visibleRecords;
+      },
+      get recordTotal() {
+        return recordTotal;
       },
       get health() {
         return visibleHealth;

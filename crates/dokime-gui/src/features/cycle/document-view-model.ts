@@ -93,11 +93,13 @@ export type DocumentSurface = ReturnType<typeof documentSurface>;
 export function documentView(options: DocumentViewOptions, evidence: DocumentEvidence) {
   const { document, liveSnapshot, noteElapsedStart, execution, scope, parameters } = options;
   const sections = orderedDocumentSections(document);
+  const records = evidence.records.filter((record) => scopeVisibleIn(record.scope, scope));
   return {
     artifacts: uniqueArtifacts(evidence.artifacts),
     criterionRecords: executionRecords(execution, "criterion"),
     health: evidence.health.filter((item) => scopeVisibleIn(item.scope, scope)),
-    records: evidence.records.filter((record) => scopeVisibleIn(record.scope, scope)),
+    records,
+    recordTotal: records.length,
     reportPayloads: evidence.reportPayloads,
     stepRecords: executionRecords(execution, "step"),
     streams: liveSnapshot ? Object.values(liveSnapshot.telemetry) : [],
@@ -118,6 +120,7 @@ export function documentSurface(options: DocumentSurfaceOptions, view: ReturnTyp
     notes: view.notes,
     plotParameterContext: view.parameterContext,
     records: view.records,
+    recordTotal: view.recordTotal,
     health: view.health,
     sections: view.sections,
     stepRecords: view.stepRecords,
