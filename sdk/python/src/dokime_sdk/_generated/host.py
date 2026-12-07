@@ -558,6 +558,7 @@ class HostEvidenceRecordsResource:
         between: Window,
         step: str,
         selection: CapturedRecordSelection,
+        latest: bool,
         *,
         scope: RecordScope | None = None,
         at: ReadCut | None = None,
@@ -565,7 +566,15 @@ class HostEvidenceRecordsResource:
         policy: OperationPolicy | None = None,
     ) -> RecordsListResponse:
         request = RecordsListRequest(
-            scope=scope, record_type=record_type, versions=versions, between=between, step=step, selection=selection, at=at, page=page
+            scope=scope,
+            record_type=record_type,
+            versions=versions,
+            between=between,
+            step=step,
+            selection=selection,
+            latest=latest,
+            at=at,
+            page=page,
         )
         response = await self._context._call(_EVIDENCE_RECORDS_LIST, request, policy=policy)
         return response

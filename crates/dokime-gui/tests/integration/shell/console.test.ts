@@ -37,7 +37,7 @@ import { uiStore } from "@/stores/ui-store";
 /* === Constants === */
 
 const backend = vi.hoisted(() => ({
-  pages: [] as RecordTail[],
+  pages: [] as Omit<RecordTail, "total">[],
   tail: vi.fn(),
   trace: vi.fn(),
   watch: vi.fn(),
@@ -113,10 +113,10 @@ test("Console Shows the Cycle's and Execution's Records Live at Trace", async ()
     record("execution-1:1", "debug", "Probe Armed", "execution-1"),
     record("execution-2:1", "info", "Other Case Logged", "execution-2"),
   ];
-  backend.tail.mockImplementation(async (_identity, scope: Wire<EvidenceScope>) => ({
-    cursor: null,
-    records: held.filter((item) => scopeVisibleIn(item.scope, scope)),
-  }));
+  backend.tail.mockImplementation(async (_identity, scope: Wire<EvidenceScope>) => {
+    const records = held.filter((item) => scopeVisibleIn(item.scope, scope));
+    return { cursor: null, records, total: records.length };
+  });
   backend.watch.mockImplementation(async () => stream());
   const session = {
     identity: { generation: "console", isCurrent: () => true },

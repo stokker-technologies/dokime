@@ -175,24 +175,26 @@ test("Status Pill", () => {
 });
 
 test("Live Data Flow", () => {
-  // A Record Tail Appends from Its Stream, Keeps the Latest and Never Duplicates
+  // A Record Tail Appends from Its Stream, Keeps the Latest, Counts Each New Record and Never Duplicates
   const record = (id: number) => ({ record_id: `r${id}` }) as HubRecord;
   const cursor = (position: number) => ({
     positions: [{ history: { store: "s", epoch: "e" }, sequence: BigInt(position) }],
     revisions: [],
   });
-  const tail = { cursor: cursor(2), records: [record(1), record(2)] };
+  const tail = { cursor: cursor(2), records: [record(1), record(2)], total: 40 };
   const appended = appendRecordTail(tail, [record(2), record(3)], cursor(3));
   assert.deepEqual(
     appended.records.map((item) => item.record_id),
     ["r1", "r2", "r3"],
   );
   assert.equal(appended.cursor?.positions[0]?.sequence, 3n);
+  assert.equal(appended.total, 41, "the host's count grows by the records the tail did not hold");
   assert.equal(appendRecordTail(tail, [record(1)], null).records, tail.records, "a page of held records leaves the tail as it was");
-  const full = { cursor: cursor(1), records: Array.from({ length: RECORD_TAIL }, (_, index) => record(index)) };
-  const capped = appendRecordTail(full, [record(RECORD_TAIL)], cursor(2));
+  const full = { cursor: cursor(1), records: Array.from({ length: RECORD_TAIL }, (_, index) => record(index)), total: RECORD_TAIL };
+  const capped = appendRecordTail(full, [record(RECORD_TAIL)], cursor(2), 5);
   assert.equal(capped.records.length, RECORD_TAIL);
   assert.equal(capped.records.at(-1)?.record_id, `r${RECORD_TAIL}`);
+  assert.equal(capped.total, RECORD_TAIL + 6, "records dropped before their frame still count");
 
   // A Capture with the Held Frontiers Is the Held Document
   const frontiers = { artifactsSha256: "a", processEpoch: "p", stateRevision: 7n } as never;

@@ -128,6 +128,7 @@ class RecordsQuery[T: Payload]:
                 Window(),
                 self._step,
                 CapturedRecordSelection(),
+                False,
                 scope=RecordScope(execution=self._execution),
                 at=self._at,
                 page=cursor,

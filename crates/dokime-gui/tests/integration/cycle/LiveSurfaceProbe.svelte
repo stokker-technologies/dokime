@@ -41,7 +41,7 @@
       },
     },
     {
-      fetch: async () => ({ records: [], cursor: null }),
+      fetch: async () => ({ records: [], cursor: null, total: 0 }),
       openStream: async () => ({ cancel: async () => {}, async *[Symbol.asyncIterator]() {} }),
     },
   );

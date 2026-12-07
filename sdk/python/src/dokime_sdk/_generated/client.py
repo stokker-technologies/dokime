@@ -826,6 +826,7 @@ class EvidenceRecordsResource:
         between: Window,
         step: str,
         selection: CapturedRecordSelection,
+        latest: bool,
         *,
         scope: RecordScope | None = None,
         at: ReadCut | None = None,
@@ -835,7 +836,15 @@ class EvidenceRecordsResource:
         credentials: CallCredentials | None = None,
     ) -> RecordsListResponse:
         request = RecordsListRequest(
-            scope=scope, record_type=record_type, versions=versions, between=between, step=step, selection=selection, at=at, page=page
+            scope=scope,
+            record_type=record_type,
+            versions=versions,
+            between=between,
+            step=step,
+            selection=selection,
+            latest=latest,
+            at=at,
+            page=page,
         )
         response = await unary(
             self._channel,

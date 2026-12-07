@@ -1,4 +1,3 @@
-import type { EvidenceScope } from "@generated/host/model";
 /* ***
  *
  * Dokime
@@ -10,29 +9,32 @@ import type { EvidenceScope } from "@generated/host/model";
 
 /* Native prompt adapters for the original routed UI. */
 
-/* === External Imports === */
-
 /* === Local Imports === */
 
-import type { Wire } from "@/lib/rpc/canonical";
+import {
+  type EvidenceCondition,
+  type EvidenceScope,
+  PromptActionEmphasis,
+  PromptFieldKind,
+  PromptKind,
+  Severity,
+  StreamMatchOperator,
+} from "@generated/host/model";
+import { NATIVE_MAX_PAGES, NATIVE_PAGE_SIZE, NativeApiLimitError, nowIso, timestampIso } from "@/lib/api/native-values";
 import * as rpc from "@/lib/host/client";
-import { PromptKind } from "@generated/host/model";
-import { PromptFieldKind, PromptActionEmphasis } from "@generated/host/model";
-import { StreamMatchOperator, type EvidenceCondition } from "@generated/host/model";
-import { Severity } from "@generated/host/model";
 import { jsonToNativeValue, nativeValuesToJson, nativeValueToJson, valueTypeName } from "@/lib/host/values";
+import { cutKey, required, type Wire } from "@/lib/rpc/canonical";
 import type { SessionIdentity } from "@/lib/rpc/transport";
 import type { CommandReceipt, PromptRequest } from "@/lib/types";
 import { numericValue } from "@/lib/utils";
-import { NativeApiLimitError, nowIso, timestampIso } from "@/lib/api/native-values";
 
 /* === Types === */
 
 type PromptView = Wire<NonNullable<Awaited<ReturnType<typeof rpc.promptsGet>>["prompt"]>>;
-import { required } from "@/lib/rpc/canonical";
 type PromptInstance = NonNullable<PromptView["prompt"]>;
 type NativePromptResponse = NonNullable<PromptView["response"]>;
 type PromptDefinition = NonNullable<PromptInstance["definition"]>;
+
 /* === Public API === */
 
 export async function fetchNativePendingPrompts(
@@ -45,6 +47,28 @@ export async function fetchNativePendingPrompts(
     ...(options.executionId ? { executionId: options.executionId } : {}),
   });
   return reply.prompts.map((view) => mapNativePrompt(required(view.prompt, "Read Pending Prompt"), view.response));
+}
+
+/** A cycle's answered prompts, each with its response, read page by page at one cut. */
+export async function fetchNativeAnsweredPrompts(session: SessionIdentity, cycleId: string): Promise<PromptRequest[]> {
+  const answered: PromptRequest[] = [];
+  let pageToken = "";
+  let at: Parameters<typeof rpc.promptsList>[1]["at"];
+  const tokens = new Set<string>();
+  for (let index = 0; index < NATIVE_MAX_PAGES; index++) {
+    const reply = await rpc.promptsList(session, { cycleId, pendingOnly: false, at, page: { pageSize: NATIVE_PAGE_SIZE, pageToken } });
+    const cut = required(reply.resolvedAt, "Read Prompts Cut");
+    if (at && cutKey(at) !== cutKey(cut)) throw new Error("Read Prompts: Retained Cut Changed");
+    at = cut;
+    for (const view of reply.prompts) {
+      if (view.response) answered.push(mapNativePrompt(required(view.prompt, "Read Answered Prompt"), view.response));
+    }
+    if (!reply.nextPageToken) return answered;
+    if (tokens.has(reply.nextPageToken)) throw new NativeApiLimitError("Read Prompts", "Repeated Page Token");
+    pageToken = reply.nextPageToken;
+    tokens.add(pageToken);
+  }
+  throw new NativeApiLimitError("Read Prompts", "Page Budget Reached");
 }
 
 export async function respondNativePrompt(

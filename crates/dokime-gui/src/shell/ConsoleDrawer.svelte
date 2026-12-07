@@ -26,7 +26,7 @@
   const { setConsoleState } = uiStore.getState();
   const { setFilter, bindSession } = consoleRecordsStore.getState();
   const trace = $derived(scope === null ? (readBuffers().get(level) ?? EMPTY_CONSOLE_BUFFER) : null);
-  const held = $derived(trace?.records ?? records.data ?? []);
+  const held = $derived(trace?.records ?? records.data?.records ?? []);
   // Both Sources Outlive the Drawer, so Clear Hides the Rows Already Held Instead of Dropping Them.
   const clearKey = $derived(JSON.stringify(scope));
   let cleared = $state<Record<string, string | undefined>>({});

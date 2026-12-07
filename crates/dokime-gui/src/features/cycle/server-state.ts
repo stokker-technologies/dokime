@@ -182,6 +182,8 @@ export function holdRecordTail(
   let stream: Awaited<ReturnType<typeof openNativeRecordStream>> | undefined;
   let frame: number | null = null;
   const pending = new Map<string, RecordTail["records"][number]>();
+  // Records a Full Batch Drops Before Its Frame Still Count Toward the Scope's Total.
+  let dropped = 0;
   let cursor: RecordTail["cursor"] = null;
   const flush = () => {
     if (frame !== null) window.cancelAnimationFrame(frame);
@@ -192,8 +194,10 @@ export function holdRecordTail(
     const records = [...pending.values()];
     pending.clear();
     const through = cursor;
+    const unseen = dropped;
     cursor = null;
-    queryClient.setQueryData<RecordTail>(queryKey, (current) => (current ? appendRecordTail(current, records, through) : current));
+    dropped = 0;
+    queryClient.setQueryData<RecordTail>(queryKey, (current) => (current ? appendRecordTail(current, records, through, unseen) : current));
   };
   const follow = async () => {
     while (!stopped && session.isCurrent()) {
@@ -214,6 +218,7 @@ export function holdRecordTail(
             if (pending.size > RECORD_TAIL) {
               const oldest = pending.keys().next().value;
               if (oldest !== undefined) pending.delete(oldest);
+              dropped += 1;
             }
           }
           cursor = page.cursor ?? cursor;
