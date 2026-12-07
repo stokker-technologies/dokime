@@ -2,7 +2,7 @@
 <script module lang="ts">
   import type { DocumentViewPlot, JsonObject, TelemetryStream } from "../../lib/types";
   import { documentPlotSpec } from "../../plots/grouping";
-  import { type LivePlotState, plotWaitingLabel } from "../../plots/live-frames";
+  import { type LivePlotState, plotWaitingLabel, staleReason } from "../../plots/live-frames";
   import { STREAM_ERROR } from "../../plots/plot-placeholder";
   import type { PlotCardSpec, PlotViewportMode } from "../../plots/types";
 
@@ -38,6 +38,10 @@
       telemetry,
     });
 
+    // A drawn frame keeps drawing through a failed refresh; only a plot that never loaded shows the failure.
+    if (state.payload) {
+      return { ...spec, summaryPending: state.summaryInFlight };
+    }
     const label =
       state.status === "waiting"
         ? plotWaitingLabel(state)
@@ -131,6 +135,7 @@
   const plotId = $derived(descriptor.plot_id);
   const reportVisibility = $derived(interaction.measurements?.setVisible);
   const reportWidth = $derived(interaction.zoom ? undefined : interaction.measurements?.setPanelWidth);
+  const stale = $derived(staleReason(liveState));
   let visible = $state(false);
   let mounted = $state(false);
   let root: HTMLDivElement | undefined = $state();
@@ -209,7 +214,7 @@
 <div bind:this={root} class="min-w-0" data-plot-viewport={descriptor.plot_id}>
   {#if plot && (mounted || eager)}
     {@const shown = plot}
-    <div class={plotCardClassName(plot)} data-live-mounted="true" data-plot-id={descriptor.plot_id}>
+    <div class="relative {plotCardClassName(plot)}" data-live-mounted="true" data-plot-id={descriptor.plot_id}>
       {#if onPlotSettingsChange}
         <PlotSettingsDialog plot={descriptor} defaults={reportDefaults} onSubmit={submit}>
           {#snippet children(
@@ -220,6 +225,16 @@
         </PlotSettingsDialog>
       {:else}
         <PlotDispatcher {plot} {resetKey} {viewportMode} />
+      {/if}
+      {#if stale}
+        <span
+          role="status"
+          class="absolute right-3 bottom-0.5 rounded-full border border-warning/40 bg-warning/10 px-1.5 text-[10px] leading-3 text-warning"
+          title={stale}
+          data-plot-stale
+        >
+          {liveState.status === "reconnecting" ? "Stale · Retrying" : "Stale"}
+        </span>
       {/if}
     </div>
   {:else}

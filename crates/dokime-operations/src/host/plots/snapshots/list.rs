@@ -1537,6 +1537,68 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn record_sampled_plots_read_blocks_per_record_whatever_the_stream_length() {
+        let mut work = Vec::new();
+        for seconds in [60, 600] {
+            // Save a 10 Hz Stream in One Block per Five Seconds, With Three Status Records Early in the Run.
+            let (_root, store) = readings(&[("value", Type::Double)]);
+            for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
+                let samples = chunk
+                    .iter()
+                    .map(|index| Sample {
+                        stream: "readings".into(),
+                        source_ns: index * 100_000_000,
+                        sequence: *index as u64,
+                        row: Tracking {
+                            value: *index as f64,
+                            ..Default::default()
+                        }
+                        .encode_to_vec(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>();
+                store.sample_batch("execution", &samples).unwrap();
+                store.flush_samples().unwrap();
+            }
+            for at_s in [12, 31, 47] {
+                let status = Evidence {
+                    kind: "record:status".into(),
+                    source_ns: at_s * 1_000_000_000 + 50_000_000,
+                    payload: RecordsAppendRequest::default().encode_to_vec(),
+                    ..Default::default()
+                };
+                store.append("execution", status).unwrap();
+            }
+
+            // A Histogram of the Stream at Each Record Sees Exactly the Samples Preceding Them.
+            let cut = store.cut("execution").unwrap();
+            let (mut reader, _cancellation) = store.read_session().unwrap();
+            reader.reuse_sample_reads().unwrap();
+            let request = PlotRequest {
+                scope: Some(EvidenceScope {
+                    execution_id: Some("execution".into()),
+                    ..Default::default()
+                }),
+                plot_type: PlotKind::Histogram as i32,
+                x_expression: Some(FieldReference::new("readings").field("value").at("status")),
+                ..Default::default()
+            };
+            let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
+            let Some(plot_analysis_result::Kind::Histogram(analysis)) = payload.analysis.and_then(|analysis| analysis.result?.kind) else {
+                panic!("expected a histogram");
+            };
+            let number = |value: f64| Some(Value { kind: Some(value::Kind::Number(value)) });
+            let statistics = analysis.series[0].statistics.clone().unwrap();
+            assert_eq!((analysis.series[0].count, statistics.min, statistics.max), (3, number(120.0), number(470.0)));
+            work.push(reader.sample_read_work());
+        }
+
+        // Ten Times the History Lists the Same Catalog Chunks and Reads the Same Block per Record.
+        assert_eq!(work[0], work[1]);
+        assert_eq!(work[0].0, 3, "{work:?}");
+    }
+
     #[test]
     fn pareto_orders_exact_totals_above_float_precision_with_their_categories() {
         let mut column = PlotColumn {

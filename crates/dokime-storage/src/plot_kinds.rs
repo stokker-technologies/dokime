@@ -790,10 +790,7 @@ impl Store {
                 },
                 &[window.field.into()],
                 true,
-                |batch, end_ns| {
-                    if latest.len() == maximum && latest.peek().is_some_and(|Reverse((time, _, _))| *time > end_ns) {
-                        return Ok(false);
-                    }
+                |batch, _| {
                     let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
                     let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
                     let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
@@ -806,7 +803,8 @@ impl Store {
                             }
                         }
                     }
-                    Ok(true)
+                    // Once Full, Only Chunks Reaching Past the Earliest Retained Sample Can Change It.
+                    Ok(if latest.len() == maximum { latest.peek().map_or(i64::MIN, |Reverse((time, _, _))| *time) } else { i64::MIN })
                 },
             )?;
             return self.spectrum_rows(
