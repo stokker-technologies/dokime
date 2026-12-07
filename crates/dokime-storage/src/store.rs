@@ -41,9 +41,9 @@ use prost_reflect::DynamicMessage;
 use prost_types::Timestamp;
 use rusqlite::Transaction;
 use rusqlite::TransactionBehavior;
-use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, types::ValueRef};
+use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, params_from_iter, types::ValueRef};
 use sha2::{Digest, Sha256};
-use tokio::sync::watch::{self, Sender};
+use tokio::sync::watch::{self, Receiver, Sender};
 use uuid::Uuid;
 
 // Local Imports
@@ -99,11 +99,22 @@ pub struct Store {
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
+    /// Every Change, Sample Admissions and Flushes Included.
     pub(crate) changed: Sender<u64>,
+    /// Evidence and Lifecycle Changes; Samples Never Signal It.
+    pub(crate) evidence: Sender<u64>,
+    pub(crate) tally: Sender<Tally>,
 
     /// Parks This Store's Flush Syncs While a Story Holds It; Other Stores Never Pass It.
     #[cfg(test)]
     pub(crate) sync_gate: Arc<telemetry::SyncGate>,
+}
+
+/// Evidence Rows by Kind and Saved Samples, Kept as They Commit So Counting Them Never Reads the Store.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub kinds: BTreeMap<String, u64>,
+    pub samples: u64,
 }
 
 pub struct ReadCancellation {
@@ -116,6 +127,34 @@ pub struct ReadCancellation {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Tally {
+    /// Count One Execution's Rows, or Every Row, Through the Kind Index and the Telemetry Catalog.
+    pub(crate) fn read(connection: &Connection, execution: Option<&str>) -> Result<Self> {
+        let (kinds, samples) = match execution {
+            Some(_) => (
+                "SELECT kind,COUNT(*) FROM evidence WHERE execution=?1 GROUP BY kind",
+                "SELECT COALESCE(SUM(b.rows),0) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1",
+            ),
+            None => ("SELECT kind,COUNT(*) FROM evidence GROUP BY kind", "SELECT COALESCE(SUM(rows),0) FROM telemetry_batches"),
+        };
+        let mut statement = connection.prepare(kinds)?;
+        let kinds = statement
+            .query_map(params_from_iter(execution), |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?
+            .collect::<result::Result<_, _>>()?;
+        let samples = connection.query_row(samples, params_from_iter(execution), |row| row.get::<_, i64>(0))? as u64;
+        Ok(Self { kinds, samples })
+    }
+    pub(crate) fn remove(&mut self, removed: &Self) {
+        for (kind, count) in &removed.kinds {
+            if let Some(held) = self.kinds.get_mut(kind) {
+                *held = held.saturating_sub(*count);
+            }
+        }
+        self.kinds.retain(|_, count| *count > 0);
+        self.samples = self.samples.saturating_sub(removed.samples);
+    }
+}
 
 impl Drop for ReadCancellation {
     fn drop(&mut self) {
@@ -251,9 +290,10 @@ impl Store {
         }
         connection.execute_batch(
             "CREATE INDEX IF NOT EXISTS evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
-            CREATE INDEX IF NOT EXISTS evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
-            PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;",
+            CREATE INDEX IF NOT EXISTS evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';",
         )?;
+        connection.execute_batch(telemetry::catalog::SEEKS)?;
+        connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
         fs::create_dir_all(root.join("telemetry"))?;
         telemetry::catalog::collect_garbage(root, &connection)?;
         let identity_path = root.join("backend-id");
@@ -300,6 +340,7 @@ impl Store {
         if native_history.store != identity || Uuid::parse_str(&native_history.epoch).is_err() {
             return Err(Error::Incompatible(root.display().to_string()));
         }
+        let tally = Tally::read(&connection, None)?;
         let store = Self {
             connection: Arc::new(Mutex::new(connection)),
             database: Arc::new(database),
@@ -320,6 +361,8 @@ impl Store {
             verified: Arc::new(Mutex::new(HashMap::new())),
             frozen: Arc::default(),
             changed: watch::channel(0).0,
+            evidence: watch::channel(0).0,
+            tally: watch::channel(tally).0,
             #[cfg(test)]
             sync_gate: Arc::default(),
         };
@@ -367,6 +410,8 @@ impl Store {
             verified: self.verified.clone(),
             frozen: self.frozen.clone(),
             changed: self.changed.clone(),
+            evidence: self.evidence.clone(),
+            tally: self.tally.clone(),
             #[cfg(test)]
             sync_gate: self.sync_gate.clone(),
         };
@@ -436,6 +481,19 @@ impl Store {
         Ok(bytes)
     }
 
+    /// Evidence and Lifecycle Changes, Never a Sample's Admission or Flush.
+    pub fn subscribe_evidence(&self) -> Receiver<u64> {
+        self.evidence.subscribe()
+    }
+    /// The Running Evidence and Saved Sample Counts; Each Change Signals Its Receivers.
+    pub fn tally(&self) -> Receiver<Tally> {
+        self.tally.subscribe()
+    }
+    pub(crate) fn evidence_changed(&self) {
+        self.evidence.send_modify(|revision| *revision += 1);
+        self.changed.send_modify(|revision| *revision += 1);
+    }
+
     pub fn require_run_open(&self, execution: &str) -> Result<()> {
         let connection = self.lock()?;
         require_open(&connection, execution)?;
@@ -454,7 +512,7 @@ impl Store {
         insert_evidence(&transaction, execution, &evidence)?;
         transaction.commit()?;
         reserved.committed(&evidence.kind);
-        self.changed.send_modify(|revision| *revision += 1);
+        self.evidence_changed();
         Ok(evidence.position)
     }
     pub fn append_requested(
@@ -490,7 +548,7 @@ impl Store {
         transaction.execute("INSERT OR IGNORE INTO read_positions VALUES(?1,?2)", params![execution, position as i64])?;
         transaction.commit()?;
         reserved.committed(&evidence.kind);
-        self.changed.send_modify(|revision| *revision += 1);
+        self.evidence_changed();
         let durable = Position {
             history: Some(History {
                 store: self.identity.to_string(),
@@ -547,7 +605,7 @@ impl Store {
         transaction.execute("UPDATE executions SET state=1,payload=?2 WHERE id=?1", params![execution, value.encode_to_vec()])?;
         transaction.commit()?;
         self.retire_intake(execution)?;
-        self.changed.send_modify(|revision| *revision += 1);
+        self.evidence_changed();
         self.statistics
             .lock()
             .map_err(|_| Error::Invalid("Close Execution: Restart After the Statistics Cache Failed".into()))?
@@ -574,6 +632,7 @@ impl Store {
             .lock()
             .map_err(|_| Error::Invalid("Seal Execution: Restart After Seal Verification Failed".into()))?
             .insert(execution.into(), digest);
+        self.evidence_changed();
         Ok(())
     }
     pub fn read(&self, execution: &str) -> Result<ExecutionSnapshot> {

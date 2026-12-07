@@ -52,7 +52,7 @@ pub async fn handle(context: &Context, request: TraceabilityWatchRequest) -> Res
         if request.page.as_ref().is_some_and(|page| !page.page_token.is_empty()) {
             return Err(Error::Invalid("Watch Traceability: Open a Watch with a Read Cut and No Page Token".into()));
         }
-        let mut changes = context.host.store().subscribe();
+        let mut changes = context.host.store().subscribe_evidence();
         let mut runtime = context.host.changes();
         let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer.saturating_add(1));
         let terminal =

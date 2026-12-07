@@ -47,7 +47,7 @@ pub const ID: &str = "dokime.host.v1.Cases/Watch";
 
 pub async fn handle(context: &Context, request: CasesWatchRequest) -> Result<Output<CasesWatchResponse>> {
     crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut storage = context.host.store().subscribe();
+        let mut storage = context.host.store().subscribe_evidence();
         let mut runtime = context.host.changes();
         let mut selection = CasesListRequest { parent: request.parent, at: request.at };
         let first = crate::host::cases::list::handle(context, selection.clone()).await?;

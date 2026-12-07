@@ -269,12 +269,14 @@ class CaptureSettings(Settings):
 
 ## Captures and Followed Files
 
-`Source` selects files: `Source.plugin(path, *globs)` on the plugin's machine,
-`Source.host(path, *globs)` on the host's, and `Source.ftp(url, *globs, secret=...)` or
-`Source.ssh(host, path, *globs, secret=...)` reached from the host. SSH sources need a
-host built with the library's `ssh` feature, which Dokime builds do not enable for now;
-other hosts refuse them. A path without globs is one file, and `.newest()` keeps only
-the newest match. Template handlers capture a source into execution artifacts:
+`Source` selects files: `Source.plugin(path)` on the plugin's machine, `Source.host(path)`
+on the host's, and `Source.ftp(url, secret=...)` or `Source.ssh(host, path, secret=...)`
+reached from the host, each taking `include=(...)` and `exclude=(...)` globs. SSH sources
+need a host built with the library's `ssh` feature, which Dokime builds do not enable for
+now; other hosts refuse them. A path without includes is one file. An excluded file is
+never listed or read, even when an include matches it, and an exclude needs an include.
+`.newest()` keeps the newest file of each include. Template handlers capture a source into
+execution artifacts:
 `ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
 artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
 `await capture.stop()` from any later handler of the
@@ -291,7 +293,7 @@ class SoakTestTemplate(TestTemplate):
     @step("Soak")
     async def soak(self, ctx):
         await ctx.copy(Source.plugin("/etc/device/config.toml"), "config.toml")
-        capture = await ctx.stream(Source.plugin("/var/log/device", "*.log"), "logs", interval_ms=500)
+        capture = await ctx.stream(Source.plugin("/var/log/device", include=("*.log",)), "logs", interval_ms=500)
         await ctx.sleep(60)
         result = await capture.stop()
         await ctx.note(f"Captured {len(result.artifacts)} Logs With {len(result.gaps)} Gaps")
@@ -304,8 +306,8 @@ groups. The sample row counts the hits. Lines decode with `encoding`, UTF-8 by d
 with invalid bytes replaced. A trailing partial line waits for its newline until it
 holds 1 MiB, then is emitted as a line. Override the async `sample(self, ctx, lines)`
 to handle the `Line(path, text)` values yourself. A `BinaryObserver` instead hands its
-async `sample(self, ctx, data)` the new bytes of its one file, a path without globs or
-`.newest()`. An override of `close()` calls `super().close()`.
+async `sample(self, ctx, data)` the new bytes of its one file, a path without includes or
+`.newest()` of one include. An override of `close()` calls `super().close()`.
 
 ```python
 from dokime_sdk import Plugin
@@ -313,7 +315,7 @@ from dokime_sdk.templates import Source, TextObserver
 
 
 class DeviceLog(TextObserver):
-    source = Source.plugin("/var/log/device", "*.log")
+    source = Source.plugin("/var/log/device", include=("*.log",))
     patterns = {"fault": r"FAULT (?P<code>\w+)", "reboot": r"Booting"}
 
 

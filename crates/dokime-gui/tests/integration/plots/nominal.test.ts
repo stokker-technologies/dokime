@@ -15,11 +15,6 @@ import assert from "node:assert/strict";
 
 // Third Party Imports
 import { create } from "@bufbuild/protobuf";
-import type uPlot from "uplot";
-import { cleanup, fireEvent, render, type SvelteComponentOptions } from "@testing-library/svelte";
-import { type Component, tick } from "svelte";
-import { onTestFinished, test, vi } from "vitest";
-
 // Local Imports
 import {
   ElapsedUnit,
@@ -27,31 +22,35 @@ import {
   LineStyle,
   PlotCartesianMode,
   PlotKind,
-  PlotWindowSchema,
   PlotStreamKind,
+  PlotWindowSchema,
   Reduction,
   SnapshotsWatchResponseSchema,
   ValueFormatSchema,
   XyInterval,
 } from "@generated/host/model";
+import { cleanup, fireEvent, render, type SvelteComponentOptions } from "@testing-library/svelte";
+import { type Component, tick } from "svelte";
+import type uPlot from "uplot";
+import { onTestFinished, test, vi } from "vitest";
 import type { ConnectedSession } from "@/app/native-session/session";
 import PlotGroupGrid from "@/components/document/PlotGroupGrid.svelte";
 import PlotWindowControlView from "@/features/cycle/PlotWindowControl.svelte";
-import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import { plotWindowOptions, plotWindows } from "@/features/cycle/plot-window";
+import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import { mapNativePlotWatchPage, type NativePlotStreamMessage, type NativePlotStreamUpdate } from "@/lib/api/native-plots";
 import { NativeApiLimitError } from "@/lib/api/native-values";
-import { normalizeRpcError } from "@/lib/rpc/errors";
 import { formatNumber, formatTime, formatUnitLabel } from "@/lib/format";
 import { jsonToNativeValue } from "@/lib/host/values";
+import { normalizeRpcError } from "@/lib/rpc/errors";
 import {
   formatSummaryValue,
   nearestDrawnPoint,
+  type SeriesSummary,
   seriesLegendColumns,
   seriesLegendRows,
   summaryInFlight,
   toggleTrace,
-  type SeriesSummary,
 } from "@/lib/statistics";
 import type {
   DocumentViewPlot,
@@ -62,8 +61,8 @@ import type {
   TelemetryColumnSpec,
   TelemetryStream,
 } from "@/lib/types";
-import CartesianPlot, { cursorPointOptions, facetedSeriesPaths, seriesPointMarks } from "@/plots/CartesianPlot.svelte";
 import { formatBooleanState, formatCursorX } from "@/plots/axis";
+import CartesianPlot, { cursorPointOptions, facetedSeriesPaths, seriesPointMarks } from "@/plots/CartesianPlot.svelte";
 import BarPlot from "@/plots/catalog/BarPlot.svelte";
 import ContourPlot from "@/plots/catalog/ContourPlot.svelte";
 import GridChartPlot from "@/plots/catalog/GridChartPlot.svelte";
@@ -75,25 +74,25 @@ import XyPlot from "@/plots/catalog/XyPlot.svelte";
 import { documentPlotSpec, groupRepeatsPlotTitle } from "@/plots/grouping";
 import {
   HISTOGRAM_COUNT_LABEL,
-  histogramAxes,
-  histogramAxisTitle,
   type HistogramColumn,
   type HistogramDeclaration,
+  histogramAxes,
+  histogramAxisTitle,
 } from "@/plots/histogram-axes";
 import { histogramBars } from "@/plots/histogram-bins";
-import { plotInteractionContext } from "@/plots/plot-interaction";
+import { instantTime } from "@/plots/instants";
 import { plotRequestForDocumentPlot } from "@/plots/live-data";
 import { applyPendingNotice, applyPlotMessages, emptyLivePlotState, type LivePlotStateMap, plotWaitingLabel } from "@/plots/live-frames";
 import { drawMarkerKinds, markerKinds, markerTooltip, nearestMarker } from "@/plots/markers";
-import { instantTime } from "@/plots/instants";
 import { PLAYBACK_TICK_MS, type plotPlayback } from "@/plots/playback.svelte";
-import LivePlotProbe from "./LivePlotProbe.svelte";
-import PlaybackFixture from "./PlaybackFixture.svelte";
-import { NO_NUMERIC_SAMPLES, STREAM_ERROR, WAITING_FOR_SAMPLES, plotPlaceholderText, plotUnavailableText } from "@/plots/plot-placeholder";
+import { plotInteractionContext } from "@/plots/plot-interaction";
+import { NO_NUMERIC_SAMPLES, plotPlaceholderText, plotUnavailableText, STREAM_ERROR, WAITING_FOR_SAMPLES } from "@/plots/plot-placeholder";
 import { promptMarkerLabel, promptMarkers } from "@/plots/prompt-markers";
 import { DEFAULT_PLOT_MAX_POINTS, m4Indices } from "@/plots/reduce";
 import { heldViewport } from "@/plots/viewport";
 import { summaryWindowStore } from "@/stores/summary-window-store";
+import LivePlotProbe from "./LivePlotProbe.svelte";
+import PlaybackFixture from "./PlaybackFixture.svelte";
 
 /* === Re-Exports === */
 
@@ -574,6 +573,10 @@ test("Live Frames Coalesce and Resume", async () => {
       view.streams[0].push(...initial.map((frame) => ({ ...frame, revision, kind: "snapshot" as const })));
     });
   };
+  // Updates While the Opening Read Is Slow Keep Its Watch: the Host Says a Refresh Is Pending, Never a Reopen.
+  for (let notice = 0; notice < 32; notice++) {
+    await updatePlots(async () => view.streams[0].push({ kind: "pending", plot_id: "pulse" }));
+  }
   const before = view.commits.length;
   for (let revision = 1; revision <= 128; revision++) {
     await push(revision);
@@ -582,6 +585,7 @@ test("Live Frames Coalesce and Resume", async () => {
   await view.advance(16);
   assert.equal(view.states().pulse.revision, 128);
   assert.equal(view.commits.length - before, 1);
+  assert.deepEqual([refreshFixture.watch.mock.calls.length, view.streams[0].cancel.mock.calls.length], [1, 0]);
 
   // Hidden Frames Retain Only the Latest Revision Until Their Throttle Fires.
   await view.setRenderActive(false);
@@ -643,12 +647,12 @@ test("A Large Document Uses Independent Bounded Watches", async () => {
   const view = await mountPlotView(Array.from({ length: 65 }, (_, index) => `plot-${index}`));
   assert.deepEqual(
     refreshFixture.watch.mock.calls.map((call) => call[1].length),
-    [32, 32, 1],
+    [8, 8, 8, 8, 8, 8, 8, 8, 1],
   );
   const initial = snapshotEnvelopes(view.plots);
   await updatePlots(async () => {
     for (let index = 0; index < view.streams.length; index++) {
-      view.streams[index].push(...initial.slice(index * 32, (index + 1) * 32).map((frame) => ({ ...frame, kind: "snapshot" as const })));
+      view.streams[index].push(...initial.slice(index * 8, (index + 1) * 8).map((frame) => ({ ...frame, kind: "snapshot" as const })));
     }
   });
   await view.advance();
@@ -656,49 +660,58 @@ test("A Large Document Uses Independent Bounded Watches", async () => {
   assert.equal(view.button().disabled, false);
   const retained = view.states()["plot-64"].payload;
   await updatePlots(async () => summaryWindowStore.getState().setSummaryWindow("plot-0", { from: 0, to: 1 }));
-  assert.equal(refreshFixture.watch.mock.calls.length, 4);
-  assert.equal(view.streams[0].cancel.mock.calls.length, 1);
-  assert.equal(view.streams[1].cancel.mock.calls.length, 0);
-  assert.equal(view.streams[2].cancel.mock.calls.length, 0);
+  assert.equal(refreshFixture.watch.mock.calls.length, 10);
+  assert.deepEqual(
+    view.streams.map((stream) => stream.cancel.mock.calls.length),
+    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  );
   assert.equal(view.states()["plot-64"].payload, retained);
   await updatePlots(async () =>
-    view.streams[2].push({ ...initial[64], kind: "replace", revision: 2, payload: hostFrame([2, 3], [[4, 5]]) }),
+    view.streams[8].push({ ...initial[64], kind: "replace", revision: 2, payload: hostFrame([2, 3], [[4, 5]]) }),
   );
   await view.advance();
   assert.equal(view.states()["plot-64"].revision, 2);
 });
 
-test("Viewport Prefetch Follows Visible Data Without Restarting Drawn Groups", async () => {
+test("Only Plots Near the Viewport Watch, Whatever the Document's Length", async () => {
   vi.stubGlobal("IntersectionObserver", class {});
-  const ids = Array.from({ length: 65 }, (_, index) => `plot-${index}`);
-  const view = await mountPlotView(ids, [ids[0], ids[32]]);
-  assert.equal(view.streams.length, 2);
-  const initial = snapshotEnvelopes(view.plots).map((frame) => ({ ...frame, kind: "snapshot" as const }));
-  await updatePlots(async () => view.streams[0].push(...initial.slice(0, 32)));
-  await view.advance();
-  assert.deepEqual(
-    refreshFixture.watch.mock.calls.map((call) => call[1].length),
-    [32, 32],
-  );
+  const watched = async (length: number) => {
+    const ids = Array.from({ length }, (_, index) => `plot-${index}`);
+    const view = await mountPlotView(ids, ids.slice(0, 6));
+    const initial = snapshotEnvelopes(view.plots).map((frame) => ({ ...frame, kind: "snapshot" as const }));
+    await updatePlots(async () => view.streams[0].push(...initial.slice(0, 8)));
+    await view.advance();
+    const requests = refreshFixture.watch.mock.calls.map((call) => call[1].map((request: { plotId: string }) => request.plotId));
+    return { ids, initial, requests, view };
+  };
+
+  // Six Visible Plots Open One Watch of Their Run; a Drawn Run Prefetches Nothing Further Down.
+  const short = await watched(30);
+  const { ids, initial, requests, view } = await watched(100);
+  assert.deepEqual(requests, short.requests);
+  assert.deepEqual(requests, [ids.slice(0, 8)]);
+
+  // A Plot Scrolled Into View Opens Its Own Run, Without Restarting the Drawn One.
   const retained = view.states()[ids[0]];
-  await updatePlots(async () => view.streams[1].push(initial[32]));
-  await view.advance();
-  assert.equal(view.streams.length, 2);
-  await updatePlots(async () => view.streams[1].push(...initial.slice(33, 64)));
-  await view.advance();
-  assert.deepEqual(
-    refreshFixture.watch.mock.calls.map((call) => call[1].length),
-    [32, 32, 1],
-  );
   await updatePlots(async () => summaryWindowStore.getState().setVisible(ids[64], true));
-  assert.equal(view.streams.length, 3);
-  assert.equal(view.states()[ids[0]], retained);
+  assert.equal(view.streams.length, 2);
+  assert.deepEqual(
+    refreshFixture.watch.mock.calls[1][1].map((request: { plotId: string }) => request.plotId),
+    ids.slice(64, 72),
+  );
   assert.equal(view.streams[0].cancel.mock.calls.length, 0);
-  const sibling = view.states()[ids[32]];
+  assert.equal(view.states()[ids[0]], retained);
+  await updatePlots(async () => view.streams[1].push(...initial.slice(64, 72)));
+  await view.advance();
+  const sibling = view.states()[ids[64]];
   await updatePlots(async () => summaryWindowStore.getState().setSummaryWindow(ids[0], { from: 0, to: 1 }));
   assert.equal(view.streams[1].cancel.mock.calls.length, 0);
-  assert.equal(view.streams[2].cancel.mock.calls.length, 0);
-  assert.equal(view.states()[ids[32]], sibling);
+  assert.equal(view.states()[ids[64]], sibling);
+
+  // A Run Leaving the Viewport Closes Its Watch and Keeps Its Last Frames.
+  await updatePlots(async () => summaryWindowStore.getState().setVisible(ids[64], false));
+  assert.equal(view.streams[1].cancel.mock.calls.length, 1);
+  assert.equal(view.states()[ids[64]].payload, sibling.payload);
 });
 
 test("Refresh Failure", async () => {
@@ -1634,7 +1647,7 @@ test("Plot Placeholders", () => {
   assert.equal(plotPlaceholderText({}).tone, undefined);
 });
 
-test("Stream Errors Replace Retained Charts", () => {
+test("Stream Errors Keep Retained Charts Behind a Stale Marker", () => {
   const descriptor: DocumentViewPlot = {
     plot_id: "pulse",
     title: "Pulse",
@@ -1661,9 +1674,9 @@ test("Stream Errors Replace Retained Charts", () => {
     },
     false,
   );
-  assert.match(html, /role="alert"/);
-  assert.match(html, /Voltage channel disconnected/);
-  assert.doesNotMatch(html, /Trace Statistics/);
+  assert.doesNotMatch(html, /role="alert"/);
+  assert.match(html, /data-plot-stale[^>]*>\s*Stale\s*</);
+  assert.match(html, /title="Voltage channel disconnected"/);
 });
 
 test("Plot Edits Survive Presentation Changes", async () => {
@@ -2435,9 +2448,9 @@ test("Two Clients Load One Hundred Producing Plots and Fence a Reconnect", async
   );
   try {
     await tick();
-    assert.equal(streams.filter((group) => group.generation === "1").length, 4);
-    assert.equal(streams.filter((group) => group.generation === "2").length, 4);
-    assert.ok(streams.every((group) => group.ids.length <= 32));
+    assert.equal(streams.filter((group) => group.generation === "1").length, 13);
+    assert.equal(streams.filter((group) => group.generation === "2").length, 13);
+    assert.ok(streams.every((group) => group.ids.length <= 8));
     current = false;
     await probes[0].rerender({ session: replacement });
     await updatePlots(async () => {

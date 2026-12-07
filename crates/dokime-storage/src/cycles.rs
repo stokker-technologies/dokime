@@ -111,7 +111,7 @@ impl Store {
             params![format!("cycle/set/{}/{}", request.name, request.request_id), saved.encode_to_vec()],
         )?;
         transaction.commit()?;
-        self.changed.send_modify(|revision| *revision += 1);
+        self.evidence_changed();
         Ok(())
     }
     pub fn execution_times(&self, execution: &str) -> Result<(Option<i64>, Option<i64>)> {
@@ -126,9 +126,6 @@ impl Store {
             first.map(|bytes| Evidence::decode(bytes.as_slice()).map(|entry| entry.receipt_ns)).transpose()?,
             last.map(|bytes| Evidence::decode(bytes.as_slice()).map(|entry| entry.receipt_ns)).transpose()?,
         ))
-    }
-    pub fn sample_count(&self) -> Result<u64> {
-        Ok(self.lock()?.query_row("SELECT COALESCE(SUM(rows),0) FROM telemetry_batches", [], |row| row.get::<_, i64>(0))? as u64)
     }
     pub fn save_cycle(&self, cycle: &CycleSummary) -> Result<()> {
         let mut connection = self.lock()?;

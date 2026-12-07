@@ -20,7 +20,6 @@ use std::{
     collections::BTreeMap,
     env::consts::{ARCH, OS},
     error, fs,
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -71,7 +70,6 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
     project.validate_inputs()?;
     project.check_compatibility(env!("CARGO_PKG_VERSION"))?;
     let (identity, resolved) = project.resolve(identity)?;
-    let limits = Limits::default();
     let mut contents = BTreeMap::new();
     let executable = if project.manifest.scripts.executable.is_some() { Some(project.executable()?) } else { None };
     if executable.is_some() && native_target() == "unsupported" {
@@ -85,7 +83,7 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
         })
         .transpose()?;
     if let (Some(executable), Some(entrypoint)) = (&executable, &entrypoint) {
-        insert(&mut contents, entrypoint.clone(), executable, limits)?;
+        insert(&mut contents, entrypoint.clone(), executable)?;
     } else {
         let mut walker = WalkBuilder::new(&project.root);
         walker
@@ -107,7 +105,7 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
             if matches!(name.as_str(), "manifest.json" | "dokime.json" | "description.pb") {
                 return Err(format!("Create Plugin Bundle: Rename Reserved Root File {name}").into());
             }
-            insert(&mut contents, name, entry.path(), limits)?;
+            insert(&mut contents, name, entry.path())?;
         }
         // Metadata and Lock Inputs Are Required Even When Ignored by Git.
         for path in project.source_metadata()? {
@@ -118,7 +116,7 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
             let name =
                 path.strip_prefix(&project.root)?.to_str().ok_or("Create Plugin Bundle: Use UTF-8 Metadata Paths")?.replace('\\', "/");
             if !contents.contains_key(&name) {
-                insert(&mut contents, name, &path, limits)?;
+                insert(&mut contents, name, &path)?;
             }
         }
         // Required Inputs Must Not Disappear Because of Ignore or Exclusion Rules.
@@ -195,7 +193,7 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
                 }
                 let name = relative.to_str().ok_or("Create Plugin Bundle: Use UTF-8 Asset Filenames")?.replace('\\', "/");
                 if !contents.contains_key(&name) {
-                    insert(&mut contents, name, &path, limits)?;
+                    insert(&mut contents, name, &path)?;
                 }
             }
         }
@@ -207,7 +205,7 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
         let path = project.path(relative)?;
         let name = path.strip_prefix(&project.root)?.to_str().ok_or("Create Plugin Bundle: Use UTF-8 Metadata Paths")?.replace('\\', "/");
         if !contents.contains_key(&name) {
-            insert(&mut contents, name, &path, limits)?;
+            insert(&mut contents, name, &path)?;
         }
     }
     metadata(&mut contents, description)?;
@@ -228,7 +226,7 @@ pub fn create_project(project: &PluginProject, identity: Identity, description: 
             }),
         })
         .collect::<Vec<_>>();
-    let bundle = bundle::build(identity, &sources, project.manifest.scripts.launch.as_deref(), limits)?;
+    let bundle = bundle::build(identity, &sources, project.manifest.scripts.launch.as_deref(), Limits::default())?;
     Ok(bundle.bytes().to_vec())
 }
 
@@ -245,14 +243,13 @@ pub fn native_target() -> &'static str {
 }
 
 pub fn create(executable: &Path, assets: &[PathBuf], identity: Identity, description: Option<&[u8]>) -> Result<Vec<u8>> {
-    let limits = Limits::default();
     if native_target() == "unsupported" {
         return Err("Create Plugin Bundle: Select a Supported Native Target".into());
     }
     let name = executable.file_name().and_then(|name| name.to_str()).ok_or("Create Plugin Bundle: Supply a UTF-8 Executable Filename")?;
     let entrypoint = format!("bin/{name}");
     let mut contents = BTreeMap::new();
-    insert(&mut contents, entrypoint.clone(), executable, limits)?;
+    insert(&mut contents, entrypoint.clone(), executable)?;
     for asset in assets {
         let name = asset.file_name().and_then(|name| name.to_str()).ok_or("Create Plugin Bundle: Supply a UTF-8 Asset Filename")?;
         let destination = if Some(asset.as_path()) == executable.parent() { "bin".into() } else { format!("bin/{name}") };
@@ -270,7 +267,7 @@ pub fn create(executable: &Path, assets: &[PathBuf], identity: Identity, descrip
             if path == executable {
                 continue;
             }
-            insert(&mut contents, name, &path, limits)?;
+            insert(&mut contents, name, &path)?;
         }
     }
     metadata(&mut contents, description)?;
@@ -286,7 +283,7 @@ pub fn create(executable: &Path, assets: &[PathBuf], identity: Identity, descrip
             }),
         })
         .collect::<Vec<_>>();
-    let bundle = bundle::build(identity, &sources, None, limits)?;
+    let bundle = bundle::build(identity, &sources, None, Limits::default())?;
     Ok(bundle.bytes().to_vec())
 }
 
@@ -297,9 +294,7 @@ pub fn inspect(path: &Path) -> Result<Value> {
 
 /// Read and Verify a Bundle Against the Current Product Compatibility Policy.
 pub fn open(path: &Path) -> Result<Bundle> {
-    let limits = Limits::default();
-    let bytes = read(path, limits.archive_bytes as u64)?;
-    let bundle = Bundle::inspect(&bytes, limits)?;
+    let bundle = Bundle::inspect(&fs::read(path)?, Limits::default())?;
     if let Some(metadata) = bundle.file("dokime.json") {
         let metadata: Value = serde_json::from_slice(metadata)?;
         let requirement = match metadata.get("requires_dokime") {
@@ -362,17 +357,12 @@ fn excluded(name: &str) -> bool {
         || name.ends_with(".key")
 }
 
-fn insert(contents: &mut BTreeMap<String, Vec<u8>>, name: String, path: &Path, limits: Limits) -> Result<()> {
+// The Library's Bundle Build Refuses File Counts and Sizes Beyond Its Limits.
+fn insert(contents: &mut BTreeMap<String, Vec<u8>>, name: String, path: &Path) -> Result<()> {
     if !fs::symlink_metadata(path)?.file_type().is_file() {
         return Err(format!("Create Plugin Bundle: Replace {} with a Regular File; Symbolic Links Are Not Packed", path.display()).into());
     }
-    if contents.len() >= limits.files {
-        return Err("Create Plugin Bundle: Reduce Its File Inventory".into());
-    }
-    let total = contents.values().map(Vec::len).sum::<usize>();
-    let remaining = limits.total_file_bytes.saturating_sub(total);
-    let bytes = read(path, limits.file_bytes.min(remaining) as u64)?;
-    if contents.insert(name, bytes).is_some() {
+    if contents.insert(name, fs::read(path)?).is_some() {
         return Err("Create Plugin Bundle: Give Each File a Distinct Bundle Path".into());
     }
     Ok(())
@@ -387,19 +377,6 @@ fn metadata(contents: &mut BTreeMap<String, Vec<u8>>, description: Option<&[u8]>
         contents.insert("description.pb".into(), description.to_vec());
     }
     Ok(())
-}
-
-fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    let file = fs::File::open(path)?;
-    if file.metadata()?.len() > limit {
-        return Err("Read Plugin Input: File Exceeds the Byte Bound".into());
-    }
-    let mut bytes = Vec::new();
-    file.take(limit + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > limit {
-        return Err("Read Plugin Input: File Grew Beyond the Byte Bound".into());
-    }
-    Ok(bytes)
 }
 
 /* === Tests === */

@@ -205,19 +205,23 @@ impl Store {
         if sources.is_empty() && intervals.is_empty() {
             return self.source_batches(cut, &source, selection, &fields, |batch| read(&evaluation, batch));
         }
-        let mut base = self.source_table(cut, &source, selection, &fields, None)?;
+        let mut base = self.source_table(cut, &source, selection, &fields)?;
         for ((other, field), fields) in sources {
-            let right = self.source_table(
-                cut,
-                &other,
-                BatchSelection {
-                    after: 0,
-                    start_ns: i64::MIN,
-                    ..selection
-                },
-                &fields.into_iter().collect::<Vec<_>>(),
-                field.as_deref(),
-            )?;
+            let fields = fields.into_iter().collect::<Vec<_>>();
+            let right = match field.as_deref() {
+                // A Stream Sampled at Records Is Sought at Each Base Instant, Never Read Through Its History.
+                Some(present) => self.sampled_table(cut, &other, &base, selection.through, &fields, present)?,
+                None => self.source_table(
+                    cut,
+                    &other,
+                    BatchSelection {
+                        after: 0,
+                        start_ns: i64::MIN,
+                        ..selection
+                    },
+                    &fields,
+                )?,
+            };
             let name = format!("_joined{}", evaluation.attached.len());
             base = align(self, cut, &base, &right, &name)?;
             evaluation.attached.insert((other, field), name);
@@ -232,7 +236,6 @@ impl Store {
                     ..selection
                 },
                 &[],
-                None,
             )?;
             let previous_table = self.source_table(
                 cut,
@@ -243,7 +246,6 @@ impl Store {
                     ..selection
                 },
                 &[],
-                None,
             )?;
             let paired = align(self, cut, &current_table, &previous_table, "_previous")?;
             let value_fields = Fields::from(vec![Field::new("elapsed", DataType::Float64, true)]);
@@ -287,21 +289,9 @@ impl Store {
         Ok(())
     }
 
-    fn source_table(
-        &self, cut: &ExecutionCut, source: &Source, selection: BatchSelection<'_>, fields: &[String], present: Option<&str>,
-    ) -> Result<Table> {
-        let present = present
-            .map(|field| self.source_field(cut, source, field))
-            .transpose()?
-            .map(|field| FieldPath::from(format!("values.{field}").as_str()));
+    fn source_table(&self, cut: &ExecutionCut, source: &Source, selection: BatchSelection<'_>, fields: &[String]) -> Result<Table> {
         let mut writer = None;
-        self.source_batches(cut, source, selection, fields, |mut batch| {
-            if let Some(present) = &present {
-                let keep = (0..batch.num_rows())
-                    .map(|row| present.value(&batch, row).map(|value| !matches!(value, ScalarValue::Missing | ScalarValue::Null)))
-                    .collect::<result::Result<Vec<_>, _>>()?;
-                batch = filter_record_batch(&batch, &BooleanArray::from(keep))?;
-            }
+        self.source_batches(cut, source, selection, fields, |batch| {
             if writer.is_none() {
                 writer = Some(TableWriter::new(batch.schema())?);
             }
@@ -326,6 +316,61 @@ impl Store {
             })
             .collect();
         Ok(table.transform(&Transform::Sort(Sort { keys }), &mut || Ok(()))?)
+    }
+    /// A Stream's Last Row Holding `present` at or Before Each Instant of `base`, in Time Order.
+    ///
+    /// Each distinct instant seeks back through the chunks that can reach it and stops at the first chunk ending before
+    /// the row found, so the chunks listed and read follow the instants, not the stream's history.
+    fn sampled_table(
+        &self, cut: &ExecutionCut, source: &Source, base: &Table, through: u64, fields: &[String], present: &str,
+    ) -> Result<Table> {
+        let present = FieldPath::from(format!("values.{}", self.source_field(cut, source, present)?).as_str());
+        let mut instants = BTreeSet::new();
+        let mut reader = base.reader()?;
+        while let Some(batch) = reader.next(&mut || Ok(()))? {
+            instants.extend(storage_column::<Int64Array>(&batch, "source_ns")?.values().iter().copied());
+        }
+        let mut writer = None;
+        let mut previous = None;
+        for instant in instants {
+            let mut found = None::<(i64, u64, RecordBatch)>;
+            let selection = BatchSelection {
+                execution: &cut.execution.identifier,
+                stream: &source.1,
+                after: 0,
+                through,
+                start_ns: i64::MIN,
+                end_ns: instant,
+            };
+            self.ordered_batches(selection, fields, true, |batch, _| {
+                let times = storage_column::<Int64Array>(&batch, "source_ns")?;
+                let positions = storage_column::<UInt64Array>(&batch, "position")?;
+                for row in 0..batch.num_rows() {
+                    let key = (times.value(row), positions.value(row));
+                    if found.as_ref().is_some_and(|(time, position, _)| key <= (*time, *position))
+                        || matches!(present.value(&batch, row)?, ScalarValue::Missing | ScalarValue::Null)
+                    {
+                        continue;
+                    }
+                    found = Some((key.0, key.1, batch.slice(row, 1)));
+                }
+                // Only a Chunk Reaching the Row Found Can Hold a Later One.
+                Ok(found.as_ref().map_or(i64::MIN, |(time, ..)| *time))
+            })?;
+            // Later Instants Sampling the Same Row Share It.
+            let Some((time, position, row)) = found else { continue };
+            if previous.replace((time, position)) == Some((time, position)) {
+                continue;
+            }
+            if writer.is_none() {
+                writer = Some(TableWriter::new(row.schema())?);
+            }
+            writer.as_mut().unwrap().push(&row, &mut || Ok(()))?;
+        }
+        Ok(match writer {
+            Some(writer) => writer.finish()?,
+            None => TableWriter::new(self.source_codec(cut, source)?.batch(&[])?.schema())?.finish()?,
+        })
     }
     fn source_field(&self, cut: &ExecutionCut, source: &Source, field: &str) -> Result<String> {
         if !field.is_empty() {
@@ -692,6 +737,15 @@ fn collect_intervals(expression: &DataExpression, pairs: &mut BTreeSet<(String, 
         }
         _ => (),
     }
+}
+/// One Column of a Sample Batch's Storage Metadata.
+fn storage_column<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T> {
+    batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .and_then(|storage| storage.column_by_name(name)?.as_any().downcast_ref::<T>())
+        .ok_or(Error::Corrupt("sample metadata layout differs"))
 }
 pub(crate) fn reference(source: &str, field: &str, record: bool) -> DataExpression {
     let reference = FieldReference {

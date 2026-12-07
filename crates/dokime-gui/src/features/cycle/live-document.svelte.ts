@@ -3,7 +3,8 @@ import type { EvidenceScope } from "@generated/host/model";
 import { createQuery } from "@tanstack/svelte-query";
 import type { ConnectedSession } from "../../app/native-session/session";
 import { fetchNativeHealth, fetchNativeNotes } from "../../lib/api/native-annotations";
-import { fetchNativeExecutionArtifacts } from "../../lib/api/native-content";
+import { fetchNativeExecutionArtifacts, followNativeArtifactSize } from "../../lib/api/native-content";
+import type { ArtifactRecord } from "../../lib/types";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
 import { fetchNativeTraceability } from "../../lib/api/native-observation";
 import { orderedDocumentSections } from "../../lib/document-layout";
@@ -121,6 +122,39 @@ export function createLiveDocumentSurface(
   }, client);
   const records = createRecordsQuery(session, () => ({ enabled: recordsShown, scope }), source);
 
+  // A Growing Artifact's Size Follows Its Own Upload; Only Its Creation and Close Re-List the Execution. Identifiers
+  // Are Hexadecimal, So the Joined Set Changes Only When Artifacts Start or Stop Growing.
+  const growing = $derived(
+    (files.data ?? [])
+      .filter((artifact) => artifact.stream_state === "streaming")
+      .map((artifact) => artifact.artifact_id)
+      .join(","),
+  );
+  $effect(() => {
+    const { identity } = session();
+    const key = [...workflowQueryKeys.artifacts(executionId), identity.generation];
+    const follows: { cancel(): Promise<void> }[] = [];
+    let active = true;
+    for (const id of growing.split(",").filter(Boolean)) {
+      // A Follow That Fails Leaves the Listed Size; the Artifact's Close Re-Lists It.
+      void (async () => {
+        const sizes = await followNativeArtifactSize(identity, id);
+        if (!active) return void (await sizes.cancel());
+        follows.push(sizes);
+        for await (const size of sizes)
+          client().setQueryData<ArtifactRecord[]>(key, (records) =>
+            // The Follow Counts Durable Bytes, Which Never Pass the Accepted Size the List Reported.
+            records?.map((record) =>
+              record.artifact_id === id ? { ...record, size_bytes: Math.max(record.size_bytes ?? 0, size) } : record,
+            ),
+          );
+      })().catch(() => undefined);
+    }
+    return () => {
+      active = false;
+      for (const follow of follows) void follow.cancel().catch(() => undefined);
+    };
+  });
   const artifacts = $derived(uniqueArtifacts(files.data ?? []));
   const linked = $derived(surfaceArtifacts(artifacts, true));
   const visibleNotes = $derived(scopedNotes(notes.data ?? [], scope, options.noteElapsedStart));

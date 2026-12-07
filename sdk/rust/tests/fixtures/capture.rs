@@ -79,7 +79,7 @@ impl TextObserver for DeviceLogObserver {
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)(?: (?P<detail>\w+))?")];
 
     fn source(&self) -> Source {
-        Source::plugin(&self.root).glob("device.log")
+        Source::plugin(&self.root).include("device.log")
     }
 }
 
@@ -140,7 +140,7 @@ async fn record(ctx: &Context, result: CaptureResult) -> Result<()> {
 
 async fn copy(ctx: &Context) -> Result<()> {
     let device = ctx.parameters::<Device>()?;
-    let copied = ctx.copy(Source::plugin(&device.root).glob("**"), "device").await?;
+    let copied = ctx.copy(Source::plugin(&device.root).include("**"), "device").await?;
     record(ctx, copied).await
 }
 
@@ -151,7 +151,7 @@ async fn ssh(ctx: &Context) -> Result<()> {
 
 async fn stream(ctx: &Context) -> Result<()> {
     let device = ctx.parameters::<Device>()?;
-    let capture = ctx.stream(Source::plugin(&device.root).glob("*.log"), "window").interval_setting("capture_interval").await?;
+    let capture = ctx.stream(Source::plugin(&device.root).include("*.log"), "window").interval_setting("capture_interval").await?;
     ctx.set(capture);
     Ok(())
 }
@@ -167,7 +167,7 @@ async fn produce(ctx: &Context) -> Result<()> {
 async fn mirror(ctx: &Context) -> Result<()> {
     // Only the Initial Pass and the Final Pass at Stop Run Within the Hour.
     let device = ctx.parameters::<Device>()?;
-    let capture = ctx.mirror(Source::plugin(&device.reports).glob("*.txt").newest(), "mirror").interval(Duration::from_secs(3600)).await?;
+    let capture = ctx.mirror(Source::plugin(&device.reports).include("*.txt").newest(), "mirror").interval(Duration::from_secs(3600)).await?;
     ctx.set(capture);
     Ok(())
 }
