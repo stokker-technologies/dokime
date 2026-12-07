@@ -15,11 +15,6 @@ import assert from "node:assert/strict";
 
 // Third Party Imports
 import { create } from "@bufbuild/protobuf";
-import type uPlot from "uplot";
-import { cleanup, fireEvent, render, type SvelteComponentOptions } from "@testing-library/svelte";
-import { type Component, tick } from "svelte";
-import { onTestFinished, test, vi } from "vitest";
-
 // Local Imports
 import {
   ElapsedUnit,
@@ -27,31 +22,35 @@ import {
   LineStyle,
   PlotCartesianMode,
   PlotKind,
-  PlotWindowSchema,
   PlotStreamKind,
+  PlotWindowSchema,
   Reduction,
   SnapshotsWatchResponseSchema,
   ValueFormatSchema,
   XyInterval,
 } from "@generated/host/model";
+import { cleanup, fireEvent, render, type SvelteComponentOptions } from "@testing-library/svelte";
+import { type Component, tick } from "svelte";
+import type uPlot from "uplot";
+import { onTestFinished, test, vi } from "vitest";
 import type { ConnectedSession } from "@/app/native-session/session";
 import PlotGroupGrid from "@/components/document/PlotGroupGrid.svelte";
 import PlotWindowControlView from "@/features/cycle/PlotWindowControl.svelte";
-import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import { plotWindowOptions, plotWindows } from "@/features/cycle/plot-window";
+import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import { mapNativePlotWatchPage, type NativePlotStreamMessage, type NativePlotStreamUpdate } from "@/lib/api/native-plots";
 import { NativeApiLimitError } from "@/lib/api/native-values";
-import { normalizeRpcError } from "@/lib/rpc/errors";
 import { formatNumber, formatTime, formatUnitLabel } from "@/lib/format";
 import { jsonToNativeValue } from "@/lib/host/values";
+import { normalizeRpcError } from "@/lib/rpc/errors";
 import {
   formatSummaryValue,
   nearestDrawnPoint,
+  type SeriesSummary,
   seriesLegendColumns,
   seriesLegendRows,
   summaryInFlight,
   toggleTrace,
-  type SeriesSummary,
 } from "@/lib/statistics";
 import type {
   DocumentViewPlot,
@@ -62,8 +61,8 @@ import type {
   TelemetryColumnSpec,
   TelemetryStream,
 } from "@/lib/types";
-import CartesianPlot, { cursorPointOptions, facetedSeriesPaths, seriesPointMarks } from "@/plots/CartesianPlot.svelte";
 import { formatBooleanState, formatCursorX } from "@/plots/axis";
+import CartesianPlot, { cursorPointOptions, facetedSeriesPaths, seriesPointMarks } from "@/plots/CartesianPlot.svelte";
 import BarPlot from "@/plots/catalog/BarPlot.svelte";
 import ContourPlot from "@/plots/catalog/ContourPlot.svelte";
 import GridChartPlot from "@/plots/catalog/GridChartPlot.svelte";
@@ -75,25 +74,25 @@ import XyPlot from "@/plots/catalog/XyPlot.svelte";
 import { documentPlotSpec, groupRepeatsPlotTitle } from "@/plots/grouping";
 import {
   HISTOGRAM_COUNT_LABEL,
-  histogramAxes,
-  histogramAxisTitle,
   type HistogramColumn,
   type HistogramDeclaration,
+  histogramAxes,
+  histogramAxisTitle,
 } from "@/plots/histogram-axes";
 import { histogramBars } from "@/plots/histogram-bins";
-import { plotInteractionContext } from "@/plots/plot-interaction";
+import { instantTime } from "@/plots/instants";
 import { plotRequestForDocumentPlot } from "@/plots/live-data";
 import { applyPendingNotice, applyPlotMessages, emptyLivePlotState, type LivePlotStateMap, plotWaitingLabel } from "@/plots/live-frames";
 import { drawMarkerKinds, markerKinds, markerTooltip, nearestMarker } from "@/plots/markers";
-import { instantTime } from "@/plots/instants";
 import { PLAYBACK_TICK_MS, type plotPlayback } from "@/plots/playback.svelte";
-import LivePlotProbe from "./LivePlotProbe.svelte";
-import PlaybackFixture from "./PlaybackFixture.svelte";
-import { NO_NUMERIC_SAMPLES, STREAM_ERROR, WAITING_FOR_SAMPLES, plotPlaceholderText, plotUnavailableText } from "@/plots/plot-placeholder";
+import { plotInteractionContext } from "@/plots/plot-interaction";
+import { NO_NUMERIC_SAMPLES, plotPlaceholderText, plotUnavailableText, STREAM_ERROR, WAITING_FOR_SAMPLES } from "@/plots/plot-placeholder";
 import { promptMarkerLabel, promptMarkers } from "@/plots/prompt-markers";
 import { DEFAULT_PLOT_MAX_POINTS, m4Indices } from "@/plots/reduce";
 import { heldViewport } from "@/plots/viewport";
 import { summaryWindowStore } from "@/stores/summary-window-store";
+import LivePlotProbe from "./LivePlotProbe.svelte";
+import PlaybackFixture from "./PlaybackFixture.svelte";
 
 /* === Re-Exports === */
 
