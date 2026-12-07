@@ -152,9 +152,12 @@ fn a_growing_artifact_is_listed_with_its_live_size_until_it_closes() -> Proof {
         assert_eq!(opened.len(), 1);
         assert_eq!((opened[0].state, opened[0].size_bytes), (ArtifactState::Growing as i32, 0));
 
-        // Append Twice; the Listing Follows the Live Size
+        // Append Twice; the Listing Follows the Live Size and the Appends Raise No Runtime Change
+        let mut changes = context.host.changes();
+        changes.borrow_and_update();
         artifact.append(b"boot\n").await?;
         artifact.append(b"ready\n").await?;
+        assert!(!changes.has_changed()?);
         let growing = listed(&host, "execution").await?;
         assert_eq!((growing[0].state, growing[0].size_bytes, growing[0].sha256.as_str()), (ArtifactState::Growing as i32, 11, ""));
 
