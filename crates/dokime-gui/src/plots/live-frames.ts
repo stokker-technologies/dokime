@@ -96,13 +96,16 @@ export function plotWaitingLabel(state: Pick<LivePlotState, "waitingSince" | "he
 }
 
 /**
- * Why a drawn plot's frame is stale, or `null` while it is current. A plot that
- * drew a frame keeps it through a failed refresh while its watch retries, so
- * the failure reads as a compact marker instead of replacing the plot.
+ * The marker of a drawn plot whose frame is stale, or `null` while it is
+ * current. A plot that drew a frame keeps it through a failed refresh, so the
+ * failure reads as a compact marker instead of replacing the plot.
  */
-export function staleReason(state: Pick<LivePlotState, "payload" | "status" | "error">): string | null {
+export function staleFrame(state: Pick<LivePlotState, "payload" | "status" | "error">): { label: string; detail: string } | null {
   if (!state.payload || (state.status !== "reconnecting" && state.status !== "error")) return null;
-  return state.error ?? "The plot stopped refreshing.";
+  return {
+    label: state.status === "reconnecting" ? "Stale · Retrying" : "Stale",
+    detail: state.error ?? "The plot stopped refreshing.",
+  };
 }
 
 /** One plot's state after a batch of its stream messages, in arrival order. */

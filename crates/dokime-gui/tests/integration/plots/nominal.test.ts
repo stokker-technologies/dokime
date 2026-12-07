@@ -1634,7 +1634,7 @@ test("Plot Placeholders", () => {
   assert.equal(plotPlaceholderText({}).tone, undefined);
 });
 
-test("Stream Errors Replace Retained Charts", () => {
+test("Stream Errors Keep Retained Charts Behind a Stale Marker", () => {
   const descriptor: DocumentViewPlot = {
     plot_id: "pulse",
     title: "Pulse",
@@ -1661,9 +1661,9 @@ test("Stream Errors Replace Retained Charts", () => {
     },
     false,
   );
-  assert.match(html, /role="alert"/);
-  assert.match(html, /Voltage channel disconnected/);
-  assert.doesNotMatch(html, /Trace Statistics/);
+  assert.doesNotMatch(html, /role="alert"/);
+  assert.match(html, /data-plot-stale[^>]*>\s*Stale\s*</);
+  assert.match(html, /title="Voltage channel disconnected"/);
 });
 
 test("Plot Edits Survive Presentation Changes", async () => {

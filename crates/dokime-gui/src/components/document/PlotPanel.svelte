@@ -2,7 +2,7 @@
 <script module lang="ts">
   import type { DocumentViewPlot, JsonObject, TelemetryStream } from "../../lib/types";
   import { documentPlotSpec } from "../../plots/grouping";
-  import { type LivePlotState, plotWaitingLabel, staleReason } from "../../plots/live-frames";
+  import { type LivePlotState, plotWaitingLabel, staleFrame } from "../../plots/live-frames";
   import { STREAM_ERROR } from "../../plots/plot-placeholder";
   import type { PlotCardSpec, PlotViewportMode } from "../../plots/types";
 
@@ -40,7 +40,7 @@
 
     // A drawn frame keeps drawing through a failed refresh; only a plot that never loaded shows the failure.
     if (state.payload) {
-      return { ...spec, summaryPending: state.summaryInFlight };
+      return { ...spec, summaryPending: state.summaryInFlight, stale: staleFrame(state) };
     }
     const label =
       state.status === "waiting"
@@ -135,7 +135,6 @@
   const plotId = $derived(descriptor.plot_id);
   const reportVisibility = $derived(interaction.measurements?.setVisible);
   const reportWidth = $derived(interaction.zoom ? undefined : interaction.measurements?.setPanelWidth);
-  const stale = $derived(staleReason(liveState));
   let visible = $state(false);
   let mounted = $state(false);
   let root: HTMLDivElement | undefined = $state();
@@ -226,14 +225,14 @@
       {:else}
         <PlotDispatcher {plot} {resetKey} {viewportMode} />
       {/if}
-      {#if stale}
+      {#if plot.stale}
         <span
           role="status"
           class="absolute right-3 bottom-0.5 rounded-full border border-warning/40 bg-warning/10 px-1.5 text-[10px] leading-3 text-warning"
-          title={stale}
+          title={plot.stale.detail}
           data-plot-stale
         >
-          {liveState.status === "reconnecting" ? "Stale · Retrying" : "Stale"}
+          {plot.stale.label}
         </span>
       {/if}
     </div>
