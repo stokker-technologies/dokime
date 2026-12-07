@@ -47,7 +47,7 @@ pub const ID: &str = "dokime.host.v1.Cycles/Watch";
 
 pub async fn handle(context: &Context, request: CyclesWatchRequest) -> Result<Output<CyclesWatchResponse>> {
     crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut storage = context.host.store().subscribe();
+        let mut storage = context.host.store().subscribe_evidence();
         let mut runtime = context.host.changes();
         let mut selection = CyclesListRequest {
             selection: request.selection,

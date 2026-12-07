@@ -16,18 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::num::NonZeroUsize;
 
 // Third Party Imports
 use prost::Message;
 
 // Local Imports
+use crate::host::views::{self, Unretained};
 use crate::{Error, Result, host::Context};
-use dokime_protocol::host::backend::EvidenceCounts;
-use dokime_protocol::host::backend::OverviewGetRequest;
-use dokime_protocol::host::backend::OverviewGetResponse;
-use dokime_protocol::host::backend::RuntimeShellSnapshot;
-use dokime_storage::persisted::Scope;
+use dokime_protocol::host::backend::{EvidenceCounts, OverviewGetRequest, OverviewGetResponse, RuntimeShellSnapshot};
+use dokime_storage::{Tally, persisted::Scope};
+use harmos_protocol::model::ReadCut;
 
 /* === Constants === */
 
@@ -49,68 +47,54 @@ pub const ID: &str = "dokime.host.v1.backend.Overview/Get";
 
 pub async fn handle(context: &Context, request: OverviewGetRequest) -> Result<OverviewGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        let owner = Scope::Root(&context.host.identity().backend_id).identifier()?;
-        let (overview, cut) =
-            crate::host::views::read(context, owner, &format!("{ID}/{}", context.host.identity().epoch), request.at.as_ref(), async {
-                let cycles = crate::host::execution_state::cycles(context).await?;
-                let cycle_summaries = cycles;
-                let cursor = crate::host::execution_state::observed(context);
-                let next_after_cycle_id = None;
-                let mut counts = EvidenceCounts::default();
-                for id in context.host.store().identifiers()? {
-                    let cut = context.host.store().cut(&id)?;
-                    let mut after = 0;
-                    loop {
-                        let page = context.host.store().evidence_page(
-                            &id,
-                            after,
-                            cut.frontier,
-                            NonZeroUsize::new(context.settings.page_items).unwrap(),
-                        )?;
-                        if page.is_empty() {
-                            break;
-                        }
-                        after = page.last().unwrap().position;
-                        for entry in page {
-                            if entry.kind.starts_with("record:") {
-                                counts.records += 1;
-                            } else {
-                                match entry.kind.as_str() {
-                                    "prompt" => counts.prompts += 1,
-                                    "traceability" => counts.traceability += 1,
-                                    "artifact" => counts.artifacts += 1,
-                                    "health" => counts.health += 1,
-                                    "note" => counts.notes += 1,
-                                    _ => {}
-                                }
-                            }
-                        }
-                    }
-                }
-                counts.telemetry = context.host.store().sample_count()?;
-                let reply = RuntimeShellSnapshot {
-                    session_id: context.host.identity().epoch,
-                    revision: *context.host.changes().borrow(),
-                    shutting_down: context.host.shutting_down(),
-                    test_suite_count: context.host.suites()?.len() as u64,
-                    cycle_summaries,
-                    evidence_counts: Some(counts),
-                    observed_cursor: Some(cursor),
-                    next_after_cycle_id,
-                    ..Default::default()
-                };
-                if reply.encoded_len() > context.settings.message_bytes {
-                    return Err(Error::Invalid("Get Runtime Shell: Reduce the Page Limit".into()));
-                }
-                Ok(reply)
-            })
-            .await?;
+        let (overview, cut, view) = resolve(context, request.at.as_ref(), shell(context)).await?;
+        if let Some(view) = view {
+            view.retain(context).await?;
+        }
         Ok(OverviewGetResponse {
             overview: Some(overview),
             resolved_at: Some(cut),
         })
     })
     .await
+}
+
+/// The Overview Retained at `at`, or `current` With Its Cut and Its View, Not Yet Retained.
+pub(crate) async fn resolve(
+    context: &Context, at: Option<&ReadCut>, current: impl Future<Output = Result<RuntimeShellSnapshot>>,
+) -> Result<(RuntimeShellSnapshot, ReadCut, Option<Unretained>)> {
+    let owner = Scope::Root(&context.host.identity().backend_id).identifier()?;
+    views::resolve(context, owner, &format!("{ID}/{}", context.host.identity().epoch), at, current).await
+}
+
+/// The Current Overview; Its Counts Come From the Store's Running Tally, Never a Pass Over Evidence or Telemetry.
+pub(crate) async fn shell(context: &Context) -> Result<RuntimeShellSnapshot> {
+    let cycle_summaries = crate::host::execution_state::cycles(context).await?;
+    let reply = RuntimeShellSnapshot {
+        session_id: context.host.identity().epoch,
+        revision: *context.host.changes().borrow(),
+        shutting_down: context.host.shutting_down(),
+        test_suite_count: context.host.suites()?.len() as u64,
+        cycle_summaries,
+        evidence_counts: Some(counted(&context.host.store().tally().borrow())),
+        observed_cursor: Some(crate::host::execution_state::observed(context)),
+        ..Default::default()
+    };
+    if reply.encoded_len() > context.settings.message_bytes {
+        return Err(Error::Invalid("Get Runtime Shell: Reduce the Page Limit".into()));
+    }
+    Ok(reply)
+}
+
+pub(crate) fn counted(tally: &Tally) -> EvidenceCounts {
+    let count = |kind: &str| tally.kinds.get(kind).copied().unwrap_or_default();
+    EvidenceCounts {
+        records: tally.kinds.iter().filter(|(kind, _)| kind.starts_with("record:")).map(|(_, count)| count).sum(),
+        telemetry: tally.samples,
+        prompts: count("prompt"),
+        traceability: count("traceability"),
+        ..Default::default()
+    }
 }
 
 /* === Private Functions === */

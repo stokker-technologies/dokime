@@ -56,8 +56,21 @@ pub async fn handle(context: &Context, request: ArtifactsListRequest) -> Result<
             Scope::Root(&context.host.identity().backend_id).identifier()?
         };
         let (saved, cut) = crate::host::views::read(context, owner, &key, request.at.as_ref(), async {
-            let artifacts = crate::host::content::artifact_records(context)
-                .await?
+            // A Scoped List Reads Only Its Cycle's or Execution's Artifacts Through Their Scope Markers.
+            let selected = request.scope.as_ref();
+            let execution = selected.and_then(|scope| scope.execution_id.as_deref());
+            let cycle = match selected.and_then(|scope| scope.cycle_id.clone()) {
+                Some(cycle) => Some(cycle),
+                None => execution
+                    .map(|execution| context.host.store().metadata(execution))
+                    .transpose()?
+                    .map(|metadata| metadata.execution.cycle),
+            };
+            let records = match cycle {
+                Some(cycle) => crate::host::content::scoped_records(context, &cycle, execution).await?,
+                None => crate::host::content::artifact_records(context).await?,
+            };
+            let artifacts = records
                 .into_iter()
                 .filter_map(|stored| stored.artifact)
                 .filter(|artifact| {

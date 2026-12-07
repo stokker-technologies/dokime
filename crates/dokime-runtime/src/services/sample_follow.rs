@@ -13,11 +13,13 @@ use tokio_stream::StreamExt;
 
 use crate::{CaptureSettings, ControlledClock, Host, HostSettings, PlacementSettings};
 use dokime_operations::host::ClientSettings;
+use dokime_operations::host::backend::overview;
 use dokime_operations::host::evidence::samples::{list, watch};
 use dokime_protocol::host::ExecutionOutcome;
+use dokime_protocol::host::backend::{OverviewGetRequest, OverviewWatchRequest, OverviewWatchResponse};
 use dokime_protocol::host::evidence::{SampleRow, SamplesListRequest, SamplesWatchRequest, TelemetrySample, sample_row};
 use dokime_protocol::model::{EvidenceScope, Import, Origin, Termination, origin};
-use dokime_storage::{Execution, Sample, storage_defaults};
+use dokime_storage::{Evidence, Execution, Sample, StorageSettings, storage_defaults};
 use dokime_test_support::credentials;
 
 /* === Structs === */
@@ -64,7 +66,11 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
                 message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
                 plugin_load: crate::PLUGIN_LOAD,
             },
-            storage: storage_defaults(),
+            // The Story Flushes Explicitly, So Admitted Samples Stay Pending Until It Asks.
+            storage: StorageSettings {
+                flush_interval: Duration::from_secs(86_400),
+                ..storage_defaults()
+            },
             clock: Arc::new(ControlledClock::manual(1_000_000_000)),
             capture: CaptureSettings::default(),
             credentials: credentials::namespace(),
@@ -91,7 +97,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
             }],
             ..Default::default()
         };
-        host.store.create(&Execution {
+        let execution = Execution {
             identifier: "execution".into(),
             cycle: "cycle".into(),
             origin: Some(Origin {
@@ -99,7 +105,8 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
             }),
             catalog: catalog.encode_to_vec(),
             ..Default::default()
-        })?;
+        };
+        host.store.create(&execution)?;
         host.store.open_stream("execution", "levels")?;
         let capture = |sequences: Range<u64>| {
             let samples = sequences
@@ -176,6 +183,45 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
             tail.extend(selected(frame.samples).iter().map(|sample| sample.sequence));
         }
         assert!(tail.is_sorted() && tail.iter().all(|sequence| (120..180).contains(sequence)), "{tail:?}");
+
+        // Admitted Samples Neither Wake the Overview nor Write Views; the First Frame After Them Is the Prompt's, Which Saves Them.
+        let views = || -> rusqlite::Result<i64> {
+            let database = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
+            database.query_row("SELECT COUNT(*) FROM storage_rows WHERE item LIKE 'view:%'", [], |row| row.get(0))
+        };
+        let counts = |frame: OverviewWatchResponse| frame.overview.unwrap().evidence_counts.unwrap();
+        let mut overview = overview::watch::handle(context, OverviewWatchRequest::default()).await?;
+        let opened = counts(overview.next().await.unwrap()?);
+        let written = views()?;
+        host.store.create(&Execution {
+            identifier: "quiet".into(),
+            ..execution.clone()
+        })?;
+        host.store.open_stream("quiet", "levels")?;
+        for sequence in 0..1000 {
+            host.store.sample_batch(
+                "quiet",
+                &[Sample {
+                    stream: "levels".into(),
+                    sequence,
+                    row: Level { value: sequence, limit: 0 }.encode_to_vec(),
+                    ..Default::default()
+                }],
+            )?;
+        }
+        host.store.append(
+            "quiet",
+            Evidence {
+                kind: "prompt".into(),
+                ..Default::default()
+            },
+        )?;
+        let next = counts(overview.next().await.unwrap()?);
+        assert_eq!((next.prompts, next.telemetry), (opened.prompts + 1, opened.telemetry + 1000));
+        assert_eq!(views()?, written);
+        overview::get::handle(context, OverviewGetRequest::default()).await?;
+        assert!(views()? > written, "Count Retained Views Where Reads Write Them");
+        drop(overview);
 
         // Closing the Execution Ends Both Watches Without Sending Any Sample Again.
         host.store.close_streams("execution")?;

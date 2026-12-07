@@ -21,7 +21,7 @@ use std::result;
 
 // Third Party Imports
 use prost::Message;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, ToSql, params, params_from_iter};
 
 // Local Imports
 use crate::execution::StepBoundary;
@@ -150,6 +150,19 @@ impl Store {
             .collect::<result::Result<Vec<_>, _>>()?;
         bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
     }
+    /// The Execution's Evidence of `kinds` Through `through` in Position Order, Read Through the Kind Index.
+    pub fn evidence_of_kinds(&self, execution: &str, kinds: &[&str], through: u64) -> Result<Vec<Evidence>> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(&format!(
+            "SELECT payload FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND position<=?2 AND kind IN ({}) ORDER BY position",
+            vec!["?"; kinds.len()].join(",")
+        ))?;
+        let through = position(through)?;
+        let selection = [&execution as &dyn ToSql, &through].into_iter().chain(kinds.iter().map(|kind| kind as &dyn ToSql));
+        let bytes =
+            statement.query_map(params_from_iter(selection), |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
+        bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
+    }
     pub fn step_range(&self, execution: &str, step: &str, frontier: u64, limit: NonZeroUsize) -> Result<(u64, u64)> {
         if step.is_empty() {
             return Ok((0, frontier));
@@ -180,3 +193,32 @@ fn position(value: u64) -> Result<i64> {
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use crate::{Evidence, Execution, Result, Store};
+    use dokime_protocol::model::{Import, Origin, origin};
+
+    /// A Kind Read Returns One Execution's Selected Kinds, However Much Other Evidence the Store Holds.
+    #[test]
+    fn kind_reads_skip_other_kinds_and_executions() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = Store::open(root.path())?;
+        for execution in ["asked", "other"] {
+            store.create(&Execution {
+                identifier: execution.into(),
+                cycle: "cycle".into(),
+                origin: Some(Origin {
+                    kind: Some(origin::Kind::Import(Import::default())),
+                }),
+                ..Default::default()
+            })?;
+            for kind in ["log", "prompt", "log", "answer", "log"] {
+                store.append(execution, Evidence { kind: kind.into(), ..Default::default() })?;
+            }
+        }
+        let read = store.evidence_of_kinds("asked", &["prompt", "answer"], store.cut("asked")?.frontier)?;
+        assert_eq!(read.iter().map(|entry| entry.kind.as_str()).collect::<Vec<_>>(), ["prompt", "answer"]);
+        Ok(())
+    }
+}

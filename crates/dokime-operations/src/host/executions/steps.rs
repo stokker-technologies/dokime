@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::HashMap;
 use std::num::NonZeroUsize;
 
 // Third Party Imports
@@ -64,30 +65,36 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut, page_items: NonZeroUsize
     let origin =
         snapshot.execution.origin.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Origin".into()))?;
     let case = execution_state::case(origin)?;
+    // One Pass Marks Each Step's First Start, Last End and Any Failure.
+    let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, bool)>::new();
+    for entry in &snapshot.evidence {
+        let mark = marks.entry(entry.step.as_str()).or_default();
+        match entry.kind.as_str() {
+            "step:start" if mark.0.is_none() => mark.0 = Some(entry.receipt_ns),
+            "step:end" => mark.1 = Some(entry.receipt_ns),
+            "step:failure" => mark.2 = true,
+            _ => {}
+        }
+    }
     let mut steps = Vec::new();
     for (index, step) in case.steps.iter().enumerate() {
         let metadata =
             step.metadata.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Step Metadata".into()))?;
-        let identifier = metadata.identifier.clone();
-        let evidence: Vec<_> = snapshot.evidence.iter().filter(|entry| entry.step == identifier).collect();
-        let started_at =
-            evidence.iter().find(|entry| entry.kind == "step:start").map(|entry| crate::host::projection::timestamp(entry.receipt_ns));
-        let finished_at =
-            evidence.iter().rev().find(|entry| entry.kind == "step:end").map(|entry| crate::host::projection::timestamp(entry.receipt_ns));
-        let status = if finished_at.is_some() {
-            if evidence.iter().any(|entry| entry.kind == "step:failure") { StepStatus::Failed } else { StepStatus::Passed }
-        } else if started_at.is_some() {
-            if snapshot.state == ExecutionState::Sealed { StepStatus::Cancelled } else { StepStatus::Running }
-        } else {
-            StepStatus::Pending
+        let (started, finished, failed) = marks.get(metadata.identifier.as_str()).copied().unwrap_or_default();
+        let status = match (started, finished) {
+            (_, Some(_)) if failed => StepStatus::Failed,
+            (_, Some(_)) => StepStatus::Passed,
+            (Some(_), None) if snapshot.state == ExecutionState::Sealed => StepStatus::Cancelled,
+            (Some(_), None) => StepStatus::Running,
+            (None, None) => StepStatus::Pending,
         };
         steps.push(ExecutionStep {
-            step_id: identifier,
+            step_id: metadata.identifier.clone(),
             metadata: step.metadata.clone(),
             ordinal: index as u64,
             status: status as i32,
-            started_at,
-            finished_at,
+            started_at: started.map(crate::host::projection::timestamp),
+            finished_at: finished.map(crate::host::projection::timestamp),
             ..Default::default()
         });
     }

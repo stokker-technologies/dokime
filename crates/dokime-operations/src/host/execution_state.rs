@@ -84,6 +84,17 @@ pub(crate) fn evidence(context: &Context, id: &str) -> Result<ExecutionSnapshot>
     let cut = existing_cut(context, id)?;
     evidence_at(&store, &cut, NonZeroUsize::new(context.settings.page_items).unwrap())
 }
+/// The Execution's Cut Holding Only Its Evidence of `kinds`, Read Through the Kind Index.
+pub(crate) fn evidence_of(context: &Context, id: &str, kinds: &[&str]) -> Result<ExecutionSnapshot> {
+    let cut = existing_cut(context, id)?;
+    Ok(ExecutionSnapshot {
+        evidence: context.host.store().evidence_of_kinds(id, kinds, cut.frontier)?,
+        execution: cut.execution,
+        state: cut.state,
+        seal: cut.seal,
+        samples: Vec::new(),
+    })
+}
 pub(crate) fn evidence_at(store: &Store, cut: &ExecutionCut, limit: NonZeroUsize) -> Result<ExecutionSnapshot> {
     let mut snapshot = ExecutionSnapshot {
         execution: cut.execution.clone(),

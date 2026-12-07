@@ -33,9 +33,13 @@ use dokime_protocol::model::MapValue;
 use dokime_protocol::model::Prompt;
 use dokime_protocol::model::PromptArchetype;
 use dokime_protocol::model::PromptDefinitions;
+use dokime_storage::{Evidence, ExecutionSnapshot};
 use std::result::Result as StandardResult;
 
 /* === Constants === */
+
+/// The Evidence Kinds a Prompt View Reads: Its Question and the Answers Before the Next One.
+pub(crate) const KINDS: [&str; 3] = ["prompt", "answer", "client:answer"];
 
 /* === Macros === */
 
@@ -88,7 +92,7 @@ pub(crate) fn view(context: &Context, identifier: &str) -> Result<PromptView> {
     let (prompt, position) =
         prompt.rsplit_once('/').ok_or_else(|| Error::Invalid("Read Prompt: Use the Complete Pending Prompt Identifier".into()))?;
     let position = position.parse::<u64>().map_err(|_| Error::Invalid("Read Prompt: Use the Returned Question Position".into()))?;
-    let snapshot = crate::host::execution_state::evidence(context, execution)?;
+    let snapshot = crate::host::execution_state::evidence_of(context, execution, &KINDS)?;
     let entry = snapshot
         .evidence
         .iter()
@@ -98,9 +102,17 @@ pub(crate) fn view(context: &Context, identifier: &str) -> Result<PromptView> {
     if question.prompt != prompt {
         return Err(Error::NotFound("Read Prompt: Use the Identifier Returned by ListPending".into()));
     }
+    project(&snapshot, entry, question, identifier)
+}
+
+/// The View of `entry`'s `question` From a Snapshot Holding Its Execution's Prompt and Answer Evidence.
+pub(crate) fn project(
+    snapshot: &ExecutionSnapshot, entry: &Evidence, question: PromptsCreateRequest, identifier: &str,
+) -> Result<PromptView> {
+    let (prompt, position) = (question.prompt.as_str(), entry.position);
     let next =
         snapshot.evidence.iter().find(|entry| entry.position > position && entry.kind == "prompt").map_or(u64::MAX, |entry| entry.position);
-    let definition = crate::host::projection::prompt_definition(&snapshot, &question)?;
+    let definition = crate::host::projection::prompt_definition(snapshot, &question)?;
     let answer = snapshot
         .evidence
         .iter()
@@ -131,7 +143,7 @@ pub(crate) fn view(context: &Context, identifier: &str) -> Result<PromptView> {
             definition: Some(definition),
             kind: kind as i32,
             values: Some(MapValue { values: question.values }),
-            scope: Some(crate::host::projection::entry_scope(&snapshot, entry)?),
+            scope: Some(crate::host::projection::entry_scope(snapshot, entry)?),
             created_at: Some(crate::host::projection::timestamp(entry.receipt_ns)),
         }),
         response,

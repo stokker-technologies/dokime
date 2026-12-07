@@ -109,6 +109,7 @@ impl Store {
         transaction.execute("DELETE FROM read_positions WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM resource_requests WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM resource_values WHERE execution=?1", [execution])?;
+        let removed = crate::store::Tally::read(&transaction, Some(execution))?;
         transaction.execute("DELETE FROM attempts WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM evidence WHERE execution=?1", [execution])?;
         transaction.execute("INSERT INTO telemetry_garbage SELECT id FROM telemetry_files WHERE execution=?1", [execution])?;
@@ -130,7 +131,8 @@ impl Store {
         transaction.execute("UPDATE administration SET payload=?1 WHERE id='evidence-read-history'", [history.encode_to_vec()])?;
         transaction.commit()?;
         crate::telemetry::catalog::collect_garbage(self.database.parent().unwrap(), &connection)?;
-        self.changed.send_modify(|revision| *revision += 1);
+        self.tally.send_modify(|tally| tally.remove(&removed));
+        self.evidence_changed();
         Ok(())
     }
 }

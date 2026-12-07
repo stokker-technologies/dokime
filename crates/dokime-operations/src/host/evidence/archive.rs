@@ -281,8 +281,7 @@ async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> 
 async fn inventory(
     context: &Context, cycle: &str, executions: &mut HashMap<String, ArchivedContent>, owned: &mut ArchivedContent,
 ) -> Result<()> {
-    for payload in crate::host::content::artifact_payloads(context).await? {
-        let entry = crate::host::content::decode_artifact(&payload)?;
+    for entry in crate::host::content::scoped_records(context, cycle, None).await? {
         let scope = entry.artifact.as_ref().and_then(|artifact| artifact.scope.as_ref());
         let Some(scope) = scope else {
             continue;
@@ -299,7 +298,7 @@ async fn inventory(
         if entry.upload.is_some() {
             return Err(Error::Precondition("Archive Evidence: Seal the Execution So Its Growing Artifacts Close".into()));
         }
-        content.artifacts.push(payload);
+        content.artifacts.push(entry.encode_to_vec());
     }
     let selection = AnnotationSelection {
         owner: Some(AnnotationOwner {

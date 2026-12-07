@@ -405,3 +405,80 @@ fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), B
         }).await?
     }))
 }
+
+#[test]
+fn artifacts_saved_before_scope_markers_list_after_reopening() -> Result<(), Box<dyn Error>> {
+    support::run(Box::pin(async {
+        tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
+            // Attach a Cycle Artifact, Then Strip Its Scope Marker and the Index Sentinel to Restore the Earlier Layout.
+            let root = support::tempdir()?;
+            let credential_root = support::tempdir()?;
+            let credentials = support::CredentialStore::start(credential_root.path()).await?;
+            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
+            let name = client
+                .cycles
+                .create(
+                    Vec::new(),
+                    Metadata {
+                        label: "Earlier Artifacts".into(),
+                        ..Default::default()
+                    },
+                    false,
+                    "",
+                )
+                .await?
+                .cycle
+                .unwrap()
+                .cycle_id;
+            let data = b"earlier-source";
+            let created = client
+                .files
+                .uploads
+                .create(FileMetadata {
+                    id: "earlier-source".into(),
+                    scope: Some(format!("cycle/{name}")),
+                    media_type: "application/octet-stream".into(),
+                    expected_length: Some(data.len() as u64),
+                    expected_sha256: Some(Sha256::digest(data).to_vec()),
+                })
+                .await?;
+            let upload = created.upload.unwrap();
+            client.files.uploads.append(upload.clone(), 0, data.to_vec()).await?;
+            let file = client.files.uploads.publish(upload, data.len() as u64, Sha256::digest(data).to_vec()).await?.upload.unwrap();
+            let scope = ArtifactScope {
+                cycle_id: Some(name.clone()),
+                ..Default::default()
+            };
+            let artifact = client
+                .content
+                .artifacts
+                .create_with(
+                    file,
+                    "earlier.bin",
+                    "application/octet-stream",
+                    ContentArtifactsCreateOptions {
+                        scope: Some(scope.clone()),
+                        ..Default::default()
+                    },
+                )
+                .await?
+                .artifact
+                .unwrap();
+            process.close().await?;
+            let database = Connection::open(root.path().join("storage.sqlite3"))?;
+            let stripped = database.execute("DELETE FROM storage_rows WHERE item LIKE 'content/scope%'", [])?;
+            assert_eq!(stripped, 2);
+            drop(database);
+
+            // Reopen and List the Earlier Artifact by Its Cycle.
+            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
+            let listed = client.content.artifacts.list(scope).await?.artifacts;
+            assert_eq!(listed.iter().map(|listed| &listed.artifact_id).collect::<Vec<_>>(), [&artifact.artifact_id]);
+            process.close().await?;
+            Ok(())
+        })
+        .await?
+    }))
+}
