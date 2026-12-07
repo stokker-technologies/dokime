@@ -119,7 +119,7 @@
   }
 </script>
 
-<SettingsCard title="Plugins">
+<SettingsCard>
   <SettingsRow
     label="Organization Release Source"
     description="Discover compatible plugins from the source selected under Updates."

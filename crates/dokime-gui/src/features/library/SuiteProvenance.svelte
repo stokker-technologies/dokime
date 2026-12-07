@@ -8,7 +8,7 @@
   const label = $derived(plugin?.label && plugin.label !== plugin.plugin_id ? `${plugin.label} · ${plugin.plugin_id}` : source);
 </script>
 
-<div class="flex min-w-0 flex-wrap items-center gap-1">
+<span class="inline-flex min-w-0 flex-wrap items-center gap-1 font-normal">
   <TagChip class="font-mono" {label} title={`Registered by Plugin ${label}`} />
   {#if owner?.kind === "host"}
     <TagChip label="Host" title={`Registered by the ${brandLabel} Host`} />
@@ -26,4 +26,4 @@
   {#if plugin && !plugin.enabled}
     <TagChip label="Disabled" title="Plugin Is Disabled" />
   {/if}
-</div>
+</span>

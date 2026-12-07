@@ -73,16 +73,15 @@
     {@const order = suiteId ? orders[suiteId] : undefined}
     {#if suiteId}
       <SortableTableHeader
-        class={`px-2 first:pl-4 ${column.width}`}
+        class={`px-2 first:pl-4 last:pr-4 ${column.width}`}
         label={column.label}
         direction={order?.column === column.key ? order.direction : undefined}
         onclick={() => changeOrder(suiteId, column.key)}
       />
     {:else}
-      <th scope="col" class={`px-2 first:pl-4 font-medium ${column.width}`}>{column.label}</th>
+      <th scope="col" class={`px-2 first:pl-4 last:pr-4 font-medium ${column.width}`}>{column.label}</th>
     {/if}
   {/each}
-  <th scope="col" class="w-64 px-2 pr-4 font-medium">Source</th>
 {/snippet}
 
 <Tooltip.Provider>
@@ -104,13 +103,17 @@
         <summary
           class="cursor-pointer px-4 py-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          {suite.name} <span class="ml-2 font-normal text-muted-foreground">{suite.members.length} Templates</span>
+          <span class="inline-flex flex-wrap items-center gap-2 align-middle">
+            {suite.name}
+            <span class="font-normal text-muted-foreground">{suite.members.length} Templates</span>
+            <SuiteProvenance plugin={provider.get(suite.source)} source={suite.source} {brandLabel} />
+          </span>
           {#if suite.description}
             <span class="mt-1 block text-xs font-normal text-muted-foreground">{suite.description}</span>
           {/if}
         </summary>
         <div class="border-t">
-          <TablePanel frameless title={suite.name} columnCount={4} rowCount={ordered.length} empty="No Templates Match">
+          <TablePanel frameless title={suite.name} columnCount={3} rowCount={ordered.length} empty="No Templates Match">
             {#snippet columns()}
               {@render headings(suite.suite_id)}
             {/snippet}
@@ -135,8 +138,7 @@
                     <CatalogIdentifier value={template.identifier} />
                   {/if}
                 </td>
-                <td class="px-2"><SuiteTags tags={template.tags} /></td>
-                <td class="px-2 pr-4"><SuiteProvenance plugin={provider.get(suite.source)} source={suite.source} {brandLabel} /></td>
+                <td class="px-2 pr-4"><SuiteTags tags={template.tags} /></td>
               </tr>
             {/each}
           </TablePanel>
@@ -146,7 +148,7 @@
       <TablePanel
         title="Templates"
         description="Templates available in the connected host's suites."
-        columnCount={4}
+        columnCount={3}
         rowCount={0}
         empty="No Templates Match"
         {loading}
