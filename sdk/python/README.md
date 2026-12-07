@@ -387,8 +387,9 @@ finally:
     await client.close()
 ```
 
-`execution.on_record(record, handler)` takes a record name or declaration and
-`execution.on_sample(stream, handler, latest=False)` a stream name or declaration.
+`execution.on_record(record, handler, row_type=None)` takes a record name or declaration and
+`execution.on_sample(stream, handler, latest=False, row_type=None)` a stream name or declaration;
+with a name, `row_type` hands the handler typed rows, such as a `str` instead of the wire message.
 Register them before or during `run()` or `watch()`; they start when `start()`, `run()` or
 `watch()` does, or at once if the execution already runs. A record handler receives every `RecordRow` in order until
 the execution closes, rows written late included, and `execution.seal()` returns only once
@@ -398,8 +399,10 @@ newest sample each time it is free and skips the samples it was too slow for. Al
 of one execution run in registration and arrival order: a coroutine function is awaited and
 a plain function runs on one worker thread, so device calls stay on one thread. A failing
 handler is logged with its name and error through the `dokime_sdk` logger and never stops
-the run. Handler follows reconnect like `follow()`; one that ends early makes `seal()` raise
-its failure.
+the run. Handler follows reconnect like `follow()`; one that ends early is logged the same way.
+`execution.seal()` never raises for them: it logs the failure count and the first failure once
+and returns the outcome, so the script still saves its report and evidence. After a broken
+follow, or handlers that took no row for a whole `reconnect_timeout`, not every row was handled.
 
 `cycle.seal()`, `cycle.report()`, `cycle.evidence()`, `execution.seal()` and
 `execution.evidence()` repeat a transient host answer with backoff within

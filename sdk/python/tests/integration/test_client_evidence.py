@@ -37,7 +37,7 @@ from dokime_sdk._generated.proto.host.v1.executions.progress_pb2_grpc import Pro
 from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2_grpc import SchemasServicer, add_SchemasServicer_to_server
 from dokime_sdk._generated.proto.host.v1.executions_pb2_grpc import ExecutionsServicer, add_ExecutionsServicer_to_server
 from dokime_sdk._transport import _BACKOFF_FIRST_S
-from dokime_sdk._values import RecordRow, SampleRow
+from dokime_sdk._values import Outcome, RecordRow, ResultStatus, SampleRow
 from dokime_sdk.operations import OperationError
 
 # Type Checking Imports
@@ -295,31 +295,57 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(raised.exception.value.operation, "executions.get")
 
     async def test_handlers_see_every_row_in_order_on_one_worker_before_seal_returns(self) -> None:
-        handled: list[tuple[int, int]] = []
+        handled: list[tuple[int, bool, int]] = []
         samples: list[int] = []
 
-        # A Plain Function Runs on One Worker Thread; Its Failure Is Logged and the Rows After It Still Arrive.
-        def flag(row: RecordRow) -> None:
-            handled.append((row.sequence, threading.get_ident()))
+        # A Plain Function Runs on One Worker Thread and Receives Rows Selected by Name as Their Row Type; Its Failure Is
+        # Logged and the Rows After It Still Arrive.
+        def flag(row: RecordRow[bool]) -> None:
+            handled.append((row.sequence, row.value, threading.get_ident()))
             if row.sequence == 2:
                 raise ValueError("Flag Two Is Refused")
 
         async def counter(row: SampleRow) -> None:
             samples.append(row.sequence)
 
-        self.execution.on_record("flag", flag)
+        self.execution.on_record("flag", flag, row_type=bool)
         self.execution.on_sample("counter", counter)
         self.assertEqual([progress.phase async for progress in self.execution.watch()], ["Sealed"])
         with self.assertLogs("dokime_sdk", "ERROR") as logged:
             await self.execution.seal()
 
         # Row 5 Is Captured Only After the Execution Closed, Yet Arrives Before seal() Returns.
-        self.assertEqual([sequence for sequence, _ in handled], [1, 2, 3, 4, 5])
-        self.assertEqual(len({thread for _, thread in handled} - {threading.get_ident()}), 1)
+        self.assertEqual([(sequence, value) for sequence, value, _ in handled], [(1, False), (2, True), (3, False), (4, False), (5, False)])
+        self.assertEqual(len({thread for _, _, thread in handled} - {threading.get_ident()}), 1)
         self.assertEqual(samples, [1, 2, 3])
-        self.assertEqual(len(logged.records), 1)
+        self.assertEqual(len(logged.records), 2)
         self.assertIn("flag", logged.output[0])
         self.assertIn("Flag Two Is Refused", logged.output[0])
+        self.assertIn("1 Handler Failures, the First: Handler", logged.output[1])
+
+    async def test_seal_returns_the_outcome_after_broken_follows_and_stopped_handlers(self) -> None:
+        passed = Outcome(ResultStatus.PASSED, "evaluated", "")
+
+        # Every Refresh Fails, So Both Follows End Before Their First Row; seal() Logs Both Once and Returns.
+        self.failure, self.unreachable = StatusCode.INTERNAL, True
+        self.execution.on_record("flag", lambda row: None, row_type=bool)
+        self.execution.on_sample("counter", lambda row: None)
+        with self.assertLogs("dokime_sdk", "ERROR") as logged:
+            [progress async for progress in self.execution.watch()]
+            self.assertEqual(await self.execution.seal(), passed)
+        self.assertIn("2 Handler Failures, the First: Follow for Handler", logged.output[-1])
+
+        # A Handler Cancelled From Within Stops the Worker; seal() Returns Without Waiting for the Rows Left Behind.
+        async def stopping(row: RecordRow[bool]) -> None:
+            raise asyncio.CancelledError
+
+        self.unreachable = False
+        execution = await self.client.executions.get("execution")
+        execution.on_record("flag", stopping, row_type=bool)
+        with self.assertLogs("dokime_sdk", "ERROR") as logged:
+            [progress async for progress in execution.watch()]
+            self.assertEqual(await execution.seal(), passed)
+        self.assertIn("1 Handler Failures, the First: Handlers Stopped: Cancelled", logged.output[-1])
 
     async def test_latest_sample_handler_skips_samples_it_was_too_slow_for(self) -> None:
         handled: list[int] = []
