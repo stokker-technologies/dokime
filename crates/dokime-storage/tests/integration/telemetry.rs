@@ -486,26 +486,40 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         })),
         ..Default::default()
     };
-    let (grid, count) = store.grid_window(
-        KindWindow {
+    let highlight = GridHighlight {
+        row: Some(cell.clone()),
+        column: Some(cell),
+        label: "Selected Cell".into(),
+    };
+    let read_grid = |store: &Store, highlights: &[GridHighlight]| {
+        let kind = KindWindow {
             window: numeric(fixed),
             x: Some("value"),
             z: Some("value"),
             group: None,
             limit: 18,
-        },
-        &GridChart {
+        };
+        let chart = GridChart {
             rows: axes.to_vec(),
             columns: axes.to_vec(),
-            highlights: vec![GridHighlight {
-                row: Some(cell.clone()),
-                column: Some(cell),
-                label: "Selected Cell".into(),
-            }],
+            highlights: highlights.to_vec(),
             ..Default::default()
-        },
-        Reduction::Mean,
-    )?;
+        };
+        store.grid_window(kind, &chart, Reduction::Mean)
+    };
+    let (grid, count) = read_grid(&store, &[highlight.clone()])?;
+
+    // A Grid Reads Its Window in One Pass, as a Box Summary Does, and Once More per Highlight
+    let listed = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
+        let (mut reader, _cancellation) = store.read_session()?;
+        reader.reuse_sample_reads()?;
+        read(&reader)?;
+        Ok(reader.sample_read_work().1)
+    };
+    let one = listed(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
+    let passes =
+        (listed(&|reader| read_grid(reader, &[]).map(drop))?, listed(&|reader| read_grid(reader, &[highlight.clone()]).map(drop))?);
+    assert_eq!((one > 0, passes), (true, (one, 2 * one)));
     assert_eq!(count, 2048);
     assert_eq!(
         grid.frames.iter().map(|frame| frame.instant.as_str()).collect::<Vec<_>>(),
