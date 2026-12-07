@@ -1,12 +1,14 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { cn } from "../../lib/utils";
   import Table from "./Table.svelte";
 
   let {
     title,
     label = title,
     description,
+    frameless,
     columnCount,
     columns,
     rowCount,
@@ -19,6 +21,8 @@
     title: string;
     label?: string;
     description?: string;
+    /** Sits Inside a Frame That Already Carries the Heading: No Border and No Header. */
+    frameless?: boolean;
     columnCount: number;
     columns: Snippet;
     rowCount: number;
@@ -30,16 +34,21 @@
   } = $props();
 </script>
 
-<section data-slot="data-table" class="grid min-w-0 content-start overflow-hidden rounded-lg border bg-card text-card-foreground">
-  <header class="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-    <div class="min-w-48 flex-1">
-      <h2 class="text-sm font-semibold">{title}</h2>
-      {#if description}
-        <p class="mt-1 text-xs text-muted-foreground">{description}</p>
-      {/if}
-    </div>
-    {@render actions?.()}
-  </header>
+<section
+  data-slot="data-table"
+  class={cn("grid min-w-0 content-start overflow-hidden", !frameless && "rounded-lg border bg-card text-card-foreground")}
+>
+  {#if !frameless}
+    <header class="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+      <div class="min-w-48 flex-1">
+        <h2 class="text-sm font-semibold">{title}</h2>
+        {#if description}
+          <p class="mt-1 text-xs text-muted-foreground">{description}</p>
+        {/if}
+      </div>
+      {@render actions?.()}
+    </header>
+  {/if}
   <Table aria-label={label} aria-busy={Boolean(loading)} class="table-fixed">
     <thead class="border-b bg-muted/50 text-left">
       <tr class="h-(--list-row-height)">

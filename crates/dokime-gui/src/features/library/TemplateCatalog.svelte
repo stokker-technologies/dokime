@@ -70,9 +70,6 @@
   suiteId: string | null,
 )}
   {#each sortableColumns as column (column.key)}
-    {#if column.key === "tags"}
-      <th scope="col" class="w-48 px-2 font-medium">Suite</th>
-    {/if}
     {@const order = suiteId ? orders[suiteId] : undefined}
     {#if suiteId}
       <SortableTableHeader
@@ -90,7 +87,10 @@
 
 <Tooltip.Provider>
   <section class="grid gap-3" aria-label="Library">
-    {#each suites as suite, index (suite.suite_id)}
+    {#if suites.length && hasFeedback}
+      {@render feedback()}
+    {/if}
+    {#each suites as suite (suite.suite_id)}
       {@const ordered = orderTableRows(
         suite.members.map((template) => ({
           template,
@@ -100,19 +100,15 @@
         })),
         orders[suite.suite_id],
       )}
-      <details class="rounded-lg border bg-card p-4" open={index === 0 && hasFeedback}>
-        <summary class="cursor-pointer text-sm font-semibold">
+      <details class="overflow-hidden rounded-lg border bg-card text-card-foreground">
+        <summary class="cursor-pointer px-4 py-3 text-sm font-semibold">
           {suite.name} <span class="ml-2 font-normal text-muted-foreground">{suite.members.length} Templates</span>
+          {#if suite.description}
+            <span class="mt-1 block text-xs font-normal text-muted-foreground">{suite.description}</span>
+          {/if}
         </summary>
-        <div class="mt-3">
-          <TablePanel
-            title={suite.name}
-            description={suite.description || "Templates available in this suite."}
-            columnCount={5}
-            rowCount={ordered.length}
-            empty="No Templates Match"
-            failure={index === 0 && hasFeedback ? feedback : undefined}
-          >
+        <div class="border-t">
+          <TablePanel frameless title={suite.name} columnCount={4} rowCount={ordered.length} empty="No Templates Match">
             {#snippet columns()}
               {@render headings(suite.suite_id)}
             {/snippet}
@@ -137,7 +133,6 @@
                     <CatalogIdentifier value={template.identifier} />
                   {/if}
                 </td>
-                <td class="truncate px-2">{suite.name}</td>
                 <td class="px-2"><SuiteTags tags={template.tags} /></td>
                 <td class="px-2 pr-4"><SuiteProvenance plugin={provider.get(suite.source)} source={suite.source} {brandLabel} /></td>
               </tr>
@@ -149,7 +144,7 @@
       <TablePanel
         title="Templates"
         description="Templates available in the connected host's suites."
-        columnCount={5}
+        columnCount={4}
         rowCount={0}
         empty="No Templates Match"
         {loading}

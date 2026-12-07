@@ -33,7 +33,14 @@ test("Empty Tables Keep Column Headers and an in Table Empty Row", () => {
   assert.equal(table.querySelectorAll("tbody tr").length, 1);
   assert.equal(table.querySelector("tbody td")?.getAttribute("colspan"), "1");
   assert.equal(view.queryByRole("status"), null);
+  assert.ok(view.getByRole("heading", { name: "Fixture" }));
   view.unmount();
+
+  // A Frameless Table Keeps Its Name and Leaves the Heading to Its Parent Frame
+  const frameless = render(TablePanel, { title: "Fixture", frameless: true, columns, columnCount: 1, rowCount: 0, empty: "Fixture Empty" });
+  assert.ok(frameless.getByRole("table", { name: "Fixture" }));
+  assert.equal(frameless.queryByRole("heading"), null);
+  frameless.unmount();
 });
 
 test("Loading and Failure Take the Body Slot While Rows Read Keep Their Place", async () => {
