@@ -30,7 +30,7 @@ use dokime_protocol::model::Import;
 use dokime_protocol::model::Origin;
 use dokime_protocol::model::Termination;
 use dokime_protocol::model::origin;
-use dokime_storage::{Error, Evidence, Execution, Result, Store};
+use dokime_storage::{Error, Evidence, EvidenceOwner, Execution, Result, Store};
 
 /* === Constants === */
 
@@ -97,6 +97,70 @@ fn retired_journals_refuse_occupied_state_and_preserve_empty_roots() -> Result<(
         let saved: Vec<u8> = connection.query_row(&format!("SELECT payload FROM {table}"), [], |row| row.get(0))?;
         assert_eq!(saved, payload);
     }
+    Ok(())
+}
+
+#[test]
+fn a_root_written_before_record_owners_reads_its_records_newest_first_and_resumed() -> Result<()> {
+    // A Run Recorded Under the Layout Without Evidence Cycles, Ordinals or Record Indexes.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    store.create(&Execution {
+        identifier: "run".into(),
+        cycle: "cycle".into(),
+        origin: Some(Origin {
+            kind: Some(origin::Kind::Import(Import::default())),
+        }),
+        ..Default::default()
+    })?;
+    let record = |value: u8| {
+        store.append(
+            "run",
+            Evidence {
+                kind: "record:reading".into(),
+                payload: vec![value],
+                ..Default::default()
+            },
+        )
+    };
+    for value in 0..5 {
+        record(value)?;
+    }
+    drop(store);
+    Connection::open(root.path().join("execution.sqlite3"))?.execute_batch(
+        "DROP INDEX evidence_execution_records; DROP INDEX evidence_cycle_records;
+        ALTER TABLE evidence DROP COLUMN cycle; ALTER TABLE evidence DROP COLUMN ordinal;",
+    )?;
+
+    // The Root Opens As It Is, and Its Newest Records and Their Count Read Without a Reset.
+    let store = Store::open(root.path())?;
+    let cut = store.evidence_position(None)?;
+    let payloads =
+        |entries: Vec<(u64, String, Evidence)>| entries.into_iter().map(|(_, _, evidence)| evidence.payload[0]).collect::<Vec<_>>();
+    let newest = store.evidence_entries(EvidenceOwner::Execution("run"), 0, cut.sequence, NonZeroUsize::new(2).unwrap(), true, false)?;
+    assert_eq!(payloads(newest), [4, 3]);
+    assert_eq!(store.evidence_tallies(EvidenceOwner::Cycle("cycle"), cut.sequence)?[0].1, 5);
+
+    // A Watch Resumed at the Cut Reads Only the Record Appended Since, Counted After the Old Ones.
+    store.append(
+        "run",
+        Evidence {
+            kind: "record:reading".into(),
+            payload: vec![5],
+            ..Default::default()
+        },
+    )?;
+    let current = store.evidence_position(None)?;
+    let resumed = store.evidence_entries(
+        EvidenceOwner::Cycle("cycle"),
+        cut.sequence,
+        current.sequence,
+        NonZeroUsize::new(10).unwrap(),
+        false,
+        false,
+    )?;
+    assert_eq!(payloads(resumed), [5]);
+    assert_eq!(store.evidence_tallies(EvidenceOwner::Cycle("cycle"), current.sequence)?[0].1, 6);
     Ok(())
 }
 

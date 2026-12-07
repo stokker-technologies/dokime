@@ -193,11 +193,26 @@ impl Store {
             let response_column: bool =
                 connection
                     .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('deletions') WHERE name='response')", [], |row| row.get(0))?;
-            let evidence_kind: bool = connection.query_row(
-                "SELECT COUNT(*)=3 FROM pragma_table_info('evidence') WHERE name IN ('cycle','kind','ordinal')",
+            let evidence_kind: bool =
+                connection
+                    .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('evidence') WHERE name='kind')", [], |row| row.get(0))?;
+            let evidence_owners: bool = connection.query_row(
+                "SELECT COUNT(*)=2 FROM pragma_table_info('evidence') WHERE name IN ('cycle','ordinal')",
                 [],
                 |row| row.get(0),
             )?;
+            // A Root Written Before Evidence Named Its Cycle and Ordinal Gains Both Once, So Its Records Read Like New Ones.
+            if evidence_kind && !evidence_owners {
+                connection.execute_batch(
+                    "BEGIN IMMEDIATE;
+                    ALTER TABLE evidence ADD COLUMN cycle TEXT;
+                    ALTER TABLE evidence ADD COLUMN ordinal INTEGER;
+                    UPDATE evidence SET cycle=executions.cycle FROM executions WHERE executions.id=evidence.execution;
+                    UPDATE evidence SET ordinal=counted.ordinal FROM (SELECT sequence, ROW_NUMBER() OVER (PARTITION BY execution,kind ORDER BY position) AS ordinal FROM evidence) AS counted
+                        WHERE counted.sequence=evidence.sequence;
+                    COMMIT;",
+                )?;
+            }
             let preview_bounds: bool = connection.query_row(
                 "SELECT COUNT(*)=3 FROM pragma_table_info('telemetry_previews') WHERE name IN ('start_ns','end_ns','encoding')",
                 [],
@@ -218,8 +233,6 @@ impl Store {
                 CREATE INDEX executions_cycle ON executions(cycle,id);
                 CREATE TABLE evidence(sequence INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL REFERENCES executions(id), cycle TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, payload BLOB NOT NULL, UNIQUE(execution,position));
                 CREATE INDEX evidence_kind_position ON evidence(execution,kind,position);
-                CREATE INDEX evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
-                CREATE INDEX evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
                 CREATE TABLE evidence_reads(position INTEGER PRIMARY KEY);
                 CREATE TABLE attempts(execution TEXT NOT NULL REFERENCES executions(id), step TEXT NOT NULL, operation TEXT NOT NULL, attempt INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,step,operation,attempt,position));
                 {telemetry_schema}
@@ -236,7 +249,11 @@ impl Store {
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
                 CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));", telemetry_schema=format_args!("{}{}",telemetry::catalog::SCHEMA,telemetry::previews::SCHEMA)))?;
         }
-        connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
+        connection.execute_batch(
+            "CREATE INDEX IF NOT EXISTS evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
+            CREATE INDEX IF NOT EXISTS evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
+            PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;",
+        )?;
         fs::create_dir_all(root.join("telemetry"))?;
         telemetry::catalog::collect_garbage(root, &connection)?;
         let identity_path = root.join("backend-id");
