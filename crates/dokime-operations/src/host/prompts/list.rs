@@ -21,6 +21,7 @@
 use prost::Message;
 
 // Local Imports
+use crate::host::prompts::catalog;
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::PromptsListRequest;
@@ -62,33 +63,31 @@ pub async fn handle(context: &Context, request: PromptsListRequest) -> Result<Pr
             Scope::Root(&context.host.identity().backend_id).identifier()?
         };
         let (saved, cut) = crate::host::views::read(context, owner, &key, request.at.as_ref(), async {
+            let store = context.host.store();
+            let selected = match (&request.execution_id, &request.cycle_id) {
+                (None, Some(cycle)) if request.parent.is_empty() => store.cycle_executions(cycle)?,
+                _ => store.identifiers()?,
+            };
+            let pending = if request.pending_only { context.host.pending()? } else { Vec::new() };
             let mut prompts = Vec::new();
-            for id in context.host.store().identifiers()? {
+            for id in selected {
                 if request.execution_id.as_ref().is_some_and(|selected| selected != &id)
                     || !request.parent.is_empty() && request.parent != id
                 {
                     continue;
                 }
-                let snapshot = crate::host::execution_state::evidence(context, &id)?;
+                let snapshot = crate::host::execution_state::evidence_of(context, &id, &catalog::KINDS)?;
                 if request.cycle_id.as_ref().is_some_and(|selected| selected != &snapshot.execution.cycle) {
                     continue;
                 }
-                for entry in &snapshot.evidence {
-                    if entry.kind != "prompt" {
-                        continue;
-                    }
+                for entry in snapshot.evidence.iter().filter(|entry| entry.kind == "prompt") {
                     let question = PromptsCreateRequest::decode(entry.payload.as_slice())?;
+                    let waiting = pending.iter().any(|(execution, pending)| execution == &id && pending.prompt == question.prompt);
                     let name = crate::host::projection::prompt_id(&id, &question.prompt, entry.position);
-                    let view = crate::host::prompts::catalog::view(context, &name)?;
-                    if request.pending_only && view.response.is_some() {
-                        continue;
+                    let view = catalog::project(&snapshot, entry, question, &name)?;
+                    if !request.pending_only || view.response.is_none() && waiting {
+                        prompts.push(view);
                     }
-                    if request.pending_only
-                        && !context.host.pending()?.iter().any(|(execution, pending)| execution == &id && pending.prompt == question.prompt)
-                    {
-                        continue;
-                    }
-                    prompts.push(view);
                 }
             }
             Ok(PromptsListResponse { prompts, ..Default::default() })
