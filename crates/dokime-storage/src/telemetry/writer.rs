@@ -580,7 +580,7 @@ impl Store {
             self.flush_samples()?;
         }
         self.start_sample_flush()?;
-        // Admitted Samples Wake Only Sample Readers; Evidence Watches and the Tally Wait for Their Flush.
+        // Admitted Samples Wake Only Sample Readers; the Tally Counts Them Once Their Flush Saves Them.
         self.changed.send_modify(|revision| *revision += 1);
         Ok(())
     }

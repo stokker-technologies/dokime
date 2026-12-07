@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::BTreeSet;
 
 // Third Party Imports
 use prost::Message;
@@ -64,11 +65,13 @@ pub async fn handle(context: &Context, request: PromptsListRequest) -> Result<Pr
         };
         let (saved, cut) = crate::host::views::read(context, owner, &key, request.at.as_ref(), async {
             let store = context.host.store();
+            let pending = if request.pending_only { context.host.pending()? } else { Vec::new() };
+            // Pending Prompts Live Only in Executions Awaiting an Answer; Other Lists Read Their Cycle or Every Execution.
             let selected = match (&request.execution_id, &request.cycle_id) {
+                _ if request.pending_only => pending.iter().map(|(execution, _)| execution.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
                 (None, Some(cycle)) if request.parent.is_empty() => store.cycle_executions(cycle)?,
                 _ => store.identifiers()?,
             };
-            let pending = if request.pending_only { context.host.pending()? } else { Vec::new() };
             let mut prompts = Vec::new();
             for id in selected {
                 if request.execution_id.as_ref().is_some_and(|selected| selected != &id)

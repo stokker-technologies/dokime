@@ -55,6 +55,7 @@ pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<
         let first = get::resolve(context, request.at.as_ref(), get::shell(context)).await?;
         // A Shell Read at `at` May Be Stale, So the First Wake Rebuilds It.
         let mut retained = request.at.is_some();
+        let mut kinds = tally.borrow_and_update().kinds.clone();
         let context = context.clone();
         let (sender, output) = mpsc::channel(context.settings.stream_buffer);
         tokio::spawn(async move {
@@ -73,7 +74,7 @@ pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<
                     if sender.send(Ok(response)).await.is_err() || stopping {
                         return;
                     }
-                    // Lifecycle Changes Rebuild the Shell; Committed Evidence and Saved Samples Only Recount It.
+                    // Lifecycle and Evidence Changes Rebuild the Shell; Saved Samples Alone Only Recount It.
                     let rebuild = std::mem::take(&mut retained)
                         | tokio::select! {
                             _ = sender.closed() => return,
@@ -81,7 +82,12 @@ pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<
                             changed = tally.changed() => if changed.is_err() { return } else { false },
                         };
                     opening = false;
-                    let counts = get::counted(&tally.borrow_and_update());
+                    let (counts, rebuild) = {
+                        let current = tally.borrow_and_update();
+                        let rebuild = rebuild || current.kinds != kinds;
+                        kinds.clone_from(&current.kinds);
+                        (get::counted(&current), rebuild)
+                    };
                     let current = async {
                         if rebuild {
                             return get::shell(&context).await;

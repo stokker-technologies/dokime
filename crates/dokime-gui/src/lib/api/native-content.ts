@@ -149,7 +149,11 @@ export async function followNativeArtifactSize(session: SessionIdentity, artifac
     cancel: () => stream.cancel(),
     async *[Symbol.asyncIterator]() {
       let size = safeNumber(upload.durableLength, "Follow Artifact Length");
-      for await (const frame of stream) if (frame.data) yield (size += frame.data.bytes.length);
+      for await (const frame of stream) {
+        if (!frame.data) continue;
+        size += frame.data.bytes.length;
+        yield size;
+      }
     },
   };
 }
