@@ -1530,6 +1530,8 @@ pub struct SecretDeclaration {
     pub metadata: ::core::option::Option<Metadata>,
     #[prost(bool, tag = "2")]
     pub required: bool,
+    #[prost(string, optional, tag = "3")]
+    pub default: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

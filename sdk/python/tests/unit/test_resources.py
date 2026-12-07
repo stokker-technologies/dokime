@@ -67,6 +67,13 @@ class ResourceTests(IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await context.secret("foreign")
 
+    def test_secret_defaults_project_into_the_declaration(self) -> None:
+        declared = Secret("example.ftp_password", "FTP Password", default="factory-password")._definition()
+        self.assertEqual(declared.default, "factory-password")
+        self.assertFalse(Secret("example.ftp_user", "FTP User")._definition().HasField("default"))
+        with self.assertRaisesRegex(ValueError, "Nonempty Default"):
+            Secret("example.ftp_password", "FTP Password", default="")
+
     async def test_typed_resources_open_once_and_reopen_after_reactivation(self) -> None:
         entered, release = asyncio.Event(), asyncio.Event()
         opened: list[Context] = []

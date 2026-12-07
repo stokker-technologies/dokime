@@ -341,10 +341,12 @@ fn stream_failure(action: &str, source: &(dyn error::Error + 'static)) -> Option
                  Plugin Publication Pool Holds ({bytes} Bytes, {rows} Rows); {WINDOW} or Lower Its Rate, Then Rerun the Execution"
             )),
             Some(grpc::Error::WindowFailed { stream, status, message }) => Some(format!(
-                "{action}: The Plugin Failed a Window of Stream {stream} ({status:?}: {message}); Correct the Plugin's Sampling of                  That Stream, Then Rerun the Execution"
+                "{action}: The Plugin Failed a Window of Stream {stream} ({status:?}: {message}); Correct the Plugin's Sampling of \
+                 That Stream, Then Rerun the Execution"
             )),
             Some(grpc::Error::LoadDeadline { plugin, timeout, .. }) => Some(format!(
-                "{action}: Plugin {plugin} Did Not Load Within {timeout:?}, the Plugins Operation Timeout; Check Its Startup Logs and                  Make It Start Faster, Then Rerun the Execution"
+                "{action}: Plugin {plugin} Did Not Load Within {timeout:?}, the Plugins Operation Timeout; Check Its Startup Logs and \
+                 Make It Start Faster, Then Rerun the Execution"
             )),
             _ => None,
         };

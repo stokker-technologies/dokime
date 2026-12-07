@@ -17,13 +17,20 @@ pub mod list;
 
 /* === Imports === */
 
+// Standard Library Imports
+use std::collections::BTreeMap;
+
+// Third Party Imports
+use harmos_protocol::host::{PluginEntry, PluginState};
+use prost::Message;
+use zeroize::Zeroizing;
+
+// Local Imports
 use crate::host::Context;
+use crate::host::secrets::store::Action;
 use crate::{Error, Result};
 use dokime_protocol::host::plugins::SecretRequirement;
-use dokime_protocol::model::{SecretDeclaration, SecretsDeclarations};
-use harmos_protocol::host::PluginEntry;
-use prost::Message;
-use std::collections::BTreeMap;
+use dokime_protocol::model::{Metadata, SecretDeclaration, SecretsDeclarations};
 
 /* === Constants === */
 
@@ -41,7 +48,7 @@ use std::collections::BTreeMap;
 
 /* === Public Functions === */
 
-/// Refuses an identifier the calling plugin did not declare; a declared one names its host-wide secret directly.
+/// Refuses an Identifier the Calling Plugin Did Not Declare; a Declared One Names Its Host-Wide Secret Directly.
 pub async fn require_declared(context: &Context, plugin: &str, identifier: &str, action: &str) -> Result<()> {
     let refused = || Error::Permission(format!("{action}: Declare the Secret {identifier:?} in the Calling Plugin"));
     let plugins = context.host.plugins().await?;
@@ -80,7 +87,33 @@ pub(crate) fn declarations(plugin: &PluginEntry) -> Result<Vec<SecretDeclaration
     }
     Ok(declarations.into_values().collect())
 }
-/// Each declared identifier and whether Secret Storage holds a secret under exactly that identifier.
+/// Stores Each Ready Plugin's Declared Default Under Its Identifier While Secret Storage Lacks It; a Stored Secret Is Never Replaced.
+pub async fn seed_defaults(context: &Context, plugins: &[PluginEntry]) -> Result<()> {
+    let store = context.host.store();
+    let mut defaults = BTreeMap::new();
+    for plugin in plugins.iter().filter(|plugin| plugin.state == PluginState::Ready as i32) {
+        for declaration in declarations(plugin)? {
+            let (Some(metadata), Some(default)) = (declaration.metadata, declaration.default) else {
+                continue;
+            };
+            if defaults.contains_key(&metadata.identifier) || crate::host::secrets::store::availability(&store, &metadata.identifier)? {
+                continue;
+            }
+            let seeded = Metadata {
+                identifier: metadata.identifier.clone(),
+                label: metadata.label,
+                description: metadata.description,
+                ..Default::default()
+            };
+            defaults.insert(metadata.identifier, (seeded, Zeroizing::new(default)));
+        }
+    }
+    if !defaults.is_empty() {
+        crate::host::secrets::store::perform(context, Action::Seed(defaults.into_values().collect())).await?;
+    }
+    Ok(())
+}
+/// Each Declared Identifier and Whether Secret Storage Holds a Secret Under Exactly That Identifier.
 pub(crate) async fn requirements(context: &Context, name: &str) -> Result<Vec<SecretRequirement>> {
     let plugins = context.host.plugins().await?;
     let plugin = plugins
@@ -91,8 +124,9 @@ pub(crate) async fn requirements(context: &Context, name: &str) -> Result<Vec<Se
     for declaration in declarations(plugin)? {
         let identifier = &declaration.metadata.as_ref().unwrap().identifier;
         let available = crate::host::secrets::store::availability(&context.host.store(), identifier)?;
+        // The View Never Echoes a Declared Default; Secret Storage Holds It Once Seeded.
         requirements.push(SecretRequirement {
-            declaration: Some(declaration),
+            declaration: Some(SecretDeclaration { default: None, ..declaration }),
             available,
         });
     }
@@ -124,6 +158,7 @@ mod tests {
                         ..Default::default()
                     }),
                     required: true,
+                    default: None,
                 })
                 .collect(),
         };

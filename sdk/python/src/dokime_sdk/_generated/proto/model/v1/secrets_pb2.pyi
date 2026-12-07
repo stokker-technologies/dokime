@@ -22,6 +22,8 @@ class SecretDeclaration(_message.Message, metaclass=GeneratedProtocolMessageType
     __slots__: tuple[str, ...]
     METADATA_FIELD_NUMBER: _ClassVar[int]
     REQUIRED_FIELD_NUMBER: _ClassVar[int]
+    DEFAULT_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     required: bool
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., required: _Optional[bool] = ...) -> None: ...
+    default: str
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., required: _Optional[bool] = ..., default: _Optional[str] = ...) -> None: ...
