@@ -201,9 +201,11 @@ class Plugin:
                 declaration.columns is not None or not isinstance(getattr(declaration, "source", None), harmos.Source)
             ):
                 raise TypeError("Declare Observers: Give Each Text or Binary Observer a source and No columns")
-            if issubclass(declaration, BinaryObserver) and declaration.source.message.globs and not declaration.source.message.newest:
-                # Bytes From Several Files Cannot Be Joined Meaningfully.
-                raise ValueError("Declare Observers: Give Each Binary Observer One File, a Path Without Globs or .newest()")
+            # Bytes From Several Files Cannot Be Joined Meaningfully; Newest Keeps One File per Include.
+            if issubclass(declaration, BinaryObserver) and not _one_file(declaration.source):
+                raise ValueError(
+                    "Declare Observers: Give Each Binary Observer One File, a Path Without Includes or .newest() of One Include"
+                )
             identity = build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)
             if identity in self._streams.values():
                 raise ValueError("Declare Observers: Give Each Stream a Unique Identifier")
@@ -568,6 +570,12 @@ def _distribution_version(plugin: type[Plugin]) -> str:
         if len(nearest) == 1:
             return nearest[0]
     raise ValueError("Build Plugin: Install Its Owning Distribution or Declare version on the Plugin Class")
+
+
+def _one_file(source: harmos.Source) -> bool:
+    """Whether a Source Selects at Most One File: No Includes, or the Newest of One Include."""
+    selection = source.message
+    return not selection.include or selection.newest and len(selection.include) == 1
 
 
 # === Entry Point === #

@@ -89,7 +89,7 @@ impl Capture {
     pub(crate) async fn open(context: &Context, action: &'static str, source: Option<Source>, output: String, mode: Mode) -> Result<Self> {
         let caller = context.caller.as_ref().ok_or_else(|| Error::Permission(format!("{action}: Call From a Plugin Execution")))?;
         let source = sources::source(action, source)?;
-        sources::validate_output(action, &output, source.globs.is_empty())?;
+        sources::validate_output(action, &output, source.include.is_empty())?;
         let mut capture = Self {
             context: context.clone(),
             action,
@@ -129,7 +129,7 @@ impl Capture {
     }
     /// Copies Every Selected File Once; a Single-File Source Must Name an Existing File.
     pub(crate) async fn copy(mut self) -> Result<CapturesCopyResponse> {
-        let single = self.source.globs.is_empty();
+        let single = self.source.include.is_empty();
         self.pass(true).await?;
         if single && self.artifacts.is_empty() {
             return Err(Error::NotFound(format!("{}: Name an Existing Source File", self.action)));
@@ -341,7 +341,7 @@ impl Capture {
         let captures = &self.context.captures;
         let files = captures.sources().list(&self.plugin, &self.source).await.map_err(|error| sources::failure(self.action, error))?;
         if files.len() > captures.settings().maximum_files {
-            return Err(Error::Bound(format!("{}: Narrow the Source Globs or Raise the Host's Capture File Limit", self.action)));
+            return Err(Error::Bound(format!("{}: Narrow the Source Selection or Raise the Host's Capture File Limit", self.action)));
         }
         Ok(files)
     }
