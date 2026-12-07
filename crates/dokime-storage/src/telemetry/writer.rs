@@ -288,11 +288,13 @@ impl Reservation {
     /// Keep the Position Once the Transaction Holding Its Evidence Committed, Publishing It for the Evidence's Kind.
     pub(crate) fn committed(&self, kind: &str) {
         self.committed.set(true);
-        if self.used.get()
-            && let Ok(mut intake) = self.store.intake()
-        {
+        if !self.used.get() {
+            return;
+        }
+        if let Ok(mut intake) = self.store.intake() {
             intake.publish(&self.execution, kind, self.position);
         }
+        self.store.tally.send_modify(|tally| *tally.kinds.entry(kind.to_owned()).or_default() += 1);
     }
 }
 
@@ -578,6 +580,7 @@ impl Store {
             self.flush_samples()?;
         }
         self.start_sample_flush()?;
+        // Admitted Samples Wake Only Sample Readers; Evidence Watches and the Tally Wait for Their Flush.
         self.changed.send_modify(|revision| *revision += 1);
         Ok(())
     }
@@ -645,7 +648,7 @@ impl Store {
             };
             (self.flush_locked(&mut connection, None, true), workers)
         };
-        self.changed.send_modify(|revision| *revision += 1);
+        self.evidence_changed();
         for worker in workers {
             if let Err(error) = worker.await {
                 tracing::error!(%error,"Join Arrow Flush Worker Failed");
@@ -876,6 +879,8 @@ impl Store {
             return Err(rollback(telemetry, &befores, error));
         }
         self.intake()?.release(&prepared)?;
+        let saved = files.values().flat_map(|file| &file.indices).map(|index| index.rows).sum::<u64>();
+        self.tally.send_modify(|tally| tally.samples += saved);
         self.changed.send_modify(|revision| *revision += 1);
         Ok(())
     }
@@ -1222,6 +1227,35 @@ mod tests {
         assert!(admitted.elapsed() < settings.flush_interval);
         store.shutdown_samples().await?;
         require_saved_once(&store, 1)
+    }
+
+    /// Admitted Samples Wake Only Sample Readers; the Tally Counts Rows Once Saved and Evidence as It Commits.
+    #[test]
+    fn samples_never_signal_evidence_watches() -> Result<()> {
+        let (root, store) = opened(storage_defaults())?;
+        let (changed, evidence, mut tally) = (store.subscribe(), store.subscribe_evidence(), store.tally());
+        // Without a Runtime Rows Below the Flush Threshold Stay Pending Until the Explicit Flush.
+        for round in 0..ROUNDS {
+            store.sample_batch("execution", &samples(round))?;
+        }
+        assert!(changed.has_changed().unwrap());
+        assert!(!evidence.has_changed().unwrap() && !tally.has_changed().unwrap());
+        store.flush_samples()?;
+        assert!(!evidence.has_changed().unwrap());
+        assert_eq!(tally.borrow_and_update().samples, ROUNDS * ROWS * STREAMS as u64);
+        store.append(
+            "execution",
+            Evidence {
+                kind: "prompt".into(),
+                ..Default::default()
+            },
+        )?;
+        assert!(evidence.has_changed().unwrap());
+        let counted = tally.borrow_and_update().clone();
+        assert_eq!(counted.kinds["prompt"], 1);
+        drop(store);
+        assert_eq!(*Store::open(root.path())?.tally().borrow(), counted);
+        Ok(())
     }
 
     /// A Store With the Fixture Execution's Streams Open.

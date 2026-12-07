@@ -236,7 +236,7 @@ impl Store {
         transaction.commit()?;
         reserved.committed(&evidence.kind);
         drop(connection);
-        self.changed.send_modify(|revision| *revision += 1);
+        self.evidence_changed();
         let resolved_at = Position {
             history: Some(History {
                 store: self.identity.to_string(),

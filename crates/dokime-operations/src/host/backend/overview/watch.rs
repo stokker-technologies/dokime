@@ -26,8 +26,9 @@ use tonic::Status;
 
 // Local Imports
 use crate::Result;
+use crate::host::backend::overview::get;
 use crate::host::{Context, Output};
-use dokime_protocol::host::backend::{OverviewGetRequest, OverviewWatchRequest, OverviewWatchResponse};
+use dokime_protocol::host::backend::{OverviewWatchRequest, OverviewWatchResponse, RuntimeShellSnapshot};
 
 /* === Constants === */
 
@@ -49,41 +50,47 @@ pub const ID: &str = "dokime.host.v1.backend.Overview/Watch";
 
 pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<Output<OverviewWatchResponse>> {
     crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut storage = context.host.store().subscribe();
         let mut runtime = context.host.changes();
-        let mut selection = OverviewGetRequest { at: request.at };
-        let first = crate::host::backend::overview::get::handle(context, selection.clone()).await?;
+        let mut tally = context.host.store().tally();
+        let first = get::resolve(context, request.at.as_ref(), get::shell(context)).await?;
         let context = context.clone();
         let (sender, output) = mpsc::channel(context.settings.stream_buffer);
         tokio::spawn(async move {
             let work = async {
-                let mut page = first;
+                let (mut overview, mut cut, _) = first;
                 let mut opening = true;
                 loop {
-                    let cut = page.resolved_at;
                     // The Watch Ends After Sending a Snapshot Read While the Host Shuts Down, Never Before.
-                    let stopping = page.overview.as_ref().is_some_and(|overview| overview.shutting_down);
+                    let stopping = overview.shutting_down;
                     let response = OverviewWatchResponse {
-                        overview: page.overview,
-                        resolved_at: cut,
+                        overview: Some(overview.clone()),
+                        resolved_at: Some(cut),
                         opening,
                         resync_required: None,
                     };
-                    if sender.send(Ok(response)).await.is_err() {
+                    if sender.send(Ok(response)).await.is_err() || stopping {
                         return;
                     }
-                    if stopping {
-                        return;
-                    }
-                    tokio::select! {
+                    // Lifecycle Changes Rebuild the Shell; Committed Evidence and Saved Samples Only Recount It.
+                    let rebuild = tokio::select! {
                         _ = sender.closed() => return,
-                        changed = storage.changed() => if changed.is_err() { return; },
-                        changed = runtime.changed() => if changed.is_err() { return; },
-                    }
+                        changed = runtime.changed() => if changed.is_err() { return } else { true },
+                        changed = tally.changed() => if changed.is_err() { return } else { false },
+                    };
                     opening = false;
-                    selection.at = None;
-                    page = match crate::host::backend::overview::get::handle(&context, selection.clone()).await {
-                        Ok(page) => page,
+                    let counts = get::counted(&tally.borrow_and_update());
+                    let current = async {
+                        if rebuild {
+                            return get::shell(&context).await;
+                        }
+                        Ok(RuntimeShellSnapshot {
+                            evidence_counts: Some(counts),
+                            ..overview
+                        })
+                    };
+                    // Frames Are Never Retained, So a Long Watch Writes No View Files.
+                    (overview, cut, _) = match get::resolve(&context, None, current).await {
+                        Ok(frame) => frame,
                         Err(error) => {
                             tracing::warn!(error = %error, "Publish Runtime Overview: Resynchronize the Watch After Its Snapshot Failed");
                             let _ = sender
