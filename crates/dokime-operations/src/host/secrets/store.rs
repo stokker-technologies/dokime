@@ -7,7 +7,7 @@
  * ***
  */
 
-// Client gRPC Services
+// Secret Storage
 
 /* === Modules === */
 
@@ -119,6 +119,7 @@ pub(crate) enum Action {
     Export(SecretsExportRequest),
     Preview(Vec<u8>),
     Import(SecretsImportRequest),
+
     /// Store Declared Defaults Only Under Identifiers Secret Storage Lacks.
     Seed(Vec<(ProtocolMetadata, Zeroizing<String>)>),
 }

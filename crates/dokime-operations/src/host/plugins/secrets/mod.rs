@@ -17,15 +17,20 @@ pub mod list;
 
 /* === Imports === */
 
+// Standard Library Imports
+use std::collections::BTreeMap;
+
+// Third Party Imports
+use harmos_protocol::host::{PluginEntry, PluginState};
+use prost::Message;
+use zeroize::Zeroizing;
+
+// Local Imports
 use crate::host::Context;
 use crate::host::secrets::store::Action;
 use crate::{Error, Result};
 use dokime_protocol::host::plugins::SecretRequirement;
 use dokime_protocol::model::{Metadata, SecretDeclaration, SecretsDeclarations};
-use harmos_protocol::host::{PluginEntry, PluginState};
-use prost::Message;
-use std::collections::BTreeMap;
-use zeroize::Zeroizing;
 
 /* === Constants === */
 
@@ -43,7 +48,7 @@ use zeroize::Zeroizing;
 
 /* === Public Functions === */
 
-/// Refuses an identifier the calling plugin did not declare; a declared one names its host-wide secret directly.
+/// Refuses an Identifier the Calling Plugin Did Not Declare; a Declared One Names Its Host-Wide Secret Directly.
 pub async fn require_declared(context: &Context, plugin: &str, identifier: &str, action: &str) -> Result<()> {
     let refused = || Error::Permission(format!("{action}: Declare the Secret {identifier:?} in the Calling Plugin"));
     let plugins = context.host.plugins().await?;
@@ -108,7 +113,7 @@ pub async fn seed_defaults(context: &Context, plugins: &[PluginEntry]) -> Result
     }
     Ok(())
 }
-/// Each declared identifier and whether Secret Storage holds a secret under exactly that identifier.
+/// Each Declared Identifier and Whether Secret Storage Holds a Secret Under Exactly That Identifier.
 pub(crate) async fn requirements(context: &Context, name: &str) -> Result<Vec<SecretRequirement>> {
     let plugins = context.host.plugins().await?;
     let plugin = plugins
