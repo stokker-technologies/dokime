@@ -1599,6 +1599,56 @@ mod tests {
         assert_eq!(work[0].0, 3, "{work:?}");
     }
 
+    #[tokio::test]
+    async fn windowed_time_series_read_the_same_blocks_whatever_the_run_age() {
+        let mut work = Vec::new();
+        for seconds in [60, 600] {
+            // Save a 10 Hz Stream in One Block per Five Seconds.
+            let (_root, store) = readings(&[("value", Type::Double)]);
+            for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
+                let samples = chunk
+                    .iter()
+                    .map(|index| Sample {
+                        stream: "readings".into(),
+                        source_ns: index * 100_000_000,
+                        sequence: *index as u64,
+                        row: Tracking {
+                            value: *index as f64,
+                            ..Default::default()
+                        }
+                        .encode_to_vec(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>();
+                store.sample_batch("execution", &samples).unwrap();
+                store.flush_samples().unwrap();
+            }
+
+            // A Live Plot of the Last Thirty Seconds Draws Exactly Their Samples.
+            let cut = store.cut("execution").unwrap();
+            let (mut reader, _cancellation) = store.read_session().unwrap();
+            reader.reuse_sample_reads().unwrap();
+            let request = PlotRequest {
+                scope: Some(EvidenceScope {
+                    execution_id: Some("execution".into()),
+                    ..Default::default()
+                }),
+                stream: "readings".into(),
+                y_keys: vec!["value".into()],
+                plot_type: PlotKind::TimeSeries as i32,
+                window_s: Some(30.0),
+                ..Default::default()
+            };
+            let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
+            assert_eq!(payload.series[0].raw_points, 301);
+            work.push(reader.sample_read_work());
+        }
+
+        // Ten Times the History Lists the Same Catalog Chunks and Reads Only the Seven Blocks the Window Overlaps.
+        assert_eq!(work[0], work[1]);
+        assert_eq!(work[0].0, 7, "{work:?}");
+    }
+
     #[test]
     fn pareto_orders_exact_totals_above_float_precision_with_their_categories() {
         let mut column = PlotColumn {
