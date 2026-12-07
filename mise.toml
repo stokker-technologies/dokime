@@ -40,7 +40,7 @@ taplo = "0.10.0"
 protoc = "36.2"
 "aqua:bufbuild/buf" = "1.75.0"
 # The Library CLI Installs From Its Release Commit; It Bundles the Library Protocol and Generates Every SDK Binding.
-"cargo:https://github.com/stokker-technologies/harmos" = { version = "rev:38f6f18d0f6d5feee881ac0aa89b47944e2e7307", crate = "harmos-cli", bin = "harmos" }
+"cargo:https://github.com/stokker-technologies/harmos" = { version = "rev:2b5eec0357aa81fcba6dc8c75ab867d4a042b3d5", crate = "harmos-cli", bin = "harmos" }
 
 # Documentation
 "aqua:d2lang/d2" = "0.9.0"
