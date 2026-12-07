@@ -33,7 +33,6 @@ import {
 
 /* === Constants === */
 
-const GUI_FILE_REFRESH_MS = 250;
 /** The Most Often a Running Cycle Re-Reads Its Open Documents. */
 const GUI_DOCUMENT_REFRESH_MS = 5_000;
 const GUI_RECONNECT_MS = 1_000;
@@ -52,21 +51,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
   let active = true;
   let stream: Awaited<ReturnType<typeof openNativeRuntimeStream>> | undefined;
   let retry: number | undefined;
-  const fileCoordinator = createRuntimeProjectionRefreshCoordinator(async () => {
-    if (!active || !session.identity.isCurrent()) {
-      return;
-    }
-    await queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() }, { cancelRefetch: false });
-  });
-  const fileRefresh = createEvidenceRefresh(() => {
-    const ensureTrailing = queryClient.isFetching({ queryKey: workflowQueryKeys.artifacts() }) > 0;
-    void fileCoordinator.request({ ensureTrailing }).catch((error: unknown) => {
-      if (!active || !session.identity.isCurrent()) {
-        return;
-      }
-      toast.error(failureOf(error, "Execution Artifacts Failed"), { context: "background" });
-    });
-  }, GUI_FILE_REFRESH_MS);
   const documentRefresh = createEvidenceRefresh(() => {
     invalidateRuntimeDocuments(queryClient).catch((error: unknown) => {
       if (!active || !session.identity.isCurrent()) {
@@ -84,6 +68,8 @@ export function observeRuntime(session: ConnectedSession): () => void {
     await Promise.all([
       invalidateRuntimeProjectionQueries(queryClient),
       queryClient.invalidateQueries({ queryKey: workflowQueryKeys.runtimeShell() }, { cancelRefetch: false }),
+      // Artifacts Are Created and Closed With a Runtime Change; Growing Bytes Are Followed per Artifact.
+      queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() }, { cancelRefetch: false }),
       queryClient.invalidateQueries({ queryKey: cyclesHomeQueryKeys.all }, { cancelRefetch: false }),
     ]);
     if (settled) {
@@ -110,7 +96,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
         if (!active) {
           break;
         }
-        fileRefresh.observe(frame);
         documentRefresh.observe(frame);
         const current = settledOf(frame);
         if (current !== null && current !== observedSettled) {
@@ -156,8 +141,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
     }
     refreshCoordinator.dispose();
     documentRefresh.dispose();
-    fileRefresh.dispose();
-    fileCoordinator.dispose();
     void stream?.cancel();
   };
 }
@@ -177,8 +160,7 @@ function handleRuntimeFrame(
   if (frame.overview?.shuttingDown) {
     setHubState({ connection: "reconnecting" });
   }
-  /* Execution files refresh separately on operation changes; the other
-     projections follow changes to the state cursor. */
+  /* Projections, artifacts included, follow changes to the state cursor. */
   const cursor = runtimeStateOf(frame);
   if (frame.opening || (cursor !== null && cursor !== observed)) {
     const ensureTrailing =

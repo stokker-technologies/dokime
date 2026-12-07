@@ -137,6 +137,23 @@ export async function followNativeArtifact(
   );
 }
 
+/**
+ * The live size of one growing artifact, followed through its own upload from
+ * its durable length, so following it costs only its new bytes; the stream
+ * ends once the artifact closes.
+ */
+export async function followNativeArtifactSize(session: SessionIdentity, artifactId: string): Promise<NativeStream<number>> {
+  const upload = required((await rpc.contentArtifactsGet(session, { name: artifactId })).upload, "Follow Growing Artifact Upload");
+  const stream = await rpc.filesWatch(session, { target: { case: "upload", value: upload }, offset: upload.durableLength });
+  return {
+    cancel: () => stream.cancel(),
+    async *[Symbol.asyncIterator]() {
+      let size = safeNumber(upload.durableLength, "Follow Artifact Length");
+      for await (const frame of stream) if (frame.data) yield (size += frame.data.bytes.length);
+    },
+  };
+}
+
 /** The digest of the complete record that supersedes a growing artifact once its upload is published. */
 async function closedDigest(session: SessionIdentity, artifactId: string, executionId: string): Promise<string> {
   const watch = await rpc.contentArtifactsWatch(session, { scope: { executionId } });
