@@ -330,7 +330,9 @@ async fn administration_prefix_matches_full_scan_at_a_retained_cut_without_rejec
         }
         let expected = baseline.iter().filter(|(key, _, _)| key.starts_with(prefix)).cloned().collect::<Vec<_>>();
         assert_eq!(selected, expected);
-        assert_eq!(selected_progression, progression);
+        // A Prefix Read Pages Only Through Its Own Rows, However Many Other Objects Precede or Follow Them.
+        assert!(selected_progression.len() <= expected.len() * 3 + 2);
+        assert!(selected_progression.len() < progression.len());
         assert_eq!(selected_payloads, expected.len() * 3);
         assert!(selected_payloads < baseline_payloads);
         assert_eq!(snapshot.at, at);

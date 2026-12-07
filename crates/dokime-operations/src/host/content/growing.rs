@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::HashMap;
 use std::num::NonZeroUsize;
 
 // Third Party Imports
@@ -69,7 +68,7 @@ impl GrowingArtifact {
     pub fn metadata(&self) -> &ArtifactMetadata {
         &self.artifact
     }
-    /// Extends the Artifact by `bytes`; Readers See Its New Live Size at Once.
+    /// Extends the Artifact by `bytes`; Readers Following Its Upload See the New Size, and No Runtime Change Is Raised.
     pub async fn append(&mut self, bytes: &[u8]) -> Result<()> {
         for data in bytes.chunks(self.chunk_bytes) {
             let request = UploadsAppendRequest {
@@ -83,7 +82,6 @@ impl GrowingArtifact {
             self.digest.update(data);
             self.length += data.len() as u64;
         }
-        self.context.host.signal_change();
         Ok(())
     }
     /// Publishes Every Appended Byte and Adds the Final Complete Record.
@@ -149,7 +147,6 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
     };
     let key = record_key(&artifact.artifact_id, 0);
     commit(context, &key, owner, None, &stored, &format!("{}/record", request.request_id)).await?;
-    context.host.signal_change();
     Ok(GrowingArtifact {
         context: context.clone(),
         request,
@@ -163,8 +160,9 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
 
 /// Closes Every Growing Artifact an Ending Execution Left Open With Its Durable Bytes, So Sealing Never Waits on One.
 pub async fn settle(context: &Context, execution: &str) -> Result<()> {
-    for stored in growing(context).await? {
-        if owner_execution(&stored).as_deref() == Some(execution)
+    let cycle = context.host.store().metadata(execution)?.execution.cycle;
+    for stored in super::scoped_records(context, &cycle, Some(execution)).await? {
+        if stored.upload.is_some()
             && let Err(error) = abandoned(context, stored).await
         {
             tracing::warn!(%execution, %error, "Close Growing Artifact");
@@ -175,7 +173,7 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
 
 /// Closes Every Growing Artifact a Previous Host Run Left Open and Records the Interruption in Its Open Execution.
 pub async fn recover(context: &Context) -> Result<()> {
-    for stored in growing(context).await? {
+    for stored in artifact_records(context).await?.into_iter().filter(|stored| stored.upload.is_some()) {
         let execution = owner_execution(&stored);
         if let Err(error) = interrupted(context, stored).await {
             tracing::warn!(?execution, %error, "Close Interrupted Growing Artifact");
@@ -186,24 +184,16 @@ pub async fn recover(context: &Context) -> Result<()> {
 
 /// Each Growing Artifact in `artifacts` Takes Its Live Size, Read From Its Upload Now; One That Closed Since Takes Its Final Record.
 pub(crate) async fn overlay(context: &Context, artifacts: &mut [ArtifactMetadata]) -> Result<()> {
-    if !artifacts.iter().any(growing_state) {
-        return Ok(());
-    }
-    let newest = artifact_records(context)
-        .await?
-        .into_iter()
-        .filter_map(|stored| Some((stored.artifact.as_ref()?.artifact_id.clone(), stored)))
-        .collect::<HashMap<_, _>>();
     for artifact in artifacts.iter_mut().filter(|artifact| growing_state(artifact)) {
-        let Some(stored) = newest.get(&artifact.artifact_id) else { continue };
-        match (&stored.upload, &stored.artifact) {
+        let stored = super::artifact(context, &artifact.artifact_id).await?;
+        match (&stored.upload, stored.artifact) {
             // An Upload Storage No Longer Tracks Keeps Its Recorded Size Until Its Final Record Lands.
             (Some(upload), _) => {
                 if let Ok(upload) = live(context, upload).await {
                     artifact.size_bytes = upload.accepted_length;
                 }
             }
-            (None, Some(closed)) => *artifact = closed.clone(),
+            (None, Some(closed)) => *artifact = closed,
             (None, None) => {}
         }
     }
@@ -255,10 +245,6 @@ fn growing_state(artifact: &ArtifactMetadata) -> bool {
     artifact.state == ArtifactState::Growing as i32
 }
 
-async fn growing(context: &Context) -> Result<Vec<StoredArtifact>> {
-    Ok(artifact_records(context).await?.into_iter().filter(|stored| stored.upload.is_some()).collect())
-}
-
 // Adds the Complete Record That Supersedes the Growing One.
 async fn complete(
     context: &Context, request: ArtifactsCreateRequest, artifact: ArtifactMetadata, file: FileReference,
@@ -281,7 +267,6 @@ async fn complete(
         let _guard = context.administration.lock().await;
         commit(context, &record_key(&artifact.artifact_id, 1), owner, None, &stored, &record).await?;
     }
-    context.host.signal_change();
     Ok(artifact)
 }
 
