@@ -507,7 +507,7 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         };
         store.grid_window(kind, &chart, Reduction::Mean)
     };
-    let (grid, count) = read_grid(&store, 2, &[highlight.clone()])?;
+    let (grid, count) = read_grid(&store, 2, std::slice::from_ref(&highlight))?;
 
     // A Grid Reads Only the Block Holding Its Latest Frames, Highlights Included, Where a Box Summary Reads Them All
     let blocks = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
@@ -518,9 +518,9 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     };
     let all = blocks(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
     let latest =
-        (blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?, blocks(&|reader| read_grid(reader, 2, &[highlight.clone()]).map(drop))?);
+        (blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?, blocks(&|reader| read_grid(reader, 2, std::slice::from_ref(&highlight)).map(drop))?);
     assert_eq!((all, latest, count), (64, (1, 1), 2));
-    let history = read_grid(&store, 2048, &[highlight.clone()])?.0.frames;
+    let history = read_grid(&store, 2048, std::slice::from_ref(&highlight))?.0.frames;
     assert_eq!((history.len(), &history[2046..]), (2048, &grid.frames[..]));
     assert_eq!(
         grid.frames.iter().map(|frame| frame.instant.as_str()).collect::<Vec<_>>(),

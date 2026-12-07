@@ -464,16 +464,15 @@ fn catalog_chunks(
     let chunks = match page {
         None => {
             let mut statement = connection.prepare_cached(&format!("{CHUNKS} ORDER BY b.first_position"))?;
-            let chunks = statement
+            statement
                 .query_map(params![id, digest, selection.after as i64, through, selection.end_ns, selection.start_ns], chunk)?
-                .collect::<result::Result<Vec<_>, _>>()?;
-            chunks
+                .collect::<result::Result<Vec<_>, _>>()?
         }
         Some((least, (end, first), limit)) => {
             let mut statement = connection.prepare_cached(&format!(
                 "{CHUNKS} AND b.end_ns>=?7 AND (b.end_ns,b.first_position)<(?8,?9) ORDER BY b.end_ns DESC,b.first_position DESC LIMIT ?10"
             ))?;
-            let chunks = statement
+            statement
                 .query_map(
                     params![
                         id,
@@ -489,8 +488,7 @@ fn catalog_chunks(
                     ],
                     chunk,
                 )?
-                .collect::<result::Result<Vec<_>, _>>()?;
-            chunks
+                .collect::<result::Result<Vec<_>, _>>()?
         }
     };
     Ok(chunks)
