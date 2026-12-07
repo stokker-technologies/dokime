@@ -34,7 +34,7 @@
   const interaction = getPlotInteraction();
 </script>
 
-{#if plot.failure && !plot.cartesian && !plot.series.some((series) => series.points.length)}
+{#if plot.failure}
   <article class="plot-card grid min-w-0 max-w-full overflow-hidden gap-2">
     <div class="flex items-center justify-between gap-3">
       <strong class="min-w-0 truncate" title={plot.title}>{plot.title}</strong>

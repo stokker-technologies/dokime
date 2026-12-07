@@ -363,7 +363,8 @@ try {
       if (["live", "late", "stalled", "zoom", "resize", "navigation"].includes(condition)) {
         const initial = retained ? await desktop!.execute<Observation>("return desktopResult(true)") : await waitDrawing(count, "prepare");
         if (initial.loadedPlots > 0) {
-          continuousReady = continuous && initial.loadedPlots === count ? `${count}/${condition}` : undefined;
+          // Off-Screen Groups Load Only Near the Viewport, So a Drawn Visible Scene Is Retained.
+          continuousReady = continuous ? `${count}/${condition}` : undefined;
           await command("drain");
           if (condition === "stalled") {
             await desktop!.execute(`

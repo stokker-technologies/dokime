@@ -8,8 +8,7 @@
  */
 
 /*
- * Live Plots Retain One Bounded Frame, Replacing Changed Time Buckets.
- * Exact Statistics Advance Independently Of The Drawn Revision.
+ * Live Plots Retain One Bounded Frame: Each Revision Replaces It Whole.
  */
 
 /* === Local Imports === */
@@ -30,7 +29,6 @@ export type LivePlotState = {
   diagnostics: Wire<PlotPayloadDiagnostics> | null;
   /** The latest applied revision; older frames are counted as dropped. */
   revision: number;
-  statisticsRevision: number;
   epoch: string | null;
   selection: string | null;
   status: LivePlotStatus;
@@ -57,7 +55,6 @@ export function emptyLivePlotState(): LivePlotState {
     payload: null,
     diagnostics: null,
     revision: 0,
-    statisticsRevision: 0,
     epoch: null,
     selection: null,
     status: "idle",
@@ -98,6 +95,19 @@ export function plotWaitingLabel(state: Pick<LivePlotState, "waitingSince" | "he
   return `Waiting for Data \u00b7 ${seconds} s`;
 }
 
+/**
+ * The marker of a drawn plot whose frame is stale, or `null` while it is
+ * current. A plot that drew a frame keeps it through a failed refresh, so the
+ * failure reads as a compact marker instead of replacing the plot.
+ */
+export function staleFrame(state: Pick<LivePlotState, "payload" | "status" | "error">): { label: string; detail: string } | null {
+  if (!state.payload || (state.status !== "reconnecting" && state.status !== "error")) return null;
+  return {
+    label: state.status === "reconnecting" ? "Stale · Retrying" : "Stale",
+    detail: state.error ?? "The plot stopped refreshing.",
+  };
+}
+
 /** One plot's state after a batch of its stream messages, in arrival order. */
 export function applyPlotMessages(current: LivePlotState, messages: readonly PlotPayloadStreamMessage[]): LivePlotState {
   let next = current;
@@ -115,29 +125,15 @@ export function applyPlotMessages(current: LivePlotState, messages: readonly Plo
     }
     // A snapshot opens its own origin: an empty plot's first one is revision 0.
     const sameOrigin = message.epoch === next.epoch && message.selection === next.selection;
-    if (message.kind === "statistics") {
-      if (!sameOrigin || !next.payload || message.revision < next.statisticsRevision) {
-        next = { ...next, droppedBatches: next.droppedBatches + 1 };
-        continue;
-      }
-      next = {
-        ...next,
-        payload: { ...next.payload, summaries: message.payload.summaries },
-        statisticsRevision: message.revision,
-        summaryInFlight: false,
-      };
-      continue;
-    }
     if (message.kind !== "snapshot" && (!sameOrigin || message.revision <= next.revision)) {
       next = { ...next, droppedBatches: next.droppedBatches + 1 };
       continue;
     }
 
-    const payload = message.kind === "delta" ? applyBucketDelta(next.payload, message.payload) : message.payload;
+    const payload = message.payload;
     const summaries = payload.summaries?.length ? payload.summaries : sameOrigin ? next.payload?.summaries : [];
     next = {
       payload: { ...payload, summaries },
-      statisticsRevision: message.payload.summaries?.length ? message.revision : sameOrigin ? next.statisticsRevision : 0,
       diagnostics: message.diagnostics ?? null,
       revision: message.revision,
       epoch: message.epoch,
@@ -159,60 +155,7 @@ export function applyDocumentPlotMessages(current: LivePlotStateMap, messages: r
   const next = { ...current };
   for (const message of messages) {
     const previous = next[message.plot_id];
-    if (!previous) continue;
-    try {
-      next[message.plot_id] = applyPlotMessages(previous, [message]);
-    } catch (error) {
-      const failure = failureOf(error, "Plot Stream Failed");
-      next[message.plot_id] = { ...previous, status: "error", error: failure.message, failure };
-    }
+    if (previous) next[message.plot_id] = applyPlotMessages(previous, [message]);
   }
   return next;
-}
-
-/** Replace Complete Buckets, Including Expired Buckets With No Replacement Rows. */
-function applyBucketDelta(current: PlotPayload | null, delta: PlotPayload): PlotPayload {
-  const previous = current?.cartesian;
-  const incoming = delta.cartesian;
-  const width = delta.bucket_width_s;
-  if (
-    !current ||
-    !previous ||
-    !incoming ||
-    !width ||
-    current.bucket_width_s !== width ||
-    previous.mode !== "aligned" ||
-    incoming.mode !== "aligned" ||
-    current.series.length !== delta.series.length ||
-    current.series.some((series, index) => series.key !== delta.series[index].key)
-  ) {
-    throw new Error("Plot delta does not match its retained frame.");
-  }
-  const changed = new Set(delta.replaced_buckets ?? []);
-  const window = delta.bucket_window;
-  const rows = new Map<number, Array<number | null>>();
-  for (const [index, x] of (previous.series[0]?.x ?? []).entries()) {
-    if (changed.has(Math.floor(x / width)) || (window && (x < window.from || x > window.to))) continue;
-    rows.set(
-      x,
-      previous.series.map((column) => column.y[index] ?? null),
-    );
-  }
-  for (const [index, x] of (incoming.series[0]?.x ?? []).entries()) {
-    if (!changed.has(Math.floor(x / width)) || (window && (x < window.from || x > window.to))) continue;
-    rows.set(
-      x,
-      incoming.series.map((column) => column.y[index] ?? null),
-    );
-  }
-  const time = [...rows.keys()].sort((a, b) => a - b);
-  return {
-    ...delta,
-    summaries: current.summaries,
-    cartesian: {
-      ...incoming,
-      series: incoming.series.map((_, column) => ({ x: time, y: time.map((x) => rows.get(x)?.[column] ?? null) })),
-    },
-    series: delta.series.map((series) => ({ ...series, points: [] })),
-  };
 }

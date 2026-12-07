@@ -19,9 +19,8 @@
 use std::{collections::BTreeMap, mem, sync::Arc};
 
 // Third Party Imports
-use arrow_array::{Float64Array, Int64Array, ListArray, RecordBatch};
+use arrow_array::{Float64Array, Int64Array, RecordBatch};
 use arrow_schema::{DataType, Field, Schema};
-use harmos_domain::model::storage::query::transform::statistics;
 use harmos_query::transform::{
     FieldPath, FieldPathExecution, Transform,
     downsample::{self, Algorithm},
@@ -67,6 +66,15 @@ struct Selected {
     median: Option<ScalarValue>,
     bins: Vec<NumericBin>,
     grid: Option<Grid>,
+}
+
+/// The Values Within a Box's Fences Bound Its Whiskers; the First Values Beyond Them Are Its Outliers.
+struct Whiskers {
+    fences: [f64; 2],
+    bound: usize,
+    lower: Option<f64>,
+    upper: Option<f64>,
+    outliers: Vec<f64>,
 }
 
 /// A Sealed Field's Exact Full-Range Median and Percentiles.
@@ -312,35 +320,49 @@ impl Store {
         }
         histogram(&self.selected(window, false, true)?, bins)
     }
+    /// The Window's Exact Quartiles, Tukey Whiskers and First `maximum_outliers` Outliers in Row Order, as the Library's
+    /// Box Summary, From One Pass; Only a Window Beyond the Query Budget Is Read Again for Its Whiskers.
     pub fn box_window(&self, window: NumericWindow<'_>, maximum_outliers: usize) -> Result<PlotBoxSummary> {
-        let summary = self.numeric_summary(window)?;
-        if summary.count == 0 {
+        let budget = self.storage_settings().query_bytes.get() / 2;
+        let mut running = Running::default();
+        let mut ranked = Ranked::new(budget);
+        let mut kept = Some(Vec::new());
+        self.numeric_batches(window, |batch, column| {
+            running.extend(&column.values, |row| column.valid(row));
+            stream_windows::visit(batch, column, |_, _, value| {
+                if let Some(values) = &mut kept {
+                    values.push(value);
+                    if values.len() * size_of::<f64>() > budget {
+                        kept = None;
+                    }
+                }
+                ranked.push(&ScalarValue::Float(value))
+            })
+        })?;
+        let summary = running.finish()?;
+        let quartiles = ranked.finish(&[Aggregate::Percentile(25), Aggregate::Median, Aggregate::Percentile(75)])?;
+        let [ScalarValue::Float(q1), ScalarValue::Float(median), ScalarValue::Float(q3)] = quartiles[..] else {
             return Ok(Default::default());
+        };
+        let mut whiskers = Whiskers::new(q1, q3, maximum_outliers);
+        match &kept {
+            Some(values) => values.iter().for_each(|value| whiskers.push(*value)),
+            None => self.numeric_values(window, |_, _, value| {
+                whiskers.push(value);
+                Ok(())
+            })?,
         }
-        let budget = self.storage_settings().query_bytes.get();
-        let batch = self.reduce_numeric(
-            window,
-            &Transform::BoxSummary(statistics::BoxSummary {
-                field: FieldPath::from("y"),
-                max_outliers: maximum_outliers,
-                memory_bytes: budget / 2,
-                scratch_bytes: budget / 2,
-            }),
-        )?;
-        let value = |name| batch.column_by_name(name).unwrap().as_any().downcast_ref::<Float64Array>().unwrap().value(0);
-        let selected = batch.column_by_name("outliers").unwrap().as_any().downcast_ref::<ListArray>().unwrap().value(0);
-        let mut outliers = selected.as_any().downcast_ref::<Float64Array>().unwrap().values().to_vec();
-        outliers.sort_by(f64::total_cmp);
+        whiskers.outliers.sort_by(f64::total_cmp);
         Ok(PlotBoxSummary {
             count: summary.count,
             min: Some(scalar::wire(&summary.min)?),
             max: Some(scalar::wire(&summary.max)?),
-            q1: Some(number(value("q1"))),
-            median: Some(number(value("median"))),
-            q3: Some(number(value("q3"))),
-            lower_whisker: value("lower_whisker"),
-            upper_whisker: value("upper_whisker"),
-            outliers,
+            q1: Some(number(q1)),
+            median: Some(number(median)),
+            q3: Some(number(q3)),
+            lower_whisker: whiskers.lower.unwrap_or_default(),
+            upper_whisker: whiskers.upper.unwrap_or_default(),
+            outliers: whiskers.outliers,
             ..Default::default()
         })
     }
@@ -352,20 +374,36 @@ impl Store {
         let median = values.remove(0);
         Ok((median, percentiles.iter().copied().zip(values).collect()))
     }
+}
 
-    fn reduce_numeric(&self, window: NumericWindow<'_>, transform: &Transform) -> Result<RecordBatch> {
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("time", DataType::Int64, false),
-            Field::new("x", DataType::Float64, false),
-            Field::new("y", DataType::Float64, false),
-        ]));
-        let mut writer = TableWriter::new(schema)?;
-        self.read_numeric_batches(window, |batch| {
-            writer.push(&batch, &mut || Ok(()))?;
-            Ok(())
-        })?;
-        let table = writer.finish()?.transform(transform, &mut || Ok(()))?;
-        table.reader()?.next(&mut || Ok(()))?.ok_or(Error::Corrupt("numeric transform returned no result"))
+impl Whiskers {
+    /// Tukey Fences 1.5 Interquartile Ranges Beyond the Quartiles, Scaled as the Library Scales Them.
+    fn new(q1: f64, q3: f64, bound: usize) -> Self {
+        let scale = q1.abs().max(q3.abs());
+        let fences = if scale == 0.0 {
+            [0.0, 0.0]
+        } else {
+            let (lower, upper) = (q1 / scale, q3 / scale);
+            let spread = upper - lower;
+            [(lower - 1.5 * spread) * scale, (upper + 1.5 * spread) * scale]
+        };
+        Self {
+            fences,
+            bound,
+            lower: None,
+            upper: None,
+            outliers: Vec::new(),
+        }
+    }
+    fn push(&mut self, value: f64) {
+        if value < self.fences[0] || value > self.fences[1] {
+            if self.outliers.len() < self.bound {
+                self.outliers.push(value);
+            }
+        } else {
+            self.lower = Some(self.lower.map_or(value, |lower| lower.min(value)));
+            self.upper = Some(self.upper.map_or(value, |upper| upper.max(value)));
+        }
     }
 }
 
