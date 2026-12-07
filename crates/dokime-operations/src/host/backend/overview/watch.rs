@@ -52,10 +52,11 @@ pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<
     crate::host::complete(ID, context.settings.watch_timeout, async {
         let mut runtime = context.host.changes();
         let mut tally = context.host.store().tally();
+        // Evidence Saved While the First Shell Builds Rebuilds It on the First Wake.
+        let mut kinds = tally.borrow_and_update().kinds.clone();
         let first = get::resolve(context, request.at.as_ref(), get::shell(context)).await?;
         // A Shell Read at `at` May Be Stale, So the First Wake Rebuilds It.
         let mut retained = request.at.is_some();
-        let mut kinds = tally.borrow_and_update().kinds.clone();
         let context = context.clone();
         let (sender, output) = mpsc::channel(context.settings.stream_buffer);
         tokio::spawn(async move {

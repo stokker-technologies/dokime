@@ -605,6 +605,7 @@ impl Store {
             .lock()
             .map_err(|_| Error::Invalid("Seal Execution: Restart After Seal Verification Failed".into()))?
             .insert(execution.into(), digest);
+        self.evidence_changed();
         Ok(())
     }
     pub fn read(&self, execution: &str) -> Result<ExecutionSnapshot> {

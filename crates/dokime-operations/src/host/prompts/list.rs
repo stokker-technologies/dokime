@@ -68,7 +68,9 @@ pub async fn handle(context: &Context, request: PromptsListRequest) -> Result<Pr
             let pending = if request.pending_only { context.host.pending()? } else { Vec::new() };
             // Pending Prompts Live Only in Executions Awaiting an Answer; Other Lists Read Their Cycle or Every Execution.
             let selected = match (&request.execution_id, &request.cycle_id) {
-                _ if request.pending_only => pending.iter().map(|(execution, _)| execution.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
+                _ if request.pending_only => {
+                    pending.iter().map(|(execution, _)| execution.clone()).collect::<BTreeSet<_>>().into_iter().collect()
+                }
                 (None, Some(cycle)) if request.parent.is_empty() => store.cycle_executions(cycle)?,
                 _ => store.identifiers()?,
             };
