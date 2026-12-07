@@ -213,7 +213,12 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         selection.page.get_or_insert_default().page_token.clear();
                     }
                     let query = time::Instant::now();
-                    page = match Box::pin(list::watched(&context, selection.clone())).await {
+                    // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It.
+                    let read = tokio::select! {
+                        _ = sender.closed() => return,
+                        read = Box::pin(list::watched(&context, selection.clone())) => read,
+                    };
+                    page = match read {
                         Ok(page) => page,
                         Err(error) => {
                             let _ = sender
