@@ -282,8 +282,11 @@ payloads, and reject empty `last()` selections.
 each captured row once, then each new row until the execution closes, reopening within
 `ConnectionSettings::reconnect_timeout` (10 minutes) without repeating a row.
 `execution.on_record(record, handler)` and `execution.on_sample(stream, handler)?.latest()`
-run async handlers in arrival order once `run()` or `watch()` is polled; a failing handler
-is logged and the run continues, and `seal()` returns once every row is handled. Seal,
+run async handlers in arrival order once `run()` or `watch()` is polled; a name selects rows
+of the handler's row type. A failing handler or a follow that ends early is logged and the
+run continues, and `seal()` returns once every row is handled. `seal()` never fails for them:
+it logs the failure count and the first failure once and returns the outcome; after a broken
+follow, or handlers that took no row for a whole `reconnect_timeout`, not every row was handled. Seal,
 report and evidence retry transient answers; `cycle.save(directory)` writes `report.html`
 and `evidence.zip`. While `run()` is polled, the first Ctrl+C (or Ctrl+Break on Windows)
 requests `stop()` and the second ends the stream.

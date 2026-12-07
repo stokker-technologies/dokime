@@ -928,7 +928,11 @@ class Execution:
         self._observe(reply.execution, identity)
 
     async def seal(self, *, request_id: str | None = None) -> Outcome:
-        """The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds."""
+        """The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds.
+
+        After a Broken Follow, Stopped Handlers or Handlers Idle for a Whole reconnect_timeout, Not Every Row Was Handled:
+        seal() Logs the Failure Count and the First Failure Once and Still Returns the Outcome.
+        """
         identity = _identity(request_id)
         reply = await settle(
             "executions.seal",
@@ -967,16 +971,23 @@ class Execution:
     def records[T: Payload](self, declaration: "Record[T] | str", *, step: str = "", row_type: type[T] | None = None) -> "RecordsQuery[T]":
         return RecordsQuery._for_execution(self, declaration, step=step, row_type=row_type)
 
-    def on_record[T: Payload](self, record: "Record[T] | str", handler: Callable[[RecordRow[T]], Awaitable[None] | None]) -> None:
-        """Handle Every Row in Order Until the Execution Closes, Rows Written Late Included."""
-        query = self.records(record)
+    def on_record[T: Payload](
+        self, record: "Record[T] | str", handler: Callable[[RecordRow[T]], Awaitable[None] | None], *, row_type: type[T] | None = None
+    ) -> None:
+        """Handle Every Row in Order Until the Execution Closes, Rows Written Late Included; row_type Types Rows Selected by Name."""
+        query = self.records(record, row_type=row_type)
         self._reactions.add(_Reaction(handler, query.follow))
 
     def on_sample[T: Payload](
-        self, stream: "Stream | str", handler: Callable[[SampleRow[T]], Awaitable[None] | None], *, latest: bool = False
+        self,
+        stream: "Stream | str",
+        handler: Callable[[SampleRow[T]], Awaitable[None] | None],
+        *,
+        latest: bool = False,
+        row_type: type[T] | None = None,
     ) -> None:
         """Handle Every Sample in Order Until the Execution Stops Running; with latest, the Newest Each Time the Handler Is Free."""
-        query: SamplesQuery[T] = self.samples(stream)
+        query = self.samples(stream, row_type=row_type)
         self._reactions.add(_Reaction(handler, lambda: query._follow(latest=latest), latest))
 
     def samples[T: Payload](
@@ -1002,7 +1013,7 @@ class _Reaction:
 
 
 class _Reactions:
-    """Run One Execution's Handlers on One Worker, in Registration and Arrival Order."""
+    """Run One Execution's Handlers on One Worker, in Registration and Arrival Order; a Failure Is Counted, Never Raised."""
 
     def __init__(self, execution: Execution) -> None:
         self._execution = execution
@@ -1011,7 +1022,9 @@ class _Reactions:
         self._followers: dict[_Reaction, asyncio.Task[None]] = {}
         self._queue: asyncio.Queue[tuple[_Reaction, Any] | None] = asyncio.Queue(_REACTION_BACKLOG)
         self._worker: asyncio.Task[None] | None = None
-        self._failures: list[Exception] = []
+        self._taken = 0
+        self._failed = 0
+        self._first = ""
 
     def add(self, reaction: _Reaction) -> None:
         if self._execution._client._close_task is not None:
@@ -1030,12 +1043,26 @@ class _Reactions:
                 self._follow(reaction)
 
     async def settle(self) -> None:
-        """Wait Until Every Follow Ended and Each Row Was Handled, Then Raise the First Follow Failure."""
-        await asyncio.gather(*self._followers.values())
-        await self._queue.join()
-        if self._failures:
-            failure, self._failures = self._failures[0], []
-            raise failure
+        """Wait Until Every Follow Ended and Each Row Was Handled, Then Log the Failures Once Instead of Raising Them.
+
+        The Worker Ends Only Once Every Follow Ended and Its Rows Were Handled, So Only the Worker Is Awaited; a Worker That Took No
+        Row for a Whole reconnect_timeout Is Left Running.
+        """
+        taken = -1
+        while (worker := self._worker) is not None and not worker.done() and taken != self._taken:
+            taken = self._taken
+            await asyncio.wait([worker], timeout=self._execution._client._reconnect_timeout)
+        if worker is not None and not worker.done():
+            self._fail("Handlers Handled No Row Within reconnect_timeout")
+        elif worker is not None and (worker.cancelled() or worker.exception() is not None):
+            # A Dead Worker Handles No Further Row, So Its Follows End Too Instead of Waiting on a Full Backlog.
+            self._fail(f"Handlers Stopped: {'Cancelled' if worker.cancelled() else worker.exception()}")
+            self._worker = None
+            for follower in self._followers.values():
+                follower.cancel()
+        if self._failed:
+            _LOG.error("Execution %s: %d Handler Failures, the First: %s", self._execution.identifier, self._failed, self._first)
+            self._failed, self._first = 0, ""
 
     async def cancel(self) -> None:
         tasks = [*self._followers.values(), *([self._worker] if self._worker is not None else [])]
@@ -1060,26 +1087,23 @@ class _Reactions:
                     reaction.queued = True
                 await self._queue.put((reaction, row))
         except Exception as error:
-            # A Follow That Ends Early Breaks seal()'s Promise, So seal() Raises Its Failure; the Log Reaches Callers That Never Seal.
-            _LOG.error("Execution %s: Follow for Handler %s Ended: %s", self._execution.identifier, _name(reaction), error)
-            self._failures.append(error)
+            self._fail(f"Follow for Handler {_name(reaction)} Ended: {error}")
         finally:
-            await rows.aclose()
+            # Leave Before Cleanup, So a Failing Cleanup Never Keeps the Worker Waiting for This Follow.
             del self._followers[reaction]
             # Wake an Idle Worker So It Ends Once No Follow Remains.
             if self._queue.empty():
                 self._queue.put_nowait(None)
+            await rows.aclose()
 
     async def _work(self) -> None:
         thread = ThreadPoolExecutor(1, thread_name_prefix="dokime-reactions")
         try:
             while self._followers or not self._queue.empty():
                 item = await self._queue.get()
-                try:
-                    if item is not None:
-                        await self._handle(thread, *item)
-                finally:
-                    self._queue.task_done()
+                self._taken += 1
+                if item is not None:
+                    await self._handle(thread, *item)
         finally:
             thread.shutdown(wait=False)
             if not self._followers:
@@ -1094,7 +1118,13 @@ class _Reactions:
             else:
                 await asyncio.get_running_loop().run_in_executor(thread, reaction.handler, row)
         except Exception as error:
-            _LOG.error("Execution %s: Handler %s Failed: %s", self._execution.identifier, _name(reaction), error, exc_info=error)
+            self._fail(f"Handler {_name(reaction)} Failed: {error}", error)
+
+    def _fail(self, failure: str, error: Exception | None = None) -> None:
+        # Each Failure Is Logged as It Happens, Reaching Callers That Never Seal; settle() Reports Their Count Once.
+        _LOG.error("Execution %s: %s", self._execution.identifier, failure, exc_info=error)
+        self._failed += 1
+        self._first = self._first or failure
 
 
 # === Public Functions === #

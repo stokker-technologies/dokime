@@ -454,6 +454,18 @@ async fn observe_plugins(
                 status.record_trace(observation).map_err(|source| status::failure("Record Plugin Trace", source))?;
             }
             context.host.refresh_plugin_states().await?;
+            // Registered Declarations Seed Their Missing Secret Defaults; a Locked Credential Store Keeps Plugins Observed.
+            let registered = match &event.event {
+                Some(Event::Snapshot(snapshot)) => snapshot.entries.as_slice(),
+                Some(Event::Change(change)) => match &change.kind {
+                    Some(Kind::Entry(entry)) => std::slice::from_ref(entry),
+                    _ => &[],
+                },
+                _ => &[],
+            };
+            if let Err(error) = host::plugins::secrets::seed_defaults(&context, registered).await {
+                tracing::warn!(%error, "Seed Plugin Secret Defaults: Kept Secret Storage Unchanged");
+            }
             context.host.signal_change();
             if matches!(event.event, Some(Event::ResyncRequired(_))) {
                 watch.request_cancel();

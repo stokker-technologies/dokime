@@ -988,7 +988,7 @@ impl Executions {
 }
 
 impl Execution {
-    fn bind(client: Client, detail: ExecutionDetail) -> Result<Self> {
+    pub(super) fn bind(client: Client, detail: ExecutionDetail) -> Result<Self> {
         let summary = detail.summary.ok_or_else(|| invalid("Read Execution", "Return Its Summary"))?;
         if summary.execution_id.is_empty() || detail.cycle_id.is_empty() || summary.case_id.is_empty() {
             return Err(invalid("Read Execution", "Return Its Complete Execution, Cycle and Case Binding"));
@@ -1118,6 +1118,9 @@ impl Execution {
     }
 
     /// The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds.
+    ///
+    /// After a Broken Follow, Stopped Handlers or Handlers Idle for a Whole `reconnect_timeout`, Not Every Row Was Handled:
+    /// seal() Logs the Failure Count and the First Failure Once and Still Returns the Outcome.
     pub async fn seal_with(&self, options: ExecutionSealOptions) -> Result<Outcome> {
         self.client.ensure_open()?;
         let request_id = mutations::request_id(options.request_id)?;
@@ -1130,7 +1133,7 @@ impl Execution {
         })
         .await?;
         let outcome = Outcome::decode(reply.outcome.ok_or_else(|| invalid("Seal Execution", "Return a Stable Outcome"))?)?;
-        self.reactions.settle().await?;
+        self.reactions.settle(self).await;
         Ok(outcome)
     }
 

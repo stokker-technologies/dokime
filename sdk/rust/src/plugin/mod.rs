@@ -284,6 +284,7 @@ impl Plugin {
         self.assembly.settings.push(setting);
         self
     }
+    /// Declare a Secret Read by Its Identifier; Its `default` Is Stored When the Host Registers the Plugin While Secret Storage Lacks It.
     pub fn secret(mut self, secret: SecretDeclaration) -> Self {
         self.assembly.secrets.push(secret);
         self
@@ -471,6 +472,11 @@ impl Plugin {
             secrets.iter().map(|secret| secret.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str())),
             "Secret",
         )?;
+        let invalid = |secret: &&SecretDeclaration| secret.default.as_deref().is_some_and(|value| value.is_empty() || value.contains('\0'));
+        if let Some(secret) = secrets.iter().find(invalid) {
+            let identifier = secret.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str());
+            return Err(Error::Invalid(format!("Declare Secret {identifier}: Supply a Nonempty Default Without NUL, or None")));
+        }
         let secret_names = secrets
             .iter()
             .filter_map(|secret| secret.metadata.as_ref().map(|metadata| metadata.identifier.clone()))

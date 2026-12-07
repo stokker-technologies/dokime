@@ -7,7 +7,7 @@
  * ***
  */
 
-// Client gRPC Services
+// Secret Storage
 
 /* === Modules === */
 
@@ -119,6 +119,9 @@ pub(crate) enum Action {
     Export(SecretsExportRequest),
     Preview(Vec<u8>),
     Import(SecretsImportRequest),
+
+    /// Store Declared Defaults Only Under Identifiers Secret Storage Lacks.
+    Seed(Vec<(ProtocolMetadata, Zeroizing<String>)>),
 }
 pub(crate) enum Reply {
     Snapshot(SecretSnapshot),
@@ -455,6 +458,27 @@ fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Rep
                 ));
             }
             (changes, Vec::new(), request.generation)
+        }
+        Action::Seed(defaults) => {
+            let mut changes = Vec::new();
+            for (declared, default) in defaults {
+                let stored = previous
+                    .entries
+                    .iter()
+                    .any(|slot| slot.metadata.as_ref().is_some_and(|metadata| metadata.identifier == declared.identifier));
+                if stored {
+                    continue;
+                }
+                if let Err(error) = metadata(&declared).and_then(|()| value(&default)) {
+                    tracing::warn!(identifier = %declared.identifier, %error, "Seed Secret Default: Skipped Its Declaration");
+                    continue;
+                }
+                changes.push((declared, Some(default)));
+            }
+            if changes.is_empty() {
+                return Ok(Reply::Snapshot(snapshot(context, &previous, false, plugins)?));
+            }
+            (changes, Vec::new(), previous.generation)
         }
     };
     if generation != previous.generation {

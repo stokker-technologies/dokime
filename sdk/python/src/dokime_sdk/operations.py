@@ -269,11 +269,20 @@ class Settings:
 
 @dataclass(frozen=True)
 class Secret:
+    """A Secret Read by Its Identifier; a Default Is Stored When the Host Registers the Plugin While Secret Storage Lacks It."""
+
     identifier: str
     label: str
+    default: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.default is not None and (not self.default or "\0" in self.default):
+            raise ValueError(f"Declare Secret {self.identifier}: Supply a Nonempty Default Without NUL, or None")
 
     def _definition(self) -> _messages.SecretDeclaration:
-        return _messages.SecretDeclaration(metadata={"identifier": self.identifier, "label": self.label}, required=True)
+        return _messages.SecretDeclaration(
+            metadata={"identifier": self.identifier, "label": self.label}, required=True, default=self.default
+        )
 
 
 class Resource:

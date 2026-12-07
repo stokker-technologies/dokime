@@ -27,15 +27,16 @@ namespace Dokime;
             "Ch1kb2tpbWUvbW9kZWwvdjEvc2VjcmV0cy5wcm90bxIPZG9raW1lLm1vZGVs",
             "LnYxGh5kb2tpbWUvbW9kZWwvdjEvbWV0YWRhdGEucHJvdG8iUwoTU2VjcmV0",
             "c0RlY2xhcmF0aW9ucxI8CgdzZWNyZXRzGAEgAygLMiIuZG9raW1lLm1vZGVs",
-            "LnYxLlNlY3JldERlY2xhcmF0aW9uUgdzZWNyZXRzImYKEVNlY3JldERlY2xh",
-            "cmF0aW9uEjUKCG1ldGFkYXRhGAEgASgLMhkuZG9raW1lLm1vZGVsLnYxLk1l",
-            "dGFkYXRhUghtZXRhZGF0YRIaCghyZXF1aXJlZBgCIAEoCFIIcmVxdWlyZWRC",
-            "CaoCBkRva2ltZWIGcHJvdG8z"));
+            "LnYxLlNlY3JldERlY2xhcmF0aW9uUgdzZWNyZXRzIpEBChFTZWNyZXREZWNs",
+            "YXJhdGlvbhI1CghtZXRhZGF0YRgBIAEoCzIZLmRva2ltZS5tb2RlbC52MS5N",
+            "ZXRhZGF0YVIIbWV0YWRhdGESGgoIcmVxdWlyZWQYAiABKAhSCHJlcXVpcmVk",
+            "Eh0KB2RlZmF1bHQYAyABKAlIAFIHZGVmYXVsdIgBAUIKCghfZGVmYXVsdEIJ",
+            "qgIGRG9raW1lYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.MetadataReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SecretsDeclarations), global::Dokime.SecretsDeclarations.Parser, new[]{ "Secrets" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SecretDeclaration), global::Dokime.SecretDeclaration.Parser, new[]{ "Metadata", "Required" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SecretDeclaration), global::Dokime.SecretDeclaration.Parser, new[]{ "Metadata", "Required", "Default" }, new[]{ "Default" }, null, null, null)
           }));
     }
     #endregion
@@ -266,6 +267,7 @@ namespace Dokime;
     public SecretDeclaration(SecretDeclaration other) : this() {
       metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
       required_ = other.required_;
+      default_ = other.default_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -299,6 +301,32 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "default" field.</summary>
+    public const int DefaultFieldNumber = 3;
+    private readonly static string DefaultDefaultValue = "";
+
+    private string default_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Default {
+      get { return default_ ?? DefaultDefaultValue; }
+      set {
+        default_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+    /// <summary>Gets whether the "default" field is set</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool HasDefault {
+      get { return default_ != null; }
+    }
+    /// <summary>Clears the value of the "default" field</summary>
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void ClearDefault() {
+      default_ = null;
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -316,6 +344,7 @@ namespace Dokime;
       }
       if (!object.Equals(Metadata, other.Metadata)) return false;
       if (Required != other.Required) return false;
+      if (Default != other.Default) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -325,6 +354,7 @@ namespace Dokime;
       int hash = 1;
       if (metadata_ != null) hash ^= Metadata.GetHashCode();
       if (Required != false) hash ^= Required.GetHashCode();
+      if (HasDefault) hash ^= Default.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -351,6 +381,10 @@ namespace Dokime;
         output.WriteRawTag(16);
         output.WriteBool(Required);
       }
+      if (HasDefault) {
+        output.WriteRawTag(26);
+        output.WriteString(Default);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -369,6 +403,10 @@ namespace Dokime;
         output.WriteRawTag(16);
         output.WriteBool(Required);
       }
+      if (HasDefault) {
+        output.WriteRawTag(26);
+        output.WriteString(Default);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -384,6 +422,9 @@ namespace Dokime;
       }
       if (Required != false) {
         size += 1 + 1;
+      }
+      if (HasDefault) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Default);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -405,6 +446,9 @@ namespace Dokime;
       }
       if (other.Required != false) {
         Required = other.Required;
+      }
+      if (other.HasDefault) {
+        Default = other.Default;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -436,6 +480,10 @@ namespace Dokime;
             Required = input.ReadBool();
             break;
           }
+          case 26: {
+            Default = input.ReadString();
+            break;
+          }
         }
       }
     #endif
@@ -464,6 +512,10 @@ namespace Dokime;
           }
           case 16: {
             Required = input.ReadBool();
+            break;
+          }
+          case 26: {
+            Default = input.ReadString();
             break;
           }
         }

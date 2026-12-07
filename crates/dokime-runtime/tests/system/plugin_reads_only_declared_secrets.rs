@@ -202,6 +202,89 @@ fn plugin_secret_requirements_follow_secret_storage() -> Result<(), Box<dyn erro
 }
 
 #[test]
+fn declared_defaults_seed_only_missing_secrets() -> Result<(), Box<dyn error::Error>> {
+    super::support::run(Box::pin(async {
+        time::timeout(super::support::SYSTEM_HANG_GUARD, async {
+            // The Owner Stores a Password Before the Plugin Registers Its Factory Defaults
+            let root = super::support::tempdir()?;
+            let credential_root = super::support::tempdir()?;
+            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
+            let settings = super::support::settings();
+            let mut plugin = PluginProcess::start_with_environment(
+                &super::support::secrets_fixture()?,
+                true,
+                &settings.placement,
+                &[("DOKIME_SECRET_FIXTURE_DEFAULTS".into(), "1".into())],
+            )
+            .await?;
+            let process =
+                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
+                    .await?;
+            let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
+            let client = Client::from_channel(channel, super::support::client_settings())?;
+            let initial = client.secrets.list().await?;
+            client
+                .secrets
+                .set_with(
+                    "example.ftp_password",
+                    SecretWritable {
+                        metadata: Some(Metadata {
+                            identifier: "example.ftp_password".into(),
+                            label: "Owner Password".into(),
+                            ..Default::default()
+                        }),
+                        value: Some("owner-password".into()),
+                    },
+                    initial.generation.to_be_bytes().to_vec(),
+                    SecretsSetOptions {
+                        request_id: Some("save-password".into()),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+
+            // Registration Seeds the Missing User in the Same Pass That Keeps the Stored Password
+            let mut catalog = client.secrets.watch().await?;
+            let placement = PluginPlacement {
+                kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
+            };
+            let created = client.plugins.create("secret_defaults", placement, PluginValue { enabled: true }).await?;
+            super::support::plugin_state(&client.plugins, created.entry.unwrap(), dokime_protocol::host::PluginState::Ready).await?;
+            loop {
+                let frame = catalog.next().await?.ok_or("Await the Seeded Default: Reopen the Closed Secret Watch")?;
+                if frame
+                    .entries
+                    .iter()
+                    .any(|entry| entry.metadata.as_ref().is_some_and(|metadata| metadata.identifier == "example.ftp_user"))
+                {
+                    break;
+                }
+            }
+            let requirements = client
+                .plugins
+                .secrets
+                .list_with(PluginsSecretsListOptions {
+                    name: Some("secret_defaults".into()),
+                    ..Default::default()
+                })
+                .await?;
+            assert_eq!(requirements.secrets.len(), 2);
+            assert!(requirements.secrets.iter().all(|requirement| requirement.available));
+            assert!(requirements.secrets.iter().all(|requirement| requirement.declaration.as_ref().unwrap().default.is_none()));
+
+            // Lookups Stay Direct: the Plugin Reads the Seeded Default and the Owner's Password
+            assert_eq!(read(&client, "secret_defaults", "example.ftp_user").await?.value, "factory-user");
+            assert_eq!(read(&client, "secret_defaults", "example.ftp_password").await?.value, "owner-password");
+
+            process.close().await?;
+            plugin.close().await?;
+            Ok::<(), Box<dyn error::Error>>(())
+        })
+        .await?
+    }))
+}
+
+#[test]
 fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
     super::support::run(Box::pin(async {
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {

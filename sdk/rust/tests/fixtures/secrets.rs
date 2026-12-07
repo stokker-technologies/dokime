@@ -57,25 +57,37 @@ struct ReadResult {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let owner = env::var_os("DOKIME_SECRET_FIXTURE_OWNER").is_some();
-    let (plugin, secret) = if owner { ("secret_owner", "secrets.other") } else { ("secret_reader", "secrets.owned") };
+    let declared = |identifier: &str, default: Option<&str>| SecretDeclaration {
+        metadata: Some(Metadata {
+            identifier: identifier.into(),
+            label: "Declared Secret".into(),
+            ..Default::default()
+        }),
+        required: true,
+        default: default.map(Into::into),
+    };
+    let (plugin, secrets) = if env::var_os("DOKIME_SECRET_FIXTURE_DEFAULTS").is_some() {
+        let secrets = vec![declared("example.ftp_password", Some("factory-password")), declared("example.ftp_user", Some("factory-user"))];
+        ("secret_defaults", secrets)
+    } else if env::var_os("DOKIME_SECRET_FIXTURE_OWNER").is_some() {
+        ("secret_owner", vec![declared("secrets.other", None)])
+    } else {
+        ("secret_reader", vec![declared("secrets.owned", None)])
+    };
     let template = Template::of::<()>()
         .identifier("read")
         .label("Read Secret")
         .record(Record::<ReadResult>::new("read_result", "Secret Read"))
-        .parameters(Parameters { identifier: secret.into() })
-        .step(Step::new("Read Secret", read));
-    Plugin::of::<()>("1.0.0")
-        .identifier(plugin)
-        .suite(Suite::of::<()>().identifier(format!("{plugin}.secrets")).label("Secret Reader").template(template))
-        .secret(SecretDeclaration {
-            metadata: Some(Metadata {
-                identifier: secret.into(),
-                label: "Declared Secret".into(),
-                ..Default::default()
-            }),
-            required: true,
+        .parameters(Parameters {
+            identifier: secrets[0].metadata.as_ref().unwrap().identifier.clone(),
         })
+        .step(Step::new("Read Secret", read));
+    let plugin = Plugin::of::<()>("1.0.0")
+        .identifier(plugin)
+        .suite(Suite::of::<()>().identifier(format!("{plugin}.secrets")).label("Secret Reader").template(template));
+    secrets
+        .into_iter()
+        .fold(plugin, Plugin::secret)
         .setting(SettingDeclaration {
             minimum: None,
             maximum: None,
