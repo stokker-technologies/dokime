@@ -183,12 +183,9 @@ impl Host {
                     "Admit Installation Plugin {name}: Entry Already Exists; Keep the User Entry and Give the Shipped Bundle an Unused Name"
                 )));
             }
-            let same_digest = managed(entry).is_some_and(|managed| managed.sha256 == digest);
-            if same_digest {
-                if entry.value.as_ref().is_some_and(|value| value.enabled) {
-                    self.await_plugin_ready(&name).await?;
-                }
-                return Ok(());
+            let settled = self.settle_startup(entry).await;
+            if managed(entry).is_some_and(|managed| managed.sha256 == digest) {
+                return settled;
             }
         }
 
@@ -251,16 +248,21 @@ impl Host {
             return Err(Error::Invalid("Remove Installation Plugin: Keep the User-Installed Entry".into()));
         }
         let content = managed(entry).and_then(|managed| managed.content.clone());
-        // Startup Settles First: a Delete Cancelling It Mid-Spawn Leaves the Child Holding Its Installation.
-        if entry.value.as_ref().is_some_and(|value| value.enabled) {
-            // A Failed Startup Has Settled Too; the Delete Reports Its Own Error.
-            let _ = self.await_plugin_ready(&entry.name).await;
-        }
+        // A Failed Startup Has Settled Too; the Delete Reports Its Own Error.
+        let _ = self.settle_startup(entry).await;
         self.remove_plugin(&entry.name).await?;
         if let Some(content) = content {
             self.release_unretained_bundle(content).await?;
         }
         Ok(())
+    }
+
+    // Await an Enabled Entry's Startup: a Replace or Delete Cancelling It Mid-Spawn Leaves the Child Holding Its Installation.
+    async fn settle_startup(&self, entry: &PluginEntry) -> Result<()> {
+        if !entry.value.as_ref().is_some_and(|value| value.enabled) {
+            return Ok(());
+        }
+        self.await_plugin_ready(&entry.name).await
     }
 
     async fn release_unretained_bundle(&self, file: FileReference) -> Result<()> {
