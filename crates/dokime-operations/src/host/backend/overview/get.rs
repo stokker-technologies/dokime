@@ -70,14 +70,19 @@ pub(crate) async fn resolve(
 /// The Current Overview; Its Counts Come From the Store's Running Tally, Never a Pass Over Evidence or Telemetry.
 pub(crate) async fn shell(context: &Context) -> Result<RuntimeShellSnapshot> {
     let cycle_summaries = crate::host::execution_state::cycles(context).await?;
+    // Each Watch Borrow Ends With Its Own Statement: a Borrow Still Held While Another Is Taken Deadlocks Against a Queued
+    // Writer, and a Held Tally Borrow Parks Every Evidence Commit Under the Store Lock.
+    let observed_cursor = crate::host::execution_state::observed(context);
+    let revision = *context.host.changes().borrow();
+    let evidence_counts = counted(&context.host.store().tally().borrow());
     let reply = RuntimeShellSnapshot {
         session_id: context.host.identity().epoch,
-        revision: *context.host.changes().borrow(),
+        revision,
         shutting_down: context.host.shutting_down(),
         test_suite_count: context.host.suites()?.len() as u64,
         cycle_summaries,
-        evidence_counts: Some(counted(&context.host.store().tally().borrow())),
-        observed_cursor: Some(crate::host::execution_state::observed(context)),
+        evidence_counts: Some(evidence_counts),
+        observed_cursor: Some(observed_cursor),
         ..Default::default()
     };
     if reply.encoded_len() > context.settings.message_bytes {
