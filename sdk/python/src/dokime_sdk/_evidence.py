@@ -63,6 +63,7 @@ class RecordsReader(Protocol):
         between: Window,
         step: str,
         selection: CapturedRecordSelection,
+        latest: bool,
         *,
         scope: RecordScope | None = None,
         at: ReadCut | None = None,
