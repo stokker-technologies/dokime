@@ -22,6 +22,7 @@ use std::{
     path::PathBuf,
     process::Stdio,
     sync::Arc,
+    time::Duration,
 };
 
 // Third Party Imports
@@ -30,7 +31,8 @@ use harmos_runtime::clock::{self, Controller};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
-    time,
+    sync::watch,
+    time::{self, Instant},
 };
 use tonic::transport::Endpoint;
 
@@ -48,8 +50,11 @@ use dokime_runtime::{ControlledClock, SchedulerClock, process, services};
 
 /* === Structs === */
 
+/// Host Operation Time Is Wall Time Plus the Story's Jumps: a Jump Crosses Every Admitted Deadline at Once, and Waits
+/// Admitted Afterwards, Such as Retry Backoffs, Still Elapse.
 struct PromptClock {
-    scheduler: Arc<ControlledClock>,
+    origin: Instant,
+    jumped: watch::Sender<i64>,
     execution: clock::Clock,
 }
 
@@ -62,15 +67,30 @@ struct PromptClock {
 #[async_trait]
 impl SchedulerClock for PromptClock {
     fn now_ns(&self) -> i64 {
-        self.scheduler.now_ns()
+        *self.jumped.borrow() + self.origin.elapsed().as_nanos() as i64
     }
 
     async fn wait_until(&self, at_ns: i64) -> dokime_runtime::Result<()> {
-        self.scheduler.wait_until(at_ns).await
+        let remaining = at_ns - self.now_ns();
+        self.jumped.send_if_modified(|jumped| {
+            *jumped += remaining.max(0);
+            remaining > 0
+        });
+        Ok(())
     }
 
     async fn reached(&self, at_ns: i64) {
-        self.scheduler.reached(at_ns).await;
+        let mut jumped = self.jumped.subscribe();
+        loop {
+            let remaining = at_ns - self.now_ns();
+            if remaining <= 0 {
+                return;
+            }
+            tokio::select! {
+                () = time::sleep(Duration::from_nanos(remaining as u64)) => {}
+                changed = jumped.changed() => if changed.is_err() { return },
+            }
+        }
     }
 
     fn execution_clock(&self) -> (clock::Clock, Option<Controller>) {
@@ -92,10 +112,14 @@ fn unanswered_python_starter_prompt_survives_operation_deadlines() -> Result<(),
             // Start a Host With an Explicitly Advanced Execution Clock.
             let root = support::tempdir()?;
             let scheduler = Arc::new(ControlledClock::manual(0));
-            let host_clock = Arc::new(ControlledClock::new(0));
             let (execution, _) = scheduler.execution_clock();
+            let host_clock = Arc::new(PromptClock {
+                origin: Instant::now(),
+                jumped: watch::channel(0).0,
+                execution,
+            });
             let mut settings = support::settings();
-            settings.clock = Arc::new(PromptClock { scheduler: host_clock.clone(), execution });
+            settings.clock = host_clock.clone();
             let server = services::serve("127.0.0.1:0".parse()?, &root.path().join("store"), settings, support::service_settings()).await?;
             let endpoint = format!("http://{}", server.endpoint());
             let channel = Endpoint::from_shared(endpoint.clone())?.connect().await?;
@@ -135,7 +159,7 @@ fn unanswered_python_starter_prompt_survives_operation_deadlines() -> Result<(),
 
             // Cross Every Default Execution Deadline Without Answering or Waiting on Wall Time.
             scheduler.wait_until(7_200_000_000_000).await?;
-            host_clock.wait_until(31_000_000_000).await?;
+            host_clock.wait_until(host_clock.now_ns() + 31_000_000_000).await?;
             let pending = client.prompts.get(prompt_id.clone()).await?.prompt.ok_or("Observe Confirmation: Retain Its Prompt")?;
             assert!(pending.response.is_none());
             let mut progress = client.executions.progress.watch(execution_id.clone()).await?;

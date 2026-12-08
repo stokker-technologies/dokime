@@ -277,6 +277,8 @@ async function startNative(mode: string) {
   continuousReady = undefined;
   epoch += 1;
   desktop = await startSession(nativeRoot, fixture!.endpoint, output, undefined, { startLocal: false });
+  // In-Page Waits Own Their Draw Guard; WebDriver's 30 s Script Default Must Not Cut a Long Traversal Short.
+  await desktop.request("POST", "/timeouts", { script: DRAW_WAIT_MS });
   await waitReady();
   await command("prepare");
   await desktop!.executeAsync(`const done = arguments[arguments.length - 1];
