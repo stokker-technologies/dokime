@@ -445,6 +445,7 @@ class Plugin:
                 description=declaration.label or build_label(declaration.__name__),
                 on_start=start,
                 on_stop=stop,
+                strict=declaration.strict,
             )(sample)
         return observer(
             identity,
@@ -455,6 +456,7 @@ class Plugin:
             description=declaration.label or build_label(declaration.__name__),
             on_start=start,
             on_stop=stop,
+            strict=declaration.strict,
         )(sample)
 
     def _stream(self, name: str, method: FunctionType) -> Callable[..., Awaitable[None]]:

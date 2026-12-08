@@ -114,6 +114,7 @@ impl Instance for Fixture {
                                     })
                                     .collect(),
                             }],
+                            failure: None,
                         })
                     }
                     _ => panic!("Expected Collection Demand or Window"),
