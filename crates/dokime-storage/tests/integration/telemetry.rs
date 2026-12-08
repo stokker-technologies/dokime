@@ -517,8 +517,10 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         Ok(reader.sample_read_work().0)
     };
     let all = blocks(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
-    let latest =
-        (blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?, blocks(&|reader| read_grid(reader, 2, std::slice::from_ref(&highlight)).map(drop))?);
+    let latest = (
+        blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?,
+        blocks(&|reader| read_grid(reader, 2, std::slice::from_ref(&highlight)).map(drop))?,
+    );
     assert_eq!((all, latest, count), (64, (1, 1), 2));
     let history = read_grid(&store, 2048, std::slice::from_ref(&highlight))?.0.frames;
     assert_eq!((history.len(), &history[2046..]), (2048, &grid.frames[..]));
