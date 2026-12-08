@@ -184,6 +184,8 @@ Observers are plugin-owned classes. The library starts a fresh instance when sam
 begins and calls its optional `close()` when the last sampling scope stops. Templates select
 classes in `streams`; optional observer `plots` are placed explicitly in template documents.
 An observer uses an operation context and may publish plugin records to the call's capturing executions.
+A failed sample stays a hole in the stream, the execution gets a note when the observer fails and when
+it recovers, and sampling goes on; `strict = True` ends the execution at the first failed sample instead.
 
 ```python
 from dokime_sdk.operations import Context
