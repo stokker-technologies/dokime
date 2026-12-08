@@ -251,6 +251,11 @@ impl Host {
             return Err(Error::Invalid("Remove Installation Plugin: Keep the User-Installed Entry".into()));
         }
         let content = managed(entry).and_then(|managed| managed.content.clone());
+        // Startup Settles First: a Delete Cancelling It Mid-Spawn Leaves the Child Holding Its Installation.
+        if entry.value.as_ref().is_some_and(|value| value.enabled) {
+            // A Failed Startup Has Settled Too; the Delete Reports Its Own Error.
+            let _ = self.await_plugin_ready(&entry.name).await;
+        }
         self.remove_plugin(&entry.name).await?;
         if let Some(content) = content {
             self.release_unretained_bundle(content).await?;

@@ -622,6 +622,9 @@ fn user_entry_reusing_installation_content_survives_reconciliation() -> Result<(
             // Removing the Shipped Bundle Retires Only Its Entry, Preserving the User's Shared Content.
             fs::remove_file(plugins.join("example_pack.dokime"))?;
             let (server, client) = open(root.path(), installation.path()).await?;
+            let health = client.evidence.health_events.list(Default::default()).await?;
+            let messages = health.events.iter().map(|event| &event.message).collect::<Vec<_>>();
+            assert!(messages.is_empty(), "{messages:?}");
             let entries = inventory(&client).await?;
             assert_eq!(entries.len(), 2);
             assert_eq!(entries["example.current"].placement, sharing.placement);
