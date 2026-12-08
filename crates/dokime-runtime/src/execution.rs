@@ -23,9 +23,10 @@ use std::sync::{Arc, Weak, atomic::AtomicU32};
 use harmos_protocol::host::PluginEntry;
 use harmos_protocol::model::Declarations;
 use harmos_runtime::operations::OperationHost;
-use harmos_runtime::plugin::grpc::{self, ScopedBinding};
+use harmos_runtime::plugin::grpc::{self, ObserverReport, ScopedBinding};
 use prost::Message;
 use prost_types::Timestamp;
+use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::oneshot::{self, Receiver};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -42,9 +43,11 @@ use crate::{
     streams::{ExecutionTime, SampleScope},
 };
 use dokime_operations::Resources;
-use dokime_operations::host::evidence::archive;
+use dokime_operations::host::Context;
+use dokime_operations::host::evidence::{archive, notes};
 use dokime_operations::host::reports;
 use dokime_protocol::host::CyclePhase;
+use dokime_protocol::host::evidence::{NoteWritable, NotesCreateRequest};
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::host::executions::ExecutionCommandPhase;
 use dokime_protocol::host::{EvaluatedOutcome, ExecutionMode, ExecutionOutcome, ResultStatus, UnevaluatedOutcome};
@@ -358,6 +361,43 @@ fn stream_failure(action: &str, source: &(dyn error::Error + 'static)) -> Option
     None
 }
 
+/// Note Each Observer Failure Streak on the Execution as the Observer's Plugin: Once When It Starts, Once When It Recovers.
+///
+/// After `stop` the reports already sent are still noted, then the task ends.
+async fn note_observer_reports(mut reports: UnboundedReceiver<ObserverReport>, context: Context, stop: CancellationToken) {
+    for index in 0_u64.. {
+        let report = tokio::select! {
+            biased;
+            report = reports.recv() => report,
+            () = stop.cancelled() => reports.try_recv().ok(),
+        };
+        let Some(ObserverReport { stream, error, skipped, recovered, .. }) = report else { return };
+        let mut message = if recovered {
+            format!("Observer {stream} Recovered; Its Hole of {skipped} Samples Is Recorded as a Gap in the Stream. Cause: {error}")
+        } else {
+            format!(
+                "Observer {stream} Failed; Its Samples Stay a Hole Until It Recovers. Check What It Samples, or Declare It Strict to \
+                 Fail the Execution Instead. Cause: {error}"
+            )
+        };
+        let mut bound = context.settings.message_bytes / 2;
+        if message.len() > bound {
+            while !message.is_char_boundary(bound) {
+                bound -= 1;
+            }
+            message.truncate(bound);
+        }
+        let request = NotesCreateRequest {
+            value: Some(NoteWritable { message }),
+            request_id: format!("observer:{stream}:{index}"),
+            ..Default::default()
+        };
+        if let Err(error) = notes::create::handle(&context, request).await {
+            tracing::warn!(%stream, %error, "Note Observer Report: The Stream's Gap Still Records the Hole");
+        }
+    }
+}
+
 fn launch(
     host: ExecutionManager, identifier: String, executions: Vec<String>, prepared: Vec<(String, Origin, PluginEntry)>,
 ) -> Result<Cycle> {
@@ -557,22 +597,31 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let mut call_context = OperationHost::context(&runtime.operations).clone();
     call_context.insert(time.clone()).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
     call_context.insert(resources.clone()).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
+    // Each Owner's Observer Failures and Recoveries Become Notes While the Execution Runs.
+    let (mut observer_notes, stop_notes) = (JoinSet::new(), CancellationToken::new());
     // Bind Each Installed Owner Through the Library's Existing Activation Path.
     for (owner, streams) in std::iter::once((entry.name.clone(), own_streams)).chain(owners) {
         let mut owner_resources = resources.clone();
         owner_resources.plugin = Arc::new(if owner == entry.name { entry.clone() } else { host.entry(&owner).await? });
         let mut owner_context = call_context.clone();
         owner_context.remove::<Resources>();
-        owner_context.insert(owner_resources).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
+        owner_context.insert(owner_resources.clone()).map_err(|source| Error::Invalid(format!("Bind Execution Samples: {source}")))?;
         let activation = plugins
             .activation(owner)
             .await
             .map_err(|source| stream_failure("Start Execution", &source).unwrap_or_else(|| Error::ComposedStartup(Box::new(source))))?;
-        let binding = runtime
+        let mut binding = runtime
             .bind_grpc(&activation, &execution, time.clock.clone(), &owner_context)
             .await
             .map_err(|source| stream_failure("Start Execution", &source).unwrap_or_else(|| Error::ComposedStartup(Box::new(source))))?;
         control.bind(&binding)?;
+        if let Some(reports) = binding.observer_reports() {
+            let context = Context {
+                caller: Some(owner_resources),
+                ..resources.context.as_ref().clone()
+            };
+            observer_notes.spawn(note_observer_reports(reports, context, stop_notes.clone()));
+        }
         active.bindings.push((binding, streams));
     }
     // Close Every Binding on Every Exit Before Removing the Sample Scope.
@@ -751,6 +800,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     }
     .await;
     let closed = active.close().await;
+    // Closed Bindings Report Nothing More; Note What They Reported While the Execution Is Still Open.
+    stop_notes.cancel();
+    while observer_notes.join_next().await.is_some() {}
     host.settle_content(&execution).await;
     // Keep the Run's Failure First and Attach a Failed Close.
     let (resources, mut termination, evaluated, result) = match prepared {

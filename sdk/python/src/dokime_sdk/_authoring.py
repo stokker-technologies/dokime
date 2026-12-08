@@ -64,6 +64,8 @@ class Observer[T: Payload = float]:
     interval_ms: ClassVar[float] = 1000
     interval_setting: ClassVar[str] = ""
     window_setting: ClassVar[str] = ""
+    strict: ClassVar[bool] = False
+    """End the Execution at the First Failed Sample; by Default a Failed Sample Stays a Noted Hole and Sampling Continues."""
     columns: ClassVar[type[Message] | None] = None
     plots: ClassVar[Sequence["templates.Plot"]] = ()
 

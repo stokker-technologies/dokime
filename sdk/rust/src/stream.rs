@@ -93,6 +93,8 @@ pub trait Sampling: Send + 'static {
     const INTERVAL: Duration = Duration::from_secs(1);
     /// A Plugin Duration Setting That Gives the Interval Instead.
     const INTERVAL_SETTING: &'static str = "";
+    /// End the Execution at the First Failed Sample; by Default a Failed Sample Stays a Noted Hole and Sampling Continues.
+    const STRICT: bool = false;
 
     /// Release What This Sampling Period Held; the Next Period Starts a Fresh Instance.
     fn close(&mut self) -> impl Future<Output = Result<()>> {
@@ -291,7 +293,8 @@ fn declare<T: Sampling>(
     let registration: Registration = Box::new(move |plugin, executions, prefix| {
         let stream = plugin::Stream::new(authoring::plugin_member(prefix, &identifier)).description(label);
         let stopping = instance.clone();
-        let observer = observe(&stream, instance, executions)
+        let observer = observe(&stream, instance, executions);
+        let observer = (if T::STRICT { observer.strict() } else { observer })
             .every(interval)
             .interval_setting(T::INTERVAL_SETTING)
             .on_stop(async move |_: &plugin::Context| stopping.stop().await);

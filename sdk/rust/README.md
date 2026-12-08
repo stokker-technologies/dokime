@@ -118,7 +118,9 @@ let plugin = Plugin::of::<ExamplePlugin>("0.1.0").observer::<TemperatureObserver
 Each sampling period starts a fresh instance from `Default` and calls `close` when
 sampling stops. Identifiers derive from the type name by the Python rule
 (`temperature_observer`); `IDENTIFIER`, `LABEL`, `INTERVAL`, `INTERVAL_SETTING` and
-`WINDOW_SETTING` override the defaults. Documents reference fields with
+`WINDOW_SETTING` override the defaults. A failed sample stays a hole in the stream, the
+execution gets a note when the observer fails and when it recovers, and sampling goes on;
+`const STRICT: bool = true` ends the execution at the first failed sample instead. Documents reference fields with
 `T::field("value")`. Many streams of one window observer type register with
 `window_observer_as(identifier, label, constructor)` and are selected with
 `uses_stream`. Observers sample with the operation context: `execution_id()` is
