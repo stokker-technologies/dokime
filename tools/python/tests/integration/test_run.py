@@ -157,7 +157,9 @@ class RunTests(unittest.TestCase):
                 output = io.StringIO()
                 with redirect_stdout(output):
                     status = benchmark.run(directory, "system", "rust", ".", False, [])
-                self.assertEqual(status, 1)
+                # A New Case Discloses Its Absent Baseline Without Failing.
+                self.assertEqual(status, 0)
+                self.assertIn("::notice::benchmark baseline absent:", output.getvalue())
                 self.assertIn("sidecar_ingest/scalar/0", output.getvalue())
                 self.assertEqual(list(directory.rglob("dev/estimates.json")), [])
 

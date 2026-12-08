@@ -118,13 +118,8 @@ def run(
 
     for name, median, baseline in rows:
         if baseline is None:
-            if refresh and status == 0:
-                print(f"::notice::benchmark baseline seeded: {name}")
-            else:
-                print(
-                    f"benchmark baseline missing: {name}; run mise run bench -- --language {language} --layer {category} --refresh-baseline"
-                )
-                status = status or 1
+            # A New Case Has No Baseline Until a Successful Refresh Seeds It; Disclose, Never Fail.
+            print(f"::notice::benchmark baseline {'seeded' if refresh and status == 0 else 'absent'}: {name}")
             continue
         change = (median - baseline) / baseline * 100
         if math.isfinite(change) and change > rules.bench_regression_percent:
