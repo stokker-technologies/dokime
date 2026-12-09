@@ -1,0 +1,666 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Soak a Real Host and Plugin for Hours, Sampling Footprints and Read Latency, Then Time the Stop, Seal and Restart
+//
+// cargo run --profile bench -p dokime-runtime --example soak -- --duration 4h
+//
+// Writes samples.csv as it runs, then summary.json and report.html, under target/soak/<start> unless --output is given.
+
+/* === Modules === */
+
+mod plugin;
+mod probe;
+mod report;
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::HashMap;
+use std::env::{self, consts::EXE_SUFFIX};
+use std::error::Error;
+use std::fs::{self, File};
+use std::future::Future;
+use std::io::Write;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+// Third Party Imports
+use serde_json::json;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::time;
+use tonic::transport::{Channel, Endpoint};
+
+// Local Imports
+use dokime::{EvidenceScope, RecordScope, Value, record_scope};
+use dokime_client_internal::host::{PluginPlacement, PluginRemote, PluginValue};
+use dokime_client_internal::{
+    Client, ClientSettings, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState, PluginsWatchOptions,
+    RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions, SelectionPlan,
+    SelectionValues, StatusLogsListOptions,
+};
+use dokime_operations::host::documents::plot;
+use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
+use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest};
+use dokime_protocol::host::{PluginState, report_subject};
+use dokime_protocol::model::card::Body;
+use dokime_protocol::model::{origin, value};
+use dokime_runtime::{CredentialNamespace, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess, process};
+use dokime_test_support::credentials::CredentialStore;
+use harmos_protocol::model::{PageRequest, StorageTransferSettings};
+use probe::Footprint;
+
+/* === Constants === */
+
+/// Running the Example With This Variable Set Serves the Soak Plugin Instead of Driving It.
+const ROLE: &str = "DOKIME_SOAK_ROLE";
+/// The Desktop's Live Plot Window and Point Budget.
+const WINDOW_S: f64 = 300.0;
+const POINTS: u64 = 2000;
+/// The Longest a Stopped Execution May Take to Seal, and Then to Freeze Its Report Before the Driver Asks for It.
+const SEAL_GUARD: Duration = Duration::from_secs(1800);
+const POLL: Duration = Duration::from_millis(250);
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+/* === Structs === */
+
+struct Options {
+    duration: Duration,
+    interval: Duration,
+    channels: usize,
+    rotate_s: f64,
+    freeze_wait: Duration,
+    output: PathBuf,
+    host: PathBuf,
+}
+
+struct Host {
+    child: Child,
+    url: String,
+}
+
+/// One Probe: Footprints, Storage and the Latency of the Reads a Live Execution Page Repeats.
+struct Sample {
+    elapsed_s: f64,
+    host: Footprint,
+    plugin: Footprint,
+    storage_bytes: u64,
+    storage_files: u64,
+    device_files: u64,
+    telemetry_rows: u64,
+    distance_rows: u64,
+    connection_records: u64,
+    log_matches: u64,
+    health_events: u64,
+    refresh_live_ms: f64,
+    refresh_all_ms: f64,
+    /// Whole-Run Refresh of Each Plot Alone, in Document Order.
+    plots: Vec<f64>,
+    statistics_distance_ms: f64,
+    statistics_telemetry_ms: f64,
+    records_ms: f64,
+    execution_ms: f64,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Options {
+    fn parse() -> Result<Self> {
+        let started = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let mut options = Self {
+            duration: Duration::from_secs(4 * 3600),
+            interval: Duration::from_secs(30),
+            channels: 4,
+            rotate_s: 180.0,
+            freeze_wait: Duration::from_secs(600),
+            output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/soak/{started}")),
+            host: env::current_exe()?
+                .parent()
+                .and_then(Path::parent)
+                .ok_or("Locate Host: Run the Example From Its Target Directory")?
+                .join(format!("dokime-host{EXE_SUFFIX}")),
+        };
+        let mut arguments = env::args().skip(1);
+        while let Some(argument) = arguments.next() {
+            let mut value = || arguments.next().ok_or_else(|| format!("Soak: Supply a Value for {argument}"));
+            match argument.as_str() {
+                "--duration" => options.duration = duration(&value()?)?,
+                "--interval" => options.interval = duration(&value()?)?,
+                "--channels" => options.channels = value()?.parse()?,
+                "--rotate" => options.rotate_s = duration(&value()?)?.as_secs_f64(),
+                "--freeze-wait" => options.freeze_wait = duration(&value()?)?,
+                "--output" => options.output = PathBuf::from(value()?),
+                "--host" => options.host = PathBuf::from(value()?),
+                // Cargo's Bench Runner Passes --bench; Nothing Else Is Known.
+                "--bench" => {}
+                _ => return Err(format!("Soak: Unknown Argument {argument}").into()),
+            }
+        }
+        if !options.host.is_file() {
+            return Err(format!("Soak: Build the Host First: {}", options.host.display()).into());
+        }
+        Ok(options)
+    }
+}
+
+impl Host {
+    async fn start(
+        executable: &Path, root: &Path, namespace: &CredentialNamespace, environment: &[(&str, std::ffi::OsString)],
+    ) -> Result<Self> {
+        let mut child = Command::from(process::command(executable))
+            .envs(environment.iter().cloned())
+            .args(["--credential-namespace", namespace.as_str(), "--endpoint", "127.0.0.1:0", "--storage"])
+            .arg(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()?;
+        let mut lines = BufReader::new(child.stdout.take().ok_or("Start Host: Missing Standard Output")?).lines();
+        let url = lines.next_line().await?.ok_or("Start Host: Exited Before Announcing Its Listener")?;
+        Ok(Self { child, url })
+    }
+
+    fn pid(&self) -> u32 {
+        self.child.id().unwrap_or_default()
+    }
+
+    /// Closing Standard Input Asks the Host to Close Its Server and Exit.
+    async fn close(mut self) -> Result<()> {
+        drop(self.child.stdin.take());
+        let status = self.child.wait().await?;
+        if !status.success() {
+            return Err(format!("Close Host: Exited With {status}").into());
+        }
+        Ok(())
+    }
+}
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+fn main() -> Result<()> {
+    if env::var_os(ROLE).is_some() {
+        return Ok(plugin::run()?);
+    }
+    let options = Options::parse()?;
+    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(soak(options))
+}
+
+async fn soak(options: Options) -> Result<()> {
+    let storage = options.output.join("storage");
+    let device = options.output.join("device");
+    fs::create_dir_all(&storage)?;
+    fs::create_dir_all(&device)?;
+    let output = fs::canonicalize(&options.output)?;
+    println!("Soak | {} for {:?}, Sampling Every {:?}", output.display(), options.duration, options.interval);
+    let credentials = CredentialStore::start(&output).await?;
+    let namespace = CredentialNamespace::new(format!("dokime-soak-{}", std::process::id()))?;
+    let placement = placement();
+
+    // Serve the Soak Plugin From This Executable and Admit It to a Real Host Process
+    let plugin_environment = [
+        (ROLE.to_owned(), "plugin".to_owned()),
+        (plugin::LOGS.to_owned(), device.to_string_lossy().into_owned()),
+        (plugin::CHANNELS.to_owned(), options.channels.to_string()),
+    ];
+    let mut plugin = PluginProcess::start_with_environment(&env::current_exe()?, true, &placement, &plugin_environment).await?;
+    let host = Host::start(&options.host, &storage, &namespace, &credentials.environment).await?;
+    let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
+    let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
+    let entry = client
+        .plugins
+        .create(
+            plugin::PLUGIN,
+            PluginPlacement {
+                kind: Some(plot_placement(plugin.endpoint())),
+            },
+            PluginValue { enabled: true },
+        )
+        .await?
+        .entry
+        .ok_or("Admit Plugin: Return Its Entry")?;
+    ready(&client, entry).await?;
+    let (execution, streams) = admit(&client, &options).await?;
+    let qualified = |local: &str| {
+        let suffix = format!(".{local}");
+        streams.iter().find(|stream| stream.ends_with(&suffix) || *stream == local).cloned().unwrap_or_else(|| local.to_owned())
+    };
+    let channels = plugin::channels(options.channels);
+    let live = requests(&execution, &plugin::document(&channels, &qualified), Some(WINDOW_S));
+    let all = requests(&execution, &plugin::document(&channels, &qualified), None);
+    let telemetry = qualified(&channels[0]);
+    let distance = qualified("distance");
+    println!("Soak | Execution {execution} | Streams {streams:?}");
+
+    // Probe Until the Duration Passes, Writing Each Row Before the Next So a Cut-Short Run Still Reports
+    let mut csv = File::create(output.join("samples.csv"))?;
+    let plot_ids = all.iter().map(|request| request.plot_id.clone().unwrap_or_default()).collect::<Vec<_>>();
+    let columns = report::columns(&plot_ids);
+    writeln!(csv, "{}", columns.join(","))?;
+    let mut samples = Vec::new();
+    let started = Instant::now();
+    let mut snapshots = SnapshotsClient::new(channel.clone()).max_decoding_message_size(placement.message_bytes.get());
+    loop {
+        let sample = Sample {
+            elapsed_s: started.elapsed().as_secs_f64(),
+            host: probe::footprint(host.pid()).unwrap_or_default(),
+            plugin: probe::footprint(plugin.id()).unwrap_or_default(),
+            storage_bytes: probe::tree(&storage).0,
+            storage_files: probe::tree(&storage).1,
+            device_files: probe::tree(&device).1,
+            ..read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await?
+        };
+        let row = report::row(&sample);
+        writeln!(csv, "{}", row.iter().map(|value| format!("{value}")).collect::<Vec<_>>().join(","))?;
+        csv.flush()?;
+        println!(
+            "Soak | {:>6.0} s | host {:.0} MB | plugin {:.0} MB | storage {:.0} MB | refresh {:.0}/{:.0} ms | telemetry {} rows",
+            sample.elapsed_s,
+            sample.host.private as f64 / 1e6,
+            sample.plugin.private as f64 / 1e6,
+            sample.storage_bytes as f64 / 1e6,
+            sample.refresh_live_ms,
+            sample.refresh_all_ms,
+            sample.telemetry_rows
+        );
+        samples.push(sample);
+        let next = options.interval.mul_f64(samples.len() as f64);
+        if next >= options.duration {
+            break;
+        }
+        time::sleep(next.saturating_sub(started.elapsed())).await;
+    }
+
+    // Stop as an Operator Would, Then Time Each Phase Until the Report Is Frozen
+    println!("Soak | Stopping {execution}");
+    let stopping = Instant::now();
+    client.executions.stop(execution.clone()).await?;
+    let stop_s = stopping.elapsed().as_secs_f64();
+    println!("Soak | Stop Answered in {stop_s:.3} s");
+    let (mut closed_s, mut sealed_s, mut report_s, mut last) = (None, None, None, (-1, -1));
+    loop {
+        let detail = client.executions.get(execution.clone()).await?.execution.ok_or("Finalize: Return the Execution")?;
+        let state = detail.summary.as_ref().map(|summary| summary.state).unwrap_or_default();
+        let report = detail.report.as_ref().map(|report| report.state).unwrap_or_default();
+        let at = Some(stopping.elapsed().as_secs_f64());
+        if last != (state, report) {
+            last = (state, report);
+            println!("Soak | {:>8.3} s After Stop | Execution State {state} | Report State {report}", stopping.elapsed().as_secs_f64());
+        }
+        if state >= ExecutionState::Closed as i32 && closed_s.is_none() {
+            closed_s = at;
+        }
+        if state == ExecutionState::Sealed as i32 && sealed_s.is_none() {
+            sealed_s = at;
+        }
+        if report == ReportState::Ready as i32 {
+            report_s = at;
+            break;
+        }
+        match sealed_s {
+            None if stopping.elapsed() > SEAL_GUARD => return Err("Finalize: The Execution Did Not Seal Within 30 Minutes".into()),
+            Some(sealed) if stopping.elapsed().as_secs_f64() - sealed > options.freeze_wait.as_secs_f64() => break,
+            _ => {}
+        }
+        time::sleep(POLL).await;
+    }
+    // A Freeze That Never Lands Is Timed as Download Would Create It on Demand.
+    let created = match report_s {
+        Some(_) => None,
+        None => {
+            println!("Soak | No Frozen Report After {:?}; Creating It on Demand", options.freeze_wait);
+            let subject = ReportSubject {
+                kind: Some(report_subject::Kind::Execution(execution.clone())),
+            };
+            let options = ReportsCreateOptions {
+                request_id: Some("soak-report".into()),
+                ..Default::default()
+            };
+            Some(
+                timed(async { Ok(client.reports.create_with(subject, String::new(), options).await?) })
+                    .await
+                    .map_or_else(|error| json!({ "error": error.to_string() }), |(ms, _)| json!({ "create_s": ms / 1000.0 })),
+            )
+        }
+    };
+    fs::write(output.join("host-logs.txt"), logs(&client).await?)?;
+    println!("Soak | Report Frozen; Reading the Sealed Run");
+    let sealed = read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await?;
+    let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
+    drop(snapshots);
+    drop(client);
+    let closing = Instant::now();
+    host.close().await?;
+    let shutdown_s = closing.elapsed().as_secs_f64();
+
+    println!("Soak | Host Closed in {shutdown_s:.3} s; Restarting");
+    // Reopen the Sealed Root as the Desktop Does After a Restart; a Failed Reopen Is Reported, Not Fatal
+    let reopening = Instant::now();
+    let reopened = async {
+        let host = Host::start(&options.host, &storage, &namespace, &credentials.environment).await?;
+        let restart_s = reopening.elapsed().as_secs_f64();
+        let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
+        let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
+        let mut snapshots = SnapshotsClient::new(channel).max_decoding_message_size(placement.message_bytes.get());
+        let reopened = read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await;
+        drop((snapshots, client));
+        host.close().await?;
+        let reopened = reopened?;
+        Ok::<_, Box<dyn Error>>(json!({
+            "restart_s": restart_s,
+            "refresh_all_ms": reopened.refresh_all_ms,
+            "statistics_telemetry_ms": reopened.statistics_telemetry_ms,
+            "execution_ms": reopened.execution_ms,
+        }))
+    }
+    .await
+    .unwrap_or_else(|error| {
+        println!("Soak | Restart Failed: {error}");
+        json!({ "error": error.to_string() })
+    });
+    plugin.close().await?;
+    // The Host Binary Owns the Platform Credential Store, So It Removes the Root's Credentials Too.
+    let removed = Command::from(process::command(&options.host))
+        .envs(credentials.environment.iter().cloned())
+        .args(["--remove-credentials", "--credential-namespace", namespace.as_str(), "--storage"])
+        .arg(&storage)
+        .status()
+        .await?;
+    if !removed.success() {
+        println!("Soak | Removing Credentials Exited With {removed}");
+    }
+
+    let (storage_bytes, storage_files) = probe::tree(&storage);
+    let summary = json!({
+        "duration_s": started.elapsed().as_secs_f64() - stopping.elapsed().as_secs_f64(),
+        "interval_s": options.interval.as_secs_f64(),
+        "channels": options.channels,
+        "platform": format!("{}-{}", env::consts::OS, env::consts::ARCH),
+        "finalize": {
+            "stop_s": stop_s,
+            "closed_s": closed_s,
+            "sealed_s": sealed_s,
+            "report_s": report_s,
+            "report_on_demand": created,
+            "shutdown_s": shutdown_s,
+        },
+        "after_seal": {
+            "host_private": after.0.private,
+            "host_resident": after.0.resident,
+            "plugin_private": after.1.private,
+            "plugin_resident": after.1.resident,
+            "refresh_all_ms": sealed.refresh_all_ms,
+            "statistics_telemetry_ms": sealed.statistics_telemetry_ms,
+            "telemetry_rows": sealed.telemetry_rows,
+        },
+        "after_restart": reopened,
+        "storage": { "bytes": storage_bytes, "files": storage_files },
+    });
+    fs::write(output.join("summary.json"), serde_json::to_string_pretty(&summary)?)?;
+    fs::write(output.join("report.html"), report::html(&columns, &samples, &summary))?;
+    println!("Soak | Report {}", output.join("report.html").display());
+    drop(credentials);
+    Ok(())
+}
+
+/// Each Read the Live Page Repeats: Both Plot Refreshes, Statistics That Rank Every Row, Records and the Execution.
+async fn read(
+    client: &Client, snapshots: &mut SnapshotsClient<Channel>, execution: &str, live: &[PlotRequest], all: &[PlotRequest], telemetry: &str,
+    distance: &str,
+) -> Result<Sample> {
+    let scope = EvidenceScope {
+        execution_id: Some(execution.into()),
+        ..Default::default()
+    };
+    let statistics = |stream: String, field: &'static str| {
+        let options = EvidenceStatisticsOptions {
+            scope: Some(scope.clone()),
+            ..Default::default()
+        };
+        async move {
+            Ok::<_, Box<dyn Error>>(
+                client.evidence.statistics_with(stream, field, options).await?.statistics.map(|statistics| statistics.count),
+            )
+        }
+    };
+    let records = |record: String| {
+        let options = EvidenceRecordsListOptions {
+            scope: Some(RecordScope {
+                kind: Some(record_scope::Kind::Execution(execution.into())),
+            }),
+            ..Default::default()
+        };
+        async move { Ok::<_, Box<dyn Error>>(client.evidence.records.list_with(record, options).await?.records.len() as u64) }
+    };
+    let (refresh_live_ms, _) = timed(async {
+        Ok(snapshots
+            .clone()
+            .list(SnapshotsListRequest {
+                requests: live.to_vec(),
+                ..Default::default()
+            })
+            .await?)
+    })
+    .await?;
+    let mut plots = Vec::new();
+    for request in all {
+        let requests = vec![request.clone()];
+        plots.push(timed(async { Ok(snapshots.clone().list(SnapshotsListRequest { requests, ..Default::default() }).await?) }).await?.0);
+    }
+    let refresh_all_ms = plots.iter().sum();
+    let (statistics_distance_ms, distance_rows) = timed(statistics(distance.into(), "meters")).await?;
+    let (statistics_telemetry_ms, telemetry_rows) = timed(statistics(telemetry.into(), "value")).await?;
+    let (records_ms, connection_records) = timed(records(format!("{}.connection", plugin::PLUGIN))).await?;
+    let log_matches = records(format!("{}.device_log.match", plugin::PLUGIN)).await.unwrap_or_default();
+    let (execution_ms, _) = timed(async { Ok(client.executions.get(execution.to_owned()).await?) }).await?;
+    let health_events =
+        client.evidence.health_events.list(Default::default()).await.map(|events| events.events.len() as u64).unwrap_or_default();
+    Ok(Sample {
+        elapsed_s: 0.0,
+        host: Footprint::default(),
+        plugin: Footprint::default(),
+        storage_bytes: 0,
+        storage_files: 0,
+        device_files: 0,
+        telemetry_rows: telemetry_rows.unwrap_or_default(),
+        distance_rows: distance_rows.unwrap_or_default(),
+        connection_records,
+        log_matches,
+        health_events,
+        refresh_live_ms,
+        refresh_all_ms,
+        plots,
+        statistics_distance_ms,
+        statistics_telemetry_ms,
+        records_ms,
+        execution_ms,
+    })
+}
+
+/// The Host's Retained Status Log, One Event per Line, to Explain What a Phase Waited On.
+async fn logs(client: &Client) -> Result<String> {
+    let (mut text, mut page_token, mut at) = (String::new(), String::new(), None);
+    loop {
+        let page = client
+            .status
+            .logs
+            .list_with(StatusLogsListOptions {
+                at: at.clone(),
+                page: Some(PageRequest {
+                    page_size: 4096,
+                    max_bytes: 3_145_728,
+                    page_token,
+                }),
+                ..Default::default()
+            })
+            .await?;
+        for event in &page.events {
+            text.push_str(&format!("{event:?}\n"));
+        }
+        if page.next_page_token.is_empty() {
+            return Ok(text);
+        }
+        (page_token, at) = (page.next_page_token, page.resolved_at);
+    }
+}
+
+async fn timed<T>(future: impl Future<Output = Result<T>>) -> Result<(f64, T)> {
+    let started = Instant::now();
+    let value = future.await?;
+    Ok((started.elapsed().as_secs_f64() * 1000.0, value))
+}
+
+/// Plot Requests for Every Plot Card of the Document, as the Desktop Sends Them for a Live Execution.
+fn requests(execution: &str, document: &dokime::Document, window_s: Option<f64>) -> Vec<PlotRequest> {
+    let scope = EvidenceScope {
+        execution_id: Some(execution.into()),
+        ..Default::default()
+    };
+    document
+        .sections
+        .iter()
+        .flat_map(|section| &section.cards)
+        .filter_map(|card| match &card.body {
+            Some(Body::Plot(declared)) => plot::request(declared, scope.clone()).ok().map(|request| PlotRequest {
+                plot_id: card.metadata.as_ref().map(|metadata| metadata.identifier.clone()),
+                max_points: Some(POINTS),
+                window_s,
+                panel_width: window_s.is_none().then_some(640),
+                ..request
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+async fn ready(client: &Client, mut entry: dokime_protocol::host::PluginEntry) -> Result<()> {
+    let mut watching = client
+        .plugins
+        .watch_with(PluginsWatchOptions {
+            name: Some(entry.name.clone()),
+            ..Default::default()
+        })
+        .await?;
+    while entry.state != PluginState::Ready as i32 {
+        if let Some(failure) = &entry.failure {
+            return Err(format!("Admit Plugin: {}", failure.message).into());
+        }
+        watching.next().await?.ok_or("Admit Plugin: Keep Its Readiness Watch Open")?;
+        entry = client.plugins.get(entry.name).await?.entry.ok_or("Admit Plugin: Keep Its Entry")?;
+    }
+    Ok(())
+}
+
+/// Plan and Admit One Run of the Soak Template, Returning Its Execution and Frozen Streams.
+async fn admit(client: &Client, options: &Options) -> Result<(String, Vec<String>)> {
+    let number = |value: f64| SelectionValues {
+        values: vec![Value { kind: Some(value::Kind::Number(value)) }],
+    };
+    let parameters = HashMap::from([
+        // The Step Outlasts the Probes; the Driver's Stop Ends It.
+        ("duration_s", number(options.duration.as_secs_f64() * 2.0 + 3600.0)),
+        ("rotate_s", number(options.rotate_s)),
+    ]);
+    let suite = client
+        .suites
+        .list(String::new())
+        .await?
+        .values
+        .first()
+        .and_then(|suite| suite.metadata.clone())
+        .ok_or("Plan Soak: List the Suite")?;
+    let selection = RegisteredSelection {
+        suite_id: suite.identifier,
+        template_id: plugin::TEMPLATE.into(),
+        parameters: parameters
+            .into_iter()
+            .map(|(key, value)| RegisteredSelectionParametersEntry { key: key.into(), value: Some(value) })
+            .collect(),
+        ..Default::default()
+    };
+    let plan = SelectionPlan {
+        selections: vec![selection],
+        ..Default::default()
+    };
+    let cases = client.cases.create(plan, true).await?.cases;
+    let case = cases.first().ok_or("Plan Soak: Plan One Case")?;
+    let streams = match case.origin.as_ref().and_then(|origin| origin.kind.as_ref()) {
+        Some(origin::Kind::PluginRun(run)) => run.test_case.as_ref().map(|case| case.streams.clone()).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let origins =
+        cases.into_iter().map(|case| case.origin.ok_or("Admit Soak: Missing Frozen Origin")).collect::<std::result::Result<_, _>>()?;
+    let metadata = dokime::Metadata {
+        label: "Soak".into(),
+        ..Default::default()
+    };
+    let cycle = client.cycles.create(origins, metadata, true, String::new()).await?.cycle.ok_or("Admit Soak: Return the Cycle")?.cycle_id;
+    let executions = client.executions.list(cycle, Default::default(), Default::default(), Default::default()).await?;
+    let execution = executions
+        .executions
+        .into_iter()
+        .find_map(|execution| execution.summary.map(|summary| summary.execution_id))
+        .ok_or("Admit Soak: Return the Execution")?;
+    Ok((execution, streams))
+}
+
+fn plot_placement(endpoint: &str) -> dokime_protocol::host::plugin_placement::Kind {
+    dokime_protocol::host::plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })
+}
+
+/// The Placement the Host Binary Uses.
+fn placement() -> PlacementSettings {
+    PlacementSettings {
+        reconnect_delay: Duration::from_millis(25),
+        stream_window: NonZeroUsize::new(8).unwrap(),
+        interval_window: INTERVAL_WINDOW,
+        interval_lag: INTERVAL_LAG,
+        message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
+        plugin_load: PLUGIN_LOAD,
+    }
+}
+
+fn client_settings(placement: &PlacementSettings) -> ClientSettings {
+    ClientSettings {
+        transfer: StorageTransferSettings { chunk_bytes: Some(1024 * 1024) },
+        retained_bytes: placement.message_bytes,
+        message_bytes: placement.message_bytes,
+        input_items: placement.stream_window,
+        input_bytes: placement.message_bytes,
+    }
+}
+
+/// Seconds, or a Number With an h, m or s Suffix.
+fn duration(text: &str) -> Result<Duration> {
+    let (number, scale) = match text.chars().last() {
+        Some('h') => (&text[..text.len() - 1], 3600.0),
+        Some('m') => (&text[..text.len() - 1], 60.0),
+        Some('s') => (&text[..text.len() - 1], 1.0),
+        _ => (text, 1.0),
+    };
+    Ok(Duration::from_secs_f64(number.parse::<f64>()? * scale))
+}
+
+/* === Tests === */
