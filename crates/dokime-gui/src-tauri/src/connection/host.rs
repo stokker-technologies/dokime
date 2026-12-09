@@ -199,16 +199,15 @@ impl Session {
         let placement = PluginPlacement {
             kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file.clone()), sha256 })),
         };
-        let entries = self.plugins().await?;
-        let taken = entries.iter().any(|entry| entry.name == plugin);
-        let mut installed = entries.into_iter().filter(|entry| serves(entry, plugin)).collect::<Vec<_>>();
+        let mut installed = self.plugins().await?.into_iter().filter(|entry| serves(entry, plugin)).collect::<Vec<_>>();
         // The Ready, Enabled Entry Is the One Owning the Plugin's Streams.
         installed.sort_by_key(|entry| (entry.state != PluginState::Ready as i32, !enabled(entry)));
         if installed.is_empty() {
-            let name = if taken { format!("plugin_{:032x}", rand::random::<u128>()) } else { plugin.to_owned() };
+            // A Bundle Identity Need Not Be a Valid Owner Name, So a New Entry Gets a Generated One.
+            let name = format!("plugin_{:032x}", rand::random::<u128>());
             let options = PluginsCreateOptions {
                 origin: None,
-                request_id: Some(format!("desktop-install-{name}-{:032x}", rand::random::<u128>())),
+                request_id: Some(format!("desktop-install-{name}")),
                 sdk_version: None,
                 context: self.call_options()?,
             };

@@ -116,9 +116,8 @@ fn installing_a_newer_bundle_upgrades_the_plugin_in_place() -> Result<(), Box<dy
         let mut owner = Connection::new(super::host::settings())?;
         let session = owner.start(root.path()).await?;
 
-        // A First Install Names the Entry by Its Plugin and Serves Its Declared Streams
+        // A First Install Serves the Plugin's Declared Streams
         let first = install(&session, bundle(&executable, "1.0.0")?).await?;
-        assert_eq!(first.name, "thermal");
         assert_eq!(first.state, PluginState::Ready as i32);
         let declarations = first.description.as_ref().and_then(|description| description.declarations.as_ref()).unwrap();
         assert!(!declarations.streams.is_empty(), "the fixture declares streams");
@@ -135,7 +134,7 @@ fn installing_a_newer_bundle_upgrades_the_plugin_in_place() -> Result<(), Box<dy
         // A Bundle That Cannot Start Restores the Serving Version
         let broken = install(&session, bundle(b"#!/bin/sh\nexit 3\n", "3.0.0")?).await;
         assert!(broken.is_err());
-        let restored = session.client().plugins.get("thermal").await?.entry.unwrap();
+        let restored = session.client().plugins.get(first.name.clone()).await?.entry.unwrap();
         assert_eq!(restored.description.as_ref().unwrap().version, "2.0.0");
         assert_eq!(content(&restored), content(&second));
         assert_eq!(restored.state, PluginState::Ready as i32);
