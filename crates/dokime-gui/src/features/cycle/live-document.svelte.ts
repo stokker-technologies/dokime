@@ -7,6 +7,9 @@ import { fetchNativeExecutionArtifacts, followNativeArtifactSize } from "../../l
 import type { ArtifactRecord } from "../../lib/types";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
 import { fetchNativeTraceability } from "../../lib/api/native-observation";
+import { admittedPluginRecords } from "../../lib/api/native-plugins";
+import { failureOf } from "../../lib/notification-details";
+import { pluginsListQueryOptions } from "../settings/plugins/plugin-queries";
 import { orderedDocumentSections } from "../../lib/document-layout";
 import type { Wire } from "../../lib/rpc/canonical";
 import { scopeVisibleIn } from "../../lib/scope";
@@ -76,17 +79,16 @@ export function createLiveDocumentSurface(
   const sections = $derived(orderedDocumentSections(options.document));
   const cards = $derived(surfaceCards(sections));
   const shows = (...kinds: string[]) => cards.some((card) => kinds.includes(card.kind));
-  const filesShown = $derived(shows("artifacts", "media"));
   const notesShown = $derived(shows("notes"));
   const healthShown = $derived(shows("health"));
   const traceabilityShown = $derived(shows("traceability"));
-  const recordsShown = $derived(shows("records", "plots"));
   const client = () => session().queryClient;
   const files = createQuery(() => {
     const { identity } = session();
     const id = executionId;
     return {
-      enabled: Boolean(id && filesShown),
+      // Every Execution Page Shows Its Artifacts, Whether or Not the Document Authors a Card for Them.
+      enabled: Boolean(id),
       queryFn: () => fetchNativeExecutionArtifacts(identity, id ?? ""),
       queryKey: [...workflowQueryKeys.artifacts(id), identity.generation],
       staleTime: Infinity,
@@ -120,7 +122,11 @@ export function createLiveDocumentSurface(
       gcTime: GUI_EVIDENCE_GC_MS,
     };
   }, client);
-  const records = createRecordsQuery(session, () => ({ enabled: recordsShown, scope }), source);
+  // Every Page Shows Its Records Section, So the Tail Is Read Whatever the Document Authors.
+  const records = createRecordsQuery(session, () => ({ enabled: true, scope }), source);
+  // Records Name Their Plugin by Its Installation Id; Show the Plugin's Own Name Instead.
+  const plugins = createQuery(() => ({ ...pluginsListQueryOptions(session()), select: admittedPluginRecords }), client);
+  const pluginNames = $derived(new Map((plugins.data ?? []).map((plugin) => [plugin.plugin_id, plugin.label])));
 
   // A Growing Artifact's Size Follows Its Own Upload; Only Its Creation and Close Re-List the Execution. Identifiers
   // Are Hexadecimal, So the Joined Set Changes Only When Artifacts Start or Stop Growing.
@@ -159,7 +165,16 @@ export function createLiveDocumentSurface(
   const linked = $derived(surfaceArtifacts(artifacts, true));
   const visibleNotes = $derived(scopedNotes(notes.data ?? [], scope, options.noteElapsedStart));
   const visibleHealth = $derived((health.data ?? []).filter((item) => scopeVisibleIn(item.scope, scope)));
-  const visibleRecords = $derived((records.data?.records ?? []).filter((record) => scopeVisibleIn(record.scope, scope)));
+  const visibleRecords = $derived(
+    (records.data?.records ?? [])
+      .filter((record) => scopeVisibleIn(record.scope, scope))
+      .map((record) => {
+        const name = pluginNames.get(record.source);
+        return name ? { ...record, source: name } : record;
+      }),
+  );
+  // A Tail That Cannot Be Read Says So Instead of Reading as an Empty Run.
+  const recordsFailure = $derived(records.error ? failureOf(records.error, "Records Unavailable") : null);
   // The Host Counts the Scope's Records; the Tail Holds Only Its Newest.
   const recordTotal = $derived(records.data?.total ?? 0);
   const stepRecords = $derived(executionRecords(options.execution, "step"));
@@ -203,6 +218,9 @@ export function createLiveDocumentSurface(
       },
       get recordTotal() {
         return recordTotal;
+      },
+      get recordsFailure() {
+        return recordsFailure;
       },
       reportPayloads: null,
       get stepRecords() {
@@ -254,6 +272,9 @@ export function createLiveDocumentSurface(
       },
       get recordTotal() {
         return recordTotal;
+      },
+      get recordsFailure() {
+        return recordsFailure;
       },
       get health() {
         return visibleHealth;

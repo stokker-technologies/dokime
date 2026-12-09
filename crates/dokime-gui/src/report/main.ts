@@ -14,8 +14,9 @@ async function start() {
   }
   try {
     const capture = readReportCapture();
-    const { source, appearance, executionId } = await materializeReport(capture);
-    const brand = applyReportAppearance(appearance);
+    // Style the page before decoding the evidence, so a report that fails to open still wears its theme.
+    const brand = applyReportAppearance(capture.appearance?.appearance ?? null);
+    const { source, executionId } = await materializeReport(capture);
     mount(ReportApp, { target, props: { brand, source, executionId } });
   } catch (error: unknown) {
     mount(ReportApp, { target, props: { failure: failureOf(error, "Report Could Not Open") } });

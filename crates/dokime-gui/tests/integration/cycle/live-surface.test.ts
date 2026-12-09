@@ -45,6 +45,10 @@ vi.mock("@/lib/api/native-documents", () => ({
 vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: async () => [], fetchNativeHealth: async () => [] }));
 vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionArtifacts: async () => [] }));
 vi.mock("@/lib/api/native-observation", () => ({ fetchNativeTraceability: async () => null }));
+vi.mock("@/lib/api/native-plugins", async (original) => ({
+  ...(await original<typeof import("@/lib/api/native-plugins")>()),
+  listNativePlugins: async () => [],
+}));
 vi.mock("@/lib/api/native-plots", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-plots")>()),
   openNativePlotStream: (...args: unknown[]) => backend.watch(...args),
@@ -248,7 +252,7 @@ test("Live Updates Keep Every Query's Options", async () => {
   );
   await tick();
   const queries = queryClient.getQueryCache().getAll().length;
-  assert.equal(queries, 6, "the document and its five evidence queries");
+  assert.equal(queries, 7, "the document, its five evidence queries and the plugin names");
   setOptions.mockClear();
   setQueries.mockClear();
   const stream = { name: "pulse" } as unknown as HubLiveState["telemetry"][string];

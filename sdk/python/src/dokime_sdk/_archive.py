@@ -115,6 +115,9 @@ class OfflineExecution:
     def _load(self, name: str) -> list[dict[str, Any]]:
         members = _Members(self._root)
         try:
+            # An Archive Writes No File for a Kind the Execution Never Recorded.
+            if self._prefix + name not in members.names():
+                return []
             return members.load(self._prefix + name)
         finally:
             members.close()

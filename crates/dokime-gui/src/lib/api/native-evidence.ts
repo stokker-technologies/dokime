@@ -18,7 +18,7 @@ import type { CapturedRecord, RecordPage } from "@/lib/api/native-record-project
 
 /* === Local Imports === */
 
-import { decodeFrozenRecords } from "@/lib/api/native-record-projection";
+import { decodeFrozenRecords, mapNativeRecord } from "@/lib/api/native-record-projection";
 
 import * as rpc from "@/lib/host/client";
 import { nativeRecordScope } from "@/lib/host/values";
@@ -155,9 +155,15 @@ async function decodeRecords(session: SessionIdentity, records: CapturedRecord[]
     if (record.recordType === "dokime.log") {
       return decodeFrozenRecords([record])[0];
     }
-    const detail = await executionDetail(session, required(record.scope?.executionId, "Read Record Execution Identity"));
-    const registry = await executionSchemas(session).get(session, detail);
-    return decodeFrozenRecords([record], registry, detail.schemas?.records)[0];
+    // A Record Whose Payload Cannot Be Decoded Still Shows, With Why, Instead of Emptying the Whole Tail.
+    try {
+      const detail = await executionDetail(session, required(record.scope?.executionId, "Read Record Execution Identity"));
+      const registry = await executionSchemas(session).get(session, detail);
+      return decodeFrozenRecords([record], registry, detail.schemas?.records)[0];
+    } catch (error) {
+      if (!session.isCurrent()) throw error;
+      return mapNativeRecord(record, { decode_error: error instanceof Error ? error.message : String(error) });
+    }
   });
 }
 
