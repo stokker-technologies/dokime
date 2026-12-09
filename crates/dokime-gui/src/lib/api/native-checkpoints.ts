@@ -1,12 +1,11 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
-import * as hostModel from "@generated/host/model";
 // History Projects Final Execution Resources and Their Retained Cuts.
 
 /* === External Imports === */
 
 import { create, fromJson, toJson } from "@bufbuild/protobuf";
-import type { CapturedRecord, ExecutionDetail } from "@generated/host/model";
-import { ArtifactState, ExecutionState, ReadCutSchema, ResultStatus, type ExecutionOutcome, type ReadCut } from "@generated/host/model";
+import type { ExecutionDetail } from "@generated/host/model";
+import { ExecutionState, ReadCutSchema, ResultStatus, type ExecutionOutcome, type ReadCut } from "@generated/host/model";
 
 import { CyclePhase, type CycleSummary } from "@generated/host/model";
 
@@ -38,8 +37,6 @@ export const NATIVE_CHECKPOINT_ARTIFACT_BYTES = 33_554_432;
 /* === Types === */
 
 type ExecutionStatus = ExecutionState;
-type Severity = hostModel.Severity;
-type ArtifactMetadata = Wire<hostModel.ArtifactMetadata>;
 export interface NativeCheckpointSession extends SessionIdentity {
   own(dispose: () => void): () => void;
 }
@@ -415,40 +412,6 @@ function mapResultStatus(status: ResultStatus | undefined): "pending" | "passed"
     default:
       return "pending";
   }
-}
-
-export function checkpointArtifactLabel(artifact: Pick<ArtifactMetadata, "filename" | "sizeBytes" | "state">): string {
-  return `${artifact.filename} · ${artifact.sizeBytes.toString()} bytes · ${artifactStateLabel(artifact.state)}`;
-}
-
-function artifactStateLabel(state: ArtifactState | undefined): string {
-  switch (state) {
-    case ArtifactState.COMPLETE:
-      return "complete";
-    case ArtifactState.GROWING:
-      return "growing";
-    default:
-      return "unspecified";
-  }
-}
-
-export function nativeRecordText(
-  record: Wire<CapturedRecord>,
-  decoded?: import("@/lib/types").HubRecord,
-): {
-  timestamp: string;
-  severity: string;
-  details: Record<string, unknown>;
-} {
-  return {
-    timestamp: timestampIso(record.timestamp) ?? "Unknown Time",
-    severity: severityLabel(record.severity),
-    details: decoded?.details ?? {},
-  };
-}
-
-function severityLabel(value: Severity | undefined): string {
-  return value === undefined ? "unspecified" : (hostModel.Severity[value]?.toLowerCase() ?? "unspecified");
 }
 
 export const checkpointStepStatus = mapStepStatus;

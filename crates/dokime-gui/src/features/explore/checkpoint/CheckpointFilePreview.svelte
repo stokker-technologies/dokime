@@ -42,12 +42,13 @@
   {@const file = query.data}
   {@const end = file.offset + file.data.byteLength}
   <section class="grid min-w-0 gap-2" aria-label="File Preview">
-    <p class="break-all text-sm">
-      {artifact.filename}
-      · {kind} · bytes {file.offset}–{end}
-      of
-      {file.observedSizeBytes}
-    </p>
+    <header class="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
+      <h3 class="min-w-0 truncate font-semibold">{artifact.filename}</h3>
+      <span class="text-xs text-muted-foreground tabular-nums">
+        Bytes {file.offset.toLocaleString()}–{end.toLocaleString()}
+        of {file.observedSizeBytes.toLocaleString()}
+      </span>
+    </header>
     <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{kind === "text"
           ? new TextDecoder().decode(file.data)
           : Array.from(file.data, (byte) => byte.toString(16).padStart(2, "0")).join(" ")}</pre>

@@ -240,7 +240,7 @@
 
 <SettingsCard title={scope === "local" ? "Local Preferences" : "Backend Preferences"}>
   {#if query.isPending}
-    <p role="status" class="text-sm text-muted-foreground">Loading settings.</p>
+    <p role="status" class="px-4 py-3 text-sm text-muted-foreground">Loading Settings…</p>
   {:else if query.error}
     <div class="grid justify-items-stretch gap-3 p-4 text-sm">
       <ErrorCard failure={failureOf(query.error, "Preferences Unavailable")} onRetry={() => void query.refetch()} />

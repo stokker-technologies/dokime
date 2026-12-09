@@ -68,11 +68,9 @@ const documentView: DocumentViewPayload = {
 
 test("Document Sections Share One Heading Scale Across Every Chrome", async () => {
   const { container: host, rerender } = render(DocumentLayoutFixture, { document: documentView, headingsOnly: true });
-  for (const sectionChrome of ["plain", "grouped", "card"] as const) {
+  for (const sectionChrome of ["plain", "grouped"] as const) {
     await rerender({ document: documentView, headingsOnly: true, sectionChrome });
-    const headings = host.querySelectorAll(
-      "[data-section-id] > header .document-section-title, [data-section-id] > [data-slot=card-header] .document-section-title",
-    );
+    const headings = host.querySelectorAll("[data-section-id] > header .document-section-title");
     assert.equal(headings.length, 2);
     assert.equal(headings[0].tagName, "H4");
     assert.equal(host.querySelectorAll(".plot-card strong").length, 2);

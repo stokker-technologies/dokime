@@ -54,68 +54,68 @@
 </script>
 
 <SettingsCard title="Secret Storage">
-  <SettingsRow label="Owning Host">
-    <span>{snapshot ? `${snapshot.hostLabel} · ${snapshot.hostId}` : "Loading Host…"}</span>
+  <SettingsRow label="Owning Host" description="Secrets live in this host's OS keyring.">
+    <span title={snapshot?.hostId}>{snapshot ? snapshot.hostLabel : "Loading Host…"}</span>
   </SettingsRow>
-  <div class="grid gap-3 px-4 py-3">
-    {#if snapshot?.cleanupPending}
-      <p role="status" class="whitespace-pre-wrap text-sm text-muted-foreground">
-        The change is active, but an obsolete keyring slot could not be removed.
-      </p>
-    {/if}
-    <SecretsTable
-      busy={busy || !snapshot}
-      entries={snapshot?.entries ?? []}
-      loading={query.isPending}
-      failure={error ? failureOf(error, "Operation Failed") : query.error ? failureOf(query.error, "Secrets Unavailable") : undefined}
-      onDelete={(entry) => {
-        if (snapshot) {
-          deleting = { identifier: entry.metadata.identifier, generation: snapshot.generation };
-        }
-      }}
-      onEdit={(entry) => {
-        if (snapshot) {
-          editor = { kind: "edit", entry, generation: snapshot.generation };
-        }
-      }}
-      onRetry={!error && query.error ? () => void query.refetch() : undefined}
-    >
-      {#snippet actions()}
-        <Button
-          disabled={!snapshot || busy}
-          onclick={() => {
-            if (snapshot) {
-              editor = { kind: "new", generation: snapshot.generation };
+</SettingsCard>
+<div class="grid gap-3">
+  {#if snapshot?.cleanupPending}
+    <p role="status" class="whitespace-pre-wrap text-sm text-muted-foreground">
+      The change is active, but an obsolete keyring slot could not be removed.
+    </p>
+  {/if}
+  <SecretsTable
+    busy={busy || !snapshot}
+    entries={snapshot?.entries ?? []}
+    loading={query.isPending}
+    failure={error ? failureOf(error, "Operation Failed") : query.error ? failureOf(query.error, "Secrets Unavailable") : undefined}
+    onDelete={(entry) => {
+      if (snapshot) {
+        deleting = { identifier: entry.metadata.identifier, generation: snapshot.generation };
+      }
+    }}
+    onEdit={(entry) => {
+      if (snapshot) {
+        editor = { kind: "edit", entry, generation: snapshot.generation };
+      }
+    }}
+    onRetry={!error && query.error ? () => void query.refetch() : undefined}
+  >
+    {#snippet actions()}
+      <Button
+        disabled={!snapshot || busy}
+        onclick={() => {
+          if (snapshot) {
+            editor = { kind: "new", generation: snapshot.generation };
+          }
+        }}
+      >
+        Add Secret
+      </Button>
+      <Button disabled={busy || query.isFetching} variant="outline" onclick={() => void query.refetch()}>Refresh</Button>
+      {#if snapshot}
+        <SecretTransfer
+          session={session.identity}
+          catalog={snapshot}
+          onImported={(next) => {
+            if (session.identity.isCurrent()) {
+              client.setQueryData(["settings", "secrets", session.identity.generation], next);
             }
           }}
-        >
-          Add Secret
-        </Button>
-        <Button disabled={busy || query.isFetching} variant="outline" onclick={() => void query.refetch()}>Refresh</Button>
-        {#if snapshot}
-          <SecretTransfer
-            session={session.identity}
-            catalog={snapshot}
-            onImported={(next) => {
-              if (session.identity.isCurrent()) {
-                client.setQueryData(["settings", "secrets", session.identity.generation], next);
-              }
-            }}
-          />
-        {/if}
-      {/snippet}
-    </SecretsTable>
-    {#if deleting}
-      <fieldset class="flex flex-wrap items-center gap-3 rounded-lg border p-3" aria-label="Confirm Secret Deletion">
-        <p class="text-sm">Delete {deleting.identifier}?</p>
-        <Button variant="destructive" disabled={busy} onclick={remove}>Confirm Delete</Button>
-        <Button variant="outline" disabled={busy} onclick={() => (deleting = null)}>Cancel</Button>
-      </fieldset>
-    {/if}
-    {#if editor && snapshot}
-      {#key editor.kind === "edit" ? editor.entry.metadata.identifier : `new-${editor.identifier ?? ""}`}
-        <SecretEditor {editor} {busy} cancel={() => (editor = null)} submit={save} />
-      {/key}
-    {/if}
-  </div>
-</SettingsCard>
+        />
+      {/if}
+    {/snippet}
+  </SecretsTable>
+  {#if deleting}
+    <fieldset class="flex flex-wrap items-center gap-3 rounded-lg border p-3" aria-label="Confirm Secret Deletion">
+      <p class="text-sm">Delete {deleting.identifier}?</p>
+      <Button variant="destructive" disabled={busy} onclick={remove}>Confirm Delete</Button>
+      <Button variant="outline" disabled={busy} onclick={() => (deleting = null)}>Cancel</Button>
+    </fieldset>
+  {/if}
+  {#if editor && snapshot}
+    {#key editor.kind === "edit" ? editor.entry.metadata.identifier : `new-${editor.identifier ?? ""}`}
+      <SecretEditor {editor} {busy} cancel={() => (editor = null)} submit={save} />
+    {/key}
+  {/if}
+</div>

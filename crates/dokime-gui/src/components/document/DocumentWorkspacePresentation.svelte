@@ -44,7 +44,6 @@
     plotPalette?: readonly string[];
     plotParameterContext?: Record<string, unknown> | null;
     runDir?: string | null;
-    sectionChrome?: "plain" | "card";
     sections: DocumentViewSection[];
     stepRecords: StepExecutionRecord[];
     traceability: TraceabilitySnapshot | null | undefined;
@@ -194,7 +193,6 @@
   cardChrome={props.cardChrome}
   document={props.document}
   emptyMessage={props.emptyMessage}
-  sectionChrome={props.sectionChrome}
   onRetry={props.onRetry}
   hasSectionAction={(sectionId) => props.renderMode === "live" && props.sectionWindow?.sectionId === sectionId}
   hasCardAction={(card) => card.kind === "traceability"}

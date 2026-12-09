@@ -19,6 +19,7 @@ import type { ConnectedSession } from "@/app/native-session/session";
 import { invalidateRuntimeDocuments, invalidateRuntimeProjectionQueries } from "@/features/cycle/server-state";
 import { workflowQueryKeys } from "@/features/cycle/workflow-query-keys";
 import { cyclesHomeQueryKeys } from "@/features/cycles-home/cycles-query-options";
+import { exploreQueryKeys } from "@/features/explore/explore-queries";
 import type { RuntimeStateFrame } from "@/lib/api/native-observation";
 import { openNativeRuntimeStream } from "@/lib/api/native-observation";
 import { isClientCancellation, isHostReopen } from "@/lib/rpc/errors";
@@ -71,6 +72,8 @@ export function observeRuntime(session: ConnectedSession): () => void {
       // Artifacts Are Created and Closed With a Runtime Change; Growing Bytes Are Followed per Artifact.
       queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() }, { cancelRefetch: false }),
       queryClient.invalidateQueries({ queryKey: cyclesHomeQueryKeys.all }, { cancelRefetch: false }),
+      // An Open History Page Follows Executions as They Start and Seal; Closed Ones Only Go Stale.
+      queryClient.invalidateQueries({ queryKey: exploreQueryKeys.all }, { cancelRefetch: false }),
     ]);
     if (settled) {
       settled = false;

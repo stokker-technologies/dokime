@@ -3,6 +3,7 @@
   import { DropdownMenu } from "bits-ui";
   import { Eye } from "lucide-svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
+  import { titleCaseIdentifier } from "../../components/start-cycle-form-model";
   import SortableTableHeader from "../../components/ui/SortableTableHeader.svelte";
   import TablePanel from "../../components/ui/TablePanel.svelte";
   import TableRowActions from "../../components/ui/TableRowActions.svelte";
@@ -34,7 +35,7 @@
       rows.map((entry) => ({
         entry,
         title: entry.metadata.title,
-        status: entry.availability === "interrupted" ? "Interrupted" : entry.metadata.status,
+        status: entry.availability === "interrupted" ? "Interrupted" : titleCaseIdentifier(entry.metadata.status),
       })),
       order,
     ),
