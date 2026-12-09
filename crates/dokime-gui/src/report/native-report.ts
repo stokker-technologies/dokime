@@ -55,8 +55,7 @@ export function readReportCapture(): ReportCapture {
 export async function materializeReport(capture: ReportCapture) {
   const urls = await fileUrls(capture);
   const source = await reportSource(capture, urls);
-  const appearance = required(capture.appearance?.appearance, "Open Report Appearance");
-  return { source, appearance, executionId: capture.report?.testExecutionId ?? null };
+  return { source, executionId: capture.report?.testExecutionId ?? null };
 }
 
 export function reportOutcome(source: CycleSnapshotSource): { label: string; variant: "success" | "destructive" | "secondary" } {
@@ -216,14 +215,12 @@ async function fileUrls(capture: ReportCapture): Promise<Map<string, string>> {
   return urls;
 }
 
+/** An artifact whose bytes never reached the report, such as an abandoned growing artifact, stays listed without a link. */
 function attachFile(artifact: ArtifactRecord, file: Wire<FileReference> | undefined, urls: Map<string, string>): ArtifactRecord {
-  const url = fileUrl(required(file, "Open Report Artifact File"), urls, artifact.media_type);
-  return { ...artifact, href: url, downloadHref: url };
-}
-
-function fileUrl(file: Wire<FileReference>, urls: Map<string, string>, mediaType: string | null | undefined): string {
-  const url = required(urls.get(fileKey(file)), "Open Report File Bytes");
-  return mediaType ? url.replace(/^data:[^;]*;/, `data:${mediaType};`) : url;
+  const url = file ? urls.get(fileKey(file)) : undefined;
+  if (!url) return { ...artifact, href: null, downloadHref: null, stream_state: null };
+  const typed = artifact.media_type ? url.replace(/^data:[^;]*;/, `data:${artifact.media_type};`) : url;
+  return { ...artifact, href: typed, downloadHref: typed };
 }
 
 /* === Entry Point === */

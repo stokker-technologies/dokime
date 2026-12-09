@@ -14,7 +14,8 @@
  * Records, Traceability. The built-in card kinds each own a section; every
  * other kind is authored content and lands in Report, in the order the
  * document gave it. A section exists when the document holds its kind, so a
- * document that leaves one out keeps it out. Parameter rows carry the figure
+ * document that leaves one out keeps it out; Media, Artifacts and Records are
+ * the run's own evidence and show on every live page. Parameter rows carry the figure
  * the Parameters grid prints and the column widths both halves share.
  */
 

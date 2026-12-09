@@ -281,12 +281,13 @@ async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> 
 async fn inventory(
     context: &Context, cycle: &str, executions: &mut HashMap<String, ArchivedContent>, owned: &mut ArchivedContent,
 ) -> Result<()> {
-    for entry in crate::host::content::scoped_records(context, cycle, None).await? {
+    for mut entry in crate::host::content::scoped_records(context, cycle, None).await? {
         let scope = entry.artifact.as_ref().and_then(|artifact| artifact.scope.as_ref());
         let Some(scope) = scope else {
             continue;
         };
-        let content = match scope.execution_id.as_ref() {
+        let execution = scope.execution_id.clone();
+        let content = match execution.as_ref() {
             Some(execution) => executions.get_mut(execution),
             None if scope.cycle_id.as_deref() == Some(cycle) => Some(&mut *owned),
             None => None,
@@ -294,9 +295,15 @@ async fn inventory(
         let Some(content) = content else {
             continue;
         };
-        // Sealing Closes Every Growing Artifact First, So Archived Evidence Holds Only Complete Ones.
+        // Sealing Closes Every Growing Artifact It Can; One Whose Upload Was Lost Is Archived Without Bytes.
         if entry.upload.is_some() {
-            return Err(Error::Precondition("Archive Evidence: Seal the Execution So Its Growing Artifacts Close".into()));
+            if let Some(execution) = execution.as_deref()
+                && context.host.store().metadata(execution)?.state != ExecutionState::Sealed
+            {
+                return Err(Error::Precondition("Archive Evidence: Seal the Execution So Its Growing Artifacts Close".into()));
+            }
+            tracing::warn!(?execution, "Archive Evidence: Growing Artifact Never Closed; Archived Without Its Bytes");
+            entry.upload = None;
         }
         content.artifacts.push(entry.encode_to_vec());
     }
