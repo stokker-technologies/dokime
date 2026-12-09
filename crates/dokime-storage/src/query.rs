@@ -163,21 +163,14 @@ impl Store {
             statement.query_map(params_from_iter(selection), |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
         bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
     }
-    pub fn step_range(&self, execution: &str, step: &str, frontier: u64, limit: NonZeroUsize) -> Result<(u64, u64)> {
+    /// The Positions a Step Spans Through `frontier`, Found From the Step Marks Alone Through the Kind Index.
+    pub fn step_range(&self, execution: &str, step: &str, frontier: u64) -> Result<(u64, u64)> {
         if step.is_empty() {
             return Ok((0, frontier));
         }
-        let mut after = 0;
         let mut boundary = StepBoundary::default();
-        loop {
-            let page = self.evidence_page(execution, after, frontier, limit)?;
-            if page.is_empty() {
-                break;
-            }
-            for evidence in page {
-                after = evidence.position;
-                boundary.observe(step, &evidence);
-            }
+        for evidence in self.evidence_of_kinds(execution, &["step:start", "step:end"], frontier)? {
+            boundary.observe(step, &evidence);
         }
         let start = boundary.start.ok_or_else(|| Error::Invalid(format!("Read Step Statistics: Select a Started Step {step}")))?;
         Ok((start, boundary.end.map(|end| end.saturating_sub(1)).unwrap_or(frontier)))

@@ -58,7 +58,7 @@ pub async fn handle(resources: &Resources, request: DocumentsAppendPartsRequest)
         cycle_id: cut.execution.cycle.clone(),
     };
     let (mut document, cut) = resources.context.host.current_document(&scope, &request.document)?;
-    replay(&resources.store, &cut, &mut document, resources.context.settings.page_items)?;
+    replay(&resources.store, &cut, &mut document)?;
     apply(&mut document, &request)?;
     if document.encoded_len() > resources.context.settings.message_bytes {
         return Err(Error::Bound("Append Document Parts: Keep the Document Within the Configured Message Bound".into()));
@@ -68,27 +68,16 @@ pub async fn handle(resources: &Resources, request: DocumentsAppendPartsRequest)
     Ok(DocumentsAppendPartsResponse { receipt: Some(receipt) })
 }
 
-pub(crate) fn replay(
-    store: &dokime_storage::Store, cut: &dokime_storage::ExecutionCut, document: &mut Document, page_items: usize,
-) -> Result<()> {
-    let mut after = 0;
-    loop {
-        let entries =
-            store.evidence_page(&cut.execution.identifier, after, cut.frontier, std::num::NonZeroUsize::new(page_items).unwrap())?;
-        if entries.is_empty() {
-            return Ok(());
-        }
-        for entry in entries {
-            after = entry.position;
-            if entry.kind != "document:part" {
-                continue;
-            }
-            let request = DocumentsAppendPartsRequest::decode(entry.payload.as_slice())?;
-            if document.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.document) {
-                apply(document, &request)?;
-            }
+/// Applies the Execution's Appended Parts of `document` Through Its Cut, Read Through the Kind Index So the Cost Follows
+/// the Parts, Not the Execution's Whole Evidence.
+pub(crate) fn replay(store: &dokime_storage::Store, cut: &dokime_storage::ExecutionCut, document: &mut Document) -> Result<()> {
+    for entry in store.evidence_of_kinds(&cut.execution.identifier, &["document:part"], cut.frontier)? {
+        let request = DocumentsAppendPartsRequest::decode(entry.payload.as_slice())?;
+        if document.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.document) {
+            apply(document, &request)?;
         }
     }
+    Ok(())
 }
 
 /* === Private Functions === */

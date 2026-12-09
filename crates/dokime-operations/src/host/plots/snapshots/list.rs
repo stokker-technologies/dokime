@@ -486,12 +486,8 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         request.panel_width.map(|width| width as usize * 4).unwrap_or(requested).min(requested).max(4)
     };
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
-    let (after, through) = store.step_range(
-        execution,
-        request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(),
-        cut.frontier,
-        NonZeroUsize::new(maximum).unwrap(),
-    )?;
+    let (after, through) =
+        store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
     let (start_ns, end_ns) = if let Some(viewport) =
         request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip))
     {

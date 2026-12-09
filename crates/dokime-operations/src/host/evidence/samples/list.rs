@@ -133,7 +133,6 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
         identifier,
         request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(),
         cut.frontier,
-        NonZeroUsize::new(context.settings.page_items).unwrap(),
     )?;
     let step_after = step_after.max(floor);
     for stream in &streams {
