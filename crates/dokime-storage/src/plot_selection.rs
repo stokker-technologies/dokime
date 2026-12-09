@@ -52,6 +52,8 @@ pub struct PlotSelection {
     pub request: PlotRequest,
     pub projected: BTreeSet<String>,
     pub labels: BTreeMap<String, String>,
+    /// Projected Keys Naming Another Stream's Field Unchanged, Which a Time Series Reads From That Stream Directly.
+    pub direct: BTreeMap<String, FieldReference>,
 }
 
 /* === Enums === */
@@ -198,6 +200,7 @@ impl Store {
         let mut fields = BTreeMap::new();
         let mut labels = BTreeMap::new();
         let mut projected = BTreeSet::new();
+        let mut direct = BTreeMap::new();
         let grid_bindings = selected.grid.iter_mut().flat_map(|grid| {
             grid.row
                 .iter_mut()
@@ -226,6 +229,11 @@ impl Store {
                 continue;
             }
             let key = format!("__dokime_expression_{}", fields.len());
+            if let Some(data_expression::Kind::Stream(reference)) = input.kind.as_ref()
+                && !sampled
+            {
+                direct.insert(key.clone(), reference.clone());
+            }
             fields.insert(key.clone(), input.clone());
             projected.insert(key.clone());
             labels.insert(key.clone(), if label.is_empty() { format!("Value {}", fields.len()) } else { label });
@@ -251,7 +259,12 @@ impl Store {
         projection.source()?;
         *self.projection.lock().map_err(|_| Error::Data("restart after the plot projection lock failed"))? = Some(projection);
         selected.filters.clear();
-        Ok(PlotSelection { request: selected, projected, labels })
+        Ok(PlotSelection {
+            request: selected,
+            projected,
+            labels,
+            direct,
+        })
     }
 }
 
