@@ -12,7 +12,6 @@
   import BackendsTable from "./BackendsTable.svelte";
   import AboutSection from "./sections/AboutSection.svelte";
   import DiagnosticsSettings from "./sections/DiagnosticsSettings.svelte";
-  import EngineSection from "./sections/EngineSection.svelte";
   import PluginsSection from "./sections/PluginsSection.svelte";
   import RemoteSection from "./sections/RemoteSection.svelte";
   import SecretsSection from "./sections/SecretsSection.svelte";
@@ -74,8 +73,6 @@
       <div class="grid w-full min-w-0 grid-cols-12 content-start gap-6 [&>*]:col-span-12">
         {#if section === "backends"}
           <BackendsTable {owner} />
-        {:else if section === "engine"}
-          <EngineSection queryClient={session.queryClient} />
         {:else if section === "diagnostics"}
           <DiagnosticsSettings {session} />
         {:else if section === "about"}
