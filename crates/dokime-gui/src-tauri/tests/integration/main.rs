@@ -18,6 +18,7 @@ mod host;
 mod http;
 mod native_session;
 mod parameters;
+mod plugins;
 mod rpc;
 mod storage;
 

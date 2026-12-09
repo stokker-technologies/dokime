@@ -294,7 +294,12 @@ pub fn inspect(path: &Path) -> Result<Value> {
 
 /// Read and Verify a Bundle Against the Current Product Compatibility Policy.
 pub fn open(path: &Path) -> Result<Bundle> {
-    let bundle = Bundle::inspect(&fs::read(path)?, Limits::default())?;
+    read(&fs::read(path)?)
+}
+
+/// Verify Bundle Bytes Against the Current Product Compatibility Policy.
+pub fn read(bytes: &[u8]) -> Result<Bundle> {
+    let bundle = Bundle::inspect(bytes, Limits::default())?;
     if let Some(metadata) = bundle.file("dokime.json") {
         let metadata: Value = serde_json::from_slice(metadata)?;
         let requirement = match metadata.get("requires_dokime") {

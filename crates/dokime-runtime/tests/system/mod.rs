@@ -35,6 +35,7 @@ mod client_reuses_frozen_schemas;
 mod client_runs_packaged_obc_plugin;
 mod client_runs_thermal_suite_over_grpc;
 mod client_transfers_execution_content;
+mod client_upgrades_managed_plugin_with_streams;
 mod cpp_plugin_matches_rust_thermal_evidence;
 #[cfg(target_os = "windows")]
 mod credentials_leave_with_discarded_roots;

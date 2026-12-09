@@ -146,6 +146,10 @@ async fn pick_bundle<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<Option<Pat
 pub async fn install(
     lease: &SessionLease, bytes: Vec<u8>, progress: Channel<InstallProgress>, expected_digest: Option<&str>,
 ) -> Result<PluginEntry, Error> {
+    // The Bundle's Plugin Identity Selects the Installed Entry an Upgrade Replaces.
+    let checking = move || dokime_packaging::bundle::read(&bytes).map(|bundle| (bundle.manifest().identity.name.clone(), bytes));
+    let checked = tauri::async_runtime::spawn_blocking(checking).await.map_err(text)?;
+    let (plugin, bytes) = checked.map_err(|error| format!("The plugin bundle is not valid: {error}"))?;
     let size_bytes = bytes.len() as u64;
     let hashing = move || (Sha256::digest(&bytes).to_vec(), bytes);
     let (digest, bytes) = tauri::async_runtime::spawn_blocking(hashing).await.map_err(text)?;
@@ -207,7 +211,7 @@ pub async fn install(
             return Err("Install Plugin: Published File Length or SHA-256 Changed".into());
         }
         let _ = progress.send(InstallProgress::Installing);
-        session.install_plugin(&name, file).await.map_err(Error::from)
+        session.install_plugin(&plugin, file).await.map_err(Error::from)
     }
     .await;
     if result.is_err() && !published {
