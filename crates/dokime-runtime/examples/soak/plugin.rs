@@ -222,10 +222,6 @@ fn status() -> Record<Status> {
 /// `stream` Maps a Plugin-Local Stream to the Identifier the Document Names: Itself When Declared, Qualified When Read Live.
 pub fn document(channels: &[String], stream: &dyn Fn(&str) -> String) -> Document {
     let distance = || FieldReference::new(stream("distance")).field("meters");
-    let telemetry = channels.iter().skip(1).take(1).fold(
-        Plot::time_series(FieldReference::new(stream(&channels[0])).field("value")).id("soak.telemetry").label("Telemetry"),
-        |plot, channel| plot.y(FieldReference::new(stream(channel)).field("value")),
-    );
     let at = |event: &str, label: &str| {
         let sampled = distance().at(format!("{PLUGIN}.connection"));
         let mut plot: dokime::Plot = Plot::histogram(sampled.clone()).id(format!("soak.{event}")).label(label).unit("m").into();
@@ -252,7 +248,8 @@ pub fn document(channels: &[String], stream: &dyn Fn(&str) -> String) -> Documen
         .section(
             Section::new("Telemetry")
                 .id("soak.live")
-                .plot(telemetry)
+                // One Stream per Plot, as Plots Joining Streams Re-Read the Joined Stream's History on Every Refresh.
+                .plot(Plot::time_series(FieldReference::new(stream(&channels[0])).field("value")).id("soak.telemetry").label("Telemetry"))
                 .plot(Plot::time_series(distance()).id("soak.distance").label("Distance").unit("m")),
         )
         .section(

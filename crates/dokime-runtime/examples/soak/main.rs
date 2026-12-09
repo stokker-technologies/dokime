@@ -338,14 +338,14 @@ async fn soak(options: Options) -> Result<()> {
                 request_id: Some("soak-report".into()),
                 ..Default::default()
             };
-            Some(
-                timed(async { Ok(client.reports.create_with(subject, String::new(), options).await?) })
-                    .await
-                    .map_or_else(|error| json!({ "error": error.to_string() }), |(ms, _)| json!({ "create_s": ms / 1000.0 })),
-            )
+            let creating = Instant::now();
+            Some(match client.reports.create_with(subject, String::new(), options).await {
+                Ok(_) => json!({ "create_s": creating.elapsed().as_secs_f64() }),
+                Err(error) => json!({ "error": error.to_string() }),
+            })
         }
     };
-    fs::write(output.join("host-logs.txt"), logs(&client).await?)?;
+    fs::write(output.join("host-logs.txt"), logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n")))?;
     println!("Soak | Report Frozen; Reading the Sealed Run");
     let sealed = read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await?;
     let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
@@ -454,7 +454,7 @@ async fn read(
         };
         async move { Ok::<_, Box<dyn Error>>(client.evidence.records.list_with(record, options).await?.records.len() as u64) }
     };
-    let (refresh_live_ms, _) = timed(async {
+    let (refresh_live_ms, _) = timed("Refresh Live Plots", async {
         Ok(snapshots
             .clone()
             .list(SnapshotsListRequest {
@@ -463,18 +463,19 @@ async fn read(
             })
             .await?)
     })
-    .await?;
+    .await;
     let mut plots = Vec::new();
     for request in all {
         let requests = vec![request.clone()];
-        plots.push(timed(async { Ok(snapshots.clone().list(SnapshotsListRequest { requests, ..Default::default() }).await?) }).await?.0);
+        let refresh = async { Ok(snapshots.clone().list(SnapshotsListRequest { requests, ..Default::default() }).await?) };
+        plots.push(timed("Refresh Whole-Run Plot", refresh).await.0);
     }
     let refresh_all_ms = plots.iter().sum();
-    let (statistics_distance_ms, distance_rows) = timed(statistics(distance.into(), "meters")).await?;
-    let (statistics_telemetry_ms, telemetry_rows) = timed(statistics(telemetry.into(), "value")).await?;
-    let (records_ms, connection_records) = timed(records(format!("{}.connection", plugin::PLUGIN))).await?;
+    let (statistics_distance_ms, distance_rows) = timed("Read Distance Statistics", statistics(distance.into(), "meters")).await;
+    let (statistics_telemetry_ms, telemetry_rows) = timed("Read Telemetry Statistics", statistics(telemetry.into(), "value")).await;
+    let (records_ms, connection_records) = timed("List Connection Records", records(format!("{}.connection", plugin::PLUGIN))).await;
     let log_matches = records(format!("{}.device_log.match", plugin::PLUGIN)).await.unwrap_or_default();
-    let (execution_ms, _) = timed(async { Ok(client.executions.get(execution.to_owned()).await?) }).await?;
+    let (execution_ms, _) = timed("Read Execution", async { Ok(client.executions.get(execution.to_owned()).await?) }).await;
     let health_events =
         client.evidence.health_events.list(Default::default()).await.map(|events| events.events.len() as u64).unwrap_or_default();
     Ok(Sample {
@@ -484,9 +485,9 @@ async fn read(
         storage_bytes: 0,
         storage_files: 0,
         device_files: 0,
-        telemetry_rows: telemetry_rows.unwrap_or_default(),
-        distance_rows: distance_rows.unwrap_or_default(),
-        connection_records,
+        telemetry_rows: telemetry_rows.flatten().unwrap_or_default(),
+        distance_rows: distance_rows.flatten().unwrap_or_default(),
+        connection_records: connection_records.unwrap_or_default(),
         log_matches,
         health_events,
         refresh_live_ms,
@@ -526,10 +527,16 @@ async fn logs(client: &Client) -> Result<String> {
     }
 }
 
-async fn timed<T>(future: impl Future<Output = Result<T>>) -> Result<(f64, T)> {
+/// A Read's Latency, or NaN When It Fails: a Slow or Failed Read Is a Finding, Never the End of the Run.
+async fn timed<T>(label: &str, future: impl Future<Output = Result<T>>) -> (f64, Option<T>) {
     let started = Instant::now();
-    let value = future.await?;
-    Ok((started.elapsed().as_secs_f64() * 1000.0, value))
+    match future.await {
+        Ok(value) => (started.elapsed().as_secs_f64() * 1000.0, Some(value)),
+        Err(error) => {
+            println!("Soak | {label} Failed After {:.1} s: {error}", started.elapsed().as_secs_f64());
+            (f64::NAN, None)
+        }
+    }
 }
 
 /// Plot Requests for Every Plot Card of the Document, as the Desktop Sends Them for a Live Execution.
