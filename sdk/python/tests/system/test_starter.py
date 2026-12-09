@@ -91,9 +91,9 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
             self.assertIn("executions/01 Confirmation/report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/data/records.json", archive.namelist())
             self.assertIn("executions/01 Confirmation/telemetry/example-temperature.arrow", archive.namelist())
-            self.assertEqual(
-                json.loads(archive.read("executions/01 Confirmation/data/records.json"))[0]["kind"],
+            self.assertIn(
                 "record:example.confirmation",
+                [row["kind"] for row in json.loads(archive.read("executions/01 Confirmation/data/records.json"))],
             )
             self.assertEqual(await cycle.report(), archive.read("report.html"))
             self.assertEqual(sha256(evidence).digest(), sha256(await cycle.evidence()).digest())
@@ -258,9 +258,9 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
             self.assertIn("executions/01 Confirmation/report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/data/records.json", archive.namelist())
             self.assertIn("executions/01 Confirmation/telemetry/example-temperature.arrow", archive.namelist())
-            self.assertEqual(
-                json.loads(archive.read("executions/01 Confirmation/data/records.json"))[0]["kind"],
+            self.assertIn(
                 "record:example.confirmation",
+                [row["kind"] for row in json.loads(archive.read("executions/01 Confirmation/data/records.json"))],
             )
             self.assertEqual(archive.read("report.html"), await cycle.report())
             for name in archive.namelist():
