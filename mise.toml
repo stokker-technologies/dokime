@@ -521,6 +521,20 @@ run = [
   '''{{vars.tools}} dokime_tools.test.run bench --category system --language rust{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}''',
 ]
 
+[tasks."bench:soak"]
+description = "Soak a Host and Plugin for Hours, Then Report Memory, Live Read Latency and Finalization"
+usage = '''
+flag "--duration <duration>" default="4h" help="Run Length, Such as 4h, 30m or 600s"
+flag "--interval <interval>" default="30s" help="Time Between Probes"
+flag "--channels <channels>" default="4" help="Telemetry Streams at 1 kHz"
+flag "--output <output>" help="Report Directory; target/soak/<start> by Default"
+'''
+run = [
+  "{{vars.tools}} dokime_tools.prepare.generated --profile bench",
+  "cargo build --locked --profile bench --package dokime-runtime --bin dokime-host --example soak",
+  "cargo run --locked --profile bench --package dokime-runtime --example soak -- --duration {{usage.duration}} --interval {{usage.interval}} --channels {{usage.channels}}{% if usage.output %} --output {{usage.output}}{% endif %}",
+]
+
 [tasks."test:typescript"]
 hide = true
 description = "Test TypeScript Layers"
