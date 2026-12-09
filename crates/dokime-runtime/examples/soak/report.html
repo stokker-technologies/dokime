@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dokime Soak Report</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f6f6f4;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e6e6e3;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #2c2c2c;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 32px; }
+main { max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 26px; margin: 0; }
+h2 { font-size: 19px; margin: 36px 0 0; }
+.subtitle { color: var(--text-secondary); margin: 2px 0 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.tile { background: var(--surface-1); border-radius: 10px; padding: 14px 16px; }
+.tile .label { color: var(--text-secondary); font-size: 12px; }
+.tile .value { font-size: 24px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .note { color: var(--text-secondary); font-size: 12px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(500px, 1fr)); gap: 12px; }
+.chart { background: var(--surface-1); border-radius: 10px; padding: 14px 16px 8px; position: relative; }
+.chart h3 { font-size: 14px; margin: 0; }
+.chart .unit { color: var(--text-secondary); font-size: 12px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+.legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+svg { width: 100%; height: auto; display: block; overflow: visible; }
+svg text { fill: var(--text-secondary); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-0); color: var(--text-primary); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 18%); display: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table { border-collapse: collapse; width: 100%; background: var(--surface-1); border-radius: 10px; overflow: hidden; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 10px; font-size: 12px; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--text-secondary); font-weight: 500; }
+tbody tr:nth-child(odd) { background: var(--surface-0); }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--text-secondary); }
+.scroll { overflow-x: auto; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="viz-root"><main id="root"></main></div>
+<script>
+const DATA = /*DATA*/null;
+const C = DATA.columns, S = DATA.summary;
+const root = document.getElementById("root");
+const hours = C.elapsed_s.map(v => v / 3600);
+const MB = v => v / 1e6;
+const fmt = (v, digits = 1) => v == null || Number.isNaN(v) ? "–" : v.toLocaleString(undefined, { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+// Growth per hour after a 10% warm-up, by least squares, so start-up allocation does not read as a leak.
+function slope(values) {
+  const start = Math.floor(values.length / 10), xs = hours.slice(start), ys = values.slice(start);
+  if (xs.length < 3) return NaN;
+  const mx = xs.reduce((a, b) => a + b) / xs.length, my = ys.reduce((a, b) => a + b) / ys.length;
+  let num = 0, den = 0;
+  xs.forEach((x, i) => { num += (x - mx) * (ys[i] - my); den += (x - mx) ** 2; });
+  return den ? num / den : NaN;
+}
+const last = values => values[values.length - 1];
+const el = (tag, attrs = {}, text) => { const e = document.createElement(tag); Object.assign(e, attrs); if (text != null) e.textContent = text; return e; };
+const svgEl = (tag, attrs) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+
+function section(title, subtitle) {
+  root.append(el("h2", {}, title), el("div", { className: "subtitle" }, subtitle));
+}
+function tiles(items) {
+  const row = el("div", { className: "tiles" });
+  for (const [label, value, note] of items) {
+    const tile = el("div", { className: "tile" });
+    tile.append(el("div", { className: "label" }, label), el("div", { className: "value" }, value), el("div", { className: "note" }, note || ""));
+    row.append(tile);
+  }
+  root.append(row);
+}
+
+function chart(container, title, unit, series) {
+  const card = el("div", { className: "chart" });
+  card.append(el("h3", {}, title), el("div", { className: "unit" }, unit));
+  if (series.length > 1) {
+    const legend = el("div", { className: "legend" });
+    series.forEach((s, i) => { const item = el("span"); const swatch = el("i"); swatch.style.background = `var(--series-${i + 1})`; item.append(swatch, s.name); legend.append(item); });
+    card.append(legend);
+  }
+  const W = 560, H = 200, L = 48, R = 76, T = 10, B = 24;
+  const xs = hours, xMax = Math.max(last(xs) || 1, 1e-9);
+  const yMax = Math.max(...series.flatMap(s => s.values.filter(Number.isFinite)), 1e-9) * 1.1;
+  const x = v => L + (v / xMax) * (W - L - R), y = v => T + (1 - v / yMax) * (H - T - B);
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": title });
+  for (let i = 0; i <= 4; i++) {
+    const v = (yMax / 4) * i;
+    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 }));
+    const label = svgEl("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }); label.textContent = fmt(v, v < 10 ? 1 : 0); svg.append(label);
+  }
+  for (let i = 0; i <= 4; i++) {
+    const v = (xMax / 4) * i;
+    const label = svgEl("text", { x: x(v), y: H - 6, "text-anchor": "middle" }); label.textContent = xMax < 1 ? `${fmt(v * 60, xMax < 1 / 6 ? 1 : 0)} min` : `${fmt(v, 1)} h`; svg.append(label);
+  }
+  const ends = [];
+  series.forEach((s, i) => {
+    const points = s.values.map((v, j) => Number.isFinite(v) ? `${x(xs[j])},${y(v)}` : null).filter(Boolean).join(" ");
+    svg.append(svgEl("polyline", { points, fill: "none", stroke: `var(--series-${i + 1})`, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    ends.push({ y: y(last(s.values) || 0), name: s.name });
+  });
+  // Direct End Labels, Nudged Apart So They Never Overlap.
+  ends.sort((a, b) => a.y - b.y).forEach((e, i, all) => { if (i && e.y - all[i - 1].y < 13) e.y = all[i - 1].y + 13; });
+  if (series.length > 1 && series.length <= 4) ends.forEach(e => { const t = svgEl("text", { x: W - R + 6, y: e.y + 4 }); t.textContent = e.name; t.style.fill = "var(--text-primary)"; svg.append(t); });
+  const cross = svgEl("line", { y1: T, y2: H - B, stroke: "var(--text-secondary)", "stroke-width": 1, visibility: "hidden" });
+  const dots = series.map((_, i) => svgEl("circle", { r: 4, fill: `var(--series-${i + 1})`, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }));
+  svg.append(cross, ...dots);
+  const hit = svgEl("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  svg.append(hit);
+  const tip = el("div", { className: "tip" });
+  hit.addEventListener("mousemove", event => {
+    const box = svg.getBoundingClientRect(), px = (event.clientX - box.left) * (W / box.width);
+    let j = 0; xs.forEach((v, k) => { if (Math.abs(x(v) - px) < Math.abs(x(xs[j]) - px)) j = k; });
+    cross.setAttribute("x1", x(xs[j])); cross.setAttribute("x2", x(xs[j])); cross.setAttribute("visibility", "visible");
+    dots.forEach((d, i) => { const v = series[i].values[j]; d.setAttribute("cx", x(xs[j])); d.setAttribute("cy", y(v || 0)); d.setAttribute("visibility", Number.isFinite(v) ? "visible" : "hidden"); });
+    tip.innerHTML = `<div>${fmt(C.elapsed_s[j] / 60, 1)} min</div>` + series.map(s => `<div>${s.name}: <b>${fmt(s.values[j], 1)}</b> ${unit}</div>`).join("");
+    tip.style.display = "block";
+    const cardBox = card.getBoundingClientRect();
+    tip.style.left = `${Math.min(event.clientX - cardBox.left + 12, cardBox.width - 180)}px`;
+    tip.style.top = `${event.clientY - cardBox.top + 12}px`;
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); dots.forEach(d => d.setAttribute("visibility", "hidden")); tip.style.display = "none"; });
+  card.append(svg, tip);
+  container.append(card);
+}
+function charts(specs) {
+  const grid = el("div", { className: "charts" });
+  for (const [title, unit, series] of specs) chart(grid, title, unit, series);
+  root.append(grid);
+}
+function table(headers, rows) {
+  const t = el("table"), head = el("tr");
+  headers.forEach(h => head.append(el("th", {}, h)));
+  const thead = el("thead"); thead.append(head); t.append(thead);
+  const body = t.appendChild(el("tbody"));
+  rows.forEach(r => { const tr = el("tr"); r.forEach(c => tr.append(el("td", {}, c))); body.append(tr); });
+  return t;
+}
+
+const F = S.finalize, R = S.after_restart, D = F.report_on_demand;
+// The Report Freezes at Seal; When It Never Lands the Driver Creates It on Demand, as a Download Would.
+const frozen = F.report_s != null ? [`${fmt(F.report_s, 2)} s`, "after the stop request"]
+  : D && D.create_s != null ? [`${fmt(D.create_s, 2)} s`, "did not freeze at seal; created on demand"]
+  : ["Failed", D && D.error ? D.error : "did not freeze at seal"];
+root.append(el("h1", {}, "Soak Report"));
+root.append(el("div", { className: "subtitle" }, `${fmt(S.duration_s / 3600, 2)} h on ${S.platform}, ${S.channels} telemetry channels at 1 kHz, sampled every ${fmt(S.interval_s, 0)} s`));
+tiles([
+  ["Host heap growth", `${fmt(MB(slope(C.host_private)), 1)} MB/h`, `${fmt(MB(C.host_private[0]), 0)} → ${fmt(MB(last(C.host_private)), 0)} MB private`],
+  ["Plugin heap growth", `${fmt(MB(slope(C.plugin_private)), 1)} MB/h`, `${fmt(MB(C.plugin_private[0]), 0)} → ${fmt(MB(last(C.plugin_private)), 0)} MB private`],
+  ["Storage growth", `${fmt(MB(slope(C.storage_bytes)), 0)} MB/h`, `${fmt(MB(S.storage.bytes), 0)} MB in ${S.storage.files} files`],
+  ["Whole-run refresh", `${fmt(last(C.refresh_all_ms), 0)} ms`, `started at ${fmt(C.refresh_all_ms[0], 0)} ms`],
+  ["Stop to sealed", `${fmt(F.sealed_s, 2)} s`, `closed after ${fmt(F.closed_s, 2)} s`],
+  ["Report frozen", ...frozen],
+  ["Host restart", R.error ? "Failed" : `${fmt(R.restart_s, 2)} s`, R.error || `shutdown took ${fmt(F.shutdown_s, 2)} s`],
+]);
+
+section("Memory", "Private bytes are the heap a leak grows; resident bytes are what the OS keeps in RAM.");
+charts([
+  ["Private memory", "MB", [{ name: "Host", values: C.host_private.map(MB) }, { name: "Plugin", values: C.plugin_private.map(MB) }]],
+  ["Resident memory", "MB", [{ name: "Host", values: C.host_resident.map(MB) }, { name: "Plugin", values: C.plugin_resident.map(MB) }]],
+  ["Handles", "open handles or descriptors", [{ name: "Host", values: C.host_handles }, { name: "Plugin", values: C.plugin_handles }]],
+  ["Threads", "threads", [{ name: "Host", values: C.host_threads }, { name: "Plugin", values: C.plugin_threads }]],
+]);
+
+section("Live reads", "What the execution page repeats while the run grows. The whole-run refresh ranks every row for medians, percentiles and box plots.");
+charts([
+  ["Plot refresh", "ms per Snapshots.List of every document plot", [{ name: "300 s window", values: C.refresh_live_ms }, { name: "Whole run", values: C.refresh_all_ms }]],
+  ["Statistics", "ms per Evidence.Statistics", [{ name: "Distance 10 Hz", values: C.statistics_distance_ms }, { name: "Telemetry 1 kHz", values: C.statistics_telemetry_ms }]],
+  ["Whole-run refresh by plot", "ms per plot, each listed alone", Object.keys(C).filter(n => n.startsWith("plot:")).map(n => ({ name: n.slice(5).replace(/^soak\./, ""), values: C[n] }))],
+  ["Records and execution", "ms per read", [{ name: "Connection records", values: C.records_ms }, { name: "Execution", values: C.execution_ms }]],
+]);
+
+section("Ingestion and storage", "Lag is how far stored rows trail wall time; a rising line means samples are dropped or queued.");
+charts([
+  ["Ingestion lag", "s behind wall time", [{ name: "Telemetry 1 kHz", values: C.telemetry_lag_s }, { name: "Distance 10 Hz", values: C.distance_lag_s }]],
+  ["Storage size", "MB", [{ name: "Storage", values: C.storage_bytes.map(MB) }]],
+  ["Storage files", "files", [{ name: "Storage", values: C.storage_files }]],
+  ["Evidence counts", "records", [{ name: "Connection records", values: C.connection_records }, { name: "Log matches", values: C.log_matches }, { name: "Health events", values: C.health_events }]],
+  ["Device log files", "files written by the plugin and followed by streams and observers", [{ name: "Device files", values: C.device_files }]],
+]);
+
+section("Finalization", "Seconds from the stop request, then reads against the sealed run and after a host restart.");
+root.append(table(["Phase", "Value"], [
+  ["Stop request answered", `${fmt(F.stop_s, 3)} s`],
+  ["Execution closed", `${fmt(F.closed_s, 3)} s`],
+  ["Execution sealed", `${fmt(F.sealed_s, 3)} s`],
+  ["Report frozen", frozen.join(", ")],
+  ["Host shutdown", `${fmt(F.shutdown_s, 3)} s`],
+  ["Host restart to listening", R.error || `${fmt(R.restart_s, 3)} s`],
+  ["Whole-run refresh after seal", `${fmt(S.after_seal.refresh_all_ms, 0)} ms`],
+  ["Telemetry statistics after seal", `${fmt(S.after_seal.statistics_telemetry_ms, 0)} ms`],
+  ["Whole-run refresh after restart", R.error ? "–" : `${fmt(R.refresh_all_ms, 0)} ms`],
+  ["Host private memory after seal", `${fmt(MB(S.after_seal.host_private), 0)} MB`],
+  ["Plugin private memory after seal", `${fmt(MB(S.after_seal.plugin_private), 0)} MB`],
+  ["Telemetry rows stored", S.after_seal.telemetry_rows.toLocaleString()],
+]));
+
+const details = el("details");
+details.append(el("summary", {}, "All samples"));
+const wrap = el("div", { className: "scroll" });
+const names = Object.keys(C);
+wrap.append(table(names, C.elapsed_s.map((_, i) => names.map(n => fmt(C[n][i], n.endsWith("_ms") || n.endsWith("_s") ? 1 : 0)))));
+details.append(wrap);
+root.append(details);
+</script>
+</body>
+</html>
