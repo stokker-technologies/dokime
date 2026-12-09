@@ -218,6 +218,16 @@ fn evaluate(predicate: &AnswerPredicate, values: &HashMap<String, Value>) -> Res
     Ok(Value { kind: Some(kind) })
 }
 
+/// The Evidence Kinds of the Records a Condition Tests.
+pub(crate) fn record_kinds(condition: &EvidenceCondition) -> Vec<String> {
+    use dokime_protocol::model::evidence_condition::Kind;
+    match condition.kind.as_ref() {
+        Some(Kind::All(group) | Kind::Any(group)) => group.conditions.iter().flat_map(record_kinds).collect(),
+        Some(Kind::Record(record)) => vec![format!("record:{}", record.kind)],
+        _ => Vec::new(),
+    }
+}
+
 fn condition_met(condition: &EvidenceCondition, snapshot: &ExecutionSnapshot) -> Result<bool> {
     use dokime_protocol::model::evidence_condition::Kind;
     Ok(match condition.kind.as_ref() {

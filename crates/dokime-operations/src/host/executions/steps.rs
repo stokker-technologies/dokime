@@ -17,7 +17,6 @@
 
 // Standard Library Imports
 use std::collections::HashMap;
-use std::num::NonZeroUsize;
 
 // Third Party Imports
 use harmos_protocol::model::{History, Position};
@@ -55,19 +54,19 @@ pub async fn handle(context: &Context, request: ExecutionsStepsRequest) -> Resul
         let position = store.resource_value(&request.name, "progress", request.at.as_ref())?.resolved_at;
         let mut fixed = store.cut(&request.name)?;
         fixed.frontier = position.sequence;
-        response_at(&store, &fixed, NonZeroUsize::new(context.settings.page_items).unwrap())
+        response_at(&store, &fixed)
     })
     .await
 }
 
-pub fn response_at(store: &Store, fixed: &ExecutionCut, page_items: NonZeroUsize) -> Result<ExecutionsStepsResponse> {
-    let snapshot = execution_state::evidence_at(store, fixed, page_items)?;
-    let origin =
-        snapshot.execution.origin.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Origin".into()))?;
+/// Steps Read Only Their Start, End and Failure Marks Through the Kind Index, Never the Execution's Whole Evidence.
+pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStepsResponse> {
+    let marked = store.evidence_of_kinds(&fixed.execution.identifier, &["step:start", "step:end", "step:failure"], fixed.frontier)?;
+    let origin = fixed.execution.origin.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Origin".into()))?;
     let case = execution_state::case(origin)?;
     // One Pass Marks Each Step's First Start, Last End and Any Failure.
     let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, bool)>::new();
-    for entry in &snapshot.evidence {
+    for entry in &marked {
         let mark = marks.entry(entry.step.as_str()).or_default();
         match entry.kind.as_str() {
             "step:start" if mark.0.is_none() => mark.0 = Some(entry.receipt_ns),
@@ -84,7 +83,7 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut, page_items: NonZeroUsize
         let status = match (started, finished) {
             (_, Some(_)) if failed => StepStatus::Failed,
             (_, Some(_)) => StepStatus::Passed,
-            (Some(_), None) if snapshot.state == ExecutionState::Sealed => StepStatus::Cancelled,
+            (Some(_), None) if fixed.state == ExecutionState::Sealed => StepStatus::Cancelled,
             (Some(_), None) => StepStatus::Running,
             (None, None) => StepStatus::Pending,
         };
@@ -116,7 +115,7 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut, page_items: NonZeroUsize
 mod tests {
     use std::error::Error;
 
-    use super::{NonZeroUsize, StepStatus, Store, response_at};
+    use super::{StepStatus, Store, response_at};
     use crate::host::executions::parameters;
     use dokime_protocol::host::ExecutionParameterSet;
     use dokime_protocol::model::{Metadata, Origin, PluginRun, Step, TestCase, Value, origin, value};
@@ -186,10 +185,9 @@ mod tests {
         let failed = store.cut(&execution.identifier)?;
 
         // Read Every Response Through Its Selected Cut, Across Bounded Pages
-        let page_items = NonZeroUsize::new(1).unwrap();
-        let pending_response = response_at(&store, &pending, page_items)?;
-        let running_response = response_at(&store, &running, page_items)?;
-        let failed_response = response_at(&store, &failed, page_items)?;
+        let pending_response = response_at(&store, &pending)?;
+        let running_response = response_at(&store, &running)?;
+        let failed_response = response_at(&store, &failed)?;
         assert_eq!(pending_response.steps[0].status, StepStatus::Pending as i32);
         assert!(pending_response.steps[0].started_at.is_none());
         assert_eq!(running_response.steps[0].status, StepStatus::Running as i32);

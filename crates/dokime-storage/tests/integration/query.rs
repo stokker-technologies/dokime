@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::num::NonZeroUsize;
 
 // Third Party Imports
 
@@ -76,13 +75,11 @@ fn step_boundaries_span_the_first_start_and_last_end_across_pages() -> Result<()
     let frontier = store.cut("execution")?.frontier;
 
     // Preserve Strict Membership and Inclusive Paged Upper Bounds
-    for limit in [NonZeroUsize::MIN, NonZeroUsize::new(3).unwrap()] {
-        assert_eq!(store.step_range("execution", "measure", frontier, limit)?, (positions[1], positions[7] - 1));
-        assert_eq!(store.step_range("execution", "open", frontier, limit)?, (positions[9], frontier));
-        assert_eq!(store.step_range("execution", "", frontier, limit)?, (0, frontier));
-        for step in ["missing", "unstarted"] {
-            assert!(matches!(store.step_range("execution", step, frontier, limit), Err(Error::Invalid(_))));
-        }
+    assert_eq!(store.step_range("execution", "measure", frontier)?, (positions[1], positions[7] - 1));
+    assert_eq!(store.step_range("execution", "open", frontier)?, (positions[9], frontier));
+    assert_eq!(store.step_range("execution", "", frontier)?, (0, frontier));
+    for step in ["missing", "unstarted"] {
+        assert!(matches!(store.step_range("execution", step, frontier), Err(Error::Invalid(_))));
     }
     for (index, position) in positions.iter().copied().enumerate() {
         assert_eq!(snapshot.step_contains("measure", position), (2..7).contains(&index));
@@ -93,7 +90,7 @@ fn step_boundaries_span_the_first_start_and_last_end_across_pages() -> Result<()
     }
 
     // Retained Pages Exclude Later Ends and Still Reject Not-Yet-Started Steps
-    assert_eq!(store.step_range("execution", "measure", positions[2], NonZeroUsize::MIN)?, (positions[1], positions[2]));
-    assert!(store.step_range("execution", "open", positions[8], NonZeroUsize::MIN).is_err());
+    assert_eq!(store.step_range("execution", "measure", positions[2])?, (positions[1], positions[2]));
+    assert!(store.step_range("execution", "open", positions[8]).is_err());
     Ok(())
 }

@@ -260,11 +260,7 @@ pub(super) async fn collect(
             ),
             inputs: Some(crate::host::executions::parameters::response_at(&reader, cut, host::ExecutionParameterSet::Inputs as i32)?),
             outputs: Some(crate::host::executions::parameters::response_at(&reader, cut, host::ExecutionParameterSet::Outputs as i32)?),
-            steps: Some(crate::host::executions::steps::response_at(
-                &reader,
-                cut,
-                NonZeroUsize::new(context.settings.page_items).unwrap(),
-            )?),
+            steps: Some(crate::host::executions::steps::response_at(&reader, cut)?),
             document: Some(document),
             plots: Some(plots::SnapshotsListResponse {
                 envelopes,
