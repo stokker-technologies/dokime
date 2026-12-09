@@ -49,6 +49,8 @@
     detailQuery: CycleSidebarState;
     selection: CycleSelection;
     onSelect: (selection: CycleSelection) => void;
+    /** The cycle row's title until the cycle's detail arrives. */
+    label?: string;
     /** The executions a pending prompt waits on. */
     inputNeeded?: ReadonlySet<string>;
   } & (
@@ -158,7 +160,7 @@
   import { focusWindowRow, observeRowWindow, rowWindow, ROW_WINDOW_THRESHOLD, type RowWindowMeasurements } from "../../lib/row-window";
   import { cn } from "../../lib/utils";
 
-  let { detailQuery, followActive, actions, inputNeeded, live, onSelect, selection }: CycleSidebarCasesViewProps = $props();
+  let { detailQuery, followActive, actions, inputNeeded, label, live, onSelect, selection }: CycleSidebarCasesViewProps = $props();
   let expanded = $state(true);
   let list = $state<HTMLUListElement>();
   let measurements = $state.raw<RowWindowMeasurements>({ pitch: null, offset: 0, height: 0 });
@@ -175,6 +177,8 @@
   const windowed = $derived(rows.length >= ROW_WINDOW_THRESHOLD);
   const slice = $derived(rowWindow(rows.length, measurements.pitch, measurements.offset, measurements.height));
   const sealed = $derived(sealedCaseCount(cases));
+  const title = $derived(plan?.test_cycle.title ?? label ?? "");
+  const selected = $derived(selectedKey === null);
 
   $effect(() => {
     if (windowed && list) {
@@ -359,78 +363,81 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role (Tree Items Are List Rows) -->
 <ul aria-label="Cycle Executions" class="grid min-w-0 content-start gap-px" onkeydown={onKeyDown} role="tree">
-  {#if plan}
-    {@const cycle = plan.test_cycle}
-    {@const selected = selectedKey === null}
-    <li
-      aria-expanded={expanded}
-      aria-label={`${cycle.title}, ${cycleState(cycle.phase, cycle.status, false).label}`}
-      aria-level={1}
-      aria-selected={selected}
-      class="grid min-w-0 gap-px [&:focus-visible>div]:ring-2 [&:focus-visible>div]:ring-ring"
-      data-level="overview"
-      role="treeitem"
-      tabindex={selected ? 0 : -1}
-    >
-      <div class={cn(ROW_GRID, rowTone(selected))}>
-        <Button
-          variant="plain"
-          size="inline"
-          aria-label={expanded ? "Collapse Executions" : "Expand Executions"}
-          class="grid size-5 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
-          onclick={() => {
-            expanded = !expanded;
-          }}
-          tabindex={-1}
-        >
-          {#if expanded}
-            <ChevronDown class="size-4" />
-          {:else}
-            <ChevronRight class="size-4" />
-          {/if}
-        </Button>
-        {@render statusGlyph(cycleGlyph(cycle.phase, cycle.status, (inputNeeded?.size ?? 0) > 0))}
-        <Button
-          variant="plain"
-          size="inline"
-          class="min-w-0 truncate text-left text-sm font-medium"
-          data-tree-select
-          onclick={() => onSelect({ view: "cycle" })}
-          tabindex={-1}
-          title={cycle.title}
-        >
-          {cycle.title}
-        </Button>
+  <!-- The cycle row never waits on the cycle's detail: a slow or failed read only holds back its cases. -->
+  <li
+    aria-expanded={expanded}
+    aria-label={plan ? `${title}, ${cycleState(plan.test_cycle.phase, plan.test_cycle.status, false).label}` : title}
+    aria-level={1}
+    aria-selected={selected}
+    class="grid min-w-0 gap-px [&:focus-visible>div]:ring-2 [&:focus-visible>div]:ring-ring"
+    data-level="overview"
+    role="treeitem"
+    tabindex={selected ? 0 : -1}
+  >
+    <div class={cn(ROW_GRID, rowTone(selected))}>
+      <Button
+        variant="plain"
+        size="inline"
+        aria-label={expanded ? "Collapse Executions" : "Expand Executions"}
+        class="grid size-5 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
+        onclick={() => {
+          expanded = !expanded;
+        }}
+        tabindex={-1}
+      >
+        {#if expanded}
+          <ChevronDown class="size-4" />
+        {:else}
+          <ChevronRight class="size-4" />
+        {/if}
+      </Button>
+      {#if plan}
+        {@render statusGlyph(cycleGlyph(plan.test_cycle.phase, plan.test_cycle.status, (inputNeeded?.size ?? 0) > 0))}
+      {:else}
         <span aria-hidden="true"></span>
+      {/if}
+      <Button
+        variant="plain"
+        size="inline"
+        class="min-w-0 truncate text-left text-sm font-medium"
+        data-tree-select
+        onclick={() => onSelect({ view: "cycle" })}
+        tabindex={-1}
+        {title}
+      >
+        {title}
+      </Button>
+      <span aria-hidden="true"></span>
+      {#if plan}
         <span class="text-right text-xs text-muted-foreground tabular-nums" title={`${sealed} of ${cases.length} Cases Sealed`}
           >{sealed}/{cases.length}</span
         >
-      </div>
-      {#if expanded}
-        <ul class="grid min-w-0 gap-px" bind:this={list} role="group">
-          {#if detailQuery.isError}
-            <li role="none">
-              <ErrorCard failure={failureOf(detailQuery.error, "Cases Unavailable")} onRetry={() => detailQuery.refetch?.()} />
-            </li>
-          {:else if !rows.length}
-            {@render notice("No Cases", "This cycle has no cases yet.", live ? actions?.addCases : undefined)}
-          {:else}
-            {#if slice.before}
-              <li aria-hidden="true" style:height={`${slice.before}px`}></li>
-            {/if}
-            {#each rows.slice(slice.first, slice.last) as row, offset (row.key)}
-              {@render executionRow(row, slice.first + offset, cycle.phase === "active")}
-            {/each}
-            {#if slice.after}
-              <li aria-hidden="true" style:height={`${slice.after}px`}></li>
-            {/if}
-          {/if}
-        </ul>
+      {:else}
+        <span aria-hidden="true"></span>
       {/if}
-    </li>
-  {:else if detailQuery.isError}
-    <li role="none"><ErrorCard failure={failureOf(detailQuery.error, "Cycle Unavailable")} onRetry={() => detailQuery.refetch?.()} /></li>
-  {:else}
-    {@render notice("Loading", "Reading this cycle's cases.")}
-  {/if}
+    </div>
+    {#if expanded}
+      <ul class="grid min-w-0 gap-px" bind:this={list} role="group">
+        {#if detailQuery.isError}
+          <li role="none">
+            <ErrorCard failure={failureOf(detailQuery.error, "Cases Unavailable")} onRetry={() => detailQuery.refetch?.()} />
+          </li>
+        {:else if !plan}
+          {@render notice("Loading", "Reading this cycle's cases.")}
+        {:else if !rows.length}
+          {@render notice("No Cases", "This cycle has no cases yet.", live ? actions?.addCases : undefined)}
+        {:else}
+          {#if slice.before}
+            <li aria-hidden="true" style:height={`${slice.before}px`}></li>
+          {/if}
+          {#each rows.slice(slice.first, slice.last) as row, offset (row.key)}
+            {@render executionRow(row, slice.first + offset, plan.test_cycle.phase === "active")}
+          {/each}
+          {#if slice.after}
+            <li aria-hidden="true" style:height={`${slice.after}px`}></li>
+          {/if}
+        {/if}
+      </ul>
+    {/if}
+  </li>
 </ul>
