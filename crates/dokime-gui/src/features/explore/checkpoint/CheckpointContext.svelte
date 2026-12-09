@@ -65,7 +65,7 @@
     {/if}
     {#each context.prompts as view (view.prompt?.promptId)}
       {@const prompt = required(view.prompt, "Open a checkpoint with captured prompt values")}
-      <div class="rounded border p-2">
+      <div class="border-t pt-2">
         <p>{prompt.definition?.metadata?.label || prompt.promptId}</p>
         <pre class="overflow-auto whitespace-pre-wrap break-all text-xs">{formatStructured(nativeValuesToJson(prompt.values?.values))}</pre>
       </div>

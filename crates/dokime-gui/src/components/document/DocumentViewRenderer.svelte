@@ -4,7 +4,7 @@
   import type { DocumentViewCard, DocumentViewNode, DocumentViewPayload, Metadata } from "../../lib/types";
 
   export type DocumentBlockChrome = "normal" | "embedded" | "flat";
-  export type DocumentSectionChrome = "plain" | "grouped" | "card";
+  export type DocumentSectionChrome = "plain" | "grouped";
 
   export type DocumentViewRendererProps = {
     document: DocumentViewPayload | null | undefined;
@@ -89,8 +89,7 @@
   parent: Metadata | null,
   foldedSectionId?: string,
 )}
-  {@const selectedChrome = cardChrome(card)}
-  {@const chrome = sectionChrome === "card" && selectedChrome === "normal" ? "embedded" : selectedChrome}
+  {@const chrome = cardChrome(card)}
   {@const eyebrow = card.kind === "telemetry_context" ? "Telemetry" : card.kind.replaceAll("_", " ")}
   {@const useCardAction = cardAction && (hasCardAction?.(card) ?? true)}
   {@const spans = documentCardLayoutAttributes(card.layout)}
@@ -157,16 +156,24 @@
       {@const children = visibleNodes(node.children)}
       {@const chrome = sectionChrome === "plain" && node.metadata.tags?.includes("chrome:grouped") ? "grouped" : sectionChrome}
       {#if children.length || node.unavailable || node.loading}
-        {#snippet heading()}
-          <div class={sectionHeading}>
-            <h4 class="document-section-title truncate">{node.metadata.label}</h4>
-            {@render sectionControl(node.metadata.identifier)}
-          </div>
-          {#if node.metadata.description}
-            <p class={descriptionStyle}>{node.metadata.description}</p>
-          {/if}
-        {/snippet}
-        {#snippet content()}
+        <section
+          class={cn(
+            "col-span-full grid min-w-0",
+            chrome === "grouped"
+              ? "gap-4 rounded-lg border border-border/70 border-l-4 border-l-primary/70 bg-muted/15 px-4 py-3"
+              : "gap-3",
+          )}
+          data-section-id={node.metadata.identifier}
+        >
+          <header class="grid min-w-0 gap-1">
+            <div class={sectionHeading}>
+              <h4 class="document-section-title truncate">{node.metadata.label}</h4>
+              {@render sectionControl(node.metadata.identifier)}
+            </div>
+            {#if node.metadata.description}
+              <p class={descriptionStyle}>{node.metadata.description}</p>
+            {/if}
+          </header>
           {#if node.unavailable}
             <ErrorCard failure={failureOf(node.unavailable, node.metadata.label)} {onRetry} />
           {:else if node.loading}
@@ -181,38 +188,7 @@
               {/each}
             </div>
           {/if}
-        {/snippet}
-        {#if chrome === "card"}
-          <div
-            class="group/card col-span-full flex flex-col overflow-hidden border-t border-border bg-transparent text-sm text-card-foreground"
-            data-slot="card"
-            data-size="default"
-            data-section-id={node.metadata.identifier}
-          >
-            <div
-              class="group/card-header @container/card-header grid auto-rows-min items-start gap-1 border-b px-4 py-3 [.border-b]:pb-4"
-              data-slot="card-header"
-            >
-              {@render heading()}
-            </div>
-            <div class="grid gap-4 p-4" data-slot="card-content">{@render content()}</div>
-          </div>
-        {:else}
-          <section
-            class={cn(
-              "col-span-full grid min-w-0",
-              chrome === "grouped"
-                ? "gap-4 rounded-lg border border-border/70 border-l-4 border-l-primary/70 bg-muted/15 px-4 py-3"
-                : "gap-3",
-            )}
-            data-section-id={node.metadata.identifier}
-          >
-            <header class={cn("grid min-w-0 gap-1", chrome === "grouped" && "border-b border-border/60 pb-2")}>
-              {@render heading()}
-            </header>
-            {@render content()}
-          </section>
-        {/if}
+        </section>
       {/if}
     {/if}
   {/if}

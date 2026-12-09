@@ -50,9 +50,9 @@
     {#each identified(query.data.records) as { row, record } (`${row.epoch}:${record.sequence.toString()}:${record.recordId}`)}
       {@const text = nativeRecordText(record, row.decoded)}
       {@const message = record.message ?? record.error?.message ?? ""}
-      <details class="min-w-0 rounded border p-2 text-sm">
+      <details class="min-w-0 border-t pt-2 text-sm first-of-type:border-t-0 first-of-type:pt-0">
         <summary class="cursor-pointer break-words">
-          <span class="text-muted-foreground"> {text.timestamp} · {text.severity} · {row.epoch} </span>
+          <span class="text-muted-foreground"> {text.timestamp} · {text.severity} </span>
           <span class="block font-medium">{record.recordType || "Record"}</span>
           {message.slice(0, GUI_ERROR_PREVIEW_CHARS)}
         </summary>

@@ -77,7 +77,7 @@
       {:else if variant?.case === "metrics"}
         <div class="grid gap-3 px-4 py-3 sm:grid-cols-2 lg:grid-cols-3">
           {#each variant.value.items ?? [] as item (item.label)}
-            <div class="min-w-0 rounded-lg border bg-muted/20 px-3 py-2">
+            <div class="min-w-0">
               <div class="truncate text-xs text-muted-foreground">{item.label}</div>
               <div class="mt-1 flex items-baseline gap-1">
                 <span class="truncate text-lg font-semibold">{item.value}</span>

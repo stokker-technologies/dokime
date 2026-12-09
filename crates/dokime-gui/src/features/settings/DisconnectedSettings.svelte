@@ -20,8 +20,8 @@
   const sections = SETTINGS_SECTIONS.filter((item) => item.id === "backends" || item.id === "appearance");
 </script>
 
-<main class="flex h-dvh flex-col bg-background p-2">
-  <div class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card">
+<main class="flex h-dvh flex-col bg-background">
+  <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
     <PanelHeader title="Settings" onBack={close}>
       {#snippet actions()}
         <DropdownMenu.Root>
@@ -42,7 +42,7 @@
           <Button variant="outline" aria-pressed={section === item.id} onclick={() => (section = item.id)}>{item.label}</Button>
         {/each}
       </nav>
-      <div class="grid w-full min-w-0 grid-cols-12 content-start gap-4 [&>*]:col-span-12">
+      <div class="grid w-full min-w-0 grid-cols-12 content-start gap-6 [&>*]:col-span-12">
         {#if section === "backends"}
           <BackendsTable {owner} />
         {:else}

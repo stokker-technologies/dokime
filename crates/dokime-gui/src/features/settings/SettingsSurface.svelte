@@ -71,7 +71,7 @@
   {/if}
   {#if showSection}
     <div class="min-w-0 flex-1 p-4">
-      <div class="grid w-full min-w-0 grid-cols-12 content-start gap-4 [&>*]:col-span-12">
+      <div class="grid w-full min-w-0 grid-cols-12 content-start gap-6 [&>*]:col-span-12">
         {#if section === "backends"}
           <BackendsTable {owner} />
         {:else if section === "engine"}

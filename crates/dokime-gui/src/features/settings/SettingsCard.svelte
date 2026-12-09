@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { cn } from "../../lib/utils";
+  import Section from "../../components/ui/Section.svelte";
 
   let {
     title,
@@ -20,24 +20,12 @@
   } = $props();
 </script>
 
-<section class={cn("flex min-w-0 flex-col overflow-hidden border-t bg-transparent", style)}>
-  {#if title || description}
-    <header class="flex items-center justify-between gap-4 border-b px-4 py-3">
-      <div>
-        {#if title}
-          <h2 class="text-sm font-semibold">{title}</h2>
-        {/if}
-        {#if description}
-          <p class="mt-1 text-xs text-muted-foreground">{description}</p>
-        {/if}
-      </div>
-      {#if actions}
-        <div class="flex shrink-0 flex-wrap items-center gap-2">{@render actions()}</div>
-      {/if}
-    </header>
-  {/if}
-  <div class="flex-1 divide-y">{@render children()}</div>
-  {#if footer}
-    <footer class="border-t px-4 py-3">{@render footer()}</footer>
-  {/if}
-</section>
+<!-- One Settings Section: Its Title Above, Its Rows in One Card. -->
+<Section {title} {description} {actions} class={style}>
+  <div class="flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card text-card-foreground">
+    <div class="flex-1 divide-y">{@render children()}</div>
+    {#if footer}
+      <footer class="border-t px-4 py-3">{@render footer()}</footer>
+    {/if}
+  </div>
+</Section>

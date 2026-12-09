@@ -72,10 +72,10 @@
 
 <SettingsCard title="Bootstrap Paths" description="Paths are selected at startup.">
   {#if query.isPending}
-    <p role="status" class="text-sm text-muted-foreground">Loading Paths…</p>
+    <p role="status" class="px-4 py-3 text-sm text-muted-foreground">Loading Paths…</p>
   {/if}
   {#if query.error}
-    <ErrorCard failure={failureOf(query.error, "Data Unavailable")} />
+    <div class="p-4"><ErrorCard failure={failureOf(query.error, "Data Unavailable")} /></div>
   {/if}
   {#if paths}
     {#each pathFields as field (field.key)}

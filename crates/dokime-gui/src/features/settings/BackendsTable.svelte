@@ -8,6 +8,7 @@
   import ErrorCard from "../../components/ErrorCard.svelte";
   import Button from "../../components/ui/Button.svelte";
   import DialogContent from "../../components/ui/DialogContent.svelte";
+  import Section from "../../components/ui/Section.svelte";
   import SortableTableHeader from "../../components/ui/SortableTableHeader.svelte";
   import Table from "../../components/ui/Table.svelte";
   import { nextTableOrder, orderTableRows, type TableOrder } from "../../components/ui/table-order";
@@ -100,85 +101,80 @@
   }
 </script>
 
-<div
-  data-slot="data-table"
-  class="grid w-full min-w-0 content-start overflow-hidden rounded-lg border bg-card text-left text-card-foreground"
->
-  <header class="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-    <div class="min-w-48 flex-1">
-      <h2 class="text-sm font-semibold">Saved Backends</h2>
-      <p class="mt-1 text-xs text-muted-foreground">Import a pairing file or connect to a saved host.</p>
-    </div>
+<Section title="Saved Backends" description="Import a pairing file or connect to a saved host.">
+  {#snippet actions()}
     <Button bind:ref={importButton} size="sm" disabled={busy} onclick={importRemote}>Import Remote</Button>
-  </header>
-  <Table aria-label="Saved Backends" class="table-fixed" aria-busy={loading}>
-    <thead class="border-b bg-muted/50 text-left">
-      <tr>
-        {#each columns as column (column.key)}
-          <SortableTableHeader
-            class={cell}
-            label={column.label}
-            direction={order?.column === column.key ? order.direction : undefined}
-            onclick={() => (order = nextTableOrder(order, column.key))}
-          />
-        {/each}
-        <th scope="col" class={[cell, "h-(--list-row-height) font-medium"]}>Actions</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y">
-      {#if error && !deleting}
+  {/snippet}
+  <div data-slot="data-table" class="w-full min-w-0 overflow-hidden rounded-lg border bg-card text-left text-card-foreground">
+    <Table aria-label="Saved Backends" class="table-fixed" aria-busy={loading}>
+      <thead class="border-b bg-muted/50 text-left">
         <tr>
-          <td colspan={4} class="px-4 py-3">
-            <ErrorCard failure={failureOf(error, "Backend Registry Failed")} onRetry={loadRegistry} retryDisabled={busy} />
-          </td>
+          {#each columns as column (column.key)}
+            <SortableTableHeader
+              class={cell}
+              label={column.label}
+              direction={order?.column === column.key ? order.direction : undefined}
+              onclick={() => (order = nextTableOrder(order, column.key))}
+            />
+          {/each}
+          <th scope="col" class={[cell, "h-(--list-row-height) font-medium"]}>Actions</th>
         </tr>
-      {/if}
-      {#each profiles as profile (profile.identifier)}
-        <tr
-          data-row-id={profile.identifier}
-          class="h-(--list-row-height) cursor-pointer hover:bg-muted/50"
-          {@attach (row) => activateTableRow(row, () => connect(profile.identifier))}
-        >
-          <td class={cell}>
-            <Button
-              variant="plain"
-              size="inline"
-              class="block w-full min-w-0 truncate text-left"
-              disabled={busy}
-              onclick={() => connect(profile.identifier)}
-            >
-              {profile.identifier}
-            </Button>
-          </td>
-          <td class={[cell, "truncate"]}>{profile.label}</td>
-          <td class={[cell, "truncate"]} title={profile.endpoint}>{profile.endpoint}</td>
-          <td class={cell}>
-            <TableRowActions primary="Connect" label={profile.identifier} disabled={busy} onSelect={() => connect(profile.identifier)}>
-              {#snippet icon()}
-                <Plug />
-              {/snippet}
-              <DropdownMenu.Item
-                class="cursor-default rounded-lg px-2 py-1 text-sm text-destructive outline-none data-highlighted:bg-destructive/10 data-disabled:opacity-50"
-                disabled={busy}
-                onSelect={() => (deleting = profile.identifier)}
-              >
-                Delete
-              </DropdownMenu.Item>
-            </TableRowActions>
-          </td>
-        </tr>
-      {:else}
-        {#if !error}
+      </thead>
+      <tbody class="divide-y">
+        {#if error && !deleting}
           <tr>
-            <td colspan={4} class="h-24 px-4 text-center text-muted-foreground">
-              <span role={loading ? "status" : undefined}>{loading ? "Loading Rows…" : "No Saved Backends"}</span>
+            <td colspan={4} class="px-4 py-3">
+              <ErrorCard failure={failureOf(error, "Backend Registry Failed")} onRetry={loadRegistry} retryDisabled={busy} />
             </td>
           </tr>
         {/if}
-      {/each}
-    </tbody>
-  </Table>
-</div>
+        {#each profiles as profile (profile.identifier)}
+          <tr
+            data-row-id={profile.identifier}
+            class="h-(--list-row-height) cursor-pointer hover:bg-muted/50"
+            {@attach (row) => activateTableRow(row, () => connect(profile.identifier))}
+          >
+            <td class={cell}>
+              <Button
+                variant="plain"
+                size="inline"
+                class="block w-full min-w-0 truncate text-left"
+                disabled={busy}
+                onclick={() => connect(profile.identifier)}
+              >
+                {profile.identifier}
+              </Button>
+            </td>
+            <td class={[cell, "truncate"]}>{profile.label}</td>
+            <td class={[cell, "truncate"]} title={profile.endpoint}>{profile.endpoint}</td>
+            <td class={cell}>
+              <TableRowActions primary="Connect" label={profile.identifier} disabled={busy} onSelect={() => connect(profile.identifier)}>
+                {#snippet icon()}
+                  <Plug />
+                {/snippet}
+                <DropdownMenu.Item
+                  class="cursor-default rounded-lg px-2 py-1 text-sm text-destructive outline-none data-highlighted:bg-destructive/10 data-disabled:opacity-50"
+                  disabled={busy}
+                  onSelect={() => (deleting = profile.identifier)}
+                >
+                  Delete
+                </DropdownMenu.Item>
+              </TableRowActions>
+            </td>
+          </tr>
+        {:else}
+          {#if !error}
+            <tr>
+              <td colspan={4} class="h-24 px-4 text-center text-muted-foreground">
+                <span role={loading ? "status" : undefined}>{loading ? "Loading Rows…" : "No Saved Backends"}</span>
+              </td>
+            </tr>
+          {/if}
+        {/each}
+      </tbody>
+    </Table>
+  </div>
+</Section>
 
 <Dialog.Root
   open={deleting !== null}

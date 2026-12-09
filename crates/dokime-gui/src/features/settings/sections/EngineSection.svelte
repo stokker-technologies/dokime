@@ -82,7 +82,7 @@
     <p role="status" class="px-4 py-3 text-sm text-muted-foreground">Loading Stream Settings…</p>
   {/if}
   {#if query.error}
-    <ErrorCard failure={failureOf(query.error, "Stream Settings Unavailable")} />
+    <div class="p-4"><ErrorCard failure={failureOf(query.error, "Stream Settings Unavailable")} /></div>
   {/if}
   {#if values}
     {#each fields as field (field.key)}
