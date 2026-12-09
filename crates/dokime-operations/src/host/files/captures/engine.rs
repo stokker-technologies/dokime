@@ -146,11 +146,16 @@ impl Capture {
         // The Call Already Took the First Pass, So the Next Runs One Interval Later.
         let mut ticks = tokio::time::interval_at(Instant::now() + interval, interval);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        // A Quiet Source Appends Nothing, So Its Growing Artifacts Renew Their Writers Between Appends.
+        let renewal = growing::renewal_interval();
+        let mut renewals = tokio::time::interval_at(Instant::now() + renewal, renewal);
+        renewals.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 () = stopped(&mut stop) => break,
                 changed = changes.changed() => if changed.is_err() || host.shutting_down() { break },
                 _ = ticks.tick() => self.live().await,
+                _ = renewals.tick() => self.renew().await,
             }
         }
         self.finish().await
@@ -167,6 +172,13 @@ impl Capture {
                 tracing::warn!(execution = %self.execution, %error, "File Capture Pass Failed; Retrying Every Interval");
             }
             _ => {}
+        }
+    }
+    async fn renew(&mut self) {
+        for artifact in self.files.values_mut().filter_map(|tracked| tracked.artifact.as_mut()) {
+            if let Err(error) = artifact.keep_alive().await {
+                tracing::warn!(execution = %self.execution, %error, "Renew Streamed Artifact; Storage May Abandon It While Its Source Is Quiet");
+            }
         }
     }
     async fn finish(mut self) -> CapturesStopResponse {
