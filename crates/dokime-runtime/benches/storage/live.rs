@@ -253,15 +253,14 @@ pub(super) fn benchmark(criterion: &mut Criterion, executor: &Runtime, times: &r
     group.sampling_mode(SamplingMode::Flat);
     let mut live = None;
     for minutes in MINUTES {
-        for (case, window_s) in [("window", Some(WINDOW_S)), ("all", None)] {
+        for (case, requests) in [("window", requests(Some(WINDOW_S))), ("all", requests(None)), ("streams", streams_plot())] {
             boundary(
                 &format!("Live Plot Refresh, {minutes} min ({case})"),
-                "open execution: three 1 kHz telemetry streams, eight 10 Hz status streams, Wi-Fi scans and records saved every 5 s with 2 s pending; one Snapshots.List of the document's 15 plots at the desktop's point budget over a 300 s window or all samples; 5 s more capture before each refresh, excluded",
+                "open execution: three 1 kHz telemetry streams, eight 10 Hz status streams, Wi-Fi scans and records saved every 5 s with 2 s pending; one Snapshots.List of the document's 15 plots at the desktop's point budget over a 300 s window or all samples, or of one time series drawing the three telemetry streams over a 300 s window; 5 s more capture before each refresh, excluded",
             );
             group.bench_function(format!("{case}/{minutes}min"), |b| {
                 let live = live.get_or_insert_with(Live::new);
                 live.grow(minutes);
-                let requests = requests(window_s);
                 b.iter_custom(|iterations| {
                     let mut elapsed = Duration::ZERO;
                     for _ in 0..iterations {
@@ -380,6 +379,26 @@ fn signal_plots(signals: Range<usize>, refresh: usize) -> Vec<PlotRequest> {
 fn views(root: &Path) -> i64 {
     let database = rusqlite::Connection::open(root.join("storage.sqlite3")).unwrap();
     database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%'", [], |row| row.get(0)).unwrap()
+}
+
+/// One Live Time Series Drawing Every Telemetry Stream, Which Must Refresh as Fast as a Single-Stream One.
+fn streams_plot() -> Vec<PlotRequest> {
+    let scope = EvidenceScope {
+        execution_id: Some("execution".into()),
+        cycle_id: Some("cycle".into()),
+        ..Default::default()
+    };
+    let declared = (1..reports::TELEMETRY)
+        .fold(Plot::time_series(FieldReference::new("telemetry.0").field("value")), |plot, index| {
+            plot.y(FieldReference::new(format!("telemetry.{index}")).field("value"))
+        })
+        .message;
+    vec![PlotRequest {
+        plot_id: Some("telemetry.streams".into()),
+        max_points: Some(POINTS),
+        window_s: Some(WINDOW_S),
+        ..plot::request(&declared, scope).unwrap()
+    }]
 }
 
 /// The Document's Plots as the Desktop Requests Them While an Execution Runs.

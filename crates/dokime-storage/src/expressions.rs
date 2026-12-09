@@ -211,16 +211,7 @@ impl Store {
             let right = match field.as_deref() {
                 // A Stream Sampled at Records Is Sought at Each Base Instant, Never Read Through Its History.
                 Some(present) => self.sampled_table(cut, &other, &base, selection.through, &fields, present)?,
-                None => self.source_table(
-                    cut,
-                    &other,
-                    BatchSelection {
-                        after: 0,
-                        start_ns: i64::MIN,
-                        ..selection
-                    },
-                    &fields,
-                )?,
+                None => self.windowed_table(cut, &other, selection, &fields)?,
             };
             let name = format!("_joined{}", evaluation.attached.len());
             base = align(self, cut, &base, &right, &name)?;
@@ -316,6 +307,50 @@ impl Store {
             })
             .collect();
         Ok(table.transform(&Transform::Sort(Sort { keys }), &mut || Ok(()))?)
+    }
+    /// A Joined Source's Rows Within the Selection's Window, After Its Last Row Before the Window, Which Is All an
+    /// At-or-Before Join of the Window Can Pair; a Stream's Earlier History Is Never Read.
+    fn windowed_table(&self, cut: &ExecutionCut, source: &Source, selection: BatchSelection<'_>, fields: &[String]) -> Result<Table> {
+        let whole = BatchSelection {
+            after: 0,
+            start_ns: i64::MIN,
+            ..selection
+        };
+        if source.0 || selection.start_ns == i64::MIN {
+            return self.source_table(cut, source, whole, fields);
+        }
+        let mut found = None::<(i64, u64, RecordBatch)>;
+        self.ordered_batches(
+            BatchSelection {
+                execution: &cut.execution.identifier,
+                stream: &source.1,
+                end_ns: selection.start_ns - 1,
+                ..whole
+            },
+            fields,
+            true,
+            |batch, _| {
+                let times = storage_column::<Int64Array>(&batch, "source_ns")?;
+                let positions = storage_column::<UInt64Array>(&batch, "position")?;
+                for row in 0..batch.num_rows() {
+                    let key = (times.value(row), positions.value(row));
+                    if found.as_ref().is_none_or(|(time, position, _)| key > (*time, *position)) {
+                        found = Some((key.0, key.1, batch.slice(row, 1)));
+                    }
+                }
+                // Only a Chunk Reaching the Row Found Can Hold a Later One.
+                Ok(found.as_ref().map_or(i64::MIN, |(time, ..)| *time))
+            },
+        )?;
+        let window = self.source_table(cut, source, BatchSelection { after: 0, ..selection }, fields)?;
+        let Some((.., row)) = found else { return Ok(window) };
+        let mut writer = TableWriter::new(window.schema())?;
+        writer.push(&row, &mut || Ok(()))?;
+        let mut reader = window.reader()?;
+        while let Some(batch) = reader.next(&mut || Ok(()))? {
+            writer.push(&batch, &mut || Ok(()))?;
+        }
+        Ok(writer.finish()?)
     }
     /// A Stream's Last Row Holding `present` at or Before Each Instant of `base`, in Time Order.
     ///

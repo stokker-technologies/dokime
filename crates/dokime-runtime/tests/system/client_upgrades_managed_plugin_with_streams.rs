@@ -132,7 +132,18 @@ fn client_upgrades_managed_plugin_with_streams() -> Result<(), Box<dyn Error>> {
             drop(watching);
             let refused = &duplicate.failure.as_ref().unwrap().message;
             assert!(refused.contains("already registered") || refused.contains("belongs to another plugin"), "{refused}");
-            client.plugins.delete(duplicate.name, duplicate.revision).await?;
+            // Windows Holds the Refused Process's Folder Briefly After It Exits; the Delete Asks to Be Retried Until Then.
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+            loop {
+                let entry = client.plugins.get("thermal_copy").await?.entry.unwrap();
+                match client.plugins.delete(entry.name, entry.revision).await {
+                    Ok(_) => break,
+                    Err(error) if format!("{error:?}").contains("installation_in_use") && tokio::time::Instant::now() < deadline => {
+                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
 
             // Upgrading the Installed Entry Keeps Its Streams and Recorded Evidence
             let stopped = client.plugins.set("thermal", PluginValue { enabled: false }, installed.revision).await?.entry.unwrap();
