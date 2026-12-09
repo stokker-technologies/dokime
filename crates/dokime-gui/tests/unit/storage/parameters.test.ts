@@ -34,7 +34,7 @@ const fixture = vi.hoisted(() => {
       removeItem: (key: string) => values.delete(key),
     },
   });
-  return { values, read: vi.fn(async () => ({ interval_window_ms: 100, interval_lag_windows: 10 })), write: vi.fn() };
+  return { values, read: vi.fn(async () => ({})), write: vi.fn() };
 });
 
 /* === Entry Point === */
@@ -57,7 +57,7 @@ test("Typed Remembered Parameters", () => {
 
 test("Unified Desktop Settings Supply Remembered Parameters", async () => {
   const parameters = { template: { voltage: { raw: "115", valueType: "int", unit: "V" } } };
-  const saved = { interval_window_ms: 100, interval_lag_windows: 10, parameters };
+  const saved = { parameters };
   fixture.read.mockResolvedValue(saved);
   fixture.values.set(PARAMETER_OVERRIDES_STORAGE_KEY, "retired-browser-value");
   fixture.write.mockClear();

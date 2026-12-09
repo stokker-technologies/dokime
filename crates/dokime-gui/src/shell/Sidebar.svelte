@@ -210,6 +210,7 @@
                 {session}
                 {selection}
                 cycleId={cycle.cycleId}
+                label={cycle.label}
                 select={(next) => selectCycleMember(cycle.cycleId, next)}
                 addCases={() => addCases(cycle.cycleId)}
               />
