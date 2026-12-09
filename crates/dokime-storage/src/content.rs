@@ -402,30 +402,11 @@ fn archive_options(timestamp: &Timestamp) -> Result<FullFileOptions<'static, 'st
 fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, serde_json::Value>> {
     let execution = &archive.execution;
     let mut kinds = BTreeMap::<String, Vec<serde_json::Value>>::new();
-    for kind in [
-        "steps",
-        "records",
-        "criteria",
-        "prompts",
-        "notes",
-        "parameters",
-        "outcome",
-        "artifacts",
-        "execution",
-        "execution-failures",
-        "stream-failures",
-        "stream-gaps",
-        "cleanup-failures",
-        "reports",
-        "logs",
-        "progress",
-        "traceability",
-        "capture-gaps",
-        "statistics",
-        "documents",
-    ] {
-        kinds.insert(kind.into(), Vec::new());
-    }
+    // The Execution's Own Lifecycle Evidence Folds Into execution.json; Every Failure and Gap Into issues.json.
+    let mut progress = Vec::new();
+    let mut statistics = Vec::new();
+    let mut documents = Vec::new();
+    let mut reports = Vec::new();
     let mut catalog = project_message("harmos.model.v1.Declarations", &execution.catalog)?;
     let declarations = Declarations::decode(execution.catalog.as_slice())?;
     let types = declarations
@@ -444,9 +425,9 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
     }
     let origin = execution.origin.as_ref().map(|origin| project_message("dokime.model.v1.Origin", &origin.encode_to_vec())).transpose()?;
     let schemas = project_message("dokime.host.v1.FrozenSchemas", &crate::frozen_schemas(&execution.catalog)?.encode_to_vec())?;
-    kinds.get_mut("execution").unwrap().push(serde_json::json!({"identifier":execution.identifier,"cycle":execution.cycle,"origin":origin,"catalog":catalog,"schemas":schemas,"seal":hex(&archive.seal),"termination":execution.termination,"sealed_at":execution.sealed_at.as_ref().map(ToString::to_string)}));
+    // A Report's HTML Ships as report.html, So Only Its Identity and Seals Stay Here.
     for report in &archive.reports {
-        kinds.get_mut("reports").unwrap().push(serde_json::json!({"identifier":report.identifier,"document":report.document.as_ref().map(|document| project_message("dokime.model.v1.Document", &document.encode_to_vec())).transpose()?,"execution_seal":hex(&report.execution_seal),"html":String::from_utf8_lossy(&report.html),"seal":hex(&report.seal)}));
+        reports.push(serde_json::json!({"identifier":report.identifier,"document":report.document.as_ref().map(|document| project_message("dokime.model.v1.Document", &document.encode_to_vec())).transpose()?,"execution_seal":hex(&report.execution_seal),"seal":hex(&report.seal)}));
     }
     for evidence in &archive.evidence {
         let (kind, message) = match evidence.kind.as_str() {
@@ -456,16 +437,13 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
             "prompt" => ("prompts", Some("dokime.host.v1.PromptsCreateRequest")),
             "answer" => ("prompts", Some("dokime.host.v1.PromptsCreateResponse")),
             "client:answer" => ("prompts", Some("dokime.host.v1.PromptsCreateResponse")),
-            "log" => ("logs", Some("dokime.host.v1.evidence.LogsAppendRequest")),
+            "log" => ("records", Some("dokime.host.v1.evidence.LogsAppendRequest")),
             "progress" => ("progress", Some("dokime.model.v1.ExecutionProgressValue")),
             "traceability" => ("traceability", Some("dokime.model.v1.TraceabilityEntry")),
-            "capture:gap" => ("capture-gaps", Some("dokime.model.v1.CaptureGap")),
+            "capture:gap" => ("issues", Some("dokime.model.v1.CaptureGap")),
             "read:statistics" => ("statistics", None),
             "document:part" => ("documents", Some("dokime.host.v1.DocumentsAppendPartsRequest")),
-            "execution:failure" => ("execution-failures", None),
-            "streams:failure" => ("stream-failures", None),
-            "streams:gap" => ("stream-gaps", None),
-            "cleanup:failure" => ("cleanup-failures", None),
+            "execution:failure" | "streams:failure" | "streams:gap" | "cleanup:failure" => ("issues", None),
             kind => return Err(Error::Invalid(format!("Export Evidence: Add a Named JSON Projection for Evidence Kind {kind}"))),
         };
         let mut payload = match message {
@@ -481,7 +459,7 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
             }
             None => serde_json::json!(evidence.payload),
         };
-        if kind == "records" {
+        if evidence.kind.starts_with("record:") {
             let record = RecordsAppendRequest::decode(evidence.payload.as_slice())?;
             let catalog = Declarations::decode(execution.catalog.as_slice())?;
             let pool = catalog
@@ -509,25 +487,36 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
                 payload["payload"] = project_dynamic(&row)?;
             }
         }
-        kinds.get_mut(kind).unwrap().push(serde_json::json!({"position":evidence.position,"kind":evidence.kind,"step":evidence.step,"operation":evidence.operation,"attempt":evidence.attempt,"source_ns":evidence.source_ns,"receipt_ns":evidence.receipt_ns,"payload":payload}));
+        let entry = serde_json::json!({"position":evidence.position,"kind":evidence.kind,"step":evidence.step,"operation":evidence.operation,"attempt":evidence.attempt,"source_ns":evidence.source_ns,"receipt_ns":evidence.receipt_ns,"payload":payload});
+        match kind {
+            "progress" => progress.push(entry),
+            "statistics" => statistics.push(entry),
+            "documents" => documents.push(entry),
+            kind => kinds.entry(kind.into()).or_default().push(entry),
+        }
     }
     for note in &archive.notes {
-        kinds.get_mut("notes").unwrap().push(project_message("dokime.host.v1.evidence.OperatorNote", &note.encode_to_vec())?);
+        kinds.entry("notes".into()).or_default().push(project_message("dokime.host.v1.evidence.OperatorNote", &note.encode_to_vec())?);
     }
     for artifact in &archive.artifacts {
-        kinds.get_mut("artifacts").unwrap().push(artifact_projection(artifact)?);
+        kinds.entry("artifacts".into()).or_default().push(artifact_projection(artifact)?);
     }
     if let Some(outcome) = &execution.outcome {
-        kinds.get_mut("outcome").unwrap().push(project_message("dokime.host.v1.ExecutionOutcome", &outcome.encode_to_vec())?);
+        kinds.entry("outcome".into()).or_default().push(project_message("dokime.host.v1.ExecutionOutcome", &outcome.encode_to_vec())?);
     }
     if let Some(origin::Kind::PluginRun(run)) = execution.origin.as_ref().and_then(|origin| origin.kind.as_ref())
         && let Some(case) = &run.test_case
     {
         kinds
-            .get_mut("parameters")
-            .unwrap()
+            .entry("parameters".into())
+            .or_default()
             .push(project_message("dokime.model.v1.MapValue", &MapValue { values: case.parameters.clone() }.encode_to_vec())?);
     }
+    kinds.insert(
+        "execution".into(),
+        vec![serde_json::json!({"identifier":execution.identifier,"cycle":execution.cycle,"origin":origin,"catalog":catalog,"schemas":schemas,"seal":hex(&archive.seal),"termination":execution.termination,"sealed_at":execution.sealed_at.as_ref().map(ToString::to_string),"progress":progress,"statistics":statistics,"documents":documents,"reports":reports})],
+    );
+    // A Kind the Execution Never Recorded Has No File.
     Ok(kinds.into_iter().map(|(kind, values)| (kind, serde_json::Value::Array(values))).collect())
 }
 
@@ -750,31 +739,12 @@ mod tests {
         }
         assert_eq!(Sha256::digest(&outputs[0]), Sha256::digest(&outputs[1]));
         let mut archive = ZipArchive::new(Cursor::new(&outputs[0]))?;
-        let data = [
-            "artifacts",
-            "capture-gaps",
-            "cleanup-failures",
-            "criteria",
-            "documents",
-            "execution",
-            "execution-failures",
-            "logs",
-            "notes",
-            "outcome",
-            "parameters",
-            "progress",
-            "prompts",
-            "records",
-            "reports",
-            "statistics",
-            "steps",
-            "stream-failures",
-            "stream-gaps",
-            "traceability",
-        ];
+        // Only the Kinds Each Execution Recorded Have a File.
         let mut expected = Vec::new();
         for index in 1..=3 {
             let prefix = format!("executions/{index:02} Confirmation [°C]/");
+            let data: &[&str] =
+                if index == 3 { &["execution", "outcome", "parameters"] } else { &["execution", "outcome", "parameters", "steps"] };
             expected.extend(data.iter().map(|kind| format!("{prefix}data/{kind}.json")));
             expected.push(format!("{prefix}report.html"));
             expected.push(format!("{prefix}manifest.json"));
@@ -899,7 +869,7 @@ mod tests {
         assert_eq!(projection["execution"][0]["schemas"]["records"][0]["record_type"], "reading");
         assert_eq!(projection["criteria"][0]["payload"]["passed"], true);
         assert_eq!(projection["prompts"][1]["payload"]["accepted"], true);
-        assert_eq!(projection["stream-gaps"][0]["payload"], serde_json::json!({"stream":"reading","missed":3,"start_ns":10,"end_ns":40}));
+        assert_eq!(projection["issues"][0]["payload"], serde_json::json!({"stream":"reading","missed":3,"start_ns":10,"end_ns":40}));
         assert_eq!(projection["notes"][0]["note_id"], "note");
         assert_eq!(projection["parameters"][0]["values"]["limit"]["unsigned_integer"], u64::MAX);
         let json = serde_json::to_string(&projection["records"])?;
