@@ -530,7 +530,7 @@ flag "--channels <channels>" default="4" help="Telemetry Streams at 1 kHz"
 flag "--output <output>" help="Report Directory; target/soak/<start> by Default"
 '''
 run = [
-  "{{vars.tools}} dokime_tools.prepare.generated --profile bench",
+  "{{vars.tools}} dokime_tools.prepare.generated --generate --stage --profile bench",
   "cargo build --locked --profile bench --package dokime-runtime --bin dokime-host --example soak",
   "cargo run --locked --profile bench --package dokime-runtime --example soak -- --duration {{usage.duration}} --interval {{usage.interval}} --channels {{usage.channels}}{% if usage.output %} --output {{usage.output}}{% endif %}",
 ]

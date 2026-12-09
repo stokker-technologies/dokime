@@ -102,9 +102,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=paths.PROFILES, default="dev")
     parser.add_argument("--generate", action="store_true", help="Generate Frontend Protobuf Modules")
+    parser.add_argument("--stage", action="store_true", help="Stage the Generated Modules Into the Profile's Build Output")
     options = parser.parse_args()
     if options.generate:
         prepare()
+        if options.stage:
+            stage(options.profile)
     else:
         restore(options.profile)
     return 0
