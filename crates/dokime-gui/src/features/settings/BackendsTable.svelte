@@ -101,11 +101,11 @@
   }
 </script>
 
-<Section title="Saved Backends" description="Import a pairing file or connect to a saved host.">
+<Section title="Saved Backends" description="Import a pairing file or connect to a saved host." data-slot="data-table">
   {#snippet actions()}
     <Button bind:ref={importButton} size="sm" disabled={busy} onclick={importRemote}>Import Remote</Button>
   {/snippet}
-  <div data-slot="data-table" class="w-full min-w-0 overflow-hidden rounded-lg border bg-card text-left text-card-foreground">
+  <div class="w-full min-w-0 overflow-hidden rounded-lg border bg-card text-left text-card-foreground">
     <Table aria-label="Saved Backends" class="table-fixed" aria-busy={loading}>
       <thead class="border-b bg-muted/50 text-left">
         <tr>

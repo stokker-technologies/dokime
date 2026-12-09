@@ -92,13 +92,13 @@
 {#each groups as group, index (group.id)}
   {@const failed = index === 0 && cycles.isError}
   {@const order = orders[group.id]}
-  <Section id={group.id} title={group.title} description={group.description} onpointerdown={freeze}>
+  <Section id={group.id} title={group.title} description={group.description} onpointerdown={freeze} data-slot="data-table">
     {#snippet actions()}
       {#if index === 0}
         <Button aria-pressed={archived} variant="outline" onclick={() => (archived = !archived)}>Archived</Button>
       {/if}
     {/snippet}
-    <div data-slot="data-table" class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
+    <div class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
       <Table aria-label={group.title} aria-busy={cycles.isPending} class="table-fixed">
         <thead class="border-b bg-muted/50 text-left">
           <tr>

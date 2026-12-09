@@ -34,8 +34,8 @@
   } = $props();
 </script>
 
-<Section {title} {description} {actions} {collapsed}>
-  <div data-slot="data-table" class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
+<Section {title} {description} {actions} {collapsed} data-slot="data-table">
+  <div class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
     <Table aria-label={label} aria-busy={Boolean(loading)} class="table-fixed">
       <thead class="border-b bg-muted/50 text-left">
         <tr class="h-(--list-row-height)">

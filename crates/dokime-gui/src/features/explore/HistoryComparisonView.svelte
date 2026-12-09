@@ -22,8 +22,8 @@
 {#if cycles.length < 2}
   <p role="status" class="text-sm text-muted-foreground">Select at least two entries in the library to compare them.</p>
 {:else}
-  <Section title="Comparison" description="Summary metrics of the selected entries, side by side.">
-    <div data-slot="data-table" class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
+  <Section title="Comparison" description="Summary metrics of the selected entries, side by side." data-slot="data-table">
+    <div class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
       <Table aria-label="Comparison" class="table-fixed">
         <thead class="border-b bg-muted/50 text-left">
           <tr class="h-(--list-row-height)">
