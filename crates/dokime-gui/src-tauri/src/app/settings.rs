@@ -14,7 +14,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{num::NonZeroU32, sync::Arc};
+use std::sync::Arc;
 
 // Third Party Imports
 use serde::{Deserialize, Serialize};
@@ -37,8 +37,6 @@ use crate::settings::{self, DesktopSettings, Store, Values};
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SettingsChange {
-    pub interval_window_ms: Option<u64>,
-    pub interval_lag_windows: Option<NonZeroU32>,
     pub parameters: Option<Values>,
 }
 
@@ -76,19 +74,13 @@ pub async fn desktop_saved_settings_read(store: State<'_, Arc<Store>>) -> Result
         .map_err(|error| DesktopSettingsError::Persistence { message: error.to_string() })
 }
 
-/// Saves the keys present; the owned local host applies stream settings when it next starts.
+/// Saves the keys present.
 pub async fn desktop_saved_settings_update(
     store: State<'_, Arc<Store>>, change: SettingsChange,
 ) -> Result<DesktopSettings, DesktopSettingsError> {
     let store = store.inner().clone();
     task::spawn_blocking(move || {
         store.update(|settings| {
-            if let Some(window) = change.interval_window_ms {
-                settings.interval_window_ms = window;
-            }
-            if let Some(lag) = change.interval_lag_windows {
-                settings.interval_lag_windows = lag;
-            }
             if let Some(parameters) = change.parameters {
                 settings.parameters = Some(parameters);
             }

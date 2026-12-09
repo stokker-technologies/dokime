@@ -7,7 +7,7 @@
  * ***
  */
 
-// Native Desktop Settings: Stream Placement, Remembered Parameters and Update Selection
+// Native Desktop Settings: Remembered Parameters and Update Selection
 
 /* === Modules === */
 
@@ -20,10 +20,8 @@ use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, Read},
-    num::NonZeroU32,
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
-    time::Duration,
 };
 
 // Third Party Imports
@@ -32,18 +30,14 @@ use serde::{Deserialize, Serialize};
 
 // Local Imports
 use dokime_packaging::organization::policy::Mode;
-use dokime_runtime::{INTERVAL_LAG, INTERVAL_WINDOW, PlacementSettings};
 
 /* === Constants === */
-
-/// The Largest Window the Desktop Can Represent Exactly as a Number.
-const MAX_WINDOW_MS: u64 = (1 << 53) - 1;
 
 const MAX_PARAMETER_BYTES: usize = 1024 * 1024;
 
 const MAX_UPDATE_BYTES: usize = 16_384;
 
-/// Every Section at Its Own Bound, Plus the Interval Keys.
+/// Every Section at Its Own Bound, Plus Room for the Keys.
 const MAX_BYTES: usize = MAX_PARAMETER_BYTES + MAX_UPDATE_BYTES + 4096;
 
 /* === Macros === */
@@ -56,15 +50,9 @@ pub type Values = BTreeMap<String, BTreeMap<String, Value>>;
 /* === Structs === */
 
 /// The settings file; an absent key is its default and an unknown key is ignored.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopSettings {
-    /// Named as the standalone host's configuration names it.
-    pub interval_window_ms: u64,
-
-    /// Named as the standalone host's configuration names it.
-    pub interval_lag_windows: NonZeroU32,
-
     /// Absent until the operator first edits a parameter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Values>,
@@ -104,25 +92,6 @@ pub struct Store {
 /* === Traits === */
 
 /* === Implementations === */
-
-impl Default for DesktopSettings {
-    fn default() -> Self {
-        Self {
-            interval_window_ms: INTERVAL_WINDOW.as_millis() as u64,
-            interval_lag_windows: INTERVAL_LAG,
-            parameters: None,
-            updates: None,
-        }
-    }
-}
-
-impl DesktopSettings {
-    /// Sets the placement's interval window and lag bound from these values.
-    pub fn apply(&self, placement: &mut PlacementSettings) {
-        placement.interval_window = Duration::from_millis(self.interval_window_ms);
-        placement.interval_lag = self.interval_lag_windows;
-    }
-}
 
 impl Store {
     pub fn new(path: PathBuf) -> Self {
@@ -170,20 +139,9 @@ pub fn load(path: &Path) -> io::Result<DesktopSettings> {
     Ok(settings)
 }
 
-/// The saved settings for starting the host; an unreadable file starts it with the defaults.
-pub fn resolve(path: &Path) -> DesktopSettings {
-    load(path).unwrap_or_else(|error| {
-        tracing::warn!(%error, "Read Desktop Settings");
-        DesktopSettings::default()
-    })
-}
-
 /* === Private Functions === */
 
 fn validate(settings: &DesktopSettings) -> io::Result<()> {
-    if !(1..=MAX_WINDOW_MS).contains(&settings.interval_window_ms) {
-        return Err(invalid(format!("Save Interval Settings: Enter an Interval Window from 1 to {MAX_WINDOW_MS} ms")));
-    }
     if let Some(values) = &settings.parameters {
         validate_parameters(values)?;
     }
@@ -230,37 +188,18 @@ mod tests {
     use dokime_packaging::organization::policy::Mode;
     use std::collections::BTreeMap;
     use std::fs;
-    use std::num::NonZeroU32;
 
     #[test]
     fn settings_default_persist_ignore_unknown_keys_and_refuse_invalid_values() {
         let root = tempfile::tempdir().unwrap();
         let store = Store::new(path(root.path()));
         assert_eq!(load(store.path()).unwrap(), DesktopSettings::default());
-        store
-            .update(|settings| {
-                settings.interval_window_ms = 250;
-                settings.interval_lag_windows = NonZeroU32::new(4).unwrap();
-                Ok(())
-            })
-            .unwrap();
-        let edited = load(store.path()).unwrap();
-        assert_eq!((edited.interval_window_ms, edited.interval_lag_windows.get()), (250, 4));
-        assert!(
-            store
-                .update(|settings| {
-                    settings.interval_window_ms = 0;
-                    Ok(())
-                })
-                .is_err()
-        );
-        assert_eq!(load(store.path()).unwrap(), edited);
         fs::write(store.path(), br#"{"interval_window_ms":250,"capture_folders":["D:/device"]}"#).unwrap();
-        assert_eq!(load(store.path()).unwrap().interval_lag_windows, DesktopSettings::default().interval_lag_windows);
-        fs::write(store.path(), br#"{"interval_lag_windows":0}"#).unwrap();
+        assert_eq!(load(store.path()).unwrap(), DesktopSettings::default());
+        fs::write(store.path(), br#"{"parameters":{"":{}}}"#).unwrap();
         assert!(load(store.path()).is_err());
         assert!(store.update(|_| Ok(())).is_err());
-        assert_eq!(fs::read(store.path()).unwrap(), br#"{"interval_lag_windows":0}"#);
+        assert_eq!(fs::read(store.path()).unwrap(), br#"{"parameters":{"":{}}}"#);
     }
 
     #[test]
@@ -287,15 +226,13 @@ mod tests {
             .unwrap();
         store
             .update(|settings| {
-                settings.interval_window_ms = 250;
-                settings.interval_lag_windows = NonZeroU32::new(4).unwrap();
+                settings.updates = None;
                 Ok(())
             })
             .unwrap();
 
         let saved = load(store.path()).unwrap();
         assert_eq!(saved.parameters, Some(parameters));
-        assert_eq!(saved.updates, Some(UpdateSelection { mode: Mode::Disabled, source: None }));
-        assert_eq!((saved.interval_window_ms, saved.interval_lag_windows.get()), (250, 4));
+        assert_eq!(saved.updates, None);
     }
 }

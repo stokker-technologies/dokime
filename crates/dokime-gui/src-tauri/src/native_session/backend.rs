@@ -14,8 +14,7 @@
 /* === Imports === */
 
 use super::{BackendDiagnostics, DesktopSessionError};
-use crate::connection::host::{self, Connection, ConnectionSettings};
-use crate::settings;
+use crate::connection::host::{self, Connection};
 use std::path::PathBuf;
 
 /* === Constants === */
@@ -30,7 +29,6 @@ use std::path::PathBuf;
 pub struct Backend {
     pub root: PathBuf,
     pub log: Option<PathBuf>,
-    pub settings: Option<PathBuf>,
 }
 
 /* === Enums === */
@@ -41,27 +39,12 @@ pub struct Backend {
 
 impl Backend {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, log: None, settings: None }
+        Self { root, log: None }
     }
 
     pub fn with_log(mut self, log: Option<PathBuf>) -> Self {
         self.log = log;
         self
-    }
-
-    /// Starts the host with the stream settings saved in this desktop settings file.
-    pub fn with_settings(mut self, file: PathBuf) -> Self {
-        self.settings = Some(file);
-        self
-    }
-
-    /// The connection settings the owned host starts with, including the saved desktop settings.
-    pub fn settings(&self) -> ConnectionSettings {
-        let mut settings = host::desktop_settings();
-        if let Some(file) = &self.settings {
-            settings::resolve(file).apply(&mut settings.host.placement);
-        }
-        settings
     }
 }
 
@@ -69,7 +52,7 @@ impl Backend {
 
 pub async fn start(backend: &Backend, mut on_phase: impl FnMut(&str) + Send) -> Result<(Connection, String), DesktopSessionError> {
     on_phase("starting");
-    let mut connection = Connection::new(backend.settings()).map_err(|error| failure(backend, error))?;
+    let mut connection = Connection::new(host::desktop_settings()).map_err(|error| failure(backend, error))?;
     let session = connection.start(&backend.root).await.map_err(|error| failure(backend, error))?;
     tracing::info!(endpoint = session.endpoint(), root = %backend.root.display(), "Execution Host Ready");
     Ok((connection, session.endpoint().to_owned()))

@@ -8,7 +8,6 @@ export const SETTINGS_SECTIONS = [
   { id: "appearance", label: "Appearance" },
   { id: "plugins", label: "Plugins" },
   { id: "secrets", label: "Secret Storage" },
-  { id: "engine", label: "Engine" },
   { id: "diagnostics", label: "Diagnostics" },
   { id: "about", label: "About" },
 ] as const;
