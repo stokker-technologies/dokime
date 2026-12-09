@@ -23,6 +23,7 @@ import type { Wire } from "@/lib/rpc/canonical";
 import { isDocumentSurfaceCard } from "../../components/document/document-surface-policy";
 import { localArtifactHref } from "../../lib/artifact-tree";
 import { orderedDocumentSections } from "../../lib/document-layout";
+import type { NotificationFailure } from "../../lib/notification-details";
 import { scopeVisibleIn } from "../../lib/scope";
 import { elapsedLabel } from "../../lib/time-format";
 import type { TraceabilityExportName } from "../../lib/traceability";
@@ -100,6 +101,7 @@ export function documentView(options: DocumentViewOptions, evidence: DocumentEvi
     health: evidence.health.filter((item) => scopeVisibleIn(item.scope, scope)),
     records,
     recordTotal: records.length,
+    recordsFailure: null as NotificationFailure | null,
     reportPayloads: evidence.reportPayloads,
     stepRecords: executionRecords(execution, "step"),
     streams: liveSnapshot ? Object.values(liveSnapshot.telemetry) : [],
@@ -121,6 +123,7 @@ export function documentSurface(options: DocumentSurfaceOptions, view: ReturnTyp
     plotParameterContext: view.parameterContext,
     records: view.records,
     recordTotal: view.recordTotal,
+    recordsFailure: view.recordsFailure,
     health: view.health,
     sections: view.sections,
     stepRecords: view.stepRecords,

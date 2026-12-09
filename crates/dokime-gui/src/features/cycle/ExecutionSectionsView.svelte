@@ -58,6 +58,7 @@
     notesContent?: Snippet;
     mediaContent?: Snippet;
     artifactsContent?: Snippet;
+    artifactsAction?: Snippet;
     documentView?: Snippet;
     traceabilitySave?: ((json: string, filename: string) => Promise<void>) | null;
   };
@@ -79,6 +80,7 @@
     notesContent,
     mediaContent,
     artifactsContent,
+    artifactsAction,
     documentView,
     traceabilitySave,
   }: Props = $props();
@@ -166,7 +168,7 @@
           </ExecutionSectionCard>
         {/if}
 
-        {#if present.has("media") && (live || shared.mediaArtifacts.length)}
+        {#if live || shared.mediaArtifacts.length}
           <ExecutionSectionCard empty={shared.mediaArtifacts.length ? null : "No media recorded."} title="Media">
             {#if mediaContent}
               {@render mediaContent()}
@@ -176,8 +178,12 @@
           </ExecutionSectionCard>
         {/if}
 
-        {#if present.has("artifacts") && (live || shared.artifacts.length)}
-          <ExecutionSectionCard empty={shared.artifacts.length ? null : "No artifacts recorded."} title="Artifacts">
+        {#if live || shared.artifacts.length}
+          <ExecutionSectionCard
+            action={artifactsAction}
+            empty={shared.artifacts.length ? null : "No artifacts recorded."}
+            title="Artifacts"
+          >
             {#if shared.artifacts.length}
               {#if artifactsContent}
                 {@render artifactsContent()}
@@ -204,7 +210,7 @@
           </ExecutionSectionCard>
         {/if}
 
-        <RecordsSection {live} records={view.records} total={view.recordTotal} />
+        <RecordsSection {live} records={view.records} total={view.recordTotal} failure={view.recordsFailure} />
 
         {#if present.has("traceability")}
           <ExecutionSectionCard empty={hasTraceability ? null : "No traceability information available."} title="Traceability">
