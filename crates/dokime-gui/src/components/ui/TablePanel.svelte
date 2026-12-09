@@ -1,5 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
+  import { ChevronRight } from "lucide-svelte";
   import type { Snippet } from "svelte";
   import Table from "./Table.svelte";
 
@@ -14,6 +15,7 @@
     empty,
     actions,
     failure,
+    collapsed,
     children,
   }: {
     title: string;
@@ -26,12 +28,32 @@
     empty: string;
     actions?: Snippet;
     failure?: Snippet;
+    /** Renders the panel as a disclosure whose header toggles the table; `true` starts it closed. */
+    collapsed?: boolean;
     children?: Snippet;
   } = $props();
+  const collapsible = $derived(collapsed !== undefined);
 </script>
 
-<section data-slot="data-table" class="grid min-w-0 content-start overflow-hidden rounded-lg border bg-card text-card-foreground">
-  <header class="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+<svelte:element
+  this={collapsible ? "details" : "section"}
+  data-slot="data-table"
+  class={[
+    "group/panel min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground",
+    collapsible ? "block" : "grid content-start",
+  ]}
+  open={collapsible ? !collapsed : undefined}
+>
+  <svelte:element
+    this={collapsible ? "summary" : "header"}
+    class={[
+      "flex flex-wrap items-center gap-2 px-4 py-3",
+      collapsible ? "cursor-pointer list-none group-open/panel:border-b [&::-webkit-details-marker]:hidden" : "border-b",
+    ]}
+  >
+    {#if collapsible}
+      <ChevronRight aria-hidden="true" class="size-4 shrink-0 text-muted-foreground transition-transform group-open/panel:rotate-90" />
+    {/if}
     <div class="min-w-48 flex-1">
       <h2 class="text-sm font-semibold">{title}</h2>
       {#if description}
@@ -39,7 +61,7 @@
       {/if}
     </div>
     {@render actions?.()}
-  </header>
+  </svelte:element>
   <Table aria-label={label} aria-busy={Boolean(loading)} class="table-fixed">
     <thead class="border-b bg-muted/50 text-left">
       <tr class="h-(--list-row-height)">
@@ -62,4 +84,4 @@
       {/if}
     </tbody>
   </Table>
-</section>
+</svelte:element>
