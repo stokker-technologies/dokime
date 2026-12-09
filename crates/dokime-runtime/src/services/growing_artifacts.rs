@@ -266,3 +266,74 @@ fn a_host_restart_closes_an_abandoned_artifact_with_an_interruption_gap() -> Pro
         Ok(())
     }))
 }
+
+#[test]
+fn an_idle_growing_artifact_renews_its_writer_and_still_closes() -> Proof {
+    credentials::run(Box::pin(async {
+        // Open a Growing Artifact, Then Leave It Without Appends Past the File Session Timeout
+        let root = credentials::tempdir()?;
+        let host = Host::open(root.path(), settings(), operations()).await?;
+        admit(&host)?;
+        let context = host.assembly.as_ref().unwrap().context.clone();
+        let mut artifact = growing::open_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"boot\n").await?;
+        tokio::time::pause();
+        for _ in 0..6 {
+            tokio::time::advance(growing::renewal_interval()).await;
+            artifact.keep_alive().await?;
+        }
+        tokio::time::resume();
+
+        // Renewal Kept the Writer, So It Appends and Closes With Every Byte
+        artifact.append(b"ready\n").await?;
+        let closed = artifact.close().await?;
+        assert_eq!(
+            (closed.state, closed.size_bytes, closed.sha256),
+            (ArtifactState::Complete as i32, 11, hex(&Sha256::digest(b"boot\nready\n")))
+        );
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
+
+#[test]
+fn settling_closes_an_artifact_storage_abandoned() -> Proof {
+    credentials::run(Box::pin(async {
+        // Let Storage Abandon an Idle Growing Artifact's Upload
+        let root = credentials::tempdir()?;
+        let host = Host::open(root.path(), settings(), operations()).await?;
+        admit(&host)?;
+        let context = host.assembly.as_ref().unwrap().context.clone();
+        let mut artifact = growing::open_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"kept\n").await?;
+        tokio::time::pause();
+        tokio::time::advance(growing::renewal_interval() * 4).await;
+        tokio::time::resume();
+        assert!(artifact.append(b"lost\n").await.is_err());
+        drop(artifact);
+
+        // Settling Still Closes It, So It No Longer Blocks Export, and Records Where Its Bytes Stop
+        growing::settle(&context, "execution").await?;
+        let closed = listed(&host, "execution").await?;
+        assert_eq!(closed[0].state, ArtifactState::Complete as i32);
+        let gaps = host
+            .execution("execution")?
+            .evidence
+            .iter()
+            .filter(|evidence| evidence.kind == "capture:gap")
+            .map(|evidence| CaptureGap::decode(evidence.payload.as_slice()))
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(
+            gaps,
+            vec![CaptureGap {
+                path: "capture/console.log".into(),
+                offset: closed[0].size_bytes,
+                reason: CaptureGapReason::Interrupted as i32,
+            }]
+        );
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
