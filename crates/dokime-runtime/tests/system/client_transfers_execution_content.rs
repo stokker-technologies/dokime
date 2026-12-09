@@ -24,7 +24,6 @@ use std::io::{Cursor, Read};
 use dokime_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::FileMetadata;
 use harmos_protocol::model::PageRequest;
-use prost::Message;
 use sha2::Digest;
 use sha2::Sha256;
 use tokio::time;
@@ -34,7 +33,6 @@ use zip::ZipArchive;
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use dokime::ArtifactScope;
-use dokime::FileReference;
 use dokime::MapValue;
 use dokime_client_internal::Client;
 use dokime_client_internal::ContentArtifactsCreateOptions;
