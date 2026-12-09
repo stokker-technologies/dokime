@@ -82,7 +82,7 @@ use harmos_protocol::host::status::{
 
 /* === Private Functions === */
 
-fn settings() -> ConnectionSettings {
+pub(crate) fn settings() -> ConnectionSettings {
     ConnectionSettings {
         host: HostSettings {
             installation: None,
