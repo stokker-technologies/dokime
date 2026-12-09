@@ -338,7 +338,7 @@
     {/key}
   {:else if plugin}
     {#key plugin}
-      <PluginSettingsSurface pluginId={plugin} {session} label={presentation.brand.label} />
+      <PluginSettingsSurface pluginId={plugin} {session} />
     {/key}
   {:else if category === "settings" && parts.length <= 2}
     <SettingsSurface
