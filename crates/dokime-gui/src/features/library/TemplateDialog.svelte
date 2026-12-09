@@ -271,15 +271,14 @@
       <Dialog.Description class="sr-only">Edit this template’s parameters, then review the cases it generates.</Dialog.Description>
       <Tooltip.Provider>
         <div class="grid w-full gap-1 text-xs">
-          {#each [
-            { label: "Suite", value: suite.suite_id },
-            { label: "Template", value: template.identifier ?? template.template_id },
-          ] as item (item.label)}
-            <div class="flex min-w-0 items-center justify-between gap-2">
-              <span class="shrink-0 text-muted-foreground">{item.label}</span>
-              <CopyableTraceabilityValue value={item.value} />
-            </div>
-          {/each}
+          <div class="flex min-w-0 items-center justify-between gap-2">
+            <span class="shrink-0 text-muted-foreground">Suite</span>
+            <span class="min-w-0 truncate font-medium" title={suite.name}>{suite.name}</span>
+          </div>
+          <div class="flex min-w-0 items-center justify-between gap-2">
+            <span class="shrink-0 text-muted-foreground">Template</span>
+            <CopyableTraceabilityValue value={template.identifier ?? template.template_id} />
+          </div>
         </div>
       </Tooltip.Provider>
       <ol

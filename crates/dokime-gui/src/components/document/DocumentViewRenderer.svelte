@@ -90,7 +90,6 @@
   foldedSectionId?: string,
 )}
   {@const chrome = cardChrome(card)}
-  {@const eyebrow = card.kind === "telemetry_context" ? "Telemetry" : card.kind.replaceAll("_", " ")}
   {@const useCardAction = cardAction && (hasCardAction?.(card) ?? true)}
   {@const spans = documentCardLayoutAttributes(card.layout)}
   <section
@@ -106,9 +105,6 @@
   >
     {#if chrome !== "flat"}
       <header class={cn("grid min-w-0 gap-1", chrome === "embedded" && "px-1")}>
-        {#if normalizedLabel(eyebrow) !== normalizedLabel(card.title)}
-          <p class="text-xs font-bold uppercase text-muted-foreground">{eyebrow}</p>
-        {/if}
         {#if useCardAction || foldedSectionId !== undefined}
           <div class={sectionHeading}>
             <h5 class="truncate text-sm font-semibold">{card.title}</h5>
