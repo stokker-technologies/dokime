@@ -100,51 +100,45 @@
         })),
         orders[suite.suite_id],
       )}
-      <details class="rounded-lg border bg-card p-4" open={index === 0 && hasFeedback}>
-        <summary class="cursor-pointer text-sm font-semibold">
-          {suite.name} <span class="ml-2 font-normal text-muted-foreground">{suite.members.length} Templates</span>
-        </summary>
-        <div class="mt-3">
-          <TablePanel
-            title={suite.name}
-            description={suite.description || "Templates available in this suite."}
-            columnCount={5}
-            rowCount={ordered.length}
-            empty="No Templates Match"
-            failure={index === 0 && hasFeedback ? feedback : undefined}
+      <TablePanel
+        title={suite.name}
+        description={[`${suite.members.length} Templates`, suite.description].filter(Boolean).join(" · ")}
+        collapsed={!(index === 0 && hasFeedback)}
+        columnCount={5}
+        rowCount={ordered.length}
+        empty="No Templates Match"
+        failure={index === 0 && hasFeedback ? feedback : undefined}
+      >
+        {#snippet columns()}
+          {@render headings(suite.suite_id)}
+        {/snippet}
+        {#each ordered as { template } (templateSelectionId(template))}
+          <tr
+            class="h-(--list-row-height) cursor-pointer hover:bg-muted/50"
+            data-row-id={selectionDraftKey(suite.suite_id, templateSelectionId(template))}
+            {@attach (row) => activateTableRow(row, () => onOpen({ suite, template }))}
           >
-            {#snippet columns()}
-              {@render headings(suite.suite_id)}
-            {/snippet}
-            {#each ordered as { template } (templateSelectionId(template))}
-              <tr
-                class="h-(--list-row-height) cursor-pointer hover:bg-muted/50"
-                data-row-id={selectionDraftKey(suite.suite_id, templateSelectionId(template))}
-                {@attach (row) => activateTableRow(row, () => onOpen({ suite, template }))}
+            <td class="px-4">
+              <Button
+                variant="plain"
+                size="inline"
+                class="block w-full truncate text-left font-medium"
+                title={template.name}
+                onclick={() => onOpen({ suite, template })}
+                >{template.name}</Button
               >
-                <td class="px-4">
-                  <Button
-                    variant="plain"
-                    size="inline"
-                    class="block w-full truncate text-left font-medium"
-                    title={template.name}
-                    onclick={() => onOpen({ suite, template })}
-                    >{template.name}</Button
-                  >
-                </td>
-                <td class="px-2">
-                  {#if template.identifier}
-                    <CatalogIdentifier value={template.identifier} />
-                  {/if}
-                </td>
-                <td class="truncate px-2">{suite.name}</td>
-                <td class="px-2"><SuiteTags tags={template.tags} /></td>
-                <td class="px-2 pr-4"><SuiteProvenance plugin={provider.get(suite.source)} source={suite.source} {brandLabel} /></td>
-              </tr>
-            {/each}
-          </TablePanel>
-        </div>
-      </details>
+            </td>
+            <td class="px-2">
+              {#if template.identifier}
+                <CatalogIdentifier value={template.identifier} />
+              {/if}
+            </td>
+            <td class="truncate px-2">{suite.name}</td>
+            <td class="px-2"><SuiteTags tags={template.tags} /></td>
+            <td class="px-2 pr-4"><SuiteProvenance plugin={provider.get(suite.source)} source={suite.source} {brandLabel} /></td>
+          </tr>
+        {/each}
+      </TablePanel>
     {:else}
       <TablePanel
         title="Templates"
