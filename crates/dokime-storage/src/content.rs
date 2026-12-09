@@ -291,29 +291,94 @@ impl Store {
 
 /* === Private Functions === */
 
+/// Writes Each Artifact Under Its Own Output Path in artifacts/, or media/ for Pictures and Recordings, and Any Other
+/// Published File Under Its Item in files/,
+/// With Every File's Native Reference Listed in data/files.json.
 fn write_native_files<W: Write + Seek>(
     archive: &mut ZipWriter<W>, prefix: &str, owner: &str, mut files: Vec<ArchivedNativeFile>, artifacts: &[Vec<u8>],
     options: FullFileOptions<'static, 'static>, entries: &mut Vec<serde_json::Value>,
 ) -> Result<()> {
     files.sort_by_cached_key(|file| file.reference.encode_to_vec());
     let artifacts = artifacts.iter().map(|bytes| StoredArtifact::decode(bytes.as_slice())).collect::<result::Result<Vec<_>, _>>()?;
+    let mut used = std::collections::HashSet::new();
+    let mut listed = Vec::new();
     for file in files {
         let reference = &file.reference;
         let metadata = reference.metadata.as_ref().ok_or(Error::Data("Export Native File: Restore Its Metadata"))?;
         if metadata.scope.as_deref() != Some(owner) {
             return Err(Error::Data("Export Native File: Select the Owner's Own File Reference"));
         }
-        let identity = hex(&Sha256::digest(reference.encode_to_vec()));
-        let directory = if artifacts.iter().any(|entry| entry.artifact.as_ref().is_some_and(|artifact| artifact.upload_id == metadata.id)) {
-            "artifacts"
-        } else {
-            "files"
+        let artifact = artifacts.iter().filter_map(|entry| entry.artifact.as_ref()).find(|artifact| artifact.upload_id == metadata.id);
+        // An Artifact Keeps Its Output Path, Under media/ When It Is a Picture or Recording; Any Other File Is Named by
+        // Its Item With Its Media Type's Extension.
+        let (directory, name) = match artifact {
+            Some(artifact) if !artifact.filename.is_empty() => {
+                let media = artifact
+                    .content_type
+                    .as_deref()
+                    .is_some_and(|kind| ["image/", "audio/", "video/"].iter().any(|prefix| kind.starts_with(prefix)));
+                (if media { "media" } else { "artifacts" }, artifact.filename.clone())
+            }
+            _ => ("files", file_name(&metadata.id, &metadata.media_type)),
         };
-        let member = format!("{prefix}{directory}/{identity}");
+        let member = unique_member(&format!("{prefix}{directory}/{name}"), &mut used)
+            .or_else(|_| unique_member(&format!("{prefix}{directory}/{}", hex(&Sha256::digest(reference.encode_to_vec()))), &mut used))?;
         entries.push(write_file(archive, &member, options.clone(), &file.path, file.reference.length, &file.reference.sha256)?);
-        write_entry(archive, &format!("{member}.pb"), options.clone(), &reference.encode_to_vec(), entries)?;
+        listed.push(serde_json::json!({
+            "path": member.strip_prefix(prefix).unwrap_or(&member),
+            "artifact_id": artifact.map(|artifact| artifact.artifact_id.clone()),
+            "reference": project_message("harmos.model.v1.FileReference", &reference.encode_to_vec())?,
+        }));
+    }
+    if !listed.is_empty() {
+        write_entry(archive, &format!("{prefix}data/files.json"), options, &serde_json::to_vec_pretty(&listed)?, entries)?;
     }
     Ok(())
+}
+
+/// A File's Item Named With the Extension Its Media Type Implies, Unless It Already Carries an Extension.
+fn file_name(item: &str, media_type: &str) -> String {
+    let extension = match media_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "text/plain" => "txt",
+        "text/csv" => "csv",
+        "text/html" => "html",
+        "text/markdown" => "md",
+        "application/json" => "json",
+        "application/xml" | "text/xml" => "xml",
+        "application/zip" => "zip",
+        "application/pdf" => "pdf",
+        "application/x-protobuf" | "application/protobuf" => "pb",
+        "application/vnd.apache.arrow.file" => "arrow",
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "audio/webm" | "video/webm" => "webm",
+        "audio/wav" | "audio/x-wav" => "wav",
+        "video/mp4" => "mp4",
+        _ => "",
+    };
+    let last = item.rsplit('/').next().unwrap_or(item);
+    if extension.is_empty() || last.rsplit_once('.').is_some_and(|(stem, current)| !stem.is_empty() && !current.is_empty()) {
+        item.to_owned()
+    } else {
+        format!("{item}.{extension}")
+    }
+}
+
+/// A Valid Member Path Not Yet Written; a Repeated Name Gains " (2)", " (3)" … Before Its Extension.
+fn unique_member(path: &str, used: &mut std::collections::HashSet<String>) -> Result<String> {
+    crate::content_name::validate_member_path(path)?;
+    let (stem, extension) = match path.rsplit_once('.') {
+        Some((stem, extension)) if !stem.ends_with('/') && !extension.contains('/') => (stem, format!(".{extension}")),
+        _ => (path, String::new()),
+    };
+    let mut candidate = path.to_owned();
+    let mut index = 2;
+    while !used.insert(candidate.clone()) {
+        candidate = format!("{stem} ({index}){extension}");
+        index += 1;
+    }
+    Ok(candidate)
 }
 
 fn write_file<W: Write + Seek>(
@@ -784,6 +849,21 @@ mod tests {
         );
         let outcome: serde_json::Value = serde_json::from_reader(archive.by_name("executions/03 Confirmation [°C]/data/outcome.json")?)?;
         assert_eq!(outcome[0]["not_evaluated"]["termination"], Termination::NotRun as i32);
+        Ok(())
+    }
+
+    #[test]
+    fn archive_members_keep_output_paths_and_media_type_extensions() -> Result<()> {
+        assert_eq!(super::file_name("growing/0193", "text/plain"), "growing/0193.txt");
+        assert_eq!(super::file_name("device.log", "text/plain"), "device.log");
+        assert_eq!(super::file_name("trace.CSV", "text/csv; charset=utf-8"), "trace.CSV");
+        assert_eq!(super::file_name("blob", "application/octet-stream"), "blob");
+        let mut used = std::collections::HashSet::new();
+        assert_eq!(super::unique_member("artifacts/logs/a.log", &mut used)?, "artifacts/logs/a.log");
+        assert_eq!(super::unique_member("artifacts/logs/a.log", &mut used)?, "artifacts/logs/a (2).log");
+        assert_eq!(super::unique_member("artifacts/logs/README", &mut used)?, "artifacts/logs/README");
+        assert_eq!(super::unique_member("artifacts/logs/README", &mut used)?, "artifacts/logs/README (2)");
+        assert!(super::unique_member("artifacts/../escape", &mut used).is_err());
         Ok(())
     }
 

@@ -122,28 +122,30 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             let mut archive = ZipArchive::new(Cursor::new(bytes_out))?;
             let manifest: serde_json::Value = serde_json::from_reader(archive.by_name("manifest.json")?)?;
             assert_eq!(manifest["version"], 1);
+            // Each File Sits Under Its Output Path, and data/files.json Lists Its Native Reference
+            let listed: serde_json::Value = serde_json::from_reader(archive.by_name("data/files.json")?)?;
             let mut references = BTreeSet::new();
             let mut retained_content = 0;
-            for member in manifest["entries"].as_array().unwrap().iter().filter(|member| {
-                let path = member["path"].as_str().unwrap();
-                (path.starts_with("files/") || path.starts_with("artifacts/")) && !path.ends_with(".pb") && !path.ends_with('/')
-            }) {
+            for file in listed.as_array().unwrap() {
+                let path = file["path"].as_str().unwrap();
+                assert!(["files/", "artifacts/", "media/"].iter().any(|directory| path.starts_with(directory)));
                 let mut original = Vec::new();
-                archive.by_name(member["path"].as_str().unwrap())?.read_to_end(&mut original)?;
-                let mut retained = Vec::new();
-                archive.by_name(&format!("{}.pb", member["path"].as_str().unwrap()))?.read_to_end(&mut retained)?;
-                let embedded = FileReference::decode(retained.as_slice())?;
-                assert!(references.insert(embedded.encode_to_vec()));
-                assert_eq!(embedded.metadata.as_ref().unwrap().scope.as_deref(), Some(format!("execution/{execution}").as_str()));
-                assert_eq!(embedded.length, original.len() as u64);
-                assert_eq!(embedded.sha256, Sha256::digest(&original).as_slice());
+                archive.by_name(path)?.read_to_end(&mut original)?;
+                let member = manifest["entries"].as_array().unwrap().iter().find(|member| member["path"] == path).unwrap();
+                let embedded = &file["reference"];
+                assert!(references.insert(embedded.to_string()));
+                assert_eq!(embedded["metadata"]["scope"], format!("execution/{execution}"));
+                assert_eq!(embedded["length"], original.len() as u64);
                 assert_eq!(member["size"], original.len());
                 assert_eq!(member["sha256"], Sha256::digest(&original).iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-                if embedded == reference {
+                if file["artifact_id"] == artifact.artifact_id.as_str() {
+                    assert!(path.ends_with(&format!("/{}", artifact.filename)) && !path.starts_with("files/"));
+                    assert_eq!(embedded["metadata"]["id"], reference.metadata.as_ref().unwrap().id);
                     assert_eq!(original, bytes);
                     retained_content += 1;
                 }
             }
+            assert!(manifest["entries"].as_array().unwrap().iter().all(|member| !member["path"].as_str().unwrap().ends_with(".pb")));
             assert_eq!(retained_content, 1);
             let evidence: serde_json::Value = serde_json::from_reader(archive.by_name("data/artifacts.json")?)?;
             assert_eq!(evidence.as_array().unwrap().len(), 1);
