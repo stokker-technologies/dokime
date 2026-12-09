@@ -459,6 +459,15 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let z = field_reference(request.z_expression.as_ref(), request.z_field.as_deref())?;
     let cell = field_reference(request.cell_expression.as_ref(), None)?;
     let facet = field_reference(request.facet_expression.as_ref(), None)?;
+    // An Unfiltered, Ungrouped Time Series Reads Each Other Stream's Line From That Stream's Own Rows and Previews,
+    // Never Projected Onto the First Stream's Rows Through Its Whole History.
+    let split = matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified) && group.is_none() && original.filters.is_empty();
+    let source = |field: &str| -> (String, String) {
+        match selected.direct.get(field).filter(|_| split) {
+            Some(reference) => (reference.identifier.clone(), reference.field.clone()),
+            None => (stream.to_owned(), field.to_owned()),
+        }
+    };
     if request.hole.is_some_and(|hole| !hole.is_finite() || !(0.0..1.0).contains(&hole)) {
         return Err(Error::Invalid("Query Pie: Choose a Hole Fraction in [0, 1)".into()));
     }
@@ -500,7 +509,32 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         let bounds = if kind == PlotKind::HeatStrip {
             store.plot_source_bounds(cut, after, through)?
         } else {
-            store.numeric_bounds(execution, stream, &fields[0], through)?
+            let mut sources = fields
+                .iter()
+                .filter(|field| !selected.projected.contains(*field) || (split && selected.direct.contains_key(*field)))
+                .map(|field| source(field))
+                .collect::<Vec<_>>();
+            sources.dedup_by(|left, right| left.0 == right.0);
+            if sources.len() > 1 {
+                let mut bounds = None::<(i64, i64)>;
+                for (stream, field) in sources {
+                    if let Some((start, end)) = store.numeric_bounds(execution, &stream, &field, through)? {
+                        bounds = Some(bounds.map_or((start, end), |(from, to)| (from.min(start), to.max(end))));
+                    }
+                }
+                bounds
+            } else {
+                // Projected Values Lie on the Stream's Own Rows, So Its Own X Bounds Them Without a Join.
+                let own = x.as_deref().filter(|field| {
+                    !selected.projected.contains(*field)
+                        && descriptor
+                            .as_ref()
+                            .and_then(|descriptor| descriptor.get_field_by_name(field))
+                            .is_some_and(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
+                });
+                let (stream, field) = sources.pop().unwrap_or_else(|| source(own.unwrap_or(&fields[0])));
+                store.numeric_bounds(execution, &stream, &field, through)?
+            }
         }
         .unwrap_or((0, 0));
         if let Some(window_s) = request.window_s {
@@ -538,10 +572,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let mut histograms = Vec::new();
     let mut boxes = Vec::new();
     for field in fields {
+        let (window_stream, window_field) = source(&field);
         let window = NumericWindow {
             execution,
-            stream,
-            field: &field,
+            stream: &window_stream,
+            field: &window_field,
             after,
             through,
             start_ns,
@@ -1064,6 +1099,10 @@ mod tests {
     use dokime_storage::{Evidence, Execution, Sample, Store};
 
     fn readings(fields: &[(&str, Type)]) -> (TempDir, Store) {
+        streams(fields, &["readings"])
+    }
+
+    fn streams(fields: &[(&str, Type)], streams: &[&str]) -> (TempDir, Store) {
         let root = tempfile::tempdir().unwrap();
         let store = Store::open(root.path()).unwrap();
         let field = fields
@@ -1090,11 +1129,14 @@ mod tests {
                     ..Default::default()
                 }],
             }),
-            streams: vec![StreamDeclaration {
-                id: "readings".into(),
-                row: "plots.Row".into(),
-                ..Default::default()
-            }],
+            streams: streams
+                .iter()
+                .map(|stream| StreamDeclaration {
+                    id: (*stream).into(),
+                    row: "plots.Row".into(),
+                    ..Default::default()
+                })
+                .collect(),
             ..Default::default()
         };
         catalog.sections.push(Default::default());
@@ -1121,7 +1163,36 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        store.open_stream("execution", "readings").unwrap();
+        for stream in streams {
+            store.open_stream("execution", stream).unwrap();
+        }
+        (root, store)
+    }
+
+    /// Save Two 10 Hz Streams in One Block per Five Seconds Each; the Second Lags the First by 50 ms and Reads Ten Times
+    /// Its Index.
+    fn paired_streams(seconds: i64) -> (TempDir, Store) {
+        let (root, store) = streams(&[("value", Type::Double)], &["readings", "other"]);
+        for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
+            for (stream, offset, scale) in [("readings", 0, 1.0), ("other", 50_000_000, 10.0)] {
+                let samples = chunk
+                    .iter()
+                    .map(|index| Sample {
+                        stream: stream.into(),
+                        source_ns: index * 100_000_000 + offset,
+                        sequence: *index as u64,
+                        row: Tracking {
+                            value: *index as f64 * scale,
+                            ..Default::default()
+                        }
+                        .encode_to_vec(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>();
+                store.sample_batch("execution", &samples).unwrap();
+                store.flush_samples().unwrap();
+            }
+        }
         (root, store)
     }
 
@@ -1647,6 +1718,88 @@ mod tests {
         // Ten Times the History Lists the Same Catalog Chunks and Reads Only the Seven Blocks the Window Overlaps.
         assert_eq!(work[0], work[1]);
         assert_eq!(work[0].0, 7, "{work:?}");
+    }
+
+    #[tokio::test]
+    async fn multi_stream_time_series_read_each_stream_window_whatever_the_run_age() {
+        let mut work = Vec::new();
+        for seconds in [60, 600] {
+            let (_root, store) = paired_streams(seconds);
+
+            // A Live Plot of Both Streams Over the Last Thirty Seconds Draws Each Stream's Own Samples.
+            let cut = store.cut("execution").unwrap();
+            let (mut reader, _cancellation) = store.read_session().unwrap();
+            reader.reuse_sample_reads().unwrap();
+            let request = PlotRequest {
+                scope: Some(EvidenceScope {
+                    execution_id: Some("execution".into()),
+                    ..Default::default()
+                }),
+                plot_type: PlotKind::TimeSeries as i32,
+                y_expressions: vec![FieldReference::new("readings").field("value"), FieldReference::new("other").field("value")],
+                window_s: Some(30.0),
+                ..Default::default()
+            };
+            let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
+            let labels = payload.series.iter().map(|series| (series.key.as_str(), series.raw_points)).collect::<Vec<_>>();
+            assert_eq!(labels, [("Value 1", 301), ("value", 300)]);
+            let frame = payload.frame.unwrap();
+            let last = |column: &PlotColumn| match column.x.last().and_then(|value| value.kind.clone()) {
+                Some(value::Kind::Number(time)) => (time, column.y.last().unwrap().value.unwrap()),
+                _ => panic!("expected a numeric time"),
+            };
+            let end = (seconds * 10 - 1) as f64;
+            let (other, readings) = (last(&frame.series[0]), last(&frame.series[1]));
+            assert!((other.0 - (end / 10.0 + 0.05)).abs() < 1e-6 && other.1 == end * 10.0, "{other:?}");
+            assert!((readings.0 - end / 10.0).abs() < 1e-6 && readings.1 == end, "{readings:?}");
+            work.push(reader.sample_read_work());
+        }
+
+        // Ten Times the History Lists the Same Catalog Chunks and Reads Only the Blocks Each Window Overlaps.
+        assert_eq!(work[0], work[1]);
+    }
+
+    #[tokio::test]
+    async fn cross_stream_xy_joins_only_the_window_whatever_the_run_age() {
+        let mut work = Vec::new();
+        for seconds in [60, 600] {
+            let (_root, store) = paired_streams(seconds);
+
+            // Each Sample of the Window Pairs With the Other Stream's Last Sample at or Before It, Even the First.
+            let cut = store.cut("execution").unwrap();
+            let (mut reader, _cancellation) = store.read_session().unwrap();
+            reader.reuse_sample_reads().unwrap();
+            let request = PlotRequest {
+                scope: Some(EvidenceScope {
+                    execution_id: Some("execution".into()),
+                    ..Default::default()
+                }),
+                stream: "readings".into(),
+                plot_type: PlotKind::Xy as i32,
+                x_key: Some("value".into()),
+                y_expressions: vec![FieldReference::new("other").field("value")],
+                technique: Downsample::Raw as i32,
+                window_s: Some(30.0),
+                ..Default::default()
+            };
+            let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
+            let column = &payload.frame.unwrap().series[0];
+            let pairs = column
+                .x
+                .iter()
+                .zip(&column.y)
+                .map(|(x, y)| match x.kind {
+                    Some(value::Kind::Number(x)) => (x, y.value.unwrap()),
+                    _ => panic!("expected a numeric x"),
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(pairs.len(), 301);
+            assert!(pairs.iter().all(|(x, y)| *y == (x - 1.0) * 10.0), "{:?}", &pairs[..3]);
+            work.push(reader.sample_read_work());
+        }
+
+        // Ten Times the History Reads the Same Blocks: the Join Never Walks the Other Stream's Earlier History.
+        assert_eq!(work[0], work[1]);
     }
 
     #[test]

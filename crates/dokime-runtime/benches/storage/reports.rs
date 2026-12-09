@@ -72,7 +72,7 @@ use dokime_storage::{Evidence, Execution, Sample, Store};
 /// Five Minutes of Live Capture.
 const SECONDS: usize = 300;
 /// Telemetry Streams at 1 kHz.
-const TELEMETRY: usize = 3;
+pub(super) const TELEMETRY: usize = 3;
 /// Status Streams at 10 Hz.
 const STATUS: usize = 8;
 /// One Wi-Fi Scan Every Three Seconds Reports Forty Networks.
