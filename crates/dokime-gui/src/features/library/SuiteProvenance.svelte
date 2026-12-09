@@ -5,7 +5,7 @@
 
   let { brandLabel, plugin, source }: { brandLabel: string; plugin?: RuntimeInstalledPluginRecord; source: string } = $props();
   const owner = $derived(plugin?.owner);
-  const label = $derived(plugin?.label && plugin.label !== plugin.plugin_id ? `${plugin.label} · ${plugin.plugin_id}` : source);
+  const label = $derived(plugin?.label || source);
 </script>
 
 <div class="flex min-w-0 flex-wrap items-center gap-1">

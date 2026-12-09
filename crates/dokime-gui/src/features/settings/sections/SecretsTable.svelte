@@ -55,7 +55,7 @@
   title="Shared Secrets"
   label="Secrets"
   description="All plugins on this host can look up these identifiers. Values stay in its OS keyring."
-  columnCount={5}
+  columnCount={4}
   rowCount={rows.length}
   {loading}
   empty="No Shared Secrets"
@@ -72,7 +72,6 @@
       />
     {/each}
     <th scope="col" class="w-28 px-2 font-medium">Value</th>
-    <th scope="col" class="px-2 font-medium">References</th>
     <th scope="col" class="w-24 px-4 text-right font-medium">Actions</th>
   {/snippet}
   {#each rows as { entry, identifier, label, description } (identifier)}
@@ -88,7 +87,6 @@
         <span aria-hidden="true">••••••••</span>
         <span class="sr-only">Masked Value</span>
       </td>
-      <td class="px-2 text-xs">{entry.knownUses.join(", ") || "—"}</td>
       <td class="px-4">
         <TableRowActions label={identifier} primary="Edit" disabled={busy} onSelect={() => onEdit(entry)}>
           {#snippet icon()}

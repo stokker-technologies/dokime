@@ -23,7 +23,7 @@
   } = $props();
 </script>
 
-<div class="flex flex-wrap items-center justify-end gap-1">
+<div class="flex items-center justify-end gap-1">
   <Button variant="ghost" size="icon-sm" aria-label={primary} title={primary} {disabled} onclick={onSelect}> {@render icon()} </Button>
   {#if children}
     <DropdownMenu.Root>

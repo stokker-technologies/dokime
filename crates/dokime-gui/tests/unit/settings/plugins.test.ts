@@ -143,7 +143,7 @@ beforeEach(() => {
 });
 
 function showPluginSettings() {
-  const view = render(PluginSettingsSurface, { pluginId: entry.name, session: connected, label: "Fixture" });
+  const view = render(PluginSettingsSurface, { pluginId: entry.name, session: connected });
   onTestFinished(() => view.unmount());
   return view;
 }
@@ -272,7 +272,7 @@ test("Declared Secret Add", async () => {
       { identifier: "optional", available: true },
     ],
   };
-  const view = render(InstalledPluginDetailView, { detail, session: connected, brandLabel: "Fixture", onSaveSettings: async () => {} });
+  const view = render(InstalledPluginDetailView, { detail, session: connected, onSaveSettings: async () => {} });
   onTestFinished(() => view.unmount());
   assert.ok(view.getByText("api_token", { exact: true }));
   assert.equal(view.container.querySelector('input[type="password"]'), null);
