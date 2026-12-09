@@ -21,7 +21,7 @@
   import SettingsCard from "./SettingsCard.svelte";
   import SettingsRow from "./SettingsRow.svelte";
 
-  let { pluginId: sectionId, session, label }: { pluginId: string; session: ConnectedSession; label: string } = $props();
+  let { pluginId: sectionId, session }: { pluginId: string; session: ConnectedSession } = $props();
   const client = $derived(session.queryClient);
   const generation = $derived(session.identity.generation);
   const frame = createQuery(
@@ -127,7 +127,6 @@
             <InstalledPluginDetail
               detail={details.data}
               {session}
-              brandLabel={label}
               onSaveSettings={async (pluginId, values) => {
                 await save.mutateAsync({ pluginId, values });
               }}

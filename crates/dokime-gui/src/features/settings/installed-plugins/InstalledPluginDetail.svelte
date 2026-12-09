@@ -17,12 +17,10 @@
   let {
     detail,
     session,
-    brandLabel,
     onSaveSettings,
   }: {
     detail: InstalledPluginDetail;
     session: ConnectedSession;
-    brandLabel: string;
     onSaveSettings: (pluginId: string, values: SettingValues) => Promise<void>;
   } = $props();
   const badge = "h-5 rounded px-2 text-xs font-medium";
@@ -36,15 +34,6 @@
     restart_pending: { style: "text-muted-foreground", label: "Restart Pending" },
   };
   let adding = $state<string | null>(null);
-  const registration = $derived(
-    detail.owner?.kind === "host"
-      ? `${brandLabel} Host`
-      : detail.owner?.kind === "bundle"
-        ? detail.owner.package
-        : detail.owner?.kind === "embedded"
-          ? "Embedded Provider"
-          : "Unclassified Catalog",
-  );
   const runtime = $derived(detail.runtime as InstalledPluginRuntimeKind);
   const status = $derived(statuses[detail.status] ?? { style: "text-muted-foreground", label: detail.status });
   const secrets = $derived(detail.settings.contributions?.filter((entry) => entry.kind === "secret") ?? []);
@@ -55,7 +44,6 @@
     <Badge class={`${badge} ${runtimeClass[runtime]}`} variant="secondary">{RUNTIME_LABELS[runtime]}</Badge>
     <Badge class={`${badge} ${status.style}`} variant="outline">{status.label}</Badge>
   </SettingsRow>
-  <SettingsRow label="Registration"><span class="min-w-0 text-sm">{registration}</span></SettingsRow>
 </SettingsCard>
 <SettingsCard title="Settings" description="Settings specific to this program.">
   <div id={`plugin-settings-${detail.plugin_id}`} class="divide-y scroll-mt-4">
