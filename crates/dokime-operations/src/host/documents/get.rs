@@ -281,7 +281,7 @@ async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCu
 }
 
 fn prepare_document(mut document: Document, fixed: &ExecutionCut, reader: &Store, page_items: usize) -> Result<expansion::Expansion> {
-    append_parts::replay(reader, fixed, &mut document, page_items)?;
+    append_parts::replay(reader, fixed, &mut document)?;
     let mut expanded = expansion::expand(reader, fixed, &document, 0, page_items)?;
     while let Some(next) = expanded.next {
         let page = expansion::expand(reader, fixed, &document, next, page_items)?;

@@ -62,14 +62,14 @@ fn read(context: &Context, request: EvidenceStatisticsRequest) -> Result<Evidenc
         caller.check_action_scope(&execution, ID)?;
     }
     let store = context.host.store();
-    let read = select(&store, &execution, request, context.settings.page_items)?;
+    let read = select(&store, &execution, request)?;
     if let Some(caller) = &context.caller {
         caller.evidence("read:statistics", read.encode_to_vec(), None)?;
     }
     Ok(read.response.unwrap())
 }
 
-fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest, page_items: usize) -> Result<StatisticsRead> {
+fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) -> Result<StatisticsRead> {
     if request.at.as_ref().is_some_and(|at| at.positions.len() != 1 || !at.revisions.is_empty()) {
         return Err(Error::Invalid("Compute Statistics: Supply Its Returned Execution Cut".into()));
     }
@@ -141,8 +141,7 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest, pa
     }
     let selected = Evidence { step: step.into(), ..Default::default() };
     let scope_matches = selection::scope_matches(scope, &snapshot, &selected);
-    let page_size = NonZeroUsize::new(page_items).unwrap();
-    let (after, through) = store.step_range(execution, step, snapshot.frontier, page_size)?;
+    let (after, through) = store.step_range(execution, step, snapshot.frontier)?;
     let start = after;
     let frontier = store.sample_frontier(execution, &request.stream, after, through)?;
     let mut key = request.clone();
@@ -319,7 +318,7 @@ mod tests {
                 start: Some(timestamp),
                 end: Some(timestamp),
             });
-            let read = select(&store, "execution", request.clone(), 1)?;
+            let read = select(&store, "execution", request.clone())?;
             assert_eq!(read.request.as_ref(), Some(&request));
             assert_eq!(read.positions.len(), 1);
             let statistics = read.response.unwrap().statistics.unwrap();
@@ -342,9 +341,9 @@ mod tests {
         };
         let versioned = EvidenceStatisticsRequest { versions: vec![2], ..request.clone() };
         for excluded in [scoped, versioned] {
-            let original = select(&store, "execution", request.clone(), 1)?;
+            let original = select(&store, "execution", request.clone())?;
             assert_eq!(original.response.as_ref().unwrap().statistics.as_ref().unwrap().count, 2);
-            let filtered = select(&store, "execution", excluded.clone(), 1)?;
+            let filtered = select(&store, "execution", excluded.clone())?;
             assert_eq!(filtered.request, Some(excluded));
             assert!(filtered.positions.is_empty());
             assert_eq!(filtered.response.unwrap().statistics.unwrap().count, 0);
@@ -355,10 +354,10 @@ mod tests {
     #[test]
     fn cache_hits_preserve_the_original_request_and_positions() -> Result<()> {
         let (_root, store, request) = fixture()?;
-        let original = select(&store, "execution", request.clone(), 1)?;
+        let original = select(&store, "execution", request.clone())?;
         let mut explicit = request.clone();
         explicit.field = "value".into();
-        let cached = select(&store, "execution", explicit, 1)?;
+        let cached = select(&store, "execution", explicit)?;
         assert_eq!(cached.request, Some(request));
         assert_eq!(cached.positions, original.positions);
         assert_eq!(cached.response, original.response);

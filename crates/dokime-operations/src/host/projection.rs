@@ -277,7 +277,7 @@ pub(crate) fn prompt_id(execution: &str, prompt: &str, position: u64) -> String 
 }
 pub(crate) fn pending(context: &Context, identifier: &str) -> Result<(String, PromptsCreateRequest)> {
     for (execution, question) in context.host.pending()? {
-        let snapshot = crate::host::execution_state::evidence(context, &execution)?;
+        let snapshot = crate::host::execution_state::evidence_of(context, &execution, &["prompt"])?;
         if let Some(entry) = snapshot.evidence.iter().rev().find(|entry| {
             entry.kind == "prompt"
                 && PromptsCreateRequest::decode(entry.payload.as_slice()).is_ok_and(|stored| stored.prompt == question.prompt)

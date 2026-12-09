@@ -76,7 +76,11 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
             return Err(Error::Precondition("Answer Prompt: Inspect the Already Recorded Answer with GetPrompt".into()));
         }
         let (execution, question) = crate::host::projection::pending(context, &request.parent)?;
-        let mut snapshot = crate::host::execution_state::evidence(context, &execution)?;
+        let definition = crate::host::projection::prompt_definition(&crate::host::execution_state::read(context, &execution)?, &question)?;
+        // Only the Records the Condition Names Are Read, Never the Execution's Whole Evidence.
+        let kinds = definition.condition.as_ref().map(crate::host::prompts::validation::record_kinds).unwrap_or_default();
+        let kinds = kinds.iter().map(String::as_str).collect::<Vec<_>>();
+        let mut snapshot = crate::host::execution_state::evidence_of(context, &execution, &kinds)?;
         let cut = context.host.store().cut(&execution)?;
         for stream in dokime_storage::frozen_schemas(&snapshot.execution.catalog)?.streams {
             let position = context.host.store().sample_frontier(&execution, &stream.stream, 0, cut.frontier)?;
@@ -90,7 +94,6 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
                 )?);
             }
         }
-        let definition = crate::host::projection::prompt_definition(&snapshot, &question)?;
         let values = request.values.unwrap_or_default().values;
         crate::host::prompts::validation::validate(&definition, request.action.trim(), request.accepted, &values, &snapshot)?;
         let receipt = context.host.record_answer(

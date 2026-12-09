@@ -17,7 +17,6 @@
 
 // Standard Library Imports
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::num::NonZeroUsize;
 
 // Third Party Imports
 use harmos_protocol::model::{Declarations, ReadCut, ResourceRevision};
@@ -51,7 +50,7 @@ use dokime_protocol::model::Termination;
 use dokime_protocol::model::TestCase;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::origin::Kind;
-use dokime_storage::{ExecutionCut, ExecutionSnapshot, ExecutionState, Store};
+use dokime_storage::{ExecutionCut, ExecutionSnapshot, ExecutionState};
 
 /* === Constants === */
 
@@ -79,11 +78,6 @@ pub(crate) fn read(context: &Context, id: &str) -> Result<ExecutionSnapshot> {
         samples: Vec::new(),
     })
 }
-pub(crate) fn evidence(context: &Context, id: &str) -> Result<ExecutionSnapshot> {
-    let store = context.host.store();
-    let cut = existing_cut(context, id)?;
-    evidence_at(&store, &cut, NonZeroUsize::new(context.settings.page_items).unwrap())
-}
 /// The Execution's Cut Holding Only Its Evidence of `kinds`, Read Through the Kind Index.
 pub(crate) fn evidence_of(context: &Context, id: &str, kinds: &[&str]) -> Result<ExecutionSnapshot> {
     let cut = existing_cut(context, id)?;
@@ -94,25 +88,6 @@ pub(crate) fn evidence_of(context: &Context, id: &str, kinds: &[&str]) -> Result
         seal: cut.seal,
         samples: Vec::new(),
     })
-}
-pub(crate) fn evidence_at(store: &Store, cut: &ExecutionCut, limit: NonZeroUsize) -> Result<ExecutionSnapshot> {
-    let mut snapshot = ExecutionSnapshot {
-        execution: cut.execution.clone(),
-        state: cut.state,
-        seal: cut.seal.clone(),
-        evidence: Vec::new(),
-        samples: Vec::new(),
-    };
-    let mut after = 0;
-    loop {
-        let page = store.evidence_page(&cut.execution.identifier, after, cut.frontier, limit)?;
-        if page.is_empty() {
-            break;
-        }
-        after = page.last().unwrap().position;
-        snapshot.evidence.extend(page);
-    }
-    Ok(snapshot)
 }
 pub(crate) fn observed(context: &Context) -> ReadCut {
     ReadCut {
