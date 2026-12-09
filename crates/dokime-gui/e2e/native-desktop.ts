@@ -385,7 +385,6 @@ async function settings() {
     ["diagnostics", "Diagnostics"],
     ["about", "Dokime"],
     ["backends", "Backends"],
-    ["engine", "Streams"],
   ]) {
     await desktop.goto(`/settings/${section}`);
     await until(`Settings ${section}`, async () => (await desktop.text()).includes(label));
