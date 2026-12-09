@@ -7,6 +7,7 @@
   import ErrorCard from "../../components/ErrorCard.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Button from "../../components/ui/Button.svelte";
+  import Section from "../../components/ui/Section.svelte";
   import SortableTableHeader from "../../components/ui/SortableTableHeader.svelte";
   import Table from "../../components/ui/Table.svelte";
   import { nextTableOrder, orderTableRows, type TableOrder } from "../../components/ui/table-order";
@@ -89,18 +90,15 @@
 <svelte:window onpointerup={() => (frozenIds = null)} onpointercancel={() => (frozenIds = null)} />
 
 {#each groups as group, index (group.id)}
-  {@const heading = `cycle-group-${group.id}`}
   {@const failed = index === 0 && cycles.isError}
   {@const order = orders[group.id]}
-  <section id={group.id} aria-labelledby={heading} class="min-w-0" onpointerdown={freeze}>
-    <div data-slot="data-table" class="grid min-w-0 content-start overflow-hidden rounded-lg border bg-card text-card-foreground">
-      <header class="flex flex-wrap items-center gap-2 border-b px-4 py-3">
-        <div class="min-w-48 flex-1">
-          <h2 id={heading} class="text-sm font-semibold">{group.title}</h2>
-          <p class="mt-1 text-xs text-muted-foreground">Open a cycle to inspect its cases and executions.</p>
-        </div>
+  <Section id={group.id} title={group.title} description={group.description} onpointerdown={freeze} data-slot="data-table">
+    {#snippet actions()}
+      {#if index === 0}
         <Button aria-pressed={archived} variant="outline" onclick={() => (archived = !archived)}>Archived</Button>
-      </header>
+      {/if}
+    {/snippet}
+    <div class="min-w-0 overflow-hidden rounded-lg border bg-card text-card-foreground">
       <Table aria-label={group.title} aria-busy={cycles.isPending} class="table-fixed">
         <thead class="border-b bg-muted/50 text-left">
           <tr>
@@ -183,5 +181,5 @@
         </tbody>
       </Table>
     </div>
-  </section>
+  </Section>
 {/each}

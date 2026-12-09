@@ -53,6 +53,8 @@ export type CycleRow = {
 export type CycleGroup = {
   id: CycleGroupId;
   title: string;
+  /** What belongs in the group, shown under its title. */
+  description: string;
   /** The smallest useful statement when the group has no rows. */
   emptyText: string;
   rows: CycleRow[];
@@ -118,13 +120,15 @@ export function groupCycleRows(rows: CycleRow[]): CycleGroup[] {
 
   return [
     {
+      description: "Prompts, blocked cases and failed seals waiting on you.",
       emptyText: "Nothing Is Waiting on You",
       id: "attention",
       rows: attention,
       title: "Needs Attention",
     },
-    { emptyText: "No Active Cycles", id: "active", rows: active, title: "Active" },
+    { description: "Open cycles still taking executions.", emptyText: "No Active Cycles", id: "active", rows: active, title: "Active" },
     {
+      description: "Sealed cycles, newest first.",
       emptyText: "No Cycles Loaded Yet",
       id: "recent",
       rows: recent,
@@ -137,6 +141,7 @@ export function groupCycleRows(rows: CycleRow[]): CycleGroup[] {
 export function archivedCycleGroups(rows: CycleRow[]): CycleGroup[] {
   return [
     {
+      description: "Cycles hidden from the home lists.",
       emptyText: "No Archived Cycles",
       id: "archived",
       rows,

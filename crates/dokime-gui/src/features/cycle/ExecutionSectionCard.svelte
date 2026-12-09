@@ -16,7 +16,7 @@
   const titleId = $props.id();
 </script>
 
-<section aria-labelledby={titleId} class={cn("grid min-w-0 gap-3 border-t bg-transparent p-4", style)} data-execution-section={title}>
+<section aria-labelledby={titleId} class={cn("grid min-w-0 gap-3", style)} data-execution-section={title}>
   <header class="grid min-h-8 min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
     <h2 class="document-section-title truncate" id={titleId}>{title}</h2>
     {#if action}

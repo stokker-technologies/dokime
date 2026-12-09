@@ -3,7 +3,9 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { ConnectedSession } from "@/app/native-session/session";
   import ErrorCard from "@/components/ErrorCard.svelte";
+  import { titleCaseIdentifier } from "@/components/start-cycle-form-model";
   import Badge from "@/components/ui/Badge.svelte";
+  import Section from "@/components/ui/Section.svelte";
   import { checkpointKey, checkpointStepStatus, executionStatusLabel } from "@/lib/api/native-checkpoints";
   import { timestampIso } from "@/lib/api/native-values";
   import { failureOf } from "@/lib/notification-details";
@@ -33,6 +35,11 @@
   );
   const resolvedCheckpoint = $derived(query.data?.checkpoint ?? checkpoint);
   const execution = $derived(query.data?.execution);
+
+  function localTime(timestamp: Parameters<typeof timestampIso>[0]): string {
+    const iso = timestampIso(timestamp);
+    return iso ? new Date(iso).toLocaleString() : "Not Recorded";
+  }
 </script>
 
 {#if query.isPending}
@@ -44,40 +51,40 @@
 {:else if !execution}
   <ErrorCard failure={failureOf("The execution document is missing.", "Checkpoint Unavailable", "missing-checkpoint-document")} />
 {:else}
-  <section class="grid gap-3 rounded-lg border bg-card p-4" aria-label="Captured Execution">
-    <h2 class="font-semibold">{query.data.cycle?.metadata?.label ?? entry.metadata.title}</h2>
-    <p class="break-all text-xs text-muted-foreground">
-      Checkpoint {(query.data.checkpoint?.position?.sequence ?? checkpoint?.position.sequence)?.toString()}
-    </p>
-    <dl class="grid gap-2 text-sm sm:grid-cols-2">
-      <div>
-        <dt class="text-muted-foreground">Recorded Status</dt>
-        <dd>{executionStatusLabel(execution.summary?.state, execution.outcome, execution.startedAt !== undefined)}</dd>
-      </div>
-      <div>
-        <dt class="text-muted-foreground">Acquisition</dt>
-        <dd>{query.data.acquisitionFinished ? "Sealed" : "Incomplete"}</dd>
-      </div>
-      <div>
-        <dt class="text-muted-foreground">Started</dt>
-        <dd>{timestampIso(execution.startedAt) ?? "Not Recorded"}</dd>
-      </div>
-      <div>
-        <dt class="text-muted-foreground">Sealed</dt>
-        <dd>{timestampIso(execution.finishedAt) ?? "Not Recorded"}</dd>
-      </div>
-    </dl>
-    <h3 class="text-sm font-semibold">Recorded Steps</h3>
-    {#if query.data.steps.length}
-      {#each query.data.steps as step (step.stepId)}
-        <div class="flex justify-between gap-3 border-t py-2 text-sm">
-          <span>{step.metadata?.label ?? step.stepId}</span>
-          <Badge variant="outline">{checkpointStepStatus(step.status)}</Badge>
+  <Section title={query.data.cycle?.metadata?.label ?? entry.metadata.title} description="The execution as captured when it sealed.">
+    <div class="grid gap-4 rounded-lg border bg-card p-4 text-card-foreground">
+      <dl class="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
+        <div>
+          <dt class="text-muted-foreground">Recorded Status</dt>
+          <dd>
+            {titleCaseIdentifier(executionStatusLabel(execution.summary?.state, execution.outcome, execution.startedAt !== undefined))}
+          </dd>
         </div>
-      {/each}
-    {:else}
-      <p class="text-sm text-muted-foreground">No steps recorded at this checkpoint.</p>
-    {/if}
-    <CheckpointEvidence checkpoint={resolvedCheckpoint} connected={session} />
-  </section>
+        <div>
+          <dt class="text-muted-foreground">Acquisition</dt>
+          <dd>{query.data.acquisitionFinished ? "Sealed" : "Incomplete"}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Started</dt>
+          <dd>{localTime(execution.startedAt)}</dd>
+        </div>
+        <div>
+          <dt class="text-muted-foreground">Sealed</dt>
+          <dd>{localTime(execution.finishedAt)}</dd>
+        </div>
+      </dl>
+      <div class="grid gap-1">
+        <h3 class="text-sm font-semibold">Recorded Steps</h3>
+        {#each query.data.steps as step (step.stepId)}
+          <div class="flex items-center justify-between gap-3 border-t py-2 text-sm first-of-type:border-t-0">
+            <span>{step.metadata?.label ?? step.stepId}</span>
+            <Badge variant="outline">{titleCaseIdentifier(checkpointStepStatus(step.status))}</Badge>
+          </div>
+        {:else}
+          <p class="text-sm text-muted-foreground">No steps recorded at this checkpoint.</p>
+        {/each}
+      </div>
+    </div>
+  </Section>
+  <CheckpointEvidence checkpoint={resolvedCheckpoint} connected={session} />
 {/if}

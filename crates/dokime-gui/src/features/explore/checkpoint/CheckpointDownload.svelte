@@ -30,11 +30,9 @@
   }
 </script>
 
-<div>
-  <Button class="h-auto max-w-full whitespace-normal break-all" variant="outline" size="sm" disabled={busy} onclick={() => void download()}>
-    {busy ? "Downloading…" : name}
-  </Button>
-  {#if Boolean(error)}
-    <ErrorCard notificationContext="action" failure={failureOf(error, "Operation Failed")} />
-  {/if}
-</div>
+<Button variant="outline" size="sm" disabled={busy} aria-label={`Download ${name}`} onclick={() => void download()}>
+  {busy ? "Downloading…" : "Download"}
+</Button>
+{#if Boolean(error)}
+  <ErrorCard notificationContext="action" failure={failureOf(error, "Operation Failed")} />
+{/if}

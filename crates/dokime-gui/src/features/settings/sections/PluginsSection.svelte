@@ -119,73 +119,75 @@
   }
 </script>
 
-<SettingsCard title="Plugins">
-  <SettingsRow
-    label="Organization Release Source"
-    description="Discover compatible plugins from the source selected under Updates."
-    failure={release.error}
-    error={release.error ? failureOf(release.error, "Plugin Operation Failed").message : undefined}
-  />
-  {#each release.data ?? [] as result (result.candidate)}
-    <SettingsRow label={`${result.package} ${result.version}`} description={`${result.target} · ${label} ${result.requiresDokime}`}>
-      <Button size="sm" disabled={install.isPending} onclick={() => void handleInstall({ release: result.candidate }, result.package)}
-        >Install Release</Button
-      >
-    </SettingsRow>
-  {/each}
-  <div class="px-4 py-3">
-    <PluginTable
-      {entries}
-      programs={builtInRows}
-      generation={session.identity.generation}
-      loading={plugins.isPending}
-      reloading={reload.isPending}
-      removingId={remove.isPending ? (remove.variables ?? null) : null}
-      changingEnabled={setEnabled.isPending}
-      onReload={(id) => reload.mutate(id)}
-      onRemove={(entry) => (candidate = entry)}
-      onSetEnabled={toggle}
-      {openSettings}
-      settingsSectionOf={(entry) => bundleSettingsPage(entry, installed, frame)}
-      failure={plugins.error ? failure : undefined}
-    >
-      {#snippet actions()}
-        <Button disabled={!desktop || install.isPending} onclick={() => (installOpen = true)}>Install Plugin</Button>
-        {#if unavailable}
-          <span id={releaseReasonId} class="sr-only">{unavailable}</span>
-          <Tooltip.Provider>
-            <Tooltip.Root>
-              <Tooltip.Trigger>
-                {#snippet child({
-                  props,
-                })}
-                  <button
-                    {...props}
-                    type="button"
-                    aria-disabled="true"
-                    aria-describedby={releaseReasonId}
-                    class={buttonVariants({ variant: "outline", class: "opacity-50" })}
-                  >
-                    Check for Updates
-                  </button>
-                {/snippet}
-              </Tooltip.Trigger>
-              <Tooltip.Portal
-                ><Tooltip.Content class="z-50 max-w-sm rounded-lg bg-popover px-3 py-2 text-xs text-popover-foreground ring-1 ring-border"
-                  >{unavailable}</Tooltip.Content
-                ></Tooltip.Portal
+<PluginTable
+  {entries}
+  programs={builtInRows}
+  generation={session.identity.generation}
+  loading={plugins.isPending}
+  reloading={reload.isPending}
+  removingId={remove.isPending ? (remove.variables ?? null) : null}
+  changingEnabled={setEnabled.isPending}
+  onReload={(id) => reload.mutate(id)}
+  onRemove={(entry) => (candidate = entry)}
+  onSetEnabled={toggle}
+  {openSettings}
+  settingsSectionOf={(entry) => bundleSettingsPage(entry, installed, frame)}
+  failure={plugins.error ? failure : undefined}
+>
+  {#snippet actions()}
+    <Button disabled={!desktop || install.isPending} onclick={() => (installOpen = true)}>Install Plugin</Button>
+    {#if unavailable}
+      <span id={releaseReasonId} class="sr-only">{unavailable}</span>
+      <Tooltip.Provider>
+        <Tooltip.Root>
+          <Tooltip.Trigger>
+            {#snippet child({
+              props,
+            })}
+              <button
+                {...props}
+                type="button"
+                aria-disabled="true"
+                aria-describedby={releaseReasonId}
+                class={buttonVariants({ variant: "outline", class: "opacity-50" })}
               >
-            </Tooltip.Root>
-          </Tooltip.Provider>
-        {:else}
-          <Button variant="outline" disabled={!desktop || release.isPending || install.isPending} onclick={() => release.mutate()}
-            >Check for Updates</Button
+                Check for Updates
+              </button>
+            {/snippet}
+          </Tooltip.Trigger>
+          <Tooltip.Portal
+            ><Tooltip.Content class="z-50 max-w-sm rounded-lg bg-popover px-3 py-2 text-xs text-popover-foreground ring-1 ring-border"
+              >{unavailable}</Tooltip.Content
+            ></Tooltip.Portal
           >
-        {/if}
-      {/snippet}
-    </PluginTable>
-  </div>
-</SettingsCard>
+        </Tooltip.Root>
+      </Tooltip.Provider>
+    {:else}
+      <Button variant="outline" disabled={!desktop || release.isPending || install.isPending} onclick={() => release.mutate()}
+        >Check for Updates</Button
+      >
+    {/if}
+  {/snippet}
+</PluginTable>
+
+{#if release.error || release.data?.length}
+  <SettingsCard title="Organization Releases" description="Compatible plugins discovered from the source selected under Updates.">
+    {#if release.error}
+      <SettingsRow
+        label="Organization Release Source"
+        failure={release.error}
+        error={failureOf(release.error, "Plugin Operation Failed").message}
+      />
+    {/if}
+    {#each release.data ?? [] as result (result.candidate)}
+      <SettingsRow label={`${result.package} ${result.version}`} description={`${result.target} · ${label} ${result.requiresDokime}`}>
+        <Button size="sm" disabled={install.isPending} onclick={() => void handleInstall({ release: result.candidate }, result.package)}
+          >Install Release</Button
+        >
+      </SettingsRow>
+    {/each}
+  </SettingsCard>
+{/if}
 
 {#snippet failure()}
   <ErrorCard
