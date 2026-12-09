@@ -11,12 +11,14 @@
   let {
     session,
     cycleId,
+    label,
     selection,
     select,
     addCases,
   }: {
     session: Pick<ConnectedSession, "identity" | "queryClient">;
     cycleId: string;
+    label: string;
     selection: CycleSelection;
     select: (next: CycleSelection) => void;
     addCases: () => void;
@@ -37,6 +39,7 @@
 <CycleSidebarCasesView
   {detailQuery}
   {inputNeeded}
+  {label}
   {selection}
   followActive={follow()}
   live
