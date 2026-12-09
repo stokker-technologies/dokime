@@ -162,10 +162,26 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
 pub async fn settle(context: &Context, execution: &str) -> Result<()> {
     let cycle = context.host.store().metadata(execution)?.execution.cycle;
     for stored in super::scoped_records(context, &cycle, Some(execution)).await? {
-        if stored.upload.is_some()
-            && let Err(error) = abandoned(context, stored).await
-        {
+        let Some(artifact) = stored.artifact.clone().filter(|_| stored.upload.is_some()) else { continue };
+        if let Err(error) = abandoned(context, stored).await {
             tracing::warn!(%execution, %error, "Close Growing Artifact");
+            // The Execution's Evidence Records That This Artifact's Bytes Are Missing.
+            let gap = CaptureGap {
+                path: artifact.filename,
+                offset: artifact.size_bytes,
+                reason: CaptureGapReason::Interrupted as i32,
+            };
+            let now = context.host.now_ns();
+            let evidence = Evidence {
+                kind: "capture:gap".into(),
+                payload: gap.encode_to_vec(),
+                source_ns: now,
+                receipt_ns: now,
+                ..Default::default()
+            };
+            if let Err(error) = context.host.store().append(execution, evidence) {
+                tracing::warn!(%execution, %error, "Record Unclosed Growing Artifact");
+            }
         }
     }
     Ok(())

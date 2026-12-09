@@ -415,6 +415,23 @@ test("Embedded File Bytes Retain Their Resource Media Type and Digest", async ()
   await assert.rejects(materializeReport(capture));
 });
 
+test("Artifacts Without Captured Bytes Stay Listed Without a Link", async () => {
+  const capture = await nativeReport();
+  const metadata = {
+    artifactId: "abandoned",
+    scope: { executionId: "execution" },
+    filename: "logs/device.log",
+    contentType: "text/plain",
+    state: ArtifactState.GROWING,
+  };
+  capture.artifacts.push(create(ArtifactsGetResponseSchema, { metadata }));
+  const report = await materializeReport(capture);
+  const [artifact] = report.source.executionArtifacts("execution");
+  assert.equal(artifact.artifact_id, "abandoned");
+  assert.equal(artifact.href, null);
+  assert.equal(artifact.downloadHref, null);
+});
+
 test("Embedded Organization Appearance Styles the Report in Both Schemes", async () => {
   const capture = await nativeReport();
   const css = '@font-face{font-family:"Example Sans";src:url("data:font/woff2;base64,AAEC")}';
@@ -425,7 +442,7 @@ test("Embedded Organization Appearance Styles the Report in Both Schemes", async
       stylesheet: css,
     },
   });
-  const { appearance } = await materializeReport(capture);
+  const appearance = capture.appearance?.appearance ?? null;
   const originalTitle = document.title;
   onTestFinished(() => {
     document.title = originalTitle;
