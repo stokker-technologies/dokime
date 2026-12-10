@@ -78,7 +78,7 @@ use tokio::{sync, task};
 
 /* === Constants === */
 
-const FORMAT: &str = "dokime.columnar.v2";
+const FORMAT: &str = "dokime.columnar.v3";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);

@@ -90,14 +90,13 @@ pub(super) fn exchange(state: &mut State, exchange: &ObjectExchange) -> Result<C
             },
         )?;
         let batch = harmos_query::source::objects(&exchange.schema, std::slice::from_ref(value))?;
-        columns::store(
+        columns::index(
             &tx,
             &ColumnSource {
                 kind: ColumnKind::Objects,
                 schema: value.value.schema.clone(),
             },
             &batch,
-            state.settings,
         )?;
         CompareExchange::Applied(ObjectReceipt {
             position: value.position.clone(),
