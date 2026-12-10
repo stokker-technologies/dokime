@@ -82,8 +82,14 @@ pub(crate) async fn read<T: Message + Default>(
     context: &Context, scope: Identifier, resource: &str, at: Option<&ReadCut>, current: impl Future<Output = Result<T>>,
 ) -> Result<(T, ReadCut)> {
     let (value, cut, view) = resolve(context, scope, resource, at, current).await?;
-    if let Some(view) = view {
-        view.retain(context).await?;
+    // The Read Itself Succeeded; Without Its Saved View a Later Read at This Cut Asks to Resynchronize.
+    if let Some(view) = view
+        && let Err(error) = view.retain(context).await
+    {
+        if matches!(error, Error::Cancelled(_)) {
+            return Err(error);
+        }
+        tracing::warn!(%error, resource, "Retain View; Reads at This Cut Will Resynchronize");
     }
     Ok((value, cut))
 }
