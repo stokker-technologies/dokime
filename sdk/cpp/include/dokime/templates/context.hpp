@@ -188,6 +188,7 @@ private:
   friend struct HostDocumentsResource;
   friend struct HostEvidenceResource;
   friend struct HostEvidenceLogsResource;
+  friend struct HostEvidenceNotesResource;
   friend struct HostEvidenceRecordsResource;
   friend struct HostEvidenceTraceabilityResource;
   friend struct HostExecutionsResource;
