@@ -13,6 +13,7 @@
 
 /* === Re-Exports === */
 
+pub use crate::context::OperationCall;
 pub use crate::operation::Operation;
 pub use crate::resource::Resource;
 pub use ::harmos::plugin::StateHandle;
@@ -89,12 +90,9 @@ impl Context {
     pub fn stop_requested(&self) -> bool {
         self.inner.stop_requested()
     }
-    pub async fn operation<Q: OperationInput>(&self, request: Q) -> Result<Q::Response> {
-        self.inner.operation(request).await
-    }
-    /// Invoke With a Per-Call Policy, Such as [`no_retry`] for Cleanup.
-    pub async fn operation_with<Q: OperationInput>(&self, request: Q, policy: OperationPolicy) -> Result<Q::Response> {
-        self.inner.operation_with(request, policy).await
+    /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)`, Such as [`no_retry`], First.
+    pub fn operation<Q: OperationInput>(&self, request: Q) -> OperationCall<'_, Q> {
+        self.inner.operation(request)
     }
     pub async fn sleep(&self, duration: Duration) -> Result<()> {
         self.inner.sleep(duration).await

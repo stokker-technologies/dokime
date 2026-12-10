@@ -133,6 +133,13 @@ pub struct RecordsQuery<'a, T: Payload> {
     step: String,
 }
 
+/// A Pending Operation Call; Await It to Invoke the Operation.
+pub struct OperationCall<'a, Q> {
+    context: &'a Context,
+    request: Q,
+    policy: Option<OperationPolicy>,
+}
+
 /* === Enums === */
 
 #[derive(Clone)]
@@ -379,12 +386,9 @@ impl Context {
             }
         }
     }
-    pub async fn operation<Q: OperationInput>(&self, request: Q) -> Result<Q::Response> {
-        self.call(request, None).await
-    }
-    /// Invoke With a Per-Call Policy; Fields It Sets Replace the Callee's Declared Policy for This Call Only.
-    pub async fn operation_with<Q: OperationInput>(&self, request: Q, policy: OperationPolicy) -> Result<Q::Response> {
-        self.call(request, Some(policy)).await
+    /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)` First.
+    pub fn operation<Q: OperationInput>(&self, request: Q) -> OperationCall<'_, Q> {
+        OperationCall { context: self, request, policy: None }
     }
     async fn call<Q: OperationInput>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
@@ -843,6 +847,26 @@ impl Drop for EndExecution {
         }
         drop(executions);
         self.execution.clear().expect("Execution Resource Store Poisoned");
+    }
+}
+
+impl<Q> OperationCall<'_, Q> {
+    /// Override the Callee's Declared Policy for This Call Only; Fields Left Unset Keep the Declared Values.
+    pub fn policy(mut self, policy: OperationPolicy) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+}
+
+impl<'a, Q: OperationInput + 'a> future::IntoFuture for OperationCall<'a, Q>
+where
+    Q::Response: 'a,
+{
+    type Output = Result<Q::Response>;
+    type IntoFuture = FutureResult<'a, Q::Response>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.context.call(self.request, self.policy))
     }
 }
 
