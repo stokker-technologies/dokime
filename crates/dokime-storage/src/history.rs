@@ -101,7 +101,6 @@ impl Store {
         if state != 2 || seal != expected || crate::store::digest(&transaction, execution)? != seal {
             return Err(Error::Invalid("Delete Execution: Inspect Its Current Seal Before Deleting".into()));
         }
-        transaction.execute("DELETE FROM administration WHERE id LIKE ?1", [format!("plot-settings:{execution}/%")])?;
         transaction
             .execute("DELETE FROM administration WHERE substr(id,1,length(?1))=?1", [crate::plot_windows::ranks_prefix(execution)])?;
         transaction.execute("DELETE FROM record_fields WHERE execution=?1", [execution])?;

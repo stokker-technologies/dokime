@@ -149,6 +149,11 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             assert_eq!(evidence.as_array().unwrap().len(), 1);
             assert_eq!(evidence[0]["artifact"]["artifact_id"], artifact.artifact_id);
             assert_eq!(evidence[0]["request"]["file"]["metadata"]["id"], reference.metadata.as_ref().unwrap().id);
+
+            // Deleting the Sealed Execution Removes the Files It Owns
+            assert_eq!(client.files.read(reference.clone(), 0, 64).await?.data, b"replacement\n");
+            client.executions.delete(execution.clone()).await?;
+            assert!(client.files.read(reference, 0, 64).await.is_err());
             process.close().await?;
             Ok::<_, Box<dyn Error>>(())
         })
