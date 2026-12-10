@@ -231,13 +231,6 @@ export function reviveNativeValues(value: unknown): unknown {
   return value;
 }
 
-/** Keep authored objects distinct from the reserved scalar projection markers. */
-export function nativeObjectValue(fields: JsonObject): JsonObject | NativeObjectValue {
-  return isDatetimeValue(fields) || isNativeIntegerJson(fields) || isNativeNumber(fields) || isNativeObjectJson(fields)
-    ? new NativeObjectValue(fields)
-    : fields;
-}
-
 /** Decode the portable Harmos value representation used by stored declarations. */
 /* === Mapping and Bounded Reads === */
 

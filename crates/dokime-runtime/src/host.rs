@@ -346,9 +346,6 @@ impl Host {
         context.host.refresh_plugin_states().await?;
         Ok(())
     }
-    pub async fn detach_plugin(&self, identifier: &str) -> Result<()> {
-        self.remove_plugin(identifier).await
-    }
     pub async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin> {
         self.executions.materialize(plugin, template, parameters).await
     }
@@ -446,17 +443,6 @@ impl Host {
     pub fn cycle_counts(&self, cycle: &str) -> Result<OutcomeCounts> {
         let outcomes = self.store.cycle_outcomes(cycle)?;
         Ok(OutcomeCounts::from_outcomes(&outcomes))
-    }
-    pub fn plugin_entries(&self) -> Result<Vec<(String, PluginState)>> {
-        lock(&self.plugins)?
-            .iter()
-            .map(|(name, entry)| {
-                Ok((
-                    name.clone(),
-                    PluginState::try_from(entry.state).map_err(|source| Error::Invalid(format!("Read Plugin State: {source}")))?,
-                ))
-            })
-            .collect()
     }
     pub fn streams_closed(&self, identifier: &str) -> Result<bool> {
         Ok(self.store.streams_closed(identifier)?)
