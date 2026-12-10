@@ -150,6 +150,31 @@ impl Store {
             .collect::<result::Result<Vec<_>, _>>()?;
         bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
     }
+    /// The Execution's Distinct Evidence Kinds, Skipped Through the Kind Index Without Walking Its Evidence.
+    pub fn evidence_kinds(&self, execution: &str) -> Result<Vec<String>> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "WITH RECURSIVE kinds(kind) AS (SELECT MIN(kind) FROM evidence WHERE execution=?1
+                UNION ALL SELECT (SELECT MIN(kind) FROM evidence WHERE execution=?1 AND kind>kinds.kind) FROM kinds WHERE kind IS NOT NULL)
+            SELECT kind FROM kinds WHERE kind IS NOT NULL",
+        )?;
+        Ok(statement.query_map([execution], |row| row.get(0))?.collect::<result::Result<Vec<_>, _>>()?)
+    }
+    /// One Page of the Execution's Evidence of One Kind After `after` Through `through`, Read Through the Kind Index.
+    pub fn evidence_page_of_kind(
+        &self, execution: &str, kind: &str, after: u64, through: u64, limit: NonZeroUsize,
+    ) -> Result<Vec<Evidence>> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare_cached(
+            "SELECT payload FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND kind=?2 AND position>?3 AND position<=?4 ORDER BY position LIMIT ?5",
+        )?;
+        let bytes = statement
+            .query_map(params![execution, kind, position(after)?, position(through)?, position(limit.get() as u64)?], |row| {
+                row.get::<_, Vec<u8>>(0)
+            })?
+            .collect::<result::Result<Vec<_>, _>>()?;
+        bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
+    }
     /// The Execution's Evidence of `kinds` Through `through` in Position Order, Read Through the Kind Index.
     pub fn evidence_of_kinds(&self, execution: &str, kinds: &[&str], through: u64) -> Result<Vec<Evidence>> {
         let connection = self.lock()?;
@@ -212,6 +237,12 @@ mod tests {
         }
         let read = store.evidence_of_kinds("asked", &["prompt", "answer"], store.cut("asked")?.frontier)?;
         assert_eq!(read.iter().map(|entry| entry.kind.as_str()).collect::<Vec<_>>(), ["prompt", "answer"]);
+        assert_eq!(store.evidence_kinds("asked")?, ["answer", "log", "prompt"]);
+        let frontier = store.cut("asked")?.frontier;
+        let first = store.evidence_page_of_kind("asked", "log", 0, frontier, std::num::NonZeroUsize::new(2).unwrap())?;
+        let rest = store.evidence_page_of_kind("asked", "log", first[1].position, frontier, std::num::NonZeroUsize::new(2).unwrap())?;
+        assert_eq!((first.len(), rest.len()), (2, 1));
+        assert!(first.iter().chain(&rest).all(|entry| entry.kind == "log"));
         Ok(())
     }
 }
