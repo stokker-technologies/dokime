@@ -26,12 +26,15 @@ mod snapshots;
 
 // Standard Library Imports
 use std::{
-    cell::Cell,
+    collections::HashMap,
     fs::{File, OpenOptions},
     io,
     num::NonZeroUsize,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -67,7 +70,7 @@ use harmos_storage::{
     ObjectKey, ObjectPoint, ReadLimits, Result, ScanPage, SchemaKey, StagedFile, StorageBackend, StorageBatch, StorageCursor,
     StorageFuture, StorageSchema, StoreHistory, StoredIdentity, StoredRecord, StoredRow,
 };
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, params};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{sync, task};
 
@@ -76,6 +79,9 @@ use tokio::{sync, task};
 /* === Constants === */
 
 const FORMAT: &str = "dokime.columnar.v2";
+/// Concurrent Snapshot Reads Beside the Single Writer.
+const READERS: usize = 4;
+static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 
 /* === Macros === */
 
@@ -93,6 +99,17 @@ struct BackendSettings {
 pub struct Backend {
     history: StoreHistory,
     state: Arc<sync::Mutex<State>>,
+    /// Read-Only Connections, So Snapshot Reads Never Queue Behind the Writer; Empty Without a Database File.
+    readers: Arc<[Mutex<State>]>,
+}
+
+/// What the Writer and Its Readers Must See Alike.
+#[derive(Default)]
+struct Shared {
+    closed: AtomicBool,
+    /// Reader Leases by Token; the Writer Mirrors Them Into Its Temporary Table for Reclamation.
+    leases: Mutex<HashMap<Vec<u8>, snapshots::Lease>>,
+    work: Mutex<StorageWork>,
 }
 
 pub struct BackendLease(Arc<Mutex<Option<File>>>);
@@ -122,9 +139,8 @@ struct State {
     settings: BackendSettings,
     catalog: ObjectCatalog,
     clock: Execution,
-    closed: bool,
     recovery_closed: bool,
-    work: Cell<StorageWork>,
+    shared: Arc<Shared>,
 }
 
 /* === Enums === */
@@ -155,6 +171,12 @@ impl Backend {
         {
             let mut state =
                 primary.state.try_lock().map_err(|source| Error::backend("Register Object Catalog", BackendFailure::Conflict, source))?;
+            for reader in primary.readers.iter() {
+                reader
+                    .lock()
+                    .map_err(|_| Error::backend("Register Object Catalog", BackendFailure::Conflict, io::Error::other("reader")))?
+                    .catalog = catalog.clone();
+            }
             state.catalog = catalog;
         }
         let state = recovery::RecoveryBackend(primary.clone());
@@ -191,7 +213,27 @@ impl Backend {
         connection.busy_timeout(crate::store::WRITER_WAIT).map_err(db)?;
         // A Deferred Transaction That Turns Into a Write Fails as Busy Without Waiting While the Store Writes.
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
-        Self::connect(connection, history, settings, Some(lease), clock)
+        let mut backend = Self::connect(connection, history, settings, Some(lease), clock)?;
+        let readers = (0..READERS)
+            .map(|_| {
+                let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db)?;
+                connection.busy_timeout(crate::store::WRITER_WAIT).map_err(db)?;
+                let writer =
+                    backend.state.try_lock().map_err(|source| Error::backend("Open Storage Readers", BackendFailure::Conflict, source))?;
+                Ok(Mutex::new(State {
+                    connection,
+                    lease: writer.lease.clone(),
+                    history: writer.history.clone(),
+                    settings: writer.settings,
+                    catalog: ObjectCatalog::new(),
+                    clock: writer.clock.clone(),
+                    recovery_closed: false,
+                    shared: writer.shared.clone(),
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        backend.readers = readers.into();
+        Ok(backend)
     }
 
     fn connect(
@@ -267,10 +309,10 @@ impl Backend {
                 settings,
                 catalog: ObjectCatalog::new(),
                 clock,
-                closed: false,
                 recovery_closed: false,
-                work: Cell::default(),
+                shared: Arc::default(),
             })),
+            readers: Arc::new([]),
         })
     }
 
@@ -280,12 +322,31 @@ impl Backend {
             .await
             .map_err(|source| Error::backend("SQLite worker", BackendFailure::Permanent, source))?
     }
+
+    /// Run a Snapshot Read on a Free Read-Only Connection.
+    async fn read<T: Send + 'static>(&self, action: impl FnOnce(&mut State) -> Result<T> + Send + 'static) -> Result<T> {
+        if self.readers.is_empty() {
+            return self.call(action).await;
+        }
+        let readers = self.readers.clone();
+        task::spawn_blocking(move || {
+            let mut reader = match readers.iter().find_map(|reader| reader.try_lock().ok()) {
+                Some(reader) => reader,
+                None => readers[READ_TURN.fetch_add(1, Ordering::Relaxed) % readers.len()]
+                    .lock()
+                    .map_err(|_| Error::backend("SQLite reader", BackendFailure::Permanent, io::Error::other("reader lock")))?,
+            };
+            action(&mut reader)
+        })
+        .await
+        .map_err(|source| Error::backend("SQLite reader", BackendFailure::Permanent, source))?
+    }
 }
 
 impl State {
     fn check(&self) -> Result<()> {
         self.check_lease()?;
-        if self.closed {
+        if self.shared.closed.load(Ordering::Acquire) {
             return Err(Error::Closing { domain: "SQLite storage" });
         }
         Ok(())
@@ -310,10 +371,15 @@ impl State {
         })
     }
 
+    /// Work Counters Shared by the Writer and Its Readers.
+    fn work(&self) -> std::sync::MutexGuard<'_, StorageWork> {
+        self.shared.work.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn snapshot(&self, snapshot: &BackendSnapshot) -> Result<()> {
         self.check()?;
         self.history.check(&snapshot.at.history)?;
-        snapshots::read(&self.connection, snapshot)?;
+        snapshots::read(self, snapshot)?;
         Ok(())
     }
 }
@@ -332,7 +398,7 @@ impl StorageBackend for Backend {
     }
 
     fn get_work(&self) -> StorageFuture<'_, StorageWork> {
-        Box::pin(self.call(|state| Ok(state.work.get())))
+        Box::pin(self.call(|state| Ok(*state.work())))
     }
 
     fn get_history(&self) -> &StoreHistory {
@@ -356,7 +422,7 @@ impl StorageBackend for Backend {
     fn create_session(&self) -> StorageFuture<'_, StorageCursor> {
         Box::pin(self.call(|state| {
             state.check_lease()?;
-            state.closed = false;
+            state.shared.closed.store(false, Ordering::Release);
             compound::reclaim(state)?;
             state.cursor()
         }))
@@ -370,8 +436,14 @@ impl StorageBackend for Backend {
     fn delete_session(&self) -> StorageFuture<'_, ()> {
         Box::pin(self.call(|state| {
             state.connection.execute("DELETE FROM storage_snapshot_leases", []).map_err(db)?;
+            state
+                .shared
+                .leases
+                .lock()
+                .map_err(|_| Error::backend("Close Storage Session", BackendFailure::Permanent, io::Error::other("leases")))?
+                .clear();
             compound::reclaim(state)?;
-            state.closed = true;
+            state.shared.closed.store(true, Ordering::Release);
             state
                 .lease
                 .lock()
@@ -483,41 +555,41 @@ impl StorageBackend for Backend {
         &'a self, snapshot: &'a BackendSnapshot, selection: &'a SchemaSelection, page: ScanPage,
     ) -> StorageFuture<'a, Vec<StorageSchema>> {
         let (snapshot, selection) = (snapshot.clone(), selection.clone());
-        Box::pin(self.call(move |state| rows::list_schemas(state, &snapshot, &selection, page)))
+        Box::pin(self.read(move |state| rows::list_schemas(state, &snapshot, &selection, page)))
     }
     fn list_object_revisions<'a>(
         &'a self, snapshot: &'a BackendSnapshot, selection: &'a ObjectSelection, page: ScanPage,
     ) -> StorageFuture<'a, Vec<ObjectEntry>> {
         let (snapshot, selection) = (snapshot.clone(), selection.clone());
-        Box::pin(self.call(move |state| rows::list_object_revisions(state, &snapshot, &selection, page)))
+        Box::pin(self.read(move |state| rows::list_object_revisions(state, &snapshot, &selection, page)))
     }
     fn list_records<'a>(
         &'a self, snapshot: &'a BackendSnapshot, selection: &'a RecordSelection, page: ScanPage,
     ) -> StorageFuture<'a, Vec<StoredRecord>> {
         let (snapshot, selection) = (snapshot.clone(), selection.clone());
-        Box::pin(self.call(move |state| rows::list_records(state, &snapshot, &selection, page)))
+        Box::pin(self.read(move |state| rows::list_records(state, &snapshot, &selection, page)))
     }
     fn list_samples<'a>(
         &'a self, snapshot: &'a BackendSnapshot, selection: &'a StreamSelection, page: ScanPage,
     ) -> StorageFuture<'a, Vec<StoredRow>> {
         let (snapshot, selection) = (snapshot.clone(), selection.clone());
-        Box::pin(self.call(move |state| rows::list_samples(state, &snapshot, &selection, page)))
+        Box::pin(self.read(move |state| rows::list_samples(state, &snapshot, &selection, page)))
     }
     fn list_identities<'a>(
         &'a self, snapshot: &'a BackendSnapshot, selection: &'a IdentitySelection, page: ScanPage,
     ) -> StorageFuture<'a, Vec<StoredIdentity>> {
         let (snapshot, selection) = (snapshot.clone(), selection.clone());
-        Box::pin(self.call(move |state| rows::list_identities(state, &snapshot, &selection, page)))
+        Box::pin(self.read(move |state| rows::list_identities(state, &snapshot, &selection, page)))
     }
     fn list_files<'a>(
         &'a self, snapshot: &'a BackendSnapshot, selection: &'a FileSelection, page: ScanPage,
     ) -> StorageFuture<'a, Vec<FileReference>> {
         let (snapshot, selection) = (snapshot.clone(), selection.clone());
-        Box::pin(self.call(move |state| rows::list_files(state, &snapshot, &selection, page)))
+        Box::pin(self.read(move |state| rows::list_files(state, &snapshot, &selection, page)))
     }
     fn get_object<'a>(&'a self, snapshot: &'a BackendSnapshot, point: &'a ObjectPoint) -> StorageFuture<'a, Option<ObjectEntry>> {
         let (snapshot, point) = (snapshot.clone(), point.clone());
-        Box::pin(self.call(move |state| rows::get_object(state, &snapshot, &point)))
+        Box::pin(self.read(move |state| rows::get_object(state, &snapshot, &point)))
     }
     fn delete_object_history<'a>(
         &'a self, schema: &'a SchemaKey, item: &'a ObjectKey, through: &'a StorageCursor,
@@ -541,7 +613,7 @@ impl StorageBackend for Backend {
         &'a self, snapshot: &'a BackendSnapshot, read: &'a ArrowScan, cancel: &'a Cancellation,
     ) -> StorageFuture<'a, ArrowPage> {
         let (snapshot, read, cancel) = (snapshot.clone(), read.clone(), cancel.clone());
-        Box::pin(self.call(move |state| columns::scan(state, &snapshot, &read, &cancel, false)))
+        Box::pin(self.read(move |state| columns::scan(state, &snapshot, &read, &cancel, false)))
     }
 
     fn set_index_definition<'a>(
@@ -563,7 +635,7 @@ impl StorageBackend for Backend {
         &'a self, snapshot: &'a BackendSnapshot, read: &'a IndexRead, cancel: &'a Cancellation,
     ) -> StorageFuture<'a, IndexPage> {
         let (snapshot, read, cancel) = (snapshot.clone(), read.clone(), cancel.clone());
-        Box::pin(self.call(move |state| index::scan(state, &snapshot, &read, &cancel)))
+        Box::pin(self.read(move |state| index::scan(state, &snapshot, &read, &cancel)))
     }
     fn set_projection_definition<'a>(
         &'a self, definition: &'a ProjectionDefinition, expected: Option<u64>, rebuild: bool, mutation: Option<&'a MutationHeader>,
@@ -606,7 +678,7 @@ impl StorageBackend for Backend {
     }
     fn list_projection_rows<'a>(&'a self, read: &'a ProjectionRead) -> StorageFuture<'a, ProjectionPage> {
         let read = read.clone();
-        Box::pin(self.call(move |state| projection::read(state, &read)))
+        Box::pin(self.read(move |state| projection::read(state, &read)))
     }
     fn delete_projection_history<'a>(&'a self, name: &'a Identifier, revision: u64, through: &'a StorageCursor) -> StorageFuture<'a, ()> {
         let (name, through) = (name.clone(), through.clone());
@@ -671,7 +743,7 @@ impl StorageBackend for Backend {
         &'a self, snapshot: &'a BackendSnapshot, file: &'a FileReference, offset: u64, max_bytes: NonZeroUsize,
     ) -> StorageFuture<'a, Vec<u8>> {
         let (snapshot, file) = (snapshot.clone(), file.clone());
-        Box::pin(self.call(move |state| files::read(state, &snapshot, &file, offset, max_bytes)))
+        Box::pin(self.read(move |state| files::read(state, &snapshot, &file, offset, max_bytes)))
     }
 
     fn append_mutation_receipts(&self, receipts: StorageBatch<MutationReceipt>) -> StorageFuture<'_, ()> {

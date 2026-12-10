@@ -276,14 +276,14 @@ pub(super) fn append_records(state: &mut State, values: &[StoredRecord]) -> Resu
     let writing_ns = u64::try_from(writing.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let commit_started = Instant::now();
     tx.commit().map_err(db)?;
-    let mut work = state.work.get();
+    let mut work = state.work();
     work.synchronous_commits += 1;
     let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     work.synchronous_commit_ns += commit_ns;
     work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
     work.writing_ns += writing_ns;
     work.maximum_writing_ns = work.maximum_writing_ns.max(writing_ns);
-    state.work.set(work);
+    drop(work);
     state.cursor()
 }
 
@@ -345,13 +345,13 @@ pub(super) fn append_samples(state: &mut State, values: &[StoredRow]) -> Result<
     let commit_started = Instant::now();
     tx.commit().map_err(db)?;
     let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let mut work = state.work.get();
+    let mut work = state.work();
     work.synchronous_commits += 1;
     work.synchronous_commit_ns += commit_ns;
     work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
     work.writing_ns += writing_ns;
     work.maximum_writing_ns = work.maximum_writing_ns.max(writing_ns);
-    state.work.set(work);
+    drop(work);
     state.cursor()
 }
 
@@ -437,13 +437,13 @@ pub(super) fn append_sample_columns(state: &mut State, append: &SampleAppend) ->
     let commit_started = Instant::now();
     tx.commit().map_err(db)?;
     let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let mut work = state.work.get();
+    let mut work = state.work();
     work.synchronous_commits += 1;
     work.synchronous_commit_ns += commit_ns;
     work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
     work.writing_ns += writing_ns;
     work.maximum_writing_ns = work.maximum_writing_ns.max(writing_ns);
-    state.work.set(work);
+    drop(work);
     Ok(receipt)
 }
 
@@ -571,14 +571,7 @@ pub(super) fn list_schemas(
     state: &State, snapshot: &BackendSnapshot, selection: &SchemaSelection, page: ScanPage,
 ) -> Result<Vec<StorageSchema>> {
     state.snapshot(snapshot)?;
-    query(
-        &state.connection,
-        snapshot,
-        page,
-        0,
-        "AND (?4 IS NULL OR schema_key=?4)",
-        vec![optional(selection.schema.as_ref().map(text).transpose()?)],
-    )
+    query(state, snapshot, page, 0, "AND (?4 IS NULL OR schema_key=?4)", vec![optional(selection.schema.as_ref().map(text).transpose()?)])
 }
 
 pub(super) fn list_object_revisions(
@@ -586,7 +579,7 @@ pub(super) fn list_object_revisions(
 ) -> Result<Vec<ObjectEntry>> {
     state.snapshot(snapshot)?;
     if selection.versions == ObjectVersions::Revisions {
-        let missing: Option<i64> = state.connection.query_row("SELECT max(position) FROM storage_object_gaps WHERE position>?1 AND position<=?2 AND (?3 IS NULL OR schema_key=?3) AND (?4 IS NULL OR item=?4) AND (?5 IS NULL OR scope=?5)", params![integer(page.after)?, integer(snapshot.at.sequence)?, selection.schema.as_ref().map(text).transpose()?, selection.key.as_ref().map(|key| key.as_str()),super::snapshots::read(&state.connection, snapshot)?.scope], |row| row.get(0)).map_err(db)?;
+        let missing: Option<i64> = state.connection.query_row("SELECT max(position) FROM storage_object_gaps WHERE position>?1 AND position<=?2 AND (?3 IS NULL OR schema_key=?3) AND (?4 IS NULL OR item=?4) AND (?5 IS NULL OR scope=?5)", params![integer(page.after)?, integer(snapshot.at.sequence)?, selection.schema.as_ref().map(text).transpose()?, selection.key.as_ref().map(|key| key.as_str()),super::snapshots::read(state, snapshot)?.scope], |row| row.get(0)).map_err(db)?;
         if let Some(position) = missing {
             return Err(Error::Gap {
                 requested: page.after.saturating_add(1),
@@ -601,7 +594,7 @@ pub(super) fn list_object_revisions(
     };
     let condition = format!("AND (?4 IS NULL OR schema_key=?4) AND (?5 IS NULL OR item=?5) {latest}");
     query(
-        &state.connection,
+        state,
         snapshot,
         page,
         1,
@@ -618,7 +611,7 @@ pub(super) fn list_records(
 ) -> Result<Vec<StoredRecord>> {
     state.snapshot(snapshot)?;
     query(
-        &state.connection,
+        state,
         snapshot,
         page,
         2,
@@ -664,7 +657,7 @@ pub(super) fn list_identities(
             integer(page.after)?,
             selection.schema.as_ref().map(Identifier::as_str),
             integer(page.rows.get() as u64)?,
-            super::snapshots::read(&state.connection, snapshot)?.scope,
+            super::snapshots::read(state, snapshot)?.scope,
         ])
         .map_err(db)?;
     let mut output = Vec::new();
@@ -729,7 +722,7 @@ pub(super) fn list_samples(
     let mut statement =
         state.connection.prepare("SELECT id FROM arrow_chunks WHERE source=?1 AND last>?2 AND first<=?3 ORDER BY first").map_err(db)?;
     let mut chunks = statement.query(params![text(&source)?, integer(page.after)?, integer(snapshot.at.sequence)?]).map_err(db)?;
-    let image = super::snapshots::read(&state.connection, snapshot)?;
+    let image = super::snapshots::read(state, snapshot)?;
     let mut output = Vec::new();
     let mut bytes = 0;
     while let Some(chunk) = chunks.next().map_err(db)? {
@@ -831,7 +824,7 @@ pub(super) fn list_files(
 ) -> Result<Vec<FileReference>> {
     state.snapshot(snapshot)?;
     query(
-        &state.connection,
+        state,
         snapshot,
         page,
         4,
@@ -839,7 +832,7 @@ pub(super) fn list_files(
         vec![
             optional(selection.scope.as_ref().map(ToString::to_string)),
             optional(selection.item.as_ref().map(ToString::to_string)),
-            Value::Integer(integer(super::snapshots::read(&state.connection, snapshot)?.generation)?),
+            Value::Integer(integer(super::snapshots::read(state, snapshot)?.generation)?),
         ],
     )
 }
@@ -853,7 +846,7 @@ pub(super) fn get_object(state: &State, snapshot: &BackendSnapshot, point: &Obje
             Some(integer(token.revision().get())?)
         }
     };
-    let bytes = state.connection.query_row("SELECT data FROM storage_rows WHERE kind=1 AND schema_id=?1 AND item=?2 AND position<=?3 AND (?4 IS NULL OR position=?4) AND (?5 IS NULL OR (scope=?5 AND scope=(SELECT o.scope FROM storage_rows o WHERE o.kind=1 AND o.schema_id=storage_rows.schema_id AND o.item=storage_rows.item AND o.position<=?3 ORDER BY o.position DESC LIMIT 1))) AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=storage_rows.position AND d.deleted_at<=?3) AND NOT EXISTS(SELECT 1 FROM storage_object_deletions d WHERE d.schema_id=storage_rows.schema_id AND d.item=storage_rows.item AND d.position>storage_rows.position AND d.position<=?3) ORDER BY position DESC LIMIT 1", params![point.schema.as_str(), point.item.as_str(), integer(snapshot.at.sequence)?, position, super::snapshots::read(&state.connection, snapshot)?.scope], |row| row.get::<_, Vec<u8>>(0)).optional().map_err(db)?;
+    let bytes = state.connection.query_row("SELECT data FROM storage_rows WHERE kind=1 AND schema_id=?1 AND item=?2 AND position<=?3 AND (?4 IS NULL OR position=?4) AND (?5 IS NULL OR (scope=?5 AND scope=(SELECT o.scope FROM storage_rows o WHERE o.kind=1 AND o.schema_id=storage_rows.schema_id AND o.item=storage_rows.item AND o.position<=?3 ORDER BY o.position DESC LIMIT 1))) AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=storage_rows.position AND d.deleted_at<=?3) AND NOT EXISTS(SELECT 1 FROM storage_object_deletions d WHERE d.schema_id=storage_rows.schema_id AND d.item=storage_rows.item AND d.position>storage_rows.position AND d.position<=?3) ORDER BY position DESC LIMIT 1", params![point.schema.as_str(), point.item.as_str(), integer(snapshot.at.sequence)?, position, super::snapshots::read(state, snapshot)?.scope], |row| row.get::<_, Vec<u8>>(0)).optional().map_err(db)?;
     if bytes.is_none()
         && let Some(position) = position
     {
@@ -861,7 +854,7 @@ pub(super) fn get_object(state: &State, snapshot: &BackendSnapshot, point: &Obje
             .connection
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM storage_object_gaps WHERE position=?1 AND schema_id=?2 AND item=?3 AND (?4 IS NULL OR scope=?4))",
-                params![position, point.schema.as_str(), point.item.as_str(), super::snapshots::read(&state.connection, snapshot)?.scope],
+                params![position, point.schema.as_str(), point.item.as_str(), super::snapshots::read(state, snapshot)?.scope],
                 |row| row.get(0),
             )
             .map_err(db)?;
@@ -952,7 +945,7 @@ pub(super) fn prune(state: &mut State, through: &StorageCursor, maximum: NonZero
 /* === Private Functions === */
 
 fn query<T: DeserializeOwned>(
-    connection: &Connection, snapshot: &BackendSnapshot, page: ScanPage, kind: i64, condition: &str, extra: Vec<Value>,
+    state: &State, snapshot: &BackendSnapshot, page: ScanPage, kind: i64, condition: &str, extra: Vec<Value>,
 ) -> Result<Vec<T>> {
     let scope_parameter = extra.len() + 4;
     let sql = format!(
@@ -965,8 +958,8 @@ fn query<T: DeserializeOwned>(
     );
     let mut arguments = vec![Value::Integer(kind), Value::Integer(integer(page.after)?), Value::Integer(integer(snapshot.at.sequence)?)];
     arguments.extend(extra);
-    arguments.push(optional(super::snapshots::read(connection, snapshot)?.scope));
-    let mut statement = connection.prepare(&sql).map_err(db)?;
+    arguments.push(optional(super::snapshots::read(state, snapshot)?.scope));
+    let mut statement = state.connection.prepare(&sql).map_err(db)?;
     let mut rows = statement.query(params_from_iter(arguments)).map_err(db)?;
     let mut output = Vec::new();
     let mut bytes = 0;

@@ -33,6 +33,7 @@ use harmos_storage::{BackendSnapshot, Error, Identifier, Result, StorageCursor};
 
 /* === Structs === */
 
+#[derive(Clone)]
 pub(super) struct Lease {
     pub position: u64,
     pub generation: u64,
@@ -47,9 +48,13 @@ pub(super) struct Lease {
 
 /* === Public Functions === */
 
-pub(super) fn read(connection: &Connection, snapshot: &BackendSnapshot) -> Result<Lease> {
-    let lease = lookup(connection, "storage_snapshot_leases", snapshot)?;
-    lease.ok_or_else(|| invalid("Read Snapshot: List a Fresh Image or Reopen Its Retained Cut"))
+pub(super) fn read(state: &State, snapshot: &BackendSnapshot) -> Result<Lease> {
+    let leases = state.shared.leases.lock().map_err(|_| invalid("Read Snapshot: Restart After the Lease Registry Failed"))?;
+    let lease = leases.get(&snapshot.token).ok_or_else(|| invalid("Read Snapshot: List a Fresh Image or Reopen Its Retained Cut"))?;
+    if lease.position != snapshot.at.sequence {
+        return Err(invalid("Read Snapshot: Keep Its Original Position and Handle"));
+    }
+    Ok(lease.clone())
 }
 
 pub(super) fn create(state: &State, at: &StorageCursor) -> Result<BackendSnapshot> {
@@ -82,12 +87,12 @@ pub(super) fn create(state: &State, at: &StorageCursor) -> Result<BackendSnapsho
     if partial {
         return Err(invalid("Create Snapshot: Select a Complete Compound Receipt Frontier"));
     }
-    lease(&state.connection, at, generation, None)
+    lease(state, at, generation, None)
 }
 
 pub(super) fn retain(state: &State, snapshot: &BackendSnapshot, owner: Option<&Identifier>) -> Result<BackendSnapshot> {
     state.snapshot(snapshot)?;
-    let image = read(&state.connection, snapshot)?;
+    let image = read(state, snapshot)?;
     if owner.is_some_and(|owner| image.scope.as_ref().is_some_and(|scope| scope != owner.as_str())) {
         return Err(invalid("Retain Snapshot: Keep Its Original Scope or Select a Global Image"));
     }
@@ -121,7 +126,7 @@ pub(super) fn open(state: &State, retained: &BackendSnapshot) -> Result<BackendS
     state.history.check(&retained.at.history)?;
     let image = lookup(&state.connection, "storage_retained_snapshots", retained)?
         .ok_or_else(|| invalid("Open Retained Snapshot: Ownership Was Released; List a Fresh Image"))?;
-    lease(&state.connection, &retained.at, image.generation, image.scope.as_deref())
+    lease(state, &retained.at, image.generation, image.scope.as_deref())
 }
 
 pub(super) fn release(state: &mut State, retained: &BackendSnapshot) -> Result<()> {
@@ -136,6 +141,7 @@ pub(super) fn close(state: &mut State, snapshot: &BackendSnapshot) -> Result<()>
     state.history.check(&snapshot.at.history)?;
     lookup(&state.connection, "storage_snapshot_leases", snapshot)?;
     state.connection.execute("DELETE FROM storage_snapshot_leases WHERE token=?1", [&snapshot.token]).map_err(db)?;
+    state.shared.leases.lock().map_err(|_| invalid("Close Snapshot: Restart After the Lease Registry Failed"))?.remove(&snapshot.token);
     compound::reclaim(state)
 }
 
@@ -191,14 +197,21 @@ fn lookup(connection: &Connection, table: &str, snapshot: &BackendSnapshot) -> R
     Ok(image)
 }
 
-fn lease(connection: &Connection, at: &StorageCursor, generation: u64, scope: Option<&str>) -> Result<BackendSnapshot> {
+fn lease(state: &State, at: &StorageCursor, generation: u64, scope: Option<&str>) -> Result<BackendSnapshot> {
     let token = Uuid::now_v7().as_bytes().to_vec();
-    connection
+    state
+        .connection
         .execute(
             "INSERT INTO storage_snapshot_leases VALUES(?1,?2,?3,?4)",
             params![token, integer(at.sequence)?, integer(generation)?, scope],
         )
         .map_err(db)?;
+    let lease = Lease {
+        position: at.sequence,
+        generation,
+        scope: scope.map(Into::into),
+    };
+    state.shared.leases.lock().map_err(|_| invalid("Open Snapshot: Restart After the Lease Registry Failed"))?.insert(token.clone(), lease);
     Ok(BackendSnapshot { at: at.clone(), token })
 }
 

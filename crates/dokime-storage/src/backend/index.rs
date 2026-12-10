@@ -179,13 +179,13 @@ pub(super) fn register(
         drop(insert);
         cancel.check()?;
         edit.commit().map_err(db)?;
-        let mut counters = state.work.get();
+        let mut counters = state.work();
         counters.index_prepares += 1;
         counters.index_entries += entries.len() as u64;
-        state.work.set(counters);
         Ok(revision)
     })();
     state.connection.execute("DELETE FROM storage_snapshot_leases WHERE token=?1", [&snapshot.token]).map_err(db)?;
+    state.shared.leases.lock().map_err(|_| invalid("Register Index: Restart After the Lease Registry Failed"))?.remove(&snapshot.token);
     let outcome = DefinitionOutcome::capture(result)?;
     super::definition_mutations::write(&tx, mutation, DefinitionKind::Index, &definition.name, &outcome)?;
     tx.commit().map_err(db)?;
@@ -264,7 +264,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
             integer(lower.1)?,
             upper.map(|bound| bound.0),
             upper.map(|bound| integer(bound.1)).transpose()?,
-            super::snapshots::read(&state.connection, snapshot)?.scope,
+            super::snapshots::read(state, snapshot)?.scope,
             text(&definition.source.schema)?,
         ])
         .map_err(db)?;
@@ -283,11 +283,10 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
         });
     }
     drop(rows);
-    let mut counters = state.work.get();
+    let mut counters = state.work();
     counters.index_entries += candidates.len() as u64;
     counters.index_steps += query.get_status(rusqlite::StatementStatus::VmStep) as u64;
     counters.index_prepares += 1;
-    state.work.set(counters);
     Ok(harmos_query::index::finish(snapshot, read, &definition, revision, candidates)?)
 }
 
