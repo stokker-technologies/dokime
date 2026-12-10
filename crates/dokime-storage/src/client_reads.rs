@@ -51,7 +51,7 @@ pub enum EvidenceOwner<'a> {
 impl Store {
     // Host Startup Verifies Seals; Client Reads Capture Metadata Without Rehashing Streams.
     pub fn metadata(&self, execution: &str) -> Result<ExecutionCut> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (state, payload, seal): (i32, Vec<u8>, Vec<u8>) =
             connection.query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -65,7 +65,7 @@ impl Store {
     }
     /// An Execution's State and Saved Frontier, Read Without Decoding Its Definition.
     pub fn frontier(&self, execution: &str) -> Result<(ExecutionState, u64)> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let state = connection.query_row("SELECT state FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         Ok((ExecutionState::stored(state)?, crate::store::saved_position(&connection, execution)?))
     }
@@ -73,13 +73,13 @@ impl Store {
         self.changed.subscribe()
     }
     pub fn cycle_evidence_frontier(&self, cycle: &str) -> Result<u64> {
-        Ok(self.lock()?.query_row("SELECT COALESCE(MAX((SELECT rowid FROM evidence WHERE execution=x.id ORDER BY position DESC LIMIT 1)),0) FROM executions x WHERE cycle=?1",[cycle],|row|row.get::<_,i64>(0))? as u64)
+        Ok(self.reader()?.query_row("SELECT COALESCE(MAX((SELECT rowid FROM evidence WHERE execution=x.id ORDER BY position DESC LIMIT 1)),0) FROM executions x WHERE cycle=?1",[cycle],|row|row.get::<_,i64>(0))? as u64)
     }
     /// Records, and Logs When Selected, Between Two Store Sequences, Oldest or Newest First.
     pub fn evidence_entries(
         &self, owner: EvidenceOwner<'_>, after: u64, through: u64, limit: NonZeroUsize, latest: bool, logs: bool,
     ) -> Result<Vec<(u64, String, Evidence)>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (column, _, owner) = owner.selection();
         // Records Seek Past the Cursor Through Their Owner's Index; Logs Have None, So Reads With Them Walk Store Order.
         let selection = if logs {
@@ -101,7 +101,7 @@ impl Store {
     }
     /// The Newest Record or Log of Each Kind Through a Store Sequence, With How Many Its Execution Holds Through It.
     pub fn evidence_tallies(&self, owner: EvidenceOwner<'_>, through: u64) -> Result<Vec<(u64, u64, String, Evidence)>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (_, owned, owner) = owner.selection();
         // Each Execution's Kinds Are Skipped Through Its Kind Index, So the Tally Never Walks Its Evidence.
         let mut query = connection.prepare(&format!(
@@ -126,7 +126,7 @@ impl Store {
     }
     /// How Many Pieces of Evidence of Its Kind Its Execution Held When This One Was Appended.
     pub fn evidence_ordinal(&self, execution: &str, position: u64) -> Result<u64> {
-        Ok(self.lock()?.query_row(
+        Ok(self.reader()?.query_row(
             "SELECT ordinal FROM evidence WHERE execution=?1 AND position=?2",
             params![execution, position as i64],
             |row| row.get::<_, i64>(0),

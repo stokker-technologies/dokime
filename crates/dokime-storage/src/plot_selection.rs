@@ -73,7 +73,7 @@ impl Store {
         let source = plan.source()?;
         let mut bounds = None::<(i64, i64)>;
         if !source.0 {
-            let connection = self.lock()?;
+            let connection = self.reader()?;
             let upper = through.min(i64::MAX as u64) as i64;
             let complete: (Option<i64>, Option<i64>) = connection.query_row(
                 "SELECT MIN(b.start_ns),MAX(b.end_ns) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 AND f.stream=?2 AND b.first_position>?3 AND b.last_position<=?4",

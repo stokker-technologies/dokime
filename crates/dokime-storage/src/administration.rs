@@ -45,7 +45,7 @@ impl Store {
     }
     pub fn administration<T: Message + Default>(&self, key: &str) -> Result<Option<T>> {
         let bytes: Option<Vec<u8>> =
-            self.lock()?.query_row("SELECT payload FROM administration WHERE id=?1", [key], |row| row.get(0)).optional()?;
+            self.reader()?.query_row("SELECT payload FROM administration WHERE id=?1", [key], |row| row.get(0)).optional()?;
         bytes.map(|bytes| T::decode(bytes.as_slice()).map_err(Into::into)).transpose()
     }
     pub fn save_administration<T: Message>(&self, key: &str, value: &T) -> Result<()> {

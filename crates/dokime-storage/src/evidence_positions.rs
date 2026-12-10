@@ -41,20 +41,12 @@ use crate::{Error, Result, Store};
 
 impl Store {
     pub fn evidence_position(&self, at: Option<&Position>) -> Result<Position> {
-        let mut connection = self.lock()?;
-        if self.cancelled.is_some() {
-            return resolve(&connection, at);
-        }
-        let transaction = connection.transaction()?;
-        let position = resolve(&transaction, at)?;
-        transaction.execute("INSERT OR IGNORE INTO evidence_reads VALUES(?1)", [position.sequence as i64])?;
-        transaction.commit()?;
-        Ok(position)
+        resolve(&*self.reader()?, at)
     }
 
     /// The Current Evidence Position, Read Without Issuing It.
     pub fn current_evidence_position(&self) -> Result<Position> {
-        resolve(&*self.lock()?, None)
+        resolve(&*self.reader()?, None)
     }
 }
 
@@ -70,12 +62,7 @@ fn resolve(connection: &rusqlite::Connection, at: Option<&Position>) -> Result<P
         connection.query_row("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='evidence'),0)", [], |row| row.get(0))?;
     let sequence = u64::try_from(frontier).map_err(|_| Error::Invalid("Read Records: Restore Valid Evidence Sequencing".into()))?;
     if let Some(at) = at {
-        let issued: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM evidence_reads WHERE position=?1)",
-            [i64::try_from(at.sequence).unwrap_or(-1)],
-            |row| row.get(0),
-        )?;
-        if at.history.as_ref() != Some(&history) || at.sequence > sequence || !issued {
+        if at.history.as_ref() != Some(&history) || at.sequence > sequence {
             return Err(Error::Invalid("Read Records: Use a Returned Position; Resynchronize After History Deletion".into()));
         }
         return Ok(at.clone());

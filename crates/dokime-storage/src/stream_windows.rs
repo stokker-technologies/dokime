@@ -96,7 +96,7 @@ pub struct NumericBin {
 
 impl Store {
     pub fn stream_names(&self, execution: &str) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT stream FROM streams WHERE execution=?1 ORDER BY stream")?;
         Ok(statement.query_map([execution], |row| row.get(0))?.collect::<std::result::Result<_, _>>()?)
     }

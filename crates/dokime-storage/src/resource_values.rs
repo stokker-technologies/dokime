@@ -57,7 +57,7 @@ impl Store {
     pub fn requested_evidence(
         &self, execution: &str, operation: &str, request_id: &str, fingerprint: &[u8],
     ) -> Result<Option<(Evidence, Receipt)>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let saved: Option<(Vec<u8>, i64)> = connection
             .query_row(
                 "SELECT fingerprint,position FROM resource_requests WHERE execution=?1 AND resource=?2 AND request=?3",
@@ -94,52 +94,24 @@ impl Store {
         )))
     }
     pub fn resource_value(&self, execution: &str, resource: &str, at: Option<&Position>) -> Result<ResourceValue> {
-        let mut connection = self.lock()?;
-        if self.cancelled.is_some() {
-            return resolve_value(&connection, &self.identity, execution, resource, at);
-        }
-        let transaction = connection.transaction()?;
-        let value = resolve_value(&transaction, &self.identity, execution, resource, at)?;
-        transaction
-            .execute("INSERT OR IGNORE INTO read_positions VALUES (?1,?2)", params![execution, value.resolved_at.sequence as i64])?;
-        transaction.commit()?;
-        Ok(value)
+        resolve_value(&*self.reader()?, &self.identity, execution, resource, at)
     }
 
     /// Read Immutable Frozen Descriptors at an Issued Execution Cut.
     pub fn execution_schemas(&self, execution: &str, at: Option<&Position>) -> Result<ResourceValue> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
+        let connection = self.reader()?;
+        let transaction = connection.unchecked_transaction()?;
         let mut value = resolve_value(&transaction, &self.identity, execution, "schemas", at)?;
         let payload: Vec<u8> = transaction.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         let execution = crate::Execution::decode(payload.as_slice())?;
         let catalog = Declarations::decode(execution.catalog.as_slice())?;
         value.payload = catalog.types.unwrap_or_default().encode_to_vec();
         value.revision = Sha256::digest(&value.payload).to_vec();
-        transaction.execute(
-            "INSERT OR IGNORE INTO read_positions VALUES (?1,?2)",
-            params![execution.identifier, value.resolved_at.sequence as i64],
-        )?;
-        transaction.commit()?;
         Ok(value)
     }
 
-    pub fn retain_read_positions(&self, positions: &[Position]) -> Result<()> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        for position in positions {
-            let history = position.history.as_ref().ok_or_else(|| Error::Invalid("Retain Read: Supply a History".into()))?;
-            if history.store != self.identity.as_ref() || position.sequence > self.accepted_position(&transaction, &history.epoch)? {
-                return Err(Error::Invalid("Retain Read: Use a Position in This Storage History".into()));
-            }
-            transaction.execute("INSERT OR IGNORE INTO read_positions VALUES (?1,?2)", params![history.epoch, position.sequence as i64])?;
-        }
-        transaction.commit()?;
-        Ok(())
-    }
-
     pub fn resource_events(&self, execution: &str, after: u64, through: u64, limit: NonZeroUsize) -> Result<Vec<Evidence>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT e.payload FROM resource_values v JOIN evidence e ON e.execution=v.execution AND e.position=v.position WHERE v.execution=?1 AND v.position>?2 AND v.position<=?3 ORDER BY v.position LIMIT ?4")?;
         let bytes = statement
             .query_map(params![execution, after as i64, through as i64, limit.get() as i64], |row| row.get::<_, Vec<u8>>(0))?
@@ -148,13 +120,13 @@ impl Store {
     }
 
     pub fn attempt_start(&self, execution: &str, evidence: &Evidence) -> Result<Option<Evidence>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let bytes: Option<Vec<u8>> = connection.query_row("SELECT e.payload FROM attempts a JOIN evidence e ON e.execution=a.execution AND e.position=a.position WHERE a.execution=?1 AND a.step=?2 AND a.operation=?3 AND a.attempt=?4 AND a.position<=?5 ORDER BY a.position DESC LIMIT 1", params![execution, evidence.step, evidence.operation, evidence.attempt, evidence.position as i64], |row| row.get(0)).optional()?;
         bytes.map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).transpose()
     }
 
     pub fn execution_identifier_page(&self, cycle: Option<&str>, after: &str, maximum: NonZeroUsize) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let sql = if cycle.is_some() {
             "SELECT id FROM executions WHERE cycle=?1 AND id>?2 ORDER BY id LIMIT ?3"
         } else {
@@ -229,7 +201,6 @@ impl Store {
             )?;
             position
         };
-        transaction.execute("INSERT OR IGNORE INTO read_positions VALUES (?1,?2)", params![execution, position as i64])?;
         transaction.commit()?;
         reserved.committed(&evidence.kind);
         drop(connection);
@@ -257,8 +228,8 @@ impl Store {
 /* === Private Functions === */
 
 fn resolve_value(connection: &Connection, identity: &str, execution: &str, resource: &str, at: Option<&Position>) -> Result<ResourceValue> {
-    let state: i32 = connection
-        .query_row("SELECT state FROM executions WHERE id=?1", [execution], |row| row.get(0))
+    connection
+        .query_row("SELECT 1 FROM executions WHERE id=?1", [execution], |_| Ok(()))
         .optional()?
         .ok_or_else(|| Error::NotFound(format!("Get {resource}: Select an Existing Execution")))?;
     let frontier = crate::store::saved_position(connection, execution)?;
@@ -268,14 +239,6 @@ fn resolve_value(connection: &Connection, identity: &str, execution: &str, resou
     };
     let sequence = if let Some(at) = at {
         if at.history.as_ref() != Some(&history) || at.sequence > frontier {
-            return Err(Error::Invalid(format!("Get {resource}: Use a Returned Position or the Execution Seal")));
-        }
-        let issued: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM read_positions WHERE execution=?1 AND position=?2)",
-            params![execution, at.sequence as i64],
-            |row| row.get(0),
-        )?;
-        if !issued && !(state == 2 && at.sequence == frontier) {
             return Err(Error::Invalid(format!("Get {resource}: Use a Returned Position or the Execution Seal")));
         }
         at.sequence

@@ -22,6 +22,7 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -63,9 +64,12 @@ use dokime_protocol::model::origin;
 pub(crate) const DATABASE: &str = "storage.sqlite3";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 5;
+pub(crate) const FORMAT_VERSION: i32 = 6;
 /// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
+/// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
+const READERS: usize = 4;
+static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 
 /* === Macros === */
@@ -81,6 +85,8 @@ pub(crate) type RankCache = HashMap<String, Arc<Mutex<Option<Vec<u8>>>>>;
 #[derive(Clone)]
 pub struct Store {
     connection: Arc<Mutex<Connection>>,
+    /// Read-Only Connections, So Reads Never Queue Behind a Writer Waiting on the Shared Database; None in Read Sessions.
+    readers: Option<Arc<[Mutex<Connection>]>>,
     pub(crate) database: Arc<PathBuf>,
     pub(crate) snapshot_pins: Arc<Mutex<BTreeMap<String, usize>>>,
     pub(crate) projection: Arc<Mutex<Option<expressions::Projection>>>,
@@ -208,7 +214,6 @@ impl Store {
                 CREATE INDEX evidence_kind_position ON evidence(execution,kind,position);
                 CREATE INDEX evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
                 CREATE INDEX evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
-                CREATE TABLE evidence_reads(position INTEGER PRIMARY KEY);
                 CREATE TABLE attempts(execution TEXT NOT NULL REFERENCES executions(id), step TEXT NOT NULL, operation TEXT NOT NULL, attempt INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,step,operation,attempt,position));
                 {telemetry_schema}
                 CREATE TABLE streams(execution TEXT NOT NULL REFERENCES executions(id), stream TEXT NOT NULL, closed INTEGER NOT NULL, PRIMARY KEY(execution,stream));
@@ -217,7 +222,6 @@ impl Store {
                 CREATE TABLE bindings(execution TEXT PRIMARY KEY REFERENCES executions(id), case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);
                 CREATE TABLE reports(execution TEXT NOT NULL REFERENCES executions(id), id TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,id));
-                CREATE TABLE read_positions(execution TEXT NOT NULL REFERENCES executions(id), position INTEGER NOT NULL, PRIMARY KEY(execution,position));
                 CREATE TABLE resource_values(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,resource,position));
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
                 CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));
@@ -271,8 +275,16 @@ impl Store {
             return Err(Error::Incompatible(root.display().to_string()));
         }
         let tally = Tally::read(&connection, None)?;
+        let readers = (0..READERS)
+            .map(|_| {
+                let reader = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                reader.busy_timeout(WRITER_WAIT)?;
+                Ok(Mutex::new(reader))
+            })
+            .collect::<Result<Arc<[_]>>>()?;
         let store = Self {
             connection: Arc::new(Mutex::new(connection)),
+            readers: Some(readers),
             database: Arc::new(database),
             snapshot_pins: Arc::new(Mutex::new(BTreeMap::new())),
             projection: Arc::new(Mutex::new(None)),
@@ -301,7 +313,7 @@ impl Store {
     }
     pub(crate) fn storage_history(&self) -> Result<History> {
         let bytes: Vec<u8> =
-            self.lock()?.query_row("SELECT payload FROM administration WHERE id='native-storage-history'", [], |row| row.get(0))?;
+            self.reader()?.query_row("SELECT payload FROM administration WHERE id='native-storage-history'", [], |row| row.get(0))?;
         Ok(History::decode(bytes.as_slice())?)
     }
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
@@ -315,6 +327,17 @@ impl Store {
         }
         Ok(connection)
     }
+    /// A Connection for Reads of Committed State; a Read Session Keeps Its Own Snapshot.
+    pub(crate) fn reader(&self) -> Result<MutexGuard<'_, Connection>> {
+        let Some(readers) = &self.readers else {
+            return self.lock();
+        };
+        if let Some(reader) = readers.iter().find_map(|reader| reader.try_lock().ok()) {
+            return Ok(reader);
+        }
+        let index = READ_TURN.fetch_add(1, Ordering::Relaxed) % readers.len();
+        readers[index].lock().map_err(|_| Error::Invalid("Restart the Host After the Evidence Store Lock Failed".into()))
+    }
     pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
         let connection = Connection::open_with_flags(self.database.as_path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         connection.execute_batch("BEGIN")?;
@@ -322,6 +345,7 @@ impl Store {
         let cancelled = Arc::new(AtomicBool::new(false));
         let session = Self {
             connection: Arc::new(Mutex::new(connection)),
+            readers: None,
             database: self.database.clone(),
             snapshot_pins: self.snapshot_pins.clone(),
             projection: Arc::new(Mutex::new(None)),
@@ -366,36 +390,36 @@ impl Store {
         Ok(())
     }
     pub fn cycle_is_sealed(&self, cycle: &str) -> Result<bool> {
-        Ok(self.lock()?.query_row(
+        Ok(self.reader()?.query_row(
             "SELECT EXISTS(SELECT 1 FROM executions WHERE cycle=?1) AND NOT EXISTS(SELECT 1 FROM executions WHERE cycle=?1 AND state!=2)",
             [cycle],
             |row| row.get(0),
         )?)
     }
     pub fn cycle_execution_page(&self, cycle: &str, after: &str, limit: NonZeroUsize) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut query = connection.prepare("SELECT id FROM executions WHERE cycle=?1 AND id>?2 ORDER BY id LIMIT ?3")?;
         Ok(query.query_map(params![cycle, after, limit.get() as i64], |row| row.get(0))?.collect::<result::Result<_, _>>()?)
     }
     /// The Cycle's Executions in Admission Order.
     pub fn cycle_executions(&self, cycle: &str) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT id FROM executions WHERE cycle=?1 ORDER BY rowid")?;
         Ok(statement.query_map([cycle], |row| row.get(0))?.collect::<result::Result<_, _>>()?)
     }
     /// Every Cycle That Holds an Execution.
     pub fn execution_cycles(&self) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT DISTINCT cycle FROM executions")?;
         Ok(statement.query_map([], |row| row.get(0))?.collect::<result::Result<_, _>>()?)
     }
     pub fn identifiers(&self) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT id FROM executions ORDER BY rowid")?;
         Ok(statement.query_map([], |row| row.get(0))?.collect::<result::Result<_, _>>()?)
     }
     pub fn cycle_outcomes(&self, cycle: &str) -> Result<Vec<ExecutionOutcome>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT payload FROM executions WHERE cycle=?1 ORDER BY id")?;
         let bytes = statement.query_map([cycle], |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
         let mut outcomes = Vec::new();
@@ -425,7 +449,7 @@ impl Store {
     }
 
     pub fn require_run_open(&self, execution: &str) -> Result<()> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         require_open(&connection, execution)?;
         let payload: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         let execution = Execution::decode(payload.as_slice())?;
@@ -475,7 +499,6 @@ impl Store {
             )?;
             evidence.position
         };
-        transaction.execute("INSERT OR IGNORE INTO read_positions VALUES(?1,?2)", params![execution, position as i64])?;
         transaction.commit()?;
         reserved.committed(&evidence.kind);
         self.evidence_changed();
@@ -507,7 +530,7 @@ impl Store {
         self.finalize_samples(&mut connection, execution)
     }
     pub fn streams_closed(&self, execution: &str) -> Result<bool> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let count: i64 =
             connection.query_row("SELECT COUNT(*) FROM streams WHERE execution=?1 AND closed=0", [execution], |row| row.get(0))?;
         Ok(count == 0)
@@ -564,7 +587,7 @@ impl Store {
         Ok(())
     }
     pub fn read(&self, execution: &str) -> Result<ExecutionSnapshot> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (state, payload, seal): (i32, Vec<u8>, Vec<u8>) =
             connection.query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
