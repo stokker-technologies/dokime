@@ -124,7 +124,7 @@ pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<C
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
-            context.host.store().save_cycle(&cycle)?;
+            super::stored::save(context, &cycle).await?;
             let registration_id = format!("cycle/{}", cycle.cycle_id);
             let registered = cases::storage::register(
                 context,
@@ -155,7 +155,7 @@ pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<C
         if !request.source_cycle.is_empty() {
             cycle.rerun_of = Some(request.source_cycle);
         }
-        context.host.store().save_cycle(&cycle)?;
+        super::stored::save(context, &cycle).await?;
         context.host.signal_change();
         let admitted = executions::list::handle(
             context,

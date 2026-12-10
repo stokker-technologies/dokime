@@ -166,6 +166,9 @@ impl Server {
     pub fn status(&self) -> &Arc<Status> {
         &self.status
     }
+    pub fn host(&self) -> &Host {
+        &self.host
+    }
     pub async fn close(mut self) -> Result<()> {
         self.plugin_observation.cancel();
         if let Some(task) = self.plugin_task.take() {
@@ -827,15 +830,17 @@ mod tests {
                 }
             }
             let retained = retained.unwrap();
-            host.store.save_cycle(&CycleSummary {
+            host.save_cycle(&CycleSummary {
                 cycle_id: "cycle".into(),
                 ..Default::default()
-            })?;
-            host.store.save_cycle(&CycleSummary {
+            })
+            .await?;
+            host.save_cycle(&CycleSummary {
                 cycle_id: "completed".into(),
                 sealed: true,
                 ..Default::default()
-            })?;
+            })
+            .await?;
             host.shutdown().await?;
             drop(host);
 

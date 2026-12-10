@@ -68,9 +68,9 @@ pub async fn handle(context: &Context, request: NotesCreateRequest) -> Result<No
         let key = format!("note:{note_id}");
         let existing = administration::read(context, &key, &[], None).await?;
         let saved = (!existing.payload.is_empty()).then(|| OperatorNote::decode(existing.payload.as_slice())).transpose()?;
-        let scope = scoped(context, &owner)?;
+        let scope = scoped(context, &owner).await?;
         if saved.is_none() {
-            crate::host::evidence::require_open(context, scope.cycle_id.as_deref(), scope.execution_id.as_deref(), "Write Note")?;
+            crate::host::evidence::require_open(context, scope.cycle_id.as_deref(), scope.execution_id.as_deref(), "Write Note").await?;
         }
         let storage_scope = super::storage_scope(&scope)?;
         let note = OperatorNote {
@@ -96,9 +96,9 @@ pub async fn handle(context: &Context, request: NotesCreateRequest) -> Result<No
 crate::native::unary!(NotesCreateRequest, NotesCreateResponse, context, "dokime.host.v1.evidence", "Notes", "Create");
 
 // Clients Select Any Owner; a Plugin Writes Only on Its Own Open Execution.
-fn scoped(context: &Context, owner: &AnnotationOwner) -> Result<EvidenceScope> {
+async fn scoped(context: &Context, owner: &AnnotationOwner) -> Result<EvidenceScope> {
     let Some(caller) = &context.caller else {
-        return super::owner(context, owner);
+        return super::owner(context, owner).await;
     };
     caller.check_action_scope(&caller.execution, ID)?;
     let selected = match owner.owner.as_ref().and_then(|owner| owner.kind.as_ref()) {

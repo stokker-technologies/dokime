@@ -52,7 +52,7 @@ use dokime_storage::ExecutionState;
 
 /* === Public Functions === */
 
-pub(crate) fn require_open(context: &Context, cycle: Option<&str>, execution: Option<&str>, action: &str) -> Result<()> {
+pub(crate) async fn require_open(context: &Context, cycle: Option<&str>, execution: Option<&str>, action: &str) -> Result<()> {
     let cycle = if let Some(execution) = execution {
         let snapshot = execution_state::read(context, execution)?;
         let owner = snapshot.execution.cycle;
@@ -69,7 +69,7 @@ pub(crate) fn require_open(context: &Context, cycle: Option<&str>, execution: Op
         cycle.ok_or_else(|| Error::Invalid(format!("{action}: Select an Execution or Cycle")))?.to_owned()
     };
     let store = context.host.store();
-    if let Some(summary) = store.client_cycle(&cycle)? {
+    if let Some(summary) = crate::host::cycles::stored::get(context, &cycle).await? {
         if summary.sealed || summary.phase == CyclePhase::Sealing as i32 {
             return Err(Error::Invalid(format!("{action}: Cycle {cycle} Is Sealed or Sealing; Create a New Cycle for New Evidence")));
         }

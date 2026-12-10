@@ -250,16 +250,7 @@ async fn registered_shapes_round_trip_at_native_cuts() -> Proof {
         previews: Vec::new(),
     };
     let values = vec![
-        io::encode(
-            &shapes::Cycle {
-                key: "cycle".into(),
-                scope: cycle_scope,
-                metadata: value.clone(),
-                sealed: false,
-                outcomes: Default::default(),
-            },
-            fixture.bytes,
-        )?,
+        io::encode(&shapes::Cycle::open("cycle".into(), cycle_scope, value.clone()), fixture.bytes)?,
         io::encode(&execution, fixture.bytes)?,
         io::encode(
             &shapes::Parameters {

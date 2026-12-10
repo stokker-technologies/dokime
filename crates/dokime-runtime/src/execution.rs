@@ -219,7 +219,7 @@ pub(crate) async fn start(host: ExecutionManager, origins: Vec<Origin>) -> Resul
             ..Default::default()
         })
         .collect();
-    host.register_cycle(&identifier)?;
+    host.register_cycle(&identifier).await?;
     host.inner.store.create_executions(&admitted)?;
     let executions = admitted.iter().map(|execution| execution.identifier.clone()).collect();
     {
@@ -241,7 +241,8 @@ pub(crate) async fn start(host: ExecutionManager, origins: Vec<Origin>) -> Resul
 
 pub(crate) async fn start_existing_mode(host: ExecutionManager, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
     let cut = host.inner.store.cut(execution)?;
-    if let Some(cycle) = host.inner.store.client_cycle(&cut.execution.cycle)?
+    let context = host.context("Start Execution")?;
+    if let Some(cycle) = dokime_operations::host::cycles::stored::get(&context, &cut.execution.cycle).await?
         && (cycle.sealed || cycle.phase == CyclePhase::Sealing as i32)
     {
         return Err(Error::Invalid(format!(
@@ -264,7 +265,7 @@ pub(crate) async fn start_existing_mode(host: ExecutionManager, execution: &str,
         return Err(Error::Invalid("Start Execution: Rematerialize the Changed Plugin Catalog into New Execution Evidence".into()));
     }
     host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?;
-    host.register_cycle(&cut.execution.cycle)?;
+    host.register_cycle(&cut.execution.cycle).await?;
     let current = host.inner.store.cut(execution)?;
     {
         let mut active = lock(&host.inner.active)?;

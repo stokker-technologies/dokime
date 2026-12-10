@@ -54,7 +54,7 @@ pub const ID: &str = "dokime.host.v1.Reports/Get";
 pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<ReportsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         if let Some(Kind::Cycle(name)) = request.subject.as_ref().and_then(|subject| subject.kind.as_ref())
-            && let Some(cycle) = context.host.store().client_cycle(name)?
+            && let Some(cycle) = crate::host::cycles::stored::get(context, name).await?
             && cycle.sealed
             && (request.name.is_empty()
                 || cycle.report_file.as_ref().and_then(|file| file.metadata.as_ref()).is_some_and(|metadata| metadata.id == request.name))

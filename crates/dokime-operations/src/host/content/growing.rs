@@ -139,7 +139,7 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
     };
     let owner = owner(context, &mut request)?;
     let _guard = context.administration.lock().await;
-    crate::host::evidence::require_open(context, None, Some(&execution), "Open Artifact")?;
+    crate::host::evidence::require_open(context, None, Some(&execution), "Open Artifact").await?;
     let created = uploads::create::derived(
         context,
         UploadsCreateRequest {

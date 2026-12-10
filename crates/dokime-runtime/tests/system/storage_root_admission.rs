@@ -117,7 +117,6 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             cycle_id: "cycle".into(),
             ..Default::default()
         };
-        store.save_cycle(&cycle)?;
         let server = dokime_runtime::services::serve(
             "127.0.0.1:0".parse()?,
             root.path(),
@@ -125,6 +124,7 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             super::support::service_settings(),
         )
         .await?;
+        server.host().save_cycle(&cycle).await?;
         let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
         let client = Client::from_channel(channel, super::support::client_settings())?;
         let execution = AnnotationOwner {
@@ -252,14 +252,14 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
 
         // Sealing Fences Cycle Writes; a Failed Seal Allows Repair Evidence.
         cycle.phase = CyclePhase::Sealing as i32;
-        store.save_cycle(&cycle)?;
+        server.host().save_cycle(&cycle).await?;
         assert!(client.evidence.notes.create(cycle_owner.clone(), value.clone()).await.is_err());
         cycle.phase = CyclePhase::SealFailed as i32;
-        store.save_cycle(&cycle)?;
+        server.host().save_cycle(&cycle).await?;
         let repaired = client.evidence.notes.create(cycle_owner.clone(), value.clone()).await?;
         cycle.sealed = true;
         cycle.phase = CyclePhase::Sealed as i32;
-        store.save_cycle(&cycle)?;
+        server.host().save_cycle(&cycle).await?;
         assert!(client.evidence.notes.create(cycle_owner.clone(), value).await.is_err());
         assert!(
             client

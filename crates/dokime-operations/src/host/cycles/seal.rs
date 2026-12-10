@@ -76,7 +76,7 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
         cycle.phase = CyclePhase::Sealing as i32;
         cycle.seal_failure = None;
         cycle.updated_at = Some(crate::host::projection::timestamp(context.host.now_ns()));
-        context.host.store().save_cycle(&cycle)?;
+        super::stored::save(context, &cycle).await?;
         context.host.signal_change();
         let work = context.clone();
         let name = request.name.clone();
@@ -102,7 +102,7 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
                 }
                 // Commit Both Retained References With the Sealed State in One Write.
                 // Successful Publication Retains the Seal Timestamp Frozen at Admission.
-                work.host.store().save_cycle(&cycle)?;
+                super::stored::save(&work, &cycle).await?;
                 work.host.signal_change();
                 Result::Ok(())
             }
@@ -113,7 +113,7 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
         })) {
             cycle.phase = CyclePhase::SealFailed as i32;
             cycle.seal_failure = Some(error.to_string());
-            context.host.store().save_cycle(&cycle)?;
+            super::stored::save(context, &cycle).await?;
             context.host.signal_change();
             return Err(error);
         }
@@ -124,7 +124,7 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
 }
 
 pub async fn recover(context: &Context) -> Result<()> {
-    for cycle in context.host.store().client_cycles()? {
+    for cycle in super::stored::list(context).await? {
         if !cycle.sealed {
             cleanup(context, &cycle.cycle_id).await?;
         }

@@ -50,9 +50,8 @@ use crate::{
     prompts::PromptManager,
 };
 use crate::{clock, execution};
-use dokime_operations::host::content;
 use dokime_operations::host::{Context, Progress};
-use dokime_protocol::host::CyclePhase;
+use dokime_operations::host::{content, cycles};
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::{CycleSummary, ExecutionMode, ExecutionOutcome, UnevaluatedOutcome};
@@ -105,14 +104,6 @@ impl ExecutionManager {
     pub(crate) fn new(
         store: Store, settings: HostSettings, prompts: Arc<PromptManager>, changed: Sender<u64>, root_lease: RootLease,
     ) -> Result<Self> {
-        for mut cycle in store.client_cycles()? {
-            if !cycle.sealed && cycle.phase == CyclePhase::Sealing as i32 {
-                cycle.phase = CyclePhase::SealFailed as i32;
-                cycle.seal_failure = Some("Seal Cycle: Host Restarted Before Evidence Retention Completed; Retry Seal".into());
-                store.save_cycle(&cycle)?;
-            }
-        }
-
         Ok(Self {
             inner: Arc::new(Runtime {
                 _root_lease: root_lease,
@@ -136,6 +127,7 @@ impl ExecutionManager {
     /// Closes What a Previous Host Run Left Open: First Its Growing Artifacts, Then the Plugin Runs It Interrupted.
     pub(crate) async fn recover(&self) -> Result<()> {
         if let Some(context) = self.inner.context.get().and_then(Weak::upgrade) {
+            cycles::stored::recover(&context).await?;
             content::growing::recover(&context).await?;
         }
         let store = &self.inner.store;
@@ -298,18 +290,27 @@ impl ExecutionManager {
         }
         Ok(())
     }
-    pub(crate) fn register_cycle(&self, identifier: &str) -> Result<()> {
-        if self.inner.store.client_cycle(identifier)?.is_none() {
+    /// The Host's Operation Context, Bound Once the Host Is Assembled.
+    pub(crate) fn context(&self, action: &str) -> Result<Arc<Context>> {
+        self.inner.context.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid(format!("{action}: Assemble the Host Context")))
+    }
+    pub(crate) async fn register_cycle(&self, identifier: &str) -> Result<()> {
+        let context = self.context("Register Cycle")?;
+        if cycles::stored::get(&context, identifier).await?.is_none() {
             let now = self.now_ns();
-            self.inner.store.save_cycle(&CycleSummary {
-                cycle_id: identifier.into(),
-                continue_automatically: true,
-                created_at: Some(Timestamp {
-                    seconds: now.div_euclid(1_000_000_000),
-                    nanos: now.rem_euclid(1_000_000_000) as i32,
-                }),
-                ..Default::default()
-            })?;
+            cycles::stored::save(
+                &context,
+                &CycleSummary {
+                    cycle_id: identifier.into(),
+                    continue_automatically: true,
+                    created_at: Some(Timestamp {
+                        seconds: now.div_euclid(1_000_000_000),
+                        nanos: now.rem_euclid(1_000_000_000) as i32,
+                    }),
+                    ..Default::default()
+                },
+            )
+            .await?;
         }
         Ok(())
     }

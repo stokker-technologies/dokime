@@ -43,7 +43,7 @@ use crate::{
 };
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, AnnotationSelection, annotation_owner_owner};
 use dokime_protocol::host::evidence_subject;
-use dokime_protocol::host::{EvidenceArchiveRequest, EvidenceArchiveResponse, EvidenceSubject};
+use dokime_protocol::host::{CycleSummary, EvidenceArchiveRequest, EvidenceArchiveResponse, EvidenceSubject};
 use dokime_storage::persisted::Scope;
 use dokime_storage::{ArchivedContent, ArchivedNativeFile, ExecutionState};
 
@@ -91,10 +91,8 @@ pub async fn handle(context: &Context, request: EvidenceArchiveRequest) -> Resul
         let key = format!("archive/{}", crate::host::views::hex(&subject.encode_to_vec()));
         let (mut reply, cut) = crate::host::views::read(context, scope, &key, request.at.as_ref(), async {
             if let Some(evidence_subject::Kind::Cycle(cycle)) = subject.kind.as_ref() {
-                let saved = context
-                    .host
-                    .store()
-                    .client_cycle(cycle)?
+                let saved = crate::host::cycles::stored::get(context, cycle)
+                    .await?
                     .ok_or_else(|| Error::NotFound("Download Evidence: Select an Existing Cycle".into()))?;
                 if !saved.sealed {
                     return Err(Error::Precondition(format!("Download Evidence: Seal Cycle {cycle} and Await Its Completion First")));
@@ -199,9 +197,13 @@ pub(crate) fn materialize(
                 inventory(context, cycle, &mut files, &mut owned).await?;
                 let report = report.ok_or_else(|| Error::Precondition("Seal Cycle: Materialize Its Report Before Its Archive".into()))?;
                 owned.report = Some(native_file(context, report, None).await?);
+                let summary = crate::host::cycles::stored::get(context, cycle).await?.unwrap_or_else(|| CycleSummary {
+                    cycle_id: cycle.clone(),
+                    ..Default::default()
+                });
                 let (store, _read_cancellation) = context.host.store().read_session()?;
                 store.write_cycle_archive(
-                    cycle,
+                    summary,
                     page,
                     &mut Stoppable {
                         output: &mut file,

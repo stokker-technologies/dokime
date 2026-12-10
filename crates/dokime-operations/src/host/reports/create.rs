@@ -66,7 +66,9 @@ pub async fn handle(context: &Context, request: ReportsCreateRequest) -> Result<
         if request.document_id.is_empty() {
             let store = context.host.store();
             let frozen = match request.subject.as_ref().and_then(|subject| subject.kind.as_ref()) {
-                Some(Kind::Cycle(cycle)) if store.client_cycle(cycle)?.is_some_and(|cycle| cycle.sealed) => Some((String::new(), None)),
+                Some(Kind::Cycle(cycle)) if crate::host::cycles::stored::get(context, cycle).await?.is_some_and(|cycle| cycle.sealed) => {
+                    Some((String::new(), None))
+                }
                 Some(Kind::Execution(execution)) => match store.cut(execution)? {
                     cut if cut.state == ExecutionState::Sealed => {
                         Some((freeze(context, execution).await?.0, Some(sealed_cut(context, execution, cut.frontier))))
