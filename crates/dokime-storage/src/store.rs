@@ -28,7 +28,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
     result, slice,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, TryLockError},
 };
 
 // Third Party Imports
@@ -64,13 +64,15 @@ use dokime_protocol::model::origin;
 pub(crate) const DATABASE: &str = "storage.sqlite3";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 6;
+pub(crate) const FORMAT_VERSION: i32 = 7;
 /// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
+/// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
+const BUSY_BACKOFF_MS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
 
 /* === Macros === */
 
@@ -194,7 +196,7 @@ impl Store {
             return Err(Error::Incompatible(root.display().to_string()));
         }
         let mut connection = Connection::open(&database)?;
-        connection.busy_timeout(WRITER_WAIT)?;
+        connection.busy_handler(Some(busy))?;
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
         if exists {
             let identity: i32 = connection
@@ -221,7 +223,6 @@ impl Store {
                 CREATE INDEX record_fields_time ON record_fields(execution,record,field,source_ns,position);
                 CREATE TABLE bindings(execution TEXT PRIMARY KEY REFERENCES executions(id), case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);
-                CREATE TABLE reports(execution TEXT NOT NULL REFERENCES executions(id), id TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,id));
                 CREATE TABLE resource_values(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,resource,position));
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
                 CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));
@@ -277,8 +278,8 @@ impl Store {
         let tally = Tally::read(&connection, None)?;
         let readers = (0..READERS)
             .map(|_| {
-                let reader = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-                reader.busy_timeout(WRITER_WAIT)?;
+                let mut reader = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                reader.busy_handler(Some(busy))?;
                 Ok(Mutex::new(reader))
             })
             .collect::<Result<Arc<[_]>>>()?;
@@ -320,8 +321,7 @@ impl Store {
         if self.cancelled.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire)) {
             return Err(Error::Invalid("Read Storage: The Query Was Cancelled; Start a New Read".into()));
         }
-        let connection =
-            self.connection.lock().map_err(|_| Error::Invalid("Restart the Host After the Evidence Store Lock Failed".into()))?;
+        let connection = wait_lock(&self.connection)?;
         if self.cancelled.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire)) {
             return Err(Error::Invalid("Read Storage: The Query Was Cancelled; Start a New Read".into()));
         }
@@ -336,7 +336,7 @@ impl Store {
             return Ok(reader);
         }
         let index = READ_TURN.fetch_add(1, Ordering::Relaxed) % readers.len();
-        readers[index].lock().map_err(|_| Error::Invalid("Restart the Host After the Evidence Store Lock Failed".into()))
+        wait_lock(&readers[index])
     }
     pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
         let connection = Connection::open_with_flags(self.database.as_path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -762,4 +762,66 @@ pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>
     Ok(hash.finalize().to_vec())
 }
 
+/// Take a Store Lock; a Wait Hands This Tokio Worker's Other Tasks to Another Thread Instead of Stalling Them.
+fn wait_lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
+    let failed = || Error::Invalid("Restart the Host After the Evidence Store Lock Failed".into());
+    match mutex.try_lock() {
+        Ok(guard) => Ok(guard),
+        Err(TryLockError::WouldBlock) => off_worker(|| mutex.lock()).map_err(|_| failed()),
+        Err(TryLockError::Poisoned(_)) => Err(failed()),
+    }
+}
+
+/// SQLite Busy Handler: Retry Without End Like `WRITER_WAIT`, but Sleep Off the Tokio Worker So a Busy Writer
+/// Never Parks the Runtime's Other Tasks.
+fn busy(attempt: i32) -> bool {
+    let step = BUSY_BACKOFF_MS[usize::try_from(attempt).unwrap_or(0).min(BUSY_BACKOFF_MS.len() - 1)];
+    off_worker(|| std::thread::sleep(std::time::Duration::from_millis(step)));
+    true
+}
+
+/// Run a Blocking Wait; on a Multi-Threaded Tokio Worker, Its Queued Tasks Move to Another Thread Meanwhile.
+pub(crate) fn off_worker<T>(wait: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(wait),
+        _ => wait(),
+    }
+}
+
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::Store;
+
+    // A Task Waiting on the Store Lock Must Not Hold Back the Other Tasks Queued on Its Worker.
+    #[test]
+    fn lock_waits_leave_the_tokio_worker_free() -> crate::Result<()> {
+        let root = tempfile::tempdir()?;
+        let store = Store::open(root.path())?;
+        let (locked, holding) = std::sync::mpsc::channel();
+        let holder = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                let _held = store.lock().unwrap();
+                locked.send(()).unwrap();
+                std::thread::sleep(Duration::from_secs(3));
+            })
+        };
+        holding.recv().unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).build()?;
+        let started = Instant::now();
+        let free = runtime.block_on(async {
+            let waiting = store.clone();
+            let blocked = tokio::spawn(async move { waiting.lock().map(|_| ()) });
+            tokio::task::yield_now().await;
+            let free = tokio::spawn(async move { started.elapsed() }).await.unwrap();
+            blocked.await.unwrap().map(|()| free)
+        })?;
+        holder.join().unwrap();
+        assert!(free < Duration::from_secs(1), "a queued task waited {free:?} behind a Store lock wait");
+        Ok(())
+    }
+}

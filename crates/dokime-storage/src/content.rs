@@ -65,6 +65,9 @@ pub struct ArchivedContent {
     pub notes: Vec<OperatorNote>,
 
     pub report: Option<ArchivedNativeFile>,
+
+    /// Published Reports of This Execution, Retained Natively Beside Their Files.
+    pub reports: Vec<Report>,
 }
 
 struct ArchivedExecution {
@@ -269,16 +272,11 @@ impl Store {
             .query_map([execution], |row| row.get::<_, Vec<u8>>(0))?
             .map(|row| Ok(Evidence::decode(row?.as_slice())?))
             .collect::<Result<Vec<_>>>()?;
-        let mut query = connection.prepare("SELECT payload FROM reports WHERE execution=?1 ORDER BY id")?;
-        let reports = query
-            .query_map([execution], |row| row.get::<_, Vec<u8>>(0))?
-            .map(|row| Ok(Report::decode(row?.as_slice())?))
-            .collect::<Result<Vec<_>>>()?;
         Ok(ArchivedExecution {
             execution: Execution::decode(payload.as_slice())?,
             evidence,
             seal,
-            reports,
+            reports: content.reports.clone(),
             artifacts: content.artifacts.iter().map(|bytes| Ok(StoredArtifact::decode(bytes.as_slice())?)).collect::<Result<Vec<_>>>()?,
             notes: content.notes.clone(),
         })

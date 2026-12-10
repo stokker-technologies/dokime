@@ -138,8 +138,10 @@ impl Host {
         Ok((document, cut))
     }
 
-    pub fn reports(&self, execution: &str) -> Result<Vec<Report>> {
-        Ok(self.store.reports(execution)?)
+    /// An Execution's Published Reports, Verified Against Their Seals.
+    pub async fn reports(&self, execution: &str) -> Result<Vec<Report>> {
+        let context = self.executions.context("Read Reports")?;
+        Ok(dokime_operations::host::reports::published::verified(&context, execution).await?)
     }
 }
 

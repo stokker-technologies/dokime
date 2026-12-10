@@ -73,7 +73,7 @@ pub async fn handle(context: &Context, request: ExecutionsListRequest) -> Result
                     if !request.parent.is_empty() && frozen.execution.cycle != request.parent {
                         continue;
                     }
-                    let detail = crate::host::execution_state::detail(context, &id)?;
+                    let detail = crate::host::execution_state::detail(context, &id).await?;
                     let summary = detail.summary.as_ref().unwrap();
                     if let Some(selection) = &request.selection {
                         if (!selection.cycle_ids.is_empty() && !selection.cycle_ids.contains(&frozen.execution.cycle))
