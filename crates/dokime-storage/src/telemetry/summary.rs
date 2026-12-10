@@ -337,6 +337,29 @@ impl Grid {
 
     /// Counts in `bins` Equal Bins From the Lowest to the Highest Value. A Value Lands in Its Own Bin, or the One Below
     /// When It Lies Within One Fine Width Above an Edge, So Integers Spanning at Most the Resolution Land Exactly.
+    /// A Percentile Located Exactly to One Fine Bin and Interpolated Within It, So Its Error Stays Below One Bin's
+    /// Width However Many Values the Grid Holds.
+    pub(crate) fn percentile(&self, percentile: u8) -> Option<f64> {
+        if self.count == 0 {
+            return None;
+        }
+        if self.counts.is_empty() {
+            return Some(self.low);
+        }
+        let rank = f64::from(percentile.min(100)) / 100.0 * (self.count - 1) as f64;
+        let fine = 2f64.powi(self.exponent);
+        let mut before = 0u64;
+        for (offset, count) in self.counts.iter().enumerate().filter(|(_, count)| **count > 0) {
+            if (before + count) as f64 > rank {
+                let start = (self.origin + offset as i128) as f64 * fine;
+                let (lower, upper) = (start.max(self.low), (start + fine).min(self.high));
+                let within = ((rank - before as f64 + 0.5) / *count as f64).clamp(0.0, 1.0);
+                return Some(lower + (upper - lower) * within);
+            }
+            before += count;
+        }
+        Some(self.high)
+    }
     pub(crate) fn bins(&self, bins: usize) -> Vec<GridBin> {
         if self.count == 0 || bins == 0 {
             return Vec::new();
@@ -504,5 +527,19 @@ mod tests {
         assert_eq!(chunked.finish().unwrap(), whole.finish().unwrap());
         let expected = (0..values.len()).filter(|row| valid(*row) && values[*row].is_finite()).count();
         assert_eq!(whole.finish().unwrap().count, expected as u64);
+    }
+
+    #[test]
+    fn percentiles_fall_within_one_fine_width_of_the_exact_rank() {
+        let mut finite = values().into_iter().filter(|value| value.is_finite()).collect::<Vec<_>>();
+        let grid = grid(1024, &mut finite.iter().copied());
+        finite.sort_by(f64::total_cmp);
+        let fine = 2f64.powi(grid.exponent);
+        for percentile in [0, 5, 50, 95, 99, 100] {
+            let exact = finite[(f64::from(percentile) / 100.0 * (finite.len() - 1) as f64).round() as usize];
+            let estimate = grid.percentile(percentile).unwrap();
+            assert!((estimate - exact).abs() <= fine, "P{percentile}: {estimate} vs {exact}");
+        }
+        assert_eq!(Grid::new(8).percentile(50), None);
     }
 }

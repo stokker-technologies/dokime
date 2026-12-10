@@ -1542,8 +1542,10 @@ mod tests {
         assert_eq!((lost.summaries[0].count, &lost.summaries[0].min), (0, &None));
         assert!(ys(&lost).is_empty());
         assert_eq!((grouped.series.len(), ys(&grouped)), (5, ys(&series)));
+        // An Open Execution's Percentile Tile Is Estimated From the Field Histogram, Within One Fine Bin of the Exact Rank.
         let percentile = store.document_value(&cut, &FieldReference::new("readings").field("value").percentile(75.0)).unwrap();
-        assert_eq!(Some(percentile), number(4.0));
+        let Some(value::Kind::Number(percentile)) = percentile.kind else { panic!("expected a number") };
+        assert!((4.0..4.01).contains(&percentile), "{percentile}");
 
         // Check Histograms of Streams and of Status Events Bin Only Finite Samples
         // A Filtered Selection Ranks Its Own Rows; the Open Stream's Full History Waits for Its Seal.
