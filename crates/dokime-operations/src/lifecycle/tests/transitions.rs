@@ -52,13 +52,11 @@ use dokime_storage::persisted::{
 
 impl Fixture {
     pub(super) async fn native_cycle(&self, name: &str) -> Proof<Receipt> {
-        let value = Cycle {
-            key: name.into(),
-            scope: Scope::Cycle(name).identifier()?,
-            metadata: Protobuf::product("dokime.model.v1.Metadata", &Metadata::default(), self.bytes)?,
-            sealed: false,
-            outcomes: Default::default(),
-        };
+        let value = Cycle::open(
+            name.into(),
+            Scope::Cycle(name).identifier()?,
+            Protobuf::product("dokime.model.v1.Metadata", &Metadata::default(), self.bytes)?,
+        );
         cycle::create(&self.runtime.operations, self.mutation(&format!("cycle/{name}")).await?, value, 0, self.bytes)
             .await
             .map_err(Into::into)

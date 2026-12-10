@@ -119,10 +119,8 @@ pub(crate) fn summary(context: &Context, snapshot: &ExecutionSnapshot) -> Result
 }
 pub(crate) async fn cycle(context: &Context, id: &str) -> Result<CycleSummary> {
     let rows = snapshots(context, id)?;
-    let mut cycle = context
-        .host
-        .store()
-        .client_cycle(id)?
+    let mut cycle = crate::host::cycles::stored::get(context, id)
+        .await?
         .or_else(|| {
             (!rows.is_empty()).then(|| CycleSummary {
                 cycle_id: id.into(),
@@ -192,7 +190,7 @@ pub(crate) async fn cycle(context: &Context, id: &str) -> Result<CycleSummary> {
     Ok(cycle)
 }
 pub(crate) async fn cycles(context: &Context) -> Result<Vec<CycleSummary>> {
-    let mut ids: BTreeSet<_> = context.host.store().client_cycles()?.into_iter().map(|cycle| cycle.cycle_id).collect();
+    let mut ids: BTreeSet<_> = crate::host::cycles::stored::list(context).await?.into_iter().map(|cycle| cycle.cycle_id).collect();
     ids.extend(context.host.store().execution_cycles()?);
     let mut cycles = Vec::new();
     for id in ids {

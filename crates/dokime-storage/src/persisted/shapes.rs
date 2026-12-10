@@ -76,6 +76,43 @@ pub struct Cycle {
     pub metadata: Protobuf,
     pub sealed: bool,
     pub outcomes: Outcomes,
+    /// `dokime.host.v1.CyclePhase`.
+    pub phase: i32,
+    pub paused: bool,
+    pub archived: bool,
+    pub continue_automatically: bool,
+    pub created_ns: Option<i64>,
+    pub started_ns: Option<i64>,
+    pub updated_ns: Option<i64>,
+    pub seal_failure: Option<String>,
+    pub rerun_of: Option<String>,
+    /// Encoded `harmos.model.v1.FileReference` of the Sealed Report and Archive; Empty Until Sealed.
+    pub report_file: Vec<u8>,
+    pub archive_file: Vec<u8>,
+}
+
+impl Cycle {
+    /// An Open, Active Cycle With Only Its Owner and Metadata.
+    pub fn open(key: String, scope: Identifier, metadata: Protobuf) -> Self {
+        Self {
+            key,
+            scope,
+            metadata,
+            sealed: false,
+            outcomes: Outcomes::default(),
+            phase: 1,
+            paused: false,
+            archived: false,
+            continue_automatically: false,
+            created_ns: None,
+            started_ns: None,
+            updated_ns: None,
+            seal_failure: None,
+            rerun_of: None,
+            report_file: Vec::new(),
+            archive_file: Vec::new(),
+        }
+    }
 }
 
 /// Attributed Seal Outcomes; Membership Is Always Read From Surviving Bindings.

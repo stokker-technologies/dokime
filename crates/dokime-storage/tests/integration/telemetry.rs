@@ -1716,11 +1716,11 @@ fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
     store.create(&fixture::execution())?;
-    store.save_cycle(&CycleSummary {
+    let summary = CycleSummary {
         cycle_id: "cycle".into(),
         updated_at: Some(Default::default()),
         ..Default::default()
-    })?;
+    };
     store.seal_unstarted("execution", Default::default())?;
     let report = b"<html>frozen</html>";
     let note = OperatorNote {
@@ -1745,7 +1745,7 @@ fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
             ..Default::default()
         };
         let mut bytes = Vec::new();
-        store.write_cycle_archive("cycle", NonZeroUsize::new(1).unwrap(), &mut bytes, &mut Default::default(), content)?;
+        store.write_cycle_archive(summary.clone(), NonZeroUsize::new(1).unwrap(), &mut bytes, &mut Default::default(), content)?;
         exports.push(bytes);
     }
     assert_eq!(Sha256::digest(&exports[0]), Sha256::digest(&exports[1]));

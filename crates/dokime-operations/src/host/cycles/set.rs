@@ -48,11 +48,9 @@ pub const ID: &str = "dokime.host.v1.Cycles/Set";
 pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<CyclesSetResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         let _guard = context.administration.lock().await;
-        let store = context.host.store();
-        if let Some(response) = store.cycle_request(&request)? {
-            return Ok(response);
+        if request.request_id.is_empty() {
+            return Err(Error::Invalid("Set Cycle: Supply a Request ID".into()));
         }
-        let stored = store.client_cycle(&request.name)?;
         let previous = crate::host::cycles::get::handle(
             context,
             CyclesGetRequest {
@@ -62,6 +60,14 @@ pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<Cycl
         )
         .await?;
         if previous.revision != request.expected_revision {
+            // A Retried Request Whose Value Already Applied Succeeds Again; Any Other Change Must Read First.
+            if request.value.is_some() && previous.value == request.value {
+                return Ok(CyclesSetResponse {
+                    revision: previous.revision,
+                    value: previous.value,
+                    receipt: Some(crate::host::views::receipt(context, &request.request_id)?),
+                });
+            }
             return Err(Error::Conflict("Set Cycle: Get Its Current Revision".into()));
         }
         let value = request.value.clone().ok_or_else(|| Error::Invalid("Set Cycle: Supply the Whole Writable Value".into()))?;
@@ -89,7 +95,7 @@ pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<Cycl
             value: Some(value),
             receipt: Some(crate::host::views::receipt(context, &request.request_id)?),
         };
-        store.save_cycle_request(&request, stored.as_ref(), &cycle, &response)?;
+        super::stored::save(context, &cycle).await?;
         context.host.signal_change();
         Ok(response)
     })

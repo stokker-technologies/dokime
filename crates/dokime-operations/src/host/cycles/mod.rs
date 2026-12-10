@@ -16,4 +16,5 @@ pub mod get;
 pub mod list;
 pub mod seal;
 pub mod set;
+pub mod stored;
 pub mod watch;

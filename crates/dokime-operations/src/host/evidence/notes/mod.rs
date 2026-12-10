@@ -34,7 +34,7 @@ use dokime_storage::persisted::Scope;
 
 /* === Public Functions === */
 
-pub(crate) fn owner(context: &Context, owner: &AnnotationOwner) -> Result<EvidenceScope> {
+pub(crate) async fn owner(context: &Context, owner: &AnnotationOwner) -> Result<EvidenceScope> {
     let kind = owner.owner.as_ref().and_then(|owner| owner.kind.as_ref());
     let (cycle, execution) = match kind {
         Some(annotation_owner_owner::Kind::CycleId(cycle)) => (cycle.as_str(), None),
@@ -51,7 +51,8 @@ pub(crate) fn owner(context: &Context, owner: &AnnotationOwner) -> Result<Eviden
         }
     } else {
         let store = context.host.store();
-        let exists = store.client_cycle(cycle)?.is_some() || !store.cycle_execution_page(cycle, "", NonZeroUsize::MIN)?.is_empty();
+        let exists = crate::host::cycles::stored::get(context, cycle).await?.is_some()
+            || !store.cycle_execution_page(cycle, "", NonZeroUsize::MIN)?.is_empty();
         if !exists {
             return Err(Error::Invalid("Notes: Select an Existing Execution or Cycle".into()));
         }

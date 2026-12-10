@@ -136,10 +136,8 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
             for scope in scopes.iter().flatten() {
                 let Some((kind, owner)) = scope.split_once('/') else { continue };
                 let sealed = match kind {
-                    "cycle" | "cycle-seal" => context
-                        .host
-                        .store()
-                        .client_cycle(owner)?
+                    "cycle" | "cycle-seal" => crate::host::cycles::stored::get(context, owner)
+                        .await?
                         .is_some_and(|cycle| cycle.sealed || cycle.phase == CyclePhase::Sealing as i32),
                     "execution" => context.host.store().metadata(owner)?.state != ExecutionState::Open,
                     _ => false,
@@ -308,7 +306,8 @@ pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequ
     let key = record_key(&identifier, 0);
     let (saved, revision) = administration::message::<ArtifactCommit>(context, &key).await?;
     let (saved, stored) = if revision.is_empty() {
-        crate::host::evidence::require_open(context, selected.cycle_id.as_deref(), selected.execution_id.as_deref(), "Create Artifact")?;
+        crate::host::evidence::require_open(context, selected.cycle_id.as_deref(), selected.execution_id.as_deref(), "Create Artifact")
+            .await?;
         let artifact = ArtifactMetadata {
             artifact_id: identifier,
             upload_id: file.id.clone(),

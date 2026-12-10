@@ -109,13 +109,11 @@ impl Store {
         )?)
     }
     pub fn write_cycle_archive(
-        &self, cycle: &str, page: NonZeroUsize, output: &mut impl Write, contents: &mut HashMap<String, ArchivedContent>,
+        &self, mut summary: CycleSummary, page: NonZeroUsize, output: &mut impl Write, contents: &mut HashMap<String, ArchivedContent>,
         mut content: ArchivedContent,
     ) -> Result<()> {
-        let mut summary = self.client_cycle(cycle)?.unwrap_or_else(|| CycleSummary {
-            cycle_id: cycle.into(),
-            ..Default::default()
-        });
+        let cycle = summary.cycle_id.clone();
+        let cycle = cycle.as_str();
         summary.sealed = true;
         summary.phase = CyclePhase::Sealed as i32;
         summary.report_file = None;
@@ -721,11 +719,11 @@ mod tests {
             ..Default::default()
         };
         let ids = ["z-first", "a-second", "n-never-started"];
-        store.save_cycle(&CycleSummary {
+        let summary = CycleSummary {
             cycle_id: "cycle".into(),
             updated_at: Some(time),
             ..Default::default()
-        })?;
+        };
         for (index, id) in ids.iter().enumerate() {
             let execution = Execution {
                 identifier: (*id).into(),
@@ -799,7 +797,7 @@ mod tests {
                 ..Default::default()
             };
             let mut bytes = Vec::new();
-            store.write_cycle_archive("cycle", NonZeroUsize::new(1).unwrap(), &mut bytes, &mut contents, content)?;
+            store.write_cycle_archive(summary.clone(), NonZeroUsize::new(1).unwrap(), &mut bytes, &mut contents, content)?;
             outputs.push(bytes);
         }
         assert_eq!(Sha256::digest(&outputs[0]), Sha256::digest(&outputs[1]));
