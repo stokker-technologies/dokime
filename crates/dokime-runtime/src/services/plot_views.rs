@@ -16,7 +16,14 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{error, num::NonZeroUsize, ops::RangeInclusive, path::Path, sync::Arc, time::Duration};
+use std::{
+    error,
+    num::NonZeroUsize,
+    ops::RangeInclusive,
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 // Third Party Imports
 use harmos_protocol::model::{Declarations, PageRequest, StreamDeclaration};
@@ -32,6 +39,7 @@ use dokime_operations::Error;
 use dokime_operations::host::ClientSettings;
 use dokime_operations::host::documents::plot;
 use dokime_operations::host::plots::snapshots::{list, watch};
+use dokime_operations::host::views::RETAINED_VIEWS;
 use dokime_protocol::builders::Plot;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest, SnapshotsWatchRequest};
 use dokime_protocol::model::{EvidenceScope, FieldReference, Import, Origin, origin};
@@ -137,10 +145,14 @@ fn plots(prefix: &str, count: usize) -> Vec<PlotRequest> {
         .collect()
 }
 
-/// Retained View Files in the Storage Root.
+/// Retained View Files in the Storage Root, Not Counting Those a Retirement Deleted.
 fn views(root: &Path) -> Result<i64, Box<dyn error::Error>> {
     let database = rusqlite::Connection::open(root.join("storage.sqlite3"))?;
-    Ok(database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%'", [], |row| row.get(0))?)
+    Ok(database.query_row(
+        "SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%' AND id NOT IN (SELECT id FROM deleted_files)",
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /* === Tests === */
@@ -219,20 +231,21 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         assert_eq!(first.resolved_at, second.resolved_at);
         assert_eq!(views(root.path())? - base, 1);
 
-        // A List Retains Even One Page, So Its Cut Reads the Same Reply Again
+        // A List That Fits One Page Retains No View Either, So Its Cut Asks to Resynchronize
         let request = SnapshotsListRequest {
             requests: plots("listed", 1),
             at: None,
             page: None,
         };
         let single = list::handle(&context, request).await?;
-        assert_eq!(views(root.path())? - base, 2);
+        assert_eq!(views(root.path())? - base, 1);
         let request = SnapshotsListRequest {
             requests: plots("listed", 1),
             at: single.resolved_at.clone(),
             page: None,
         };
-        assert_eq!(list::handle(&context, request).await?, single);
+        let stale = list::handle(&context, request).await;
+        assert!(matches!(stale, Err(Error::Precondition(_))), "{stale:?}");
 
         // A List Spanning Pages Continues at Its Cut
         let request = SnapshotsListRequest {
@@ -254,7 +267,22 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         assert_eq!(second.envelopes.iter().map(|envelope| envelope.plot_id.as_str()).collect::<Vec<_>>(), ["paged.2"]);
         assert!(second.next_page_token.is_empty());
         assert_eq!(second.resolved_at, first.resolved_at);
-        assert_eq!(views(root.path())? - base, 3);
+        assert_eq!(views(root.path())? - base, 2);
+
+        // Retained Views Stay Bounded However Many Paged Reads Retain One
+        for round in 0..RETAINED_VIEWS {
+            let request = SnapshotsListRequest {
+                requests: plots(&format!("rotated{round}"), 3),
+                at: None,
+                page: None,
+            };
+            assert!(!list::handle(&context, request).await?.next_page_token.is_empty());
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while views(root.path())? - base > RETAINED_VIEWS as i64 {
+            assert!(Instant::now() < deadline, "Retire the Oldest Retained Views");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
 
         // Stop the Host
         host.shutdown().await?;
