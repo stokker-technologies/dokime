@@ -307,7 +307,42 @@ fn a_stream_appends_new_bytes_across_truncation_replacement_and_new_files() -> P
 }
 
 #[test]
-fn a_mirror_keeps_every_version_of_the_newest_file() -> Proof {
+fn a_stream_closes_a_rotated_log_without_waiting_for_the_stop() -> Proof {
+    credentials::run(Box::pin(async {
+        // Stream a Log That Grows, Then Rotates Away
+        let root = credentials::tempdir()?;
+        let device = credentials::tempdir()?;
+        let path = device.path().join("rotated.log");
+        fs::write(&path, b"")?;
+        let host = Host::open(root.path(), settings(), operations()).await?;
+        let context = execution(&host, "execution")?;
+        let request = CapturesStreamRequest {
+            source: logs(device.path()),
+            output: "device".into(),
+            interval_ms: INTERVAL_MS,
+        };
+        let capture = captures::stream::handle(&context, request).await?.capture_id;
+        append(&path, b"line\n")?;
+        listed_until(&context, "execution", |artifacts| artifacts.first().is_some_and(|artifact| artifact.size_bytes == 5)).await?;
+
+        // The Next Pass Records the Gap and Completes Its Artifact While the Stream Keeps Running
+        fs::remove_file(&path)?;
+        let closed = listed_until(&context, "execution", |artifacts| {
+            artifacts.first().is_some_and(|artifact| artifact.state() == ArtifactState::Complete)
+        })
+        .await?;
+        assert_eq!(shape(&closed), vec![("device/rotated.log", 5, ArtifactState::Complete)]);
+        let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
+        assert_eq!(stopped.artifacts.len(), 1);
+        assert_eq!(stopped.gaps, vec![gap("device/rotated.log", 5, CaptureGapReason::Vanished)]);
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
+
+#[test]
+fn a_mirror_keeps_every_version_of_the_newest_file_and_reports_the_newest() -> Proof {
     credentials::run(Box::pin(async {
         // Mirror the Newest Log; Its Current Version Is Copied Before the Call Returns
         let root = credentials::tempdir()?;
@@ -341,7 +376,7 @@ fn a_mirror_keeps_every_version_of_the_newest_file() -> Proof {
             ]
         );
         let reported = stopped.artifacts.iter().map(|artifact| (artifact.artifact.as_str(), artifact.size_bytes)).collect::<Vec<_>>();
-        assert_eq!(reported, vec![("mirror/first.log", 3), ("mirror/first.log", 10), ("mirror/second.log", 7)]);
+        assert_eq!(reported, vec![("mirror/first.log", 10), ("mirror/second.log", 7)]);
         assert!(stopped.gaps.is_empty());
         drop(context);
         host.shutdown().await?;
