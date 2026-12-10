@@ -3,4 +3,5 @@ packages:
   - docs
 
 overrides:
+  css-what: 8.1.0
   typescript: 6.0.3
