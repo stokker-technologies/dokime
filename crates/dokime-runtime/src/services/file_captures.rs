@@ -342,6 +342,44 @@ fn a_stream_closes_a_rotated_log_without_waiting_for_the_stop() -> Proof {
 }
 
 #[test]
+fn a_stream_past_the_file_limit_keeps_following_the_newest_logs() -> Proof {
+    credentials::run(Box::pin(async {
+        // Three Rotated Logs Already Exceed a Two-File Limit
+        let root = credentials::tempdir()?;
+        let device = credentials::tempdir()?;
+        let start = SystemTime::now() - Duration::from_secs(60);
+        for (index, name) in ["a.log", "b.log", "c.log"].into_iter().enumerate() {
+            replace(&device.path().join(name), b"", start + Duration::from_secs(index as u64))?;
+        }
+        let mut limited = settings();
+        limited.capture.maximum_files = 2;
+        let host = Host::open(root.path(), limited, operations()).await?;
+        let context = execution(&host, "execution")?;
+        let request = CapturesStreamRequest {
+            source: logs(device.path()),
+            output: "device".into(),
+            interval_ms: INTERVAL_MS,
+        };
+        let capture = captures::stream::handle(&context, request).await?.capture_id;
+
+        // The Newest Log and Then a Newly Rotated One Are Captured While Older Logs Leave the Selection
+        append(&device.path().join("c.log"), b"c1\n")?;
+        listed_until(&context, "execution", |artifacts| artifacts.iter().any(|artifact| artifact.size_bytes == 3)).await?;
+        fs::write(device.path().join("d.log"), b"d1\n")?;
+        let captured = listed_until(&context, "execution", |artifacts| artifacts.len() == 2).await?;
+        assert_eq!(
+            shape(&captured).into_iter().map(|(name, size, _)| (name, size)).collect::<Vec<_>>(),
+            vec![("device/c.log", 3), ("device/d.log", 3)]
+        );
+        let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
+        assert_eq!((stopped.artifacts.len(), stopped.gaps), (2, Vec::new()));
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
+
+#[test]
 fn a_mirror_keeps_every_version_of_the_newest_file_and_reports_the_newest() -> Proof {
     credentials::run(Box::pin(async {
         // Mirror the Newest Log; Its Current Version Is Copied Before the Call Returns
