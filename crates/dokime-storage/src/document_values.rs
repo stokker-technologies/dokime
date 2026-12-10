@@ -28,7 +28,7 @@ use harmos_query::transform::{FieldPath, FieldPathExecution};
 // Local Imports
 use crate::telemetry::aggregates;
 use crate::{
-    BatchSelection, Error, ExecutionCut, NumericWindow, Result, Store, expressions, plot_selection,
+    BatchSelection, Error, ExecutionCut, ExecutionState, NumericWindow, Result, Store, expressions, plot_selection,
     scalar::{self, ScalarValue},
 };
 use dokime_protocol::model::Aggregate;
@@ -129,7 +129,17 @@ impl Store {
                 Aggregate::Stddev => Some(ScalarValue::Float(moments.standard_deviation)),
                 Aggregate::Rms => Some(ScalarValue::Float(moments.rms)),
                 Aggregate::Percentile if percentile.is_finite() && (0.0..=100.0).contains(&percentile) && percentile.fract() == 0.0 => {
-                    Some(reader.ranks(window, &[percentile as u8])?[&(percentile as u8)].clone())
+                    // An Open Execution's Live Tile Reads the Field's Incremental Histogram Instead of Ranking the Whole Run on
+                    // Every Refresh; the Closed Run Ranks Exactly.
+                    let live = (cut.state == ExecutionState::Open)
+                        .then(|| reader.envelope(window))
+                        .transpose()?
+                        .flatten()
+                        .and_then(|envelope| envelope.histogram.percentile(percentile as u8));
+                    match live {
+                        Some(value) => Some(ScalarValue::Float(value)),
+                        None => Some(reader.ranks(window, &[percentile as u8])?[&(percentile as u8)].clone()),
+                    }
                 }
                 _ => None,
             };
