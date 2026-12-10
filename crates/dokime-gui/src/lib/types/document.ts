@@ -35,21 +35,6 @@ export type DocumentFilter = {
   value?: unknown;
 };
 
-export type DocumentValueSource = {
-  kind: "static" | "result_metric" | "telemetry_value" | "record_count" | "run_field";
-  value?: unknown;
-  stream?: string | null;
-  field?: string | null;
-  label?: string | null;
-  aliases: string[];
-  record_types: string[];
-  run_field?: string | null;
-  unit?: string | null;
-  format_key?: string | null;
-  live_stat: DocumentStatistic;
-  report_stat: DocumentStatistic;
-};
-
 export type DocumentCardRail = "main" | "right" | "left";
 
 export type DocumentCardDensity = "compact" | "normal" | "spacious";

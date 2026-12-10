@@ -152,10 +152,6 @@ export async function capturedDocument(
 /** One live record stream per scope, shared by every holder of that scope. */
 const recordTails = new Map<string, { holders: number; stop: () => void }>();
 
-export function selectRecords(tail: RecordTail) {
-  return tail.records;
-}
-
 /**
  * Keep one scope's tail appended from its record stream while anything holds
  * it. Returns the release; the last release cancels the stream.
