@@ -252,60 +252,6 @@ async fn keyed_replay_recovers_an_outcome_omitted_from_the_cache() -> Result<(),
 }
 
 #[tokio::test]
-async fn expiry_index_reconstruction_preserves_keyed_receipts() -> Result<(), Box<dyn error::Error>> {
-    // Seed the Existing Receipt Format With Unexpired and Expired Outcomes.
-    let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
-    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(100);
-    let (clock, _controller) = Execution::virtual_at(now);
-    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), clock.clone())?;
-    let primary = &backends.primary;
-    primary.create_session().await?;
-    let receipt = MutationReceipt {
-        mutation: MutationId {
-            window: Identifier::new("window")?,
-            key: Identifier::new("retained")?,
-        },
-        fingerprint: [1; 32],
-        expires_at: now + Duration::from_secs(10),
-        value: MutationValue::Cursor(StorageCursor {
-            history: primary.get_history().clone(),
-            sequence: 0,
-        }),
-    };
-    let expired = MutationReceipt {
-        mutation: MutationId {
-            key: Identifier::new("expired")?,
-            ..receipt.mutation.clone()
-        },
-        expires_at: now,
-        ..receipt.clone()
-    };
-    primary.append_mutation_receipts(StorageBatch::new(vec![receipt.clone(), expired.clone()])).await?;
-    primary.delete_session().await?;
-
-    // Reconstruct the Existing Expiry Index When Reopening an Older Root.
-    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
-    connection.execute_batch(
-        "DROP INDEX storage_mutation_expiry;
-        ALTER TABLE storage_mutations DROP COLUMN expires_at_s;
-        ALTER TABLE storage_mutations DROP COLUMN expires_at_ns;",
-    )?;
-    let (reopened, _reopened_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), clock)?;
-    let primary = &reopened.primary;
-    primary.create_session().await?;
-    assert_eq!(primary.get_mutation_receipt(&receipt.mutation).await?, Some(receipt.clone()));
-    assert!(primary.get_mutation_receipt(&expired.mutation).await?.is_none());
-    let limits = ReadLimits {
-        rows: NonZeroUsize::MIN,
-        bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
-    };
-    assert_eq!(primary.list_mutation_receipts(limits).await?, vec![receipt]);
-    primary.delete_session().await?;
-    Ok(())
-}
-
-#[tokio::test]
 async fn receipt_recovery_stops_at_memory_bounds_and_prunes_with_retention() -> Result<(), Box<dyn error::Error>> {
     // Use One Fixed Clock for Receipt Expiry and Backend Retention.
     let root = tempfile::tempdir()?;

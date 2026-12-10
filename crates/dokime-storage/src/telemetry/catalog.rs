@@ -37,12 +37,9 @@ CREATE TABLE telemetry_files(id TEXT PRIMARY KEY, execution TEXT NOT NULL REFERE
 CREATE TABLE telemetry_batches(file TEXT NOT NULL REFERENCES telemetry_files(id), offset INTEGER NOT NULL, metadata_bytes INTEGER NOT NULL, body_bytes INTEGER NOT NULL, rows INTEGER NOT NULL, sha256 BLOB NOT NULL, start_ns INTEGER NOT NULL, end_ns INTEGER NOT NULL, first_position INTEGER NOT NULL, last_position INTEGER NOT NULL, PRIMARY KEY(file,offset));
 CREATE INDEX telemetry_ranges ON telemetry_batches(file,first_position,last_position,start_ns,end_ns);
 CREATE TABLE telemetry_garbage(id TEXT PRIMARY KEY);
-";
-
-/// Latest-First Seeks Walk Chunks by End, Bounded by the Longest Chunk Span, so Every Root Carries These Indexes.
-pub(crate) const SEEKS: &str = "
-CREATE INDEX IF NOT EXISTS telemetry_ends ON telemetry_batches(file,end_ns,first_position);
-CREATE INDEX IF NOT EXISTS telemetry_spans ON telemetry_batches(file,end_ns-start_ns);
+-- Latest-First Seeks Walk Chunks by End, Bounded by the Longest Chunk Span.
+CREATE INDEX telemetry_ends ON telemetry_batches(file,end_ns,first_position);
+CREATE INDEX telemetry_spans ON telemetry_batches(file,end_ns-start_ns);
 ";
 
 /* === Macros === */
