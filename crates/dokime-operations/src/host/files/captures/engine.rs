@@ -212,12 +212,19 @@ impl Capture {
                 return Err(error);
             }
         };
-        // A File Leaving a Newest Selection Still Exists; Any Other Leaving Stream File Vanished.
-        if self.mode == Mode::Stream && !self.source.newest {
+        // A File Leaving a Newest Selection Still Exists, So It Keeps Its Cursor; Any Other Leaving Stream File Vanished.
+        // Either Way Its Artifact Closes, So Rotated Logs Never Hold Open, Renewed Uploads for the Rest of a Long Run.
+        if self.mode == Mode::Stream {
             let listed = listing.iter().map(|file| file.path.as_str()).collect::<BTreeSet<_>>();
             let gone = self.files.keys().filter(|path| !listed.contains(path.as_str())).cloned().collect::<Vec<_>>();
             for path in gone {
-                self.vanished(&path)?;
+                if self.source.newest {
+                    if let Some(artifact) = self.files.get_mut(&path).and_then(|tracked| tracked.artifact.take()) {
+                        self.close(artifact).await?;
+                    }
+                } else {
+                    self.vanished(&path).await?;
+                }
             }
         }
         let mut failure = None;
@@ -243,7 +250,7 @@ impl Capture {
             let cursor = self.files.get(&file.path).and_then(|tracked| tracked.cursor.clone());
             let chunk = self.read(file, cursor.as_ref()).await?;
             match (chunk.change, &cursor) {
-                (Some(Change::Vanished), _) => return self.vanished(&file.path),
+                (Some(Change::Vanished), _) => return self.vanished(&file.path).await,
                 (Some(change), Some(cursor)) => self.gap(&name, cursor.offset, sources::reason(change)),
                 _ => {}
             }
@@ -311,18 +318,29 @@ impl Capture {
     }
     async fn close(&mut self, artifact: GrowingArtifact) -> Result<()> {
         let closed = artifact.close().await?;
+        // A Mirror Reports Only Each File's Newest Version, So Its Result Stays Bounded However Long It Runs; the
+        // Execution's Artifacts Keep Every Version.
+        if self.mode == Mode::Mirror {
+            self.artifacts.retain(|captured| captured.artifact != closed.filename);
+        }
         self.artifacts.push(CapturedArtifact {
             artifact: closed.filename,
             size_bytes: closed.size_bytes,
         });
         Ok(())
     }
-    // A Stream File Vanishes Once: Its Cursor Clears, So It Restarts From 0 If It Appears Again.
-    fn vanished(&mut self, path: &str) -> Result<()> {
-        let Some(cursor) = self.files.get_mut(path).and_then(|tracked| tracked.cursor.take()) else { return Ok(()) };
-        let name = sources::artifact_name(self.action, &self.output, path)?;
-        self.gap(&name, cursor.offset, CaptureGapReason::Vanished);
-        Ok(())
+    // A Stream File Vanishes Once: It Is Forgotten and Its Artifact Closes, So If It Appears Again It Starts a New
+    // Artifact From 0.
+    async fn vanished(&mut self, path: &str) -> Result<()> {
+        let Some(tracked) = self.files.remove(path) else { return Ok(()) };
+        if let Some(cursor) = tracked.cursor {
+            let name = sources::artifact_name(self.action, &self.output, path)?;
+            self.gap(&name, cursor.offset, CaptureGapReason::Vanished);
+        }
+        match tracked.artifact {
+            Some(artifact) => self.close(artifact).await,
+            None => Ok(()),
+        }
     }
     // A Final Pass That Could Not Read a Stream File Leaves Its Bytes Past the Cursor Uncaptured.
     fn interrupted(&mut self, paths: Vec<String>) {
