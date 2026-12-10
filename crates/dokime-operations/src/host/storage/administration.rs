@@ -26,7 +26,7 @@ use harmos_protocol::model::PageRequest;
 use harmos_protocol::model::{ReadCut, Receipt};
 use harmos_query::arrow::ArrowBatch;
 use harmos_runtime::Identifier;
-use harmos_runtime::storage::{ObjectDefinition, ReadLimits};
+use harmos_runtime::storage::{ObjectDefinition, ReadLimits, StoredObject};
 use prost::Message;
 use uuid::Uuid;
 
@@ -61,7 +61,18 @@ pub struct Snapshot {
 pub async fn read(context: &Context, key: &str, initial: &[u8], at: Option<ReadCut>) -> Result<Snapshot> {
     read_in::<Administration>(context, key, initial, at).await
 }
-async fn read_in<O: Entry>(context: &Context, key: &str, initial: &[u8], at: Option<ReadCut>) -> Result<Snapshot> {
+pub(crate) async fn read_in<O: Entry>(context: &Context, key: &str, initial: &[u8], at: Option<ReadCut>) -> Result<Snapshot> {
+    let (value, revision, resolved_at) = get_object::<O>(context, key, at).await?;
+    Ok(Snapshot {
+        payload: value.map_or_else(|| initial.to_vec(), Entry::into_payload),
+        revision,
+        resolved_at,
+    })
+}
+/// One Native Object, Its Revision (Empty When Absent) and the Cut It Was Read At.
+pub(crate) async fn get_object<O: StoredObject>(
+    context: &Context, key: &str, at: Option<ReadCut>,
+) -> Result<(Option<O>, Vec<u8>, Option<ReadCut>)> {
     let definition = ObjectDefinition::of::<O>();
     let schema = definition.schema().map_err(|cause| invalid("Get Administration", cause))?;
     let request = GetObjectRequest {
@@ -70,26 +81,35 @@ async fn read_in<O: Entry>(context: &Context, key: &str, initial: &[u8], at: Opt
         at,
     };
     let response = context.storage::<GetObject>(request).await?;
-    let payload = match response.value {
-        Some(value) => catalog().decode::<O>(&value, bound(context)?).map_err(|cause| invalid("Get Administration", cause))?.into_payload(),
-        None => initial.to_vec(),
-    };
-    Ok(Snapshot {
-        payload,
-        revision: response.revision,
-        resolved_at: response.resolved_at,
-    })
+    let value = response
+        .value
+        .map(|value| catalog().decode::<O>(&value, bound(context)?).map_err(|cause| invalid("Get Administration", cause)))
+        .transpose()?;
+    Ok((value, response.revision, response.resolved_at))
 }
 pub async fn replace(
     context: &Context, key: &str, scope: Identifier, expected: Vec<u8>, request_id: &str, payload: Vec<u8>,
 ) -> Result<(Snapshot, Receipt)> {
     replace_in::<Administration>(context, key, scope, expected, request_id, payload).await
 }
-async fn replace_in<O: Entry>(
+pub(crate) async fn replace_in<O: Entry>(
     context: &Context, key: &str, scope: Identifier, expected: Vec<u8>, request_id: &str, payload: Vec<u8>,
 ) -> Result<(Snapshot, Receipt)> {
-    let value = O::new(key.into(), scope, payload);
-    let value = catalog().encode(&value, bound(context)?).map_err(|cause| invalid("Set Administration", cause))?;
+    let (value, revision, receipt) = set_object(context, key, &O::new(key.into(), scope, payload), expected, request_id).await?;
+    Ok((
+        Snapshot {
+            payload: value.into_payload(),
+            revision,
+            resolved_at: None,
+        },
+        receipt,
+    ))
+}
+/// Replace One Native Object at Its Expected Revision (Empty Creates It), Idempotently Under the Request.
+pub(crate) async fn set_object<O: StoredObject>(
+    context: &Context, key: &str, value: &O, expected: Vec<u8>, request_id: &str,
+) -> Result<(O, Vec<u8>, Receipt)> {
+    let value = catalog().encode(value, bound(context)?).map_err(|cause| invalid("Set Administration", cause))?;
     let definition = ObjectDefinition::of::<O>();
     let graph = definition.graph(&Default::default()).map_err(|cause| invalid("Set Administration", cause))?;
     let mutation = transfer::mutation(context, key, request_id).await?;
@@ -108,23 +128,18 @@ async fn replace_in<O: Entry>(
         Some(Outcome::Applied(applied)) => {
             let value = applied.value.ok_or_else(|| Error::Precondition("Set Administration: Return the Durable Value".into()))?;
             let receipt = applied.receipt.ok_or_else(|| Error::Precondition("Set Administration: Return Its Original Receipt".into()))?;
-            let payload =
-                catalog().decode::<O>(&value, bound(context)?).map_err(|cause| invalid("Set Administration", cause))?.into_payload();
-            Ok((
-                Snapshot {
-                    payload,
-                    revision: applied.revision,
-                    resolved_at: None,
-                },
-                receipt,
-            ))
+            let value = catalog().decode::<O>(&value, bound(context)?).map_err(|cause| invalid("Set Administration", cause))?;
+            Ok((value, applied.revision, receipt))
         }
         Some(Outcome::Conflict(_)) => Err(Error::Conflict(format!("Set {key}: Refresh Its Revision Before Saving"))),
         None => Err(Error::Precondition(format!("Set {key}: Return the Mutation Outcome"))),
     }
 }
 pub async fn scan(context: &Context, prefix: &str, at: Option<ReadCut>) -> Result<(Vec<Administration>, Option<ReadCut>)> {
-    let schema = ObjectDefinition::of::<Administration>().schema().map_err(|cause| invalid("List Administration", cause))?;
+    scan_in::<Administration>(context, prefix, at).await
+}
+pub async fn scan_in<O: Entry>(context: &Context, prefix: &str, at: Option<ReadCut>) -> Result<(Vec<O>, Option<ReadCut>)> {
+    let schema = ObjectDefinition::of::<O>().schema().map_err(|cause| invalid("List Administration", cause))?;
     let mut at = at;
     let mut token = String::new();
     let mut entries = Vec::new();
@@ -178,11 +193,11 @@ pub async fn scan(context: &Context, prefix: &str, at: Option<ReadCut>) -> Resul
                 if keys.is_null(index) || scopes.is_null(index) || values.is_null(index) {
                     return Err(Error::Precondition("List Administration: Restore Its Complete Object".into()));
                 }
-                entries.push(Administration {
-                    key: keys.value(index).into(),
-                    scope: Identifier::new(scopes.value(index)).map_err(|cause| invalid("List Administration", cause))?,
-                    payload: values.value(index).to_vec(),
-                });
+                entries.push(O::new(
+                    keys.value(index).into(),
+                    Identifier::new(scopes.value(index)).map_err(|cause| invalid("List Administration", cause))?,
+                    values.value(index).to_vec(),
+                ));
             }
         }
         token = response.next_page_token;
@@ -190,7 +205,7 @@ pub async fn scan(context: &Context, prefix: &str, at: Option<ReadCut>) -> Resul
             break;
         }
     }
-    entries.sort_by(|left, right| left.key.cmp(&right.key));
+    entries.sort_by(|left, right| left.key().cmp(right.key()));
     Ok((entries, at))
 }
 pub async fn message<T: Message + Default>(context: &Context, key: &str) -> Result<(T, Vec<u8>)> {
