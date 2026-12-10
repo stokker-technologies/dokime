@@ -19,6 +19,7 @@ mod receipt_history_reopens;
 /* === Imports === */
 
 // Standard Library Imports
+use std::fs;
 use std::io::Read;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
@@ -978,6 +979,10 @@ async fn superseded_backend_roots_are_refused_without_changing_their_values() ->
     connection.execute("UPDATE storage_meta SET value=?1 WHERE name='format'", ["dokime.scoped-objects.v1"])?;
     connection.execute("INSERT INTO storage_meta VALUES('preserved',?1)", [&prior])?;
     assert!(Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default()).is_err());
+    drop(store);
+    let database = fs::read(root.path().join("storage.sqlite3"))?;
+    assert!(matches!(Store::open(root.path()), Err(dokime_storage::Error::Incompatible(_))));
+    assert_eq!(fs::read(root.path().join("storage.sqlite3"))?, database);
     let saved: Vec<u8> = connection.query_row("SELECT value FROM storage_meta WHERE name='preserved'", [], |row| row.get(0))?;
     assert_eq!(saved, prior);
     Ok(())
@@ -1415,6 +1420,38 @@ async fn deleting_a_file_keeps_existing_readers_and_refuses_new_readers() -> Sto
     backend.delete_snapshot(&old).await?;
     backend.delete_snapshot(&current).await?;
     backend.delete_session().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn native_writes_wait_for_an_evidence_commit_in_the_shared_database() -> StoryResult {
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    backends.primary.create_session().await?;
+    let schema = schema(backends.primary.get_history())?;
+    backends.primary.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
+
+    // Another Writer Holds the Database's Write Lock; the Native Append Waits for Its Commit Instead of Failing as Busy.
+    let writer = Connection::open(root.path().join("storage.sqlite3"))?;
+    writer.execute_batch("BEGIN IMMEDIATE; INSERT INTO administration VALUES('held', X'00');")?;
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        writer.execute_batch("COMMIT;")
+    });
+    let expected = rows(&schema, 2, 4, "first")?;
+    backends.primary.append_samples(StorageBatch::new(expected.clone())).await?;
+    release.join().unwrap()?;
+    let saved = backends.primary.get_saved_position().await?;
+    let snapshot = backends.primary.create_snapshot(&saved).await?;
+    let page = ScanPage {
+        after: 0,
+        rows: limits().rows,
+        bytes: limits().bytes,
+    };
+    assert_eq!(backends.primary.list_samples(&snapshot, &selection(&schema.key, "first")?, page).await?, expected);
+    backends.primary.delete_snapshot(&snapshot).await?;
+    backends.primary.delete_session().await?;
     Ok(())
 }
 

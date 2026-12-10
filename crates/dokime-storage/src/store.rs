@@ -64,9 +64,9 @@ pub(crate) const DATABASE: &str = "storage.sqlite3";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 3;
-/// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections; Either Waits
-/// This Long for the Other's Commit Before a Write Fails as Busy.
-pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
+/// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
+pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 
 /* === Macros === */
 
@@ -195,11 +195,12 @@ impl Store {
                 .query_row("PRAGMA application_id", [], |row| row.get(0))
                 .map_err(|error| Error::Incompatible(error.to_string()))?;
             let version: i32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if identity != APPLICATION_ID || version != FORMAT_VERSION {
+            if identity != APPLICATION_ID || version != FORMAT_VERSION || !crate::backend::compatible_layout(&connection)? {
                 return Err(Error::Incompatible(root.display().to_string()));
             }
         } else {
-            connection.execute_batch(&format!("PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
+            // One Transaction Creates the Schema and Stamps the Identity, So a Crash Never Leaves a Stamped, Partial Root.
+            connection.execute_batch(&format!("BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
                 CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL);
                 CREATE INDEX executions_cycle ON executions(cycle,id);
@@ -221,7 +222,8 @@ impl Store {
                 CREATE TABLE read_positions(execution TEXT NOT NULL REFERENCES executions(id), position INTEGER NOT NULL, PRIMARY KEY(execution,position));
                 CREATE TABLE resource_values(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,resource,position));
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
-                CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));", telemetry_schema=format_args!("{}{}",telemetry::catalog::SCHEMA,telemetry::previews::SCHEMA)))?;
+                CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));
+                COMMIT;", telemetry_schema=format_args!("{}{}",telemetry::catalog::SCHEMA,telemetry::previews::SCHEMA)))?;
         }
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
         fs::create_dir_all(root.join("telemetry"))?;
