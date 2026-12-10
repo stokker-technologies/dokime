@@ -52,8 +52,13 @@ pub struct StatisticsRead {
     #[prost(message, optional, tag = "1")]
     pub request: Option<EvidenceStatisticsRequest>,
 
-    #[prost(uint64, repeated, tag = "2")]
-    pub positions: Vec<u64>,
+    /// The Selected Samples Lie After `after` and Through `through`, Within the Request's Source-Time Window; an Empty
+    /// Range Selected None. Recording the Range, Not Each Position, Keeps a Month-Long Step's Read Small.
+    #[prost(uint64, tag = "4")]
+    pub after: u64,
+
+    #[prost(uint64, tag = "5")]
+    pub through: u64,
 
     #[prost(message, optional, tag = "3")]
     pub response: Option<EvidenceStatisticsResponse>,

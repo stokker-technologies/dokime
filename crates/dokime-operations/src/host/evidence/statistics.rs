@@ -19,7 +19,7 @@
 use std::num::NonZeroUsize;
 
 // Third Party Imports
-use arrow_array::{Float64Array, StructArray, UInt64Array};
+use arrow_array::{Float64Array, StructArray};
 use harmos_protocol::model::ReadCut;
 use prost::Message;
 use prost_reflect::Kind;
@@ -154,7 +154,6 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) ->
         });
         return Ok(read);
     }
-    let mut positions = Vec::new();
     store.read_batches(
         BatchSelection {
             execution,
@@ -172,9 +171,6 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) ->
             {
                 return Err(dokime_storage::Error::Data("Compute Statistics: Publish Finite Values"));
             }
-            let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-            let values = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
-            positions.extend(values.values().iter().copied());
             Ok(true)
         },
     )?;
@@ -188,9 +184,10 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) ->
         end_ns,
         bins: NonZeroUsize::MIN,
     })?;
+    let (mut selected_after, mut selected_through) = (after, frontier);
     if !scope_matches || !request.versions.is_empty() && !request.versions.contains(&1) {
         statistics = Default::default();
-        positions.clear();
+        (selected_after, selected_through) = (0, 0);
     }
     let response = EvidenceStatisticsResponse {
         statistics: Some(statistics),
@@ -201,7 +198,8 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) ->
     };
     let read = StatisticsRead {
         request: Some(request),
-        positions,
+        after: selected_after,
+        through: selected_through,
         response: Some(response),
     };
     store.cache_statistics(execution, &key, start, frontier, read.clone())?;
@@ -320,7 +318,7 @@ mod tests {
             });
             let read = select(&store, "execution", request.clone())?;
             assert_eq!(read.request.as_ref(), Some(&request));
-            assert_eq!(read.positions.len(), 1);
+            assert!(read.after < read.through);
             let statistics = read.response.unwrap().statistics.unwrap();
             assert_eq!(statistics.count, 1);
             assert_eq!(statistics.mean.unwrap().kind, Some(value::Kind::UnsignedInteger(expected)));
@@ -345,7 +343,7 @@ mod tests {
             assert_eq!(original.response.as_ref().unwrap().statistics.as_ref().unwrap().count, 2);
             let filtered = select(&store, "execution", excluded.clone())?;
             assert_eq!(filtered.request, Some(excluded));
-            assert!(filtered.positions.is_empty());
+            assert_eq!((filtered.after, filtered.through), (0, 0));
             assert_eq!(filtered.response.unwrap().statistics.unwrap().count, 0);
         }
         Ok(())
@@ -359,7 +357,7 @@ mod tests {
         explicit.field = "value".into();
         let cached = select(&store, "execution", explicit)?;
         assert_eq!(cached.request, Some(request));
-        assert_eq!(cached.positions, original.positions);
+        assert_eq!((cached.after, cached.through), (original.after, original.through));
         assert_eq!(cached.response, original.response);
         Ok(())
     }

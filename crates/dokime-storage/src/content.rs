@@ -520,7 +520,7 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
             ),
             None if evidence.kind == "read:statistics" => {
                 let read = StatisticsRead::decode(evidence.payload.as_slice())?;
-                serde_json::json!({"request":read.request.as_ref().map(|request| project_message("dokime.host.v1.EvidenceStatisticsRequest", &request.encode_to_vec())).transpose()?,"positions":read.positions,"response":read.response.as_ref().map(|response| project_message("dokime.host.v1.EvidenceStatisticsResponse", &response.encode_to_vec())).transpose()?})
+                serde_json::json!({"request":read.request.as_ref().map(|request| project_message("dokime.host.v1.EvidenceStatisticsRequest", &request.encode_to_vec())).transpose()?,"after":read.after,"through":read.through,"response":read.response.as_ref().map(|response| project_message("dokime.host.v1.EvidenceStatisticsResponse", &response.encode_to_vec())).transpose()?})
             }
             None => serde_json::json!(evidence.payload),
         };

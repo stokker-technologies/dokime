@@ -118,8 +118,8 @@ pub fn equivalent(expected: &ExecutionSnapshot, actual: &ExecutionSnapshot) {
                         .iter()
                         .filter(|sample| sample.stream == request.stream && snapshot.step_contains(&request.step, sample.position))
                         .collect::<Vec<_>>();
-                    assert_eq!(value.positions, selected.iter().map(|sample| sample.position).collect::<Vec<_>>());
-                    value.positions = selected.iter().map(|sample| sample.sequence).collect();
+                    assert!(selected.iter().all(|sample| (value.after + 1..=value.through).contains(&sample.position)));
+                    (value.after, value.through) = (0, 0);
                     let request_cut = value.request.as_mut().and_then(|request| request.at.as_mut());
                     let response_cut = value.response.as_mut().and_then(|response| response.resolved_at.as_mut());
                     assert!(response_cut.is_some());
