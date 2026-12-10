@@ -88,7 +88,6 @@ impl Store {
             .execute("DELETE FROM telemetry_batches WHERE file IN (SELECT id FROM telemetry_files WHERE execution=?1)", [execution])?;
         transaction.execute("DELETE FROM telemetry_files WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM streams WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM bindings WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM executions WHERE id=?1", [execution])?;
         transaction.execute("INSERT INTO deletions VALUES (?1,?2,?3,?4)", params![request, execution, seal, response.encode_to_vec()])?;
         // A Global Evidence Cut Cannot Silently Lose a Deleted History.
@@ -99,6 +98,9 @@ impl Store {
         transaction.execute("UPDATE administration SET payload=?1 WHERE id='evidence-read-history'", [history.encode_to_vec()])?;
         transaction.commit()?;
         crate::telemetry::catalog::collect_garbage(self.database.parent().unwrap(), &connection)?;
+        let prefix = crate::plot_windows::ranks_prefix(execution);
+        self.ranks.lock().map_err(|_| Error::Data("restart after the rank cache lock failed"))?.retain(|key, _| !key.starts_with(&prefix));
+        self.verified.lock().map_err(|_| Error::Data("restart after the seal verification lock failed"))?.remove(execution);
         self.tally.send_modify(|tally| tally.remove(&removed));
         self.evidence_changed();
         Ok(())

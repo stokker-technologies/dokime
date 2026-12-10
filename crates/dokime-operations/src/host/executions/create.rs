@@ -112,7 +112,7 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
                 label,
             ));
         }
-        context.host.store().bind_executions(&request.parent, &prepared)?;
+        context.host.store().bind_executions(prepared.iter().map(|(execution, case, label)| (execution, case.as_str(), label.as_str())))?;
         context.host.signal_change();
         drop(administration);
         if cycle.continue_automatically && cycle.status != CycleStatus::Paused as i32 {
