@@ -116,6 +116,7 @@ pub struct Context {
     pub caller: Option<crate::Resources>,
     pub captures: Arc<files::captures::Captures>,
     pub follows: Arc<files::follows::Follows>,
+    pub views: Arc<views::Retained>,
 }
 #[derive(Clone, Debug)]
 pub struct Progress {

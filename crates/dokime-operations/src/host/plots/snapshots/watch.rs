@@ -150,7 +150,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
         };
         let mut pacer = Pacer::start(context.host.store().storage_settings().previews.refresh_interval);
         // Keep the Query State off the Watch's Inline Future and Poll Stack.
-        let first = Box::pin(list::watched(context, selection.clone())).await?;
+        let first = Box::pin(list::handle(context, selection.clone())).await?;
         let context = context.clone();
         let (sender, output) = mpsc::channel(context.settings.stream_buffer);
         tokio::spawn(async move {
@@ -216,7 +216,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                     // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It.
                     let read = tokio::select! {
                         _ = sender.closed() => return,
-                        read = Box::pin(list::watched(&context, selection.clone())) => read,
+                        read = Box::pin(list::handle(&context, selection.clone())) => read,
                     };
                     page = match read {
                         Ok(page) => page,

@@ -16,13 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::VecDeque;
 use std::future::Future;
+use std::num::NonZeroUsize;
 use std::pin::Pin;
+use std::sync::Mutex;
 
 // Third Party Imports
-use harmos_operations::storage::{DeleteFile, DeleteFileRequest, GetFileBytes, GetFileBytesRequest};
+use harmos_operations::storage::{DeleteFile, DeleteFileRequest, GetFileBytes, GetFileBytesRequest, Mutate, MutateRequest, MutationItem};
 use harmos_protocol::model::{FileMetadata, FileReference, PageRequest, ReadCut, Receipt, ResourceRevision};
-use harmos_runtime::storage::{self, Identifier, StagedFile};
+use harmos_runtime::storage::{self, Identifier, ObjectDefinition, ObjectKey, StagedFile};
 use prost::Message;
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
@@ -37,11 +40,20 @@ use dokime_storage::persisted::View;
 
 /* === Constants === */
 
+/// Views Retained by This Host at Once; Each New One Retires the Oldest, So Live Reads Never Grow Storage With a Run.
+///
+/// A continuation or an `at` read follows its read within seconds, while live refreshes retain a view every few seconds.
+pub const RETAINED_VIEWS: usize = 128;
+
 /* === Macros === */
 
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// The Views This Host Retained, Oldest First.
+#[derive(Default)]
+pub struct Retained(Mutex<VecDeque<(String, FileReference)>>);
 
 /// A Current Read's Encoded View, Retained Only When a Continuation or an `at` Read Must Find It at Its Cut.
 pub(crate) struct Unretained {
@@ -224,10 +236,14 @@ async fn retain(context: &Context, scope: &Identifier, key: String, payload: Vec
         |work| context.host.spawn_work(work),
         move |sender| async move {
             let result = retain_owned(&owned, &scope, &key, &payload, &sender).await;
+            let saved = result.as_ref().ok().cloned();
             if let Err(Err(source)) = sender.send(result)
                 && !matches!(source, Error::Cancelled(_))
             {
                 tracing::error!(%source, "Settle Retained View: Inspect Its Storage Before Reusing the Root");
+            }
+            if let Some(file) = saved {
+                rotate(&owned, key, file).await;
             }
         },
     )
@@ -284,6 +300,47 @@ async fn retain_owned(
         discard(context, file, &request_id)
     })
     .await
+}
+
+/// Records a View This Host Retained and Retires the Oldest Beyond the Bound, After Its Read Has Its Reply.
+async fn rotate(context: &Context, key: String, file: FileReference) {
+    let retired = match context.views.0.lock() {
+        Ok(mut retained) => {
+            if retained.iter().any(|(saved, _)| *saved == key) {
+                return;
+            }
+            retained.push_back((key, file));
+            let excess = retained.len().saturating_sub(RETAINED_VIEWS);
+            retained.drain(..excess).collect::<Vec<_>>()
+        }
+        Err(_) => return,
+    };
+    for (key, file) in retired {
+        if let Err(error) = retire(context, &key, file).await {
+            tracing::warn!(%error, "Retire Retained View; Its Storage Stays Until the Execution Is Deleted");
+        }
+    }
+}
+
+/// Removes a Retained View's Index and File; a Later `at` Read of Its Cut Asks to Resynchronize.
+async fn retire(context: &Context, key: &str, file: FileReference) -> Result<()> {
+    let request_id = Uuid::now_v7().to_string();
+    let schema = ObjectDefinition::of::<View>().schema().map_err(|source| Error::Invalid(format!("Retire View: {source}")))?;
+    let item = ObjectKey::new(key, NonZeroUsize::new(context.settings.message_bytes).unwrap_or(NonZeroUsize::MIN))
+        .map_err(|source| Error::Invalid(format!("Retire View: {source}")))?;
+    let mutation = transfer::mutation(context, "Retire View", &request_id).await?;
+    transfer::write(context, "Retire View", &request_id, mutation, |mutation| {
+        context.storage::<Mutate>(MutateRequest {
+            mutation: Some(mutation),
+            items: vec![MutationItem::Delete {
+                schema: schema.id.clone(),
+                item: item.clone(),
+                expected: None,
+            }],
+        })
+    })
+    .await?;
+    discard(context, file, &request_id).await
 }
 
 async fn finish_file<F: Future<Output = Result<()>>>(
