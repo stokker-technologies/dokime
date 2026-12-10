@@ -315,9 +315,23 @@ async fn soak(options: Options) -> Result<()> {
     client.executions.stop(execution.clone()).await?;
     let stop_s = stopping.elapsed().as_secs_f64();
     println!("Soak | Stop Answered in {stop_s:.3} s");
-    let (mut closed_s, mut sealed_s, mut report_s, mut last) = (None, None, None, (-1, -1));
+    let (mut closed_s, mut sealed_s, mut report_s, mut last, mut poll_failures) = (None, None, None, (-1, -1), 0u64);
+    // A Slow or Failed Poll Is Counted and Retried; Only the Seal Guard Ends Finalization Early
     loop {
-        let detail = client.executions.get(execution.clone()).await?.execution.ok_or("Finalize: Return the Execution")?;
+        let detail = match client.executions.get(execution.clone()).await.map(|response| response.execution) {
+            Ok(Some(detail)) => detail,
+            failed => {
+                poll_failures += 1;
+                let reason = failed.err().map_or_else(|| "No Execution Returned".to_owned(), |error| error.to_string());
+                println!("Soak | {:>8.3} s After Stop | Poll Failed: {reason}", stopping.elapsed().as_secs_f64());
+                if stopping.elapsed() > SEAL_GUARD {
+                    println!("Soak | The Execution Did Not Seal Within {SEAL_GUARD:?}");
+                    break;
+                }
+                time::sleep(POLL).await;
+                continue;
+            }
+        };
         let state = detail.summary.as_ref().map(|summary| summary.state).unwrap_or_default();
         let report = detail.report.as_ref().map(|report| report.state).unwrap_or_default();
         let at = Some(stopping.elapsed().as_secs_f64());
@@ -336,7 +350,10 @@ async fn soak(options: Options) -> Result<()> {
             break;
         }
         match sealed_s {
-            None if stopping.elapsed() > SEAL_GUARD => return Err("Finalize: The Execution Did Not Seal Within 30 Minutes".into()),
+            None if stopping.elapsed() > SEAL_GUARD => {
+                println!("Soak | The Execution Did Not Seal Within {SEAL_GUARD:?}");
+                break;
+            }
             Some(sealed) if stopping.elapsed().as_secs_f64() - sealed > options.freeze_wait.as_secs_f64() => break,
             _ => {}
         }
@@ -421,6 +438,7 @@ async fn soak(options: Options) -> Result<()> {
             "closed_s": closed_s,
             "sealed_s": sealed_s,
             "report_s": report_s,
+            "poll_failures": poll_failures,
             "report_on_demand": created,
             "shutdown_s": shutdown_s,
         },
