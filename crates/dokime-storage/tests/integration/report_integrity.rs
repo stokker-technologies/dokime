@@ -82,7 +82,7 @@ fn report_seal_retains_stored_document_bytes() -> Result<()> {
     assert_eq!(store.reports("report")?, vec![report.clone()]);
     let mut altered = report;
     altered.html.push(b'X');
-    rusqlite::Connection::open(root.path().join("execution.sqlite3"))?
+    rusqlite::Connection::open(root.path().join("storage.sqlite3"))?
         .execute("UPDATE reports SET payload=?1 WHERE execution='report'", [altered.encode_to_vec()])?;
     assert!(store.reports("report").is_err());
     Ok(())

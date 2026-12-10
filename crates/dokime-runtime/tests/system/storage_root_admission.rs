@@ -65,7 +65,7 @@ fn hosts_refuse_occupied_roots_before_opening_evidence() -> Result<(), Box<dyn e
         lease.try_lock()?;
         let refused = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await;
         assert!(matches!(refused, Err(Error::OccupiedRoot(path)) if path == root.path()));
-        assert!(!root.path().join("execution.sqlite3").exists());
+        assert!(!root.path().join("storage.sqlite3").exists());
         drop(lease);
 
         // Keep The Lease While A Running Host Owns The Root

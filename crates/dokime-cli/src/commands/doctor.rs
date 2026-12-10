@@ -90,11 +90,11 @@ pub(crate) async fn run(command: Command, settings: Settings) -> Result<()> {
                 let lock = std::fs::OpenOptions::new().read(true).write(true).open(root.join("local.lock"))?;
                 lock.try_lock().map_err(|error| format!("Stop the Host Before Diagnosing Its Root: {error}"))?;
                 lease = Some(lock);
-                if !root.join("execution.sqlite3").is_file() {
+                if !root.join("storage.sqlite3").is_file() {
                     return Err("Incompatible Evidence Root".into());
                 }
                 let mut total = 0u64;
-                let mut names = ["backend-id", "execution.sqlite3", "execution.sqlite3-wal", "execution.sqlite3-shm"]
+                let mut names = ["backend-id", "storage.sqlite3", "storage.sqlite3-wal", "storage.sqlite3-shm"]
                     .into_iter()
                     .map(std::path::PathBuf::from)
                     .collect::<Vec<_>>();
@@ -126,7 +126,7 @@ pub(crate) async fn run(command: Command, settings: Settings) -> Result<()> {
                 }
             }
         }
-        if copy.join("execution.sqlite3").is_file() {
+        if copy.join("storage.sqlite3").is_file() {
             // The Copy Never Reads or Removes the Original's Native Credentials
             dokime_runtime::services::detach_credentials(&copy)?;
         }
