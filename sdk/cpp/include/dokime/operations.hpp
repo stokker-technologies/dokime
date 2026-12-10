@@ -169,9 +169,34 @@ enum class Visibility {
 };
 struct OperationPolicy {
   std::optional<std::chrono::duration<double>> timeout;
-  std::uint32_t attempts = 1;
+  // Unset Keeps the Callee's Declared Retries on a Call; 1 Disables Them.
+  std::optional<std::uint32_t> attempts;
   std::chrono::duration<double> backoff{0};
+  // One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
+  static OperationPolicy no_retry() {
+    OperationPolicy policy;
+    policy.attempts = 1;
+    return policy;
+  }
 };
+namespace detail {
+inline harmos::OperationPolicy encode_policy(const OperationPolicy &value) {
+  if (value.attempts &&
+      (*value.attempts == 0 || (*value.attempts > 1 && (!std::isfinite(value.backoff.count()) || value.backoff.count() <= 0))))
+    throw std::invalid_argument("Declare Retry Policy: Supply Positive Attempts and Backoff");
+  if (value.timeout && (!std::isfinite(value.timeout->count()) || value.timeout->count() <= 0))
+    throw std::invalid_argument("Declare Operation Policy: Supply a Positive Finite Timeout");
+  harmos::OperationPolicy policy;
+  if (value.timeout)
+    *policy.mutable_timeout() = encode_duration(*value.timeout);
+  if (value.attempts) {
+    policy.mutable_retries()->set_total_attempts(*value.attempts);
+    if (*value.attempts > 1)
+      *policy.mutable_retries()->mutable_initial() = encode_duration(value.backoff);
+  }
+  return policy;
+}
+} // namespace detail
 template <class Q, class R> class OperationValue;
 template <class Q, class R> class BoundOperation;
 class Context {
@@ -222,8 +247,9 @@ public:
       throw std::invalid_argument("Read Settings: Declare the Settings Class and Activate the Plugin");
     return *std::static_pointer_cast<const T>(snapshot->second);
   }
-  google::protobuf::Struct operation(const std::string &identifier, const google::protobuf::Struct &payload = {}) {
-    return transport_.operation(identifier, payload);
+  google::protobuf::Struct operation(const std::string &identifier, const google::protobuf::Struct &payload = {},
+                                     std::optional<OperationPolicy> policy = {}) {
+    return transport_.operation(identifier, payload, policy ? std::optional(detail::encode_policy(*policy)) : std::nullopt);
   }
   template <class Q, class R> BoundOperation<Q, R> operation(const OperationValue<Q, R> &value) {
     return BoundOperation<Q, R>(*this, value);
@@ -248,10 +274,7 @@ public:
   OperationValue(std::string identifier, Visibility visibility, std::function<R(Context &, Q)> handler = {})
       : identifier_(std::move(identifier)), visibility_(visibility), handler_(std::move(handler)) {}
   OperationValue &policy(OperationPolicy policy) {
-    if (policy.attempts == 0 || (policy.attempts > 1 && (!std::isfinite(policy.backoff.count()) || policy.backoff.count() <= 0)))
-      throw std::invalid_argument("Declare Retry Policy: Supply Positive Attempts and Backoff");
-    if (policy.timeout && (!std::isfinite(policy.timeout->count()) || policy.timeout->count() <= 0))
-      throw std::invalid_argument("Declare Operation Policy: Supply a Positive Finite Timeout");
+    detail::encode_policy(policy);
     policy_ = std::move(policy);
     return *this;
   }
@@ -285,16 +308,8 @@ private:
       };
     harmos::plugin::Operation<decltype(templates::detail::payload_message<Q>()), decltype(templates::detail::payload_message<R>())>
         operation(identifier_, static_cast<harmos::Visibility>(visibility_), std::move(handler));
-    if (policy_) {
-      harmos::OperationPolicy policy;
-      if (policy_->timeout)
-        *policy.mutable_timeout() = detail::encode_duration(*policy_->timeout);
-      if (policy_->attempts > 1) {
-        policy.mutable_retries()->set_total_attempts(policy_->attempts);
-        *policy.mutable_retries()->mutable_initial() = detail::encode_duration(policy_->backoff);
-      }
-      operation.policy(policy);
-    }
+    if (policy_)
+      operation.policy(detail::encode_policy(*policy_));
     if (lane_)
       operation.lane(*lane_);
     if (replay_safe_)
@@ -306,11 +321,9 @@ template <class Q, class R> class BoundOperation {
 public:
   BoundOperation(Context &context, OperationValue<Q, R> operation)
       : invoke_([context, operation](const Q &request, std::optional<OperationPolicy> policy) mutable {
-          auto selected = operation;
-          if (policy)
-            selected.policy(std::move(*policy));
-          const auto native = selected.native(context.plugin_);
-          const auto result = context.transport_.operation(native, templates::detail::pack<Q>(request)).get();
+          const auto native = operation.native(context.plugin_);
+          const auto selected = policy ? std::optional(detail::encode_policy(*policy)) : std::nullopt;
+          const auto result = context.transport_.operation(native, templates::detail::pack<Q>(request), selected).get();
           return templates::detail::unpack<R>(result);
         }) {}
   R operator()(const Q &request, std::optional<OperationPolicy> policy = {}) {

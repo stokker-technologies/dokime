@@ -13,6 +13,7 @@
 
 /* === Re-Exports === */
 
+pub use crate::context::OperationCall;
 pub use crate::operation::Operation;
 pub use crate::resource::Resource;
 pub use ::harmos::plugin::StateHandle;
@@ -30,7 +31,7 @@ use prost_types::Timestamp;
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Message, Payload, Record, Result};
+use crate::{Message, OperationPolicy, Payload, Record, Result, RetryPolicy};
 
 /* === Constants === */
 
@@ -89,8 +90,9 @@ impl Context {
     pub fn stop_requested(&self) -> bool {
         self.inner.stop_requested()
     }
-    pub async fn operation<Q: OperationInput>(&self, request: Q) -> Result<Q::Response> {
-        self.inner.operation(request).await
+    /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)`, Such as [`no_retry`], First.
+    pub fn operation<Q: OperationInput>(&self, request: Q) -> OperationCall<'_, Q> {
+        self.inner.operation(request)
     }
     pub async fn sleep(&self, duration: Duration) -> Result<()> {
         self.inner.sleep(duration).await
@@ -125,6 +127,14 @@ impl Context {
 }
 
 /* === Public Functions === */
+
+/// One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
+pub fn no_retry() -> OperationPolicy {
+    OperationPolicy {
+        retries: Some(RetryPolicy { total_attempts: 1, ..Default::default() }),
+        ..Default::default()
+    }
+}
 
 /* === Private Functions === */
 

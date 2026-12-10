@@ -64,7 +64,7 @@ class Visibility(IntEnum):
 @dataclass(frozen=True)
 class RetryPolicy:
     total_attempts: int
-    initial: timedelta
+    initial: timedelta = timedelta()
     maximum: timedelta | None = None
     deterministic_jitter: bool = False
 
@@ -80,13 +80,18 @@ class OperationPolicy:
     cancellation_timeout: timedelta | None = None
     retries: RetryPolicy | None = None
 
+    @classmethod
+    def no_retry(cls) -> "OperationPolicy":
+        """One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply."""
+        return cls(retries=RetryPolicy(total_attempts=1))
+
     def __post_init__(self) -> None:
         for duration in (self.timeout, self.attempt_timeout, self.cancellation_timeout):
             if duration is not None and (not math.isfinite(duration.total_seconds()) or duration <= timedelta()):
                 raise ValueError("Declare Operation Policy: Supply Positive Finite Durations")
 
     def _validate(self, operation: str) -> None:
-        if self.retries is None:
+        if self.retries is None or self.retries.total_attempts == 1:
             return
         if not math.isfinite(self.retries.initial.total_seconds()) or self.retries.initial <= timedelta():
             raise ValueError(f"Declare Operation {operation}: Set retries.initial to a Positive Finite Backoff")
@@ -101,7 +106,8 @@ class OperationPolicy:
                 getattr(value, name).FromTimedelta(duration)
         if self.retries is not None:
             value.retries.total_attempts = self.retries.total_attempts
-            value.retries.initial.FromTimedelta(self.retries.initial)
+            if self.retries.total_attempts > 1:
+                value.retries.initial.FromTimedelta(self.retries.initial)
             if self.retries.maximum is not None:
                 value.retries.maximum.FromTimedelta(self.retries.maximum)
             value.retries.deterministic_jitter = self.retries.deterministic_jitter
@@ -331,7 +337,7 @@ def operation[F: Callable[..., object]](
             raise ValueError("Declare Operation: Supply a Lowercase Dotted Identifier")
         if policy is not None:
             policy._validate(identity)
-        if policy is not None and policy.retries is not None and not replay_safe:
+        if policy is not None and policy.retries is not None and policy.retries.total_attempts > 1 and not replay_safe:
             raise ValueError("Declare Operation: Mark Retried Operations replay_safe")
         # The Plugin Qualifies the Identity, Then Harmos Declares the Request and Its Reply.
         vars(handler)["__dokime_operation__"] = (
