@@ -455,9 +455,11 @@ async fn frozen_capture(context: &Context, execution: &str) -> Result<host::Repo
     let (identifier, _) = super::create::frozen(context, execution)
         .await?
         .ok_or_else(|| Error::Precondition(format!("Create Report: Freeze Execution {execution}'s Report First")))?;
-    let report = context.host.store().reports(execution)?.into_iter().find(|report| report.identifier == identifier);
-    let report = report.ok_or_else(|| Error::Precondition("Create Report: Restore the Frozen Execution Report".into()))?;
-    embedded(&report.html)
+    let report = super::published::verified(context, execution).await?.into_iter().find(|report| report.identifier == identifier);
+    let file = report
+        .and_then(|report| report.file)
+        .ok_or_else(|| Error::Precondition("Create Report: Restore the Frozen Execution Report".into()))?;
+    embedded(&super::published::html(context, &file).await?)
 }
 
 async fn read_file(context: &Context, file: &FileReference) -> Result<host::ReportFile> {

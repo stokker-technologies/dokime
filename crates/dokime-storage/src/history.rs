@@ -76,7 +76,6 @@ impl Store {
         transaction
             .execute("DELETE FROM administration WHERE substr(id,1,length(?1))=?1", [crate::plot_windows::ranks_prefix(execution)])?;
         transaction.execute("DELETE FROM record_fields WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM reports WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM resource_requests WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM resource_values WHERE execution=?1", [execution])?;
         let removed = crate::store::Tally::read(&transaction, Some(execution))?;

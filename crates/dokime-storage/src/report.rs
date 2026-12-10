@@ -16,11 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::result;
 
 // Third Party Imports
+use harmos_protocol::model::FileReference;
 use prost::{Message, encoding};
-use rusqlite::params;
 use sha2::{Digest, Sha256};
 
 // Local Imports
@@ -50,8 +49,9 @@ pub struct Report {
     #[prost(message, optional, tag = "4")]
     pub document: Option<Document>,
 
-    #[prost(bytes = "vec", tag = "5")]
-    pub html: Vec<u8>,
+    /// The Rendered HTML Lives Only in This Native File; Its Digest Is Part of the Seal.
+    #[prost(message, optional, tag = "7")]
+    pub file: Option<FileReference>,
 
     #[prost(bytes = "vec", tag = "6")]
     pub seal: Vec<u8>,
@@ -64,59 +64,37 @@ pub struct Report {
 /* === Implementations === */
 
 impl Store {
-    pub fn publish_report(&self, execution: &str, execution_seal: &[u8], document: Document, html: Vec<u8>) -> Result<Report> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        let (state, seal): (i32, Vec<u8>) =
-            transaction.query_row("SELECT state,seal FROM executions WHERE id=?1", [execution], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        if state != 2 || seal != execution_seal || store::digest(&transaction, execution)? != seal {
-            return Err(Error::Invalid("Publish Report: Render a Fixed Snapshot of This Sealed Execution".into()));
-        }
+    /// Seal a Report of This Sealed Execution's Fixed Snapshot; the Caller Retains It With Its File.
+    pub fn seal_report(&self, execution: &str, execution_seal: &[u8], document: Document, file: FileReference) -> Result<Report> {
+        self.require_snapshot(execution, execution_seal, "Publish Report: Render a Fixed Snapshot of This Sealed Execution")?;
         let mut report = Report {
             execution: execution.into(),
-            execution_seal: seal,
+            execution_seal: execution_seal.into(),
             document: Some(document),
-            html,
+            file: Some(file),
             ..Default::default()
         };
-        // Seal the exact serialized document, including map entry order, once.
-        let mut payload = report.encode_to_vec();
-        report.seal = report_digest(&payload)?;
+        // Seal the Exact Serialized Document, Including Map Entry Order, Once.
+        report.seal = report_digest(&report.encode_to_vec())?;
         report.identifier = report.seal.iter().map(|byte| format!("{byte:02x}")).collect();
-        encoding::string::encode(2, &report.identifier, &mut payload);
-        encoding::bytes::encode(6, &report.seal, &mut payload);
-        transaction.execute(
-            "INSERT INTO reports VALUES (?1,?2,?3) ON CONFLICT(execution,id) DO NOTHING",
-            params![execution, report.identifier, payload],
-        )?;
-        transaction.commit()?;
         Ok(report)
     }
-    /// Published Report Identities Without Their HTML, in the Order `reports` Returns Them.
-    pub fn report_identifiers(&self, execution: &str) -> Result<Vec<String>> {
-        let connection = self.reader()?;
-        let mut statement = connection.prepare("SELECT id FROM reports WHERE execution=?1 ORDER BY id")?;
-        Ok(statement.query_map([execution], |row| row.get(0))?.collect::<result::Result<Vec<_>, _>>()?)
+    /// Check a Retained Report Against Its Own Seal and Its Execution's Current Seal.
+    pub fn verify_report(&self, execution: &str, report: &Report) -> Result<()> {
+        let identifier: String = report.seal.iter().map(|byte| format!("{byte:02x}")).collect();
+        if report.execution != execution || report.seal != report_digest(&report.encode_to_vec())? || report.identifier != identifier {
+            return Err(Error::Invalid("Read Report: Restore a Valid Backup of the Published Report".into()));
+        }
+        self.require_snapshot(execution, &report.execution_seal, "Read Report: Restore the Execution Matching the Published Snapshot")
     }
-    pub fn reports(&self, execution: &str) -> Result<Vec<Report>> {
+    fn require_snapshot(&self, execution: &str, expected: &[u8], refusal: &str) -> Result<()> {
         let connection = self.reader()?;
-        let mut statement = connection.prepare("SELECT payload FROM reports WHERE execution=?1 ORDER BY id")?;
-        let bytes = statement.query_map([execution], |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
-        bytes
-            .iter()
-            .map(|bytes| {
-                let report = Report::decode(bytes.as_slice())?;
-                let identifier: String = report.seal.iter().map(|byte| format!("{byte:02x}")).collect();
-                if report.execution != execution || report.seal != report_digest(bytes)? || report.identifier != identifier {
-                    return Err(Error::Invalid("Read Report: Restore a Valid Backup of the Published Report".into()));
-                }
-                let seal: Vec<u8> = connection.query_row("SELECT seal FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
-                if report.execution_seal != seal || store::digest(&connection, execution)? != seal {
-                    return Err(Error::Invalid("Read Report: Restore the Execution Matching the Published Snapshot".into()));
-                }
-                Ok(report)
-            })
-            .collect()
+        let (state, seal): (i32, Vec<u8>) =
+            connection.query_row("SELECT state,seal FROM executions WHERE id=?1", [execution], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        if state != 2 || seal != expected || store::digest(&connection, execution)? != seal {
+            return Err(Error::Invalid(refusal.into()));
+        }
+        Ok(())
     }
 }
 

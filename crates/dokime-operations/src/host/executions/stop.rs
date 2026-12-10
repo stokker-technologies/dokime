@@ -47,7 +47,7 @@ pub async fn handle(context: &Context, request: ExecutionsStopRequest) -> Result
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         context.host.control_execution(&request.name, RunAction::Stop)?;
         Ok(ExecutionsStopResponse {
-            execution: Some(crate::host::execution_state::detail(context, &request.name)?),
+            execution: Some(crate::host::execution_state::detail(context, &request.name).await?),
             receipt: Some(crate::host::views::receipt(context, &request.request_id)?),
         })
     })

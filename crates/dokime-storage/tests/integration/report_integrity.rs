@@ -18,11 +18,11 @@
 // Standard Library Imports
 
 // Third Party Imports
-use prost::Message;
 
 // Local Imports
 
 use dokime_storage::{Result, Store};
+use harmos_protocol::model::FileReference;
 
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::model::Document;
@@ -76,14 +76,22 @@ fn report_seal_retains_stored_document_bytes() -> Result<()> {
         }),
         ..Default::default()
     };
-    let report = store.publish_report("report", &seal, document, b"<html></html>".to_vec())?;
+    let file = FileReference {
+        length: 13,
+        sha256: vec![7; 32],
+        ..Default::default()
+    };
+    let report = store.seal_report("report", &seal, document, file)?;
+    assert!(store.seal_report("report", &[0; 32], Document::default(), FileReference::default()).is_err());
     drop(store);
     let store = Store::open(root.path())?;
-    assert_eq!(store.reports("report")?, vec![report.clone()]);
+    store.verify_report("report", &report)?;
+    // A Different File or Document Breaks the Report's Seal.
+    let mut altered = report.clone();
+    altered.file.as_mut().unwrap().sha256[0] ^= 1;
+    assert!(store.verify_report("report", &altered).is_err());
     let mut altered = report;
-    altered.html.push(b'X');
-    rusqlite::Connection::open(root.path().join("storage.sqlite3"))?
-        .execute("UPDATE reports SET payload=?1 WHERE execution='report'", [altered.encode_to_vec()])?;
-    assert!(store.reports("report").is_err());
+    altered.document.as_mut().unwrap().metadata.as_mut().unwrap().attributes.remove("field-0");
+    assert!(store.verify_report("report", &altered).is_err());
     Ok(())
 }

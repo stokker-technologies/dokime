@@ -686,12 +686,12 @@ mod tests {
             }
             host.shutdown().await?;
             assert!(matches!(freezing.await?, Err(dokime_operations::Error::Cancelled(_))));
-            assert!(host.store.report_identifiers("execution")?.is_empty());
             drop(admitted);
             drop((context, host));
 
             // The Next Download Creates the Report Once
             let host = Host::open(root.path(), settings, operations).await?;
+            assert!(host.reports("execution").await?.is_empty());
             let download = ReportsCreateRequest {
                 subject: Some(ReportSubject {
                     kind: Some(report_subject::Kind::Execution("execution".into())),
@@ -700,7 +700,8 @@ mod tests {
                 ..Default::default()
             };
             let created = reports::create::handle(&host.assembly.as_ref().unwrap().context, download).await?;
-            assert_eq!(host.store.report_identifiers("execution")?, vec![created.report.unwrap().identifier]);
+            let reports = host.reports("execution").await?.into_iter().map(|report| report.identifier).collect::<Vec<_>>();
+            assert_eq!(reports, vec![created.report.unwrap().identifier]);
             host.shutdown().await?;
             Ok(())
         }))
