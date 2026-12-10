@@ -286,11 +286,13 @@ async fn soak(options: Options) -> Result<()> {
             sample.telemetry_rows
         );
         samples.push(sample);
-        let next = options.interval.mul_f64(samples.len() as f64);
-        if next >= options.duration {
+        // Sample on the Interval Grid, Skipping Slots a Slow Read Overran, and End on Elapsed Time
+        let elapsed = started.elapsed();
+        if elapsed >= options.duration {
             break;
         }
-        time::sleep(next.saturating_sub(started.elapsed())).await;
+        let next = options.interval.mul_f64((elapsed.as_secs_f64() / options.interval.as_secs_f64()).floor() + 1.0);
+        time::sleep(next.min(options.duration).saturating_sub(elapsed)).await;
     }
 
     // Stop as an Operator Would, Then Time Each Phase Until the Report Is Frozen
@@ -452,7 +454,7 @@ async fn read(
             }),
             ..Default::default()
         };
-        async move { Ok::<_, Box<dyn Error>>(client.evidence.records.list_with(record, options).await?.records.len() as u64) }
+        async move { Ok::<_, Box<dyn Error>>(client.evidence.records.list_with(record, options).await?.count) }
     };
     let (refresh_live_ms, _) = timed("Refresh Live Plots", async {
         Ok(snapshots
