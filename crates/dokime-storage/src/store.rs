@@ -700,8 +700,10 @@ pub(crate) fn require_open(connection: &Connection, execution: &str) -> Result<(
     }
     Ok(())
 }
+/// An Execution's Last Saved Position. A File's Batches Are Appended in Position Order, So Its Last Batch Holds Its Last
+/// Position; Seeking It Keeps This Constant-Time However Long the Run, Since Every Evidence Append Reads It.
 pub(crate) fn saved_position(connection: &Connection, execution: &str) -> Result<u64> {
-    Ok(connection.query_row("SELECT MAX(COALESCE((SELECT MAX(position) FROM evidence WHERE execution=?1),0),COALESCE((SELECT MAX(b.last_position) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1),0))",[execution],|row|row.get::<_,i64>(0))? as u64)
+    Ok(connection.query_row("SELECT MAX(COALESCE((SELECT MAX(position) FROM evidence WHERE execution=?1),0),COALESCE((SELECT MAX((SELECT b.last_position FROM telemetry_batches b WHERE b.file=f.id ORDER BY b.first_position DESC LIMIT 1)) FROM telemetry_files f WHERE f.execution=?1),0))",[execution],|row|row.get::<_,i64>(0))? as u64)
 }
 pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>> {
     let mut hash = Sha256::new();
