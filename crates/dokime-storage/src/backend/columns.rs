@@ -181,7 +181,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         }
     };
     let empty = columnar::empty(&schema, read.source.kind)?;
-    let scope = super::snapshots::read(&state.connection, snapshot)?.scope;
+    let scope = super::snapshots::read(state, snapshot)?.scope;
     let mut required = read.required_columns();
     if scope.is_some() && !required.iter().any(|name| name == "_storage.scope") {
         required.push("_storage.scope".into());
@@ -310,11 +310,10 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         .collect::<Vec<_>>();
     let projected = read_chunk(&state.connection, chunk, &metadata, &payload, read.work.bytes.get())?;
     let mut batch = columnar::flatten(&projected)?;
-    let mut counters = state.work.get();
+    let mut counters = state.work();
     counters.source_rows += count as u64;
     counters.source_bytes += bytes_read as u64;
     counters.decoded_chunks += 1;
-    state.work.set(counters);
     if bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
         return Err(exhausted());
     }

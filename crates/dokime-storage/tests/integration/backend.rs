@@ -129,6 +129,48 @@ impl WorkerOwner for StorageWorker {
 
 /* === Public Functions === */
 
+#[tokio::test(flavor = "multi_thread")]
+async fn snapshot_reads_stay_live_while_the_writer_waits_on_the_database() -> StoryResult {
+    // Open a Snapshot, Then Hold the Database Write Lock the Way the Store's Writer Does.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let definition = ObjectDefinition::of::<Reading>();
+    let catalog = ObjectCatalog::new().entry(definition).extend(persisted::catalog());
+    let (backends, _lease) = Backend::open_with_execution(&store, catalog, Execution::default())?;
+    let backend = backends.primary.clone();
+    backend.create_session().await?;
+    let at = backend.get_saved_position().await?;
+    let snapshot = backend.create_snapshot(&at).await?;
+    let other = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
+    other.execute_batch("BEGIN IMMEDIATE")?;
+
+    // A Backend Write Now Waits for the Lock While Holding the Writer; Snapshot Reads Must Not Queue Behind It.
+    let writer = tokio::spawn({
+        let backend = backend.clone();
+        async move { backend.create_session().await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!writer.is_finished());
+    let scan = ArrowScan {
+        source: ColumnSource {
+            kind: ColumnKind::Objects,
+            schema: definition.schema()?,
+        },
+        columns: vec!["payload.value".into()],
+        predicate: None,
+        time: None,
+        start: 0,
+        after: None,
+        limits: limits(),
+        work: limits(),
+    };
+    let page = tokio::time::timeout(Duration::from_secs(5), backend.list_column_rows(&snapshot, &scan, &Cancellation::default())).await??;
+    assert!(page.complete);
+    other.execute_batch("COMMIT")?;
+    writer.await??;
+    Ok(())
+}
+
 #[tokio::test]
 async fn catalog_objects_can_be_scanned_before_their_first_write_and_after_reopen() -> StoryResult {
     let root = tempfile::tempdir()?;
