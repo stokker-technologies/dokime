@@ -88,7 +88,6 @@ impl Store {
             .execute("DELETE FROM telemetry_batches WHERE file IN (SELECT id FROM telemetry_files WHERE execution=?1)", [execution])?;
         transaction.execute("DELETE FROM telemetry_files WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM streams WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM bindings WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM executions WHERE id=?1", [execution])?;
         transaction.execute("INSERT INTO deletions VALUES (?1,?2,?3,?4)", params![request, execution, seal, response.encode_to_vec()])?;
         // A Global Evidence Cut Cannot Silently Lose a Deleted History.
