@@ -111,8 +111,8 @@ dokime-protocol = { path = "../../../../crates/dokime-protocol" }
 dokime-runtime = { path = "../../../../crates/dokime-runtime" }
 
 # Library
-harmos-protocol = { version = "0.1.23" }
-harmos-runtime = { version = "0.1.23", default-features = false, features = ["grpc"] }
+harmos-protocol = { version = "0.1.24" }
+harmos-runtime = { version = "0.1.24", default-features = false, features = ["grpc"] }
 
 # Error Handling
 
