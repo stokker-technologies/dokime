@@ -94,6 +94,10 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
                         cycle.seal_failure = None;
                     }
                     Err(source) => {
+                        // A Failed Attempt Keeps None of Its Files, Such as a Report Uploaded Before Its Archive Failed.
+                        if let Err(error) = cleanup(&work, &name).await {
+                            tracing::warn!(cycle = %name, %error, "Retire Failed Cycle Seal Attempt");
+                        }
                         cycle.sealed = false;
                         cycle.phase = CyclePhase::SealFailed as i32;
                         cycle.seal_failure = Some(format!("Seal Cycle {name}: {source}; Resolve the Cause and Retry Seal"));
