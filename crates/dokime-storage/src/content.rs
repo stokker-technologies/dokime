@@ -102,7 +102,7 @@ pub struct StoredArtifact {
 
 impl Store {
     pub fn has_incompatible_content(&self) -> Result<bool> {
-        Ok(self.lock()?.query_row(
+        Ok(self.reader()?.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('content_objects','content_chunks'))",
             [],
             |row| row.get(0),
@@ -256,7 +256,7 @@ impl Store {
     }
 
     fn execution_archive(&self, execution: &str, content: &ArchivedContent) -> Result<ArchivedExecution> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (state, payload, seal): (i32, Vec<u8>, Vec<u8>) =
             connection.query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))

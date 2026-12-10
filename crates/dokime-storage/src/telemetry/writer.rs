@@ -379,7 +379,7 @@ impl Store {
     }
     /// Reopen Intake for the Streams a Previous Process Left Open, Continuing After Their Saved Positions.
     pub(crate) fn restore_intake(&self) -> Result<()> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT execution,stream FROM streams WHERE closed=0 ORDER BY execution,stream")?;
         let open = statement
             .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?

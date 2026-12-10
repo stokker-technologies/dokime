@@ -253,15 +253,6 @@ async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCu
         sections.extend(section.sections.iter());
     }
     let identity = context.host.identity();
-    if !preferences.is_empty() {
-        context.host.store().retain_read_positions(&[Position {
-            history: Some(History {
-                store: reader.identity().into(),
-                epoch: fixed.execution.identifier.clone(),
-            }),
-            sequence: fixed.frontier,
-        }])?;
-    }
     Ok(DocumentRead {
         document: Some(expanded.document),
         execution: Some(fixed.execution.clone()),

@@ -94,12 +94,12 @@ impl Store {
     }
     /// Published Report Identities Without Their HTML, in the Order `reports` Returns Them.
     pub fn report_identifiers(&self, execution: &str) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT id FROM reports WHERE execution=?1 ORDER BY id")?;
         Ok(statement.query_map([execution], |row| row.get(0))?.collect::<result::Result<Vec<_>, _>>()?)
     }
     pub fn reports(&self, execution: &str) -> Result<Vec<Report>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT payload FROM reports WHERE execution=?1 ORDER BY id")?;
         let bytes = statement.query_map([execution], |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
         bytes

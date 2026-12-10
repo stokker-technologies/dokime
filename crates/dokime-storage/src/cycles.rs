@@ -61,7 +61,7 @@ impl Store {
         self.seal(execution, at)
     }
     pub fn execution_times(&self, execution: &str) -> Result<(Option<i64>, Option<i64>)> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let first: Option<Vec<u8>> = connection
             .query_row("SELECT payload FROM evidence WHERE execution=?1 ORDER BY position LIMIT 1", [execution], |row| row.get(0))
             .optional()?;

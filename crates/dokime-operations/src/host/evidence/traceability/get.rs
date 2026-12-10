@@ -277,11 +277,6 @@ pub(crate) fn read_page(context: &Context, request: TraceabilityGetRequest, afte
     if response.encoded_len() > maximum {
         return Err(Error::Invalid("Get Traceability: Narrow the Scope to Fit Its Read Cut".into()));
     }
-    let mut positions = cut.positions;
-    for row in &response.snapshots {
-        positions.push(row.resolved_at.as_ref().unwrap().clone());
-    }
-    store.retain_read_positions(&positions)?;
     Ok(response)
 }
 

@@ -106,3 +106,37 @@ fn issued_positions_and_original_append_receipts_survive_restart() -> Result<()>
     assert_ne!(replacement.history, cut.history);
     Ok(())
 }
+
+#[test]
+fn reads_stay_live_while_a_write_waits_on_the_shared_database() -> Result<()> {
+    // Hold the Database Write Lock the Way the Native Backend's Writer Does.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let execution = |id: &str| Execution {
+        identifier: id.into(),
+        cycle: "cycle".into(),
+        origin: Some(Origin {
+            kind: Some(origin::Kind::Import(Import::default())),
+        }),
+        ..Default::default()
+    };
+    store.create(&execution("first"))?;
+    let other = rusqlite::Connection::open(root.path().join("storage.sqlite3"))
+        .map_err(|error| dokime_storage::Error::Invalid(error.to_string()))?;
+    other.execute_batch("BEGIN IMMEDIATE").map_err(|error| dokime_storage::Error::Invalid(error.to_string()))?;
+
+    // A Store Write Now Waits for the Lock; Reads Must Not Queue Behind It.
+    std::thread::scope(|scope| -> Result<()> {
+        let writer = scope.spawn(|| store.create(&execution("second")));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!writer.is_finished());
+        let started = std::time::Instant::now();
+        assert_eq!(store.identifiers()?, vec!["first".to_owned()]);
+        store.evidence_position(None)?;
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        other.execute_batch("COMMIT").map_err(|error| dokime_storage::Error::Invalid(error.to_string()))?;
+        writer.join().unwrap()
+    })?;
+    assert_eq!(store.identifiers()?.len(), 2);
+    Ok(())
+}

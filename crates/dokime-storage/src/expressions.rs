@@ -420,7 +420,7 @@ impl Store {
     }
     pub(crate) fn source_codec(&self, cut: &ExecutionCut, source: &Source) -> Result<Codec> {
         if !source.0 {
-            return Ok(self.codec(&*self.lock()?, &cut.execution.identifier, &source.1)?.as_ref().clone());
+            return Ok(self.codec(&*self.reader()?, &cut.execution.identifier, &source.1)?.as_ref().clone());
         }
         let catalog = Declarations::decode(cut.execution.catalog.as_slice())?;
         let contracts = catalog
@@ -468,7 +468,7 @@ impl Store {
         let mut cursor = after;
         loop {
             let bytes = {
-                let connection = self.lock()?;
+                let connection = self.reader()?;
                 let mut query=connection.prepare("SELECT payload FROM evidence WHERE execution=?1 AND position>?2 AND position<=?3 AND kind=?4 ORDER BY position LIMIT ?5")?;
                 query
                     .query_map(

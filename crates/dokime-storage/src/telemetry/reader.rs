@@ -133,7 +133,7 @@ impl SampleReads {
 impl Store {
     /// Capture Saved and Pending Samples Together Without Flushing or Losing Read Cancellation.
     pub fn live_read_session(&self) -> Result<(Self, ReadCancellation)> {
-        let _connection = self.lock()?;
+        let _connection = self.reader()?;
         let (mut session, cancellation) = self.read_session()?;
         // Establish SQLite's Snapshot Before a Flush Can Catalog and Release Its Pending Batches.
         session.lock()?.query_row("SELECT COUNT(*) FROM executions", [], |_| Ok(()))?;
@@ -181,7 +181,7 @@ impl Store {
     }
 
     pub fn sample_frontier(&self, execution: &str, stream: &str, after: u64, through: u64) -> Result<u64> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (saved,partial):(u64,Option<u64>)=connection.query_row("SELECT COALESCE(MAX(CASE WHEN b.last_position<=?4 THEN b.last_position END),0),MIN(CASE WHEN b.last_position>?4 THEN b.first_position END) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 AND f.stream=?2 AND b.last_position>?3 AND b.first_position<=?4",params![execution,stream,after as i64,through.min(i64::MAX as u64) as i64],|row|Ok((row.get::<_,i64>(0)? as u64,row.get::<_,Option<i64>>(1)?.map(|v|v as u64))))?;
         let pending = self.pending_batches(execution, stream)?;
         let pending = pending
@@ -235,7 +235,7 @@ impl Store {
     pub(crate) fn ordered_batches(
         &self, selection: BatchSelection<'_>, columns: &[String], latest: bool, mut read: impl FnMut(RecordBatch, i64) -> Result<i64>,
     ) -> Result<()> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let codec = self.codec(&connection, selection.execution, selection.stream)?;
         let id = catalog::identifier(selection.execution, selection.stream, &codec.digest);
         let forward = if latest { Vec::new() } else { catalog_chunks(&connection, &id, &codec.digest, &selection, None)? };
@@ -347,7 +347,7 @@ impl Store {
         let mut cursor = (selection.end_ns.saturating_add(span), i64::MAX);
         let mut limit = 4;
         loop {
-            let page = catalog_chunks(&*self.lock()?, &id, &codec.digest, &selection, Some((least, cursor, limit)))?;
+            let page = catalog_chunks(&*self.reader()?, &id, &codec.digest, &selection, Some((least, cursor, limit)))?;
             self.count_listed(page.len());
             for (index, end_ns, inside, first) in &page {
                 if *end_ns < least {
@@ -383,7 +383,7 @@ impl Store {
         let names = if window.streams.is_empty() { self.stream_names(window.execution)? } else { window.streams.to_vec() };
         let mut samples = BTreeMap::new();
         for stream in names {
-            let codec = self.codec(&*self.lock()?, window.execution, &stream)?;
+            let codec = self.codec(&*self.reader()?, window.execution, &stream)?;
             let after = window.after.iter().find(|(name, _)| name == &stream).map_or(0, |(_, after)| *after);
             self.read_batches(
                 BatchSelection {
@@ -418,7 +418,7 @@ impl Store {
         self.sample_window(window)
     }
     pub fn accepted_frontier(&self, execution: &str) -> Result<u64> {
-        self.accepted_position(&*self.lock()?, execution)
+        self.accepted_position(&*self.reader()?, execution)
     }
     pub(crate) fn all_samples(&self, execution: &str, through: u64) -> Result<Vec<Sample>> {
         self.sample_window(SampleWindow {
