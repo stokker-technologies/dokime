@@ -16,9 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::fs::File;
 use std::future::Future;
-use std::io::{Seek, Write};
 use std::pin::Pin;
 use std::time::Instant;
 
@@ -27,6 +25,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use harmos_protocol::model::{FileMetadata, FileReference, History, Position, ReadCut};
 use harmos_runtime::Identifier;
 use prost::Message;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 // Local Imports
@@ -39,8 +38,8 @@ use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::ReportsCreateResponse;
 use dokime_protocol::host::ReportsGetRequest;
 use dokime_protocol::host::report_subject::Kind;
+use dokime_storage::ExecutionState;
 use dokime_storage::persisted::Scope;
-use dokime_storage::{ArchivedNativeFile, ExecutionState};
 
 /* === Constants === */
 
@@ -51,6 +50,12 @@ pub const ID: &str = "dokime.host.v1.Reports/Create";
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// A Report's HTML, Rendered in Memory, and the File Reference Its Upload Publishes.
+pub(crate) struct Rendered {
+    html: Vec<u8>,
+    reference: FileReference,
+}
 
 /* === Enums === */
 
@@ -146,7 +151,7 @@ pub(crate) fn prepare(
     })
 }
 
-pub(crate) async fn render(context: &Context, request: &ReportsCreateRequest) -> Result<(PreparedReport, ArchivedNativeFile)> {
+pub(crate) async fn render(context: &Context, request: &ReportsCreateRequest) -> Result<(PreparedReport, Rendered)> {
     let name = format!("prepared-report/{}", request.request_id);
     let (capture, resolved_at, prepared) = Box::pin(capture::collect(context, request)).await?;
     let metadata = capture.report.clone().ok_or_else(|| Error::Invalid("Create Report: Capture Its Metadata".into()))?;
@@ -160,21 +165,9 @@ pub(crate) async fn render(context: &Context, request: &ReportsCreateRequest) ->
     let data = STANDARD.encode(capture.encode_to_vec());
     tracing::debug!(phase = "serialization", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let phase = Instant::now();
-    let mut file =
-        tempfile::NamedTempFile::new().map_err(|source| Error::Invalid(format!("Create Report: Write Its Temporary HTML: {source}")))?;
-    file.write_all(&template[..insertion])
-        .map_err(|source| Error::Invalid(format!("Create Report: Write Its Temporary HTML: {source}")))?;
-    file.write_all(data.as_bytes()).map_err(|source| Error::Invalid(format!("Create Report: Write Its Temporary HTML: {source}")))?;
-    file.write_all(&template[insertion + marker.len()..])
-        .map_err(|source| Error::Invalid(format!("Create Report: Write Its Temporary HTML: {source}")))?;
-    file.rewind().map_err(|source| Error::Invalid(format!("Create Report: Write Its Temporary HTML: {source}")))?;
-    let (retained, length, digest) = crate::host::content::transfer::temporary(
-        file.reopen().map_err(|source| Error::Invalid(format!("Create Report: Read Its Temporary HTML: {source}")))?,
-    )?;
-    drop(retained);
-    let retained = file.into_temp_path();
+    let html = [&template[..insertion], data.as_bytes(), &template[insertion + marker.len()..]].concat();
+    let digest = Sha256::digest(&html).to_vec();
     tracing::debug!(phase = "template", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
-    let digest = (0..digest.len()).step_by(2).map(|index| u8::from_str_radix(&digest[index..index + 2], 16).unwrap()).collect::<Vec<_>>();
     let scope = match &metadata.test_execution_id {
         Some(execution) => Scope::Execution(execution),
         None => Scope::Cycle(&metadata.test_cycle_id),
@@ -193,11 +186,11 @@ pub(crate) async fn render(context: &Context, request: &ReportsCreateRequest) ->
             media_type: "text/html".into(),
             ..Default::default()
         }),
-        length,
+        length: html.len() as u64,
         sha256: digest,
         ..Default::default()
     };
-    Ok((prepared, ArchivedNativeFile { path: retained, reference }))
+    Ok((prepared, Rendered { html, reference }))
 }
 
 /* === Private Functions === */
@@ -237,10 +230,8 @@ pub(super) async fn frozen(context: &Context, execution: &str) -> Result<Option<
     Ok(report.and_then(|report| Some((report.identifier, report.file?))))
 }
 
-async fn upload(context: &Context, rendered: &ArchivedNativeFile, scope: Identifier) -> Result<FileReference> {
+async fn upload(context: &Context, rendered: &Rendered, scope: Identifier) -> Result<FileReference> {
     let metadata = rendered.reference.metadata.clone().unwrap();
-    let retained =
-        File::open(&rendered.path).map_err(|source| Error::Invalid(format!("Create Report: Reopen Its Temporary HTML: {source}")))?;
     transfer::publication(
         context,
         "Create Report",
@@ -251,7 +242,11 @@ async fn upload(context: &Context, rendered: &ArchivedNativeFile, scope: Identif
             expected_sha256: Some(rendered.reference.sha256.clone()),
             ..metadata
         },
-        |offset, data| crate::host::content::transfer::read_temporary(&retained, offset, data),
+        |offset, data| {
+            let start = offset as usize;
+            data.copy_from_slice(&rendered.html[start..start + data.len()]);
+            Ok(())
+        },
         || context.host.shutting_down(),
     )
     .await
@@ -271,7 +266,7 @@ fn sealed_cut(context: &Context, execution: &str, frontier: u64) -> ReadCut {
     }
 }
 
-fn rendered_scope(rendered: &ArchivedNativeFile) -> Result<Identifier> {
+fn rendered_scope(rendered: &Rendered) -> Result<Identifier> {
     let scope = rendered.reference.metadata.as_ref().and_then(|metadata| metadata.scope.clone()).unwrap();
     Identifier::new(scope).map_err(|source| Error::Invalid(format!("Create Report: {source}")))
 }
