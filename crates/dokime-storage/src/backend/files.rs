@@ -185,7 +185,7 @@ pub(super) fn read(state: &State, snapshot: &BackendSnapshot, file: &FileReferen
     if file.position.sequence > snapshot.at.sequence {
         return Err(invalid("file is beyond the snapshot"));
     }
-    let image = super::snapshots::read(&state.connection, snapshot)?;
+    let image = super::snapshots::read(state, snapshot)?;
     if image.scope.as_ref().is_some_and(|scope| file.metadata.scope.as_ref().is_none_or(|owner| owner.as_str() != scope)) {
         return Err(invalid("Read File: Select Content in the Retained Scope"));
     }
