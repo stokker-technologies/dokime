@@ -371,7 +371,9 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
                 1
             );
 
-            // A Sealed Deletion Replays Its Original Receipt After Restart and Invalidates Cuts.
+            // A Sealed Deletion Removes the Execution's Native Files, Replays Its Original Receipt After Restart and Invalidates Cuts.
+            let owned = super::support::native_file(&client, "owned", &retained_id, b"execution content").await?;
+            assert_eq!(client.files.read(owned.clone(), 0, 64).await?.data, b"execution content");
             let deletion = ExecutionsDeleteRequest {
                 name: retained_id.clone(),
                 request_id: "delete-capture".into(),
@@ -386,6 +388,7 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
                 )
                 .await?;
             assert!(deleted.receipt.as_ref().unwrap().completed);
+            assert!(client.files.read(owned, 0, 64).await.is_err());
             assert!(
                 executions
                     .list_with(

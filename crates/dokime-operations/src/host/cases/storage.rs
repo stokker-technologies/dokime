@@ -23,7 +23,7 @@ use arrow_array::{Array, BinaryArray, StringArray};
 use harmos_operations::storage::{
     ColumnKind, ColumnSelection, ColumnSource, GetObject, GetObjectRequest, ListColumnRows, ListColumnRowsRequest,
 };
-use harmos_operations::storage::{CompoundOutcome, DeleteScope, DeleteScopeRequest, Mutate, MutateRequest, MutationId, MutationItem};
+use harmos_operations::storage::{CompoundOutcome, Mutate, MutateRequest, MutationId, MutationItem};
 use harmos_operations::storage::{Info, InfoRequest};
 use harmos_protocol::model::{PageRequest, Position, Receipt};
 use harmos_query::arrow::ArrowBatch;
@@ -219,24 +219,7 @@ pub(crate) async fn delete(context: &Context, cycle: &str, identifier: &str, req
             after = execution;
         }
     }
-    let mutation = transfer::mutation(context, &format!("case/{identifier}/delete"), request_id).await?;
-    let mut request = DeleteScopeRequest {
-        mutation: Some(mutation),
-        scope: Scope::Case(identifier).identifier()?,
-    };
-    let response = match context.storage::<DeleteScope>(request.clone()).await {
-        Err(source) if transfer::expired(&source) => {
-            request.mutation = Some(transfer::mutation(context, &format!("case/{identifier}/delete"), request_id).await?);
-            context.storage::<DeleteScope>(request).await?
-        }
-        response => response?,
-    };
-    if matches!(response.outcome, CompoundOutcome::Conflict { .. }) {
-        return Err(Error::Conflict("Delete Case: Refresh the Case Before Deleting It".into()));
-    }
-    let mut receipt = response.receipt.ok_or_else(|| Error::Precondition("Delete Case: Return Its Durable Receipt".into()))?;
-    receipt.request_id = request_id.into();
-    Ok(receipt)
+    crate::host::storage::delete_scope(context, Scope::Case(identifier), "Delete Case", request_id).await
 }
 
 /* === Private Functions === */
