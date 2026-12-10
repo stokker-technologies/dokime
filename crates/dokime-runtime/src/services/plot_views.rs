@@ -148,7 +148,11 @@ fn plots(prefix: &str, count: usize) -> Vec<PlotRequest> {
 /// Retained View Files in the Storage Root, Not Counting Those a Retirement Deleted.
 fn views(root: &Path) -> Result<i64, Box<dyn error::Error>> {
     let database = rusqlite::Connection::open(root.join("storage.sqlite3"))?;
-    Ok(database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%' AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?)
+    Ok(database.query_row(
+        "SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%' AND id NOT IN (SELECT id FROM deleted_files)",
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /* === Tests === */
