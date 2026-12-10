@@ -108,41 +108,10 @@ struct PlotRead<'a> {
 
 /* === Public Functions === */
 
-pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
-    serve(context, request, true).await
-}
-
-/// Serve a Watch Page. Unlike a List's, a Reply That Fits One Page Retains No View: a Watch Continues Only a Reply
-/// Spanning Pages, and Its Cut Asks a Later `at` Read to Resynchronize.
-pub(super) async fn watched(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
-    serve(context, request, false).await
-}
-
-/// Serve Plot Responses at Their Cut, or at the Accepted Frontier While Their Execution Takes Data.
-pub async fn snapshots(
-    store: &Store, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str, message_bytes: Option<usize>,
-) -> Result<Vec<PlotEnvelope>> {
-    let live = requests.iter().any(|request| request.at.is_none());
-    let (store, _cancellation) = {
-        let _span = tracing::debug_span!("plot.session").entered();
-        if live { store.live_read_session()? } else { store.read_session()? }
-    };
-    batch(&store, requests, None, maximum, now_ns, epoch, message_bytes).await
-}
-
-/// Capture Complete Plot Responses at a Fixed Cut Without Live Reply Coarsening.
-pub async fn snapshots_at(
-    store: &Store, cut: &ExecutionCut, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str,
-) -> Result<Vec<PlotEnvelope>> {
-    batch(store, requests, Some(cut), maximum, now_ns, epoch, None).await
-}
-
-/* === Private Functions === */
-
-/// Serve One Page; a List Retains Every Current View So Its Cut Reads the Same Reply Again, a Watch Only a View It
-/// Continues.
+/// Serve One Page. A Reply That Fits One Page Retains No View, So Live Refreshes Never Grow Storage: Only a Reply
+/// Spanning Pages Is Continued, and Any Other Cut Asks a Later `at` Read to Resynchronize.
 #[tracing::instrument(name = "plot.operation", skip_all)]
-async fn serve(context: &Context, request: SnapshotsListRequest, listed: bool) -> Result<SnapshotsListResponse> {
+pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
     host::complete(ID, context.settings.read_timeout, async {
         views::continuation(request.page.as_ref(), request.at.as_ref())?;
         let key = format!(
@@ -177,10 +146,8 @@ async fn serve(context: &Context, request: SnapshotsListRequest, listed: bool) -
         .await?;
         let (envelopes, next_page_token) =
             views::page(saved.envelopes, &cut, request.page.as_ref(), context.settings.page_items, context.settings.message_bytes)?;
-        // A Continuation, or an `at` Read of a List's Cut, Finds the Reply Only Through Its Retained View.
-        let continued = !next_page_token.is_empty();
         if let Some(view) = view
-            && (listed || continued)
+            && !next_page_token.is_empty()
         {
             view.retain(context).instrument(tracing::debug_span!("plot.retain")).await?;
         }
@@ -195,6 +162,27 @@ async fn serve(context: &Context, request: SnapshotsListRequest, listed: bool) -
     })
     .await
 }
+
+/// Serve Plot Responses at Their Cut, or at the Accepted Frontier While Their Execution Takes Data.
+pub async fn snapshots(
+    store: &Store, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str, message_bytes: Option<usize>,
+) -> Result<Vec<PlotEnvelope>> {
+    let live = requests.iter().any(|request| request.at.is_none());
+    let (store, _cancellation) = {
+        let _span = tracing::debug_span!("plot.session").entered();
+        if live { store.live_read_session()? } else { store.read_session()? }
+    };
+    batch(&store, requests, None, maximum, now_ns, epoch, message_bytes).await
+}
+
+/// Capture Complete Plot Responses at a Fixed Cut Without Live Reply Coarsening.
+pub async fn snapshots_at(
+    store: &Store, cut: &ExecutionCut, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str,
+) -> Result<Vec<PlotEnvelope>> {
+    batch(store, requests, Some(cut), maximum, now_ns, epoch, None).await
+}
+
+/* === Private Functions === */
 
 async fn batch(
     store: &Store, requests: Vec<PlotRequest>, fixed: Option<&ExecutionCut>, maximum: usize, now_ns: i64, epoch: &str,
