@@ -53,6 +53,13 @@ class UntypedOperationTests(IsolatedAsyncioTestCase):
         self.assertFalse(hasattr(dokime_sdk.operations, "declaration"))
         self.assertTrue(all(item.id.startswith(("dokime.", "harmos.")) for item in owner.declarations().requires))
 
+    def test_no_retry_sends_one_attempt_and_leaves_declared_timeouts(self) -> None:
+        wire = OperationPolicy.no_retry()._definition()
+        self.assertEqual(wire.retries.total_attempts, 1)
+        self.assertFalse(wire.retries.HasField("initial"))
+        self.assertFalse(wire.HasField("timeout"))
+        self.assertFalse(wire.HasField("attempt_timeout"))
+
     async def test_library_failure_wording_classification_and_causes_are_preserved(self) -> None:
         owner = CallPlugin()
         transport = plugin.Context(Request(attempt=1), owner.identifier, {})

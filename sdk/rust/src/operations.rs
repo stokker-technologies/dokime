@@ -30,7 +30,7 @@ use prost_types::Timestamp;
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Message, Payload, Record, Result};
+use crate::{Message, OperationPolicy, Payload, Record, Result, RetryPolicy};
 
 /* === Constants === */
 
@@ -92,6 +92,10 @@ impl Context {
     pub async fn operation<Q: OperationInput>(&self, request: Q) -> Result<Q::Response> {
         self.inner.operation(request).await
     }
+    /// Invoke With a Per-Call Policy, Such as [`no_retry`] for Cleanup.
+    pub async fn operation_with<Q: OperationInput>(&self, request: Q, policy: OperationPolicy) -> Result<Q::Response> {
+        self.inner.operation_with(request, policy).await
+    }
     pub async fn sleep(&self, duration: Duration) -> Result<()> {
         self.inner.sleep(duration).await
     }
@@ -125,6 +129,14 @@ impl Context {
 }
 
 /* === Public Functions === */
+
+/// One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
+pub fn no_retry() -> OperationPolicy {
+    OperationPolicy {
+        retries: Some(RetryPolicy { total_attempts: 1, ..Default::default() }),
+        ..Default::default()
+    }
+}
 
 /* === Private Functions === */
 
