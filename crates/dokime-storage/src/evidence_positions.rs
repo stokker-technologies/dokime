@@ -56,18 +56,6 @@ impl Store {
     pub fn current_evidence_position(&self) -> Result<Position> {
         resolve(&*self.lock()?, None)
     }
-
-    pub fn retain_evidence_position(&self, position: &Position) -> Result<()> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        let current = resolve(&transaction, None)?;
-        if position.history != current.history || position.sequence > current.sequence {
-            return Err(Error::Invalid("Read Records: A History Was Deleted; Resynchronize".into()));
-        }
-        transaction.execute("INSERT OR IGNORE INTO evidence_reads VALUES(?1)", [position.sequence as i64])?;
-        transaction.commit()?;
-        Ok(())
-    }
 }
 
 /* === Public Functions === */
