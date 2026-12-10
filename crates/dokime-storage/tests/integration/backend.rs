@@ -19,7 +19,6 @@ mod receipt_history_reopens;
 /* === Imports === */
 
 // Standard Library Imports
-use std::fs;
 use std::io::Read;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
@@ -979,9 +978,6 @@ async fn superseded_backend_roots_are_refused_without_changing_their_values() ->
     connection.execute("UPDATE storage_meta SET value=?1 WHERE name='format'", ["dokime.scoped-objects.v1"])?;
     connection.execute("INSERT INTO storage_meta VALUES('preserved',?1)", [&prior])?;
     assert!(Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default()).is_err());
-    let execution_bytes = fs::read(root.path().join("execution.sqlite3"))?;
-    assert!(matches!(Store::open(root.path()), Err(dokime_storage::Error::Incompatible(_))));
-    assert_eq!(fs::read(root.path().join("execution.sqlite3"))?, execution_bytes);
     let saved: Vec<u8> = connection.query_row("SELECT value FROM storage_meta WHERE name='preserved'", [], |row| row.get(0))?;
     assert_eq!(saved, prior);
     Ok(())

@@ -48,8 +48,8 @@ use uuid::Uuid;
 
 // Local Imports
 use crate::telemetry::aggregates::SummaryReads;
-use crate::{Backend, StorageSettings, expressions, frozen, history, stream_windows, telemetry};
 use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, Sample, StatisticsRead, storage_defaults};
+use crate::{StorageSettings, expressions, frozen, history, stream_windows, telemetry};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::execution_outcome;
@@ -59,9 +59,14 @@ use dokime_protocol::model::origin;
 
 /* === Constants === */
 
-const APPLICATION_ID: i32 = 0x444b4e58;
+/// One Database Holds Dokime's Tables and the Native Storage Backend's.
+pub(crate) const DATABASE: &str = "storage.sqlite3";
+pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-const FORMAT_VERSION: i32 = 2;
+pub(crate) const FORMAT_VERSION: i32 = 3;
+/// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections; Either Waits
+/// This Long for the Other's Commit Before a Write Fails as Busy.
+pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /* === Macros === */
 
@@ -173,17 +178,17 @@ impl Store {
         Self::open_with(root, storage_defaults())
     }
     pub fn open_with(root: &Path, settings: StorageSettings) -> Result<Self> {
-        Backend::validate_root(root)?;
         let telemetry = telemetry::Telemetry::new(&settings)?;
         let intake = telemetry::Intake::new(settings);
         fs::create_dir_all(root)?;
-        let database = root.join("execution.sqlite3");
+        let database = root.join(DATABASE);
         let exists = database.exists();
         let occupied = fs::read_dir(root)?.collect::<io::Result<Vec<_>>>()?.iter().any(|entry| entry.file_name() != "local.lock");
         if !exists && occupied {
             return Err(Error::Incompatible(root.display().to_string()));
         }
         let mut connection = Connection::open(&database)?;
+        connection.busy_timeout(WRITER_WAIT)?;
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
         if exists {
             let identity: i32 = connection

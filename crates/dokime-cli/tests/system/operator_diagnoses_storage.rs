@@ -73,7 +73,7 @@ fn operator_diagnoses_storage() -> Result<(), Box<dyn std::error::Error>> {
             let incompatible = host._root.path().join("incompatible");
             std::fs::create_dir(&incompatible)?;
             std::fs::write(incompatible.join("local.lock"), b"")?;
-            std::fs::write(incompatible.join("execution.sqlite3"), b"incompatible database")?;
+            std::fs::write(incompatible.join("storage.sqlite3"), b"incompatible database")?;
             let before = files(&incompatible)?;
             let refused =
                 super::command().args(["doctor", "storage", "--storage", incompatible.to_str().unwrap(), "--json"]).output().await?;
