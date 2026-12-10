@@ -126,6 +126,24 @@ pub fn footprint(_: u32) -> Option<Footprint> {
     None
 }
 
+/// A File's Bytes, or Zero While It Does Not Exist.
+pub fn size(path: &Path) -> u64 {
+    fs::metadata(path).map(|metadata| metadata.len()).unwrap_or_default()
+}
+
+/// Retained Read Views Still Stored, Read Beside the Running Host; Zero When the Database Is Busy.
+pub fn views(root: &Path) -> u64 {
+    let count = || {
+        let database = rusqlite::Connection::open_with_flags(root.join("storage.sqlite3"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        database.query_row(
+            "SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%' AND id NOT IN (SELECT id FROM deleted_files)",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+    };
+    count().map_or(0, |count| count as u64)
+}
+
 /// Bytes and Files Under a Directory, Skipping Entries That Vanish Mid-Walk.
 pub fn tree(root: &Path) -> (u64, u64) {
     let mut pending = vec![root.to_path_buf()];

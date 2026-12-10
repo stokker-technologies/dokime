@@ -25,7 +25,7 @@ use super::Sample;
 
 /* === Constants === */
 
-const COLUMNS: [&str; 25] = [
+const COLUMNS: [&str; 31] = [
     "elapsed_s",
     "host_resident",
     "host_private",
@@ -51,6 +51,12 @@ const COLUMNS: [&str; 25] = [
     "execution_ms",
     "telemetry_lag_s",
     "distance_lag_s",
+    "database_bytes",
+    "wal_bytes",
+    "retained_views",
+    "document_ms",
+    "document_frames",
+    "steps_ms",
 ];
 
 const PAGE: &str = include_str!("report.html");
@@ -103,6 +109,12 @@ pub fn row(sample: &Sample) -> Vec<f64> {
         sample.execution_ms,
         lag(sample.telemetry_rows, 1000.0),
         lag(sample.distance_rows, 10.0),
+        sample.database_bytes as f64,
+        sample.wal_bytes as f64,
+        sample.retained_views as f64,
+        sample.document_ms,
+        sample.document_frames as f64,
+        sample.steps_ms,
     ]
     .into_iter()
     .chain(sample.plots.iter().copied())

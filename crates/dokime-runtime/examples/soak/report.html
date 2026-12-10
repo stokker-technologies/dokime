@@ -198,13 +198,15 @@ charts([
   ["Plot refresh", "ms per Snapshots.List of every document plot", [{ name: "300 s window", values: C.refresh_live_ms }, { name: "Whole run", values: C.refresh_all_ms }]],
   ["Statistics", "ms per Evidence.Statistics", [{ name: "Distance 10 Hz", values: C.statistics_distance_ms }, { name: "Telemetry 1 kHz", values: C.statistics_telemetry_ms }]],
   ["Whole-run refresh by plot", "ms per plot, each listed alone", Object.keys(C).filter(n => n.startsWith("plot:")).map(n => ({ name: n.slice(5).replace(/^soak\./, ""), values: C[n] }))],
-  ["Records and execution", "ms per read", [{ name: "Connection records", values: C.records_ms }, { name: "Execution", values: C.execution_ms }]],
+  ["Records and execution", "ms per read", [{ name: "Connection records", values: C.records_ms }, { name: "Execution", values: C.execution_ms }, { name: "Steps", values: C.steps_ms }]],
+  ["Document", "ms per Documents.Get of every page", [{ name: "Document", values: C.document_ms }]],
 ]);
 
 section("Ingestion and storage", "Lag is how far stored rows trail wall time; a rising line means samples are dropped or queued.");
 charts([
   ["Ingestion lag", "s behind wall time", [{ name: "Telemetry 1 kHz", values: C.telemetry_lag_s }, { name: "Distance 10 Hz", values: C.distance_lag_s }]],
-  ["Storage size", "MB", [{ name: "Storage", values: C.storage_bytes.map(MB) }]],
+  ["Storage size", "MB", [{ name: "Storage", values: C.storage_bytes.map(MB) }, { name: "Database", values: C.database_bytes.map(MB) }, { name: "Write-ahead log", values: C.wal_bytes.map(MB) }]],
+  ["Retained views", "saved read views; flat once the retention bound is reached", [{ name: "Views", values: C.retained_views }]],
   ["Storage files", "files", [{ name: "Storage", values: C.storage_files }]],
   ["Evidence counts", "records", [{ name: "Connection records", values: C.connection_records }, { name: "Log matches", values: C.log_matches }, { name: "Health events", values: C.health_events }]],
   ["Device log files", "files written by the plugin and followed by streams and observers", [{ name: "Device files", values: C.device_files }]],

@@ -46,9 +46,9 @@ use tonic::transport::{Channel, Endpoint};
 use dokime::{EvidenceScope, RecordScope, Value, record_scope};
 use dokime_client_internal::host::{PluginPlacement, PluginRemote, PluginValue};
 use dokime_client_internal::{
-    Client, ClientSettings, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState, PluginsWatchOptions,
-    RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions, SelectionPlan,
-    SelectionValues, StatusLogsListOptions,
+    Client, ClientSettings, DocumentScope, DocumentsGetOptions, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState,
+    PluginsWatchOptions, RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions,
+    SelectionPlan, SelectionValues, StatusLogsListOptions,
 };
 use dokime_operations::host::documents::plot;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
@@ -102,6 +102,9 @@ struct Sample {
     plugin: Footprint,
     storage_bytes: u64,
     storage_files: u64,
+    database_bytes: u64,
+    wal_bytes: u64,
+    retained_views: u64,
     device_files: u64,
     telemetry_rows: u64,
     distance_rows: u64,
@@ -116,6 +119,10 @@ struct Sample {
     statistics_telemetry_ms: f64,
     records_ms: f64,
     execution_ms: f64,
+    /// Every Page of the Execution's Document, as the Desktop Reads It on Each Refresh.
+    document_ms: f64,
+    document_frames: u64,
+    steps_ms: f64,
 }
 
 /* === Enums === */
@@ -242,7 +249,11 @@ async fn soak(options: Options) -> Result<()> {
         .entry
         .ok_or("Admit Plugin: Return Its Entry")?;
     ready(&client, entry).await?;
-    let (execution, streams) = admit(&client, &options).await?;
+    let (cycle, execution, streams) = admit(&client, &options).await?;
+    let scope = DocumentScope {
+        cycle_id: cycle,
+        execution_id: execution.clone(),
+    };
     let qualified = |local: &str| {
         let suffix = format!(".{local}");
         streams.iter().find(|stream| stream.ends_with(&suffix) || *stream == local).cloned().unwrap_or_else(|| local.to_owned())
@@ -269,8 +280,11 @@ async fn soak(options: Options) -> Result<()> {
             plugin: probe::footprint(plugin.id()).unwrap_or_default(),
             storage_bytes: probe::tree(&storage).0,
             storage_files: probe::tree(&storage).1,
+            database_bytes: probe::size(&storage.join("storage.sqlite3")),
+            wal_bytes: probe::size(&storage.join("storage.sqlite3-wal")),
+            retained_views: probe::views(&storage),
             device_files: probe::tree(&device).1,
-            ..read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await?
+            ..read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await?
         };
         let row = report::row(&sample);
         writeln!(csv, "{}", row.iter().map(|value| format!("{value}")).collect::<Vec<_>>().join(","))?;
@@ -349,7 +363,7 @@ async fn soak(options: Options) -> Result<()> {
     };
     fs::write(output.join("host-logs.txt"), logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n")))?;
     println!("Soak | Report Frozen; Reading the Sealed Run");
-    let sealed = read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await?;
+    let sealed = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await?;
     let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
     drop(snapshots);
     drop(client);
@@ -366,7 +380,7 @@ async fn soak(options: Options) -> Result<()> {
         let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
         let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
         let mut snapshots = SnapshotsClient::new(channel).max_decoding_message_size(placement.message_bytes.get());
-        let reopened = read(&client, &mut snapshots, &execution, &live, &all, &telemetry, &distance).await;
+        let reopened = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await;
         drop((snapshots, client));
         host.close().await?;
         let reopened = reopened?;
@@ -375,6 +389,8 @@ async fn soak(options: Options) -> Result<()> {
             "refresh_all_ms": reopened.refresh_all_ms,
             "statistics_telemetry_ms": reopened.statistics_telemetry_ms,
             "execution_ms": reopened.execution_ms,
+            "document_ms": reopened.document_ms,
+            "steps_ms": reopened.steps_ms,
         }))
     }
     .await
@@ -415,10 +431,18 @@ async fn soak(options: Options) -> Result<()> {
             "plugin_resident": after.1.resident,
             "refresh_all_ms": sealed.refresh_all_ms,
             "statistics_telemetry_ms": sealed.statistics_telemetry_ms,
+            "document_ms": sealed.document_ms,
+            "steps_ms": sealed.steps_ms,
             "telemetry_rows": sealed.telemetry_rows,
         },
         "after_restart": reopened,
-        "storage": { "bytes": storage_bytes, "files": storage_files },
+        "storage": {
+            "bytes": storage_bytes,
+            "files": storage_files,
+            "database_bytes": probe::size(&storage.join("storage.sqlite3")),
+            "wal_bytes": probe::size(&storage.join("storage.sqlite3-wal")),
+            "retained_views": probe::views(&storage),
+        },
     });
     fs::write(output.join("summary.json"), serde_json::to_string_pretty(&summary)?)?;
     fs::write(output.join("report.html"), report::html(&columns, &samples, &summary))?;
@@ -427,11 +451,12 @@ async fn soak(options: Options) -> Result<()> {
     Ok(())
 }
 
-/// Each Read the Live Page Repeats: Both Plot Refreshes, Statistics That Rank Every Row, Records and the Execution.
+/// Each Read the Live Page Repeats: Plot Refreshes, Statistics That Rank Every Row, Records, the Document, Steps and the Execution.
 async fn read(
-    client: &Client, snapshots: &mut SnapshotsClient<Channel>, execution: &str, live: &[PlotRequest], all: &[PlotRequest], telemetry: &str,
-    distance: &str,
+    client: &Client, snapshots: &mut SnapshotsClient<Channel>, document: &DocumentScope, live: &[PlotRequest], all: &[PlotRequest],
+    telemetry: &str, distance: &str,
 ) -> Result<Sample> {
+    let execution = document.execution_id.as_str();
     let scope = EvidenceScope {
         execution_id: Some(execution.into()),
         ..Default::default()
@@ -478,6 +503,20 @@ async fn read(
     let (records_ms, connection_records) = timed("List Connection Records", records(format!("{}.connection", plugin::PLUGIN))).await;
     let log_matches = records(format!("{}.device_log.match", plugin::PLUGIN)).await.unwrap_or_default();
     let (execution_ms, _) = timed("Read Execution", async { Ok(client.executions.get(execution.to_owned()).await?) }).await;
+    let (document_ms, document_frames) = timed("Read Document", async {
+        let (mut frames, mut options) = (0, DocumentsGetOptions::default());
+        loop {
+            let page = client.documents.get_with(document.clone(), "", options.clone()).await?;
+            frames += page.frames.len() as u64;
+            if page.next_page_token.is_empty() {
+                return Ok(frames);
+            }
+            options.page_token = Some(page.next_page_token);
+            options.at = page.resolved_at;
+        }
+    })
+    .await;
+    let (steps_ms, _) = timed("Read Steps", async { Ok(client.executions.steps(execution.to_owned()).await?) }).await;
     let health_events =
         client.evidence.health_events.list(Default::default()).await.map(|events| events.events.len() as u64).unwrap_or_default();
     Ok(Sample {
@@ -486,6 +525,9 @@ async fn read(
         plugin: Footprint::default(),
         storage_bytes: 0,
         storage_files: 0,
+        database_bytes: 0,
+        wal_bytes: 0,
+        retained_views: 0,
         device_files: 0,
         telemetry_rows: telemetry_rows.flatten().unwrap_or_default(),
         distance_rows: distance_rows.flatten().unwrap_or_default(),
@@ -499,6 +541,9 @@ async fn read(
         statistics_telemetry_ms,
         records_ms,
         execution_ms,
+        document_ms,
+        document_frames: document_frames.unwrap_or_default(),
+        steps_ms,
     })
 }
 
@@ -582,8 +627,8 @@ async fn ready(client: &Client, mut entry: dokime_protocol::host::PluginEntry) -
     Ok(())
 }
 
-/// Plan and Admit One Run of the Soak Template, Returning Its Execution and Frozen Streams.
-async fn admit(client: &Client, options: &Options) -> Result<(String, Vec<String>)> {
+/// Plan and Admit One Run of the Soak Template, Returning Its Cycle, Execution and Frozen Streams.
+async fn admit(client: &Client, options: &Options) -> Result<(String, String, Vec<String>)> {
     let number = |value: f64| SelectionValues {
         values: vec![Value { kind: Some(value::Kind::Number(value)) }],
     };
@@ -626,13 +671,13 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, Vec<String
         ..Default::default()
     };
     let cycle = client.cycles.create(origins, metadata, true, String::new()).await?.cycle.ok_or("Admit Soak: Return the Cycle")?.cycle_id;
-    let executions = client.executions.list(cycle, Default::default(), Default::default(), Default::default()).await?;
+    let executions = client.executions.list(cycle.clone(), Default::default(), Default::default(), Default::default()).await?;
     let execution = executions
         .executions
         .into_iter()
         .find_map(|execution| execution.summary.map(|summary| summary.execution_id))
         .ok_or("Admit Soak: Return the Execution")?;
-    Ok((execution, streams))
+    Ok((cycle, execution, streams))
 }
 
 fn plot_placement(endpoint: &str) -> dokime_protocol::host::plugin_placement::Kind {
