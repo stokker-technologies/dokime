@@ -14,27 +14,17 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    collections::BTreeSet,
-    fs,
-    io::{self, BufReader, Cursor},
-    path::{Path, PathBuf},
-    result,
-};
+use std::{collections::BTreeSet, io::Cursor, result};
 
 // Third Party Imports
 use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StringArray, TimestampNanosecondArray, UInt64Array};
-use arrow_ipc::{
-    reader::{FileReader, StreamReader},
-    writer::StreamWriter,
-};
+use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use harmos_query::columnar::{self, ColumnKind, ColumnSource, ScanEvidence};
 use rusqlite::{Connection, OptionalExtension, params};
-use uuid::Uuid;
 
 // Local Imports
 use super::*;
-use crate::ipc::{self, BatchIndex, Projection, Writer};
+use crate::ipc::{self, BatchIndex, Projection};
 
 /* === Constants === */
 
@@ -108,26 +98,22 @@ pub(super) fn store(connection: &Connection, source: &ColumnSource, batch: &Reco
 fn store_chunk(connection: &Connection, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
     let flat = columnar::flatten(batch)?;
     let positions = positions(&flat)?;
-    let directory = directory(connection)?;
-    fs::create_dir_all(&directory).map_err(io)?;
-    let filename = format!("{}.arrow", Uuid::now_v7());
-    let path = directory.join(&filename);
-    let mut writer = Writer::create(&path, batch.schema()).map_err(product)?;
-    let block = writer.append(batch).map_err(product)?;
-    writer.finish().map_err(product)?;
-    drop(writer);
-    ipc::sync_parent(&path).map_err(product)?;
-    // The Compressed File Is Synced Before Its Catalog Entry Can Commit.
+    // Chunks Live in the Catalog Itself, so a Write Creates No File and Commits or Rolls Back With Its Rows.
+    let schema = ipc(&RecordBatch::new_empty(batch.schema()))?;
+    connection.execute("INSERT OR IGNORE INTO arrow_schemas(data) VALUES(?1)", [&schema]).map_err(db)?;
+    let schema: i64 = connection.query_row("SELECT id FROM arrow_schemas WHERE data=?1", [&schema], |row| row.get(0)).map_err(db)?;
+    let (data, block) = ipc::encode(&batch.schema(), batch).map_err(product)?.into_message();
     connection
         .execute(
-            "INSERT INTO arrow_chunks(source,first,last,rows,file,block) VALUES(?1,?2,?3,?4,?5,?6)",
+            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,data) VALUES(?1,?2,?3,?4,?5,?6,?7)",
             params![
                 text(source)?,
                 integer(positions.value(0))?,
                 integer(positions.value(batch.num_rows() - 1))?,
                 batch.num_rows() as i64,
-                filename,
-                encode(&block)?
+                schema,
+                encode(&block)?,
+                data
             ],
         )
         .map_err(db)?;
@@ -159,33 +145,18 @@ fn store_chunk(connection: &Connection, source: &ColumnSource, batch: &RecordBat
     Ok(())
 }
 
-pub(super) fn directory(connection: &Connection) -> Result<PathBuf> {
-    let path = connection.path().ok_or_else(|| invalid("Open Arrow: Use a Durable Catalog Path"))?;
-    let path = Path::new(path);
-    Ok(path.with_extension("arrow"))
-}
-
 pub(super) fn read_chunk(connection: &Connection, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
-    let (filename, block): (String, Vec<u8>) = connection
-        .query_row("SELECT file,block FROM arrow_chunks WHERE id=?1", [chunk], |row| Ok((row.get(0)?, row.get(1)?)))
+    let (schema, block, data): (Vec<u8>, Vec<u8>, Vec<u8>) = connection
+        .query_row("SELECT s.data,c.block,c.data FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1", [chunk], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
         .map_err(db)?;
-    let block = decode::<BatchIndex>(&block)?;
-    if Path::new(&filename).components().count() != 1 {
-        return Err(incompatible());
-    }
-    let mut file = BufReader::new(fs::File::open(directory(connection)?.join(filename)).map_err(io)?);
-    let schema = FileReader::try_new(&mut file, None)
-        .map_err(|source| Error::backend("Read Arrow Schema", BackendFailure::Corrupt, source))?
-        .schema();
-    let projection = Projection::new(schema, metadata, values).map_err(product)?;
-    ipc::read_query_batch(&mut file, &block, &projection, maximum).map_err(product)
+    let projection = Projection::new(from_ipc(&schema)?.schema(), metadata, values).map_err(product)?;
+    ipc::decode_message(data, &decode::<BatchIndex>(&block)?, &projection, maximum).map_err(product)
 }
 
-fn io(source: io::Error) -> Error {
-    Error::backend("Access Arrow Stream", BackendFailure::Permanent, source)
-}
 fn product(source: crate::Error) -> Error {
-    Error::backend("Process Arrow Stream", BackendFailure::Corrupt, source)
+    Error::backend("Process Arrow Chunk", BackendFailure::Corrupt, source)
 }
 
 pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, cancel: &Cancellation, history: bool) -> Result<ArrowPage> {
@@ -411,29 +382,6 @@ pub(super) fn from_ipc(data: &[u8]) -> Result<RecordBatch> {
         return Err(incompatible());
     }
     Ok(batch)
-}
-
-pub(super) fn collect_orphans(connection: &Connection) -> Result<()> {
-    let directory = directory(connection)?;
-    if !directory.exists() {
-        return Ok(());
-    }
-    let mut query = connection.prepare("SELECT file FROM arrow_chunks").map_err(db)?;
-    let referenced =
-        query.query_map([], |row| row.get::<_, String>(0)).map_err(db)?.collect::<result::Result<BTreeSet<_>, _>>().map_err(db)?;
-    for entry in fs::read_dir(&directory).map_err(io)? {
-        let entry = entry.map_err(io)?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let owned = name.strip_suffix(".arrow").is_some_and(|id| Uuid::parse_str(id).is_ok());
-        if !owned || referenced.contains(&name) {
-            continue;
-        }
-        if !entry.file_type().map_err(io)?.is_file() {
-            return Err(invalid("Collect Arrow Garbage: Expected an Owned Regular File"));
-        }
-        fs::remove_file(entry.path()).map_err(io)?;
-    }
-    Ok(())
 }
 
 /* === Private Functions === */

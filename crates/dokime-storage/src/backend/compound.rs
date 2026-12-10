@@ -149,7 +149,6 @@ pub(super) fn commit(
         tx.execute_batch("ROLLBACK TO compound_effects").map_err(db)?;
     }
     tx.execute_batch("RELEASE compound_effects").map_err(db)?;
-    let refused = matches!(outcome, CompoundOutcome::Conflict { .. });
     let receipt = header.complete(MutationValue::Compound(CompoundReceipt { position: position.clone(), outcome }));
     save_mutation_receipt(&tx, &receipt)?;
     rows::save(&tx, position.sequence)?;
@@ -157,8 +156,6 @@ pub(super) fn commit(
     tx.commit().map_err(db)?;
     if items.iter().any(|item| matches!(item, CompoundWrite::Scope { .. })) {
         reclaim(state)?;
-    } else if refused {
-        columns::collect_orphans(&state.connection)?;
     }
     Ok(receipt)
 }
@@ -285,8 +282,7 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         }
     }
     tx.commit().map_err(db)?;
-    files::reclaim(state)?;
-    columns::collect_orphans(&state.connection)
+    files::reclaim(state)
 }
 
 /* === Private Functions === */
