@@ -290,6 +290,15 @@ TEST_CASE("Retry Policies Require Positive Backoff Before Composition") {
   REQUIRE_THROWS_AS(echo.policy(policy), invalid_argument);
 }
 
+TEST_CASE("No Retry Sends One Attempt Without Overriding Timeouts") {
+  using dokime::operations::OperationPolicy;
+  const auto policy = dokime::operations::detail::encode_policy(OperationPolicy::no_retry());
+  REQUIRE(policy.retries().total_attempts() == 1);
+  REQUIRE_FALSE(policy.retries().has_initial());
+  REQUIRE_FALSE(policy.has_timeout());
+  REQUIRE_FALSE(dokime::operations::detail::encode_policy(OperationPolicy{}).has_retries());
+}
+
 TEST_CASE("Typed Settings Preserve Signed Durations and Inclusive Bounds") {
   class ClockSettings : public Settings {
   public:

@@ -133,6 +133,13 @@ pub struct RecordsQuery<'a, T: Payload> {
     step: String,
 }
 
+/// A Pending Operation Call; Await It to Invoke the Operation.
+pub struct OperationCall<'a, Q> {
+    context: &'a Context,
+    request: Q,
+    policy: Option<OperationPolicy>,
+}
+
 /* === Enums === */
 
 #[derive(Clone)]
@@ -370,7 +377,7 @@ impl Context {
         T::from_value(value).map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
     }
 
-    pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
+    pub(crate) async fn request_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
             Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
             Transport::Local(local) => {
@@ -379,9 +386,13 @@ impl Context {
             }
         }
     }
-    pub async fn operation<Q: OperationInput>(&self, request: Q) -> Result<Q::Response> {
+    /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)` First.
+    pub fn operation<Q: OperationInput>(&self, request: Q) -> OperationCall<'_, Q> {
+        OperationCall { context: self, request, policy: None }
+    }
+    async fn call<Q: OperationInput>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation(request).await?),
+            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy).await?),
             Transport::Local(_) => Err(Error::failure(
                 ::harmos::Classification::Refused,
                 "testing_host_unsupported",
@@ -409,7 +420,7 @@ impl Context {
             Transport::Harmos(transport) => transport.sleep(duration).await,
             Transport::Local(_) => {
                 let duration = duration.try_into().map_err(|error| Error::Invalid(format!("Sleep: Invalid Duration: {error}")))?;
-                self.operation_with(TimeSleepRequest { duration: Some(duration) }, None).await?;
+                self.request_with(TimeSleepRequest { duration: Some(duration) }, None).await?;
                 Ok(())
             }
         }
@@ -418,7 +429,7 @@ impl Context {
         match &self.transport {
             Transport::Harmos(transport) => transport.now().await,
             Transport::Local(_) => self
-                .operation_with(TimeGetRequest {}, None)
+                .request_with(TimeGetRequest {}, None)
                 .await?
                 .now
                 .ok_or_else(|| Error::Invalid("Get Host Time: Supply the Current Time".into())),
@@ -549,7 +560,7 @@ impl Context {
     }
     pub async fn record_with<T: Payload>(&self, record: &Record<T>, value: T, options: RecordAppendOptions) -> Result<u64> {
         let kind = self.resolve(record.identifier())?;
-        self.operation_with(
+        self.request_with(
             RecordsAppendRequest {
                 execution: self.execution_id().into(),
                 kind,
@@ -582,7 +593,7 @@ impl Context {
     ) -> Result<StatisticsSnapshot> {
         let step = step.into();
         let response = self
-            .operation_with(
+            .request_with(
                 EvidenceStatisticsRequest {
                     stream: self.case_stream(stream.as_ref())?,
                     field: field.into(),
@@ -621,7 +632,7 @@ impl Context {
         self.log_with(severity, message, LogAppendOptions::default()).await
     }
     pub async fn log_with(&self, severity: Severity, message: impl Into<String>, options: LogAppendOptions) -> Result<()> {
-        self.operation_with(
+        self.request_with(
             LogsAppendRequest {
                 execution: self.execution_id().into(),
                 severity: severity as i32,
@@ -763,7 +774,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
     async fn read(&self, limit: u32) -> Result<RecordsListResponse> {
         let step = if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? };
         self.context
-            .operation_with(
+            .request_with(
                 RecordsListRequest {
                     record_type: self.context.resolve(self.record.identifier())?,
                     step,
@@ -795,7 +806,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
         loop {
             let page = self
                 .context
-                .operation_with(
+                .request_with(
                     RecordsListRequest {
                         record_type: self.context.resolve(self.record.identifier())?,
                         step: step.clone(),
@@ -836,6 +847,26 @@ impl Drop for EndExecution {
         }
         drop(executions);
         self.execution.clear().expect("Execution Resource Store Poisoned");
+    }
+}
+
+impl<Q> OperationCall<'_, Q> {
+    /// Override the Callee's Declared Policy for This Call Only; Fields Left Unset Keep the Declared Values.
+    pub fn policy(mut self, policy: OperationPolicy) -> Self {
+        self.policy = Some(policy);
+        self
+    }
+}
+
+impl<'a, Q: OperationInput + 'a> future::IntoFuture for OperationCall<'a, Q>
+where
+    Q::Response: 'a,
+{
+    type Output = Result<Q::Response>;
+    type IntoFuture = FutureResult<'a, Q::Response>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(self.context.call(self.request, self.policy))
     }
 }
 

@@ -4,10 +4,12 @@ using Google.Protobuf.WellKnownTypes;
 
 namespace Dokime.Operations;
 
-public sealed record RetryPolicy(uint TotalAttempts, TimeSpan Initial, TimeSpan? Maximum = null, bool DeterministicJitter = false)
+public sealed record RetryPolicy(uint TotalAttempts, TimeSpan Initial = default, TimeSpan? Maximum = null, bool DeterministicJitter = false)
 {
   internal Harmos.RetryPolicy ToWire()
   {
+    if (TotalAttempts == 1)
+      return new Harmos.RetryPolicy { TotalAttempts = 1 };
     if (TotalAttempts == 0 || Initial <= TimeSpan.Zero || Maximum < Initial)
       throw new ArgumentException("Declare Retry Policy: Supply Positive Attempts and Backoff with Maximum at Least Initial");
     return new Harmos.RetryPolicy { TotalAttempts = TotalAttempts, Initial = Duration.FromTimeSpan(Initial), Maximum = Maximum is null ? null : Duration.FromTimeSpan(Maximum.Value), DeterministicJitter = DeterministicJitter };
@@ -16,6 +18,9 @@ public sealed record RetryPolicy(uint TotalAttempts, TimeSpan Initial, TimeSpan?
 
 public sealed record OperationPolicy(TimeSpan? Timeout = null, RetryPolicy? Retries = null)
 {
+  // One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
+  public static OperationPolicy NoRetry { get; } = new(Retries: new RetryPolicy(1));
+
   internal Harmos.OperationPolicy ToWire()
   {
     if (Timeout <= TimeSpan.Zero)
