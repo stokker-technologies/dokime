@@ -101,7 +101,7 @@ impl Store {
         Ok(())
     }
     pub fn cut(&self, execution: &str) -> Result<ExecutionCut> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let (state, payload, seal): (i32, Vec<u8>, Vec<u8>) = connection
             .query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
@@ -145,7 +145,7 @@ impl Store {
         })
     }
     pub fn evidence_page(&self, execution: &str, after: u64, through: u64, limit: NonZeroUsize) -> Result<Vec<Evidence>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection
             .prepare("SELECT payload FROM evidence WHERE execution=?1 AND position>?2 AND position<=?3 ORDER BY position LIMIT ?4")?;
         let bytes = statement
@@ -157,7 +157,7 @@ impl Store {
     }
     /// The Execution's Distinct Evidence Kinds, Skipped Through the Kind Index Without Walking Its Evidence.
     pub fn evidence_kinds(&self, execution: &str) -> Result<Vec<String>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare(
             "WITH RECURSIVE kinds(kind) AS (SELECT MIN(kind) FROM evidence WHERE execution=?1
                 UNION ALL SELECT (SELECT MIN(kind) FROM evidence WHERE execution=?1 AND kind>kinds.kind) FROM kinds WHERE kind IS NOT NULL)
@@ -169,7 +169,7 @@ impl Store {
     pub fn evidence_page_of_kind(
         &self, execution: &str, kind: &str, after: u64, through: u64, limit: NonZeroUsize,
     ) -> Result<Vec<Evidence>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare_cached(
             "SELECT payload FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND kind=?2 AND position>?3 AND position<=?4 ORDER BY position LIMIT ?5",
         )?;
@@ -182,7 +182,7 @@ impl Store {
     }
     /// The Execution's Evidence of `kinds` Through `through` in Position Order, Read Through the Kind Index.
     pub fn evidence_of_kinds(&self, execution: &str, kinds: &[&str], through: u64) -> Result<Vec<Evidence>> {
-        let connection = self.lock()?;
+        let connection = self.reader()?;
         let mut statement = connection.prepare(&format!(
             "SELECT payload FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND position<=?2 AND kind IN ({}) ORDER BY position",
             vec!["?"; kinds.len()].join(",")

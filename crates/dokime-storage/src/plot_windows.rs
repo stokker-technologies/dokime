@@ -149,7 +149,7 @@ impl Store {
     fn boolean_window(&self, window: NumericWindow<'_>) -> Result<bool> {
         let field = FieldPath::from(format!("values.{}", window.field).as_str());
         if !self.has_projection(window)? {
-            let codec = self.codec(&*self.lock()?, window.execution, window.stream)?;
+            let codec = self.codec(&*self.reader()?, window.execution, window.stream)?;
             return Ok(field.field(codec.schema.as_ref())?.data_type() == &DataType::Boolean);
         }
         let mut boolean = false;
@@ -238,7 +238,7 @@ impl Store {
     /// A Sealed Field's Exact Full-Range Ranks, Ranked Once; None While Its Execution Is Open.
     fn sealed_ranks(&self, window: NumericWindow<'_>) -> Result<Option<Ranks>> {
         let sealed =
-            self.lock()?.query_row("SELECT state=2 FROM executions WHERE id=?1", [window.execution], |row| row.get(0)).optional()?;
+            self.reader()?.query_row("SELECT state=2 FROM executions WHERE id=?1", [window.execution], |row| row.get(0)).optional()?;
         if sealed != Some(true) {
             return Ok(None);
         }
@@ -249,7 +249,7 @@ impl Store {
         // A Field Ranked by Another Reader Is Awaited, Never Ranked Twice; the Store Lock Is Not Held Meanwhile.
         let mut ranked = shared.lock().map_err(|_| failed())?;
         if ranked.is_none() {
-            *ranked = self.lock()?.query_row("SELECT payload FROM administration WHERE id=?1", [&key], |row| row.get(0)).optional()?;
+            *ranked = self.reader()?.query_row("SELECT payload FROM administration WHERE id=?1", [&key], |row| row.get(0)).optional()?;
         }
         if ranked.is_none() {
             // One Pass Over the Whole Field Gains Nothing From Retaining Its Source Blocks for Later Readers.

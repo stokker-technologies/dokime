@@ -77,7 +77,6 @@ impl Store {
             .execute("DELETE FROM administration WHERE substr(id,1,length(?1))=?1", [crate::plot_windows::ranks_prefix(execution)])?;
         transaction.execute("DELETE FROM record_fields WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM reports WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM read_positions WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM resource_requests WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM resource_values WHERE execution=?1", [execution])?;
         let removed = crate::store::Tally::read(&transaction, Some(execution))?;
@@ -94,7 +93,6 @@ impl Store {
         transaction.execute("DELETE FROM executions WHERE id=?1", [execution])?;
         transaction.execute("INSERT INTO deletions VALUES (?1,?2,?3,?4)", params![request, execution, seal, response.encode_to_vec()])?;
         // A Global Evidence Cut Cannot Silently Lose a Deleted History.
-        transaction.execute("DELETE FROM evidence_reads", [])?;
         let history = History {
             store: self.identity.to_string(),
             epoch: uuid::Uuid::now_v7().to_string(),
