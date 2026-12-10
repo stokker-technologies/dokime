@@ -48,7 +48,7 @@ pub async fn handle(context: &Context, request: ExecutionsDeleteRequest) -> Resu
         let response = match context.host.store().deleted_execution(&request.request_id, &request.name)? {
             Some(response) => response,
             None => {
-                let execution = crate::host::execution_state::detail(context, &request.name)?;
+                let execution = crate::host::execution_state::detail(context, &request.name).await?;
                 let cut = context.host.store().cut(&request.name)?;
                 let response = ExecutionsDeleteResponse {
                     execution: Some(execution),

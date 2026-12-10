@@ -120,12 +120,12 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
                 context.host.start_existing(&binding.execution_id, ExecutionMode::Automatic).await?;
             }
         }
+        let mut executions = Vec::with_capacity(request.executions.len());
+        for binding in &request.executions {
+            executions.push(execution_state::detail(context, &binding.execution_id).await?);
+        }
         Ok(ExecutionsCreateResponse {
-            executions: request
-                .executions
-                .iter()
-                .map(|binding| execution_state::detail(context, &binding.execution_id))
-                .collect::<Result<Vec<_>>>()?,
+            executions,
             receipt: Some(views::receipt(context, &request.request_id)?),
         })
     })

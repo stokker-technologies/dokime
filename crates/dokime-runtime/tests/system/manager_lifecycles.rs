@@ -42,7 +42,7 @@ use dokime_protocol::host::{
 };
 use dokime_runtime::{Host, services};
 use dokime_storage::ExecutionState;
-use dokime_storage::Store;
+use sha2::{Digest, Sha256};
 
 /* === Constants === */
 
@@ -211,7 +211,7 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
                 super::support::answer(&host, &execution, prompt)?;
                 cycle.wait().await?;
                 assert_eq!(host.execution(&execution)?.execution.termination, termination as i32);
-                let mut reports = host.reports(&execution)?;
+                let mut reports = host.reports(&execution).await?;
                 assert_eq!(reports.len(), 1, "Freeze One Report for {termination:?}");
                 frozen.push((execution, reports.remove(0)));
             }
@@ -225,7 +225,6 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
             let mut reports = ReportsClient::connect(endpoint.clone()).await?;
             let mut evidence = EvidenceClient::connect(endpoint.clone()).await?;
             let mut files = FilesClient::connect(endpoint).await?;
-            let store = Store::open(root.path())?;
             for (execution, report) in &frozen {
                 let download = ReportsCreateRequest {
                     subject: Some(ReportSubject {
@@ -237,7 +236,9 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
                 let downloaded = reports.create(download.clone()).await?.into_inner();
                 assert_eq!(downloaded.report.unwrap().identifier, report.identifier);
                 let file = downloaded.file.unwrap();
-                assert_eq!(read(&mut files, file.clone()).await?, report.html);
+                assert_eq!(Some(&file), report.file.as_ref());
+                let html = read(&mut files, file.clone()).await?;
+                assert_eq!(Sha256::digest(&html).as_slice(), file.sha256);
                 let publish = ReportsPublishRequest {
                     subject: download.subject.clone(),
                     name: file.metadata.as_ref().unwrap().id.clone(),
@@ -253,10 +254,10 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
                 };
                 let archive = evidence.archive(request.clone()).await?.into_inner().file.unwrap();
                 assert_eq!(evidence.archive(request).await?.into_inner().file.unwrap(), archive);
-                let mut html = Vec::new();
-                ZipArchive::new(Cursor::new(read(&mut files, archive).await?))?.by_name("report.html")?.read_to_end(&mut html)?;
-                assert_eq!(html, report.html);
-                assert_eq!(store.reports(execution)?, vec![report.clone()]);
+                let mut archived = Vec::new();
+                ZipArchive::new(Cursor::new(read(&mut files, archive).await?))?.by_name("report.html")?.read_to_end(&mut archived)?;
+                assert_eq!(archived, html);
+                assert_eq!(server.host().reports(execution).await?, vec![report.clone()]);
 
                 // Shutdown Closes Admission and Preserves the Frozen Report
                 if execution == &frozen[2].0 {
@@ -265,10 +266,9 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
                     break;
                 }
             }
-            drop(store);
             let host = Host::open(root.path(), settings, super::support::service_settings()).await?;
             for (execution, report) in &frozen {
-                assert_eq!(host.reports(execution)?, vec![report.clone()]);
+                assert_eq!(host.reports(execution).await?, vec![report.clone()]);
             }
             host.shutdown().await?;
             Ok::<_, Box<dyn Error>>(())

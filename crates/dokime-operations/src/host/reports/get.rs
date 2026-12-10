@@ -18,7 +18,6 @@
 // Standard Library Imports
 
 // Third Party Imports
-use harmos_protocol::model::FileReference;
 use harmos_runtime::Identifier;
 use prost::Message;
 
@@ -112,12 +111,11 @@ pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<Rep
                 Some(Kind::Execution(execution)) => Some(execution),
                 _ => None,
             };
-            let report = execution
-                .map(|execution| context.host.store().reports(execution))
-                .transpose()?
-                .unwrap_or_default()
-                .into_iter()
-                .find(|report| request.name.is_empty() || report.identifier == request.name);
+            let reports = match execution {
+                Some(execution) => super::published::verified(context, execution).await?,
+                None => Vec::new(),
+            };
+            let report = reports.into_iter().find(|report| request.name.is_empty() || report.identifier == request.name);
             let Some(report) = report else {
                 let reference = temporary.ok_or_else(|| {
                     Error::NotFound(
@@ -140,13 +138,7 @@ pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<Rep
                     resolved_at: None,
                 });
             };
-            let key = format!("published-report/{}", report.identifier);
-            let (reference, revision) = administration::message::<FileReference>(context, &key).await?;
-            if revision.is_empty() {
-                return Err(Error::NotFound(
-                    "Get Report: Use Download Report to Create and Save a Report First (Reports/Create for API Clients)".into(),
-                ));
-            }
+            let reference = report.file.clone().ok_or_else(|| Error::Precondition("Get Report: Restore Its Published File".into()))?;
             let execution = execution.unwrap();
             let cut = context.host.store().metadata(execution)?;
             Ok(ReportsGetResponse {

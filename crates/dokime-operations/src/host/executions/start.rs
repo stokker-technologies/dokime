@@ -60,7 +60,7 @@ pub async fn handle(context: &Context, request: ExecutionsStartRequest) -> Resul
             context.host.start_existing(&request.name, mode).await?;
         }
         Ok(ExecutionsStartResponse {
-            execution: Some(crate::host::execution_state::detail(context, &request.name)?),
+            execution: Some(crate::host::execution_state::detail(context, &request.name).await?),
             receipt: Some(crate::host::views::receipt(context, &request.request_id)?),
         })
     })
