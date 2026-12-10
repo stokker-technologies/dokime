@@ -49,7 +49,7 @@ use uuid::Uuid;
 // Local Imports
 use crate::telemetry::aggregates::SummaryReads;
 use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, Sample, StatisticsRead, storage_defaults};
-use crate::{StorageSettings, expressions, frozen, history, stream_windows, telemetry};
+use crate::{StorageSettings, expressions, frozen, stream_windows, telemetry};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::execution_outcome;
@@ -63,7 +63,7 @@ use dokime_protocol::model::origin;
 pub(crate) const DATABASE: &str = "storage.sqlite3";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 3;
+pub(crate) const FORMAT_VERSION: i32 = 4;
 /// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
@@ -216,7 +216,6 @@ impl Store {
                 CREATE INDEX record_fields_time ON record_fields(execution,record,field,source_ns,position);
                 CREATE TABLE cycles(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
                 CREATE TABLE bindings(execution TEXT PRIMARY KEY REFERENCES executions(id), case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
-                CREATE TABLE cycle_history(sequence INTEGER PRIMARY KEY AUTOINCREMENT, cycle TEXT NOT NULL, execution TEXT NOT NULL, payload BLOB NOT NULL);
                 CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);
                 CREATE TABLE reports(execution TEXT NOT NULL REFERENCES executions(id), id TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,id));
                 CREATE TABLE read_positions(execution TEXT NOT NULL REFERENCES executions(id), position INTEGER NOT NULL, PRIMARY KEY(execution,position));
@@ -557,8 +556,6 @@ impl Store {
         transaction.execute("UPDATE executions SET payload=?2 WHERE id=?1", params![execution, value.encode_to_vec()])?;
         let digest = digest(&transaction, execution)?;
         transaction.execute("UPDATE executions SET state=2,seal=?2 WHERE id=?1", params![execution, digest])?;
-        let cycle: String = transaction.query_row("SELECT cycle FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
-        history::capture_cycle(&transaction, &cycle, execution)?;
         transaction.commit()?;
         self.verified
             .lock()

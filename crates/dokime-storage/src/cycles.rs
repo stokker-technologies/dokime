@@ -101,7 +101,6 @@ impl Store {
             "INSERT INTO cycles VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
             params![cycle.cycle_id, cycle.encode_to_vec()],
         )?;
-        crate::history::capture_cycle(&transaction, &cycle.cycle_id, "")?;
         let saved = CycleRequest {
             fingerprint: request.encode_to_vec(),
             response: Some(response.clone()),
@@ -128,14 +127,10 @@ impl Store {
         ))
     }
     pub fn save_cycle(&self, cycle: &CycleSummary) -> Result<()> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        transaction.execute(
+        self.lock()?.execute(
             "INSERT INTO cycles VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
             params![cycle.cycle_id, cycle.encode_to_vec()],
         )?;
-        crate::history::capture_cycle(&transaction, &cycle.cycle_id, "")?;
-        transaction.commit()?;
         Ok(())
     }
     pub fn client_cycle(&self, id: &str) -> Result<Option<CycleSummary>> {
