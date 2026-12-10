@@ -20,7 +20,7 @@ mod receipt_history_reopens;
 
 // Standard Library Imports
 use std::fs;
-use std::io::{self, Read};
+use std::io::Read;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 use std::{error, result, time::Duration};
@@ -288,10 +288,6 @@ async fn administration_prefix_matches_full_scan_at_a_retained_cut_without_rejec
 
     // Push the Same Selection into the Durable Key Column.
     for prefix in prefixes.into_iter().chain(["absent/"]) {
-        // An Absent Prefix Must Work Even When No Payload File Can Be Opened.
-        if prefix == "absent/" {
-            fs::rename(root.path().join("storage.arrow"), root.path().join("held.arrow"))?;
-        }
         scan.after = None;
         scan.predicate = Some(ColumnPredicate {
             column: "_storage.item".into(),
@@ -336,9 +332,6 @@ async fn administration_prefix_matches_full_scan_at_a_retained_cut_without_rejec
         assert_eq!(selected_payloads, expected.len() * 3);
         assert!(selected_payloads < baseline_payloads);
         assert_eq!(snapshot.at, at);
-        if prefix == "absent/" {
-            fs::rename(root.path().join("held.arrow"), root.path().join("storage.arrow"))?;
-        }
     }
 
     // Reject the Wrong Column Kind Before Reading Any Payload.
@@ -594,10 +587,10 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let connection = Connection::open(root.path().join("storage.sqlite3"))?;
     let deleted_chunks = {
         let mut query = connection.prepare(
-            "SELECT file FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_rows r
-             WHERE r.kind=3 AND r.scope=?1 AND r.position BETWEEN c.first AND c.last)",
+            "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r
+             WHERE r.scope=?1 AND r.first<=c.last AND r.last>=c.first)",
         )?;
-        query.query_map([scope.as_str()], |row| row.get::<_, String>(0))?.collect::<result::Result<Vec<_>, _>>()?
+        query.query_map([scope.as_str()], |row| row.get::<_, i64>(0))?.collect::<result::Result<Vec<_>, _>>()?
     };
     let proof = ScopeFixture {
         scope: scope.clone(),
@@ -699,8 +692,10 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let connection = Connection::open(root.path().join("storage.sqlite3"))?;
     let chunks: i64 = connection.query_row("SELECT count(*) FROM storage_file_chunks WHERE id='scoped-file'", [], |row| row.get(0))?;
     assert_eq!(chunks, 0);
-    for file in deleted_chunks {
-        assert!(!root.path().join("storage.arrow").join(file).exists());
+    assert!(!deleted_chunks.is_empty());
+    for first in deleted_chunks {
+        let kept: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM arrow_chunks WHERE first=?1)", [first], |row| row.get(0))?;
+        assert!(!kept);
     }
 
     // Replay the Original Receipt After Both Backend Sessions Reopen.
@@ -1457,8 +1452,11 @@ async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResu
         bytes: limits().bytes,
     };
     assert_eq!(reopened.primary.list_samples(&snapshot, &selection(&schema.key, "first")?, page).await?, expected);
-    let files = fs::read_dir(root.path().join("storage.arrow"))?.collect::<io::Result<Vec<_>>>()?;
-    assert_eq!(files.len(), 1);
+    // The Refused Write Left Nothing Behind: One Chunk, Kept in the Catalog, and No Arrow File.
+    let chunks: i64 =
+        Connection::open(root.path().join("storage.sqlite3"))?.query_row("SELECT count(*) FROM arrow_chunks", [], |row| row.get(0))?;
+    assert_eq!(chunks, 1);
+    assert!(!root.path().join("storage.arrow").exists());
     reopened.primary.delete_snapshot(&snapshot).await?;
     reopened.primary.delete_session().await?;
     Ok(())

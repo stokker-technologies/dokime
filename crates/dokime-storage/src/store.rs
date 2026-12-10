@@ -60,6 +60,8 @@ use dokime_protocol::model::origin;
 /* === Constants === */
 
 const APPLICATION_ID: i32 = 0x444b4e58;
+/// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
+const FORMAT_VERSION: i32 = 2;
 
 /* === Macros === */
 
@@ -188,90 +190,18 @@ impl Store {
                 .query_row("PRAGMA application_id", [], |row| row.get(0))
                 .map_err(|error| Error::Incompatible(error.to_string()))?;
             let version: i32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if identity != APPLICATION_ID || version != 1 {
-                return Err(Error::Incompatible(root.display().to_string()));
-            }
-            let mut statement =
-                connection.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")?;
-            let mut tables = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<result::Result<Vec<_>, _>>()?;
-            // Preserve Superseded Journals; Refuse Only Roots With Undecodable Runtime State.
-            for table in ["commands", "notes"] {
-                if tables.iter().any(|name| name == table) {
-                    let occupied: bool = connection.query_row(&format!("SELECT EXISTS(SELECT 1 FROM {table})"), [], |row| row.get(0))?;
-                    if occupied {
-                        return Err(Error::Incompatible(root.display().to_string()));
-                    }
-                    tables.retain(|name| name != table);
-                }
-            }
-            if tables
-                != [
-                    "administration",
-                    "attempts",
-                    "bindings",
-                    "cycle_history",
-                    "cycles",
-                    "deletions",
-                    "evidence",
-                    "evidence_reads",
-                    "executions",
-                    "read_positions",
-                    "record_fields",
-                    "reports",
-                    "resource_requests",
-                    "resource_values",
-                    "streams",
-                    "telemetry_batches",
-                    "telemetry_files",
-                    "telemetry_garbage",
-                    "telemetry_previews",
-                ]
-            {
-                return Err(Error::Incompatible(root.display().to_string()));
-            }
-            let response_column: bool =
-                connection
-                    .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('deletions') WHERE name='response')", [], |row| row.get(0))?;
-            let evidence_kind: bool =
-                connection
-                    .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('evidence') WHERE name='kind')", [], |row| row.get(0))?;
-            let evidence_owners: bool = connection.query_row(
-                "SELECT COUNT(*)=2 FROM pragma_table_info('evidence') WHERE name IN ('cycle','ordinal')",
-                [],
-                |row| row.get(0),
-            )?;
-            // A Root Written Before Evidence Named Its Cycle and Ordinal Gains Both Once, So Its Records Read Like New Ones.
-            if evidence_kind && !evidence_owners {
-                connection.execute_batch(
-                    "BEGIN IMMEDIATE;
-                    ALTER TABLE evidence ADD COLUMN cycle TEXT;
-                    ALTER TABLE evidence ADD COLUMN ordinal INTEGER;
-                    UPDATE evidence SET cycle=executions.cycle FROM executions WHERE executions.id=evidence.execution;
-                    UPDATE evidence SET ordinal=counted.ordinal FROM (SELECT sequence, ROW_NUMBER() OVER (PARTITION BY execution,kind ORDER BY position) AS ordinal FROM evidence) AS counted
-                        WHERE counted.sequence=evidence.sequence;
-                    COMMIT;",
-                )?;
-            }
-            let preview_bounds: bool = connection.query_row(
-                "SELECT COUNT(*)=3 FROM pragma_table_info('telemetry_previews') WHERE name IN ('start_ns','end_ns','encoding')",
-                [],
-                |row| row.get(0),
-            )?;
-            let superseded_journals: bool = connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM administration WHERE id GLOB 'view:*' OR id GLOB 'view-at:*' OR id GLOB 'prepared-report/*' OR id GLOB 'artifact/*' OR id GLOB 'execution-file/*')",
-                [],
-                |row| row.get(0),
-            )?;
-            if !response_column || !evidence_kind || !preview_bounds || superseded_journals {
+            if identity != APPLICATION_ID || version != FORMAT_VERSION {
                 return Err(Error::Incompatible(root.display().to_string()));
             }
         } else {
-            connection.execute_batch(&format!("PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version=1;
+            connection.execute_batch(&format!("PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
                 CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL);
                 CREATE INDEX executions_cycle ON executions(cycle,id);
                 CREATE TABLE evidence(sequence INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL REFERENCES executions(id), cycle TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, payload BLOB NOT NULL, UNIQUE(execution,position));
                 CREATE INDEX evidence_kind_position ON evidence(execution,kind,position);
+                CREATE INDEX evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
+                CREATE INDEX evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
                 CREATE TABLE evidence_reads(position INTEGER PRIMARY KEY);
                 CREATE TABLE attempts(execution TEXT NOT NULL REFERENCES executions(id), step TEXT NOT NULL, operation TEXT NOT NULL, attempt INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,step,operation,attempt,position));
                 {telemetry_schema}
@@ -288,11 +218,6 @@ impl Store {
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
                 CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));", telemetry_schema=format_args!("{}{}",telemetry::catalog::SCHEMA,telemetry::previews::SCHEMA)))?;
         }
-        connection.execute_batch(
-            "CREATE INDEX IF NOT EXISTS evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
-            CREATE INDEX IF NOT EXISTS evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';",
-        )?;
-        connection.execute_batch(telemetry::catalog::SEEKS)?;
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
         fs::create_dir_all(root.join("telemetry"))?;
         telemetry::catalog::collect_garbage(root, &connection)?;

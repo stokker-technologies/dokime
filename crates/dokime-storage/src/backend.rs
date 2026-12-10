@@ -75,7 +75,7 @@ use tokio::{sync, task};
 
 /* === Constants === */
 
-const FORMAT: &str = "dokime.columnar.v1";
+const FORMAT: &str = "dokime.columnar.v2";
 
 /* === Macros === */
 
@@ -230,7 +230,8 @@ impl Backend {
             CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
             CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
             CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
-            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, file TEXT NOT NULL, block BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, data BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
             CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
@@ -262,29 +263,6 @@ impl Backend {
             CREATE TABLE IF NOT EXISTS storage_object_gaps(position INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT);
             CREATE INDEX IF NOT EXISTS storage_object_gap_selection ON storage_object_gaps(schema_key,item,position);
             CREATE TABLE IF NOT EXISTS object_releases(schema_key TEXT NOT NULL, item TEXT NOT NULL, through INTEGER NOT NULL, PRIMARY KEY(schema_key,item));").map_err(db)?;
-        // Backfill Existing Receipt Tables Once Without Replacing Their Data.
-        let indexed_expiry: bool = tx
-            .query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('storage_mutations') WHERE name='expires_at_s')", [], |row| {
-                row.get(0)
-            })
-            .map_err(db)?;
-        if !indexed_expiry {
-            tx.execute_batch(
-                "ALTER TABLE storage_mutations ADD COLUMN expires_at_s INTEGER;
-                ALTER TABLE storage_mutations ADD COLUMN expires_at_ns INTEGER;",
-            )
-            .map_err(db)?;
-            let mut query = tx.prepare("SELECT id,data FROM storage_mutations").map_err(db)?;
-            let mut rows = query.query([]).map_err(db)?;
-            while let Some(row) = rows.next().map_err(db)? {
-                let id: String = row.get(0).map_err(db)?;
-                let data: Vec<u8> = row.get(1).map_err(db)?;
-                let receipt: MutationReceipt = decode(&data)?;
-                let (seconds, nanos) = expiry(receipt.expires_at)?;
-                tx.execute("UPDATE storage_mutations SET expires_at_s=?2,expires_at_ns=?3 WHERE id=?1", params![id, seconds, nanos])
-                    .map_err(db)?;
-            }
-        }
         tx.execute_batch("CREATE INDEX IF NOT EXISTS storage_mutation_expiry ON storage_mutations(expires_at_s DESC,expires_at_ns DESC);")
             .map_err(db)?;
 
@@ -298,7 +276,6 @@ impl Backend {
         tx.execute("INSERT OR IGNORE INTO storage_meta VALUES('history',?1)", [&encoded]).map_err(db)?;
         tx.execute_batch("INSERT OR IGNORE INTO storage_meta VALUES('deletion_generation','0'); INSERT OR IGNORE INTO storage_meta VALUES('recovery_written','0'); INSERT OR IGNORE INTO storage_meta VALUES('recovery_saved','0'); INSERT OR IGNORE INTO storage_meta VALUES('saved','0'); INSERT OR IGNORE INTO storage_meta VALUES('floor','0'); INSERT OR IGNORE INTO storage_meta VALUES('object_receipt_floor','0'); PRAGMA user_version=1;").map_err(db)?;
         tx.commit().map_err(db)?;
-        columns::collect_orphans(&connection)?;
         Ok(Self {
             history: history.clone(),
             state: Arc::new(sync::Mutex::new(State {
