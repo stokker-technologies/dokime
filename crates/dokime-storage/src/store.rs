@@ -64,7 +64,7 @@ use dokime_protocol::model::origin;
 pub(crate) const DATABASE: &str = "storage.sqlite3";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 7;
+pub(crate) const FORMAT_VERSION: i32 = 8;
 /// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
@@ -210,7 +210,7 @@ impl Store {
             // One Transaction Creates the Schema and Stamps the Identity, So a Crash Never Leaves a Stamped, Partial Root.
             connection.execute_batch(&format!("BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
-                CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL);
+                CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL, case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE INDEX executions_cycle ON executions(cycle,id);
                 CREATE TABLE evidence(sequence INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL REFERENCES executions(id), cycle TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, payload BLOB NOT NULL, UNIQUE(execution,position));
                 CREATE INDEX evidence_kind_position ON evidence(execution,kind,position);
@@ -221,7 +221,6 @@ impl Store {
                 CREATE TABLE streams(execution TEXT NOT NULL REFERENCES executions(id), stream TEXT NOT NULL, closed INTEGER NOT NULL, PRIMARY KEY(execution,stream));
                 CREATE TABLE record_fields(execution TEXT NOT NULL, record TEXT NOT NULL, field TEXT NOT NULL, position INTEGER NOT NULL, source_ns INTEGER NOT NULL, number REAL, label TEXT, PRIMARY KEY(execution,record,field,position));
                 CREATE INDEX record_fields_time ON record_fields(execution,record,field,source_ns,position);
-                CREATE TABLE bindings(execution TEXT PRIMARY KEY REFERENCES executions(id), case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);
                 CREATE TABLE resource_values(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,resource,position));
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
@@ -375,15 +374,20 @@ impl Store {
         self.create_executions(slice::from_ref(execution))
     }
     pub fn create_executions(&self, executions: &[Execution]) -> Result<()> {
-        for execution in executions {
+        self.bind_executions(executions.iter().map(|execution| (execution, "", "")))
+    }
+    /// Admit Executions With the Case Each Runs and Its Initial Label, Atomically.
+    pub fn bind_executions<'a>(&self, executions: impl IntoIterator<Item = (&'a Execution, &'a str, &'a str)>) -> Result<()> {
+        let executions = executions.into_iter().collect::<Vec<_>>();
+        for (execution, _, _) in &executions {
             validate_execution(execution)?;
         }
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
-        for execution in executions {
+        for (execution, case, label) in executions {
             transaction.execute(
-                "INSERT INTO executions VALUES (?1,?2,0,?3,X'')",
-                params![execution.identifier, execution.cycle, execution.encode_to_vec()],
+                "INSERT INTO executions VALUES (?1,?2,0,?3,X'',?4,?5,0)",
+                params![execution.identifier, execution.cycle, execution.encode_to_vec(), case, label],
             )?;
         }
         transaction.commit()?;
