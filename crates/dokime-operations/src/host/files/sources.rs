@@ -18,6 +18,7 @@ pub(crate) use harmos_runtime::storage::sources::{Change, Chunk, Cursor, Source,
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::BTreeSet;
 use std::error::Error as _;
 use std::sync::Arc;
 
@@ -39,6 +40,13 @@ const RESOLVE: &str = "Resolve Source Secret";
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// A Listing Bounded to the Host's Capture File Limit for Continuous Reads.
+pub(crate) struct Listing {
+    pub files: Vec<SourceFile>,
+    /// Older Files Left Out to Stay Within the Limit; They Left the Selection, They Did Not Vanish.
+    pub left: BTreeSet<String>,
+}
 
 /// Resolves a Source Secret as the Calling Plugin's Declared Secret, Exactly as `Secrets.Get` Does.
 pub struct PluginSecrets(pub Arc<Binding>);
@@ -62,6 +70,18 @@ impl Credentials for PluginSecrets {
 }
 
 /* === Public Functions === */
+
+/// Keeps the `maximum` Most Recently Modified Files, So a Source That Keeps Rotating Files Never Outgrows a Continuous Read.
+pub(crate) fn newest(mut files: Vec<SourceFile>, maximum: usize) -> Listing {
+    if files.len() <= maximum {
+        return Listing { files, left: BTreeSet::new() };
+    }
+    let modified = |file: &SourceFile| file.modified.as_ref().map(|at| (at.seconds, at.nanos));
+    files.sort_by(|a, b| modified(b).cmp(&modified(a)).then_with(|| b.path.cmp(&a.path)));
+    let left = files.split_off(maximum).into_iter().map(|file| file.path).collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Listing { files, left }
+}
 
 /// A Source Refusal Naming the Action: Transient Failures Are Retryable, Anything Else Corrects the Source.
 pub(crate) fn failure(action: &str, error: storage::Error) -> Error {
