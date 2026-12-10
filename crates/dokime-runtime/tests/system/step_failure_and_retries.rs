@@ -118,10 +118,10 @@ fn step_failure_and_retries() -> Result<(), Box<dyn Error>> {
                     let read = StatisticsRead::decode(reads[0].payload.as_slice())?;
                     let repeated = StatisticsRead::decode(reads[1].payload.as_slice())?;
                     let mut latest = StatisticsRead::decode(reads[2].payload.as_slice())?;
-                    assert_eq!(read.positions, repeated.positions);
+                    assert_eq!((read.after, read.through), (repeated.after, repeated.through));
                     assert_eq!(read.response, repeated.response);
                     assert_eq!(repeated.request.as_ref().unwrap().at, read.response.as_ref().unwrap().resolved_at);
-                    assert_eq!(latest.positions, read.positions);
+                    assert_eq!((latest.after, latest.through), (read.after, read.through));
                     let first_cut = read.response.as_ref().unwrap().resolved_at.as_ref().unwrap();
                     let latest_cut = latest.response.as_ref().unwrap().resolved_at.as_ref().unwrap();
                     assert_eq!(latest_cut.positions[0].history, first_cut.positions[0].history);
@@ -135,7 +135,8 @@ fn step_failure_and_retries() -> Result<(), Box<dyn Error>> {
                         .filter(|sample| snapshot.step_contains("execution.execution.capture.measure", sample.position))
                         .map(|sample| sample.position)
                         .collect::<Vec<_>>();
-                    assert_eq!(read.positions, positions);
+                    assert!(positions.iter().all(|position| (read.after + 1..=read.through).contains(position)));
+                    assert_eq!(positions.last(), Some(&read.through));
                     assert_eq!(read.response.as_ref().unwrap().statistics.as_ref().unwrap().count, positions.len() as u64);
                     assert!(positions.len() < snapshot.samples.len());
                     let boundary = snapshot
