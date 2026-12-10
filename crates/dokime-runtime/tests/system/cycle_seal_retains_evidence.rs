@@ -21,6 +21,7 @@ use std::{
     error::Error,
     fs,
     io::{Cursor, Read},
+    time::Duration,
 };
 
 // Third Party Imports
@@ -59,6 +60,31 @@ use dokime_runtime::PluginProcess;
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+async fn latched(client: &Client) -> Result<(), Box<dyn Error>> {
+    // A Sealing Cycle Refuses Notes, So Probe the Latch With an Independent Native Write.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while client
+        .cycles
+        .create(
+            Vec::new(),
+            Metadata {
+                label: "Latch Probe".into(),
+                ..Default::default()
+            },
+            false,
+            "",
+        )
+        .await
+        .is_ok()
+    {
+        if tokio::time::Instant::now() > deadline {
+            return Err("Native Storage Did Not Latch After the Injected Failure".into());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
 
 async fn settlement(client: &Client, name: &str) -> Result<CycleSummary, Box<dyn Error>> {
     let selection = CycleSelection {
@@ -287,22 +313,14 @@ fn cycle_seal_retries_persistence_failure_after_reopening_host() -> Result<(), B
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             let cycle = client.cycles.create(Vec::new(), Metadata { label: "Persistence Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
             let name = cycle.cycle_id;
-            let owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::CycleId(name.clone())) }) };
 
             // Fail the First Retained Report Write and Prove the Existing Fatal Latch.
             let database = Connection::open(root.path().join("storage.sqlite3"))?;
             database.execute_batch("CREATE TRIGGER refuse_seal_report BEFORE INSERT ON storage_files WHEN NEW.id LIKE 'prepared-report/cycle-seal/%' BEGIN SELECT RAISE(ABORT,'Injected Report Publication Failure'); END;")?;
             client.cycles.seal(name.clone()).await?;
-            // A Fatal Store Can Refuse Watch View Retention; Closing Joins Seal Work.
-            let selection = CycleSelection { cycle_ids: vec![name.clone()], ..Default::default() };
-            let observation = client.cycles.watch(selection, Default::default(), Default::default()).await;
-            if let Ok(mut watch) = observation {
-                while let Ok(Some(frame)) = watch.next().await {
-                    if frame.resync_required.is_some() || frame.cycles.iter().any(|cycle| cycle.phase == CyclePhase::SealFailed as i32) { break; }
-                }
-            }
+            // The Refused Write Latches Native Storage, So the Seal Outcome Cannot Be Saved Until Restart.
+            latched(&client).await?;
             database.execute_batch("DROP TRIGGER refuse_seal_report;")?;
-            assert!(client.evidence.notes.create(owner, NoteWritable { message: "fatal-latch".into() }).await.is_err());
             let count: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' OR id LIKE 'temporary-evidence/%'", [], |row| row.get(0))?;
             assert_eq!(count, 0);
             process.close_after_failure().await?;
@@ -312,7 +330,7 @@ fn cycle_seal_retries_persistence_failure_after_reopening_host() -> Result<(), B
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             let recovered = client.cycles.get(name.clone()).await?.cycle.unwrap();
             assert_eq!(recovered.phase, CyclePhase::SealFailed as i32);
-            assert!(recovered.seal_failure.as_ref().unwrap().contains("Injected Report Publication Failure"));
+            assert!(recovered.seal_failure.as_ref().unwrap().contains("Host Restarted"));
             assert!(!recovered.sealed && recovered.report_file.is_none() && recovered.evidence_file.is_none());
             client.cycles.seal(name.clone()).await?;
             let sealed = settlement(&client, &name).await?;
@@ -341,7 +359,6 @@ fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), B
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             let cycle = client.cycles.create(Vec::new(), Metadata { label: "Archive Persistence Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
             let name = cycle.cycle_id;
-            let owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::CycleId(name.clone())) }) };
 
             // Preserve an Independent On-Demand Report Across Failed Seal Recovery.
             let subject = ReportSubject { kind: Some(report_subject::Kind::Cycle(name.clone())) };
@@ -357,16 +374,9 @@ fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), B
             let database = Connection::open(root.path().join("storage.sqlite3"))?;
             database.execute_batch("CREATE TRIGGER refuse_seal_archive BEFORE INSERT ON storage_files WHEN NEW.id LIKE 'temporary-evidence/%' BEGIN SELECT RAISE(ABORT,'Injected Archive Publication Failure'); END;")?;
             client.cycles.seal(name.clone()).await?;
-            // A Fatal Store Can Refuse Watch View Retention; Closing Joins Seal Work.
-            let selection = CycleSelection { cycle_ids: vec![name.clone()], ..Default::default() };
-            let observation = client.cycles.watch(selection, Default::default(), Default::default()).await;
-            if let Ok(mut watch) = observation {
-                while let Ok(Some(frame)) = watch.next().await {
-                    if frame.resync_required.is_some() || frame.cycles.iter().any(|cycle| cycle.phase == CyclePhase::SealFailed as i32) { break; }
-                }
-            }
+            // The Refused Write Latches Native Storage, So the Seal Outcome Cannot Be Saved Until Restart.
+            latched(&client).await?;
             database.execute_batch("DROP TRIGGER refuse_seal_archive;")?;
-            assert!(client.evidence.notes.create(owner, NoteWritable { message: "fatal-latch".into() }).await.is_err());
             process.close_after_failure().await?;
 
             // Reopening Preserves Seal Failed and Allows One Complete Retention.
@@ -374,7 +384,7 @@ fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), B
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             let recovered = client.cycles.get(name.clone()).await?.cycle.unwrap();
             assert_eq!(recovered.phase, CyclePhase::SealFailed as i32);
-            assert!(recovered.seal_failure.as_ref().unwrap().contains("Injected Archive Publication Failure"));
+            assert!(recovered.seal_failure.as_ref().unwrap().contains("Host Restarted"));
             assert!(!recovered.sealed && recovered.report_file.is_none() && recovered.evidence_file.is_none());
             let retained_reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             assert_eq!(retained_reports, 0, "A Failed Cycle Seal Must Retire Its Partial Report");
@@ -387,9 +397,10 @@ fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), B
                 restored_bytes.extend(part.data);
             }
             assert_eq!(restored_bytes, independent_bytes);
-            let chunks: i64 = database.query_row("SELECT COUNT(*) FROM storage_file_chunks WHERE id IN (SELECT id FROM storage_files WHERE scope=?1)", [format!("cycle-seal/{name}")], |row| row.get(0))?;
-            assert_eq!(chunks, 0);
-            let objects: i64 = database.query_row("SELECT COUNT(*) FROM storage_rows WHERE scope=?1", [format!("cycle-seal/{name}")], |row| row.get(0))?;
+            // Retirement Deletes the Attempt Scope; Native Storage Reclaims Its Bytes Once No Reader Cut Can Still See Them.
+            let live: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE scope=?1 AND id NOT IN (SELECT id FROM deleted_files)", [format!("cycle-seal/{name}")], |row| row.get(0))?;
+            assert_eq!(live, 0);
+            let objects: i64 = database.query_row("SELECT COUNT(*) FROM storage_rows r WHERE scope=?1 AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=r.position)", [format!("cycle-seal/{name}")], |row| row.get(0))?;
             assert_eq!(objects, 0);
             client.cycles.seal(name.clone()).await?;
             let sealed = settlement(&client, &name).await?;
