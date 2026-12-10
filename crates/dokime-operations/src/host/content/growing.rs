@@ -109,7 +109,9 @@ impl GrowingArtifact {
         Ok(())
     }
     /// Publishes Every Appended Byte and Adds the Final Complete Record.
-    pub async fn close(self) -> Result<ArtifactMetadata> {
+    /// Renews a Writer Left Quiet First, So a Close Queued Behind Others Still Finds Its Session.
+    pub async fn close(mut self) -> Result<ArtifactMetadata> {
+        self.keep_alive().await?;
         let request = UploadsPublishRequest {
             upload: Some(self.upload),
             length: self.length,
@@ -187,27 +189,37 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
 /// Closes Every Growing Artifact an Ending Execution Left Open With Its Durable Bytes, So Sealing Never Waits on One.
 pub async fn settle(context: &Context, execution: &str) -> Result<()> {
     let cycle = context.host.store().metadata(execution)?.execution.cycle;
+    // Each Artifact Closes Independently, So Many Left Open Never Queue Behind One Another.
+    let mut closing = tokio::task::JoinSet::new();
     for stored in super::scoped_records(context, &cycle, Some(execution)).await? {
         let Some(artifact) = stored.artifact.clone().filter(|_| stored.upload.is_some()) else { continue };
-        if let Err(error) = abandoned(context, stored).await {
-            tracing::warn!(%execution, %error, "Close Growing Artifact");
-            // The Execution's Evidence Records That This Artifact's Bytes Are Missing.
-            let gap = CaptureGap {
-                path: artifact.filename,
-                offset: artifact.size_bytes,
-                reason: CaptureGapReason::Interrupted as i32,
-            };
-            let now = context.host.now_ns();
-            let evidence = Evidence {
-                kind: "capture:gap".into(),
-                payload: gap.encode_to_vec(),
-                source_ns: now,
-                receipt_ns: now,
-                ..Default::default()
-            };
-            if let Err(error) = context.host.store().append(execution, evidence) {
-                tracing::warn!(%execution, %error, "Record Unclosed Growing Artifact");
-            }
+        let context = context.clone();
+        closing.spawn(async move { (artifact, abandoned(&context, stored).await) });
+    }
+    while let Some(joined) = closing.join_next().await {
+        let (artifact, error) = match joined {
+            Ok((_, Ok(_))) => continue,
+            Ok((artifact, Err(error))) => (Some(artifact), error.to_string()),
+            Err(error) => (None, error.to_string()),
+        };
+        tracing::warn!(%execution, %error, "Close Growing Artifact");
+        let Some(artifact) = artifact else { continue };
+        // The Execution's Evidence Records That This Artifact's Bytes Are Missing.
+        let gap = CaptureGap {
+            path: artifact.filename,
+            offset: artifact.size_bytes,
+            reason: CaptureGapReason::Interrupted as i32,
+        };
+        let now = context.host.now_ns();
+        let evidence = Evidence {
+            kind: "capture:gap".into(),
+            payload: gap.encode_to_vec(),
+            source_ns: now,
+            receipt_ns: now,
+            ..Default::default()
+        };
+        if let Err(error) = context.host.store().append(execution, evidence) {
+            tracing::warn!(%execution, %error, "Record Unclosed Growing Artifact");
         }
     }
     Ok(())

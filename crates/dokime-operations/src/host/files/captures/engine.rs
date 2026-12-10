@@ -188,17 +188,24 @@ impl Capture {
         if let Err(error) = self.pass(true).await {
             tracing::warn!(execution = %self.execution, %error, "Final File Capture Pass Failed");
         }
-        for tracked in mem::take(&mut self.files).into_values() {
-            let Some(artifact) = tracked.artifact else { continue };
-            match artifact.close().await {
-                Ok(closed) => self.artifacts.push(CapturedArtifact {
-                    artifact: closed.filename,
-                    size_bytes: closed.size_bytes,
+        // Every Stream File Closes at Once, So a Long Rotation Never Waits Out Its Writers' Sessions One by One.
+        let mut closing = tokio::task::JoinSet::new();
+        for artifact in mem::take(&mut self.files).into_values().filter_map(|tracked| tracked.artifact) {
+            closing.spawn(artifact.close());
+        }
+        let mut closed = Vec::new();
+        while let Some(result) = closing.join_next().await {
+            match result.map_err(|error| Error::Invalid(format!("Close Streamed Artifact: {error}"))).and_then(|closed| closed) {
+                Ok(artifact) => closed.push(CapturedArtifact {
+                    artifact: artifact.filename,
+                    size_bytes: artifact.size_bytes,
                 }),
                 // Sealing Closes an Artifact Left Growing With Every Byte It Holds.
                 Err(error) => tracing::warn!(execution = %self.execution, %error, "Close Streamed Artifact"),
             }
         }
+        closed.sort_by(|a, b| a.artifact.cmp(&b.artifact));
+        self.artifacts.extend(closed);
         CapturesStopResponse {
             artifacts: self.artifacts,
             gaps: self.gaps,
