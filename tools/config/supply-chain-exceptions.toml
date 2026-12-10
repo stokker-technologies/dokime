@@ -18,6 +18,39 @@ owner = "orchestrator"
 expires = 2026-12-18
 
 [[advisory]]
+ecosystem = "pnpm"
+id = "GHSA-4x64-245j-54h4"
+package = "css-what"
+version = "7.0.0"
+fixed = "await upstream svgo on css-what 8.1"
+category = "vulnerability"
+reason = "Reviewed 2026-12-10: GHSA-4x64-245j-54h4 (raw CSS delimiters re-emitted in selectors) affects css-what >=2.0.0 <8.1.0 and is fixed only in 8.1.0, a major release. The only path is the docs site build: docs -> astro -> svgo 4.1.0 -> css-what 7.0.0, also through css-select 6.0.0. Latest svgo 4.1.0 still requires css-what ^7.0.0 and css-select ^6.0.0, so no fixed version is reachable within its requirements. svgo parses only the repository's own SVG assets at build time; no product package ships css-what. Accept this exact version until svgo moves to css-what 8.1; update the lockfile then. Advisory: https://github.com/advisories/GHSA-4x64-245j-54h4."
+owner = "orchestrator"
+expires = 2026-12-24
+
+[[advisory]]
+ecosystem = "pnpm"
+id = "GHSA-2xp8-p559-r942"
+package = "css-what"
+version = "7.0.0"
+fixed = "await upstream svgo on css-what 8.1"
+category = "vulnerability"
+reason = "Reviewed 2026-12-10: GHSA-2xp8-p559-r942 (deeply nested selectors overflow the parser stack) affects css-what >=2.0.0 <8.1.0 and is fixed only in 8.1.0, a major release. The only path is the docs site build: docs -> astro -> svgo 4.1.0 -> css-what 7.0.0, also through css-select 6.0.0. Latest svgo 4.1.0 still requires css-what ^7.0.0 and css-select ^6.0.0, so no fixed version is reachable within its requirements. svgo parses only the repository's own SVG assets at build time; no product package ships css-what. Accept this exact version until svgo moves to css-what 8.1; update the lockfile then. Advisory: https://github.com/advisories/GHSA-2xp8-p559-r942."
+owner = "orchestrator"
+expires = 2026-12-24
+
+[[advisory]]
+ecosystem = "pnpm"
+id = "GHSA-9j36-46c5-8qff"
+package = "css-what"
+version = "7.0.0"
+fixed = "await upstream svgo on css-what 8.1"
+category = "vulnerability"
+reason = "Reviewed 2026-12-10: GHSA-9j36-46c5-8qff (serializing deeply nested selector ASTs exhausts the stack) affects css-what >=2.0.0 <8.1.0 and is fixed only in 8.1.0, a major release. The only path is the docs site build: docs -> astro -> svgo 4.1.0 -> css-what 7.0.0, also through css-select 6.0.0. Latest svgo 4.1.0 still requires css-what ^7.0.0 and css-select ^6.0.0, so no fixed version is reachable within its requirements. svgo parses only the repository's own SVG assets at build time; no product package ships css-what. Accept this exact version until svgo moves to css-what 8.1; update the lockfile then. Advisory: https://github.com/advisories/GHSA-9j36-46c5-8qff."
+owner = "orchestrator"
+expires = 2026-12-24
+
+[[advisory]]
 ecosystem = "cargo"
 id = "RUSTSEC-2026-0543"
 package = "chrono"

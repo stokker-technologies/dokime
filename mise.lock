@@ -404,9 +404,9 @@ url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/5
 provenance = "github-attestations"
 
 [[tools."cargo:https://github.com/stokker-technologies/harmos"]]
-version = "rev:36c0ab680cf301fde2ec0db2a5780cafeb9e3bdd"
+version = "rev:6eb0ec8b520d17529bf2db9b13877f06322bffc2"
 backend = "cargo:https://github.com/stokker-technologies/harmos"
-specifiers = ["rev:36c0ab680cf301fde2ec0db2a5780cafeb9e3bdd"]
+specifiers = ["rev:6eb0ec8b520d17529bf2db9b13877f06322bffc2"]
 
 [tools."cargo:https://github.com/stokker-technologies/harmos".options]
 bin = "harmos"
