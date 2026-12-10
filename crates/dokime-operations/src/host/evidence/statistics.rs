@@ -19,7 +19,6 @@
 use std::num::NonZeroUsize;
 
 // Third Party Imports
-use arrow_array::{Float64Array, StructArray};
 use harmos_protocol::model::ReadCut;
 use prost::Message;
 use prost_reflect::Kind;
@@ -29,7 +28,7 @@ use crate::host::evidence::selection;
 use crate::{Error, Result, host, host::Context, resources};
 use dokime_protocol::host::EvidenceStatisticsRequest;
 use dokime_protocol::host::EvidenceStatisticsResponse;
-use dokime_storage::{BatchSelection, Evidence, NumericWindow, StatisticsRead, Store};
+use dokime_storage::{Evidence, NumericWindow, StatisticsRead, Store};
 
 /* === Constants === */
 
@@ -154,26 +153,6 @@ fn select(store: &Store, execution: &str, request: EvidenceStatisticsRequest) ->
         });
         return Ok(read);
     }
-    store.read_batches(
-        BatchSelection {
-            execution,
-            stream: &request.stream,
-            after,
-            through,
-            start_ns,
-            end_ns,
-        },
-        &[field.name().into()],
-        |batch| {
-            let values = batch.column(1).as_any().downcast_ref::<StructArray>().unwrap();
-            if let Some(column) = values.column_by_name(field.name()).and_then(|a| a.as_any().downcast_ref::<Float64Array>())
-                && column.values().iter().any(|v| !v.is_finite())
-            {
-                return Err(dokime_storage::Error::Data("Compute Statistics: Publish Finite Values"));
-            }
-            Ok(true)
-        },
-    )?;
     let mut statistics = store.numeric_statistics(&NumericWindow {
         execution,
         stream: &request.stream,

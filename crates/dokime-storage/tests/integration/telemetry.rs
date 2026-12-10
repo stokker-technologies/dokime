@@ -1020,13 +1020,23 @@ fn statistics_medians_match_native_integer_medians() -> Result<()> {
             }))),
             ..Default::default()
         };
+        // A Partial Window Ranks Exactly; the Open Stream's Whole History Is Estimated From Its Histogram Within One Fine Bin.
         for through in [2, 3] {
             let cut = ExecutionCut {
                 frontier: through,
                 ..store.cut("execution")?
             };
             let expected = store.document_value(&cut, &expression)?;
-            assert_eq!(store.numeric_statistics(&numeric(through))?.median, Some(expected));
+            let median = store.numeric_statistics(&numeric(through))?.median;
+            if through == 2 {
+                assert_eq!(median, Some(expected));
+                continue;
+            }
+            let Some(value::Kind::Number(estimated)) = median.and_then(|median| median.kind) else {
+                panic!("expected an estimated number")
+            };
+            let exact = if signed { -((base + 4097) as f64) } else { (base + 4097) as f64 };
+            assert!((estimated - exact).abs() <= exact.abs() * 1e-3, "{estimated} vs {exact}");
         }
     }
     Ok(())

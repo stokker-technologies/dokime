@@ -287,10 +287,21 @@ impl Store {
                 ..Default::default()
             });
         }
-        let sealed = if self.envelope(*window)?.is_some() { self.sealed_ranks(*window)? } else { None };
-        let (median, ranks) = match sealed {
-            Some(ranks) => (ranks.median, ranks.percentiles),
-            None => self.numeric_order_statistics(*window, &[5, 95, 99])?,
+        // A Whole-Stream Read Ranks a Sealed Field Once, and Estimates an Open One's Ranks From Its Histogram, Within One Fine Bin.
+        let envelope = self.envelope(*window)?;
+        let sealed = if envelope.is_some() { self.sealed_ranks(*window)? } else { None };
+        let estimate =
+            |percentile: u8| envelope.as_ref().and_then(|envelope| envelope.histogram.percentile(percentile)).map(ScalarValue::Float);
+        let (median, ranks) = match (sealed, estimate(50)) {
+            (Some(ranks), _) => (ranks.median, ranks.percentiles),
+            (None, Some(median)) => (
+                median,
+                [5, 95, 99]
+                    .into_iter()
+                    .map(|percentile| Ok((percentile, estimate(percentile).ok_or(Error::Data("rank an empty histogram"))?)))
+                    .collect::<Result<_>>()?,
+            ),
+            (None, None) => self.numeric_order_statistics(*window, &[5, 95, 99])?,
         };
         Ok(Statistics {
             count: moments.count,
