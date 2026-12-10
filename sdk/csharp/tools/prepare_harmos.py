@@ -51,9 +51,7 @@ metadata = json.loads(
         text=True,
     )
 )
-library = next(
-    package for package in metadata["packages"] if package["name"] == "harmos"
-)
+library = next(package for package in metadata["packages"] if package["name"] == "harmos")
 # The Crate Lives at crates/harmos; a Pinned Source Names Its Commit, a Local Patch Reports Its Checkout Head.
 source = Path(library["manifest_path"]).parents[2]
 revision = (library["source"] or "").partition("#")[2]
@@ -71,12 +69,7 @@ if (library["source"] or "").startswith("registry+"):
         )
         with tarfile.open(archive, "r:gz") as bundle:
             bundle.extractall(checkout, filter="data")
-revision = (
-    revision
-    or subprocess.check_output(
-        ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
-    ).strip()
-)
+revision = revision or subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
 version = f"0.1.0-dev.{revision[:12]}"
 feed = root / "../../target/cs/feed"
 feed.mkdir(parents=True, exist_ok=True)
@@ -108,9 +101,7 @@ properties: list[str] = [
     "<ArtifactsPath>$(MSBuildThisFileDirectory)../harmos</ArtifactsPath>",
 ]
 (output / "Directory.Build.props").write_bytes(
-    "".join(
-        ["<Project>", "<PropertyGroup>", *properties, "</PropertyGroup>", "</Project>"]
-    ).encode("utf-8")
+    "".join(["<Project>", "<PropertyGroup>", *properties, "</PropertyGroup>", "</Project>"]).encode("utf-8")
 )
 subprocess.run(
     [
@@ -131,7 +122,5 @@ if arguments.refresh_lock:
     for relative in ("packages/harmos", "generation/packages/harmos"):
         cache = (output.parent / relative).resolve()
         if not cache.is_relative_to(output.parent):
-            raise ValueError(
-                "Refresh Library Feed: Cache Must Remain Under the SDK Output"
-            )
+            raise ValueError("Refresh Library Feed: Cache Must Remain Under the SDK Output")
         shutil.rmtree(cache, ignore_errors=True)
