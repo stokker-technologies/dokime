@@ -54,6 +54,8 @@ pub(crate) struct Capture {
     artifacts: Vec<CapturedArtifact>,
     gaps: Vec<CaptureGap>,
     failing: bool,
+    /// Whether the Source Has Outgrown the File Limit, So Only Its Newest Files Are Read.
+    bounded: bool,
 }
 
 /// What a Capture Knows About One Source File.
@@ -102,10 +104,11 @@ impl Capture {
             artifacts: Vec::new(),
             gaps: Vec::new(),
             failing: false,
+            bounded: false,
         };
         match mode {
             Mode::Stream => {
-                for file in capture.list().await? {
+                for file in capture.list().await?.files {
                     let cursor = Cursor {
                         identity: file.identity,
                         offset: file.size,
@@ -203,7 +206,7 @@ impl Capture {
     }
     /// One Pass Over the Current Selection; the Final One Reads Every Stream to Its Current End.
     async fn pass(&mut self, last: bool) -> Result<()> {
-        let listing = match self.list().await {
+        let sources::Listing { files: listing, left } = match self.list().await {
             Ok(listing) => listing,
             Err(error) => {
                 if last {
@@ -218,7 +221,12 @@ impl Capture {
             let listed = listing.iter().map(|file| file.path.as_str()).collect::<BTreeSet<_>>();
             let gone = self.files.keys().filter(|path| !listed.contains(path.as_str())).cloned().collect::<Vec<_>>();
             for path in gone {
-                if self.source.newest {
+                if left.contains(&path) {
+                    // An Older File the Limit Left Out Is Done With, So It Is Forgotten Rather Than Tracked for the Rest of the Run.
+                    if let Some(artifact) = self.files.remove(&path).and_then(|tracked| tracked.artifact) {
+                        self.close(artifact).await?;
+                    }
+                } else if self.source.newest {
                     if let Some(artifact) = self.files.get_mut(&path).and_then(|tracked| tracked.artifact.take()) {
                         self.close(artifact).await?;
                     }
@@ -367,13 +375,20 @@ impl Capture {
         }
         self.gaps.push(gap);
     }
-    async fn list(&self) -> Result<Vec<SourceFile>> {
+    /// A Copy Takes Every Selected File or Refuses; Continuous Modes Keep Reading the Newest Files Within the Limit.
+    async fn list(&mut self) -> Result<sources::Listing> {
         let captures = &self.context.captures;
         let files = captures.sources().list(&self.plugin, &self.source).await.map_err(|error| sources::failure(self.action, error))?;
-        if files.len() > captures.settings().maximum_files {
+        let maximum = captures.settings().maximum_files;
+        if self.mode == Mode::Copy && files.len() > maximum {
             return Err(Error::Bound(format!("{}: Narrow the Source Selection or Raise the Host's Capture File Limit", self.action)));
         }
-        Ok(files)
+        let listing = sources::newest(files, maximum);
+        if !listing.left.is_empty() && !self.bounded {
+            self.bounded = true;
+            tracing::warn!(execution = %self.execution, files = listing.files.len() + listing.left.len(), "{}: Capturing Only the Newest Files Within the Host's Capture File Limit", self.action);
+        }
+        Ok(listing)
     }
     async fn read(&self, file: &SourceFile, cursor: Option<&Cursor>) -> Result<Chunk> {
         let read = self.context.captures.sources().read_since(&self.plugin, &self.source, file, cursor, self.limit());

@@ -29,7 +29,7 @@ use harmos_runtime::storage::sources::Location;
 
 // Local Imports
 use crate::host::files::captures::CaptureSettings;
-use crate::host::files::sources::{self, Change, Cursor, Source, SourceFile, Sources};
+use crate::host::files::sources::{self, Change, Cursor, Source, Sources};
 use crate::{Error, Result};
 use dokime_protocol::host::files::FollowedChunk;
 
@@ -58,6 +58,8 @@ struct Entry {
 struct Follow {
     source: Source,
     cursors: BTreeMap<String, Cursor>,
+    /// Whether the Source Has Outgrown the File Limit, So Only Its Newest Files Are Read.
+    bounded: bool,
 }
 
 /* === Enums === */
@@ -85,6 +87,7 @@ impl Follows {
         let cursors = self
             .list(action, plugin, &source)
             .await?
+            .files
             .into_iter()
             .map(|file| {
                 let cursor = Cursor {
@@ -95,7 +98,7 @@ impl Follows {
             })
             .collect();
         let identifier = self.next.fetch_add(1, Ordering::Relaxed);
-        let follow = Arc::new(tokio::sync::Mutex::new(Follow { source, cursors }));
+        let follow = Arc::new(tokio::sync::Mutex::new(Follow { source, cursors, bounded: false }));
         self.lock().insert(identifier, Entry { plugin: plugin.to_owned(), follow });
         Ok(identifier)
     }
@@ -105,15 +108,23 @@ impl Follows {
     async fn take(&self, action: &str, plugin: &str, identifier: u64, budget: usize) -> Result<Vec<FollowedChunk>> {
         let follow = self.entry(action, plugin, identifier)?;
         let mut follow = follow.lock().await;
-        let files = self.list(action, plugin, &follow.source).await?;
+        let sources::Listing { files, left } = self.list(action, plugin, &follow.source).await?;
+        if !left.is_empty() && !follow.bounded {
+            follow.bounded = true;
+            tracing::warn!(
+                plugin,
+                files = files.len() + left.len(),
+                "{action}: Following Only the Newest Files Within the Host's Capture File Limit"
+            );
+        }
         let mut chunks = Vec::new();
         let mut cursors = follow.cursors.clone();
-        // A File Leaving a Newest Selection Still Exists, So Only Other Sources Report It Vanished.
+        // A File Leaving a Newest Selection, or Left Out by the File Limit, Still Exists, So Only Other Files Report Vanished.
         let listed = files.iter().map(|file| file.path.as_str()).collect::<BTreeSet<_>>();
         let gone = cursors.keys().filter(|path| !listed.contains(path.as_str())).cloned().collect::<Vec<_>>();
         for path in gone {
             cursors.remove(&path);
-            if !follow.source.newest {
+            if !follow.source.newest && !left.contains(&path) {
                 chunks.push(chunk(&follow.source, &path, Vec::new(), Some(Change::Vanished)));
             }
         }
@@ -148,12 +159,9 @@ impl Follows {
         let entry = entry.ok_or_else(|| Error::NotFound(format!("{action}: Select a Follow This Plugin Opened and Has Not Closed")))?;
         Ok(entry.follow.clone())
     }
-    async fn list(&self, action: &str, plugin: &str, source: &Source) -> Result<Vec<SourceFile>> {
+    async fn list(&self, action: &str, plugin: &str, source: &Source) -> Result<sources::Listing> {
         let files = self.sources.list(plugin, source).await.map_err(|error| sources::failure(action, error))?;
-        if files.len() > self.settings.maximum_files {
-            return Err(Error::Bound(format!("{action}: Narrow the Source Selection or Raise the Host's Capture File Limit")));
-        }
-        Ok(files)
+        Ok(sources::newest(files, self.settings.maximum_files))
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<u64, Entry>> {
         self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
