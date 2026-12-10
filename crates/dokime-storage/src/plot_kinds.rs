@@ -488,11 +488,6 @@ impl Store {
         }
         Ok((PlotSigmaIntervalAnalysis { series: series.into_values().collect() }, count))
     }
-    pub fn contour_window(
-        &self, request: KindWindow<'_>, x_view: Option<&PlotWindow>, y_view: Option<&PlotWindow>, reduction: Reduction,
-    ) -> Result<(ContourGrid, u64)> {
-        self.contour_scaled_window(request, x_view, y_view, reduction, false, false)
-    }
     pub fn contour_scaled_window(
         &self, request: KindWindow<'_>, x_view: Option<&PlotWindow>, y_view: Option<&PlotWindow>, reduction: Reduction, x_log: bool,
         y_log: bool,

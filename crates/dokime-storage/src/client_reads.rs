@@ -72,18 +72,8 @@ impl Store {
     pub fn subscribe(&self) -> Receiver<u64> {
         self.changed.subscribe()
     }
-    pub fn execution_evidence_frontier(&self, execution: &str) -> Result<u64> {
-        Ok(self.lock()?.query_row(
-            "SELECT COALESCE((SELECT rowid FROM evidence WHERE execution=?1 ORDER BY position DESC LIMIT 1),0)",
-            [execution],
-            |row| row.get::<_, i64>(0),
-        )? as u64)
-    }
     pub fn cycle_evidence_frontier(&self, cycle: &str) -> Result<u64> {
         Ok(self.lock()?.query_row("SELECT COALESCE(MAX((SELECT rowid FROM evidence WHERE execution=x.id ORDER BY position DESC LIMIT 1)),0) FROM executions x WHERE cycle=?1",[cycle],|row|row.get::<_,i64>(0))? as u64)
-    }
-    pub fn evidence_frontier(&self) -> Result<u64> {
-        Ok(self.lock()?.query_row("SELECT COALESCE(MAX(rowid),0) FROM evidence", [], |row| row.get::<_, i64>(0))? as u64)
     }
     /// Records, and Logs When Selected, Between Two Store Sequences, Oldest or Newest First.
     pub fn evidence_entries(
