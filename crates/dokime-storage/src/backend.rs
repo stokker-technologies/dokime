@@ -67,7 +67,7 @@ use harmos_storage::{
     ObjectKey, ObjectPoint, ReadLimits, Result, ScanPage, SchemaKey, StagedFile, StorageBackend, StorageBatch, StorageCursor,
     StorageFuture, StorageSchema, StoreHistory, StoredIdentity, StoredRecord, StoredRow,
 };
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, Row, TransactionBehavior, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
 use tokio::{sync, task};
 
@@ -134,16 +134,6 @@ struct State {
 /* === Implementations === */
 
 impl Backend {
-    pub(crate) fn validate_root(root: &Path) -> crate::Result<()> {
-        let path = root.join("storage.sqlite3");
-        if !path.exists() {
-            return Ok(());
-        }
-        let incompatible = |_| crate::Error::Incompatible(root.display().to_string());
-        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(incompatible)?;
-        validate_format(&connection).map_err(|_| crate::Error::Incompatible(root.display().to_string()))
-    }
-
     pub fn open_with_execution(
         store: &crate::Store, catalog: ObjectCatalog, clock: Execution,
     ) -> crate::Result<(StorageBackends, BackendLease)> {
@@ -154,7 +144,7 @@ impl Backend {
         };
         let settings = store.storage_settings();
         let primary = Self::new(
-            store.database.with_file_name("storage.sqlite3"),
+            store.database.to_path_buf(),
             history,
             BackendSettings {
                 chunk_rows: settings.flush_rows,
@@ -197,7 +187,11 @@ impl Backend {
             .open(lock_path)
             .map_err(|source| Error::backend("Open SQLite Lease", BackendFailure::Permanent, source))?;
         lease.try_lock().map_err(|source| Error::backend("Lock SQLite Storage", BackendFailure::Conflict, source))?;
-        Self::connect(Connection::open(path).map_err(db)?, history, settings, Some(lease), clock)
+        let mut connection = Connection::open(path).map_err(db)?;
+        connection.busy_timeout(crate::store::WRITER_WAIT).map_err(db)?;
+        // A Deferred Transaction That Turns Into a Write Fails as Busy Without Waiting While the Store Writes.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
+        Self::connect(connection, history, settings, Some(lease), clock)
     }
 
     fn connect(
@@ -206,18 +200,6 @@ impl Backend {
         integer(settings.chunk_rows.get() as u64)?;
         integer(settings.chunk_bytes.get() as u64)?;
         validate_format(&connection)?;
-        let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(db)?;
-        if version == 1 {
-            let stored: Option<String> = connection
-                .query_row("SELECT value FROM storage_meta WHERE name='history'", [], |row| row.get(0))
-                .optional()
-                .map_err(|source| {
-                    Error::backend("open SQLite metadata; back up the original data and reset explicitly", BackendFailure::Corrupt, source)
-                })?;
-            if stored.as_deref() != Some(text(&history)?.as_str()) {
-                return Err(incompatible());
-            }
-        }
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;").map_err(db)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS recovery_entries(sequence INTEGER PRIMARY KEY, data BLOB NOT NULL);
@@ -274,7 +256,7 @@ impl Backend {
         }
         tx.execute("INSERT OR IGNORE INTO storage_meta VALUES('format',?1)", [FORMAT]).map_err(db)?;
         tx.execute("INSERT OR IGNORE INTO storage_meta VALUES('history',?1)", [&encoded]).map_err(db)?;
-        tx.execute_batch("INSERT OR IGNORE INTO storage_meta VALUES('deletion_generation','0'); INSERT OR IGNORE INTO storage_meta VALUES('recovery_written','0'); INSERT OR IGNORE INTO storage_meta VALUES('recovery_saved','0'); INSERT OR IGNORE INTO storage_meta VALUES('saved','0'); INSERT OR IGNORE INTO storage_meta VALUES('floor','0'); INSERT OR IGNORE INTO storage_meta VALUES('object_receipt_floor','0'); PRAGMA user_version=1;").map_err(db)?;
+        tx.execute_batch("INSERT OR IGNORE INTO storage_meta VALUES('deletion_generation','0'); INSERT OR IGNORE INTO storage_meta VALUES('recovery_written','0'); INSERT OR IGNORE INTO storage_meta VALUES('recovery_saved','0'); INSERT OR IGNORE INTO storage_meta VALUES('saved','0'); INSERT OR IGNORE INTO storage_meta VALUES('floor','0'); INSERT OR IGNORE INTO storage_meta VALUES('object_receipt_floor','0');").map_err(db)?;
         tx.commit().map_err(db)?;
         Ok(Self {
             history: history.clone(),
@@ -827,23 +809,32 @@ fn incompatible() -> Error {
     )
 }
 
+/// The Evidence Store Creates the Shared Database and Stamps Its Identity; the Backend Adds Its Tables to It.
 fn validate_format(connection: &Connection) -> Result<()> {
-    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(db)?;
-    let tables: i64 = connection
-        .query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", [], |row| row.get(0))
-        .map_err(db)?;
-    if version == 0 && tables == 0 {
-        return Ok(());
-    }
-    if version != 1 {
+    let identity: i32 = connection.query_row("PRAGMA application_id", [], |row| row.get(0)).map_err(db)?;
+    let version: i32 = connection.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(db)?;
+    // A Bare Backend Opened Without an Evidence Store Keeps an Unstamped File, Which No Store Accepts.
+    let bare = identity == 0 && version == 0;
+    if !bare && (identity != crate::store::APPLICATION_ID || version != crate::store::FORMAT_VERSION) {
         return Err(incompatible());
     }
-    let format: Option<String> =
-        connection.query_row("SELECT value FROM storage_meta WHERE name='format'", [], |row| row.get(0)).optional().map_err(db)?;
-    if format.as_deref() != Some(FORMAT) {
+    if !compatible_layout(connection).map_err(|source| Error::backend("Read Storage Layout", BackendFailure::Corrupt, source))? {
         return Err(incompatible());
     }
     Ok(())
+}
+
+/// A Database Without Native Tables Is Still New; One With Them Must Carry This Layout's Mark.
+pub(crate) fn compatible_layout(connection: &Connection) -> crate::Result<bool> {
+    let created: bool =
+        connection
+            .query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_meta')", [], |row| row.get(0))?;
+    if !created {
+        return Ok(true);
+    }
+    let format: Option<String> =
+        connection.query_row("SELECT value FROM storage_meta WHERE name='format'", [], |row| row.get(0)).optional()?;
+    Ok(format.as_deref() == Some(FORMAT))
 }
 fn db(source: rusqlite::Error) -> Error {
     let kind = match source.sqlite_error_code() {

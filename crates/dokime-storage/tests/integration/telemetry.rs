@@ -565,7 +565,7 @@ fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
         Ok(true)
     })?;
     assert_eq!(live, 1024);
-    let db = Connection::open(root.path().join("execution.sqlite3"))?;
+    let db = Connection::open(root.path().join("storage.sqlite3"))?;
     db.execute_batch(
         "CREATE TRIGGER refuse_batch BEFORE INSERT ON telemetry_batches BEGIN SELECT RAISE(ABORT,'injected catalog failure'); END;",
     )?;
@@ -813,7 +813,7 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
     assert_eq!(Store::open(sealed_root.path())?.series_summary(&window)?.median, median);
-    Connection::open(whole_root.path().join("execution.sqlite3"))?.execute("DELETE FROM telemetry_previews", [])?;
+    Connection::open(whole_root.path().join("storage.sqlite3"))?.execute("DELETE FROM telemetry_previews", [])?;
     let (reader, _cancellation) = whole.read_session()?;
     let (mut summary, mut histogram) = (reader.series_summary(&window)?, reader.histogram_window(window, 24)?);
     assert_eq!((summary.median.take(), histogram.statistics.as_mut().unwrap().median.take()), (median.clone(), median.clone()));
@@ -1221,11 +1221,11 @@ async fn configured_clock_flushes_without_waiting_for_wall_time() -> Result<()> 
 #[test]
 fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let path = root.path().join("execution.sqlite3");
+    let path = root.path().join("storage.sqlite3");
     let reference = tempfile::tempdir()?;
     drop(Store::open(reference.path())?);
     let identity: i64 =
-        Connection::open(reference.path().join("execution.sqlite3"))?.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+        Connection::open(reference.path().join("storage.sqlite3"))?.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     let old = Connection::open(&path)?;
     old.execute_batch(&format!("PRAGMA application_id={identity}; PRAGMA user_version=1; CREATE TABLE samples(payload BLOB); INSERT INTO samples VALUES(X'010203');"))?;
     drop(old);

@@ -481,7 +481,7 @@ fn desktop_attachment_preserves_an_incompatible_local_root() -> Result<(), Box<d
         let mut healthy = Connection::new(settings())?;
         let session = healthy.start(healthy_root.path()).await?;
         let incompatible = dokime_gui::test_support::tempdir()?;
-        let database = incompatible.path().join("execution.sqlite3");
+        let database = incompatible.path().join("storage.sqlite3");
         let original = b"an incompatible database preserved for recovery";
         std::fs::write(&database, original)?;
         let desktop = DesktopSession::with_local_backend(ConnectionSession::default(), Backend::new(incompatible.path().to_path_buf()));
