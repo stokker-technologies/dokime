@@ -868,34 +868,31 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     }
     if !request.marker_record_types.is_empty() {
         let mut markers = BTreeMap::<u64, (PlotMarker, u64)>::new();
-        let mut cursor = after;
-        loop {
-            let page = store.evidence_page(execution, cursor, through, NonZeroUsize::new(maximum).unwrap())?;
-            if page.is_empty() {
-                break;
-            }
-            for evidence in page {
-                cursor = evidence.position;
-                let Some(kind) = evidence.kind.strip_prefix("record:") else {
-                    continue;
-                };
-                if !request.marker_record_types.iter().any(|pattern| selection::matches(pattern, kind))
-                    || evidence.source_ns < start_ns
-                    || evidence.source_ns > end_ns
-                {
-                    continue;
+        // Only Marker Record Kinds Are Read, Each Through the Kind Index, Never the Execution's Whole Evidence.
+        let kinds = store.evidence_kinds(execution)?.into_iter().filter(|kind| {
+            kind.strip_prefix("record:")
+                .is_some_and(|kind| request.marker_record_types.iter().any(|pattern| selection::matches(pattern, kind)))
+        });
+        for stored in kinds {
+            let kind = &stored["record:".len()..];
+            let mut cursor = after;
+            loop {
+                let page = store.evidence_page_of_kind(execution, &stored, cursor, through, NonZeroUsize::new(maximum).unwrap())?;
+                let Some(last) = page.last() else { break };
+                cursor = last.position;
+                for evidence in page.iter().filter(|evidence| (start_ns..=end_ns).contains(&evidence.source_ns)) {
+                    let bucket = ((evidence.source_ns as i128 - start_ns as i128).max(0) as u128 / resolution.max(1) as u128) as u64;
+                    let marker = PlotMarker {
+                        x: Some(Value {
+                            kind: Some(value::Kind::Number(evidence.source_ns as f64 / 1e9)),
+                        }),
+                        label: kind.into(),
+                        record_type: kind.into(),
+                        color: String::new(),
+                    };
+                    let entry = markers.entry(bucket).or_insert((marker, 0));
+                    entry.1 += 1;
                 }
-                let bucket = ((evidence.source_ns as i128 - start_ns as i128).max(0) as u128 / resolution.max(1) as u128) as u64;
-                let marker = PlotMarker {
-                    x: Some(Value {
-                        kind: Some(value::Kind::Number(evidence.source_ns as f64 / 1e9)),
-                    }),
-                    label: kind.into(),
-                    record_type: kind.into(),
-                    color: String::new(),
-                };
-                let entry = markers.entry(bucket).or_insert((marker, 0));
-                entry.1 += 1;
             }
         }
         payload.markers = markers
