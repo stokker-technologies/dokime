@@ -184,8 +184,9 @@ pub(crate) fn materialize(
                     }
                     for execution in executions {
                         after = execution.clone();
-                        let mut content = content(context, &execution).await?;
+                        // Freeze First, So the Archive Lists the Report It Carries.
                         let (_, report) = crate::host::reports::create::freeze(context, &execution).await?;
+                        let mut content = content(context, &execution).await?;
                         content.report = Some(native_file(context, report, None).await?);
                         files.insert(execution.clone(), content);
                     }
@@ -276,6 +277,7 @@ async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> 
     Ok(ArchivedContent {
         template_label,
         files,
+        reports: crate::host::reports::published::stored(context, execution).await?,
         ..Default::default()
     })
 }

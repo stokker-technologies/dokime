@@ -64,7 +64,7 @@ use dokime_protocol::model::origin;
 pub(crate) const DATABASE: &str = "storage.sqlite3";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 6;
+pub(crate) const FORMAT_VERSION: i32 = 7;
 /// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
@@ -221,7 +221,6 @@ impl Store {
                 CREATE INDEX record_fields_time ON record_fields(execution,record,field,source_ns,position);
                 CREATE TABLE bindings(execution TEXT PRIMARY KEY REFERENCES executions(id), case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);
-                CREATE TABLE reports(execution TEXT NOT NULL REFERENCES executions(id), id TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,id));
                 CREATE TABLE resource_values(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,resource,position));
                 CREATE INDEX resource_values_position ON resource_values(execution,position);
                 CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));

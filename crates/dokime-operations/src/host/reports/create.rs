@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::fs::{self, File};
+use std::fs::File;
 use std::future::Future;
 use std::io::{Seek, Write};
 use std::pin::Pin;
@@ -220,9 +220,8 @@ async fn materialize(context: &Context, execution: &str) -> Result<(String, File
     let file = upload(context, &rendered, rendered_scope(&rendered)?).await?;
     tracing::debug!(phase = "upload", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let phase = Instant::now();
-    let html = fs::read(&rendered.path).map_err(|source| Error::Invalid(format!("Freeze Report: Read Its Temporary HTML: {source}")))?;
     let document = prepared.document.ok_or_else(|| Error::Invalid("Freeze Report: Capture Its Document".into()))?;
-    let report = super::publish::publish(context, execution, &prepared.execution_seal, document, html, &file).await?;
+    let report = super::published::publish(context, execution, &prepared.execution_seal, document, file.clone()).await?;
     tracing::debug!(phase = "publish", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let phase = Instant::now();
     context.host.store().retain_ranks(execution)?;
@@ -234,13 +233,8 @@ async fn materialize(context: &Context, execution: &str) -> Result<(String, File
 
 /// The First Published Report Whose Native File Is Retained, Whether Sealing or a Download Published It.
 pub(super) async fn frozen(context: &Context, execution: &str) -> Result<Option<(String, FileReference)>> {
-    for identifier in context.host.store().report_identifiers(execution)? {
-        let (file, revision) = administration::message::<FileReference>(context, &format!("published-report/{identifier}")).await?;
-        if !revision.is_empty() {
-            return Ok(Some((identifier, file)));
-        }
-    }
-    Ok(None)
+    let report = super::published::stored(context, execution).await?.into_iter().next();
+    Ok(report.and_then(|report| Some((report.identifier, report.file?))))
 }
 
 async fn upload(context: &Context, rendered: &ArchivedNativeFile, scope: Identifier) -> Result<FileReference> {

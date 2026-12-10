@@ -294,14 +294,15 @@ pub(crate) fn time(value: Option<Timestamp>) -> (i64, i32) {
     value.map(|value| (value.seconds, value.nanos)).unwrap_or_default()
 }
 
-pub(crate) fn detail(context: &Context, name: &str) -> Result<ExecutionDetail> {
+pub(crate) async fn detail(context: &Context, name: &str) -> Result<ExecutionDetail> {
     let snapshot = read(context, name)?;
     let progress = context.host.store().resource_value(name, "progress", None)?;
     let controls = context.host.controls(name)?;
     let summary = summary(context, &snapshot)?;
     let outcomes = context.host.store().cycle_outcomes(&snapshot.execution.cycle)?;
     let cycle_counts = projection::counts(&outcomes);
-    let reports = context.host.store().report_identifiers(name)?;
+    let reports =
+        crate::host::reports::published::stored(context, name).await?.into_iter().map(|report| report.identifier).collect::<Vec<_>>();
     let schemas = dokime_storage::frozen_schemas(&snapshot.execution.catalog)?;
     let (started_at, finished_at) = context.host.store().execution_times(name)?;
     let (admitted_suite, admitted_template) =

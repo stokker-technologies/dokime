@@ -21,7 +21,6 @@ use std::{error::Error, fs};
 // Third Party Imports
 use base64::{Engine, engine::general_purpose::STANDARD};
 use prost::Message;
-use sha2::{Digest, Sha256};
 
 // Local Imports
 use dokime_operations::host::plots::snapshots::list;
@@ -86,7 +85,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let result = cycle.wait().await?;
             let before = host.execution(&execution)?;
             // Sealing Froze the Default Document's Report Before the Cycle Completed.
-            let frozen = host.reports(&execution)?;
+            let frozen = host.reports(&execution).await?;
             assert_eq!(frozen.len(), 1);
             assert_eq!(frozen[0].document.as_ref(), Some(&document));
             host.shutdown().await?;
@@ -206,7 +205,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
                 .into_inner();
             let file = prepared.file.unwrap();
             let store = Store::open(root.path())?;
-            assert_eq!(store.reports(&execution)?, frozen);
+            assert_eq!(server.host().reports(&execution).await?, frozen);
             assert_eq!(store.read(&execution)?, before);
             let mut html = Vec::new();
             let mut at = None;
@@ -308,13 +307,13 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
                 .await?
                 .into_inner();
             assert_eq!(downloaded.report.unwrap().identifier, frozen[0].identifier);
-            assert_eq!(downloaded.file.unwrap().sha256, Sha256::digest(&frozen[0].html).as_slice());
-            assert_eq!(store.reports(&execution)?, frozen);
+            assert_eq!(downloaded.file, frozen[0].file);
+            assert_eq!(server.host().reports(&execution).await?, frozen);
             assert_eq!(store.read(&execution)?, before);
             server.close().await?;
             drop(store);
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
-            assert_eq!(host.reports(&execution)?, frozen);
+            assert_eq!(host.reports(&execution).await?, frozen);
             assert_eq!(host.execution(&execution)?, before);
             host.shutdown().await?;
             Ok::<(), Box<dyn Error>>(())

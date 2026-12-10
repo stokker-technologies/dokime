@@ -48,7 +48,7 @@ pub const ID: &str = "dokime.host.v1.Executions/Get";
 pub async fn handle(context: &Context, request: ExecutionsGetRequest) -> Result<ExecutionsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let progress = context.host.store().resource_value(&request.name, "progress", request.at.as_ref())?;
-        let execution = crate::host::execution_state::detail(context, &request.name)?;
+        let execution = crate::host::execution_state::detail(context, &request.name).await?;
         let value = ExecutionWritable {
             label: context.host.store().execution_presentation(&request.name)?.1,
             paused: execution.controls.as_ref().is_some_and(|controls| controls.paused),
