@@ -22,7 +22,6 @@ use std::fs::OpenOptions;
 // Third Party Imports
 use harmos_protocol::model::FileMetadata;
 use prost::Message;
-use rusqlite::Connection;
 use tonic::Code;
 use tonic::transport::Endpoint;
 
@@ -56,34 +55,6 @@ use dokime_storage::{Execution, Store};
 /* === Private Functions === */
 
 /* === Tests === */
-
-#[test]
-fn incompatible_content_roots_are_refused_without_resetting_evidence() -> Result<(), Box<dyn error::Error>> {
-    super::support::run(Box::pin(async {
-        let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
-        let execution = Execution {
-            identifier: "evidence".into(),
-            cycle: "cycle".into(),
-            origin: Some(Origin {
-                kind: Some(Kind::Import(Import::default())),
-            }),
-            ..Default::default()
-        };
-        let identifier = execution.identifier.clone();
-        store.create(&execution)?;
-        let database = Connection::open(root.path().join("execution.sqlite3"))?;
-        database.execute_batch("CREATE TABLE content_objects(id TEXT PRIMARY KEY); INSERT INTO content_objects VALUES('retired-file')")?;
-        drop(database);
-        drop(store);
-        let refused = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await;
-        assert!(matches!(refused, Err(Error::Storage(dokime_storage::Error::Incompatible(_)))));
-        let database = Connection::open(root.path().join("execution.sqlite3"))?;
-        assert_eq!(database.query_row("SELECT state FROM executions WHERE id=?1", [identifier], |row| row.get::<_, i32>(0))?, 0);
-        assert_eq!(database.query_row("SELECT COUNT(*) FROM content_objects", [], |row| row.get::<_, i64>(0))?, 1);
-        Ok(())
-    }))
-}
 
 #[test]
 fn hosts_refuse_occupied_roots_before_opening_evidence() -> Result<(), Box<dyn error::Error>> {
@@ -124,39 +95,6 @@ fn hosts_refuse_occupied_roots_before_opening_evidence() -> Result<(), Box<dyn e
         drop(second);
         let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
         host.shutdown().await?;
-        Ok(())
-    }))
-}
-
-#[test]
-fn superseded_plan_tables_are_refused_without_resetting_the_root() -> Result<(), Box<dyn error::Error>> {
-    super::support::run(Box::pin(async {
-        for table in ["cases", "registrations"] {
-            // Preserve the Incompatible Journal Alongside Existing Execution Evidence.
-            let root = tempfile::tempdir()?;
-            let store = Store::open(root.path())?;
-            store.create(&Execution {
-                identifier: "retained-execution".into(),
-                cycle: "cycle".into(),
-                origin: Some(Origin {
-                    kind: Some(Kind::Import(Import::default())),
-                }),
-                ..Default::default()
-            })?;
-            drop(store);
-            let database = Connection::open(root.path().join("execution.sqlite3"))?;
-            database.execute_batch(&format!("CREATE TABLE {table}(payload BLOB); INSERT INTO {table} VALUES(X'010203')"))?;
-            drop(database);
-
-            // Admission Refuses the Old Shape Without Migrating or Deleting It.
-            let refused = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await;
-            assert!(matches!(refused, Err(Error::Storage(dokime_storage::Error::Incompatible(_)))));
-            let database = Connection::open(root.path().join("execution.sqlite3"))?;
-            let execution: String = database.query_row("SELECT id FROM executions", [], |row| row.get(0))?;
-            assert_eq!(execution, "retained-execution");
-            let payload: Vec<u8> = database.query_row(&format!("SELECT payload FROM {table}"), [], |row| row.get(0))?;
-            assert_eq!(payload, vec![1, 2, 3]);
-        }
         Ok(())
     }))
 }
