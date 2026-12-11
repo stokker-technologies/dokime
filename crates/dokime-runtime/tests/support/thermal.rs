@@ -131,6 +131,7 @@ pub fn equivalent(expected: &ExecutionSnapshot, actual: &ExecutionSnapshot) {
                             assert!(!history.store.is_empty() && !history.epoch.is_empty());
                             history.store.clear();
                             history.epoch.clear();
+                            position.sequence = 0;
                         }
                     }
                     entry.payload = value.encode_to_vec();
