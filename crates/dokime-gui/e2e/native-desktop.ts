@@ -353,14 +353,13 @@ async function cycleSeal() {
 
   // Download Both Retained Files Twice Through the Native Save Picker.
   for (const item of [
-    { menu: "Download Report", extension: "html" },
-    { menu: "Export Evidence", extension: "zip" },
+    { button: "Download Report", extension: "html" },
+    { button: "Export Evidence", extension: "zip" },
   ]) {
     const digests = [];
     for (const attempt of [1, 2]) {
       const path = join(work, `sealed-cycle-${attempt}.${item.extension}`);
-      await desktop.clickNamed("button", "Cycle Actions");
-      await desktop.clickNamed("menuitem", item.menu);
+      await desktop.clickNamed("button", item.button);
       const picker = { window: null };
       await Promise.all([
         until("Cycle Save Picker", () => chooseNativeFile(picker, path, "Save", desktop.process)),

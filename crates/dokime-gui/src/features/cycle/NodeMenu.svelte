@@ -2,13 +2,12 @@
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
   import { Archive, ArchiveRestore, Check, Ellipsis, LockKeyhole, Play, Plus, Repeat, RotateCcw, Settings2, Trash2 } from "lucide-svelte";
-  import type { Snippet } from "svelte";
   import { buttonVariants } from "../../components/ui/button-variants";
   import { cn } from "../../lib/utils";
   import { nodeMenuGroups, type NodeMenuItem } from "./cycle-workspace-model";
   import type { CycleMenu, ExecutionMenu } from "./node-menu";
 
-  let { menu, children }: { menu: CycleMenu | ExecutionMenu; children?: Snippet } = $props();
+  let { menu }: { menu: CycleMenu | ExecutionMenu } = $props();
   const groups = $derived(nodeMenuGroups(menu.kind, menu.archive?.archived ?? false));
   const itemClass =
     "flex cursor-default items-center gap-2 rounded-lg px-2 py-1 text-sm outline-none data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:opacity-50 [&>svg]:size-4";
@@ -58,7 +57,6 @@
   >
   <DropdownMenu.Portal>
     <DropdownMenu.Content align="end" class="z-50 w-52 rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-border">
-      {@render children?.()}
       {#each groups as group, index (group[0])}
         {#if index > 0}
           <DropdownMenu.Separator class="-mx-1 my-1 h-px bg-border" />
