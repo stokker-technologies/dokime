@@ -5,7 +5,7 @@ find_package(OpenSSL REQUIRED)
 include(FetchContent)
 # The Library Release Owns Its Internal Wire Headers and Generated Context; Only Its Libraries Are Built.
 FetchContent_Declare(harmos
-  URL https://github.com/stokker-technologies/harmos/archive/refs/tags/v0.1.26.tar.gz
-  URL_HASH SHA256=7a8164dcd9611fe5cb49ac8b275ed18b36210f98823a3c342f87118064c7b88e
+  URL https://github.com/stokker-technologies/harmos/archive/refs/tags/v0.1.27.tar.gz
+  URL_HASH SHA256=6a75c98c54c8dbacd00e39aa0b2bbe8fe2447aaace930fd7a1df758b3c64347e
   SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(harmos)
