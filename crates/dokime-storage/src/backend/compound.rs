@@ -105,7 +105,7 @@ pub(super) fn commit(
                     kind: ColumnKind::Objects,
                     schema: schema.key.clone(),
                 };
-                columns::store(&tx, &source, &batch, state.settings)?;
+                columns::index(&tx, &source, &batch)?;
             }
             CompoundWrite::Delete { position, schema, item, expected } => {
                 let current = current(&tx, schema, item)?;
@@ -120,27 +120,14 @@ pub(super) fn commit(
                 .map_err(db)?;
             }
             CompoundWrite::Record(record) => {
-                rows::insert(
-                    &tx,
-                    &state.history,
-                    rows::WriteRow {
-                        position: &record.position,
-                        kind: 2,
-                        schema: Some(&record.schema),
-                        item: Some(record.item.as_str()),
-                        scope: record.scope.as_ref().map(Identifier::as_str),
-                        stream: None,
-                        time: record.source_time,
-                        data: encode(record)?,
-                    },
-                )?;
+                rows::insert(&tx, &state.history, rows::WriteRow::record(record))?;
                 let schema = rows::schema(&tx, &record.schema, record.position.sequence)?;
                 let batch = source::records(&schema, std::iter::once(record))?;
                 let source = ColumnSource {
                     kind: ColumnKind::Records,
                     schema: record.schema.clone(),
                 };
-                columns::store(&tx, &source, &batch, state.settings)?;
+                columns::index(&tx, &source, &batch)?;
             }
             CompoundWrite::Scope { position, scope } => delete_scope(&tx, position, scope)?,
         }
@@ -240,27 +227,21 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         [],
     )
     .map_err(db)?;
+    // Only Streams Keep Arrow Chunks; One Is Reclaimed Once No Visible Sample Range Covers It.
     let chunks = {
-        let mut query = tx.prepare("SELECT id,source,first,last FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position>=c.first AND d.position<=c.last AND d.deleted_at<=?1) OR json_extract(source,'$.kind')='Stream'").map_err(db)?;
+        let mut query = tx.prepare("SELECT id,source,first,last FROM arrow_chunks").map_err(db)?;
         query
-            .query_map([integer(oldest)?], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, unsigned(row, 2)?, unsigned(row, 3)?))
-            })
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, unsigned(row, 2)?, unsigned(row, 3)?)))
             .map_err(db)?
             .collect::<result::Result<Vec<_>, _>>()
             .map_err(db)?
     };
     for (id, source, first, last) in chunks {
         let source: ColumnSource = decode(source.as_bytes())?;
-        let kind = match source.kind {
-            ColumnKind::Objects => 1,
-            ColumnKind::Records => 2,
-            ColumnKind::Stream => 3,
-        };
         let referenced: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=?1 AND schema_key=?2 AND position>=?3 AND position<=?4) OR (?1=3 AND EXISTS(SELECT 1 FROM storage_sample_ranges WHERE schema_key=?2 AND first<=?4 AND last>=?3))",
-                params![kind, text(&source.schema)?, integer(first)?, integer(last)?],
+                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges WHERE schema_key=?1 AND first<=?3 AND last>=?2)",
+                params![text(&source.schema)?, integer(first)?, integer(last)?],
                 |row| row.get(0),
             )
             .map_err(db)?;

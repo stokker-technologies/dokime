@@ -66,6 +66,49 @@ pub(super) struct WriteRow<'a> {
     pub data: Vec<u8>,
 }
 
+impl<'a> WriteRow<'a> {
+    /// A Record Row Keeps Only Its Payload as Data; Every Other Field Already Has Its Own Column.
+    pub(super) fn record(value: &'a StoredRecord) -> Self {
+        Self {
+            position: &value.position,
+            kind: 2,
+            schema: Some(&value.schema),
+            item: Some(value.item.as_str()),
+            scope: value.scope.as_ref().map(Identifier::as_str),
+            stream: value.source.as_ref().map(Identifier::as_str),
+            time: value.source_time,
+            data: value.payload.clone(),
+        }
+    }
+}
+
+/// Columns That Rebuild a Record Row of a Known Schema, in Order: position, scope, item, stream, time_ns, data.
+pub(super) const RECORD_COLUMNS: &str = "position,scope,item,stream,time_ns,data";
+
+/// Rebuild a Record of the Selected Schema From Its Row, Selected With [`RECORD_COLUMNS`].
+pub(super) fn record(history: &StoreHistory, schema: &SchemaKey, row: &rusqlite::Row<'_>) -> Result<StoredRecord> {
+    let identifier = |index| -> Result<Option<Identifier>> {
+        row.get::<_, Option<String>>(index)
+            .map_err(db)?
+            .map(|value| Identifier::new(value).map_err(|source| Error::backend("Read Native Record", BackendFailure::Corrupt, source)))
+            .transpose()
+    };
+    Ok(StoredRecord {
+        position: StorageCursor {
+            history: history.clone(),
+            sequence: unsigned(row, 0).map_err(db)?,
+        },
+        schema: schema.clone(),
+        scope: identifier(1)?,
+        item: identifier(2)?.ok_or_else(incompatible)?,
+        source: identifier(3)?,
+        source_time: row.get::<_, Option<i64>>(4).map_err(db)?.map(|time| {
+            if time < 0 { UNIX_EPOCH - Duration::from_nanos(time.unsigned_abs()) } else { UNIX_EPOCH + Duration::from_nanos(time as u64) }
+        }),
+        payload: row.get(5).map_err(db)?,
+    })
+}
+
 /* === Enums === */
 
 /* === Traits === */
@@ -80,12 +123,26 @@ pub(super) fn insert(connection: &Connection, history: &StoreHistory, value: Wri
         return Err(invalid("write position must be nonzero"));
     }
     let position = integer(value.position.sequence)?;
-    let prior: Option<(i64, Vec<u8>)> = connection
-        .query_row("SELECT kind,data FROM storage_rows WHERE position=?1", [position], |row| Ok((row.get(0)?, row.get(1)?)))
+    let key = value.schema.map(text).transpose()?;
+    let time = value.time.map(timestamp).transpose()?;
+    type Prior = (i64, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Vec<u8>);
+    let prior: Option<Prior> = connection
+        .query_row("SELECT kind,schema_key,item,scope,stream,time_ns,data FROM storage_rows WHERE position=?1", [position], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?))
+        })
         .optional()
         .map_err(db)?;
-    if let Some((kind, data)) = prior {
-        if kind != value.kind || data != value.data {
+    if let Some(prior) = prior {
+        let replay = (
+            value.kind,
+            key,
+            value.item.map(str::to_owned),
+            value.scope.map(str::to_owned),
+            value.stream.map(str::to_owned),
+            time,
+            value.data,
+        );
+        if prior != replay {
             return Err(conflict("replayed position has different content"));
         }
         return Ok(false);
@@ -94,7 +151,6 @@ pub(super) fn insert(connection: &Connection, history: &StoreHistory, value: Wri
     if value.position.sequence <= last {
         return Err(conflict("new writes must advance the committed source order"));
     }
-    let key = value.schema.map(text).transpose()?;
     connection
         .execute(
             "INSERT INTO storage_rows VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -106,7 +162,7 @@ pub(super) fn insert(connection: &Connection, history: &StoreHistory, value: Wri
                 value.item,
                 value.scope,
                 value.stream,
-                value.time.map(timestamp).transpose()?,
+                time,
                 value.data
             ],
         )
@@ -237,38 +293,24 @@ pub(super) fn append_records(state: &mut State, values: &[StoredRecord]) -> Resu
     let writing = Instant::now();
     let tx = state.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
     for chunk in values.chunks(state.settings.chunk_rows.get()) {
-        let mut groups: BTreeMap<String, Vec<StoredRecord>> = BTreeMap::new();
+        let mut groups: BTreeMap<String, Vec<&StoredRecord>> = BTreeMap::new();
         for value in chunk {
-            let inserted = insert(
-                &tx,
-                &state.history,
-                WriteRow {
-                    position: &value.position,
-                    kind: 2,
-                    schema: Some(&value.schema),
-                    item: Some(value.item.as_str()),
-                    scope: value.scope.as_ref().map(|value| value.as_str()),
-                    stream: None,
-                    time: value.source_time,
-                    data: encode(value)?,
-                },
-            )?;
+            let inserted = insert(&tx, &state.history, WriteRow::record(value))?;
             if inserted {
-                groups.entry(text(&value.schema)?).or_default().push(value.clone());
+                groups.entry(text(&value.schema)?).or_default().push(value);
             }
         }
         for values in groups.values() {
-            let first = &values[0];
+            let first = values[0];
             let schema = schema(&tx, &first.schema, first.position.sequence)?;
-            let batch = source::records(&schema, values.iter())?;
-            columns::store(
+            let batch = source::records(&schema, values.iter().copied())?;
+            columns::index(
                 &tx,
                 &ColumnSource {
                     kind: ColumnKind::Records,
                     schema: first.schema.clone(),
                 },
                 &batch,
-                state.settings,
             )?;
         }
     }
@@ -518,14 +560,13 @@ pub(super) fn append_object_revisions(state: &mut State, values: &[ObjectEntry])
             let first = &values[0];
             let schema = schema(&tx, &first.value.schema, first.position.sequence)?;
             let batch = source::objects(&schema, values)?;
-            columns::store(
+            columns::index(
                 &tx,
                 &ColumnSource {
                     kind: ColumnKind::Objects,
                     schema: first.value.schema.clone(),
                 },
                 &batch,
-                state.settings,
             )?;
         }
     }
@@ -610,7 +651,7 @@ pub(super) fn list_records(
     state: &State, snapshot: &BackendSnapshot, selection: &RecordSelection, page: ScanPage,
 ) -> Result<Vec<StoredRecord>> {
     state.snapshot(snapshot)?;
-    query(
+    query_rows(
         state,
         snapshot,
         page,
@@ -623,6 +664,12 @@ pub(super) fn list_records(
             optional_time(selection.source_start)?,
             optional_time(selection.source_end)?,
         ],
+        RECORD_COLUMNS,
+        |row| {
+            let value = record(&state.history, &selection.schema, row)?;
+            let size = encode(&value)?.len();
+            Ok((value, size))
+        },
     )
 }
 
@@ -933,8 +980,6 @@ pub(super) fn prune(state: &mut State, through: &StorageCursor, maximum: NonZero
         .map_err(db)?;
         tx.execute("DELETE FROM storage_rows WHERE position=?1", [integer(*position)?]).map_err(db)?;
     }
-    tx.execute("DELETE FROM arrow_columns WHERE chunk IN(SELECT id FROM arrow_chunks c WHERE json_extract(source,'$.kind')='Objects' AND NOT EXISTS(SELECT 1 FROM storage_rows r WHERE r.kind=1 AND r.position>=c.first AND r.position<=c.last))",[]).map_err(db)?;
-    tx.execute("DELETE FROM arrow_chunks WHERE json_extract(source,'$.kind')='Objects' AND NOT EXISTS(SELECT 1 FROM storage_rows r WHERE r.kind=1 AND r.position>=arrow_chunks.first AND r.position<=arrow_chunks.last)",[]).map_err(db)?;
     if !remove.is_empty() {
         set_meta(&tx, "floor", meta(&tx, "floor")?.max(through.sequence))?;
     }
@@ -947,9 +992,20 @@ pub(super) fn prune(state: &mut State, through: &StorageCursor, maximum: NonZero
 fn query<T: DeserializeOwned>(
     state: &State, snapshot: &BackendSnapshot, page: ScanPage, kind: i64, condition: &str, extra: Vec<Value>,
 ) -> Result<Vec<T>> {
+    query_rows(state, snapshot, page, kind, condition, extra, "data", |row| {
+        let data = row.get_ref(0).map_err(db)?.as_blob().map_err(|_| incompatible())?;
+        Ok((decode(data)?, data.len()))
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn query_rows<T>(
+    state: &State, snapshot: &BackendSnapshot, page: ScanPage, kind: i64, condition: &str, extra: Vec<Value>, columns: &str,
+    read: impl Fn(&rusqlite::Row<'_>) -> Result<(T, usize)>,
+) -> Result<Vec<T>> {
     let scope_parameter = extra.len() + 4;
     let sql = format!(
-        "SELECT data FROM storage_rows WHERE kind=?1 AND position>?2 AND position<=?3
+        "SELECT {columns} FROM storage_rows WHERE kind=?1 AND position>?2 AND position<=?3
          AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=storage_rows.position AND d.deleted_at<=?3)
          AND NOT EXISTS(SELECT 1 FROM storage_object_deletions d WHERE storage_rows.kind=1 AND d.schema_id=storage_rows.schema_id AND d.item=storage_rows.item AND d.position>storage_rows.position AND d.position<=?3)
          AND (kind=0 OR ?{scope_parameter} IS NULL OR (scope=?{scope_parameter} AND (kind<>1 OR scope=(SELECT o.scope FROM storage_rows o WHERE o.kind=1 AND o.schema_id=storage_rows.schema_id AND o.item=storage_rows.item AND o.position<=?3 ORDER BY o.position DESC LIMIT 1))))
@@ -967,12 +1023,12 @@ fn query<T: DeserializeOwned>(
         if output.len() == page.rows.get() {
             break;
         }
-        let data = row.get_ref(0).map_err(db)?.as_blob().map_err(|_| incompatible())?;
-        if !output.is_empty() && bytes + data.len() > page.bytes.get() {
+        let (value, size) = read(row)?;
+        if !output.is_empty() && bytes + size > page.bytes.get() {
             break;
         }
-        bytes += data.len();
-        output.push(decode(data)?);
+        bytes += size;
+        output.push(value);
     }
     Ok(output)
 }

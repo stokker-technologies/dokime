@@ -42,6 +42,15 @@ use crate::ipc::{self, BatchIndex, Projection};
 
 /* === Public Functions === */
 
+/// Maintain a Row-Backed Source's Secondary Indexes. Records and Objects Live Only as Rows; Scans Build Arrow From Them.
+pub(super) fn index(connection: &Connection, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
+    if batch.num_rows() == 0 {
+        return Ok(());
+    }
+    super::index::maintain(connection, source, &columnar::flatten(batch)?)
+}
+
+/// Store a Stream Batch as Arrow Chunks.
 pub(super) fn store(connection: &Connection, source: &ColumnSource, batch: &RecordBatch, settings: BackendSettings) -> Result<()> {
     let flat = columnar::flatten(batch)?;
     if batch.num_rows() == 0 {
@@ -50,25 +59,14 @@ pub(super) fn store(connection: &Connection, source: &ColumnSource, batch: &Reco
     if positions(&flat)?.values().windows(2).any(|pair| pair[0] >= pair[1]) {
         return Err(invalid("Write Arrow: Positions Must Increase"));
     }
-    // Keep Each Physical Chunk Within One Scope and Object Identity for Reclamation.
+    // Keep Each Physical Chunk Within One Scope for Reclamation.
     let scopes =
         flat.column_by_name("_storage.scope").and_then(|column| column.as_any().downcast_ref::<StringArray>()).ok_or_else(incompatible)?;
-    let items = if source.kind == ColumnKind::Objects {
-        Some(
-            flat.column_by_name("_storage.item")
-                .and_then(|column| column.as_any().downcast_ref::<StringArray>())
-                .ok_or_else(incompatible)?,
-        )
-    } else {
-        None
-    };
     let scope = |row| (!scopes.is_null(row)).then(|| scopes.value(row));
     let mut pending = Vec::new();
     let mut first = 0;
     for row in 1..batch.num_rows() {
-        let changed_scope = scope(row) != scope(row - 1);
-        let changed_item = items.is_some_and(|items| items.value(row) != items.value(row - 1));
-        if changed_scope || changed_item {
+        if scope(row) != scope(row - 1) {
             pending.push(first..row);
             first = row;
         }
@@ -195,6 +193,9 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         let column = empty.column_by_name(&predicate.column).ok_or_else(|| invalid("Select an Available Predicate Column"))?;
         predicate.validate_type(column.data_type())?;
     }
+    if read.source.kind != ColumnKind::Stream {
+        return scan_rows(state, snapshot, read, cancel, history, &schema, &empty, scope, required);
+    }
     let source = text(&read.source)?;
     let chunk: Option<(i64, u64, u64, usize)> = state
         .connection
@@ -219,7 +220,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             cancel,
         )?);
     };
-    let mut complete = last >= snapshot.at.sequence
+    let complete = last >= snapshot.at.sequence
         || !state
             .connection
             .query_row(
@@ -228,7 +229,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
                 |row| row.get::<_, bool>(0),
             )
             .map_err(db)?;
-    let (mut pruned, mut skipped) = (false, last);
+    let mut pruned = false;
     if let Some(predicate) = &read.predicate {
         let (minimum, maximum): (Option<f64>, Option<f64>) = state
             .connection
@@ -238,30 +239,6 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             .map_err(db)?;
         pruned |= predicate.lower.zip(maximum).is_some_and(|(lower, maximum)| maximum < lower)
             || predicate.upper.zip(minimum).is_some_and(|(upper, minimum)| minimum >= upper);
-        // Object Chunks Contain One Durable Key; One Outside the Prefix Seeks the Next Object Under It Through the Item Index,
-        // So a Prefix Read Skips Every Other Object in One Step.
-        if read.source.kind == ColumnKind::Objects
-            && predicate.column == "_storage.item"
-            && let Some(prefix) = &predicate.prefix
-            && !state.connection.query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=1 AND schema_key=?1 AND position>=?2 AND position<=?3 AND substr(CAST(item AS BLOB),1,length(CAST(?4 AS BLOB)))=CAST(?4 AS BLOB))",
-                params![text(&read.source.schema)?, integer(first)?, integer(last)?, prefix],
-                |row| row.get::<_, bool>(0),
-            ).map_err(db)?
-        {
-            let upper = successor(prefix);
-            let bound = if upper.is_some() { "item<?3" } else { "?3 IS NULL" };
-            let next: Option<i64> = state
-                .connection
-                .query_row(
-                    &format!("SELECT MIN(position) FROM storage_rows INDEXED BY storage_object_item WHERE kind=1 AND schema_key=?1 AND item>=?2 AND {bound} AND position>?4 AND position<=?5"),
-                    params![text(&read.source.schema)?, prefix, upper, integer(last)?, integer(snapshot.at.sequence)?],
-                    |row| row.get(0),
-                )
-                .map_err(db)?;
-            (pruned, skipped) = (true, next.map_or(snapshot.at.sequence, |position| position as u64 - 1));
-            complete |= next.is_none();
-        }
     }
     if let Some(time) = &read.time {
         let (minimum, maximum): (Option<i64>, Option<i64>) = state
@@ -286,7 +263,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             cancel,
         )?;
         if let Some(next) = &mut page.next {
-            next.position = skipped.min(snapshot.at.sequence);
+            next.position = last.min(snapshot.at.sequence);
         }
         return Ok(page);
     }
@@ -316,22 +293,6 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
     counters.decoded_chunks += 1;
     if bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
         return Err(exhausted());
-    }
-    if read.source.kind == ColumnKind::Objects && !history {
-        let key = text(&read.source.schema)?;
-        let mut query = state.connection.prepare("SELECT position FROM storage_rows WHERE kind=1 AND schema_key=?1 AND position>=?3 AND position<=?4 AND position<=?2 AND position=(SELECT max(o.position) FROM storage_rows o WHERE o.kind=1 AND o.schema_key=?1 AND o.item=storage_rows.item AND o.position<=?2) AND (?5 IS NULL OR scope=?5)").map_err(db)?;
-        let retained = query
-            .query_map(params![key, integer(snapshot.at.sequence)?, integer(first)?, integer(last)?, scope], |row| unsigned(row, 0))
-            .map_err(db)?
-            .collect::<result::Result<BTreeSet<_>, _>>()
-            .map_err(db)?;
-        let indices = positions(&batch)?
-            .values()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, position)| retained.contains(position).then_some(index as u64))
-            .collect::<Vec<_>>();
-        batch = columnar::take(&batch, &indices)?;
     }
     let scopes = batch.column_by_name("_storage.scope").and_then(|column| column.as_any().downcast_ref::<StringArray>());
     let mut indices = Vec::new();
@@ -363,6 +324,142 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         next.position = last.min(snapshot.at.sequence);
     }
     Ok(page)
+}
+
+/// Scan Records or Objects Straight From Their Rows, Building One Arrow Page at Read Time.
+#[allow(clippy::too_many_arguments)]
+fn scan_rows(
+    state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, cancel: &Cancellation, history: bool, schema: &StorageSchema,
+    empty: &RecordBatch, scope: Option<String>, required: Vec<String>,
+) -> Result<ArrowPage> {
+    let objects = read.source.kind == ColumnKind::Objects;
+    let key = text(&read.source.schema)?;
+    let at = snapshot.at.sequence;
+    // Fetch About One Output Page at a Time, Up to One Chunk of Rows, So Small Pages Never Re-Read a Whole Chunk.
+    let budget = state.settings.chunk_rows.get().min(read.work.rows.get());
+    let wanted = read.limits.rows.get().min(budget);
+    // An Object Key Prefix Seeks Through the Item Index, So a Prefix Read Never Decodes Other Objects.
+    let prefix = read
+        .predicate
+        .as_ref()
+        .filter(|predicate| objects && predicate.column == "_storage.item")
+        .and_then(|predicate| predicate.prefix.clone());
+    let upper = prefix.as_deref().and_then(successor);
+    let mut query = state
+        .connection
+        .prepare_cached(
+            "SELECT position,scope,item,stream,time_ns,data FROM storage_rows WHERE kind=?1 AND schema_key=?2 AND position>?3 AND position<=?4
+             AND (?5 IS NULL OR scope=?5) AND (?6 IS NULL OR item>=?6) AND (?7 IS NULL OR item<?7) ORDER BY position LIMIT ?8",
+        )
+        .map_err(db)?;
+    let mut current = state
+        .connection
+        .prepare_cached(
+            "SELECT position FROM storage_rows WHERE kind=1 AND schema_key=?1 AND position>=?3 AND position<=?4
+             AND position=(SELECT max(o.position) FROM storage_rows o WHERE o.kind=1 AND o.schema_key=?1 AND o.item=storage_rows.item AND o.position<=?2)",
+        )
+        .map_err(db)?;
+    let (mut rows, mut fetched, mut bytes_read, mut cursor, mut complete) = (Vec::new(), 0, 0usize, read.position(snapshot)?, false);
+    while !complete && rows.len() < wanted && fetched < budget {
+        cancel.check()?;
+        let request = (wanted - rows.len()).min(budget - fetched);
+        let page = query
+            .query_map(
+                params![if objects { 1 } else { 2 }, key, integer(cursor)?, integer(at)?, scope, prefix, upper, request as i64],
+                |row| {
+                    Ok((
+                        unsigned(row, 0)?,
+                        if objects {
+                            Row::Object(row.get(5)?)
+                        } else {
+                            Row::Record(rows::record(&state.history, &read.source.schema, row))
+                        },
+                    ))
+                },
+            )
+            .map_err(db)?
+            .collect::<result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        complete = page.len() < request;
+        let (Some(first), Some(last)) = (page.first().map(|row| row.0), page.last().map(|row| row.0)) else {
+            break;
+        };
+        fetched += page.len();
+        bytes_read = page.iter().fold(bytes_read, |bytes, row| bytes.saturating_add(row.1.size()));
+        if bytes_read.saturating_mul(4) > read.work.bytes.get() {
+            return Err(exhausted());
+        }
+        let mut visible = super::compound::visible_positions(&state.connection, &read.source, first, last, at)?;
+        if objects && !history {
+            // Only Each Object's Revision Current at the Cut Is Visible.
+            let latest = current
+                .query_map(params![key, integer(at)?, integer(first)?, integer(last)?], |row| unsigned(row, 0))
+                .map_err(db)?
+                .collect::<result::Result<BTreeSet<_>, _>>()
+                .map_err(db)?;
+            visible.retain(|position| latest.contains(position));
+        }
+        rows.extend(page.into_iter().filter(|(position, _)| visible.contains(position)));
+        cursor = last;
+    }
+    let batch = if rows.is_empty() {
+        empty.clone()
+    } else if objects {
+        let values = rows
+            .into_iter()
+            .map(|(_, row)| match row {
+                Row::Object(data) => decode::<ObjectEntry>(&data),
+                Row::Record(_) => Err(incompatible()),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        columnar::flatten(&harmos_query::source::objects(schema, &values)?)?
+    } else {
+        let values = rows
+            .into_iter()
+            .map(|(_, row)| match row {
+                Row::Record(record) => record,
+                Row::Object(_) => Err(incompatible()),
+            })
+            .collect::<Result<Vec<_>>>()?;
+        columnar::flatten(&harmos_query::source::records(schema, values.iter())?)?
+    };
+    let mut counters = state.work();
+    counters.source_rows += fetched as u64;
+    counters.source_bytes += bytes_read as u64;
+    drop(counters);
+    if bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
+        return Err(exhausted());
+    }
+    let payload_rows = if required.iter().any(|name| name.starts_with("payload.")) { batch.num_rows() } else { 0 };
+    let evidence = ScanEvidence {
+        complete,
+        bytes: bytes_read,
+        columns: required,
+        payload_rows,
+    };
+    let final_position = positions(&batch)?.values().iter().copied().max();
+    let mut page = columnar::finish_page(snapshot, read, &batch, evidence, cancel)?;
+    if let Some(next) = &mut page.next
+        && final_position.is_none_or(|position| next.position >= position)
+    {
+        next.position = cursor.min(at);
+    }
+    Ok(page)
+}
+
+/// One Fetched Row: an Object's Encoded Entry, or a Record Rebuilt From Its Columns.
+enum Row {
+    Object(Vec<u8>),
+    Record(Result<StoredRecord>),
+}
+
+impl Row {
+    fn size(&self) -> usize {
+        match self {
+            Self::Object(data) => data.len(),
+            Self::Record(record) => record.as_ref().map_or(0, |record| record.payload.len()),
+        }
+    }
 }
 
 pub(super) fn ipc(batch: &RecordBatch) -> Result<Vec<u8>> {
