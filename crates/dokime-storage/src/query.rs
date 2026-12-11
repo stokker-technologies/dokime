@@ -120,7 +120,7 @@ impl Store {
                 verified.insert(execution.into(), seal.clone());
             }
         }
-        let frontier = store::saved_position(&connection, execution)?;
+        let frontier = self.readable_position(&connection, execution)?;
         Ok(ExecutionCut {
             execution: Execution::decode(payload.as_slice())?,
             state,

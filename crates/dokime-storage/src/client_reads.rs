@@ -59,14 +59,14 @@ impl Store {
             execution: Execution::decode(payload.as_slice())?,
             state: ExecutionState::stored(state)?,
             seal,
-            frontier: crate::store::saved_position(&connection, execution)?,
+            frontier: self.readable_position(&connection, execution)?,
         })
     }
     /// An Execution's State and Saved Frontier, Read Without Decoding Its Definition.
     pub fn frontier(&self, execution: &str) -> Result<(ExecutionState, u64)> {
         let connection = self.reader()?;
         let state = connection.query_row("SELECT state FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
-        Ok((ExecutionState::stored(state)?, crate::store::saved_position(&connection, execution)?))
+        Ok((ExecutionState::stored(state)?, self.readable_position(&connection, execution)?))
     }
     pub fn subscribe(&self) -> Receiver<u64> {
         self.changed.subscribe()

@@ -49,7 +49,7 @@ impl Store {
     pub fn execution_evidence_position(&self, execution: &str) -> Result<Position> {
         let connection = self.reader()?;
         let mut position = resolve(&connection, None)?;
-        position.sequence = position.sequence.min(crate::store::saved_position(&connection, execution)?);
+        position.sequence = position.sequence.min(self.readable_position(&connection, execution)?);
         Ok(position)
     }
 

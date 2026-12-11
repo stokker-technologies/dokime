@@ -68,14 +68,17 @@ impl Store {
         Ok(Some((saved.evidence, receipt)))
     }
     pub fn resource_value(&self, execution: &str, resource: &str, at: Option<&Position>) -> Result<ResourceValue> {
-        resolve_value(&*self.reader()?, &self.identity, execution, resource, at)
+        let connection = self.reader()?;
+        let frontier = self.readable_position(&connection, execution)?;
+        resolve_value(&connection, &self.identity, execution, resource, at, frontier)
     }
 
     /// Read Immutable Frozen Descriptors at an Issued Execution Cut.
     pub fn execution_schemas(&self, execution: &str, at: Option<&Position>) -> Result<ResourceValue> {
         let connection = self.reader()?;
         let transaction = connection.unchecked_transaction()?;
-        let mut value = resolve_value(&transaction, &self.identity, execution, "schemas", at)?;
+        let frontier = self.readable_position(&transaction, execution)?;
+        let mut value = resolve_value(&transaction, &self.identity, execution, "schemas", at, frontier)?;
         let payload: Vec<u8> = transaction.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         let execution = crate::Execution::decode(payload.as_slice())?;
         let catalog = Declarations::decode(execution.catalog.as_slice())?;
@@ -197,12 +200,13 @@ impl Store {
 
 /* === Private Functions === */
 
-fn resolve_value(connection: &Connection, identity: &str, execution: &str, resource: &str, at: Option<&Position>) -> Result<ResourceValue> {
+fn resolve_value(
+    connection: &Connection, identity: &str, execution: &str, resource: &str, at: Option<&Position>, frontier: u64,
+) -> Result<ResourceValue> {
     connection
         .query_row("SELECT 1 FROM executions WHERE id=?1", [execution], |_| Ok(()))
         .optional()?
         .ok_or_else(|| Error::NotFound(format!("Get {resource}: Select an Existing Execution")))?;
-    let frontier = crate::store::saved_position(connection, execution)?;
     let history = History {
         store: identity.to_owned(),
         epoch: execution.into(),

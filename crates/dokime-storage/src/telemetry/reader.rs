@@ -231,7 +231,7 @@ impl Store {
     }
     /// The Last Position of an Execution Storage Saved; Every Sample and Fact Through It Is Readable.
     pub fn accepted_frontier(&self, execution: &str) -> Result<u64> {
-        crate::store::saved_position(&*self.reader()?, execution)
+        self.readable_position(&*self.reader()?, execution)
     }
     pub(crate) fn all_samples(&self, execution: &str, through: u64) -> Result<Vec<Sample>> {
         self.sample_window(SampleWindow {

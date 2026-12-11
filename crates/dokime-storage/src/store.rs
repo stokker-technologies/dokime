@@ -487,6 +487,12 @@ impl Store {
                 .block_on(future)),
         }
     }
+    /// An Execution's Last Position Reads See: Its Last Saved Row, Within the Cut Storage Reported Saved, Which
+    /// Trails the Backend's Commit Until Its Acknowledgement Lands.
+    pub(crate) fn readable_position(&self, connection: &Connection, execution: &str) -> Result<u64> {
+        let saved = saved_position(connection, execution)?;
+        Ok(self.storage.get().map_or(saved, |storage| saved.min(storage.get_saved_position().sequence)))
+    }
     pub(crate) fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
     }
