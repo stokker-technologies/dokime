@@ -23,7 +23,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 // Third Party Imports
-use dokime_protocol::host::plugin_placement;
+use harmos_protocol::host::plugin_placement;
 use prost::Message;
 use tonic::transport::Endpoint;
 
@@ -34,14 +34,14 @@ use dokime::Value;
 use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
-use dokime_client_internal::host::PluginPlacement;
-use dokime_client_internal::host::PluginRemote;
-use dokime_client_internal::host::PluginValue;
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::model::ArtifactScope;
 use dokime_protocol::model::value;
 use dokime_runtime::PluginProcess;
 use dokime_runtime::services;
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginRemote;
+use harmos_protocol::host::PluginValue;
 
 /* === Constants === */
 
@@ -188,7 +188,7 @@ fn plugin_captures_device_files() -> Result<(), Box<dyn error::Error>> {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
             let created = client.plugins.create("capture", placement, PluginValue { enabled: true }).await?;
-            super::support::plugin_state(&client.plugins, created.entry.unwrap(), dokime_protocol::host::PluginState::Ready).await?;
+            super::support::plugin_state(&client.plugins, created.entry.unwrap(), harmos_protocol::host::PluginState::Ready).await?;
             let (device, reports) = (device.path(), reports.path());
 
             // Copy the Device Tree Once, Preserving Relative Paths

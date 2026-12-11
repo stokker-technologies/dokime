@@ -1441,8 +1441,8 @@ struct PluginsSecretsResource {
 struct PluginsSettingsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PluginsSettingsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::host::plugins::SettingsListResponse list(client::PluginsSettingsListOptions options = {}) {
-    detail::packages::dokime::host::plugins::SettingsListRequest request;
+  ::harmos::plugin::SettingsListResponse list(client::PluginsSettingsListOptions options = {}) {
+    detail::packages::harmos::host::plugins::SettingsListRequest request;
     if (options.name) {
       request.set_name(*options.name);
     }
@@ -1450,23 +1450,23 @@ struct PluginsSettingsResource {
       *request.mutable_at() = *options.at;
     }
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::plugins::SettingsListResponse response;
+    detail::packages::harmos::host::plugins::SettingsListResponse response;
     const auto status = detail::packages::dokime::host::plugins::Settings::NewStub(channel)->List(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.settings.list", status, *context);
     }
     return response;
   }
-  ::dokime::client::host::plugins::SettingsSetResponse set(const std::string &name, const ::harmos::SettingValues &value,
-                                                           const std::string &expected_revision,
-                                                           client::PluginsSettingsSetOptions options = {}) {
-    detail::packages::dokime::host::plugins::SettingsSetRequest request;
+  ::harmos::host::v1::plugins::SettingsSetResponse set(const std::string &name, const ::harmos::SettingValues &value,
+                                                       const std::string &expected_revision,
+                                                       client::PluginsSettingsSetOptions options = {}) {
+    detail::packages::harmos::host::plugins::SettingsSetRequest request;
     request.set_name(name);
     *request.mutable_value() = value;
     request.set_expected_revision(expected_revision);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::plugins::SettingsSetResponse response;
+    detail::packages::harmos::host::plugins::SettingsSetResponse response;
     const auto status = detail::packages::dokime::host::plugins::Settings::NewStub(channel)->Set(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.settings.set", status, *context);
@@ -2337,35 +2337,35 @@ struct PluginsResource {
   PluginsSecretsResource secrets;
   PluginsSettingsResource settings;
   explicit PluginsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection), secrets(connection), settings(connection) {}
-  ::dokime::client::host::PluginsGetResponse get(const std::string &name, client::PluginsGetOptions options = {}) {
-    detail::packages::dokime::host::PluginsGetRequest request;
+  ::harmos::host::v1::PluginsGetResponse get(const std::string &name, client::PluginsGetOptions options = {}) {
+    detail::packages::harmos::host::PluginsGetRequest request;
     request.set_name(name);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsGetResponse response;
+    detail::packages::harmos::host::PluginsGetResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->Get(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.get", status, *context);
     }
     return response;
   }
-  ::dokime::client::host::PluginsListResponse list(client::PluginsListOptions options = {}) {
-    detail::packages::dokime::host::PluginsListRequest request;
+  ::harmos::host::v1::PluginsListResponse list(client::PluginsListOptions options = {}) {
+    detail::packages::harmos::host::PluginsListRequest request;
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsListResponse response;
+    detail::packages::harmos::host::PluginsListResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->List(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.list", status, *context);
     }
     return response;
   }
-  ::harmos::ClientStream<::dokime::client::host::PluginsWatchResponse> watch(client::PluginsWatchOptions options = {}) {
-    detail::packages::dokime::host::PluginsWatchRequest request;
+  ::harmos::ClientStream<::harmos::host::v1::PluginsWatchResponse> watch(client::PluginsWatchOptions options = {}) {
+    detail::packages::harmos::host::PluginsWatchRequest request;
     if (options.name) {
       request.set_name(*options.name);
     }
@@ -2373,10 +2373,10 @@ struct PluginsResource {
       *request.mutable_at() = *options.at;
     }
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    auto reader = std::shared_ptr<grpc::ClientReader<detail::packages::dokime::host::PluginsWatchResponse>>(
+    auto reader = std::shared_ptr<grpc::ClientReader<detail::packages::harmos::host::PluginsWatchResponse>>(
         detail::packages::dokime::host::Plugins::NewStub(channel)->Watch(context.get(), request));
-    return {context, [reader, context]() -> std::optional<::dokime::client::host::PluginsWatchResponse> {
-              detail::packages::dokime::host::PluginsWatchResponse response;
+    return {context, [reader, context]() -> std::optional<::harmos::host::v1::PluginsWatchResponse> {
+              detail::packages::harmos::host::PluginsWatchResponse response;
               if (!reader->Read(&response)) {
                 const auto status = reader->Finish();
                 if (!status.ok()) {
@@ -2387,9 +2387,9 @@ struct PluginsResource {
               return response;
             }};
   }
-  ::dokime::client::host::PluginsCreateResponse create(const std::string &name, const ::dokime::client::host::PluginPlacement &placement,
-                                                       const ::dokime::client::host::PluginValue &value,
-                                                       client::PluginsCreateOptions options = {}) {
+  ::harmos::host::v1::PluginsCreateResponse create(const std::string &name, const ::harmos::host::v1::PluginPlacement &placement,
+                                                   const ::harmos::host::v1::PluginValue &value,
+                                                   client::PluginsCreateOptions options = {}) {
     detail::packages::dokime::host::PluginsCreateRequest request;
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
     request.set_name(name);
@@ -2402,21 +2402,21 @@ struct PluginsResource {
       request.set_sdk_version(*options.sdk_version);
     }
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsCreateResponse response;
+    detail::packages::harmos::host::PluginsCreateResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->Create(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.create", status, *context);
     }
     return response;
   }
-  ::dokime::client::host::PluginsSetResponse set(const std::string &name, const ::dokime::client::host::PluginValue &value,
-                                                 const std::string &expected_revision, client::PluginsSetOptions options = {}) {
-    detail::packages::dokime::host::PluginsSetRequest request;
+  ::harmos::host::v1::PluginsSetResponse set(const std::string &name, const ::harmos::host::v1::PluginValue &value,
+                                             const std::string &expected_revision, client::PluginsSetOptions options = {}) {
+    detail::packages::harmos::host::PluginsSetRequest request;
     request.set_name(name);
     *request.mutable_value() = value;
     request.set_expected_revision(expected_revision);
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsSetResponse response;
+    detail::packages::harmos::host::PluginsSetResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->Set(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.set", status, *context);
@@ -2424,11 +2424,11 @@ struct PluginsResource {
     return response;
   }
   ::harmos::Receipt delete_(const std::string &name, const std::string &expected_revision, client::PluginsDeleteOptions options = {}) {
-    detail::packages::dokime::host::PluginsDeleteRequest request;
+    detail::packages::harmos::host::PluginsDeleteRequest request;
     request.set_name(name);
     request.set_expected_revision(expected_revision);
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsDeleteResponse response;
+    detail::packages::harmos::host::PluginsDeleteResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->Delete(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.delete", status, *context);
@@ -2438,13 +2438,13 @@ struct PluginsResource {
     }
     return std::move(*response.mutable_receipt());
   }
-  ::dokime::client::host::PluginEntry restart(const std::string &name, const std::string &expected_revision,
-                                              client::PluginsRestartOptions options = {}) {
-    detail::packages::dokime::host::PluginsRestartRequest request;
+  ::harmos::host::v1::PluginEntry restart(const std::string &name, const std::string &expected_revision,
+                                          client::PluginsRestartOptions options = {}) {
+    detail::packages::harmos::host::PluginsRestartRequest request;
     request.set_name(name);
     request.set_expected_revision(expected_revision);
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsRestartResponse response;
+    detail::packages::harmos::host::PluginsRestartResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->Restart(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.restart", status, *context);
@@ -2454,15 +2454,15 @@ struct PluginsResource {
     }
     return std::move(*response.mutable_entry());
   }
-  ::dokime::client::host::PluginsReplaceResponse replace(const std::string &name, const ::dokime::client::host::PluginPlacement &placement,
-                                                         const std::string &expected_revision, client::PluginsReplaceOptions options = {}) {
-    detail::packages::dokime::host::PluginsReplaceRequest request;
+  ::harmos::host::v1::PluginsReplaceResponse replace(const std::string &name, const ::harmos::host::v1::PluginPlacement &placement,
+                                                     const std::string &expected_revision, client::PluginsReplaceOptions options = {}) {
+    detail::packages::harmos::host::PluginsReplaceRequest request;
     request.set_name(name);
     *request.mutable_placement() = placement;
     request.set_expected_revision(expected_revision);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::PluginsReplaceResponse response;
+    detail::packages::harmos::host::PluginsReplaceResponse response;
     const auto status = detail::packages::dokime::host::Plugins::NewStub(channel)->Replace(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("plugins.replace", status, *context);

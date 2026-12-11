@@ -29,7 +29,7 @@ use super::support::bundles::{bundle, upload};
 use dokime::{EvidenceScope, MapValue};
 use dokime_client_internal::{Client, EvidenceSamplesListOptions, PluginsWatchOptions};
 use dokime_protocol::host::evidence::SampleRow;
-use dokime_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue, plugin_placement};
+use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue, plugin_placement};
 
 /* === Constants === */
 

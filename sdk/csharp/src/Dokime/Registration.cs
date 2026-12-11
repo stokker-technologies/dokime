@@ -13,6 +13,10 @@ using System.Runtime.CompilerServices;
 using Dokime.Clients;
 using Harmos;
 using Harmos.Plugins;
+using PluginEntry = Harmos.Clients.PluginEntry;
+using PluginPlacement = Harmos.Clients.PluginPlacement;
+using PluginRemote = Harmos.Clients.PluginRemote;
+using PluginValue = Harmos.Clients.PluginValue;
 
 namespace Dokime;
 

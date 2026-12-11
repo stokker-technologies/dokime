@@ -36,7 +36,6 @@ use tokio::{fs, signal, sync::Mutex, task::JoinSet};
 use tonic::Code;
 
 // Local Imports
-use super::host::{PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, plugin_placement};
 use super::mutations::{
     self, ArtifactCreateOptions, CycleCreateOptions, CycleSealOptions, ExecutionCancelOptions, ExecutionCreateOptions,
     ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
@@ -67,6 +66,7 @@ use crate::{
     AnnotationOwner, AnnotationOwnerOwner, ArtifactMetadata, ArtifactScope, Classification, Client, Error, ExecutionNoteOwner,
     FileReference, Message, Metadata, NoteWritable, OperatorNote, PageRequest, Plugin, Result, Termination, Value, annotation_owner_owner,
 };
+use harmos_protocol::host::{PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, plugin_placement};
 
 /* === Constants === */
 

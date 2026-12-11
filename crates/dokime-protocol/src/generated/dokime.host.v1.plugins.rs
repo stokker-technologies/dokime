@@ -324,50 +324,6 @@ pub mod secrets_server {
         const NAME: &'static str = SERVICE_NAME;
     }
 }
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SettingsListRequest {
-    #[prost(string, optional, tag = "1")]
-    pub name: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "2")]
-    pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SettingsListResponse {
-    #[prost(message, repeated, tag = "1")]
-    pub declarations: ::prost::alloc::vec::Vec<
-        ::harmos_protocol::model::SettingDeclaration,
-    >,
-    #[prost(message, optional, tag = "2")]
-    pub value: ::core::option::Option<::harmos_protocol::model::SettingValues>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "4")]
-    pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SettingsSetRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub value: ::core::option::Option<::harmos_protocol::model::SettingValues>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag = "4")]
-    pub request_id: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SettingsSetResponse {
-    #[prost(message, optional, tag = "1")]
-    pub value: ::core::option::Option<::harmos_protocol::model::SettingValues>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "3")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
 /// Generated client implementations.
 pub mod settings_client {
     #![allow(
@@ -461,9 +417,11 @@ pub mod settings_client {
         }
         pub async fn list(
             &mut self,
-            request: impl tonic::IntoRequest<super::SettingsListRequest>,
+            request: impl tonic::IntoRequest<
+                ::harmos_protocol::host::plugins::SettingsListRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<super::SettingsListResponse>,
+            tonic::Response<::harmos_protocol::host::plugins::SettingsListResponse>,
             tonic::Status,
         > {
             self.inner
@@ -485,9 +443,11 @@ pub mod settings_client {
         }
         pub async fn set(
             &mut self,
-            request: impl tonic::IntoRequest<super::SettingsSetRequest>,
+            request: impl tonic::IntoRequest<
+                ::harmos_protocol::host::plugins::SettingsSetRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<super::SettingsSetResponse>,
+            tonic::Response<::harmos_protocol::host::plugins::SettingsSetResponse>,
             tonic::Status,
         > {
             self.inner
@@ -524,16 +484,18 @@ pub mod settings_server {
     pub trait Settings: std::marker::Send + std::marker::Sync + 'static {
         async fn list(
             &self,
-            request: tonic::Request<super::SettingsListRequest>,
+            request: tonic::Request<
+                ::harmos_protocol::host::plugins::SettingsListRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<super::SettingsListResponse>,
+            tonic::Response<::harmos_protocol::host::plugins::SettingsListResponse>,
             tonic::Status,
         >;
         async fn set(
             &self,
-            request: tonic::Request<super::SettingsSetRequest>,
+            request: tonic::Request<::harmos_protocol::host::plugins::SettingsSetRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::SettingsSetResponse>,
+            tonic::Response<::harmos_protocol::host::plugins::SettingsSetResponse>,
             tonic::Status,
         >;
     }
@@ -618,16 +580,19 @@ pub mod settings_server {
                     struct ListSvc<T: Settings>(pub Arc<T>);
                     impl<
                         T: Settings,
-                    > tonic::server::UnaryService<super::SettingsListRequest>
-                    for ListSvc<T> {
-                        type Response = super::SettingsListResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::plugins::SettingsListRequest,
+                    > for ListSvc<T> {
+                        type Response = ::harmos_protocol::host::plugins::SettingsListResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SettingsListRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::plugins::SettingsListRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -663,16 +628,19 @@ pub mod settings_server {
                     struct SetSvc<T: Settings>(pub Arc<T>);
                     impl<
                         T: Settings,
-                    > tonic::server::UnaryService<super::SettingsSetRequest>
-                    for SetSvc<T> {
-                        type Response = super::SettingsSetResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::plugins::SettingsSetRequest,
+                    > for SetSvc<T> {
+                        type Response = ::harmos_protocol::host::plugins::SettingsSetResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::SettingsSetRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::plugins::SettingsSetRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {

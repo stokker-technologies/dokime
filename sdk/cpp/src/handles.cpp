@@ -22,14 +22,14 @@
 #include "dokime/detail/client.hpp"
 #include "dokime/detail/transfers.hpp"
 
-using dokime::client::host::PLUGIN_STATE_CONNECTING;
-using dokime::client::host::PLUGIN_STATE_OFFLINE;
-using dokime::client::host::PLUGIN_STATE_READY;
-using dokime::client::host::PLUGIN_STATE_STOPPED;
-using dokime::client::host::PLUGIN_STATE_STOPPING;
-using dokime::client::host::PLUGIN_STATE_UNAVAILABLE;
-using dokime::client::host::PluginPlacement;
-using dokime::client::host::PluginValue;
+using ::harmos::host::v1::PLUGIN_STATE_CONNECTING;
+using ::harmos::host::v1::PLUGIN_STATE_OFFLINE;
+using ::harmos::host::v1::PLUGIN_STATE_READY;
+using ::harmos::host::v1::PLUGIN_STATE_STOPPED;
+using ::harmos::host::v1::PLUGIN_STATE_STOPPING;
+using ::harmos::host::v1::PLUGIN_STATE_UNAVAILABLE;
+using ::harmos::host::v1::PluginPlacement;
+using ::harmos::host::v1::PluginValue;
 using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
 using harmos::OperationError;
 using harmos::model::Failure;
