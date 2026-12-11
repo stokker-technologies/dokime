@@ -299,7 +299,7 @@ class WorkflowTests(unittest.TestCase):
         review = release.index("\n  validated:\n")
         stripped = release[:review] + release[review:].replace("        GH_TOKEN: ${{ github.token }}\n", "", 1)
         self.assertEqual(
-            tokens.findings(stripped), ["job validated runs ci:review without GH_TOKEN; add GH_TOKEN: ${{ github.token }} to its env"]
+            tokens.findings(stripped), ["job validated runs ci -- review without GH_TOKEN; add GH_TOKEN: ${{ github.token }} to its env"]
         )
 
     def test_release_mode_exports_routing_and_target_revision(self) -> None:
