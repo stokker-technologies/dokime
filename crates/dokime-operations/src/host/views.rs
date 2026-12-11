@@ -40,9 +40,9 @@ use dokime_storage::persisted::View;
 
 /* === Constants === */
 
-/// Views Retained by This Host at Once; Each New One Retires the Oldest, So Live Reads Never Grow Storage With a Run.
+/// Views Retained by This Host at Once; Each New One Retires the Least Recently Used, So Live Reads Never Grow Storage With a Run.
 ///
-/// A continuation or an `at` read follows its read within seconds, while live refreshes retain a view every few seconds.
+/// Every `at` read renews its view, so a long paged read (a report freeze) keeps it while live refreshes rotate the rest.
 pub const RETAINED_VIEWS: usize = 128;
 
 /* === Macros === */
@@ -51,7 +51,7 @@ pub const RETAINED_VIEWS: usize = 128;
 
 /* === Structs === */
 
-/// The Views This Host Retained, Oldest First.
+/// The Views This Host Retained, Least Recently Used First.
 #[derive(Default)]
 pub struct Retained(Mutex<VecDeque<(String, FileReference)>>);
 
@@ -67,6 +67,25 @@ pub(crate) struct Unretained {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Retained {
+    /// Records a Used View as the Most Recent; Returns the Views Past the Bound, Which the Caller Retires.
+    fn record(&self, key: String, file: FileReference) -> Vec<(String, FileReference)> {
+        let Ok(mut retained) = self.0.lock() else { return Vec::new() };
+        let used = retained.iter().position(|(saved, _)| *saved == key).and_then(|index| retained.remove(index));
+        retained.push_back(used.unwrap_or((key, file)));
+        let excess = retained.len().saturating_sub(RETAINED_VIEWS);
+        retained.drain(..excess).collect()
+    }
+
+    /// Renews a View an `at` Read Just Used, So Its Remaining Pages Find It.
+    fn touch(&self, key: &str) {
+        let Ok(mut retained) = self.0.lock() else { return };
+        if let Some(used) = retained.iter().position(|(saved, _)| saved == key).and_then(|index| retained.remove(index)) {
+            retained.push_back(used);
+        }
+    }
+}
 
 impl Unretained {
     /// Retain the View, So Its Cut Serves Continuations and `at` Reads.
@@ -111,10 +130,11 @@ pub(crate) async fn resolve<T: Message + Default>(
             let (reader, _cancellation) = store.read_session()?;
             reader.evidence_position(at.positions.first())?;
         }
-        let revision = hex(&at.revisions[0].revision);
-        let Some(saved) = retained(context, &format!("view:{name}:{revision}")).await? else {
+        let key = format!("view:{name}:{}", hex(&at.revisions[0].revision));
+        let Some(saved) = retained(context, &key).await? else {
             return Err(Error::Precondition(format!("Read {resource}: Retained View Is Unavailable; Resynchronize")));
         };
+        context.views.touch(&key);
         return Ok((T::decode(saved.as_slice())?, at.clone(), None));
     }
     let position = store.evidence_position(None)?;
@@ -308,20 +328,9 @@ async fn retain_owned(
     .await
 }
 
-/// Records a View This Host Retained and Retires the Oldest Beyond the Bound, After Its Read Has Its Reply.
+/// Records a View This Host Retained and Retires the Least Recently Used Beyond the Bound, After Its Read Has Its Reply.
 async fn rotate(context: &Context, key: String, file: FileReference) {
-    let retired = match context.views.0.lock() {
-        Ok(mut retained) => {
-            if retained.iter().any(|(saved, _)| *saved == key) {
-                return;
-            }
-            retained.push_back((key, file));
-            let excess = retained.len().saturating_sub(RETAINED_VIEWS);
-            retained.drain(..excess).collect::<Vec<_>>()
-        }
-        Err(_) => return,
-    };
-    for (key, file) in retired {
+    for (key, file) in context.views.record(key, file) {
         if let Err(error) = retire(context, &key, file).await {
             tracing::warn!(%error, "Retire Retained View; Its Storage Stays Until the Execution Is Deleted");
         }
@@ -398,6 +407,23 @@ mod tests {
 
     use super::{finish_file, settle};
     use crate::{Error, host};
+
+    #[test]
+    fn used_views_outlive_the_rotation() {
+        let retained = super::Retained::default();
+        assert!(retained.record("first".into(), reference("first", b"1")).is_empty());
+        for index in 1..super::RETAINED_VIEWS {
+            assert!(retained.record(format!("view-{index}"), reference("view", b"v")).is_empty());
+            // A Paged Read Keeps Reading Its View While Live Reads Retain New Ones.
+            retained.touch("first");
+        }
+        let retired = retained.record("next".into(), reference("next", b"n"));
+        assert_eq!(retired.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(), ["view-1"]);
+        // Retaining an Already Retained View Renews It Instead of Adding It Twice.
+        assert!(retained.record("view-2".into(), reference("view", b"v")).is_empty());
+        let retired = retained.record("last".into(), reference("last", b"l"));
+        assert_eq!(retired.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(), ["view-3"]);
+    }
 
     fn reference(id: &str, data: &[u8]) -> FileReference {
         let file = FileReference {
