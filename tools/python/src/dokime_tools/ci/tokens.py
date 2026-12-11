@@ -30,7 +30,7 @@ from pathlib import Path
 
 # === Constants === #
 
-GUARDED = re.compile(r"mise run (ci:review|ci:release-mode|release:[\w:-]+)")
+GUARDED = re.compile(r"mise run (ci -- review|ci -- release-mode|release:[\w:-]+)")
 TOKEN = re.compile(r"^\s*GH_TOKEN:", re.MULTILINE)
 JOB = re.compile(r"^  ([\w-]+):\s*$")
 

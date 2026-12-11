@@ -174,8 +174,8 @@ jobs:
         prepare-arguments: --tools-only
       id: setup
     - name: Execution Host Coverage
-      run: mise run ci:summary
-    - run: mise run ci:required --
+      run: mise run ci -- summary
+    - run: mise run ci -- required
       env:
         RESULTS: ${{ toJSON(needs) }}
     env:

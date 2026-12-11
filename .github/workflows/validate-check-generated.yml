@@ -80,13 +80,13 @@ jobs:
           runner: ubuntu-22.04
           minutes: 120
           work: Generated / Python
-          command: ci:bindings --
+          command: ci -- bindings
           bootstrap: '[]'
           inputs: '0'
         - platform: windows
           runner: windows-latest
           minutes: 120
           work: Generated / Python
-          command: ci:bindings --
+          command: ci -- bindings
           bootstrap: '[]'
           inputs: '0'

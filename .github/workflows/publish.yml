@@ -170,7 +170,7 @@ jobs:
       if: inputs.rehearse
     - name: Complete Nightly Reports
       if: inputs.report
-      run: mise run ci:nightly-report --
+      run: mise run ci -- nightly-report
       env:
         NEEDS: ${{ inputs.results }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
