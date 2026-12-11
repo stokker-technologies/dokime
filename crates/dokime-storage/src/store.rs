@@ -62,6 +62,8 @@ use dokime_protocol::model::origin;
 
 /// One Database Holds Dokime's Tables and the Native Storage Backend's.
 pub(crate) const DATABASE: &str = "storage.sqlite3";
+/// Query Spill Files Live Beside the Data They Read; the Folder Is Emptied at Every Open.
+const SPILL: &str = "spill";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 8;
@@ -230,6 +232,21 @@ impl Store {
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
         fs::create_dir_all(root.join("telemetry"))?;
         telemetry::catalog::collect_garbage(root, &connection)?;
+        // Empty the Folder Instead of Replacing It: Windows Keeps a Deleted Folder's Name Until Its Delete Completes.
+        let spill = root.join(SPILL);
+        fs::create_dir_all(&spill)?;
+        for entry in fs::read_dir(&spill)? {
+            let path = entry?.path();
+            match if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) } {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+        harmos_query::config::configure(harmos_query::config::QueryWorkspace {
+            memory_bytes: settings.query_bytes.get(),
+            directory: Some(spill),
+            ..Default::default()
+        });
         let identity_path = root.join("backend-id");
         let identity = if identity_path.exists() {
             fs::read_to_string(&identity_path)?
@@ -800,9 +817,20 @@ pub(crate) fn off_worker<T>(wait: impl FnOnce() -> T) -> T {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::Store;
+    use super::{SPILL, Store};
 
     // A Task Waiting on the Store Lock Must Not Hold Back the Other Tasks Queued on Its Worker.
+    #[test]
+    fn query_spills_stay_in_the_root_and_leftovers_go_at_open() -> crate::Result<()> {
+        let root = tempfile::tempdir()?;
+        drop(Store::open(root.path())?);
+        let leftover = root.path().join(SPILL).join("leftover");
+        std::fs::write(&leftover, b"spilled before a crash")?;
+        let _store = Store::open(root.path())?;
+        assert!(!leftover.exists());
+        Ok(())
+    }
+
     #[test]
     fn lock_waits_leave_the_tokio_worker_free() -> crate::Result<()> {
         let root = tempfile::tempdir()?;
