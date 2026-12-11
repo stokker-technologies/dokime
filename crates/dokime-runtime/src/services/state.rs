@@ -39,7 +39,6 @@ use tokio::sync::watch;
 // Local Imports
 use crate::Host;
 use dokime_operations::host::HostIdentity;
-use dokime_operations::plugin_policy::offline;
 use dokime_operations::{
     Error, Result,
     host::{self, Progress, RunAction, StartedCycle},
@@ -190,7 +189,7 @@ impl host::Host for State {
         let plugins = self.catalogs.read().map_err(|source| Error::Unavailable(format!("Read Suites: {source}")))?;
         let mut suites = Vec::new();
         // An Offline Plugin Keeps Its Last Reported Suites, Marked Unavailable Until It Registers Again.
-        for plugin in plugins.iter().filter(|entry| entry.state == PluginState::Ready as i32 || offline(entry)) {
+        for plugin in plugins.iter().filter(|entry| [PluginState::Ready as i32, PluginState::Offline as i32].contains(&entry.state)) {
             let Some(catalog) = plugin.description.as_ref().and_then(|description| description.declarations.as_ref()) else {
                 continue;
             };
