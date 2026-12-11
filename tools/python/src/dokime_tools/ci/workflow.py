@@ -160,7 +160,13 @@ def main(arguments: list[str] | None = None) -> int:
         from ..release import run
 
         if operation == "release-prepare":
-            if run.main(["prepare"]):
+            from ..release.prepare import NOTHING_TO_RELEASE
+
+            status = run.main(["prepare"])
+            if status == NOTHING_TO_RELEASE:
+                print("Nothing warrants a release since the last tag; the release review is left as it is", flush=True)
+                return 0
+            if status:
                 return 1
             from ..test import runners
 

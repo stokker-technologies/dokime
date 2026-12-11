@@ -107,7 +107,9 @@ class ImpactTests(unittest.TestCase):
         for classes in (impact.classify(["README.md"]), impact.classify(["unknown"])):
             for event in ("full",) if classes == frozenset({"docs"}) else ("release", "nightly", "full"):
                 with self.subTest(event=event, classes=classes):
-                    self.assertEqual(set(impact.plan(classes, event)["selected"]), set(impact.JOBS))
+                    # Only a Release Review Rehearses Publication.
+                    expected = set(impact.JOBS) if event == "release" else set(impact.JOBS) - {"rehearsal"}
+                    self.assertEqual(set(impact.plan(classes, event)["selected"]), expected)
             for event in ("closed", "draft"):
                 self.assertEqual(impact.plan(classes, event)["selected"], [])
         self.assertEqual(impact.plan(impact.classify(["README.md"]), "push")["selected"], ["build_docs"])
