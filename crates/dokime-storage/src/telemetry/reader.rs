@@ -182,7 +182,30 @@ impl Store {
 
     pub fn sample_frontier(&self, execution: &str, stream: &str, after: u64, through: u64) -> Result<u64> {
         let connection = self.reader()?;
-        let (saved,partial):(u64,Option<u64>)=connection.query_row("SELECT COALESCE(MAX(CASE WHEN b.last_position<=?4 THEN b.last_position END),0),MIN(CASE WHEN b.last_position>?4 THEN b.first_position END) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 AND f.stream=?2 AND b.last_position>?3 AND b.first_position<=?4",params![execution,stream,after as i64,through.min(i64::MAX as u64) as i64],|row|Ok((row.get::<_,i64>(0)? as u64,row.get::<_,Option<i64>>(1)?.map(|v|v as u64))))?;
+        // A File's Batches Are Appended in Position Order, So Only Its Last Two Batches Starting at or Before the Cut Matter:
+        // The Newest May Straddle the Cut, and the One Before It Then Ends Below It. Seeking Them Keeps Reads Constant-Time.
+        let through = through.min(i64::MAX as u64);
+        let (mut saved, mut partial) = (0, None::<u64>);
+        let mut files = connection.prepare_cached("SELECT id FROM telemetry_files WHERE execution=?1 AND stream=?2")?;
+        let mut tail = connection.prepare_cached(
+            "SELECT first_position,last_position FROM telemetry_batches WHERE file=?1 AND first_position<=?2 ORDER BY first_position DESC LIMIT 2",
+        )?;
+        for file in files.query_map(params![execution, stream], |row| row.get::<_, String>(0))? {
+            for batch in
+                tail.query_map(params![file?, through as i64], |row| Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64)))?
+            {
+                let (first, last) = batch?;
+                if last <= after {
+                    continue;
+                }
+                if last <= through {
+                    saved = saved.max(last);
+                } else {
+                    partial = Some(partial.map_or(first, |partial| partial.min(first)));
+                }
+            }
+        }
+        drop((files, tail));
         let pending = self.pending_batches(execution, stream)?;
         let pending = pending
             .iter()

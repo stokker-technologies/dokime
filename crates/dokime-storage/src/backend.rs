@@ -78,7 +78,7 @@ use tokio::{sync, task};
 
 /* === Constants === */
 
-const FORMAT: &str = "dokime.columnar.v2";
+const FORMAT: &str = "dokime.columnar.v3";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -712,11 +712,11 @@ impl StorageBackend for Backend {
     }
     fn get_file_production<'a>(&'a self, file: &'a StagedFile) -> StorageFuture<'a, FileProgress> {
         let file = file.clone();
-        Box::pin(self.call(move |state| files::progress(state, &file)))
+        Box::pin(self.read(move |state| files::progress(state, &file)))
     }
     fn get_file_production_bytes<'a>(&'a self, file: &'a StagedFile, offset: u64, maximum: NonZeroUsize) -> StorageFuture<'a, Vec<u8>> {
         let file = file.clone();
-        Box::pin(self.call(move |state| {
+        Box::pin(self.read(move |state| {
             let progress = files::progress(state, &file)?;
             files::bytes(state, &file, offset, maximum, progress.length)
         }))
