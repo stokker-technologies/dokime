@@ -59,8 +59,7 @@ pub(super) async fn collect(
         .and_then(|subject| subject.kind.as_ref())
         .ok_or_else(|| Error::Invalid("Create Report: Select Its Execution or Cycle".into()))?;
     let store = context.host.store();
-    let (mut reader, _cancellation) = store.read_session()?;
-    reader.reuse_sample_reads()?;
+    let (reader, _cancellation) = store.read_session()?;
     let (cycle, execution) = match subject {
         host::report_subject::Kind::Execution(id) => (reader.metadata(id)?.execution.cycle, Some(id.clone())),
         host::report_subject::Kind::Cycle(id) => (id.clone(), None),

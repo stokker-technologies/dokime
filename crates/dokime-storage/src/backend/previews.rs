@@ -84,7 +84,7 @@ impl Previews {
         }
         let running = self.open.get_mut(&file).expect("loaded previews stay open");
         self.touched.insert(file);
-        running.statistics.advance(&layout::adapt(batch).map_err(product)?).map_err(product)?;
+        running.statistics.advance(&layout::adapt_chunk(batch).map_err(product)?).map_err(product)?;
         running.through = last;
         running.unsaved += batch.num_rows();
         if running.unsaved >= self.rows || running.saved.elapsed() >= self.interval {
@@ -124,7 +124,7 @@ impl Previews {
         let mut unsaved = 0;
         for (chunk, end) in chunks {
             let batch = super::columns::read_samples(connection, root, chunk)?;
-            statistics.advance(&layout::adapt(&batch).map_err(product)?).map_err(product)?;
+            statistics.advance(&layout::adapt_chunk(&batch).map_err(product)?).map_err(product)?;
             unsaved += batch.num_rows();
             last = end;
         }

@@ -247,7 +247,7 @@ async fn capture(burst: u64, window: usize) -> Result<(Vec<u64>, Option<String>)
 
 /* === Tests === */
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn collection_burst_larger_than_the_window_waits_for_ingest_and_keeps_every_row() -> Result<(), Box<dyn Error>> {
     let (rows, failure) = capture(3, 2).await?;
     assert_eq!(rows, [0, 1, 2, 3, 4, 5]);
@@ -255,7 +255,7 @@ async fn collection_burst_larger_than_the_window_waits_for_ingest_and_keeps_ever
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn execution_ingest_drains_every_row_of_successive_collection_bursts() -> Result<(), Box<dyn Error>> {
     let (rows, failure) = capture(3, 3).await?;
     assert_eq!(rows, [0, 1, 2, 3, 4, 5]);

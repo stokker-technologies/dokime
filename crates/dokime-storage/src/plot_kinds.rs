@@ -795,7 +795,7 @@ impl Store {
                 },
                 &[window.field.into()],
                 true,
-                |batch, _| {
+                |batch| {
                     let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
                     let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
                     let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
@@ -923,7 +923,7 @@ impl Store {
         let [y, x, z] = fields.clone().map(|field| FieldPath::from(format!("values.{field}").as_str()));
         let earliest = |instants: &BTreeSet<i64>| instants.first().copied().filter(|_| instants.len() == frames);
         let mut instants = BTreeSet::new();
-        self.ordered_batches(BatchSelection::from(window), &fields, true, |batch, _| {
+        self.ordered_batches(BatchSelection::from(window), &fields, true, |batch| {
             let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
             let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
             for row in 0..batch.num_rows() {

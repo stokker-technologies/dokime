@@ -225,9 +225,19 @@ pub fn namespace() -> dokime_runtime::CredentialNamespace {
         .clone()
 }
 
+/// Run a Story on Worker Threads, as Hosts Do, So Synchronous Storage Reads Can Wait Off a Worker.
 pub fn run<T>(story: std::pin::Pin<Box<impl std::future::Future<Output = T>>>) -> T {
+    run_on(tokio::runtime::Builder::new_multi_thread(), story)
+}
+
+/// Run a Story on One Thread, for Stories That Pause Tokio's Clock; They Must Not Read Samples.
+pub fn run_paused<T>(story: std::pin::Pin<Box<impl std::future::Future<Output = T>>>) -> T {
+    run_on(tokio::runtime::Builder::new_current_thread(), story)
+}
+
+fn run_on<T>(mut builder: tokio::runtime::Builder, story: std::pin::Pin<Box<impl std::future::Future<Output = T>>>) -> T {
     let roots = Arc::new(Mutex::new(Vec::new()));
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let runtime = builder.enable_all().build().unwrap();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(ROOTS.scope(roots.clone(), story))));
     drop(runtime);
     #[cfg(target_os = "windows")]

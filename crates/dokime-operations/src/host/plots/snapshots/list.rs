@@ -1602,7 +1602,7 @@ mod tests {
         let mut work = Vec::new();
         for seconds in [60, 600] {
             // Save a 10 Hz Stream in One Block per Five Seconds, With Three Status Records Early in the Run.
-            let (_root, store) = readings(&[("value", Type::Double)]).await;
+            let (root, store) = readings(&[("value", Type::Double)]).await;
             for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
                 let samples = chunk
                     .iter()
@@ -1633,8 +1633,8 @@ mod tests {
 
             // A Histogram of the Stream at Each Record Sees Exactly the Samples Preceding Them.
             let cut = store.cut("execution").unwrap();
-            let (mut reader, _cancellation) = store.read_session().unwrap();
-            reader.reuse_sample_reads().unwrap();
+            let before = root.1.work().await.unwrap().decoded_chunks;
+            let (reader, _cancellation) = store.read_session().unwrap();
             let request = PlotRequest {
                 scope: Some(EvidenceScope {
                     execution_id: Some("execution".into()),
@@ -1651,12 +1651,12 @@ mod tests {
             let number = |value: f64| Some(Value { kind: Some(value::Kind::Number(value)) });
             let statistics = analysis.series[0].statistics.clone().unwrap();
             assert_eq!((analysis.series[0].count, statistics.min, statistics.max), (3, number(120.0), number(470.0)));
-            work.push(reader.sample_read_work());
+            work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
-        // Ten Times the History Lists the Same Catalog Chunks and Reads the Same Block per Record.
+        // Ten Times the History Decodes the Same Stored Chunks: Each Record's Own, Once per Read Pass.
         assert_eq!(work[0], work[1]);
-        assert_eq!(work[0].0, 3, "{work:?}");
+        assert_eq!(work[0], 2 * 3, "{work:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1664,7 +1664,7 @@ mod tests {
         let mut work = Vec::new();
         for seconds in [60, 600] {
             // Save a 10 Hz Stream in One Block per Five Seconds.
-            let (_root, store) = readings(&[("value", Type::Double)]).await;
+            let (root, store) = readings(&[("value", Type::Double)]).await;
             for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
                 let samples = chunk
                     .iter()
@@ -1686,8 +1686,8 @@ mod tests {
 
             // A Live Plot of the Last Thirty Seconds Draws Exactly Their Samples.
             let cut = store.cut("execution").unwrap();
-            let (mut reader, _cancellation) = store.read_session().unwrap();
-            reader.reuse_sample_reads().unwrap();
+            let before = root.1.work().await.unwrap().decoded_chunks;
+            let (reader, _cancellation) = store.read_session().unwrap();
             let request = PlotRequest {
                 scope: Some(EvidenceScope {
                     execution_id: Some("execution".into()),
@@ -1701,24 +1701,25 @@ mod tests {
             };
             let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
             assert_eq!(payload.series[0].raw_points, 301);
-            work.push(reader.sample_read_work());
+            work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
-        // Ten Times the History Lists the Same Catalog Chunks and Reads Only the Seven Blocks the Window Overlaps.
+        // Ten Times the History Decodes Only the Seven Stored Chunks the Window Overlaps, Once per Read
+        // Pass.
         assert_eq!(work[0], work[1]);
-        assert_eq!(work[0].0, 7, "{work:?}");
+        assert_eq!(work[0], 2 * 7, "{work:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn multi_stream_time_series_read_each_stream_window_whatever_the_run_age() {
         let mut work = Vec::new();
         for seconds in [60, 600] {
-            let (_root, store) = paired_streams(seconds).await;
+            let (root, store) = paired_streams(seconds).await;
 
             // A Live Plot of Both Streams Over the Last Thirty Seconds Draws Each Stream's Own Samples.
             let cut = store.cut("execution").unwrap();
-            let (mut reader, _cancellation) = store.read_session().unwrap();
-            reader.reuse_sample_reads().unwrap();
+            let before = root.1.work().await.unwrap().decoded_chunks;
+            let (reader, _cancellation) = store.read_session().unwrap();
             let request = PlotRequest {
                 scope: Some(EvidenceScope {
                     execution_id: Some("execution".into()),
@@ -1741,10 +1742,10 @@ mod tests {
             let (other, readings) = (last(&frame.series[0]), last(&frame.series[1]));
             assert!((other.0 - (end / 10.0 + 0.05)).abs() < 1e-6 && other.1 == end * 10.0, "{other:?}");
             assert!((readings.0 - end / 10.0).abs() < 1e-6 && readings.1 == end, "{readings:?}");
-            work.push(reader.sample_read_work());
+            work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
-        // Ten Times the History Lists the Same Catalog Chunks and Reads Only the Blocks Each Window Overlaps.
+        // Ten Times the History Decodes Only the Stored Chunks Each Window Overlaps.
         assert_eq!(work[0], work[1]);
     }
 
@@ -1752,12 +1753,12 @@ mod tests {
     async fn cross_stream_xy_joins_only_the_window_whatever_the_run_age() {
         let mut work = Vec::new();
         for seconds in [60, 600] {
-            let (_root, store) = paired_streams(seconds).await;
+            let (root, store) = paired_streams(seconds).await;
 
             // Each Sample of the Window Pairs With the Other Stream's Last Sample at or Before It, Even the First.
             let cut = store.cut("execution").unwrap();
-            let (mut reader, _cancellation) = store.read_session().unwrap();
-            reader.reuse_sample_reads().unwrap();
+            let before = root.1.work().await.unwrap().decoded_chunks;
+            let (reader, _cancellation) = store.read_session().unwrap();
             let request = PlotRequest {
                 scope: Some(EvidenceScope {
                     execution_id: Some("execution".into()),
@@ -1784,7 +1785,7 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(pairs.len(), 301);
             assert!(pairs.iter().all(|(x, y)| *y == (x - 1.0) * 10.0), "{:?}", &pairs[..3]);
-            work.push(reader.sample_read_work());
+            work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
         // Ten Times the History Reads the Same Blocks: the Join Never Walks the Other Stream's Earlier History.

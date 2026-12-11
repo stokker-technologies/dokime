@@ -328,7 +328,7 @@ impl Store {
             },
             fields,
             true,
-            |batch, _| {
+            |batch| {
                 let times = storage_column::<Int64Array>(&batch, "source_ns")?;
                 let positions = storage_column::<UInt64Array>(&batch, "position")?;
                 for row in 0..batch.num_rows() {
@@ -376,7 +376,7 @@ impl Store {
                 start_ns: i64::MIN,
                 end_ns: instant,
             };
-            self.ordered_batches(selection, fields, true, |batch, _| {
+            self.ordered_batches(selection, fields, true, |batch| {
                 let times = storage_column::<Int64Array>(&batch, "source_ns")?;
                 let positions = storage_column::<UInt64Array>(&batch, "position")?;
                 for row in 0..batch.num_rows() {

@@ -85,6 +85,8 @@ pub struct Store {
     connection: Arc<Mutex<Connection>>,
     /// The Harmos Writer Every Fact and Sample Goes Through, Attached Once the Host Composes Storage.
     storage: Arc<OnceLock<StorageManager>>,
+    /// The Runtime Storage Was Attached On; Synchronous Reads Outside Any Runtime Wait on It.
+    runtime: Arc<OnceLock<tokio::runtime::Handle>>,
     /// Serializes Request Replay Checks and Resource Revisions With the Writes They Admit.
     pub(crate) requests: Arc<tokio::sync::Mutex<()>>,
     /// Read-Only Connections, So Reads Never Queue Behind a Writer Waiting on the Shared Database; None in Read Sessions.
@@ -109,8 +111,6 @@ pub struct Store {
 
     /// Numeric Results Belong to One Finite Read and Its Nested Readers, Never the Host Store.
     pub(crate) summaries: Option<Arc<Mutex<SummaryReads>>>,
-
-    pub(crate) sample_reads: Option<Arc<telemetry::SampleReads>>,
 
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
     /// Sealed Ranks Cover Immutable Values, So Unlike Summaries the Host Store Shares Them.
@@ -276,6 +276,7 @@ impl Store {
         let store = Self {
             connection: Arc::new(Mutex::new(connection)),
             storage: Arc::default(),
+            runtime: Arc::default(),
             requests: Arc::default(),
             readers: Some(readers),
             database: Arc::new(database),
@@ -291,7 +292,6 @@ impl Store {
             identity: identity.into(),
             cancelled: None,
             summaries: None,
-            sample_reads: None,
             statistics: Arc::new(Mutex::new(HashMap::new())),
             ranks: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
@@ -338,6 +338,7 @@ impl Store {
         let session = Self {
             connection: Arc::new(Mutex::new(connection)),
             storage: self.storage.clone(),
+            runtime: self.runtime.clone(),
             requests: self.requests.clone(),
             readers: None,
             database: self.database.clone(),
@@ -353,7 +354,6 @@ impl Store {
             identity: self.identity.clone(),
             cancelled: Some(cancelled.clone()),
             summaries: Some(self.summaries.clone().unwrap_or_else(|| Arc::new(Mutex::new(BTreeMap::new())))),
-            sample_reads: self.sample_reads.clone(),
             statistics: self.statistics.clone(),
             ranks: self.ranks.clone(),
             verified: self.verified.clone(),
@@ -463,8 +463,25 @@ impl Store {
             storage.write_schema(key.clone(), schema.clone()).await?;
         }
         self.storage.set(storage.clone()).map_err(|_| Error::Invalid("Attach Storage: Attach Each Store Once".into()))?;
+        let _ = self.runtime.set(tokio::runtime::Handle::current());
         self.follow_saved(storage.clone());
         Ok(())
+    }
+    /// Wait on a Storage Read From Synchronous Code: Off a Multi-Threaded Worker, or on the Attached Runtime Outside Any.
+    ///
+    /// A single-threaded runtime cannot run the read while its only thread waits for it, so reads there are refused.
+    pub(crate) fn block<T>(&self, future: impl std::future::Future<Output = T>) -> Result<T> {
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread => {
+                Err(Error::Invalid("Read Samples: Read From a Multi-Threaded Runtime or a Blocking Task".into()))
+            }
+            Ok(handle) => Ok(tokio::task::block_in_place(|| handle.block_on(future))),
+            Err(_) => Ok(self
+                .runtime
+                .get()
+                .ok_or_else(|| Error::Invalid("Read Samples: Start the Host's Storage First".into()))?
+                .block_on(future)),
+        }
     }
     pub(crate) fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))

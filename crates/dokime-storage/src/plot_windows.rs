@@ -252,10 +252,7 @@ impl Store {
             *ranked = self.reader()?.query_row("SELECT payload FROM administration WHERE id=?1", [&key], |row| row.get(0)).optional()?;
         }
         if ranked.is_none() {
-            // One Pass Over the Whole Field Gains Nothing From Retaining Its Source Blocks for Later Readers.
-            let mut reader = self.clone();
-            reader.sample_reads = None;
-            let (median, percentiles) = reader.numeric_order_statistics(window, &[5, 95, 99])?;
+            let (median, percentiles) = self.numeric_order_statistics(window, &[5, 95, 99])?;
             *ranked = Some(postcard::to_allocvec(&Ranks { median, percentiles })?);
         }
         Ok(Some(postcard::from_bytes(ranked.as_deref().unwrap_or_default())?))

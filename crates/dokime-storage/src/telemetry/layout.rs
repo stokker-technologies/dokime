@@ -72,15 +72,12 @@ pub(crate) fn source(key: &SchemaKey) -> Result<String> {
     })?)
 }
 
-/// A Stored Chunk in Dokime's Sample Layout: Positions, Sequences and Source Times, Then Values Widened to 64 Bits.
+/// A Projected Stream Page in Dokime's Sample Layout: Positions, Sequences and Source Times, Then the Selected Values
+/// Widened to 64 Bits.
 ///
 /// Storage keeps no separate receipt time, so a sample's receipt time is its source time.
-pub(crate) fn adapt(batch: &RecordBatch) -> Result<RecordBatch> {
-    let [storage, payload] = batch.columns() else {
-        return Err(Error::Corrupt("stored sample roots differ"));
-    };
-    let storage = storage.as_struct_opt().ok_or(Error::Corrupt("stored sample metadata differs"))?;
-    let column = |name: &str| storage.column_by_name(name).ok_or(Error::Corrupt("stored sample metadata missing"));
+pub(crate) fn adapt(batch: &RecordBatch, keys: &[String]) -> Result<RecordBatch> {
+    let column = |name: &str| batch.column_by_name(name).ok_or(Error::Corrupt("stored sample columns missing"));
     let times: ArrayRef = Arc::new(Int64Array::new(
         column("source_time")?
             .as_primitive_opt::<arrow_array::types::TimestampNanosecondType>()
@@ -95,7 +92,30 @@ pub(crate) fn adapt(batch: &RecordBatch) -> Result<RecordBatch> {
         (Arc::new(Field::new("receipt_ns", DataType::Int64, false)), times),
         (Arc::new(Field::new("sequence", DataType::UInt64, false)), column("sequence")?.clone()),
     ]);
-    Ok(RecordBatch::try_from_iter(vec![("_storage", Arc::new(metadata) as ArrayRef), ("values", widen(payload)?)])?)
+    let values = keys.iter().map(|key| Ok((key.as_str(), widen(column(&format!("values.{key}"))?)?))).collect::<Result<Vec<_>>>()?;
+    let values: ArrayRef = if values.is_empty() {
+        Arc::new(StructArray::new_empty_fields(batch.num_rows(), None))
+    } else {
+        let fields = values.iter().map(|(name, array)| Arc::new(Field::new(*name, array.data_type().clone(), true))).collect::<Fields>();
+        Arc::new(StructArray::try_new(fields, values.into_iter().map(|(_, array)| array).collect(), None)?)
+    };
+    Ok(RecordBatch::try_from_iter(vec![("_storage", Arc::new(metadata) as ArrayRef), ("values", values)])?)
+}
+
+/// A Stored Chunk, Nested as Storage Keeps It, in Dokime's Sample Layout.
+pub(crate) fn adapt_chunk(batch: &RecordBatch) -> Result<RecordBatch> {
+    let [storage, payload] = batch.columns() else {
+        return Err(Error::Corrupt("stored sample roots differ"));
+    };
+    let storage = storage.as_struct_opt().ok_or(Error::Corrupt("stored sample metadata differs"))?;
+    let payload = payload.as_struct_opt().ok_or(Error::Corrupt("stored sample values differ"))?;
+    let mut columns = Vec::new();
+    for name in METADATA {
+        columns.push((name.to_owned(), storage.column_by_name(name).ok_or(Error::Corrupt("stored sample metadata missing"))?.clone()));
+    }
+    let keys = payload.fields().iter().map(|field| field.name().clone()).collect::<Vec<_>>();
+    columns.extend(keys.iter().zip(payload.columns()).map(|(key, column)| (format!("values.{key}"), column.clone())));
+    adapt(&RecordBatch::try_from_iter(columns)?, &keys)
 }
 
 /// Shape Values for a Registered Layout: Fields Match by Name, Numbers Convert Exactly and Absent Optional Fields Are Null.

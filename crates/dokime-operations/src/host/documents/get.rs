@@ -152,13 +152,11 @@ pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<D
             };
             let (saved, cut) = views::read(context, owner, &key, request.at.as_ref(), async {
                 let (document, fixed) = context.host.current_document(scope, &request.document_id)?;
-                let (mut reader, _cancellation) = context.host.store().read_session()?;
-                reader.reuse_sample_reads()?;
+                let (reader, _cancellation) = context.host.store().read_session()?;
                 prepare_read(context, document, &fixed, &reader, scope.execution_id.is_empty()).await
             })
             .await?;
-            let (mut reader, _cancellation) = context.host.store().read_session()?;
-            reader.reuse_sample_reads()?;
+            let (reader, _cancellation) = context.host.store().read_session()?;
             let saved = response_prepared(&request, saved, &reader)?;
             let mut page_cut = cut.clone();
             let mut selection = request.clone();
@@ -214,8 +212,7 @@ pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<D
 pub async fn response_at(
     context: &Context, request: &DocumentsGetRequest, document: Document, fixed: &ExecutionCut,
 ) -> Result<DocumentsGetResponse> {
-    let (mut reader, _cancellation) = context.host.store().read_session()?;
-    reader.reuse_sample_reads()?;
+    let (reader, _cancellation) = context.host.store().read_session()?;
     response_at_with_reader(context, request, document, fixed, &reader).await
 }
 

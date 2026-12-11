@@ -27,8 +27,8 @@ use std::time::Duration;
 // Third Party Imports
 use harmos_storage::execution::Execution;
 use harmos_storage::{
-    StorageFilesystemSettings, StorageFuture, StorageManager, StoragePolicy, StorageRequestSettings, StorageResponseSettings,
-    StorageSettings, WorkerOwner,
+    StorageBackend, StorageFilesystemSettings, StorageFuture, StorageManager, StoragePolicy, StorageRequestSettings,
+    StorageResponseSettings, StorageSettings, StorageWork, WorkerOwner,
 };
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
@@ -51,6 +51,7 @@ const CAPACITY: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 pub struct Attached {
     storage: StorageManager,
     lease: BackendLease,
+    backend: Arc<dyn StorageBackend>,
 }
 
 struct Worker(Mutex<Option<JoinHandle<harmos_storage::Result<()>>>>);
@@ -70,6 +71,7 @@ impl Store {
         let store = Self::open_with(root, settings)?;
         let catalog = persisted::catalog();
         let (backends, lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
+        let backend = backends.primary.clone();
         let storage = StorageManager::with_catalog(
             catalog,
             backends,
@@ -110,13 +112,17 @@ impl Store {
             })
             .await?;
         store.attach(&storage).await?;
-        Ok((store, Attached { storage, lease }))
+        Ok((store, Attached { storage, lease, backend }))
     }
 }
 
 impl Attached {
     pub fn storage(&self) -> &StorageManager {
         &self.storage
+    }
+    /// The Backend's Work So Far, Such as the Stored Chunks Reads Decoded.
+    pub async fn work(&self) -> Result<StorageWork> {
+        Ok(self.backend.get_work().await?)
     }
     /// Save Every Admitted Write, Stop the Worker and Release the Root.
     pub async fn close(self) -> Result<()> {

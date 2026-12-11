@@ -107,6 +107,7 @@ pub(super) fn register(
             let mut read = ArrowScan {
                 source: definition.source.clone(),
                 columns: definition.columns.clone(),
+                scope: None,
                 predicate: None,
                 time: None,
                 start: 0,

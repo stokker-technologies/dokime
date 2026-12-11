@@ -20,7 +20,7 @@ use std::{collections::BTreeSet, io::Cursor, result};
 use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StringArray, TimestampNanosecondArray, UInt64Array};
 use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use harmos_query::columnar::{self, ColumnKind, ColumnSource, ScanEvidence};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 
 // Local Imports
 use super::*;
@@ -41,6 +41,12 @@ use crate::ipc::{BatchIndex, Projection};
 /* === Implementations === */
 
 /* === Public Functions === */
+
+/// A Stream Scan's Next Two Chunks: One Scope's Files Hold Disjoint Chunks in Position Order, and Chunks Wholly Outside
+/// the Time Bounds Are Skipped Without a Page Each.
+const CHUNKS: &str = "SELECT c.id,c.first,c.last,c.rows FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file \
+    WHERE c.source=?1 AND c.last>?2 AND c.first<=?3 AND (?4 IS NULL OR f.scope=?4) \
+    AND (?5 IS NULL OR c.end_ns IS NULL OR c.end_ns>=?5) AND (?6 IS NULL OR c.start_ns IS NULL OR c.start_ns<?6) ORDER BY c.first LIMIT 2";
 
 /// Maintain a Row-Backed Source's Secondary Indexes. Records and Objects Live Only as Rows; Scans Build Arrow From Them.
 pub(super) fn index(connection: &Connection, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
@@ -231,16 +237,36 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         return scan_rows(state, snapshot, read, cancel, history, &schema, &empty, scope, required);
     }
     let source = text(&read.source)?;
-    let chunk: Option<(i64, u64, u64, usize)> = state
-        .connection
-        .query_row(
-            "SELECT id,first,last,rows FROM arrow_chunks WHERE source=?1 AND last>?2 AND first<=?3 ORDER BY first LIMIT 1",
-            params![source, integer(after)?, integer(snapshot.at.sequence)?],
-            |row| Ok((row.get(0)?, unsigned(row, 1)?, unsigned(row, 2)?, size(row, 3)?)),
+    // Chunks Never Span Scopes, So a Scoped Snapshot or Scan Reads Only That Scope's Stream Files.
+    let selected = read.scope.as_ref().map(|scope| scope.as_str().to_owned());
+    if scope.is_some() && selected.is_some() && scope != selected {
+        return columnar::finish_page(
+            snapshot,
+            read,
+            &empty,
+            ScanEvidence {
+                complete: true,
+                bytes: 0,
+                columns: Vec::new(),
+                payload_rows: 0,
+            },
+            cancel,
         )
-        .optional()
+        .map_err(Into::into);
+    }
+    let files = scope.clone().or(selected);
+    let (lower_ns, upper_ns) = read.time.as_ref().map_or((None, None), |time| (Some(time.lower_ns), Some(time.upper_ns)));
+    let chunks = state
+        .connection
+        .prepare_cached(CHUNKS)
+        .map_err(db)?
+        .query_map(params![source, integer(after)?, integer(snapshot.at.sequence)?, files, lower_ns, upper_ns], |row| {
+            Ok((row.get::<_, i64>(0)?, unsigned(row, 1)?, unsigned(row, 2)?, size(row, 3)?))
+        })
+        .map_err(db)?
+        .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(db)?;
-    let Some((chunk, first, last, count)) = chunk else {
+    let Some(&(chunk, first, last, count)) = chunks.first() else {
         return Ok(columnar::finish_page(
             snapshot,
             read,
@@ -254,15 +280,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             cancel,
         )?);
     };
-    let complete = last >= snapshot.at.sequence
-        || !state
-            .connection
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM arrow_chunks WHERE source=?1 AND last>?2 AND first<=?3)",
-                params![source, integer(last)?, integer(snapshot.at.sequence)?],
-                |row| row.get::<_, bool>(0),
-            )
-            .map_err(db)?;
+    let complete = last >= snapshot.at.sequence || chunks.len() < 2;
     let mut pruned = false;
     if let Some(predicate) = &read.predicate {
         let (minimum, maximum): (Option<f64>, Option<f64>) = state
@@ -273,15 +291,6 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             .map_err(db)?;
         pruned |= predicate.lower.zip(maximum).is_some_and(|(lower, maximum)| maximum < lower)
             || predicate.upper.zip(minimum).is_some_and(|(upper, minimum)| minimum >= upper);
-    }
-    if let Some(time) = &read.time {
-        let (minimum, maximum): (Option<i64>, Option<i64>) = state
-            .connection
-            .query_row("SELECT time_min,time_max FROM arrow_columns WHERE chunk=?1 AND name=?2", params![chunk, time.column], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .map_err(db)?;
-        pruned |= maximum.is_some_and(|maximum| maximum < time.lower_ns) || minimum.is_some_and(|minimum| minimum >= time.upper_ns);
     }
     if pruned {
         let mut page = columnar::finish_page(

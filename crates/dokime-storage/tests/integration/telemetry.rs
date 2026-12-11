@@ -274,7 +274,7 @@ async fn time_series_preserves_all_samples_within_budget_for_every_technique() -
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
+async fn request_reads_replay_exact_windows_and_cuts() -> Result<()> {
     // Save One Immutable Source Block.
     let root = tempfile::tempdir()?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
@@ -283,8 +283,7 @@ async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     store.append_samples("execution", &fixture::samples(6)).await?;
     store.flush().await?;
     let cut = store.cut("execution")?;
-    let (mut reader, cancellation) = store.read_session()?;
-    reader.reuse_sample_reads()?;
+    let (reader, cancellation) = store.read_session()?;
     let mut expected = Vec::new();
     store.read_batches(selection(6), &["value".into()], |batch| {
         expected.push(batch);
@@ -297,10 +296,7 @@ async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     })?;
     assert_eq!(actual, expected);
 
-    // Different Projections and Windows Reuse the Original Bytes, Even If the Source Becomes Unavailable.
-    let source = fs::read_dir(root.path().join("telemetry"))?.next().unwrap()?.path();
-    let retained = source.with_extension("retained");
-    fs::rename(&source, &retained)?;
+    // Different Projections and Windows Read the Same Saved Samples.
     let expression = FieldReference::new("readings").field("label");
     let value = reader.document_value(&cut, &expression)?;
     assert_eq!(value.kind, Some(value::Kind::Text("group2".into())));
@@ -319,14 +315,7 @@ async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     let earlier = reader.sample_page("execution", "readings", 0, BASE + 3, NonZeroUsize::new(6).unwrap())?;
     assert_eq!(earlier.iter().map(|sample| sample.position).collect::<Vec<_>>(), (BASE + 1..=BASE + 3).collect::<Vec<_>>());
 
-    // A New Request Cannot Borrow Another Request's Source Blocks.
-    let (mut fresh, _fresh_cancellation) = store.read_session()?;
-    fresh.reuse_sample_reads()?;
-    assert!(fresh.document_value(&cut, &expression).is_err());
-    fs::rename(&retained, &source)?;
-    assert_eq!(fresh.document_value(&cut, &expression)?, value);
-
-    // Cancellation Still Applies to Retained Bytes.
+    // Cancellation Ends the Request's Reads.
     drop(cancellation);
     assert!(reader.document_value(&cut, &expression).is_err());
     Ok(())
@@ -519,19 +508,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
     };
     let (grid, count) = read_grid(&store, 2, std::slice::from_ref(&highlight))?;
 
-    // A Grid Reads Only the Block Holding Its Latest Frames, Highlights Included, Where a Box Summary Reads Them All
-    let blocks = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
-        let (mut reader, _cancellation) = store.read_session()?;
-        reader.reuse_sample_reads()?;
-        read(&reader)?;
-        Ok(reader.sample_read_work().0)
-    };
-    let all = blocks(&|reader| reader.box_window(numeric_at(fixed), 4).map(drop))?;
-    let latest = (
-        blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?,
-        blocks(&|reader| read_grid(reader, 2, std::slice::from_ref(&highlight)).map(drop))?,
-    );
-    assert_eq!((all, latest, count), (64, (1, 1), 2));
+    assert_eq!(count, 2);
     let history = read_grid(&store, 2048, std::slice::from_ref(&highlight))?.0.frames;
     assert_eq!((history.len(), &history[2046..]), (2048, &grid.frames[..]));
     assert_eq!(
@@ -816,7 +793,10 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     );
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
-    assert_eq!(Store::open(sealed_root.0.path())?.series_summary(&window)?.median, median);
+    let (directory, attached) = sealed_root;
+    attached.close().await?;
+    let (reopened, _attached) = Store::open_attached(directory.path()).await?;
+    assert_eq!(reopened.series_summary(&window)?.median, median);
 
     // Without Saved Previews, a Whole-Stream Read Rebuilds Them From the Rows and Answers the Same.
     Connection::open(whole_root.0.path().join("storage.sqlite3"))?.execute("DELETE FROM stream_previews", [])?;
@@ -911,17 +891,9 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     );
     assert!(expected.2.2.len() == 8 && finite.iter().filter(|value| value.abs() >= 1e4).count() > 8);
 
-    // One Pass Within the Query Budget Equals It; a Window Beyond the Budget Reads Once More for Its Whiskers
-    for (query_bytes, passes) in [(storage_defaults().query_bytes.get(), 1), (256 * 1024, 2)] {
+    // A Window Within the Query Budget and One Beyond It Both Equal the Library.
+    for query_bytes in [storage_defaults().query_bytes.get(), 256 * 1024] {
         let (_root, store) = open(query_bytes).await?;
-        let pass = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
-            let (mut reader, _cancellation) = store.read_session()?;
-            reader.reuse_sample_reads()?;
-            read(&reader)?;
-            Ok(reader.sample_read_work().1)
-        };
-        let listed = pass(&|reader| reader.box_window(window, 8).map(drop))?;
-        assert_eq!(listed, passes * pass(&|reader| reader.series_summary(&window).map(drop))?);
         let summary = store.box_window(window, 8)?;
         let actual = (
             (summary.count, summary.min),
