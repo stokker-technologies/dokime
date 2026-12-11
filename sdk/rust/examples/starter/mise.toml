@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 [tools]
-rust = "1.99.0"
+rust = "1.99.1"
 [tasks.build]
 description = "Build the Plugin and Client"
 run = "cargo build --bins"
