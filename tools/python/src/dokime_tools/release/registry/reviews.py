@@ -15,7 +15,6 @@
 import os
 import re
 import subprocess
-import urllib.parse
 from pathlib import Path
 
 # isort: split
@@ -46,56 +45,39 @@ RELEASE_BRANCH = "release/"
 # === Public Functions === #
 
 
-def merge(settings: dict, branch: str, title: str) -> None:
-    """Squash the Release Review Into Dev Immediately and Verify Its Commit."""
-    # Find the Release Review
+def open_releases(settings: dict) -> list[dict]:
+    """The Open Release Reviews Into dev From This Repository."""
     if settings["provider"] == "github":
         repository = settings.get("repository", os.environ.get("GITHUB_REPOSITORY", ""))
-        head = urllib.parse.quote(repository.split("/")[0] + ":" + branch, safe="")
-        reviews = provider.pages(settings, f"pulls?state=open&base=dev&head={head}")
-    else:
-        source = urllib.parse.quote(branch, safe="")
-        reviews = provider.pages(settings, f"merge_requests?state=opened&target_branch=dev&source_branch={source}")
-    if len(reviews) != 1:
-        raise policy.ToolError(f"Merge Release Review: find exactly one open release review for {branch} and merge it again")
-    review = reviews[0]
+        return [
+            review
+            for review in provider.pages(settings, "pulls?state=open&base=dev")
+            if review.get("head", {}).get("ref", "").startswith(RELEASE_BRANCH + "v")
+            and review.get("head", {}).get("repo", {}).get("full_name") == repository
+        ]
+    return [
+        review
+        for review in provider.pages(settings, "merge_requests?state=opened&target_branch=dev")
+        if review.get("source_branch", "").startswith(RELEASE_BRANCH + "v") and review.get("source_project_id") == review.get("project_id")
+    ]
 
-    # Squash the Release Review
+
+def branch(settings: dict, review: dict) -> str:
+    return review["head"]["ref"] if settings["provider"] == "github" else review["source_branch"]
+
+
+def close(settings: dict, review: dict) -> None:
     if settings["provider"] == "github":
-        result = (
-            provider.document(
-                settings,
-                f"pulls/{review['number']}/merge",
-                "PUT",
-                {"merge_method": "squash", "commit_title": title, "sha": review["head"]["sha"]},
-            )
-            or {}
-        )
-        merged = result.get("merged") is True
-        sha = result.get("sha")
-        endpoint = f"commits/{sha}"
+        provider.document(settings, f"pulls/{review['number']}", "PATCH", {"state": "closed"})
     else:
-        result = (
-            provider.document(
-                settings,
-                f"merge_requests/{review['iid']}/merge",
-                "PUT",
-                {"sha": review["sha"], "squash": True, "squash_commit_message": title, "should_remove_source_branch": True},
-            )
-            or {}
-        )
-        merged = result.get("state") == "merged"
-        sha = result.get("squash_commit_sha")
-        endpoint = f"repository/commits/{sha}"
-    if not merged or not isinstance(sha, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", sha):
-        raise policy.ToolError(f"Verify Release Review: inspect {branch} and complete its squash merge into dev")
+        provider.document(settings, f"merge_requests/{review['iid']}", "PUT", {"state_event": "close"})
 
-    # Verify the Merge Commit
-    commit = provider.document(settings, endpoint) or {}
-    revision = commit.get("sha") if settings["provider"] == "github" else commit.get("id")
-    message = commit.get("commit", {}).get("message", "") if settings["provider"] == "github" else commit.get("message", "")
-    if revision != sha or message.split("\n", 1)[0] != title:
-        raise policy.ToolError(f"Verify Release Review: inspect merge commit {sha}; its revision or release headline differs")
+
+def update(settings: dict, review: dict, title: str, body: str) -> None:
+    if settings["provider"] == "github":
+        provider.document(settings, f"pulls/{review['number']}", "PATCH", {"title": title, "body": body})
+    else:
+        provider.document(settings, f"merge_requests/{review['iid']}", "PUT", {"title": title, "description": body})
 
 
 def find(settings: dict, sha: str, branch: str) -> dict | None:

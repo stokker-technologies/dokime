@@ -69,7 +69,7 @@ use dokime_protocol::model::XyInterval;
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::value;
 use dokime_storage::persisted::Scope;
-use dokime_storage::{ExecutionCut, FrozenCatalog, KindWindow, NumericWindow, Store};
+use dokime_storage::{ExecutionCut, ExecutionState, FrozenCatalog, KindWindow, NumericWindow, Store};
 
 /* === Constants === */
 
@@ -329,6 +329,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         catalog,
         pool,
     } = read;
+    // A Sealed Execution's Plot Never Changes, So It Is Generated at Its Seal and Every Read Shares One Retained View.
+    let now_ns = match (cut.state, cut.execution.sealed_at.as_ref()) {
+        (ExecutionState::Sealed, Some(sealed)) => sealed.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(sealed.nanos)),
+        _ => now_ns,
+    };
     let execution = cut.execution.identifier.as_str();
     let original = request;
     request.validate_heat_strip().map_err(Error::Invalid)?;
@@ -1258,6 +1263,34 @@ mod tests {
         store.append_samples("execution", &samples).await.unwrap();
         store.flush().await.unwrap();
         (root, store, samples)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn sealed_plots_are_generated_at_their_seal_so_rereads_match() {
+        let (_root, store, _) = waveform(1_000_000_000).await;
+        let mut cut = store.cut("execution").unwrap();
+        // The Execution's Opening and the Stream Schema Precede the Samples.
+        cut.frontier = 2 + 5;
+        let (reader, _cancellation) = store.read_session().unwrap();
+        let request = PlotRequest {
+            scope: Some(EvidenceScope {
+                execution_id: Some("execution".into()),
+                ..Default::default()
+            }),
+            stream: "readings".into(),
+            y_keys: vec!["elapsed_s".into()],
+            plot_type: PlotKind::TimeSeries as i32,
+            ..Default::default()
+        };
+        let generated = |envelopes: Vec<super::PlotEnvelope>| envelopes[0].payload.as_ref().unwrap().generated_at.clone();
+        let open = snapshots_at(&reader, &cut, vec![request.clone()], 1000, 7_000_000_000, "epoch").await.unwrap();
+        assert_eq!(generated(open), crate::host::projection::timestamp(7_000_000_000).to_string());
+        cut.state = dokime_storage::ExecutionState::Sealed;
+        cut.execution.sealed_at = Some(crate::host::projection::timestamp(3_000_000_000));
+        let first = snapshots_at(&reader, &cut, vec![request.clone()], 1000, 7_000_000_000, "epoch").await.unwrap();
+        let later = snapshots_at(&reader, &cut, vec![request], 1000, 9_000_000_000, "epoch").await.unwrap();
+        assert_eq!(generated(first.clone()), crate::host::projection::timestamp(3_000_000_000).to_string());
+        assert_eq!(first, later);
     }
 
     #[tokio::test(flavor = "multi_thread")]

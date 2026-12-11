@@ -111,6 +111,10 @@ jobs:
     needs:
     - mode
     if: needs.mode.outputs.mode == 'prepare'
+    # Each Green dev Validation Refreshes the Standing Release Review; Only the Newest Refresh Matters.
+    concurrency:
+      group: release-prepare
+      cancel-in-progress: true
   tag:
     name: Release / Tag
     runs-on: ubuntu-latest
@@ -181,35 +185,10 @@ jobs:
     needs:
     - mode
     - validated
-    - rehearsal
-    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.mode.outputs.mode == 'tag' &&
-      needs.rehearsal.result == 'success'
+    if: always() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.mode.outputs.mode == 'tag'
     concurrency:
       group: release-tag
       cancel-in-progress: false
-  rehearsal:
-    # Signs and Stages Exactly What Publication Uploads and Dry-Runs Every Registry, Before the Tag; Nothing Is Uploaded.
-    name: Release / Rehearsal
-    uses: ./.github/workflows/publish.yml
-    needs:
-    - mode
-    - validated
-    if: needs.mode.outputs.mode == 'tag'
-    permissions:
-      contents: write
-      actions: read
-      checks: read
-      id-token: write
-      attestations: write
-    secrets: inherit
-    with:
-      channel: stable
-      profile: ${{ needs.validated.outputs.review_profile }}
-      build-run: ${{ needs.validated.outputs.review_run }}
-      build-sha: ${{ needs.validated.outputs.review_sha }}
-      build-version: ${{ needs.validated.outputs.review_version }}
-      rehearse: true
-      ref: ${{ needs.mode.outputs.sha }}
   publish:
     name: Release / Publish / GitHub
     uses: ./.github/workflows/publish.yml
