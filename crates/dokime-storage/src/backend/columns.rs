@@ -24,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 // Local Imports
 use super::*;
-use crate::ipc::{self, BatchIndex, Projection};
+use crate::ipc::{BatchIndex, Projection};
 
 /* === Constants === */
 
@@ -51,7 +51,9 @@ pub(super) fn index(connection: &Connection, source: &ColumnSource, batch: &Reco
 }
 
 /// Store a Stream Batch as Arrow Chunks.
-pub(super) fn store(connection: &Connection, source: &ColumnSource, batch: &RecordBatch, settings: BackendSettings) -> Result<()> {
+pub(super) fn store(
+    connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, batch: &RecordBatch, settings: BackendSettings,
+) -> Result<()> {
     let flat = columnar::flatten(batch)?;
     if batch.num_rows() == 0 {
         return Ok(());
@@ -88,22 +90,26 @@ pub(super) fn store(connection: &Connection, source: &ColumnSource, batch: &Reco
             pending.push(range.start..middle);
             continue;
         }
-        store_chunk(connection, source, &part)?;
+        store_chunk(connection, files, source, &part)?;
     }
     Ok(())
 }
 
-fn store_chunk(connection: &Connection, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
+fn store_chunk(connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
     let flat = columnar::flatten(batch)?;
     let positions = positions(&flat)?;
-    // Chunks Live in the Catalog Itself, so a Write Creates No File and Commits or Rolls Back With Its Rows.
+    // The Catalog Keeps Each Distinct Arrow Schema Once; Chunk Bytes Go to the Stream's File in This Scope.
     let schema = ipc(&RecordBatch::new_empty(batch.schema()))?;
     connection.execute("INSERT OR IGNORE INTO arrow_schemas(data) VALUES(?1)", [&schema]).map_err(db)?;
     let schema: i64 = connection.query_row("SELECT id FROM arrow_schemas WHERE data=?1", [&schema], |row| row.get(0)).map_err(db)?;
-    let (data, block) = ipc::encode(&batch.schema(), batch).map_err(product)?.into_message();
+    let scope = flat
+        .column_by_name("_storage.scope")
+        .and_then(|column| column.as_any().downcast_ref::<StringArray>())
+        .and_then(|scopes| (!scopes.is_null(0)).then(|| scopes.value(0).to_owned()));
+    let (file, block) = files.append(connection, &text(source)?, scope.as_deref(), batch.schema(), batch)?;
     connection
         .execute(
-            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,data) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,file) VALUES(?1,?2,?3,?4,?5,?6,?7)",
             params![
                 text(source)?,
                 integer(positions.value(0))?,
@@ -111,7 +117,7 @@ fn store_chunk(connection: &Connection, source: &ColumnSource, batch: &RecordBat
                 batch.num_rows() as i64,
                 schema,
                 encode(&block)?,
-                data
+                file
             ],
         )
         .map_err(db)?;
@@ -143,14 +149,15 @@ fn store_chunk(connection: &Connection, source: &ColumnSource, batch: &RecordBat
     Ok(())
 }
 
-pub(super) fn read_chunk(connection: &Connection, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
-    let (schema, block, data): (Vec<u8>, Vec<u8>, Vec<u8>) = connection
-        .query_row("SELECT s.data,c.block,c.data FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1", [chunk], |row| {
+pub(super) fn read_chunk(state: &State, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
+    let (schema, block, file): (Vec<u8>, Vec<u8>, i64) = state
+        .connection
+        .query_row("SELECT s.data,c.block,c.file FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1", [chunk], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })
         .map_err(db)?;
     let projection = Projection::new(from_ipc(&schema)?.schema(), metadata, values).map_err(product)?;
-    ipc::decode_message(data, &decode::<BatchIndex>(&block)?, &projection, maximum).map_err(product)
+    super::streams::read(state.streams.root(), file, &decode::<BatchIndex>(&block)?, &projection, maximum)
 }
 
 fn product(source: crate::Error) -> Error {
@@ -285,7 +292,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         .iter()
         .filter_map(|name| name.strip_prefix("payload.").map(|path| path.split('.').next().unwrap().to_owned()))
         .collect::<Vec<_>>();
-    let projected = read_chunk(&state.connection, chunk, &metadata, &payload, read.work.bytes.get())?;
+    let projected = read_chunk(state, chunk, &metadata, &payload, read.work.bytes.get())?;
     let mut batch = columnar::flatten(&projected)?;
     let mut counters = state.work();
     counters.source_rows += count as u64;
