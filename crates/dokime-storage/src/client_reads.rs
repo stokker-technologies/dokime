@@ -88,24 +88,18 @@ impl Store {
         let kinds = if logs { "(item GLOB 'record/*' OR item='log')" } else { "item GLOB 'record/*'" };
         let order = if latest { "DESC" } else { "ASC" };
         let mut query = connection.prepare_cached(&format!(
-            "SELECT position,scope,item,time_ns,data FROM storage_rows WHERE kind=2 AND schema_key=?5 AND scope IN (SELECT 'execution/'||id FROM ({owned})) AND {kinds} AND position>?1 AND position<=?2 ORDER BY position {order} LIMIT ?3",
+            "SELECT position,scope,item,data FROM storage_rows WHERE kind=2 AND schema_key=?5 AND scope IN (SELECT 'execution/'||id FROM ({owned})) AND {kinds} AND position>?1 AND position<=?2 ORDER BY position {order} LIMIT ?3",
             owned = owned.replace("?1", "?4")
         ))?;
         let rows = query
             .query_map(params![after as i64, through as i64, limit.get() as i64, owner, records::schema_text()], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<i64>>(3)?,
-                    row.get::<_, Vec<u8>>(4)?,
-                ))
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, Vec<u8>>(3)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         rows.into_iter()
-            .map(|(position, scope, item, time, data)| {
+            .map(|(position, scope, item, data)| {
                 let execution = scope.strip_prefix("execution/").unwrap_or(&scope).to_owned();
-                Ok((position as u64, execution, records::decode(position, &item, time, &data)?.evidence))
+                Ok((position as u64, execution, records::decode(position, &item, &data)?.evidence))
             })
             .collect()
     }

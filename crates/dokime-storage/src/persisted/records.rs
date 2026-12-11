@@ -48,6 +48,8 @@ pub struct Evidence {
     pub resource: String,
     /// The Content Fingerprint of the Request That Admitted It, Empty Without One.
     pub fingerprint: Vec<u8>,
+    /// The Exact Source Time; the Row's Source Time Keeps It Only to the Platform Clock's Resolution (100 ns on Windows).
+    pub source_ns: i64,
 }
 
 #[derive(harmos_domain::Message, Clone, Debug, PartialEq)]

@@ -137,6 +137,7 @@ pub(crate) fn input(execution: &str, evidence: &Evidence, request: Option<(Ident
         payload: evidence.payload.clone(),
         resource: resource.to_owned(),
         fingerprint,
+        source_ns: evidence.source_ns,
     };
     Ok(RecordInput {
         schema: schema().0.clone(),
@@ -148,8 +149,8 @@ pub(crate) fn input(execution: &str, evidence: &Evidence, request: Option<(Ident
     })
 }
 
-/// Rebuild a Fact From Its Record Row's Position, Item, Source Time and Payload.
-pub(crate) fn decode(position: i64, item: &str, time_ns: Option<i64>, data: &[u8]) -> Result<Stored> {
+/// Rebuild a Fact From Its Record Row's Position, Item and Payload.
+pub(crate) fn decode(position: i64, item: &str, data: &[u8]) -> Result<Stored> {
     let stored = persisted::records::Evidence::decode(data)
         .map_err(|source| Error::Invalid(format!("Read Evidence: Restore a Valid Record: {source}")))?;
     Ok(Stored {
@@ -158,7 +159,7 @@ pub(crate) fn decode(position: i64, item: &str, time_ns: Option<i64>, data: &[u8
             kind: kind(item),
             step: stored.step,
             payload: stored.payload,
-            source_ns: time_ns.unwrap_or_default(),
+            source_ns: stored.source_ns,
             receipt_ns: stored.receipt_ns,
             operation: stored.operation,
             attempt: stored.attempt,
@@ -186,43 +187,43 @@ pub(crate) fn read_stored(connection: &Connection, selection: &Selection<'_>) ->
     };
     let limit = selection.limit.map(|limit| format!(" LIMIT {limit}")).unwrap_or_default();
     let mut statement = connection.prepare_cached(&format!(
-        "SELECT position,item,time_ns,data FROM storage_rows INDEXED BY {index} WHERE kind=2 AND scope=?1 AND schema_key=?2 AND position>?3 AND position<=?4{kinds} ORDER BY position {order}{limit}"
+        "SELECT position,item,data FROM storage_rows INDEXED BY {index} WHERE kind=2 AND scope=?1 AND schema_key=?2 AND position>?3 AND position<=?4{kinds} ORDER BY position {order}{limit}"
     ))?;
     let (scope, schema, after, through) = (scope.as_str(), schema_text(), sql(selection.after)?, sql(selection.through)?);
     let values = [&scope as &dyn ToSql, &schema, &after, &through].into_iter().chain(items.iter().map(|item| item as &dyn ToSql));
     let rows = statement.query_map(params_from_iter(values), row)?.collect::<rusqlite::Result<Vec<_>>>()?;
-    rows.into_iter().map(|(position, item, time, data)| decode(position, &item, time, &data)).collect()
+    rows.into_iter().map(|(position, item, data)| decode(position, &item, &data)).collect()
 }
 
 /// The Fact at One Position of an Execution, if Any.
 pub(crate) fn at(connection: &Connection, execution: &str, position: u64) -> Result<Option<Evidence>> {
     let row = connection
-        .prepare_cached("SELECT position,item,time_ns,data FROM storage_rows WHERE position=?1 AND kind=2 AND scope=?2 AND schema_key=?3")?
+        .prepare_cached("SELECT position,item,data FROM storage_rows WHERE position=?1 AND kind=2 AND scope=?2 AND schema_key=?3")?
         .query_row(params![sql(position)?, scope(execution)?.as_str(), schema_text()], row)
         .optional()?;
-    row.map(|(position, item, time, data)| decode(position, &item, time, &data).map(|stored| stored.evidence)).transpose()
+    row.map(|(position, item, data)| decode(position, &item, &data).map(|stored| stored.evidence)).transpose()
 }
 
 /// The Fact a Request Admitted in an Execution, Found Through the Scope's Source Index.
 pub(crate) fn requested(connection: &Connection, execution: &str, request: &Identifier) -> Result<Option<Stored>> {
     let row = connection
         .prepare_cached(
-            "SELECT position,item,time_ns,data FROM storage_rows INDEXED BY storage_scope_sources WHERE kind=2 AND scope=?1 AND stream=?2 AND schema_key=?3",
+            "SELECT position,item,data FROM storage_rows INDEXED BY storage_scope_sources WHERE kind=2 AND scope=?1 AND stream=?2 AND schema_key=?3",
         )?
         .query_row(params![scope(execution)?.as_str(), request.as_str(), schema_text()], row)
         .optional()?;
-    row.map(|(position, item, time, data)| decode(position, &item, time, &data)).transpose()
+    row.map(|(position, item, data)| decode(position, &item, &data)).transpose()
 }
 
 /// The Newest Set of a Resource Through a Position, Walking Its Kind's Facts Newest First.
 pub(crate) fn resource(connection: &Connection, execution: &str, kind: &str, resource: &str, through: u64) -> Result<Option<Stored>> {
     let mut statement = connection.prepare_cached(
-        "SELECT position,item,time_ns,data FROM storage_rows INDEXED BY storage_scope_records WHERE kind=2 AND scope=?1 AND item=?2 AND position<=?3 AND schema_key=?4 ORDER BY position DESC",
+        "SELECT position,item,data FROM storage_rows INDEXED BY storage_scope_records WHERE kind=2 AND scope=?1 AND item=?2 AND position<=?3 AND schema_key=?4 ORDER BY position DESC",
     )?;
     let mut rows = statement.query(params![scope(execution)?.as_str(), item(kind)?.as_str(), sql(through)?, schema_text()])?;
     while let Some(found) = rows.next()? {
-        let (position, item, time, data) = row(found)?;
-        let stored = decode(position, &item, time, &data)?;
+        let (position, item, data) = row(found)?;
+        let stored = decode(position, &item, &data)?;
         if stored.resource == resource {
             return Ok(Some(stored));
         }
@@ -283,10 +284,10 @@ pub(crate) fn last(connection: &Connection, execution: &str) -> Result<u64> {
 
 /* === Private Functions === */
 
-type Row = (i64, String, Option<i64>, Vec<u8>);
+type Row = (i64, String, Vec<u8>);
 
 fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
-    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
 }
 
 fn sql(value: u64) -> Result<i64> {
