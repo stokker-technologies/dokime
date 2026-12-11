@@ -429,6 +429,10 @@ impl Host {
     pub fn now_ns(&self) -> i64 {
         self.settings.clock.now_ns()
     }
+    /// The Storage This Host Saves Through; Imports Write Through It Rather Than a Second Handle.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
     pub fn execution(&self, identifier: &str) -> Result<ExecutionSnapshot> {
         Ok(self.store.read(identifier)?)
     }

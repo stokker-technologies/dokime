@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -42,6 +42,9 @@ const APPEND_ROWS: usize = 4096;
 /* === Macros === */
 
 /* === Type Aliases === */
+
+/// Each Open Stream's Registered Storage Schema, by Execution and Stream.
+pub(crate) type Targets = HashMap<(String, String), Arc<Target>>;
 
 /* === Structs === */
 

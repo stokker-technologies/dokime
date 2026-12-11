@@ -262,15 +262,16 @@ impl Store {
         let mut handle = None;
         let mut saved = |chunk: &Chunk| -> Result<RecordBatch> {
             self.check_read()?;
-            if !projections.contains_key(&chunk.schema) {
-                let schema: Vec<u8> = self
-                    .reader()?
-                    .prepare_cached("SELECT data FROM arrow_schemas WHERE id=?1")?
-                    .query_row([chunk.schema], |row| row.get(0))?;
-                let schema = ipc::schema(&schema)?;
-                projections.insert(chunk.schema, ipc::Projection::new(schema, &layout::METADATA, &keys)?);
-            }
-            let projection = &projections[&chunk.schema];
+            let projection = match projections.entry(chunk.schema) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let schema: Vec<u8> = self
+                        .reader()?
+                        .prepare_cached("SELECT data FROM arrow_schemas WHERE id=?1")?
+                        .query_row([chunk.schema], |row| row.get(0))?;
+                    entry.insert(ipc::Projection::new(ipc::schema(&schema)?, &layout::METADATA, &keys)?)
+                }
+            };
             let batch = match &self.sample_reads {
                 Some(reads) => reads.batch(self, &path, &mut handle, &chunk.index, projection, maximum)?,
                 None => ipc::read_query_batch(opened(&mut handle, &path)?, &chunk.index, projection, maximum)?,

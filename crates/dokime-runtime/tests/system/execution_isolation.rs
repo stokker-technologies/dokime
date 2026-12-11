@@ -411,7 +411,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
             let root = support::tempdir()?;
             let credential_root = support::tempdir()?;
             let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let store = Store::open(root.path())?;
+            let (store, attached) = Store::open_attached(root.path()).await?;
             store.create(&Execution {
                 identifier: "foreign-execution".into(),
                 cycle: "foreign-cycle".into(),
@@ -423,6 +423,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
             store.close_streams("foreign-execution")?;
             store.close("foreign-execution", Termination::Completed, ExecutionOutcome::default()).await?;
             store.seal("foreign-execution", Default::default())?;
+            attached.close().await?;
             let types = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET)?;
             let mut operations = Vec::new();
             for (id, request, response) in [

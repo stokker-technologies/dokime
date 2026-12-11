@@ -94,7 +94,7 @@ pub struct Store {
     /// Stream Codecs by Execution and Stream; Their Short Lock Never Waits for a Flush.
     pub(crate) codecs: Arc<Mutex<telemetry::Codecs>>,
     /// Where Each Open Execution Stream's Samples Go, Resolved on Its First Sample.
-    pub(crate) targets: Arc<Mutex<HashMap<(String, String), Arc<telemetry::samples::Target>>>>,
+    pub(crate) targets: Arc<Mutex<telemetry::samples::Targets>>,
     /// Samples Admitted but Not Yet Saved, in Position Order.
     pub(crate) admitted: Arc<Mutex<Vec<telemetry::samples::Admitted>>>,
     /// The Last Saved Position Each Source of an Execution Published in This Process, Until the Execution Closes.
