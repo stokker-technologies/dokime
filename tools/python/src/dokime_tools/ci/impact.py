@@ -46,6 +46,7 @@ JOBS = (
     "check_generated",
     "test",
     "package",
+    "rehearsal",
 )
 DEVELOPMENT = {"check", "build_product", "build_python", "build_docs"}
 CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
@@ -56,6 +57,7 @@ PRODUCERS = {
     "build_tests": {"build_product"},
     "check_generated": {"build_python"},
     "package": {"build_product", "build_python"},
+    "rehearsal": {"package", "build_docs"},
 }
 
 # === Types === #
@@ -187,6 +189,9 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
                     selected.add("build_python")
                 if "build-cli-" in archive or "build-clients-" in archive:
                     selected.add("build_product")
+    if event != "release":
+        # Only a Release Review Rehearses Publication, So Its Merge Is All That Remains Before Publishing.
+        selected.discard("rehearsal")
     while True:
         expanded = selected | set().union(*(PRODUCERS.get(job, set()) for job in selected))
         if expanded == selected:

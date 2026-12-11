@@ -248,6 +248,25 @@ class ReleaseTagTests(unittest.TestCase):
                 self.assertEqual(printed.getvalue(), f"{self.tag} review validation is still running; wait for it\n")
                 self.assertEqual(self.mode("workflow_dispatch", runs=(validation, running)), tagged)
 
+    def test_dev_validation_refreshes_the_standing_review_or_tags_its_merge(self) -> None:
+        validation = {
+            "head_sha": OLD,
+            "event": "pull_request",
+            "display_title": "CI / Validation",
+            "status": "completed",
+            "conclusion": "success",
+            "pull_requests": [{"number": 211}],
+        }
+        dev = {"head_sha": LATER, "event": "push", "display_title": "CI / Validation", "status": "completed", "conclusion": "success"}
+        # A Manually Merged Release Review Validated Before Its Merge, So dev's Validation Tags It.
+        self.assertEqual(self.mode("workflow_run", dev, runs=(validation,)), {"mode": "tag", "sha": NEW})
+        # Without a Merged Release Review, dev's Own Green Validation Refreshes the Standing Review.
+        unmerged = ({**self.review, "merged_at": None},)
+        self.assertEqual(self.mode("workflow_run", dev, reviews=unmerged), {"mode": "prepare", "sha": ""})
+        for mutation in ({"head_sha": NEW}, {"conclusion": "failure"}, {"display_title": "CI / Closed Review"}):
+            with self.subTest(mutation=mutation):
+                self.assertEqual(self.mode("workflow_run", {**dev, **mutation}, reviews=unmerged), {"mode": "skip", "sha": ""})
+
     def test_untagged_version_is_prepared_again_from_dev(self) -> None:
         with patch.object(prepare.policy, "execute", return_value="") as execute:
             self.assertEqual(prepare.planned_version(ROOT, "1.2.3"), "1.2.3")

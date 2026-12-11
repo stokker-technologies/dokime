@@ -12,6 +12,7 @@
 # === Imports === #
 
 # Standard Library Imports
+import os
 from pathlib import Path
 
 # isort: split
@@ -67,8 +68,8 @@ def rehearse(
             policy.execute(directory, ["mise", "run", "build", "--", "--profile", profile])
             policy.execute(directory, ["mise", "run", "package", "--", "--profile", profile, "--target", targets[0]])
         revision = context.revision(directory) if stage_only else None
-        # A Hosted Stable Rehearsal Stages the Signed Packages Exactly as Publication Will.
-        signed = hosted and channel == "stable"
+        # A Hosted Stable Rehearsal Stages Publication's Packages; on the Release Review They Are Unsigned, Since Signing Keys Stay With dev and Tags.
+        signed = hosted and channel == "stable" and os.environ.get("GITHUB_EVENT_NAME") != "pull_request"
         stage(directory, settings, profile=profile, source_revision=revision, targets=targets, channel=channel, signed=signed)
         if not stage_only:
             # On Stable the Crate Dry Run Refuses Git Pins; Nightly Reports Them as Pending.

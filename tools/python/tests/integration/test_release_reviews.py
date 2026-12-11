@@ -7,7 +7,7 @@
 # ***
 
 
-"""Prove Immediate Release Merges and Green Review Evidence."""
+"""Prove Standing Release Review Refreshes and Green Review Evidence."""
 
 # === Imports === #
 
@@ -15,7 +15,7 @@
 import os
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, call, patch
+from unittest.mock import Mock, patch
 
 # isort: split
 
@@ -25,7 +25,6 @@ from unittest.mock import Mock, call, patch
 
 # Local Imports
 import dokime_tools.ci.review
-from dokime_tools import policy
 from dokime_tools.release import registry, review
 
 from .environment import isolate_environment
@@ -42,92 +41,47 @@ from .environment import isolate_environment
 
 
 class ReleaseReviewsTests(unittest.TestCase):
-    def test_immediate_squash(self) -> None:
+    def refresh(self, reviews: list[dict]) -> tuple[list, Mock]:
         settings = {"provider": "github", "repository": "stokker-technologies/dokime"}
-        head, merged = "a" * 40, "b" * 40
-        title = "chore(release): prepare v0.1.3"
-        with (
-            patch.object(registry.provider, "pages", return_value=[{"number": 7, "head": {"sha": head}}]) as pages,
-            patch.object(
-                registry.provider,
-                "document",
-                side_effect=[{"merged": True, "sha": merged}, {"sha": merged, "commit": {"message": title}}],
-            ) as document,
-        ):
-            registry.reviews.merge(settings, "release/v0.1.3", title)
-        pages.assert_called_once_with(settings, "pulls?state=open&base=dev&head=stokker-technologies%3Arelease%2Fv0.1.3")
-        self.assertEqual(
-            document.call_args_list,
-            [
-                call(settings, "pulls/7/merge", "PUT", {"merge_method": "squash", "commit_title": title, "sha": head}),
-                call(settings, f"commits/{merged}"),
-            ],
-        )
-
-    def test_merge_verification(self) -> None:
-        settings = {"provider": "github", "repository": "stokker-technologies/dokime"}
-        merged = "b" * 40
-        title = "chore(release): prepare v0.1.3"
-        responses = [
-            [{"merged": False, "sha": merged}],
-            [{"merged": True, "sha": "invalid"}],
-            [{"merged": True, "sha": merged}, {"sha": "c" * 40, "commit": {"message": title}}],
-            [{"merged": True, "sha": merged}, {"sha": merged, "commit": {"message": "Wrong Headline"}}],
-        ]
-        for response in responses:
-            with (
-                self.subTest(response=response),
-                patch.object(registry.provider, "pages", return_value=[{"number": 7, "head": {"sha": "a" * 40}}]),
-                patch.object(registry.provider, "document", side_effect=response),
-                self.assertRaises(policy.ToolError),
-            ):
-                registry.reviews.merge(settings, "release/v0.1.3", title)
-
-    def test_gitlab_squash(self) -> None:
-        settings = {"provider": "gitlab"}
-        head, merged = "a" * 40, "b" * 40
-        title = "chore(release): prepare v0.1.3"
-        with (
-            patch.object(registry.provider, "pages", return_value=[{"iid": 7, "sha": head}]),
-            patch.object(
-                registry.provider,
-                "document",
-                side_effect=[{"state": "merged", "squash_commit_sha": merged}, {"id": merged, "message": title}],
-            ) as document,
-        ):
-            registry.reviews.merge(settings, "release/v0.1.3", title)
-        self.assertEqual(
-            document.call_args_list,
-            [
-                call(
-                    settings,
-                    "merge_requests/7/merge",
-                    "PUT",
-                    {"sha": head, "squash": True, "squash_commit_message": title, "should_remove_source_branch": True},
-                ),
-                call(settings, f"repository/commits/{merged}"),
-            ],
-        )
-
-    def test_preparation_merges(self) -> None:
-        directory = Path.cwd()
-        settings = {"provider": "github"}
+        calls: list = []
         with (
             patch.dict(os.environ, {"RELEASE_TOKEN": "release"}),
             patch.object(review.context, "continuous_integration", return_value=True),
-            patch.object(review.context, "release_tag", return_value="v0.1.3"),
+            patch.object(review.context, "release_tag", return_value="v0.1.4"),
             patch.object(review.version, "run"),
-            patch.object(registry.provider, "document", return_value=None),
             patch.object(review.policy, "execute"),
-            patch.object(review, "commit_review"),
+            patch.object(review, "commit_review", side_effect=lambda *args: calls.append(("commit", args[2]))),
             patch.object(review.policy, "inside", return_value=Mock()),
             patch.object(review, "notes", return_value="Release Notes"),
+            patch.object(registry.reviews, "open_releases", return_value=reviews),
+            patch.object(registry.reviews, "close", side_effect=lambda settings, item: calls.append(("close", item["number"]))),
+            patch.object(registry.provider, "delete_branch", side_effect=lambda settings, name: calls.append(("delete", name))),
+            patch.object(registry.reviews, "update", side_effect=lambda settings, item, *args: calls.append(("update", item["number"]))),
             patch.object(review.subprocess, "run", return_value=Mock(returncode=0)) as opened,
-            patch.object(registry.reviews, "merge") as merge,
         ):
-            merge.side_effect = lambda *args: opened.assert_called_once()
-            review.review(directory, settings)
-        merge.assert_called_once_with(settings, "release/v0.1.3", "chore(release): prepare v0.1.3")
+            review.review(Path.cwd(), settings)
+        return calls, opened
+
+    def test_standing_review_is_refreshed_in_place_and_never_merged_automatically(self) -> None:
+        calls, opened = self.refresh([{"number": 7, "head": {"ref": "release/v0.1.4"}}])
+        self.assertEqual(calls, [("commit", "release/v0.1.4"), ("update", 7)])
+        opened.assert_not_called()
+
+    def test_a_newer_version_supersedes_the_standing_review(self) -> None:
+        calls, opened = self.refresh([{"number": 6, "head": {"ref": "release/v0.1.3"}}])
+        self.assertEqual(calls, [("close", 6), ("delete", "release/v0.1.3"), ("commit", "release/v0.1.4")])
+        self.assertEqual(opened.call_args.args[0][:3], ["gh", "pr", "create"])
+
+    def test_open_releases_keep_only_this_repositorys_release_reviews(self) -> None:
+        settings = {"provider": "github", "repository": "stokker-technologies/dokime"}
+        own = {"head": {"ref": "release/v0.1.4", "repo": {"full_name": "stokker-technologies/dokime"}}}
+        others = [
+            {"head": {"ref": "feat/x", "repo": {"full_name": "stokker-technologies/dokime"}}},
+            {"head": {"ref": "release/v0.1.4", "repo": {"full_name": "fork/dokime"}}},
+        ]
+        with patch.object(registry.provider, "pages", return_value=[own, *others]) as pages:
+            self.assertEqual(registry.reviews.open_releases(settings), [own])
+        pages.assert_called_once_with(settings, "pulls?state=open&base=dev")
 
     def test_pending_success(self) -> None:
         pending = {"id": 9, "head_sha": "a" * 40, "display_title": "CI / Validation", "status": "in_progress", "conclusion": None}

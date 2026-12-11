@@ -46,7 +46,10 @@ from . import context, registry, version
 
 
 def review(directory: Path, settings: dict) -> None:
-    """Commit the Prepared Tree to release/v<version> and Open Its Review Into dev with the Release Token."""
+    """Commit the Prepared Tree to release/v<version> and Open or Refresh Its Review Into dev with the Release Token.
+
+    The Review Stays Open Until a Maintainer Merges It; That Merge Is the Release.
+    """
     token = os.environ.get("RELEASE_TOKEN", "")
     if not context.continuous_integration() or not token:
         raise policy.ToolError("Open Release Review: the release review opens from Release / Prepare with the RELEASE_TOKEN secret")
@@ -55,15 +58,23 @@ def review(directory: Path, settings: dict) -> None:
     branch = registry.reviews.RELEASE_BRANCH + tag
     if settings["provider"] == "github":
         os.environ["GH_TOKEN"] = token
-    endpoint = "git/ref/heads/" if settings["provider"] == "github" else "repository/branches/"
-    if registry.provider.document(settings, endpoint + context.quote(branch)):
-        raise policy.ToolError(f"Open Release Review: {branch} already exists; merge or close its review before preparing again")
     title = f"chore(release): prepare {tag}"
+    current = None
+    for open_review in registry.reviews.open_releases(settings):
+        if registry.reviews.branch(settings, open_review) == branch:
+            current = open_review
+            continue
+        # A Newer Version Supersedes the Standing Review of an Older One.
+        registry.reviews.close(settings, open_review)
+        registry.provider.delete_branch(settings, registry.reviews.branch(settings, open_review))
     policy.execute(directory, ["git", "add", "--all"])
     commit_review(directory, settings, branch, title)
     body = policy.inside(directory, "target/release-notes.md")
     body.parent.mkdir(parents=True, exist_ok=True)
     body.write_text(notes(directory, tag, tagged=False), encoding="utf-8")
+    if current is not None:
+        registry.reviews.update(settings, current, title, body.read_text(encoding="utf-8"))
+        return
     if settings["provider"] == "github":
         command = ["gh", "pr", "create", "--base", "dev", "--head", branch, "--title", title, "--body-file", str(body)]
         environment = {**os.environ, "GH_TOKEN": token}
@@ -96,7 +107,6 @@ def review(directory: Path, settings: dict) -> None:
         check=False,
     ).returncode:
         raise policy.ToolError(f"Open Release Review: opening the release review failed; {branch} is pushed and can be reviewed by hand")
-    registry.reviews.merge(settings, branch, title)
 
 
 def commit_review(directory: Path, settings: dict, branch: str, title: str) -> None:
@@ -117,7 +127,11 @@ def commit_review(directory: Path, settings: dict, branch: str, title: str) -> N
         additions.append({"path": name, "contents": content})
         actions.append({"action": "create" if status == "A" else "update", "file_path": name, "content": content, "encoding": "base64"})
     if settings["provider"] == "github":
-        registry.provider.document(settings, "git/refs", "POST", {"ref": "refs/heads/" + branch, "sha": head})
+        if registry.provider.document(settings, "git/ref/heads/" + context.quote(branch)) is None:
+            registry.provider.document(settings, "git/refs", "POST", {"ref": "refs/heads/" + branch, "sha": head})
+        else:
+            # Refreshing the Standing Review Restarts Its Branch From dev.
+            registry.provider.document(settings, "git/refs/heads/" + context.quote(branch), "PATCH", {"sha": head, "force": True})
         payload = {
             "query": "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid signature { isValid } } } }",
             "variables": {
@@ -138,7 +152,7 @@ def commit_review(directory: Path, settings: dict, branch: str, title: str) -> N
         commit = response.get("data", {}).get("createCommitOnBranch", {}).get("commit", {})
         verified = (commit.get("signature") or {}).get("isValid")
     else:
-        # start_sha creates the new branch and its commit together; never force an existing branch.
+        # start_sha creates the branch and its commit together; force restarts the standing review's branch from dev.
         commit = registry.provider.document(
             settings,
             "repository/commits",
@@ -149,6 +163,7 @@ def commit_review(directory: Path, settings: dict, branch: str, title: str) -> N
                 "commit_message": title,
                 "actions": actions,
                 "allow_empty": True,
+                "force": True,
             },
         )
         signature = registry.provider.document(settings, "repository/commits/" + context.quote(commit["id"]) + "/signature")

@@ -58,7 +58,7 @@ env:
 jobs:
   sign_windows:
     name: Release / Product / Sign (windows)
-    if: inputs.channel == 'stable' && !inputs.report
+    if: inputs.channel == 'stable' && !inputs.report && !inputs.rehearse
     runs-on: windows-latest
     timeout-minutes: 120
     environment: release
@@ -124,10 +124,6 @@ jobs:
       with:
         fetch-depth: 0
         ref: ${{ inputs.ref }}
-    # Publication Runs the Tag's Workflows, so a Rehearsal Proves Them Only When Dev's Match the Release Commit.
-    - name: Require the Release Commit's Workflows
-      if: inputs.rehearse
-      run: git diff --quiet "$GITHUB_SHA" HEAD -- .github || { echo "::error::dev changed .github after the release commit; prepare the release again"; exit 1; }
     - id: setup
       uses: ./.github/actions/setup
       with:
@@ -150,9 +146,9 @@ jobs:
         github-token: ${{ github.token }}
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
       with:
-        name: ${{ inputs.channel == 'stable' && !inputs.report && format('package-signed-{0}-rust-windows', env.PROFILE) || format('package-{0}-rust-windows', env.PROFILE) }}
+        name: ${{ inputs.channel == 'stable' && !inputs.report && !inputs.rehearse && format('package-signed-{0}-rust-windows', env.PROFILE) || format('package-{0}-rust-windows', env.PROFILE) }}
         path: target/ci
-        run-id: ${{ inputs.channel == 'stable' && !inputs.report && github.run_id || inputs.build-run || github.run_id }}
+        run-id: ${{ inputs.channel == 'stable' && !inputs.report && !inputs.rehearse && github.run_id || inputs.build-run || github.run_id }}
         github-token: ${{ github.token }}
     # Stable Publication Requires the Review's Documentation Archive; the Nightly Report Attaches It When Built.
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -239,8 +235,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       CI_READ_TOKEN: ${{ github.token }}
       CI_INPUT_ARCHIVES: '["target/ci/package-{profile}-python-any.tar.zst","target/ci/package-{profile}-rust-unix.tar.zst","target/ci/package-{profile}-rust-windows.tar.zst"]'
-    # The Rehearsal Holds No Publishing Credentials, so It Never Waits for the Release Environment's Approval.
-    environment: ${{ inputs.channel == 'stable' && !inputs.rehearse && 'release' || 'nightly' }}
+    # The Rehearsal Holds No Publishing Credentials, so It Runs on the Release Review Outside Any Environment.
+    environment: ${{ !inputs.rehearse && (inputs.channel == 'stable' && 'release' || 'nightly') || '' }}
     permissions:
       checks: read
       contents: write

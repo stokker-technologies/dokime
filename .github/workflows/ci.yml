@@ -55,6 +55,7 @@ jobs:
       check_generated: ${{ steps.impact.outputs.check_generated }}
       test: ${{ steps.impact.outputs.test }}
       package: ${{ steps.impact.outputs.package }}
+      rehearsal: ${{ steps.impact.outputs.rehearsal }}
       selected: ${{ steps.impact.outputs.selected }}
       skipped: ${{ steps.impact.outputs.skipped }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
@@ -164,6 +165,7 @@ jobs:
     - check_generated
     - test
     - package
+    - rehearsal
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
     - uses: ./.github/actions/setup
@@ -178,6 +180,27 @@ jobs:
         RESULTS: ${{ toJSON(needs) }}
     env:
       MISE_ENABLE_TOOLS: python,uv,node,pnpm
+  rehearsal:
+    # Stages Exactly What Publication Uploads and Dry-Runs Every Registry on the Release Review, So Merging It Is the Release.
+    name: Release / Rehearsal
+    needs:
+    - impact
+    - build_docs
+    - package
+    if: always() && needs.impact.result == 'success' && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    uses: ./.github/workflows/publish.yml
+    with:
+      channel: stable
+      profile: release
+      build-run: ${{ github.run_id }}
+      build-sha: ${{ github.event.pull_request.head.sha }}
+      rehearse: true
+    permissions:
+      contents: write
+      actions: read
+      checks: read
+      id-token: write
+      attestations: write
   cancel_closed:
     name: Check / CI / Closed Review
     if: github.event_name == 'pull_request' && github.event.action == 'closed' && !(github.event.pull_request.merged && startsWith(github.head_ref,

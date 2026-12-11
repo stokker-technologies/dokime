@@ -34,6 +34,9 @@ from . import context, registry, version
 
 # === Constants === #
 
+# release.run's Exit Status When Nothing Warrants a Release, So Refreshing the Standing Review Skips Instead of Failing.
+NOTHING_TO_RELEASE = 3
+
 
 # === Types === #
 
