@@ -97,16 +97,16 @@ fn process_interruption() -> Result<(), Box<dyn Error>> {
                 Err(io::Error::other("Host Exited Before the Step Prompt"))
             }
             .await?;
-            let store = Store::open(root.path())?;
+            // Kill the Real Host Process and Recover on the Same Root
+            child.kill().await?;
+            assert!(!child.wait().await?.success());
+            let (store, attached) = Store::open_attached(root.path()).await?;
             let before = store.read(&execution)?;
             assert_eq!(before.state, ExecutionState::Open);
             assert!(!before.samples.is_empty());
             assert_eq!(before.logs()?.len(), 1);
             drop(store);
-
-            // Kill the Real Host Process and Recover on the Same Root
-            child.kill().await?;
-            assert!(!child.wait().await?.success());
+            attached.close().await?;
             let host = Host::open(root.path(), settings.clone(), super::support::service_settings()).await?;
             let recovered = host.execution(&execution)?;
             assert_eq!(recovered.state, ExecutionState::Sealed);

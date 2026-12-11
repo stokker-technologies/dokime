@@ -2109,3 +2109,92 @@ async fn narrow_stored_numbers_read_back_exactly_and_summarize_widened() -> Resu
     assert_eq!(bins.iter().map(|bin| bin.count).sum::<u64>(), values.len() as u64);
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rows_with_unset_nested_messages_summarize_their_numbers() -> Result<()> {
+    #[derive(Clone, PartialEq, Message)]
+    struct Inner {
+        #[prost(string, tag = "1")]
+        store: String,
+    }
+    #[derive(Clone, PartialEq, Message)]
+    struct Nested {
+        #[prost(uint64, tag = "1")]
+        value: u64,
+        #[prost(string, tag = "2")]
+        label: String,
+        #[prost(message, optional, tag = "3")]
+        inner: Option<Inner>,
+    }
+
+    // A Row Holding an Unset Message Field Stores It as a Null Struct
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    let file = &mut catalog.types.as_mut().unwrap().file[0];
+    file.message_type.push(DescriptorProto {
+        name: Some("Inner".into()),
+        field: vec![FieldDescriptorProto {
+            name: Some("store".into()),
+            number: Some(1),
+            label: Some(Label::Optional as i32),
+            r#type: Some(Type::String as i32),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    file.message_type[0].field.push(FieldDescriptorProto {
+        name: Some("inner".into()),
+        number: Some(3),
+        label: Some(Label::Optional as i32),
+        r#type: Some(Type::Message as i32),
+        type_name: Some(".fixture.Inner".into()),
+        ..Default::default()
+    });
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let mut samples = fixture::samples(1);
+    samples[0].row = Nested {
+        value: u64::MAX,
+        label: "nested".into(),
+        inner: None,
+    }
+    .encode_to_vec();
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+
+    // Statistics Read the Number Exactly
+    let statistics = store.numeric_statistics(&numeric_at(through))?;
+    assert_eq!(statistics.count, 1);
+    assert_eq!(
+        statistics.max,
+        Some(model::Value {
+            kind: Some(value::Kind::UnsignedInteger(u64::MAX))
+        })
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn position_rows_summarize_exactly() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    catalog.types = Some(prost_types::FileDescriptorSet::decode(dokime_protocol::FILE_DESCRIPTOR_SET)?);
+    catalog.streams[0].row = "harmos.model.v1.Position".into();
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let mut samples = fixture::samples(1);
+    samples[0].row = harmos_protocol::model::Position { history: None, sequence: u64::MAX }.encode_to_vec();
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+    let statistics = store.numeric_statistics(&NumericWindow { field: "sequence", ..numeric_at(through) })?;
+    assert_eq!(statistics.count, 1);
+    Ok(())
+}

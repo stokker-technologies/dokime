@@ -110,9 +110,7 @@ fn client_publishes_execution_report() -> Result<(), Box<dyn Error>> {
             assert_eq!(replay, preview);
             let file = preview.file.clone().unwrap();
             assert_eq!(preview.report.as_ref().unwrap().origin, ReportOrigin::Current as i32);
-            let store = Store::open(root.path())?;
             assert_eq!(published(root.path(), &identifier)?, 1);
-            assert_eq!(store.read(&identifier)?, before);
             assert!(
                 reports
                     .create_with(
@@ -200,7 +198,6 @@ fn client_publishes_execution_report() -> Result<(), Box<dyn Error>> {
                 identifier
             );
             assert!(!capture.executions[0].plots.as_ref().unwrap().envelopes.is_empty());
-            assert_eq!(store.read(&identifier)?, before);
             assert_eq!(
                 reports
                     .publish_with(
@@ -227,8 +224,12 @@ fn client_publishes_execution_report() -> Result<(), Box<dyn Error>> {
                     .state,
                 ReportState::Ready as i32
             );
-            drop(store);
             process.close().await?;
+            // Previews and Publication Leave the Sealed Evidence Unchanged.
+            let (store, attached) = Store::open_attached(root.path()).await?;
+            assert_eq!(store.read(&identifier)?, before);
+            drop(store);
+            attached.close().await?;
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let reports =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?

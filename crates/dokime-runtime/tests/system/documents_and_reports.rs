@@ -36,7 +36,6 @@ use dokime_protocol::host::{
 };
 use dokime_protocol::model::{Downsample, PlotHistogramOptions, PlotKind, card};
 use dokime_runtime::{Host, HostSettings, services};
-use dokime_storage::Store;
 
 /* === Constants === */
 
@@ -204,7 +203,7 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
                 .await?
                 .into_inner();
             let file = prepared.file.unwrap();
-            let store = Store::open(root.path())?;
+            let store = server.host().store().clone();
             assert_eq!(server.host().reports(&execution).await?, frozen);
             assert_eq!(store.read(&execution)?, before);
             let mut html = Vec::new();
