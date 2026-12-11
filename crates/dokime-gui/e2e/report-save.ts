@@ -48,9 +48,7 @@ const saves: {
 export async function saveReport(desktop: Session, path: string, { label, executionId }: { label: string; executionId: string }) {
   const started = performance.now();
   // Submit the Same Save Action an Operator Uses.
-  await desktop.clickNamed("button", "Execution Actions");
-  const menuOpened = performance.now();
-  await desktop.clickNamed("menuitem", "Download Report");
+  await desktop.clickNamed("button", "Download Report");
   const submitted = performance.now();
 
   // Observe the Picker and Published File Concurrently.
@@ -61,8 +59,7 @@ export async function saveReport(desktop: Session, path: string, { label, execut
   ]);
   const milliseconds = fileCompleted - started;
   const observation = {
-    menu_ms: menuOpened - started,
-    submit_ms: submitted - menuOpened,
+    submit_ms: submitted - started,
     save_wait_ms: fileCompleted - submitted,
     picker_observation_ms: pickerCompleted - submitted,
     picker_observation_tail_ms: Math.max(0, pickerCompleted - fileCompleted),
