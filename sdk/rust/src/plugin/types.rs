@@ -25,19 +25,13 @@ pub use harmos_protocol::host::OperationsGetResponse;
 pub use harmos_protocol::host::OperationsListResponse;
 pub use harmos_protocol::host::TimeGetResponse;
 pub use harmos_protocol::host::TimeSleepResponse;
+pub use harmos_protocol::host::plugins::SettingsListResponse;
 pub use harmos_protocol::host::plugins::StateGetResponse;
 pub use harmos_protocol::host::plugins::StatePutResponse;
 pub mod dokime {
     pub mod host {
         pub mod files {
             pub use crate::wire::host::files::CapturesStopResponse;
-        }
-    }
-}
-pub mod harmos {
-    pub mod host {
-        pub mod plugins {
-            pub use harmos_protocol::host::plugins::SettingsListResponse;
         }
     }
 }

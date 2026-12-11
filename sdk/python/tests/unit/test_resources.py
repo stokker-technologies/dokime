@@ -17,7 +17,7 @@ from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
 from dokime_sdk import Client, Plugin, RegisteredPlugin
-from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PluginEntry
+from harmos._generated.proto.host.v1.plugins_pb2 import PluginEntry
 from dokime_sdk._generated.proto.host.v1.secrets_pb2 import SecretsGetResponse
 from dokime_sdk.operations import Context, OperationError, Resource, Secret
 

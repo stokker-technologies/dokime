@@ -4,6 +4,7 @@
 from collections.abc import AsyncGenerator, Sequence
 from uuid import uuid4
 
+import harmos._generated.proto.host.v1.plugins.settings_pb2
 from grpc import CallCredentials
 from grpc.aio import AioRpcError, Channel
 from harmos import _connection
@@ -31,6 +32,27 @@ from harmos._generated.proto.host.v1.operations_pb2 import (
     OperationsListRequest,
     OperationsListResponse,
 )
+from harmos._generated.proto.host.v1.plugins.settings_pb2 import SettingsListRequest, SettingsListResponse
+from harmos._generated.proto.host.v1.plugins_pb2 import (
+    PluginEntry,
+    PluginPlacement,
+    PluginsCreateResponse,
+    PluginsDeleteRequest,
+    PluginsDeleteResponse,
+    PluginsGetRequest,
+    PluginsGetResponse,
+    PluginsListRequest,
+    PluginsListResponse,
+    PluginsReplaceRequest,
+    PluginsReplaceResponse,
+    PluginsRestartRequest,
+    PluginsRestartResponse,
+    PluginsSetRequest,
+    PluginsSetResponse,
+    PluginsWatchRequest,
+    PluginsWatchResponse,
+    PluginValue,
+)
 from harmos._generated.proto.host.v1.status.diagnostics_pb2 import DiagnosticsGetRequest, DiagnosticsGetResponse
 from harmos._generated.proto.host.v1.status.logs_pb2 import LogsListRequest, LogsListResponse, LogsWatchRequest, LogsWatchResponse
 from harmos._generated.proto.host.v1.status.trace_events_pb2 import (
@@ -49,7 +71,6 @@ from harmos._generated.proto.model.v1.setting_pb2 import SettingValues
 
 import dokime_sdk._generated.proto.host.v1.plots.settings_pb2
 import dokime_sdk._generated.proto.host.v1.plugins.secrets_pb2
-import dokime_sdk._generated.proto.host.v1.plugins.settings_pb2
 import dokime_sdk._generated.proto.host.v1.secrets_pb2
 import dokime_sdk._generated.proto.host.v1.settings_pb2
 import dokime_sdk._generated.proto.model.v1.metadata_pb2
@@ -258,28 +279,7 @@ from dokime_sdk._generated.proto.host.v1.plots.snapshots_pb2 import (
     SnapshotsWatchRequest,
     SnapshotsWatchResponse,
 )
-from dokime_sdk._generated.proto.host.v1.plugins.settings_pb2 import SettingsListRequest, SettingsListResponse
-from dokime_sdk._generated.proto.host.v1.plugins_pb2 import (
-    PluginEntry,
-    PluginPlacement,
-    PluginsCreateRequest,
-    PluginsCreateResponse,
-    PluginsDeleteRequest,
-    PluginsDeleteResponse,
-    PluginsGetRequest,
-    PluginsGetResponse,
-    PluginsListRequest,
-    PluginsListResponse,
-    PluginsReplaceRequest,
-    PluginsReplaceResponse,
-    PluginsRestartRequest,
-    PluginsRestartResponse,
-    PluginsSetRequest,
-    PluginsSetResponse,
-    PluginsWatchRequest,
-    PluginsWatchResponse,
-    PluginValue,
-)
+from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PluginsCreateRequest
 from dokime_sdk._generated.proto.host.v1.prompt_definitions_pb2 import (
     PromptDefinitionsGetRequest,
     PromptDefinitionsGetResponse,
@@ -1599,8 +1599,8 @@ class PluginsSettingsResource:
 
     async def list(
         self,
+        name: str,
         *,
-        name: str | None = None,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
@@ -1629,15 +1629,15 @@ class PluginsSettingsResource:
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> dokime_sdk._generated.proto.host.v1.plugins.settings_pb2.SettingsSetResponse:
-        request = dokime_sdk._generated.proto.host.v1.plugins.settings_pb2.SettingsSetRequest(
+    ) -> harmos._generated.proto.host.v1.plugins.settings_pb2.SettingsSetResponse:
+        request = harmos._generated.proto.host.v1.plugins.settings_pb2.SettingsSetRequest(
             name=name, value=value, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
         )
         response = await unary(
             self._channel,
             "/dokime.host.v1.plugins.Settings/Set",
             request,
-            dokime_sdk._generated.proto.host.v1.plugins.settings_pb2.SettingsSetResponse,
+            harmos._generated.proto.host.v1.plugins.settings_pb2.SettingsSetResponse,
             metadata=call_metadata,
             timeout=timeout,
             credentials=credentials,

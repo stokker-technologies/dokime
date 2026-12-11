@@ -31,9 +31,9 @@ use dokime::client;
 use dokime::{ConnectionSettings, Plugin};
 use dokime_client_internal::Client;
 use dokime_client_internal::{PluginsCreateOptions, PluginsListOptions, PluginsSettingsListOptions, PluginsWatchOptions};
-use dokime_protocol::host::{PluginPlacement, PluginRemote, PluginState, PluginValue};
-use dokime_protocol::host::{plugin_placement, plugins_watch_response};
 use dokime_runtime::{PluginProcess, describe_plugin, services};
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginState, PluginValue};
+use harmos_protocol::host::{plugin_placement, plugins_watch_response};
 
 /* === Constants === */
 
@@ -230,17 +230,7 @@ fn product_plugin_policy_preserves_origin_cuts_and_replay() -> Result<(), Box<dy
         drop(watch);
 
         // Settings Admission and Conditional Mutations Share the Native Policy Owner.
-        assert!(
-            client
-                .plugins
-                .settings
-                .list_with(PluginsSettingsListOptions {
-                    name: Some("fixture".into()),
-                    ..Default::default()
-                })
-                .await
-                .is_err()
-        );
+        assert!(client.plugins.settings.list_with("fixture", PluginsSettingsListOptions::default()).await.is_err());
         assert!(client.plugins.delete("fixture", vec![0]).await.is_err());
         let updated = client.plugins.set("fixture", PluginValue { enabled: false }, entry.revision.clone()).await?.entry.unwrap();
         assert_eq!(updated.origin, entry.origin);

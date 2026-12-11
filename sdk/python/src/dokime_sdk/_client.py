@@ -70,7 +70,7 @@ from ._generated.proto.host.v1.executions_pb2 import (
     ExecutionOrder,
     ExecutionSelection,
 )
-from ._generated.proto.host.v1.plugins_pb2 import PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue
+from harmos._generated.proto.host.v1.plugins_pb2 import PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue
 from ._generated.proto.host.v1.reports_pb2 import ReportSubject
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
 from ._generated.proto.model.v1.metadata_pb2 import Metadata

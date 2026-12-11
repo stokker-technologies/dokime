@@ -24,7 +24,7 @@ use std::sync::{
 };
 
 // Third Party Imports
-use dokime_protocol::host::plugin_placement;
+use harmos_protocol::host::plugin_placement;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, watch};
 use tokio::{io, time};
@@ -63,14 +63,14 @@ use dokime_client_internal::ExecutionsSetOptions;
 use dokime_client_internal::ExecutionsStartOptions;
 use dokime_client_internal::RegisteredSelection;
 use dokime_client_internal::SelectionPlan;
-use dokime_client_internal::host::PluginPlacement;
-use dokime_client_internal::host::PluginRemote;
-use dokime_client_internal::host::PluginValue;
 use dokime_client_internal::{ArchiveScope, CycleFilter, CyclePhase, CycleSelection};
-use dokime_protocol::host::PluginState;
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::executions::CommandsCreateRequest;
 use dokime_runtime::{PluginProcess, services};
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginRemote;
+use harmos_protocol::host::PluginState;
+use harmos_protocol::host::PluginValue;
 
 /* === Constants === */
 

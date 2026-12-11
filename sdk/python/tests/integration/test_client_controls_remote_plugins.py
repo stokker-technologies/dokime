@@ -23,6 +23,7 @@ from grpc.aio import ServicerContext, server
 # Local Imports
 from dokime_sdk._connection import connect
 from dokime_sdk._generated.proto.host.v1 import plugins_pb2
+from harmos._generated.proto.host.v1 import plugins_pb2 as harmos_plugins_pb2
 from dokime_sdk._generated.proto.host.v1.plugins_pb2_grpc import PluginsServicer, add_PluginsServicer_to_server
 from dokime_sdk._plugin import Plugin
 from dokime_sdk.operations import OperationError
@@ -40,7 +41,7 @@ from dokime_sdk.operations import OperationError
 
 class ClientStory(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.entries: dict[str, plugins_pb2.PluginEntry] = {}
+        self.entries: dict[str, harmos_plugins_pb2.PluginEntry] = {}
         self.trace: list[str] = []
         self.requests: list[plugins_pb2.PluginsCreateRequest] = []
         self.observing = asyncio.Event()
@@ -52,10 +53,10 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
         class Plugins(PluginsServicer):
             async def Create(
                 self, request: plugins_pb2.PluginsCreateRequest, context: ServicerContext
-            ) -> plugins_pb2.PluginsCreateResponse:
+            ) -> harmos_plugins_pb2.PluginsCreateResponse:
                 owner.trace.append("Create")
                 owner.requests.append(request)
-                owner.entries[request.name] = plugins_pb2.PluginEntry(
+                owner.entries[request.name] = harmos_plugins_pb2.PluginEntry(
                     name=request.name,
                     placement=request.placement,
                     value=request.value,
@@ -63,20 +64,20 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
                     revision=b"created",
                     description={"id": request.name, "version": "1.0.0"},
                 )
-                return plugins_pb2.PluginsCreateResponse(entry=owner.entries[request.name])
+                return harmos_plugins_pb2.PluginsCreateResponse(entry=owner.entries[request.name])
 
             async def Watch(
-                self, request: plugins_pb2.PluginsWatchRequest, context: ServicerContext
-            ) -> AsyncIterator[plugins_pb2.PluginsWatchResponse]:
+                self, request: harmos_plugins_pb2.PluginsWatchRequest, context: ServicerContext
+            ) -> AsyncIterator[harmos_plugins_pb2.PluginsWatchResponse]:
                 owner.trace.append("Watch")
-                yield plugins_pb2.PluginsWatchResponse(snapshot={"entries": [owner.entries[request.name]]})
+                yield harmos_plugins_pb2.PluginsWatchResponse(snapshot={"entries": [owner.entries[request.name]]})
                 owner.observing.set()
                 await owner.ready.wait()
                 entry = owner.entries[request.name]
                 if owner.offline:
-                    entry.state = plugins_pb2.PLUGIN_STATE_OFFLINE
+                    entry.state = harmos_plugins_pb2.PLUGIN_STATE_OFFLINE
                 elif owner.fail_ready:
-                    entry.state = plugins_pb2.PLUGIN_STATE_UNAVAILABLE
+                    entry.state = harmos_plugins_pb2.PLUGIN_STATE_UNAVAILABLE
                     entry.failure.CopyFrom(
                         type(entry.failure)(
                             classification="CLASSIFICATION_REFUSED",
@@ -87,23 +88,25 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
                         )
                     )
                 else:
-                    entry.state = plugins_pb2.PLUGIN_STATE_READY
-                yield plugins_pb2.PluginsWatchResponse(change={"entry": entry})
+                    entry.state = harmos_plugins_pb2.PLUGIN_STATE_READY
+                yield harmos_plugins_pb2.PluginsWatchResponse(change={"entry": entry})
 
-            async def Get(self, request: plugins_pb2.PluginsGetRequest, context: ServicerContext) -> plugins_pb2.PluginsGetResponse:
+            async def Get(
+                self, request: harmos_plugins_pb2.PluginsGetRequest, context: ServicerContext
+            ) -> harmos_plugins_pb2.PluginsGetResponse:
                 owner.trace.append("Get")
                 if request.name not in owner.entries:
                     await context.abort(StatusCode.NOT_FOUND, "Entry Is Absent")
-                return plugins_pb2.PluginsGetResponse(entry=owner.entries[request.name])
+                return harmos_plugins_pb2.PluginsGetResponse(entry=owner.entries[request.name])
 
             async def Delete(
-                self, request: plugins_pb2.PluginsDeleteRequest, context: ServicerContext
-            ) -> plugins_pb2.PluginsDeleteResponse:
+                self, request: harmos_plugins_pb2.PluginsDeleteRequest, context: ServicerContext
+            ) -> harmos_plugins_pb2.PluginsDeleteResponse:
                 owner.trace.append("Delete")
                 if request.expected_revision != owner.entries[request.name].revision:
                     await context.abort(StatusCode.ABORTED, "Revision Changed")
                 del owner.entries[request.name]
-                return plugins_pb2.PluginsDeleteResponse(receipt={})
+                return harmos_plugins_pb2.PluginsDeleteResponse(receipt={})
 
         self.host = server()
         add_PluginsServicer_to_server(Plugins(), self.host)
@@ -131,7 +134,7 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plugin.identifier, registered.identifier)
         self.assertEqual((registered.identifier, registered.version, registered.state), ("example", "1.0.0", "Ready"))
         self.assertEqual([(request.name, request.sdk_version) for request in self.requests], [("example", version("dokime-sdk"))])
-        self.entries["other"] = plugins_pb2.PluginEntry(name="other", revision=b"other", state="PLUGIN_STATE_READY")
+        self.entries["other"] = harmos_plugins_pb2.PluginEntry(name="other", revision=b"other", state="PLUGIN_STATE_READY")
         await self.client.plugins.get("other")
         await registered.refresh()
         self.trace.clear()

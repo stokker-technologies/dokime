@@ -37,6 +37,7 @@ from harmos._generated.proto.plugin.v1.launches_pb2_grpc import LaunchesServicer
 from starter_project.plugin import ExamplePlugin
 
 from dokime_sdk._generated.proto.host.v1 import plugins_pb2
+from harmos._generated.proto.host.v1 import plugins_pb2 as harmos_plugins_pb2
 from dokime_sdk._generated.proto.host.v1.plugins_pb2_grpc import PluginsServicer, add_PluginsServicer_to_server
 
 # Type Checking Imports
@@ -53,22 +54,22 @@ from dokime_sdk._generated.proto.host.v1.plugins_pb2_grpc import PluginsServicer
 class Host(PluginsServicer, LaunchesServicer):
     def __init__(self) -> None:
         self.requests: list[plugins_pb2.PluginsCreateRequest] = []
-        self.entries: dict[str, plugins_pb2.PluginEntry] = {}
+        self.entries: dict[str, harmos_plugins_pb2.PluginEntry] = {}
         self.refusal: Failure | None = None
         self.ready: Queue[str] = Queue()
 
-    def Create(self, request: plugins_pb2.PluginsCreateRequest, context: ServicerContext) -> plugins_pb2.PluginsCreateResponse:
+    def Create(self, request: plugins_pb2.PluginsCreateRequest, context: ServicerContext) -> harmos_plugins_pb2.PluginsCreateResponse:
         self.requests.append(request)
         if self.refusal is not None:
             context.set_trailing_metadata((("grpc-status-details-bin", self.refusal.SerializeToString()),))
             context.abort(StatusCode.FAILED_PRECONDITION, self.refusal.message)
         # Like the Product Host, an Existing Name Reuses Its Entry.
-        entry = self.entries.setdefault(request.name, plugins_pb2.PluginEntry(name=request.name, revision=b"created"))
+        entry = self.entries.setdefault(request.name, harmos_plugins_pb2.PluginEntry(name=request.name, revision=b"created"))
         entry.placement.CopyFrom(request.placement)
         entry.value.CopyFrom(request.value)
-        entry.state = plugins_pb2.PLUGIN_STATE_READY
+        entry.state = harmos_plugins_pb2.PLUGIN_STATE_READY
         self.ready.put(entry.placement.remote.url)
-        return plugins_pb2.PluginsCreateResponse(entry=entry)
+        return harmos_plugins_pb2.PluginsCreateResponse(entry=entry)
 
     def Announce(self, request: LaunchesAnnounceRequest, context: ServicerContext) -> LaunchesAnnounceResponse:
         if request.token != "fixture-launch":

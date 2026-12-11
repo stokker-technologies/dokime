@@ -9193,65 +9193,6 @@ pub mod operations_server {
     }
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsGetRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsGetResponse {
-    #[prost(message, optional, tag = "1")]
-    pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsListRequest {
-    #[prost(message, optional, tag = "1")]
-    pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsListResponse {
-    #[prost(message, repeated, tag = "1")]
-    pub entries: ::prost::alloc::vec::Vec<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsWatchRequest {
-    #[prost(string, optional, tag = "1")]
-    pub name: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "2")]
-    pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsWatchResponse {
-    #[prost(message, optional, tag = "1")]
-    pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-    #[prost(oneof = "plugins_watch_response::Event", tags = "2, 3, 4")]
-    pub event: ::core::option::Option<plugins_watch_response::Event>,
-}
-/// Nested message and enum types in `PluginsWatchResponse`.
-pub mod plugins_watch_response {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Event {
-        #[prost(message, tag = "2")]
-        Snapshot(super::PluginSnapshot),
-        #[prost(message, tag = "3")]
-        Change(super::PluginChange),
-        #[prost(string, tag = "4")]
-        ResyncRequired(::prost::alloc::string::String),
-    }
-}
-#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PluginsCreateRequest {
     #[prost(string, tag = "1")]
@@ -9259,248 +9200,13 @@ pub struct PluginsCreateRequest {
     #[prost(string, tag = "2")]
     pub name: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "3")]
-    pub placement: ::core::option::Option<PluginPlacement>,
+    pub placement: ::core::option::Option<::harmos_protocol::host::PluginPlacement>,
     #[prost(message, optional, tag = "4")]
-    pub value: ::core::option::Option<PluginValue>,
+    pub value: ::core::option::Option<::harmos_protocol::host::PluginValue>,
     #[prost(string, optional, tag = "5")]
     pub origin: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "6")]
     pub sdk_version: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsCreateResponse {
-    #[prost(message, optional, tag = "1")]
-    pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsSetRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub value: ::core::option::Option<PluginValue>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsSetResponse {
-    #[prost(message, optional, tag = "1")]
-    pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsDeleteRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(bytes = "vec", tag = "2")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsDeleteResponse {
-    #[prost(message, optional, tag = "1")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsRestartRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(bytes = "vec", tag = "2")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsRestartResponse {
-    #[prost(message, optional, tag = "1")]
-    pub entry: ::core::option::Option<PluginEntry>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginsReplaceRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub placement: ::core::option::Option<PluginPlacement>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag = "4")]
-    pub request_id: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginsReplaceResponse {
-    #[prost(message, optional, tag = "1")]
-    pub entry: ::core::option::Option<PluginEntry>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginValue {
-    #[prost(bool, tag = "1")]
-    pub enabled: bool,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginDescription {
-    #[prost(string, tag = "1")]
-    pub id: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub version: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "3")]
-    pub started_at: ::core::option::Option<::prost_types::Timestamp>,
-    #[prost(message, optional, tag = "4")]
-    pub declarations: ::core::option::Option<::harmos_protocol::model::Declarations>,
-    #[prost(uint32, tag = "5")]
-    pub revision: u32,
-    #[prost(string, tag = "6")]
-    pub sdk: ::prost::alloc::string::String,
-    #[prost(string, tag = "7")]
-    pub sdk_version: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginRemote {
-    #[prost(string, tag = "1")]
-    pub url: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginManaged {
-    #[prost(message, optional, tag = "1")]
-    pub content: ::core::option::Option<::harmos_protocol::model::FileReference>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub sha256: ::prost::alloc::vec::Vec<u8>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginGuest {}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginPlacement {
-    #[prost(oneof = "plugin_placement::Kind", tags = "1, 2, 3")]
-    pub kind: ::core::option::Option<plugin_placement::Kind>,
-}
-/// Nested message and enum types in `PluginPlacement`.
-pub mod plugin_placement {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(message, tag = "1")]
-        Managed(super::PluginManaged),
-        #[prost(message, tag = "2")]
-        Remote(super::PluginRemote),
-        #[prost(message, tag = "3")]
-        Guest(super::PluginGuest),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct PluginProcess {
-    #[prost(uint32, tag = "1")]
-    pub id: u32,
-    #[prost(bytes = "vec", tag = "2")]
-    pub executable_digest: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "3")]
-    pub started_at: ::core::option::Option<::prost_types::Timestamp>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginEntry {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub placement: ::core::option::Option<PluginPlacement>,
-    #[prost(message, optional, tag = "3")]
-    pub value: ::core::option::Option<PluginValue>,
-    #[prost(bytes = "vec", tag = "4")]
-    pub revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(enumeration = "PluginState", tag = "5")]
-    pub state: i32,
-    #[prost(message, optional, tag = "6")]
-    pub failure: ::core::option::Option<::harmos_protocol::model::Failure>,
-    #[prost(message, optional, tag = "7")]
-    pub description: ::core::option::Option<PluginDescription>,
-    #[prost(bytes = "vec", tag = "8")]
-    pub declarations_digest: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "9")]
-    pub process: ::core::option::Option<PluginProcess>,
-    #[prost(uint64, tag = "10")]
-    pub activation: u64,
-    #[prost(string, tag = "11")]
-    pub origin: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginSnapshot {
-    #[prost(message, repeated, tag = "1")]
-    pub entries: ::prost::alloc::vec::Vec<PluginEntry>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct PluginChange {
-    #[prost(oneof = "plugin_change::Kind", tags = "1, 2")]
-    pub kind: ::core::option::Option<plugin_change::Kind>,
-}
-/// Nested message and enum types in `PluginChange`.
-pub mod plugin_change {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(message, tag = "1")]
-        Entry(super::PluginEntry),
-        #[prost(string, tag = "2")]
-        Deleted(::prost::alloc::string::String),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum PluginState {
-    Unspecified = 0,
-    Connecting = 1,
-    Ready = 2,
-    Unavailable = 3,
-    Stopped = 4,
-    Stopping = 5,
-    Offline = 6,
-}
-impl PluginState {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "PLUGIN_STATE_UNSPECIFIED",
-            Self::Connecting => "PLUGIN_STATE_CONNECTING",
-            Self::Ready => "PLUGIN_STATE_READY",
-            Self::Unavailable => "PLUGIN_STATE_UNAVAILABLE",
-            Self::Stopped => "PLUGIN_STATE_STOPPED",
-            Self::Stopping => "PLUGIN_STATE_STOPPING",
-            Self::Offline => "PLUGIN_STATE_OFFLINE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "PLUGIN_STATE_UNSPECIFIED" => Some(Self::Unspecified),
-            "PLUGIN_STATE_CONNECTING" => Some(Self::Connecting),
-            "PLUGIN_STATE_READY" => Some(Self::Ready),
-            "PLUGIN_STATE_UNAVAILABLE" => Some(Self::Unavailable),
-            "PLUGIN_STATE_STOPPED" => Some(Self::Stopped),
-            "PLUGIN_STATE_STOPPING" => Some(Self::Stopping),
-            "PLUGIN_STATE_OFFLINE" => Some(Self::Offline),
-            _ => None,
-        }
-    }
 }
 /// Generated client implementations.
 pub mod plugins_client {
@@ -9595,9 +9301,9 @@ pub mod plugins_client {
         }
         pub async fn get(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsGetRequest>,
+            request: impl tonic::IntoRequest<::harmos_protocol::host::PluginsGetRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsGetResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsGetResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9619,9 +9325,9 @@ pub mod plugins_client {
         }
         pub async fn list(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsListRequest>,
+            request: impl tonic::IntoRequest<::harmos_protocol::host::PluginsListRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsListResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsListResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9643,9 +9349,13 @@ pub mod plugins_client {
         }
         pub async fn watch(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsWatchRequest>,
+            request: impl tonic::IntoRequest<
+                ::harmos_protocol::host::PluginsWatchRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<tonic::codec::Streaming<super::PluginsWatchResponse>>,
+            tonic::Response<
+                tonic::codec::Streaming<::harmos_protocol::host::PluginsWatchResponse>,
+            >,
             tonic::Status,
         > {
             self.inner
@@ -9669,7 +9379,7 @@ pub mod plugins_client {
             &mut self,
             request: impl tonic::IntoRequest<super::PluginsCreateRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsCreateResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsCreateResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9691,9 +9401,9 @@ pub mod plugins_client {
         }
         pub async fn set(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsSetRequest>,
+            request: impl tonic::IntoRequest<::harmos_protocol::host::PluginsSetRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsSetResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsSetResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9715,9 +9425,11 @@ pub mod plugins_client {
         }
         pub async fn delete(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsDeleteRequest>,
+            request: impl tonic::IntoRequest<
+                ::harmos_protocol::host::PluginsDeleteRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsDeleteResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsDeleteResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9739,9 +9451,11 @@ pub mod plugins_client {
         }
         pub async fn restart(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsRestartRequest>,
+            request: impl tonic::IntoRequest<
+                ::harmos_protocol::host::PluginsRestartRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsRestartResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsRestartResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9763,9 +9477,11 @@ pub mod plugins_client {
         }
         pub async fn replace(
             &mut self,
-            request: impl tonic::IntoRequest<super::PluginsReplaceRequest>,
+            request: impl tonic::IntoRequest<
+                ::harmos_protocol::host::PluginsReplaceRequest,
+            >,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsReplaceResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsReplaceResponse>,
             tonic::Status,
         > {
             self.inner
@@ -9802,61 +9518,64 @@ pub mod plugins_server {
     pub trait Plugins: std::marker::Send + std::marker::Sync + 'static {
         async fn get(
             &self,
-            request: tonic::Request<super::PluginsGetRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsGetRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsGetResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsGetResponse>,
             tonic::Status,
         >;
         async fn list(
             &self,
-            request: tonic::Request<super::PluginsListRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsListRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsListResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsListResponse>,
             tonic::Status,
         >;
         /// Server streaming response type for the Watch method.
         type WatchStream: tonic::codegen::tokio_stream::Stream<
-                Item = std::result::Result<super::PluginsWatchResponse, tonic::Status>,
+                Item = std::result::Result<
+                    ::harmos_protocol::host::PluginsWatchResponse,
+                    tonic::Status,
+                >,
             >
             + std::marker::Send
             + 'static;
         async fn watch(
             &self,
-            request: tonic::Request<super::PluginsWatchRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsWatchRequest>,
         ) -> std::result::Result<tonic::Response<Self::WatchStream>, tonic::Status>;
         async fn create(
             &self,
             request: tonic::Request<super::PluginsCreateRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsCreateResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsCreateResponse>,
             tonic::Status,
         >;
         async fn set(
             &self,
-            request: tonic::Request<super::PluginsSetRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsSetRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsSetResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsSetResponse>,
             tonic::Status,
         >;
         async fn delete(
             &self,
-            request: tonic::Request<super::PluginsDeleteRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsDeleteRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsDeleteResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsDeleteResponse>,
             tonic::Status,
         >;
         async fn restart(
             &self,
-            request: tonic::Request<super::PluginsRestartRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsRestartRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsRestartResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsRestartResponse>,
             tonic::Status,
         >;
         async fn replace(
             &self,
-            request: tonic::Request<super::PluginsReplaceRequest>,
+            request: tonic::Request<::harmos_protocol::host::PluginsReplaceRequest>,
         ) -> std::result::Result<
-            tonic::Response<super::PluginsReplaceResponse>,
+            tonic::Response<::harmos_protocol::host::PluginsReplaceResponse>,
             tonic::Status,
         >;
     }
@@ -9941,16 +9660,19 @@ pub mod plugins_server {
                     struct GetSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::UnaryService<super::PluginsGetRequest>
-                    for GetSvc<T> {
-                        type Response = super::PluginsGetResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::PluginsGetRequest,
+                    > for GetSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsGetResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsGetRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsGetRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -9986,16 +9708,19 @@ pub mod plugins_server {
                     struct ListSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::UnaryService<super::PluginsListRequest>
-                    for ListSvc<T> {
-                        type Response = super::PluginsListResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::PluginsListRequest,
+                    > for ListSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsListResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsListRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsListRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -10031,9 +9756,10 @@ pub mod plugins_server {
                     struct WatchSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::ServerStreamingService<super::PluginsWatchRequest>
-                    for WatchSvc<T> {
-                        type Response = super::PluginsWatchResponse;
+                    > tonic::server::ServerStreamingService<
+                        ::harmos_protocol::host::PluginsWatchRequest,
+                    > for WatchSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsWatchResponse;
                         type ResponseStream = T::WatchStream;
                         type Future = BoxFuture<
                             tonic::Response<Self::ResponseStream>,
@@ -10041,7 +9767,9 @@ pub mod plugins_server {
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsWatchRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsWatchRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -10079,7 +9807,7 @@ pub mod plugins_server {
                         T: Plugins,
                     > tonic::server::UnaryService<super::PluginsCreateRequest>
                     for CreateSvc<T> {
-                        type Response = super::PluginsCreateResponse;
+                        type Response = ::harmos_protocol::host::PluginsCreateResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
@@ -10122,16 +9850,19 @@ pub mod plugins_server {
                     struct SetSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::UnaryService<super::PluginsSetRequest>
-                    for SetSvc<T> {
-                        type Response = super::PluginsSetResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::PluginsSetRequest,
+                    > for SetSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsSetResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsSetRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsSetRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -10167,16 +9898,19 @@ pub mod plugins_server {
                     struct DeleteSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::UnaryService<super::PluginsDeleteRequest>
-                    for DeleteSvc<T> {
-                        type Response = super::PluginsDeleteResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::PluginsDeleteRequest,
+                    > for DeleteSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsDeleteResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsDeleteRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsDeleteRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -10212,16 +9946,19 @@ pub mod plugins_server {
                     struct RestartSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::UnaryService<super::PluginsRestartRequest>
-                    for RestartSvc<T> {
-                        type Response = super::PluginsRestartResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::PluginsRestartRequest,
+                    > for RestartSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsRestartResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsRestartRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsRestartRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
@@ -10257,16 +9994,19 @@ pub mod plugins_server {
                     struct ReplaceSvc<T: Plugins>(pub Arc<T>);
                     impl<
                         T: Plugins,
-                    > tonic::server::UnaryService<super::PluginsReplaceRequest>
-                    for ReplaceSvc<T> {
-                        type Response = super::PluginsReplaceResponse;
+                    > tonic::server::UnaryService<
+                        ::harmos_protocol::host::PluginsReplaceRequest,
+                    > for ReplaceSvc<T> {
+                        type Response = ::harmos_protocol::host::PluginsReplaceResponse;
                         type Future = BoxFuture<
                             tonic::Response<Self::Response>,
                             tonic::Status,
                         >;
                         fn call(
                             &mut self,
-                            request: tonic::Request<super::PluginsReplaceRequest>,
+                            request: tonic::Request<
+                                ::harmos_protocol::host::PluginsReplaceRequest,
+                            >,
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {

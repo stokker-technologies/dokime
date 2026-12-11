@@ -801,47 +801,47 @@ using ::dokime::host::v1::plugins::SecretsListResponse;
 namespace dokime::host::plugins {
 using ::dokime::host::v1::plugins::Secrets;
 }
-namespace dokime::host::plugins {
-using ::dokime::host::v1::plugins::SettingsListRequest;
+namespace harmos::host::plugins {
+using ::harmos::host::v1::plugins::SettingsListRequest;
 }
-namespace dokime::host::plugins {
-using ::dokime::host::v1::plugins::SettingsListResponse;
-}
-namespace dokime::host::plugins {
-using ::dokime::host::v1::plugins::Settings;
-}
-namespace dokime::host::plugins {
-using ::dokime::host::v1::plugins::SettingsSetRequest;
-}
-namespace dokime::host::plugins {
-using ::dokime::host::v1::plugins::SettingsSetResponse;
+namespace harmos::host::plugins {
+using ::harmos::host::v1::plugins::SettingsListResponse;
 }
 namespace dokime::host::plugins {
 using ::dokime::host::v1::plugins::Settings;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsGetRequest;
+namespace harmos::host::plugins {
+using ::harmos::host::v1::plugins::SettingsSetRequest;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsGetResponse;
+namespace harmos::host::plugins {
+using ::harmos::host::v1::plugins::SettingsSetResponse;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::Settings;
+}
+namespace harmos::host {
+using ::harmos::host::v1::PluginsGetRequest;
+}
+namespace harmos::host {
+using ::harmos::host::v1::PluginsGetResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsListRequest;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsListRequest;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsListResponse;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsListResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsWatchRequest;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsWatchRequest;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsWatchResponse;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsWatchResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
@@ -849,44 +849,44 @@ using ::dokime::host::v1::Plugins;
 namespace dokime::host {
 using ::dokime::host::v1::PluginsCreateRequest;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsCreateResponse;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsCreateResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsSetRequest;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsSetRequest;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsSetResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Plugins;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PluginsDeleteRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::PluginsDeleteResponse;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsSetResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsRestartRequest;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsDeleteRequest;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsRestartResponse;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsDeleteResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;
 }
-namespace dokime::host {
-using ::dokime::host::v1::PluginsReplaceRequest;
+namespace harmos::host {
+using ::harmos::host::v1::PluginsRestartRequest;
+}
+namespace harmos::host {
+using ::harmos::host::v1::PluginsRestartResponse;
 }
 namespace dokime::host {
-using ::dokime::host::v1::PluginsReplaceResponse;
+using ::dokime::host::v1::Plugins;
+}
+namespace harmos::host {
+using ::harmos::host::v1::PluginsReplaceRequest;
+}
+namespace harmos::host {
+using ::harmos::host::v1::PluginsReplaceResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Plugins;

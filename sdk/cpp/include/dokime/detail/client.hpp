@@ -85,7 +85,7 @@ struct ExecutionState {
 };
 struct RegistrationState {
   std::shared_ptr<ClientState> client;
-  client::host::PluginEntry entry;
+  ::harmos::host::v1::PluginEntry entry;
   bool detached = false;
   std::shared_ptr<Plugin> plugin;
   std::optional<harmos::plugin::Listener> listener;

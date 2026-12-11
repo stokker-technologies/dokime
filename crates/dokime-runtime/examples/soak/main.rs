@@ -44,7 +44,6 @@ use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
 use dokime::{EvidenceScope, RecordScope, Value, record_scope};
-use dokime_client_internal::host::{PluginPlacement, PluginRemote, PluginValue};
 use dokime_client_internal::{
     Client, ClientSettings, DocumentScope, DocumentsGetOptions, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState,
     PluginsWatchOptions, RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions,
@@ -53,11 +52,13 @@ use dokime_client_internal::{
 use dokime_operations::host::documents::plot;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest};
-use dokime_protocol::host::{PluginState, report_subject};
+use dokime_protocol::host::report_subject;
 use dokime_protocol::model::card::Body;
 use dokime_protocol::model::{origin, value};
 use dokime_runtime::{CredentialNamespace, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess, process};
 use dokime_test_support::credentials::CredentialStore;
+use harmos_protocol::host::PluginState;
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 use harmos_protocol::model::{PageRequest, StorageTransferSettings};
 use probe::Footprint;
 
@@ -627,7 +628,7 @@ fn requests(execution: &str, document: &dokime::Document, window_s: Option<f64>)
         .collect()
 }
 
-async fn ready(client: &Client, mut entry: dokime_protocol::host::PluginEntry) -> Result<()> {
+async fn ready(client: &Client, mut entry: harmos_protocol::host::PluginEntry) -> Result<()> {
     let mut watching = client
         .plugins
         .watch_with(PluginsWatchOptions {
@@ -698,8 +699,8 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
     Ok((cycle, execution, streams))
 }
 
-fn plot_placement(endpoint: &str) -> dokime_protocol::host::plugin_placement::Kind {
-    dokime_protocol::host::plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })
+fn plot_placement(endpoint: &str) -> harmos_protocol::host::plugin_placement::Kind {
+    harmos_protocol::host::plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })
 }
 
 /// The Placement the Host Binary Uses.

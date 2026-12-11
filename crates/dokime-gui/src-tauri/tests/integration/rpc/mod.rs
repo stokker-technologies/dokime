@@ -129,10 +129,10 @@ use crate::support::bridge::{self, Harness, fenced};
 use crate::support::server::Fixture;
 use dokime_client_internal::PluginsListOptions;
 use dokime_client_internal::StatusGetOptions;
-use dokime_client_internal::host::PluginEntry;
-use dokime_client_internal::host::plugin_placement;
 use dokime_gui::rpc::{Bridge, FRAME_ERROR};
 use dokime_protocol::host::StatusGetResponse;
+use harmos_protocol::host::PluginEntry;
+use harmos_protocol::host::plugin_placement;
 
 /* === Constants === */
 
