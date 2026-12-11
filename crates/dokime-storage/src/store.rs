@@ -232,10 +232,15 @@ impl Store {
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
         fs::create_dir_all(root.join("telemetry"))?;
         telemetry::catalog::collect_garbage(root, &connection)?;
+        // Empty the Folder Instead of Replacing It: Windows Keeps a Deleted Folder's Name Until Its Delete Completes.
         let spill = root.join(SPILL);
-        match fs::remove_dir_all(&spill) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-            _ => fs::create_dir(&spill)?,
+        fs::create_dir_all(&spill)?;
+        for entry in fs::read_dir(&spill)? {
+            let path = entry?.path();
+            match if path.is_dir() { fs::remove_dir_all(&path) } else { fs::remove_file(&path) } {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
         }
         harmos_query::config::configure(harmos_query::config::QueryWorkspace {
             memory_bytes: settings.query_bytes.get(),
