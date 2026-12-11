@@ -1,0 +1,187 @@
+/* ***
+ *
+ * dokime-rust-workspace
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// One Append-Only Arrow IPC File per Stream Source and Scope, Indexed by the Chunk Catalog
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+
+// Third Party Imports
+use arrow_array::RecordBatch;
+use arrow_schema::SchemaRef;
+use rusqlite::{Connection, OptionalExtension, params};
+
+// Local Imports
+use super::{BackendFailure, db, integer, unsigned};
+use crate::ipc::{self, BatchIndex, Checkpoint, Projection, Writer};
+use harmos_storage::{Error, Result};
+
+/* === Constants === */
+
+/// Stream Files Live Beside the Database, With the Store's Telemetry.
+const DIRECTORY: &str = "telemetry";
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/// The Writer's Open Stream Files and the Checkpoints Their Uncommitted Appends Roll Back To.
+#[derive(Default)]
+pub(super) struct Files {
+    root: PathBuf,
+    open: HashMap<i64, Writer>,
+    touched: HashMap<i64, Checkpoint>,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Files {
+    pub(super) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub(super) fn new(database: &Path) -> Self {
+        Self {
+            root: database.parent().map(|parent| parent.join(DIRECTORY)).unwrap_or_default(),
+            ..Default::default()
+        }
+    }
+
+    /// Append One Encoded Batch to Its Source's File in This Scope, Creating the File on First Use.
+    ///
+    /// The bytes are durable only after [`Files::sync`], which the same transaction runs before it commits.
+    pub(super) fn append(
+        &mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef, batch: &RecordBatch,
+    ) -> Result<(i64, BatchIndex)> {
+        let file = self.open(connection, source, scope, schema.clone())?;
+        let writer = self.open.get_mut(&file).expect("opened stream files stay open");
+        self.touched.entry(file).or_insert_with(|| writer.checkpoint());
+        let encoded = ipc::encode(&schema, batch).map_err(product)?;
+        let index = writer.write(&encoded).map_err(product)?;
+        Ok((file, index))
+    }
+
+    /// Make Every Appended Batch Durable and Record Each File's New Committed End in the Open Transaction.
+    pub(super) fn sync(&mut self, connection: &Connection) -> Result<()> {
+        for file in self.touched.keys() {
+            let writer = self.open.get_mut(file).expect("touched stream files stay open");
+            writer.sync().map_err(product)?;
+            let checkpoint = writer.checkpoint();
+            connection
+                .execute(
+                    "UPDATE storage_stream_files SET end=?2,hash=?3 WHERE id=?1",
+                    params![file, integer(checkpoint.end)?, checkpoint.hash],
+                )
+                .map_err(db)?;
+        }
+        Ok(())
+    }
+
+    /// Settle a Write's Appends: After a Commit They Join Each File's Committed Prefix; After a Failure Each File Is
+    /// Truncated Back to It, So the Next Append Follows Committed Bytes.
+    pub(super) fn settle(&mut self, committed: bool) {
+        if committed {
+            self.touched.clear();
+            return;
+        }
+        for (file, checkpoint) in self.touched.drain() {
+            if self.open.get_mut(&file).is_none_or(|writer| writer.rollback(&checkpoint).is_err()) {
+                // A File That Cannot Be Truncated Is Reopened From Its Committed Checkpoint Before Its Next Append.
+                self.open.remove(&file);
+            }
+        }
+    }
+
+    /// Delete the Files of Every Stream Whose Chunks Were All Reclaimed, After Their Catalog Rows Committed.
+    pub(super) fn remove(&mut self, files: &[i64]) -> Result<()> {
+        for file in files {
+            self.open.remove(file);
+            let path = path(&self.root, *file);
+            match fs::remove_file(&path) {
+                Ok(()) => ipc::sync_parent(&path).map_err(product)?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(Error::backend("Delete Stream File", BackendFailure::Transient, error)),
+            }
+        }
+        Ok(())
+    }
+
+    fn open(&mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef) -> Result<i64> {
+        let existing: Option<(i64, u64, Vec<u8>)> = connection
+            .query_row("SELECT id,end,hash FROM storage_stream_files WHERE source=?1 AND scope IS ?2", params![source, scope], |row| {
+                Ok((row.get(0)?, unsigned(row, 1)?, row.get(2)?))
+            })
+            .optional()
+            .map_err(db)?;
+        if let Some((file, end, hash)) = existing {
+            if !self.open.contains_key(&file) {
+                // Resuming Truncates Any Bytes a Crash Left After the Committed End.
+                let checkpoint = Checkpoint { end, hash, batches: 0 };
+                let writer = Writer::resume(&path(&self.root, file), schema, &[], &checkpoint).map_err(product)?;
+                self.open.insert(file, writer);
+            }
+            return Ok(file);
+        }
+        fs::create_dir_all(&self.root).map_err(|source| Error::backend("Create Stream Directory", BackendFailure::Permanent, source))?;
+        connection
+            .execute("INSERT INTO storage_stream_files(source,scope,end,hash) VALUES(?1,?2,0,X'')", params![source, scope])
+            .map_err(db)?;
+        let file = connection.last_insert_rowid();
+        let path = path(&self.root, file);
+        // A Crash Before the Catalog Commits Can Leave This Name Behind; It Holds No Committed Batch.
+        if path.exists() {
+            fs::remove_file(&path).map_err(|source| Error::backend("Replace Stream File", BackendFailure::Permanent, source))?;
+        }
+        let writer = Writer::create(&path, schema).map_err(product)?;
+        let checkpoint = writer.checkpoint();
+        connection
+            .execute("UPDATE storage_stream_files SET end=?2,hash=?3 WHERE id=?1", params![file, integer(checkpoint.end)?, checkpoint.hash])
+            .map_err(db)?;
+        self.open.insert(file, writer);
+        Ok(file)
+    }
+}
+
+/* === Public Functions === */
+
+/// Read and Verify One Chunk's Projected Columns From Its Stream File.
+pub(super) fn read(root: &Path, file: i64, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {
+    let path = path(root, file);
+    let handle = File::open(&path).map_err(|source| Error::backend("Open Stream File", BackendFailure::Corrupt, source))?;
+    // Reading the Buffer Verifies Its Digest Against the Catalog.
+    let buffer = ipc::read_query_buffer(&mut BufReader::new(handle), index, maximum).map_err(product)?;
+    ipc::decode_query_buffer(&buffer, index, projection, maximum).map_err(product)
+}
+
+/* === Private Functions === */
+
+fn path(root: &Path, file: i64) -> PathBuf {
+    root.join(format!("stream-{file}.arrow"))
+}
+
+fn product(source: crate::Error) -> Error {
+    Error::backend("Process Stream File", BackendFailure::Corrupt, source)
+}
+
+/* === Tests === */

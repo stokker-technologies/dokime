@@ -120,20 +120,6 @@ pub(crate) struct Checkpoint {
 
 /* === Implementations === */
 
-impl Encoded {
-    /// One Batch Kept Apart From Any File: Its Message Bytes and an Index Starting at Offset Zero.
-    pub(crate) fn into_message(self) -> (Vec<u8>, BatchIndex) {
-        let index = BatchIndex {
-            offset: 0,
-            metadata_bytes: self.metadata_bytes,
-            body_bytes: self.body_bytes,
-            rows: self.rows,
-            sha256: self.sha256,
-        };
-        (self.bytes, index)
-    }
-}
-
 impl Checkpoint {
     pub(crate) fn digest(&self) -> Result<[u8; 32]> {
         Ok(hash_state(&self.hash)?.finalize().into())
@@ -394,17 +380,6 @@ pub(crate) fn read_query_buffer(file: &mut BufReader<File>, index: &BatchIndex, 
         return Err(Error::Data("query batch exceeds working budget"));
     }
     read_buffer(file, index)
-}
-
-/// Decode a Projection of One Message Kept Apart From Any File.
-pub(crate) fn decode_message(bytes: Vec<u8>, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {
-    if bytes.len() > maximum {
-        return Err(Error::Data("query batch exceeds working budget"));
-    }
-    if bytes.len() as u64 != index.end()? || Sha256::digest(&bytes).as_slice() != index.sha256 {
-        return Err(Error::Corrupt("IPC batch digest differs from catalog"));
-    }
-    decode_query_buffer(&Buffer::from_vec(bytes), index, projection, maximum)
 }
 
 pub(crate) fn decode_query_buffer(buffer: &Buffer, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {

@@ -19,6 +19,7 @@ mod projection;
 mod recovery;
 mod rows;
 mod snapshots;
+mod streams;
 
 /* === Re-Exports === */
 
@@ -78,7 +79,7 @@ use tokio::{sync, task};
 
 /* === Constants === */
 
-const FORMAT: &str = "dokime.columnar.v3";
+const FORMAT: &str = "dokime.columnar.v4";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -141,6 +142,8 @@ struct State {
     clock: Execution,
     recovery_closed: bool,
     shared: Arc<Shared>,
+    /// Stream Chunk Files; Only the Writer Appends, Readers Use Their Location.
+    streams: streams::Files,
 }
 
 /* === Enums === */
@@ -229,6 +232,7 @@ impl Backend {
                     clock: writer.clock.clone(),
                     recovery_closed: false,
                     shared: writer.shared.clone(),
+                    streams: streams::Files::new(path),
                 }))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -239,6 +243,7 @@ impl Backend {
     fn connect(
         mut connection: Connection, history: StoreHistory, settings: BackendSettings, lease: Option<File>, clock: Execution,
     ) -> Result<Self> {
+        let connection_path = connection.path().unwrap_or_default().to_owned();
         integer(settings.chunk_rows.get() as u64)?;
         integer(settings.chunk_bytes.get() as u64)?;
         validate_format(&connection)?;
@@ -255,7 +260,8 @@ impl Backend {
             CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
             CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
             CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
-            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_stream_files(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, scope TEXT, end INTEGER NOT NULL, hash BLOB NOT NULL, UNIQUE(source,scope));
+            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id));
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
             CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
@@ -311,6 +317,7 @@ impl Backend {
                 clock,
                 recovery_closed: false,
                 shared: Arc::default(),
+                streams: streams::Files::new(Path::new(connection_path.as_str())),
             })),
             readers: Arc::new([]),
         })

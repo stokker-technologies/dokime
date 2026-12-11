@@ -20,7 +20,7 @@ mod receipt_history_reopens;
 
 // Standard Library Imports
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 use std::{error, result, time::Duration};
@@ -1227,6 +1227,67 @@ async fn sample_page_progress() -> StoryResult {
         )
         .await?;
     assert!(matches!(identities.as_slice(), [StoredIdentity::Stream { stream, .. }] if stream == &expected[0].stream));
+    backend.delete_snapshot(&snapshot).await?;
+    backend.delete_session().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResult {
+    // Two Appends to One Stream Scope Share One Arrow File; the Database Holds Only Their Index.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let backend = &backends.primary;
+    backend.create_session().await?;
+    let schema = schema(backend.get_history())?;
+    backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
+    let mut expected = rows(&schema, 2, 4, "execution")?;
+    backend.append_samples(StorageBatch::new(expected.clone())).await?;
+    let more = rows(&schema, 6, 4, "execution")?;
+    backend.append_samples(StorageBatch::new(more.clone())).await?;
+    expected.extend(more);
+    let streams = || -> StoryResult<Vec<std::path::PathBuf>> {
+        let mut files = fs::read_dir(root.path().join("telemetry"))?
+            .map(|entry| Ok(entry?.path()))
+            .filter(|path| {
+                path.as_ref().is_ok_and(|path: &std::path::PathBuf| path.file_name().unwrap().to_string_lossy().starts_with("stream-"))
+            })
+            .collect::<StoryResult<Vec<_>>>()?;
+        files.sort();
+        Ok(files)
+    };
+    let files = streams()?;
+    assert_eq!(files.len(), 1);
+    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+    let (chunks, end): (i64, i64) =
+        connection.query_row("SELECT (SELECT COUNT(*) FROM arrow_chunks),(SELECT end FROM storage_stream_files)", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    assert_eq!(chunks, 2);
+    assert_eq!(fs::metadata(&files[0])?.len(), end as u64);
+
+    // Bytes a Crash Left After the Committed End Are Dropped Before the Next Append.
+    backend.delete_session().await?;
+    drop(backends);
+    drop(lease);
+    fs::OpenOptions::new().append(true).open(&files[0])?.write_all(b"torn tail")?;
+    let (reopened, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let backend = &reopened.primary;
+    backend.create_session().await?;
+    let tail = rows(&schema, 10, 3, "execution")?;
+    let at = backend.append_samples(StorageBatch::new(tail.clone())).await?;
+    expected.extend(tail);
+    let snapshot = backend.create_snapshot(&at).await?;
+    let page = ScanPage {
+        after: 0,
+        rows: NonZeroUsize::new(64).unwrap(),
+        bytes: NonZeroUsize::new(1 << 20).unwrap(),
+    };
+    assert_eq!(backend.list_samples(&snapshot, &selection(&schema.key, "execution")?, page).await?, expected);
+    let end: i64 = connection.query_row("SELECT end FROM storage_stream_files", [], |row| row.get(0))?;
+    assert_eq!(fs::metadata(&files[0])?.len(), end as u64);
+    assert_eq!(streams()?, files);
     backend.delete_snapshot(&snapshot).await?;
     backend.delete_session().await?;
     Ok(())
