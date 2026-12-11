@@ -46,7 +46,7 @@ jobs:
         cache-mode: ''
         bootstrap: '[]'
     - id: mode
-      run: mise run ci:release-mode --
+      run: mise run ci -- release-mode
       env:
         GH_TOKEN: ${{ github.token }}
     env:
@@ -272,7 +272,7 @@ jobs:
         cache-backend: ''
         cache-mode: ''
         bootstrap: '[]'
-    - run: mise run ci:review --
+    - run: mise run ci -- review
       id: review
       env:
         GH_TOKEN: ${{ github.token }}

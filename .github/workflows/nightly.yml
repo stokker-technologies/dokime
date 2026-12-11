@@ -64,7 +64,7 @@ jobs:
         prepare-arguments: --tools-only
       id: setup
     - id: freshness
-      run: mise run ci:nightly-freshness --
+      run: mise run ci -- nightly-freshness
       env:
         GH_TOKEN: ${{ github.token }}
     env:

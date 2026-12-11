@@ -104,7 +104,7 @@ def main(arguments: list[str] | None = None) -> int:
         )
         if result.returncode:
             print(
-                f"Install {language} SDK Tools Failed (Exit {result.returncode}): Fix the Tool Installation Error Above and Rerun mise run ci:{operation} -- --language {options.language} --profile {options.profile}",
+                f"Install {language} SDK Tools Failed (Exit {result.returncode}): Fix the Tool Installation Error Above and Rerun mise run ci -- {operation} --language {options.language} --profile {options.profile}",
                 file=sys.stderr,
                 flush=True,
             )
