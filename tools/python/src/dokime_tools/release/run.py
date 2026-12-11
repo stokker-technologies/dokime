@@ -82,6 +82,9 @@ def main(arguments: list[str] | None = None) -> int:
             stage_only=options.stage_only,
             channel=options.channel,
         )
+    except prepare.NothingToRelease as error:
+        print(f"release: {error}", file=sys.stderr)
+        return prepare.NOTHING_TO_RELEASE
     except (policy.ToolError, OSError, ValueError, KeyError, TypeError) as error:
         print(f"release: {error}", file=sys.stderr)
         return 1
