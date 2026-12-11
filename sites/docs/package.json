@@ -10,17 +10,15 @@
     "typecheck": "astro sync && tsc --noEmit"
   },
   "dependencies": {
-    "@astrojs/markdown-satteri": "^0.4.10",
+    "@astrojs/markdown-remark": "7.3.9",
     "@astrojs/starlight": "0.43.1",
-    "@astrojs/starlight-tailwind": "5.0.0",
-    "@astrojs/svelte": "9.1.6",
-    "@tailwindcss/vite": "^4.3.3",
     "astro": "7.4.12",
-    "svelte": "^5.59.1",
-    "tailwindcss": "^4.3.3"
+    "unist-util-visit": "5.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",
-    "typescript": "^7.0.2"
+    "@types/mdast": "4.0.4",
+    "typescript": "^7.0.2",
+    "@types/node": "^26.0.0"
   }
 }

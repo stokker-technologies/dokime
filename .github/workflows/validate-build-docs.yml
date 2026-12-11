@@ -42,7 +42,7 @@ jobs:
         name: Test Documentation Selection
       - run: mise run lint:typescript
       - run: mise run lint:python
-      - run: mise run typecheck:typescript -- --project docs
+      - run: mise run typecheck:typescript -- --project sites/docs
         name: Type Check Documentation Site
       - run: mise run docs:build -- --archive ${{ inputs.profile == 'release' && inputs.channel != 'nightly' && '--release' || '' }}
         name: Build Documentation and Check Local Links

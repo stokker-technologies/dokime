@@ -6,7 +6,7 @@
 #
 # ***
 
-"""Build One Documentation Entry from the Current Checkout"""
+"""Build or Preview One Documentation Entry from the Current Checkout"""
 
 # === Imports === #
 
@@ -17,10 +17,10 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.parse
-import zipfile
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 # isort: split
 
@@ -30,6 +30,7 @@ from pathlib import Path
 
 # Local Imports
 from .. import policy
+from ..process import spawn_flags
 
 # Type Checking Imports
 
@@ -37,8 +38,7 @@ from .. import policy
 
 # === Constants === #
 
-SITE = "docs"
-BUILD = "docs/dist"
+SITE = "sites/docs"
 OUTPUT = "target/docs"
 ARCHIVE = "dokime-docs.zip"
 STAMP = "docs.json"
@@ -83,9 +83,9 @@ def entry(directory: Path, *, release: bool) -> str:
 
 
 def build(directory: Path, *, release: bool = False, archive: bool = False) -> Path:
-    """Build the Entry into docs/dist/ and Check Its Links."""
+    """Build the Entry into target/docs/<entry>/ and Check Its Links."""
     selected = entry(directory, release=release)
-    output = policy.inside(directory, BUILD)
+    output = policy.inside(directory, f"{OUTPUT}/{selected}")
     if output.exists():
         shutil.rmtree(output)
     _astro(directory, selected, "build")
@@ -98,6 +98,11 @@ def build(directory: Path, *, release: bool = False, archive: bool = False) -> P
     if archive:
         pack(output, policy.inside(directory, f"{OUTPUT}/{ARCHIVE}"))
     return output
+
+
+def serve(directory: Path) -> None:
+    """Preview the Development Entry with Live Reload of the Maintained Guides."""
+    _astro(directory, DEVELOPMENT, "dev", "--host", "127.0.0.1")
 
 
 def links(output: Path, base: str) -> list[str]:
@@ -116,12 +121,12 @@ def links(output: Path, base: str) -> list[str]:
         collector = _Collector()
         collector.feed(page.read_text(encoding="utf-8"))
         for reference in collector.references:
-            parsed = urllib.parse.urlsplit(reference)
+            parsed = urlsplit(reference)
             if parsed.scheme or parsed.netloc or not (parsed.path or parsed.fragment):
                 continue
             target = page
             if parsed.path:
-                path = urllib.parse.unquote(parsed.path)
+                path = unquote(parsed.path)
                 if path.startswith("/") and not path.startswith(base):
                     broken.append(f"{page.relative_to(output).as_posix()}: {reference} Leaves the Entry")
                     continue
@@ -132,7 +137,7 @@ def links(output: Path, base: str) -> list[str]:
                 not missing_page
                 and bool(parsed.fragment)
                 and target.suffix == ".html"
-                and urllib.parse.unquote(parsed.fragment) not in identifiers(target)
+                and unquote(parsed.fragment) not in identifiers(target)
             )
             if missing_page or missing_heading:
                 broken.append(f"{page.relative_to(output).as_posix()}: {reference}")
@@ -143,14 +148,14 @@ def pack(output: Path, destination: Path) -> None:
     """Archive One Built Entry with Its Pages at the Archive Root."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(".tmp")
-    archive = zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED)
+    archive = ZipFile(temporary, "w", compression=ZIP_DEFLATED)
     try:
         for path in sorted(output.rglob("*")):
             if path.is_symlink():
                 raise policy.ToolError(f"Archive Documentation: Linked Output: {path}")
             if path.is_file():
-                member = zipfile.ZipInfo(path.relative_to(output).as_posix(), EPOCH)
-                member.compress_type = zipfile.ZIP_DEFLATED
+                member = ZipInfo(path.relative_to(output).as_posix(), EPOCH)
+                member.compress_type = ZIP_DEFLATED
                 member.external_attr = 0o644 << 16
                 archive.writestr(member, path.read_bytes())
     finally:
@@ -159,13 +164,17 @@ def pack(output: Path, destination: Path) -> None:
 
 
 def main(arguments: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build the Documentation Site")
+    parser = argparse.ArgumentParser(description="Build or Preview the Documentation Site")
+    parser.add_argument("operation", choices=("build", "serve"))
     parser.add_argument("--release", action="store_true", help="Build the Release Line Entry of the Current Version")
     parser.add_argument("--archive", action="store_true", help="Pack the Built Entry Into target/docs/dokime-docs.zip")
     options = parser.parse_args(arguments)
     directory = policy.root()
     try:
-        print(build(directory, release=options.release, archive=options.archive))
+        if options.operation == "serve":
+            serve(directory)
+        else:
+            print(build(directory, release=options.release, archive=options.archive))
     except (policy.ToolError, OSError, ValueError, KeyError) as error:
         print(f"Documentation: {error}", file=sys.stderr)
         return 1
@@ -176,17 +185,24 @@ def main(arguments: list[str] | None = None) -> int:
 
 
 def _astro(directory: Path, selected: str, *arguments: str) -> None:
-    """Run Astro for One Entry; the Site Configuration Writes It to docs/dist/."""
+    """Run Astro for One Entry; the Site Configuration Writes It to target/docs/<entry>/."""
     executable = shutil.which("pnpm")
     if executable is None:
         raise policy.ToolError("Build Documentation: pnpm Is Not Installed; Run mise install")
+    settings = policy.policy(directory, "release")
+    if settings.get("provider") != "github":
+        raise policy.ToolError("Build Documentation: Source Links Support the GitHub Provider Only")
+    version = policy.policy(directory, "version")["value"]
+    reference = _revision(directory) if selected == DEVELOPMENT else f"v{version}"
     environment = {
         **os.environ,
         "ASTRO_TELEMETRY_DISABLED": "1",
         "DOCS_ENTRY": selected,
+        # A Release Line Links To Its Tag; Review Checkouts Are Merge Commits That Do Not Outlive The Review.
+        "DOCS_SOURCE": f"https://github.com/{settings['repository']}/blob/{reference}/",
     }
     command = [executable, "--dir", SITE, "exec", "astro", *arguments]
-    result = subprocess.run(command, cwd=directory, env=environment, check=False)
+    result = subprocess.run(command, cwd=directory, env=environment, check=False, creationflags=spawn_flags())
     if result.returncode:
         raise policy.ToolError(f"Build Documentation: astro {arguments[0]} Failed With Exit Code {result.returncode}")
 
