@@ -229,6 +229,75 @@ async fn catalog_objects_can_be_scanned_before_their_first_write_and_after_reope
 }
 
 #[tokio::test]
+async fn large_objects_shorten_pages_instead_of_exhausting_the_work_budget() -> StoryResult {
+    // Twenty 64 KiB Objects Pass a 1 MiB Budget's Four-Fold Decode Estimate Together, but Each Fits Alone.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, persisted::catalog(), Execution::default())?;
+    let backend = &backends.primary;
+    backend.create_session().await?;
+    let definition = ObjectDefinition::of::<Administration>();
+    let schema = StorageSchema::new(
+        StorageCursor {
+            history: backend.get_history().clone(),
+            sequence: 1,
+        },
+        definition.schema()?,
+        Arc::new(definition.graph(&Default::default())?),
+    );
+    backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
+    let mut entries = Vec::new();
+    for key in 0..20u8 {
+        let value = persisted::catalog().encode(
+            &Administration {
+                key: format!("content/artifact/{key:02}"),
+                scope: Scope::Root("large-fixture").identifier()?,
+                payload: vec![key; 64 * 1024],
+            },
+            limits().bytes,
+        )?;
+        let position = StorageCursor {
+            history: backend.get_history().clone(),
+            sequence: entries.len() as u64 + 2,
+        };
+        entries.push(ObjectEntry {
+            version: ObjectVersionToken::new(position.clone()),
+            position,
+            value,
+        });
+    }
+    let at = backend.append_object_revisions(StorageBatch::new(entries)).await?;
+    let snapshot = backend.create_snapshot(&at).await?;
+    let mut scan = ArrowScan {
+        source: ColumnSource {
+            kind: ColumnKind::Objects,
+            schema: schema.key.clone(),
+        },
+        columns: vec!["payload.key".into(), "payload.payload".into()],
+        predicate: None,
+        time: None,
+        start: 0,
+        after: None,
+        limits: limits(),
+        work: limits(),
+    };
+    let (mut keys, mut pages) = (Vec::new(), 0);
+    loop {
+        let page = backend.list_column_rows(&snapshot, &scan, &Cancellation::default()).await?;
+        let column = page.batch.column(0).as_any().downcast_ref::<StringArray>().unwrap();
+        keys.extend((0..column.len()).map(|index| column.value(index).to_owned()));
+        pages += 1;
+        scan.after = page.next;
+        if page.complete {
+            break;
+        }
+    }
+    assert_eq!(keys, (0..20).map(|key| format!("content/artifact/{key:02}")).collect::<Vec<_>>());
+    assert!(pages > 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn administration_prefix_matches_full_scan_at_a_retained_cut_without_rejected_payloads() -> StoryResult {
     // Store Several Revisions of Mixed Keys in Shared Batches.
     let root = tempfile::tempdir()?;
