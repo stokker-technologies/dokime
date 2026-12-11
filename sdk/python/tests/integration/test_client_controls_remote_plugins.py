@@ -19,11 +19,11 @@ from importlib.metadata import version
 # Third Party Imports
 from grpc import StatusCode
 from grpc.aio import ServicerContext, server
+from harmos._generated.proto.host.v1 import plugins_pb2 as harmos_plugins_pb2
 
 # Local Imports
 from dokime_sdk._connection import connect
 from dokime_sdk._generated.proto.host.v1 import plugins_pb2
-from harmos._generated.proto.host.v1 import plugins_pb2 as harmos_plugins_pb2
 from dokime_sdk._generated.proto.host.v1.plugins_pb2_grpc import PluginsServicer, add_PluginsServicer_to_server
 from dokime_sdk._plugin import Plugin
 from dokime_sdk.operations import OperationError
