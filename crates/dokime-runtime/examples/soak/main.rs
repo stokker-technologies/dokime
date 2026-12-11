@@ -379,16 +379,19 @@ async fn soak(options: Options) -> Result<()> {
         }
     };
     fs::write(output.join("host-logs.txt"), logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n")))?;
-    println!("Soak | Report Frozen; Reading the Sealed Run");
+    println!("Soak | Reading the Sealed Run");
     let sealed = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await?;
     let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
     drop(snapshots);
     drop(client);
     let closing = Instant::now();
-    host.close().await?;
+    // A Failed Shutdown Is Reported With the Run Rather Than Discarding It
+    let shutdown_error = host.close().await.err().map(|error| error.to_string());
     let shutdown_s = closing.elapsed().as_secs_f64();
-
-    println!("Soak | Host Closed in {shutdown_s:.3} s; Restarting");
+    match &shutdown_error {
+        Some(error) => println!("Soak | Host Close Failed After {shutdown_s:.3} s: {error}; Restarting"),
+        None => println!("Soak | Host Closed in {shutdown_s:.3} s; Restarting"),
+    }
     // Reopen the Sealed Root as the Desktop Does After a Restart; a Failed Reopen Is Reported, Not Fatal
     let reopening = Instant::now();
     let reopened = async {
@@ -441,6 +444,7 @@ async fn soak(options: Options) -> Result<()> {
             "poll_failures": poll_failures,
             "report_on_demand": created,
             "shutdown_s": shutdown_s,
+            "shutdown_error": shutdown_error,
         },
         "after_seal": {
             "host_private": after.0.private,
