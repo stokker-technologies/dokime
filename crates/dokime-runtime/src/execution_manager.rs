@@ -454,9 +454,9 @@ mod tests {
     use dokime_storage::{Evidence, Execution, ExecutionState, Store, storage_defaults};
     use tempfile::TempDir;
 
-    fn manager() -> Result<(TempDir, ExecutionManager), Box<dyn Error>> {
+    async fn manager() -> Result<((TempDir, dokime_storage::Attached), ExecutionManager), Box<dyn Error>> {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, attached) = Store::open_attached(root.path()).await?;
         let settings = HostSettings {
             installation: None,
             credentials: CredentialNamespace::new("dokime-seal-unit")?,
@@ -489,13 +489,13 @@ mod tests {
             }),
             ..Default::default()
         })?;
-        Ok((root, manager))
+        Ok(((root, attached), manager))
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_never_started_execution_remains_open_after_recovery() -> Result<(), Box<dyn Error>> {
         // Stop the Owner Before Its Frozen Execution Has Run
-        let (_root, manager) = manager()?;
+        let (_root, manager) = manager().await?;
         let before = manager.inner.store.cut("execution")?;
         manager.shutdown().await?;
 
@@ -517,18 +517,22 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn a_started_execution_recovers_its_interrupted_sealed_outcome() -> Result<(), Box<dyn Error>> {
         // Retain Evidence That the Execution Started Before Its Owner Stopped
-        let (_root, manager) = manager()?;
-        manager.inner.store.append(
-            "execution",
-            Evidence {
-                kind: "step:start".into(),
-                step: "measure".into(),
-                ..Default::default()
-            },
-        )?;
+        let (_root, manager) = manager().await?;
+        manager
+            .inner
+            .store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "step:start".into(),
+                    step: "measure".into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
         manager.shutdown().await?;
 
         // Recover the Started Run With Its Interrupted Outcome
@@ -551,10 +555,10 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn execution_progress_settles_after_the_outcome_is_sealed() -> Result<(), Box<dyn Error>> {
         // Track an Admitted Execution Before Completion
-        let (_root, manager) = manager()?;
+        let (_root, manager) = manager().await?;
         manager.track(&["execution".into()])?;
         let mut progress = manager.progress("execution")?;
         assert!(!progress.borrow_and_update().sealed);
@@ -566,7 +570,7 @@ mod tests {
                 reason: String::new(),
             })),
         };
-        manager.inner.store.close("execution", Termination::Interrupted, outcome.clone())?;
+        manager.inner.store.close("execution", Termination::Interrupted, outcome.clone()).await?;
         manager.inner.store.seal("execution", Default::default())?;
         manager.finish_progress("execution", None)?;
         progress.changed().await?;
@@ -577,17 +581,17 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn execution_progress_reattaches_to_a_sealed_outcome() -> Result<(), Box<dyn Error>> {
         // Seal an Execution With No Live Progress Owner
-        let (_root, manager) = manager()?;
+        let (_root, manager) = manager().await?;
         let outcome = ExecutionOutcome {
             attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
                 termination: Termination::Completed as i32,
                 reason: String::new(),
             })),
         };
-        manager.inner.store.close("execution", Termination::Completed, outcome.clone())?;
+        manager.inner.store.close("execution", Termination::Completed, outcome.clone()).await?;
         manager.inner.store.seal("execution", Default::default())?;
 
         // Return a Terminal Snapshot Without Waiting for a Runtime Update

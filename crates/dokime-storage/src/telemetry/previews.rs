@@ -32,8 +32,6 @@ use crate::{BatchSelection, Error, NumericBin, NumericWindow, Store};
 
 /* === Constants === */
 
-pub(crate) const SCHEMA: &str = "CREATE TABLE telemetry_previews(file TEXT NOT NULL REFERENCES telemetry_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));";
-
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -249,38 +247,63 @@ impl Rows<'_> {
 
 impl Store {
     /// A Field's Envelope Through a Window's Cut When the Window Selects Every Value of the Field: the Saved
-    /// Envelope, Extended With the Rows a Live Read Still Holds Pending.
+    /// Envelope, Extended With the Chunks Committed After It.
     pub(crate) fn envelope(&self, window: NumericWindow<'_>) -> Result<Option<Envelope>, Error> {
         if window.after != 0 || self.has_projection(window)? {
             return Ok(None);
         }
-        let selected: Option<(i64, i64, i64, Vec<u8>)> = self
-            .lock()?
-            .prepare_cached("SELECT p.through,p.start_ns,p.end_ns,p.payload FROM telemetry_previews p JOIN telemetry_files f ON f.id=p.file WHERE f.execution=?1 AND f.stream=?2 AND p.field=?3")?
-            .query_row(params![window.execution, window.stream, window.field], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
-            .optional()?;
-        let Some((through, start_ns, end_ns, payload)) = selected else {
-            return Ok(None);
+        let (selected, rebuild) = {
+            let connection = self.reader()?;
+            let Some(file) = self.stream_file(&connection, window.execution, window.stream)? else {
+                return Ok(None);
+            };
+            let selected: Option<(i64, i64, i64, Vec<u8>)> = connection
+                .prepare_cached("SELECT through,start_ns,end_ns,payload FROM stream_previews WHERE file=?1 AND field=?2")?
+                .query_row(params![file, window.field], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+                .optional()?;
+            // Only a Whole-Stream Read May Stand In for Previews the Writer Has Not Saved Yet.
+            let rebuild = selected.is_none()
+                && !connection
+                    .prepare_cached("SELECT EXISTS(SELECT 1 FROM stream_previews WHERE file=?1)")?
+                    .query_row([file], |row| row.get(0))?
+                && connection
+                    .prepare_cached("SELECT COALESCE(MAX(last),0) FROM arrow_chunks WHERE file=?1")?
+                    .query_row([file], |row| row.get::<_, i64>(0))? as u64
+                    <= window.through;
+            (selected, rebuild)
         };
-        if window.through < through as u64 || window.start_ns > start_ns || window.end_ns < end_ns {
-            return Ok(None);
-        }
-        let Some(mut envelope) = decode(&payload) else {
-            return Ok(None);
+        let settings = self.storage_settings().previews;
+        // The Writer Saves a Stream's Previews Once It Holds a Chunk's Worth of Rows, So Until Then Build Them From Those Few Rows.
+        let (through, mut envelope, partial) = match selected {
+            Some((through, start_ns, end_ns, payload)) => {
+                if window.through < through as u64 || window.start_ns > start_ns || window.end_ns < end_ns {
+                    return Ok(None);
+                }
+                let Some(envelope) = decode(&payload) else {
+                    return Ok(None);
+                };
+                (through as u64, envelope, false)
+            }
+            None if rebuild && window.start_ns == i64::MIN && window.end_ns == i64::MAX => (0, Envelope::empty(settings), true),
+            None => return Ok(None),
         };
-        // Saved Rows After the Preview Have No Value for Its Field, So Only Pending Rows Can Extend It.
-        if window.through > through as u64 {
-            let maximum = self.storage_settings().previews.bucket_count.get();
+        if window.through > through {
+            let maximum = settings.bucket_count.get();
             let selection = BatchSelection {
-                after: through as u64,
+                after: through,
                 ..BatchSelection::from(window)
             };
-            for batch in self.pending_batches(window.execution, window.stream)? {
-                let batch = super::reader::tail(&batch, &selection)?;
-                if batch.num_rows() > 0 {
-                    extend(&mut envelope, &batch, window.field, maximum)?;
-                }
+            let extended = self.read_batches(selection, &[window.field.to_owned()], |batch| {
+                extend(&mut envelope, &batch, window.field, maximum)?;
+                Ok(true)
+            });
+            match extended {
+                Err(_) if partial => return Ok(None),
+                result => result?,
             }
+        }
+        if partial && envelope.buckets.is_empty() {
+            return Ok(None);
         }
         Ok(Some(envelope))
     }
@@ -303,16 +326,19 @@ impl Store {
 
 /* === Public Functions === */
 
-/// Every Saved Preview of One Stream File, by Field; One of an Earlier Layout Is None and Stays As Saved.
-pub(super) fn load(connection: &Connection, id: &str) -> Result<BTreeMap<String, Option<Envelope>>, Error> {
-    let mut query = connection.prepare_cached("SELECT field,payload FROM telemetry_previews WHERE file=?1")?;
-    query
-        .query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)))?
+/// Every Saved Preview of One Sample File, by Field, and the Last Position They Cover; One of an Earlier Layout Is None.
+pub(super) fn load(connection: &Connection, file: i64) -> Result<(BTreeMap<String, Option<Envelope>>, u64), Error> {
+    let mut query = connection.prepare_cached("SELECT field,through,payload FROM stream_previews WHERE file=?1")?;
+    let mut through = u64::MAX;
+    let previews = query
+        .query_map([file], |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, Vec<u8>>(2)?)))?
         .map(|row| {
-            let (field, bytes) = row?;
+            let (field, saved, bytes) = row?;
+            through = through.min(saved as u64);
             Ok((field, decode(&bytes)))
         })
-        .collect()
+        .collect::<Result<BTreeMap<_, _>, Error>>()?;
+    Ok((previews, if through == u64::MAX { 0 } else { through }))
 }
 
 /// A Saved Envelope Unless It Has an Earlier Layout, Whose Reads Fall Back to the Field's Rows.
@@ -320,11 +346,11 @@ fn decode(bytes: &[u8]) -> Option<Envelope> {
     postcard::from_bytes(bytes).ok()
 }
 
-/// Save One Field's Preview Through the Last Position of the Latest Chunk That Gave It a Value.
-pub(super) fn save(connection: &Connection, id: &str, field: &str, through: u64, envelope: &Envelope) -> Result<(), Error> {
+/// Save One Field's Preview Through the Last Position of the Chunks It Covers.
+pub(super) fn save(connection: &Connection, id: i64, field: &str, through: u64, envelope: &Envelope) -> Result<(), Error> {
     let start = envelope.buckets.first_key_value().ok_or(Error::Data("preview needs a numeric row"))?.1.first.time as i64;
     let end = envelope.buckets.last_key_value().ok_or(Error::Data("preview needs a numeric row"))?.1.last.time as i64;
-    connection.prepare_cached("INSERT INTO telemetry_previews VALUES(?1,?2,?3,?4,?5,1,?6) ON CONFLICT(file,field) DO UPDATE SET through=excluded.through,start_ns=excluded.start_ns,end_ns=excluded.end_ns,encoding=1,payload=excluded.payload")?.execute(params![id,field,through as i64,start,end,postcard::to_allocvec(envelope)?])?;
+    connection.prepare_cached("INSERT INTO stream_previews VALUES(?1,?2,?3,?4,?5,1,?6) ON CONFLICT(file,field) DO UPDATE SET through=excluded.through,start_ns=excluded.start_ns,end_ns=excluded.end_ns,encoding=1,payload=excluded.payload")?.execute(params![id,field,through as i64,start,end,postcard::to_allocvec(envelope)?])?;
     Ok(())
 }
 

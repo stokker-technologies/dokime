@@ -478,9 +478,6 @@ impl Host {
         if let Err(error) = self.prompts.shutdown() {
             result = Err(error);
         }
-        if let Err(error) = self.store.shutdown_samples().await {
-            result = Err(error.into());
-        }
         if let Some(assembly) = &self.assembly {
             if let Err(source) = assembly.runtime.stop_with_timeout(assembly.close_timeout).await {
                 result = Err(source.into());

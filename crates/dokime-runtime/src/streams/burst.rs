@@ -151,7 +151,7 @@ async fn capture(burst: u64, window: usize) -> Result<(Vec<u64>, Option<String>)
     };
     catalog.digest = harmos_protocol::schema::declarations_digest(&catalog);
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&Execution {
         identifier: "execution".into(),
         cycle: "cycle".into(),
@@ -238,7 +238,7 @@ async fn capture(burst: u64, window: usize) -> Result<(Vec<u64>, Option<String>)
 
     // Verify the Consumer Preserved Every Accepted Row, Independently of the Publisher's Outcome.
     assert!(failures.lock().unwrap().is_empty());
-    store.flush_samples()?;
+    store.flush().await?;
     let through = store.cut("execution")?.frontier;
     let saved = store.sample_page("execution", "fixture.readings", 0, through, NonZeroUsize::new(100).unwrap())?;
     let values = saved.into_iter().map(|sample| Reading::decode(sample.row.as_slice()).map(|row| row.value)).collect::<Result<_, _>>()?;

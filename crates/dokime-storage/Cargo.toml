@@ -31,6 +31,7 @@ dokime-protocol = { workspace = true }
 
 # Git
 harmos-domain = { workspace = true }
+harmos-operations = { workspace = true }
 harmos-protocol = { workspace = true }
 harmos-query = { workspace = true }
 harmos-storage = { workspace = true }

@@ -20,7 +20,7 @@ mod burst;
 
 // Standard Library Imports
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -29,7 +29,7 @@ use std::{
 };
 
 // Third Party Imports
-use harmos_domain::schema::json::JsonCodec;
+use harmos_domain::schema::graph;
 use harmos_protocol::model::Declarations;
 use harmos_runtime::BackendFailure;
 use harmos_runtime::operations::OperationOutcome;
@@ -39,8 +39,6 @@ use harmos_runtime::{
     clock::{self, Controller},
     storage::{Batch, Cursor, StreamConsumer},
 };
-use prost::Message;
-use prost_reflect::{self, DescriptorPool, DynamicMessage, Kind, MapKey, MessageDescriptor};
 use prost_types::Timestamp;
 use serde_json::Value;
 use tokio::sync::watch::{self, Sender};
@@ -49,7 +47,7 @@ use tokio::sync::watch::{self, Sender};
 use crate::services::composition::Application;
 use crate::{Error, SchedulerClock};
 use dokime_operations::{Clock, Resources, Result};
-use dokime_storage::{Evidence, Sample, Store};
+use dokime_storage::{Evidence, Store};
 
 /* === Constants === */
 
@@ -82,11 +80,15 @@ pub(crate) struct SampleScope {
     streams: HashMap<String, SampleRow>,
 }
 struct SampleRow {
-    descriptor: MessageDescriptor,
-    codec: Option<JsonCodec>,
-    /// Interval Streams Store `harmos.batch` Rows of Columns; Device Streams Store One Row per Sample.
+    /// Interval Streams Publish `harmos.batch` Rows of Columns; Device Streams Publish One Row per Sample.
     interval: bool,
     sequence: u64,
+}
+
+/// One Stream's Share of a Delivery, in Publication Order.
+enum Work<'a> {
+    Rows { schema: &'a graph::Schema, sequence: u64, rows: Vec<(i64, Vec<u8>)> },
+    Interval(&'a [u8]),
 }
 
 pub(crate) struct Timing;
@@ -214,25 +216,7 @@ impl StreamConsumer<Application> for Samples {
             failures: self.failures.clone(),
             scopes: self.scopes.clone(),
         };
-        // Storage Admission Takes Locks and Can Flush Under Byte Pressure, So It Runs Off the Async Delivery Task.
-        let drained = tokio::task::spawn_blocking(move || intake.drain(&batch)).await;
-        for (execution, gap) in drained.as_ref().map(Vec::as_slice).unwrap_or_default() {
-            if let Err(error) = self.store.append(execution, gap.clone()).await {
-                tracing::error!(%execution, %error, "Record Stream Gap");
-                let action = format!("Ingest Execution Samples: Record a Stream Gap: {error}; Rerun the Execution");
-                self.failures.lock().expect("sample failure lock is healthy").insert(execution.clone(), action);
-            }
-        }
-        if let Err(error) = drained {
-            // A Delivery Whose Admission Failed Lost Its Rows, So Every Sampling Execution Fails.
-            let scopes = self.scopes.lock().expect("sample scope lock is healthy");
-            let mut failures = self.failures.lock().expect("sample failure lock is healthy");
-            for execution in scopes.keys() {
-                let action = "Ingest Execution Samples: Storage Admission Failed; See the Host Log, Then Rerun the Execution".to_owned();
-                tracing::error!(%execution, %error, "Ingest Execution Samples");
-                failures.insert(execution.clone(), action);
-            }
-        }
+        intake.drain(&batch).await;
         self.cursor = reaches;
         self.cursor
     }
@@ -244,9 +228,6 @@ impl SampleScope {
     }
 
     pub fn new(catalog: &Declarations, streams: &[String]) -> crate::Result<Self> {
-        let types = catalog.types.clone().ok_or_else(|| Error::Invalid("Open Sample Scope: Declare Its Row Types".into()))?;
-        let pool =
-            DescriptorPool::from_file_descriptor_set(types).map_err(|source| Error::Invalid(format!("Open Sample Scope: {source}")))?;
         let mut selected = HashMap::new();
         for stream in streams {
             let declaration = catalog
@@ -254,29 +235,17 @@ impl SampleScope {
                 .iter()
                 .find(|declaration| declaration.id == *stream)
                 .ok_or_else(|| Error::Invalid(format!("Open Sample Scope: Declare Stream {stream}")))?;
-            let descriptor = pool
-                .get_message_by_name(&declaration.row)
-                .ok_or_else(|| Error::Invalid(format!("Open Sample Scope: Declare Row {}", declaration.row)))?;
             let interval =
                 declaration.collection.is_empty() && (declaration.interval.is_some() || !declaration.interval_setting.is_empty());
-            selected.insert(
-                stream.clone(),
-                SampleRow {
-                    descriptor,
-                    codec: None,
-                    interval,
-                    sequence: 0,
-                },
-            );
+            selected.insert(stream.clone(), SampleRow { interval, sequence: 0 });
         }
         Ok(Self { streams: selected })
     }
 }
 
 impl Intake {
-    /// Admit a Delivery's Samples, Returning the Window Gaps Each Execution Records as Evidence.
-    fn drain(&self, batch: &Batch<Application>) -> Vec<(String, Evidence)> {
-        let mut gapped = Vec::new();
+    /// Admit a Delivery's Samples and the Window Gaps Each Execution Records as Evidence.
+    async fn drain(&self, batch: &Batch<Application>) {
         // A Delivery That Lost Rows Before Storage Read Them Fails Every Execution Sampling That Stream.
         for definition in batch.incomplete() {
             let scopes = self.scopes.lock().expect("sample scope lock is healthy");
@@ -291,8 +260,10 @@ impl Intake {
                 failures.insert(execution.clone(), action);
             }
         }
+        let mut gapped = Vec::new();
+        let mut work = BTreeMap::<(String, String), Vec<Work<'_>>>::new();
         for (definition, _, publication) in batch.publications() {
-            let result = self.ingest(definition, publication.value.row(), publication.value.gaps(), &mut gapped);
+            let result = self.ingest(definition, publication.value.row(), publication.value.gaps(), &mut gapped, &mut work);
             if let Err(source) = result {
                 let scope = publication
                     .value
@@ -300,16 +271,65 @@ impl Intake {
                     .and_then(|context| serde_json::from_str::<Value>(context).ok())
                     .and_then(|context| context["scope"].as_str().map(str::to_owned));
                 if let Some(scope) = scope {
-                    let action = format!("Ingest Execution Samples: Stream {}: {source}; Rerun the Execution", definition.id());
-                    self.failures.lock().expect("sample failure lock is healthy").insert(scope, action);
+                    self.fail(&scope, format!("Ingest Execution Samples: Stream {}: {source}; Rerun the Execution", definition.id()));
                 }
                 tracing::error!(%source, "Ingest Execution Samples");
             }
         }
-        gapped
+        self.admit(work, gapped).await;
     }
-    fn ingest(
-        &self, definition: &Definition, publication: &PublicationRow, gaps: &[Gap], gapped: &mut Vec<(String, Evidence)>,
+
+    /// Admit Each Stream's Work in Order, Then the Gaps.
+    async fn admit(&self, work: BTreeMap<(String, String), Vec<Work<'_>>>, gapped: Vec<(String, Evidence)>) {
+        for ((execution, stream), work) in work {
+            for work in work {
+                let admitted = match work {
+                    Work::Rows { schema, sequence, rows } => self.store.append_rows(&execution, &stream, schema, sequence, rows).await,
+                    Work::Interval(payload) => {
+                        let sequence = self.sequence(&execution, &stream) + 1;
+                        match self.store.append_interval(&execution, &stream, payload, sequence).await {
+                            Ok(count) => {
+                                self.advance(&execution, &stream, count);
+                                Ok(())
+                            }
+                            Err(error) => Err(error),
+                        }
+                    }
+                };
+                if let Err(source) = admitted {
+                    tracing::error!(%execution, %stream, %source, "Ingest Execution Samples");
+                    self.fail(&execution, format!("Ingest Execution Samples: Stream {stream}: {source}; Rerun the Execution"));
+                }
+            }
+        }
+        for (execution, gap) in gapped {
+            if let Err(error) = self.store.append(&execution, gap).await {
+                tracing::error!(%execution, %error, "Record Stream Gap");
+                self.fail(&execution, format!("Ingest Execution Samples: Record a Stream Gap: {error}; Rerun the Execution"));
+            }
+        }
+    }
+
+    fn fail(&self, execution: &str, action: String) {
+        self.failures.lock().expect("sample failure lock is healthy").insert(execution.to_owned(), action);
+    }
+
+    fn sequence(&self, execution: &str, stream: &str) -> u64 {
+        let scopes = self.scopes.lock().expect("sample scope lock is healthy");
+        scopes.get(execution).and_then(|scope| scope.streams.get(stream)).map_or(0, |row| row.sequence)
+    }
+
+    fn advance(&self, execution: &str, stream: &str, count: u64) {
+        let mut scopes = self.scopes.lock().expect("sample scope lock is healthy");
+        if let Some(row) = scopes.get_mut(execution).and_then(|scope| scope.streams.get_mut(stream)) {
+            row.sequence += count;
+        }
+    }
+
+    /// Sort One Publication Into Its Stream's Work, Numbering Device Rows as They Arrive.
+    fn ingest<'a>(
+        &self, definition: &'a Definition, publication: &'a PublicationRow, gaps: &[Gap], gapped: &mut Vec<(String, Evidence)>,
+        work: &mut BTreeMap<(String, String), Vec<Work<'a>>>,
     ) -> crate::Result<()> {
         let Some(context) = &publication.context else { return Ok(()) };
         let context: Value = serde_json::from_str(context).map_err(|source| Error::Invalid(format!("Ingest Sample Scope: {source}")))?;
@@ -334,41 +354,26 @@ impl Intake {
                 },
             ));
         }
+        let queue = work.entry((execution.to_owned(), definition.id().to_owned())).or_default();
         if stream.interval {
-            // One Stored Batch Row Holds Consecutive Samples; Storage Expands It Column by Column.
-            stream.sequence += self.store.sample_interval(execution, definition.id(), &publication.payload, stream.sequence + 1)?;
+            // One Batch Row Holds Consecutive Samples; Storage Expands It Column by Column.
+            queue.push(Work::Interval(&publication.payload));
             return Ok(());
         }
-        if stream.codec.is_none() {
-            let schema = definition.schema();
-            let view = schema.view(schema.root).map_err(|source| Error::Invalid(format!("Decode Sample Schema: {source}")))?;
-            let codec = JsonCodec::new(view, &Default::default()).map_err(|source| Error::Invalid(format!("Decode Sample: {source}")))?;
-            stream.codec = Some(codec);
-        }
-        let value = stream
-            .codec
-            .as_ref()
-            .unwrap()
-            .decode(&publication.payload)
-            .map_err(|source| Error::Invalid(format!("Decode Sample: {source}")))?;
-        let row = message(stream.descriptor.clone(), &value)?.encode_to_vec();
         let receipt_ns = publication.published_unix_micros.unwrap_or_default().saturating_mul(1000);
         let source_ns = context
             .get("source_time")
             .map(|at| at["seconds"].as_i64().unwrap_or_default().saturating_mul(1_000_000_000) + at["nanos"].as_i64().unwrap_or_default())
             .unwrap_or(receipt_ns);
         stream.sequence += 1;
-        self.store.sample(
-            execution,
-            Sample {
-                stream: definition.id().into(),
+        match queue.last_mut() {
+            Some(Work::Rows { rows, .. }) => rows.push((source_ns, publication.payload.clone())),
+            _ => queue.push(Work::Rows {
+                schema: definition.schema(),
                 sequence: stream.sequence,
-                source_ns,
-                receipt_ns,
-                row,
-                ..Default::default()
-            },
-        )?;
+                rows: vec![(source_ns, publication.payload.clone())],
+            }),
+        }
         Ok(())
     }
 }
@@ -377,86 +382,17 @@ impl Intake {
 
 /* === Private Functions === */
 
-fn message(descriptor: MessageDescriptor, value: &Value) -> crate::Result<DynamicMessage> {
-    let mut message = DynamicMessage::new(descriptor.clone());
-    for field in descriptor.fields() {
-        let Some(value) = value.get(field.name()).filter(|value| !value.is_null()) else { continue };
-        let converted = if field.is_map() {
-            let Kind::Message(entry) = field.kind() else { unreachable!() };
-            let key = entry.get_field_by_name("key").unwrap();
-            let item = entry.get_field_by_name("value").unwrap();
-            let entries = value.as_array().ok_or_else(|| Error::Invalid("Decode Sample: Expected a Map".into()))?;
-            let mut values = HashMap::new();
-            for entry in entries {
-                let key = match scalar(&key.kind(), &entry["key"])? {
-                    prost_reflect::Value::Bool(value) => MapKey::Bool(value),
-                    prost_reflect::Value::I32(value) => MapKey::I32(value),
-                    prost_reflect::Value::I64(value) => MapKey::I64(value),
-                    prost_reflect::Value::U32(value) => MapKey::U32(value),
-                    prost_reflect::Value::U64(value) => MapKey::U64(value),
-                    prost_reflect::Value::String(value) => MapKey::String(value),
-                    _ => return Err(Error::Invalid("Decode Sample: Invalid Map Key".into())),
-                };
-                let value = if entry["value"].is_null() {
-                    prost_reflect::Value::default_value(&item.kind())
-                } else {
-                    scalar(&item.kind(), &entry["value"])?
-                };
-                values.insert(key, value);
-            }
-            prost_reflect::Value::Map(values)
-        } else if field.is_list() {
-            let values = value.as_array().ok_or_else(|| Error::Invalid("Decode Sample: Expected a Repeated Field".into()))?;
-            prost_reflect::Value::List(values.iter().map(|value| scalar(&field.kind(), value)).collect::<crate::Result<_>>()?)
-        } else {
-            scalar(&field.kind(), value)?
-        };
-        message
-            .try_set_field(&field, converted)
-            .map_err(|source| Error::Invalid(format!("Decode Sample Field {}: {source}", field.name())))?;
-    }
-    Ok(message)
-}
-
-fn scalar(kind: &Kind, value: &Value) -> crate::Result<prost_reflect::Value> {
-    let invalid = || Error::Invalid("Decode Sample: Value Does Not Match Its Declared Field".into());
-    Ok(match kind {
-        Kind::Bool => prost_reflect::Value::Bool(value.as_bool().ok_or_else(invalid)?),
-        Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => {
-            prost_reflect::Value::I32(i32::try_from(value.as_i64().ok_or_else(invalid)?).map_err(|_| invalid())?)
-        }
-        Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 => prost_reflect::Value::I64(value.as_i64().ok_or_else(invalid)?),
-        Kind::Uint32 | Kind::Fixed32 => {
-            prost_reflect::Value::U32(u32::try_from(value.as_u64().ok_or_else(invalid)?).map_err(|_| invalid())?)
-        }
-        Kind::Uint64 | Kind::Fixed64 => prost_reflect::Value::U64(value.as_u64().ok_or_else(invalid)?),
-        Kind::Float => prost_reflect::Value::F32(value.as_f64().ok_or_else(invalid)? as f32),
-        Kind::Double => prost_reflect::Value::F64(value.as_f64().ok_or_else(invalid)?),
-        Kind::String => prost_reflect::Value::String(value.as_str().ok_or_else(invalid)?.into()),
-        Kind::Bytes => prost_reflect::Value::Bytes(
-            value
-                .as_array()
-                .ok_or_else(invalid)?
-                .iter()
-                .map(|value| u8::try_from(value.as_u64().ok_or_else(invalid)?).map_err(|_| invalid()))
-                .collect::<crate::Result<Vec<_>>>()?
-                .into(),
-        ),
-        Kind::Enum(_) => prost_reflect::Value::EnumNumber(i32::try_from(value.as_i64().ok_or_else(invalid)?).map_err(|_| invalid())?),
-        Kind::Message(descriptor) => prost_reflect::Value::Message(message(descriptor.clone(), value)?),
-    })
-}
-
 /* === Tests === */
 
 #[cfg(test)]
 mod tests {
-    use super::{Declarations, Definition, ExecutionTime, Intake, JsonCodec, PublicationRow, SampleScope, Store, Timing};
+    use super::{Declarations, Definition, ExecutionTime, Intake, PublicationRow, SampleScope, Store, Timing};
     use crate::ControlledClock;
     use dokime_protocol::model::{Import, Origin, origin};
     use dokime_storage::Execution;
     use harmos_domain::schema::Cardinality;
     use harmos_domain::schema::graph::{Field, Kind, Schema};
+    use harmos_domain::schema::json::JsonCodec;
     use harmos_operations::facilities::{TimeGet, TimeSleep};
     use harmos_protocol::host::{TimeGetRequest, TimeSleepRequest};
     use harmos_protocol::model::StreamDeclaration;
@@ -464,6 +400,7 @@ mod tests {
     use harmos_runtime::state::Never;
     use harmos_runtime::{Application, Lifecycle, Runtime, Setup, Startup};
     use prost::Message;
+    use std::collections::BTreeMap;
     use std::collections::HashMap;
     use std::convert::Infallible;
     use std::error::Error;
@@ -497,11 +434,11 @@ mod tests {
         type Record = ();
     }
 
-    #[test]
-    fn collection_rows_retain_values_and_tick_times_in_execution_storage() -> Result<(), Box<dyn Error>> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn collection_rows_retain_values_and_tick_times_in_execution_storage() -> Result<(), Box<dyn Error>> {
         // Open a Real Execution With an Interval Collection's Individual Row Contract.
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let catalog = Declarations {
             types: Some(<Collected as dokime::encoding::contract::Message>::types()),
             streams: vec![StreamDeclaration {
@@ -545,24 +482,33 @@ mod tests {
         let definition = Definition::declared::<PublicationRow>("readings", schema, 8)?.publication("fixture");
         let schema = definition.schema();
         let codec = JsonCodec::new(schema.view(schema.root)?, &Default::default())?;
-        for (index, value) in [13_u64, 21].into_iter().enumerate() {
-            let publication = PublicationRow {
-                payload: codec.encode(&serde_json::json!({"value": value}))?,
-                published_unix_micros: Some(10 + index as i64 * 1_000_000),
-                context: Some(serde_json::json!({"scope": "execution", "source_time": {"seconds": index, "nanos": 100}}).to_string()),
-            };
-            intake.ingest(&definition, &publication, &[])?;
+        let publications = [13_u64, 21]
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| {
+                Ok(PublicationRow {
+                    payload: codec.encode(&serde_json::json!({"value": value}))?,
+                    published_unix_micros: Some(10 + index as i64 * 1_000_000),
+                    context: Some(serde_json::json!({"scope": "execution", "source_time": {"seconds": index, "nanos": 100}}).to_string()),
+                })
+            })
+            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+        let (mut gapped, mut work) = (Vec::new(), BTreeMap::new());
+        for publication in &publications {
+            intake.ingest(&definition, publication, &[], &mut gapped, &mut work)?;
         }
 
         // Read the Stored Protobuf Rows and Their Exact Tick Times, Without Batch Expansion.
-        store.flush_samples()?;
+        intake.admit(work, gapped).await;
+        assert!(intake.failures.lock().unwrap().is_empty());
+        store.flush().await?;
         let through = store.cut("execution")?.frontier;
         let saved = store.sample_page("execution", "readings", 0, through, NonZeroUsize::new(4).unwrap())?;
         let mut observed = Vec::new();
         for row in saved {
             observed.push((row.sequence, row.source_ns, row.receipt_ns, Collected::decode(row.row.as_slice())?.value));
         }
-        assert_eq!(observed, [(1, 100, 10_000, 13), (2, 1_000_000_100, 1_000_010_000, 21)]);
+        assert_eq!(observed, [(1, 100, 100, 13), (2, 1_000_000_100, 1_000_000_100, 21)]);
         Ok(())
     }
 

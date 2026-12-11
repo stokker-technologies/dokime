@@ -167,10 +167,9 @@ pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<
 pub async fn snapshots(
     store: &Store, requests: Vec<PlotRequest>, maximum: usize, now_ns: i64, epoch: &str, message_bytes: Option<usize>,
 ) -> Result<Vec<PlotEnvelope>> {
-    let live = requests.iter().any(|request| request.at.is_none());
     let (store, _cancellation) = {
         let _span = tracing::debug_span!("plot.session").entered();
-        if live { store.live_read_session()? } else { store.read_session()? }
+        store.read_session()?
     };
     batch(&store, requests, None, maximum, now_ns, epoch, message_bytes).await
 }
@@ -1077,15 +1076,21 @@ mod tests {
     use dokime_protocol::host::plots::{PlotRequest, PlotWindow, SnapshotsListResponse};
     use dokime_protocol::model::{Downsample, EvidenceScope, FieldReference, Import, Origin, PlotKind, origin};
     use dokime_protocol::model::{FilterOperator, Metadata, PlotFilter, RecordContract, RecordContracts};
-    use dokime_storage::{Evidence, Execution, Sample, Store};
+    use dokime_storage::{Evidence, Execution, Sample, StorageSettings, Store, storage_defaults};
+    use std::time::Duration;
 
-    fn readings(fields: &[(&str, Type)]) -> (TempDir, Store) {
-        streams(fields, &["readings"])
+    async fn readings(fields: &[(&str, Type)]) -> ((TempDir, dokime_storage::Attached), Store) {
+        streams(fields, &["readings"]).await
     }
 
-    fn streams(fields: &[(&str, Type)], streams: &[&str]) -> (TempDir, Store) {
+    async fn streams(fields: &[(&str, Type)], streams: &[&str]) -> ((TempDir, dokime_storage::Attached), Store) {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path()).unwrap();
+        // Save Previews With Every Chunk, So a Read's Work Depends Only on Its Window.
+        let settings = StorageSettings {
+            flush_interval: Duration::ZERO,
+            ..storage_defaults()
+        };
+        let (store, attached) = Store::open_attached_with(root.path(), settings).await.unwrap();
         let field = fields
             .iter()
             .enumerate()
@@ -1147,13 +1152,13 @@ mod tests {
         for stream in streams {
             store.open_stream("execution", stream).unwrap();
         }
-        (root, store)
+        ((root, attached), store)
     }
 
     /// Save Two 10 Hz Streams in One Block per Five Seconds Each; the Second Lags the First by 50 ms and Reads Ten Times
     /// Its Index.
-    fn paired_streams(seconds: i64) -> (TempDir, Store) {
-        let (root, store) = streams(&[("value", Type::Double)], &["readings", "other"]);
+    async fn paired_streams(seconds: i64) -> ((TempDir, dokime_storage::Attached), Store) {
+        let (root, store) = streams(&[("value", Type::Double)], &["readings", "other"]).await;
         for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
             for (stream, offset, scale) in [("readings", 0, 1.0), ("other", 50_000_000, 10.0)] {
                 let samples = chunk
@@ -1170,16 +1175,16 @@ mod tests {
                         ..Default::default()
                     })
                     .collect::<Vec<_>>();
-                store.sample_batch("execution", &samples).unwrap();
-                store.flush_samples().unwrap();
+                store.append_samples("execution", &samples).await.unwrap();
+                store.flush().await.unwrap();
             }
         }
         (root, store)
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn batch_larger_than_worker_bound_preserves_every_envelope_in_request_order() {
-        let (_root, store) = readings(&[("value", Type::Double)]);
+        let (_root, store) = readings(&[("value", Type::Double)]).await;
         let samples = (0..6)
             .map(|index| Sample {
                 stream: "readings".into(),
@@ -1188,8 +1193,8 @@ mod tests {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &samples).unwrap();
-        store.flush_samples().unwrap();
+        store.append_samples("execution", &samples).await.unwrap();
+        store.flush().await.unwrap();
         let cut = store.cut("execution").unwrap();
         let (reader, _cancellation) = store.read_session().unwrap();
         let count = thread::available_parallelism().map_or(1, |threads| threads.get()) + 2;
@@ -1234,8 +1239,8 @@ mod tests {
         phase: bool,
     }
 
-    fn waveform(period_ns: i64) -> (TempDir, Store, Vec<Sample>) {
-        let (root, store) = readings(&[("value", Type::Double), ("elapsed_s", Type::Double), ("phase", Type::Bool)]);
+    async fn waveform(period_ns: i64) -> ((TempDir, dokime_storage::Attached), Store, Vec<Sample>) {
+        let (root, store) = readings(&[("value", Type::Double), ("elapsed_s", Type::Double), ("phase", Type::Bool)]).await;
         let samples = (0..11801)
             .map(|index| Sample {
                 stream: "readings".into(),
@@ -1250,16 +1255,17 @@ mod tests {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &samples).unwrap();
-        store.flush_samples().unwrap();
+        store.append_samples("execution", &samples).await.unwrap();
+        store.flush().await.unwrap();
         (root, store, samples)
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn default_window_reports_every_statistic_from_constructed_rows() {
-        let (_root, store, _) = waveform(1_000_000_000);
+        let (_root, store, _) = waveform(1_000_000_000).await;
         let mut cut = store.cut("execution").unwrap();
-        cut.frontier = 5;
+        // The Execution's Opening and the Stream Schema Precede the Samples.
+        cut.frontier = 2 + 5;
         let (reader, _cancellation) = store.read_session().unwrap();
         let request = PlotRequest {
             scope: Some(EvidenceScope {
@@ -1294,9 +1300,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn boolean_time_series_reduce_to_states_without_changing_numeric_reduction() {
-        let (_root, store, samples) = waveform(60_000_000_000);
+        let (_root, store, samples) = waveform(60_000_000_000).await;
         let cut = store.cut("execution").unwrap();
         let (reader, _cancellation) = store.read_session().unwrap();
         let request = PlotRequest {
@@ -1342,9 +1348,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn xy_display_budget_preserves_samples_and_uses_the_requested_point_count() {
-        let (_root, store, samples) = waveform(1_000_000);
+        let (_root, store, samples) = waveform(1_000_000).await;
         let cut = store.cut("execution").unwrap();
         let (reader, _cancellation) = store.read_session().unwrap();
         for technique in [Downsample::Auto, Downsample::Raw, Downsample::MinMax, Downsample::Lttb] {
@@ -1433,10 +1439,10 @@ mod tests {
         cell: u64,
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn nonfinite_samples_are_skipped_like_missing_values_by_every_plot() {
         // Declare a Tracked Distance, an Always-Lost Distance and a Status Record
-        let (_root, store) = readings(&[("value", Type::Double), ("lost", Type::Double), ("cell", Type::Uint64)]);
+        let (_root, store) = readings(&[("value", Type::Double), ("lost", Type::Double), ("cell", Type::Uint64)]).await;
 
         // Lose the Target Between Finite Readings and Sample It at Status Events
         let values = [1.0, f64::NAN, 2.0, f64::INFINITY, 3.0, f64::NEG_INFINITY, 4.0, 5.0];
@@ -1454,7 +1460,7 @@ mod tests {
                 row: row.encode_to_vec(),
                 ..Default::default()
             };
-            store.sample_batch("execution", &[sample]).unwrap();
+            store.append_samples("execution", &[sample]).await.unwrap();
             if [1, 2, 3, 6].contains(&index) {
                 let status = Evidence {
                     kind: "record:status".into(),
@@ -1462,10 +1468,10 @@ mod tests {
                     payload: RecordsAppendRequest::default().encode_to_vec(),
                     ..Default::default()
                 };
-                store.append("execution", status).unwrap();
+                store.append("execution", status).await.unwrap();
             }
         }
-        store.flush_samples().unwrap();
+        store.flush().await.unwrap();
 
         // Request Every Plot Reading the Distances
         let cut = store.cut("execution").unwrap();
@@ -1551,7 +1557,7 @@ mod tests {
         assert_eq!(ys(&heat_strip), [Some(1.0), Some(2.0), Some(3.0), Some(4.0), None, None, None, Some(5.0)]);
 
         // Lose the Target for One Second in Every Ten of Two Minutes Sampled at 1 kHz
-        let (_dense_root, dense) = readings(&[("value", Type::Double)]);
+        let (_dense_root, dense) = readings(&[("value", Type::Double)]).await;
         let value = |index: i64| match index % 10_000 {
             0..1000 => f64::NAN,
             5000 => f64::INFINITY,
@@ -1572,9 +1578,9 @@ mod tests {
                     ..Default::default()
                 })
                 .collect::<Vec<_>>();
-            dense.sample_batch("execution", &samples).unwrap();
+            dense.append_samples("execution", &samples).await.unwrap();
         }
-        dense.flush_samples().unwrap();
+        dense.flush().await.unwrap();
 
         // Check Every Downsampling Technique Renders Only the Finite Samples
         let finite = (0..120_000).filter(|index| value(*index).is_finite()).count() as u64;
@@ -1591,12 +1597,12 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn record_sampled_plots_read_blocks_per_record_whatever_the_stream_length() {
         let mut work = Vec::new();
         for seconds in [60, 600] {
             // Save a 10 Hz Stream in One Block per Five Seconds, With Three Status Records Early in the Run.
-            let (_root, store) = readings(&[("value", Type::Double)]);
+            let (_root, store) = readings(&[("value", Type::Double)]).await;
             for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
                 let samples = chunk
                     .iter()
@@ -1612,8 +1618,8 @@ mod tests {
                         ..Default::default()
                     })
                     .collect::<Vec<_>>();
-                store.sample_batch("execution", &samples).unwrap();
-                store.flush_samples().unwrap();
+                store.append_samples("execution", &samples).await.unwrap();
+                store.flush().await.unwrap();
             }
             for at_s in [12, 31, 47] {
                 let status = Evidence {
@@ -1622,7 +1628,7 @@ mod tests {
                     payload: RecordsAppendRequest::default().encode_to_vec(),
                     ..Default::default()
                 };
-                store.append("execution", status).unwrap();
+                store.append("execution", status).await.unwrap();
             }
 
             // A Histogram of the Stream at Each Record Sees Exactly the Samples Preceding Them.
@@ -1653,12 +1659,12 @@ mod tests {
         assert_eq!(work[0].0, 3, "{work:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn windowed_time_series_read_the_same_blocks_whatever_the_run_age() {
         let mut work = Vec::new();
         for seconds in [60, 600] {
             // Save a 10 Hz Stream in One Block per Five Seconds.
-            let (_root, store) = readings(&[("value", Type::Double)]);
+            let (_root, store) = readings(&[("value", Type::Double)]).await;
             for chunk in (0..seconds * 10).collect::<Vec<i64>>().chunks(50) {
                 let samples = chunk
                     .iter()
@@ -1674,8 +1680,8 @@ mod tests {
                         ..Default::default()
                     })
                     .collect::<Vec<_>>();
-                store.sample_batch("execution", &samples).unwrap();
-                store.flush_samples().unwrap();
+                store.append_samples("execution", &samples).await.unwrap();
+                store.flush().await.unwrap();
             }
 
             // A Live Plot of the Last Thirty Seconds Draws Exactly Their Samples.
@@ -1703,11 +1709,11 @@ mod tests {
         assert_eq!(work[0].0, 7, "{work:?}");
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn multi_stream_time_series_read_each_stream_window_whatever_the_run_age() {
         let mut work = Vec::new();
         for seconds in [60, 600] {
-            let (_root, store) = paired_streams(seconds);
+            let (_root, store) = paired_streams(seconds).await;
 
             // A Live Plot of Both Streams Over the Last Thirty Seconds Draws Each Stream's Own Samples.
             let cut = store.cut("execution").unwrap();
@@ -1742,11 +1748,11 @@ mod tests {
         assert_eq!(work[0], work[1]);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn cross_stream_xy_joins_only_the_window_whatever_the_run_age() {
         let mut work = Vec::new();
         for seconds in [60, 600] {
-            let (_root, store) = paired_streams(seconds);
+            let (_root, store) = paired_streams(seconds).await;
 
             // Each Sample of the Window Pairs With the Other Stream's Last Sample at or Before It, Even the First.
             let cut = store.cut("execution").unwrap();

@@ -160,16 +160,19 @@ impl Instance for ScopeProbe {
 
                 // Seed Exact Evidence for This Execution Before Testing Reads
                 probe.store.open_stream(&step.execution, "scope_fixture.probe.samples")?;
-                probe.store.sample(
-                    &step.execution,
-                    Sample {
-                        stream: "scope_fixture.probe.samples".into(),
-                        source_ns: 0,
-                        sequence: 1,
-                        row: Position { history: None, sequence: u64::MAX }.encode_to_vec(),
-                        ..Default::default()
-                    },
-                )?;
+                probe
+                    .store
+                    .append_samples(
+                        &step.execution,
+                        &[Sample {
+                            stream: "scope_fixture.probe.samples".into(),
+                            source_ns: 0,
+                            sequence: 1,
+                            row: Position { history: None, sequence: u64::MAX }.encode_to_vec(),
+                            ..Default::default()
+                        }],
+                    )
+                    .await?;
                 probe.store.close_streams(&step.execution)?;
                 let file = probe.file.lock().unwrap().clone().ok_or("Publish Scope Probe File Before Execution")?;
                 let mut cases = Vec::new();
@@ -418,7 +421,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                 ..Default::default()
             })?;
             store.close_streams("foreign-execution")?;
-            store.close("foreign-execution", Termination::Completed, ExecutionOutcome::default())?;
+            store.close("foreign-execution", Termination::Completed, ExecutionOutcome::default()).await?;
             store.seal("foreign-execution", Default::default())?;
             let types = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET)?;
             let mut operations = Vec::new();

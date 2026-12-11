@@ -92,11 +92,10 @@ pub(crate) struct Ranked {
     capacity: usize,
 }
 
-/// Stored Envelopes Advanced During File Publication; One of an Earlier Layout Is Left As Saved.
-pub(super) struct Statistics {
+/// A Sample File's Envelopes, Advanced by Every Committed Chunk; One of an Earlier Layout Is Left As Saved.
+pub(crate) struct Statistics {
     settings: PreviewSettings,
     previews: BTreeMap<String, Option<Envelope>>,
-    touched: BTreeMap<String, u64>,
 }
 
 /* === Enums === */
@@ -215,31 +214,27 @@ impl From<NumericWindow<'_>> for SummarySelection {
 }
 
 impl Statistics {
-    pub(super) fn load(connection: &Connection, id: &str, settings: PreviewSettings) -> Result<Self> {
-        Ok(Self {
-            settings,
-            previews: previews::load(connection, id)?,
-            touched: BTreeMap::new(),
-        })
+    /// A File's Saved Previews and the Last Position They Cover.
+    pub(crate) fn load(connection: &Connection, file: i64, settings: PreviewSettings) -> Result<(Self, u64)> {
+        let (previews, through) = previews::load(connection, file)?;
+        Ok((Self { settings, previews }, through))
     }
 
-    pub(super) fn advance(&mut self, batch: &RecordBatch, last: u64) -> Result<()> {
+    pub(crate) fn advance(&mut self, batch: &RecordBatch) -> Result<()> {
         for field in numeric_fields(batch)? {
             let Some(envelope) = self.previews.entry(field.clone()).or_insert_with(|| Some(Envelope::empty(self.settings))) else {
                 continue;
             };
             previews::extend(envelope, batch, &field, self.settings.bucket_count.get())?;
-            if !envelope.buckets.is_empty() {
-                self.touched.insert(field, last);
-            }
         }
         Ok(())
     }
 
-    pub(super) fn save(&self, connection: &Connection, id: &str) -> Result<()> {
-        for (field, through) in &self.touched {
-            if let Some(envelope) = &self.previews[field] {
-                previews::save(connection, id, field, *through, envelope)?;
+    /// Save Every Field's Preview Through `through`, the Last Position of the Chunks They Cover.
+    pub(crate) fn save(&self, connection: &Connection, file: i64, through: u64) -> Result<()> {
+        for (field, envelope) in &self.previews {
+            if let Some(envelope) = envelope.as_ref().filter(|envelope| !envelope.buckets.is_empty()) {
+                previews::save(connection, file, field, through, envelope)?;
             }
         }
         Ok(())

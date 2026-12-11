@@ -209,9 +209,9 @@ mod tests {
         value: u64,
     }
 
-    fn fixture() -> Result<(TempDir, Store, EvidenceStatisticsRequest)> {
+    async fn fixture() -> Result<((TempDir, dokime_storage::Attached), Store, EvidenceStatisticsRequest)> {
         let root = tempfile::tempdir().map_err(dokime_storage::Error::from)?;
-        let store = Store::open(root.path())?;
+        let (store, attached) = Store::open_attached(root.path()).await?;
         let types = FileDescriptorSet {
             file: vec![FileDescriptorProto {
                 name: Some("statistics.proto".into()),
@@ -250,44 +250,50 @@ mod tests {
             ..Default::default()
         })?;
         store.open_stream("execution", "readings")?;
-        store.append(
-            "execution",
-            Evidence {
-                step: "measure".into(),
-                kind: "step:start".into(),
-                ..Default::default()
-            },
-        )?;
-        for (source_ns, value) in [(10, 1), (20, 100)] {
-            store.sample(
+        store
+            .append(
                 "execution",
-                Sample {
-                    stream: "readings".into(),
-                    source_ns,
-                    row: Row { value }.encode_to_vec(),
+                Evidence {
+                    step: "measure".into(),
+                    kind: "step:start".into(),
                     ..Default::default()
                 },
-            )?;
+            )
+            .await?;
+        for (source_ns, value) in [(10, 1), (20, 100)] {
+            store
+                .append_samples(
+                    "execution",
+                    &[Sample {
+                        stream: "readings".into(),
+                        source_ns,
+                        row: Row { value }.encode_to_vec(),
+                        ..Default::default()
+                    }],
+                )
+                .await?;
         }
-        store.append(
-            "execution",
-            Evidence {
-                step: "measure".into(),
-                kind: "step:end".into(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                "execution",
+                Evidence {
+                    step: "measure".into(),
+                    kind: "step:end".into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
         let request = EvidenceStatisticsRequest {
             stream: "readings".into(),
             step: "measure".into(),
             ..Default::default()
         };
-        Ok((root, store, request))
+        Ok(((root, attached), store, request))
     }
 
-    #[test]
-    fn cached_statistics_keep_source_time_windows_at_the_same_frontier() -> Result<()> {
-        let (_root, store, mut request) = fixture()?;
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cached_statistics_keep_source_time_windows_at_the_same_frontier() -> Result<()> {
+        let (_root, store, mut request) = fixture().await?;
         let frontier = store.cut("execution")?.frontier;
         for (nanos, expected) in [(10, 1), (20, 100)] {
             let timestamp = Timestamp { seconds: 0, nanos };
@@ -306,9 +312,9 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn cached_statistics_keep_scope_and_version_selections() -> Result<()> {
-        let (_root, store, request) = fixture()?;
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cached_statistics_keep_scope_and_version_selections() -> Result<()> {
+        let (_root, store, request) = fixture().await?;
         let scoped = EvidenceStatisticsRequest {
             scope: Some(EvidenceScope {
                 template_id: Some("foreign".into()),
@@ -328,9 +334,9 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn cache_hits_preserve_the_original_request_and_positions() -> Result<()> {
-        let (_root, store, request) = fixture()?;
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cache_hits_preserve_the_original_request_and_positions() -> Result<()> {
+        let (_root, store, request) = fixture().await?;
         let original = select(&store, "execution", request.clone())?;
         let mut explicit = request.clone();
         explicit.field = "value".into();

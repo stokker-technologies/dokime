@@ -500,10 +500,7 @@ mod tests {
             store: Identifier::new("store").unwrap(),
             epoch: Identifier::new("epoch").unwrap(),
         };
-        let settings = BackendSettings {
-            chunk_rows: NonZeroUsize::new(4).unwrap(),
-            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-        };
+        let settings = BackendSettings::small();
         let backend = Backend::new(directory.path().join("uploads.sqlite"), history, settings, Execution::default()).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
@@ -565,10 +562,7 @@ mod tests {
             store: Identifier::new("store").unwrap(),
             epoch: Identifier::new("epoch").unwrap(),
         };
-        let settings = BackendSettings {
-            chunk_rows: NonZeroUsize::new(4).unwrap(),
-            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-        };
+        let settings = BackendSettings::small();
         let backend = Backend::new(directory.path().join("uploads.sqlite"), history, settings, Execution::default()).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
@@ -639,10 +633,7 @@ mod tests {
             store: Identifier::new("store").unwrap(),
             epoch: Identifier::new("epoch").unwrap(),
         };
-        let settings = BackendSettings {
-            chunk_rows: NonZeroUsize::new(4).unwrap(),
-            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-        };
+        let settings = BackendSettings::small();
         let backend = Backend::new(&path, history.clone(), settings, Execution::default()).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {

@@ -210,20 +210,11 @@ impl Store {
             let bytes = serde_json::to_vec_pretty(&value)?;
             write_entry(archive, &format!("{prefix}data/{kind}.json"), options.clone(), &bytes, &mut entries)?;
         }
-        let connection = self.lock()?;
-        let mut query =
-            connection.prepare("SELECT id,stream,length,sha256 FROM telemetry_files WHERE execution=?1 AND finalized=1 ORDER BY stream")?;
-        for row in query.query_map([execution], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)? as u64, row.get::<_, Vec<u8>>(3)?))
-        })? {
-            let (id, stream, length, sha256) = row?;
+        for stream in self.stream_names(execution)? {
             let member = format!("{prefix}telemetry/{}.arrow", stream.replace('.', "-"));
             crate::content_name::validate_member_path(&member)?;
-            let path = crate::telemetry::catalog::path(self.database.parent().unwrap(), &id)?;
-            entries.push(write_file(archive, &member, options.clone(), &path, length, &sha256)?);
+            entries.push(self.write_stream(archive, &member, options.clone(), execution, &stream)?);
         }
-        drop(query);
-        drop(connection);
         write_native_files(
             archive,
             prefix,
@@ -276,6 +267,44 @@ impl Store {
             artifacts: content.artifacts.iter().map(|bytes| Ok(StoredArtifact::decode(bytes.as_slice())?)).collect::<Result<Vec<_>>>()?,
             notes: content.notes.clone(),
         })
+    }
+}
+
+impl Store {
+    /// Write One Stream's Samples as an Arrow File in Dokime's Sample Layout, Staged Beside the Database.
+    fn write_stream<W: Write + Seek>(
+        &self, archive: &mut ZipWriter<W>, member: &str, options: FullFileOptions<'static, 'static>, execution: &str, stream: &str,
+    ) -> Result<serde_json::Value> {
+        let root = self.database.parent().ok_or(Error::Data("select a valid storage root"))?;
+        let path = root.join(format!("export-{}.arrow", uuid::Uuid::now_v7().simple()));
+        let written = (|| {
+            let mut writer = None::<crate::ipc::Writer>;
+            let selection = crate::BatchSelection {
+                execution,
+                stream,
+                after: 0,
+                through: i64::MAX as u64,
+                start_ns: i64::MIN,
+                end_ns: i64::MAX,
+            };
+            self.read_batches(selection, &[], |batch| {
+                let writer = match &mut writer {
+                    Some(writer) => writer,
+                    None => writer.insert(crate::ipc::Writer::create(&path, batch.schema())?),
+                };
+                let schema = batch.schema();
+                writer.write(&crate::ipc::encode(&schema, &batch)?)?;
+                Ok(true)
+            })?;
+            let mut writer = match writer {
+                Some(writer) => writer,
+                None => crate::ipc::Writer::create(&path, self.codec(&*self.reader()?, execution, stream)?.schema.clone())?,
+            };
+            writer.finish()
+        })();
+        let result = written.and_then(|(length, sha256)| write_file(archive, member, options, &path, length, &sha256));
+        let _ = std::fs::remove_file(&path);
+        result
     }
 }
 

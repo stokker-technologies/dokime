@@ -24,7 +24,6 @@ use rusqlite::OptionalExtension;
 
 // Local Imports
 use crate::execution::StepBoundary;
-use crate::telemetry::catalog;
 use crate::{Error, Evidence, Execution, ExecutionState, Result, Sample, SampleWindow, Store, records, store};
 
 use dokime_protocol::host::EvidenceStatisticsRequest;
@@ -118,7 +117,6 @@ impl Store {
                 if store::digest(&connection, execution)? != seal {
                     return Err(Error::Invalid("Inspect Execution: Seal Does Not Match Evidence; Restore a Valid Backup".into()));
                 }
-                catalog::verify_files(self.database.parent().unwrap(), &connection, execution)?;
                 verified.insert(execution.into(), seal.clone());
             }
         }

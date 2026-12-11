@@ -158,7 +158,7 @@ impl EvidenceOwner<'_> {
     fn selection(&self) -> (&'static str, &'static str, &str) {
         match self {
             Self::Cycle(cycle) => ("cycle", "SELECT id FROM executions WHERE cycle=?1", cycle),
-            Self::Execution(execution) => ("execution", "SELECT ?1", execution),
+            Self::Execution(execution) => ("execution", "SELECT ?1 AS id", execution),
         }
     }
 }

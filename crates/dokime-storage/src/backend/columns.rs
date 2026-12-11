@@ -107,17 +107,28 @@ fn store_chunk(connection: &Connection, files: &mut super::streams::Files, sourc
         .and_then(|column| column.as_any().downcast_ref::<StringArray>())
         .and_then(|scopes| (!scopes.is_null(0)).then(|| scopes.value(0).to_owned()));
     let (file, block) = files.append(connection, &text(source)?, scope.as_deref(), batch.schema(), batch)?;
+    let last = positions.value(batch.num_rows() - 1);
+    // Sample Chunks Advance Their File's Previews Before They Join the Catalog.
+    if source.schema.id.as_str().starts_with(crate::telemetry::layout::PREFIX) {
+        files.advance_previews(connection, file, batch, last)?;
+    }
+    let times = flat
+        .column_by_name("_storage.source_time")
+        .and_then(|column| column.as_any().downcast_ref::<TimestampNanosecondArray>())
+        .map_or((None, None), |times| (times.iter().flatten().min(), times.iter().flatten().max()));
     connection
         .execute(
-            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,file) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,file,start_ns,end_ns) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
             params![
                 text(source)?,
                 integer(positions.value(0))?,
-                integer(positions.value(batch.num_rows() - 1))?,
+                integer(last)?,
                 batch.num_rows() as i64,
                 schema,
                 encode(&block)?,
-                file
+                file,
+                times.0,
+                times.1
             ],
         )
         .map_err(db)?;
@@ -158,6 +169,22 @@ pub(super) fn read_chunk(state: &State, chunk: i64, metadata: &[&str], values: &
         .map_err(db)?;
     let projection = Projection::new(from_ipc(&schema)?.schema(), metadata, values).map_err(product)?;
     super::streams::read(state.streams.root(), file, &decode::<BatchIndex>(&block)?, &projection, maximum)
+}
+
+/// Every Metadata Column a Sample Read Needs and Every Payload Field of One Stored Sample Chunk.
+pub(super) fn read_samples(connection: &Connection, root: &std::path::Path, chunk: i64) -> Result<RecordBatch> {
+    let (schema, block, file): (Vec<u8>, Vec<u8>, i64) = connection
+        .query_row("SELECT s.data,c.block,c.file FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1", [chunk], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .map_err(db)?;
+    let schema = from_ipc(&schema)?.schema();
+    let values = match schema.field_with_name("payload").map(|field| field.data_type()) {
+        Ok(arrow_schema::DataType::Struct(fields)) => fields.iter().map(|field| field.name().clone()).collect::<Vec<_>>(),
+        _ => return Err(incompatible()),
+    };
+    let projection = Projection::new(schema, &crate::telemetry::layout::METADATA, &values).map_err(product)?;
+    super::streams::read(root, file, &decode::<BatchIndex>(&block)?, &projection, usize::MAX)
 }
 
 fn product(source: crate::Error) -> Error {

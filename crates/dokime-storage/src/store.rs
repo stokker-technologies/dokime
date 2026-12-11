@@ -38,14 +38,14 @@ use harmos_storage::{StorageCursor, StorageManager};
 use prost::Message;
 use prost_types::Timestamp;
 use rusqlite::TransactionBehavior;
-use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, params_from_iter, types::ValueRef};
+use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, types::ValueRef};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch::{self, Receiver, Sender};
 use uuid::Uuid;
 
 // Local Imports
 use crate::telemetry::aggregates::SummaryReads;
-use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, Sample, StatisticsRead, storage_defaults};
+use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
 use crate::{StorageSettings, expressions, frozen, records, telemetry};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::execution_outcome;
@@ -90,11 +90,18 @@ pub struct Store {
     pub(crate) database: Arc<PathBuf>,
     pub(crate) snapshot_pins: Arc<Mutex<BTreeMap<String, usize>>>,
     pub(crate) projection: Arc<Mutex<Option<expressions::Projection>>>,
-    pub(crate) telemetry: Arc<Mutex<telemetry::Telemetry>>,
-    pub(crate) intake: Arc<Mutex<telemetry::Intake>>,
     pub(crate) settings: StorageSettings,
     /// Stream Codecs by Execution and Stream; Their Short Lock Never Waits for a Flush.
     pub(crate) codecs: Arc<Mutex<telemetry::Codecs>>,
+    /// Where Each Open Execution Stream's Samples Go, Resolved on Its First Sample.
+    pub(crate) targets: Arc<Mutex<HashMap<(String, String), Arc<telemetry::samples::Target>>>>,
+    /// Samples Admitted but Not Yet Saved, in Position Order.
+    pub(crate) admitted: Arc<Mutex<Vec<telemetry::samples::Admitted>>>,
+    /// The Last Saved Position Each Source of an Execution Published in This Process, Until the Execution Closes.
+    pub(crate) published: Arc<Mutex<BTreeMap<String, BTreeMap<String, u64>>>>,
+    /// Names This Process's Sample Appends, So a Mutation Never Repeats Another Process's.
+    pub(crate) session: Arc<str>,
+    pub(crate) mutations: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) identity: Arc<str>,
     pub(crate) cancelled: Option<Arc<AtomicBool>>,
 
@@ -102,7 +109,6 @@ pub struct Store {
     pub(crate) summaries: Option<Arc<Mutex<SummaryReads>>>,
 
     pub(crate) sample_reads: Option<Arc<telemetry::SampleReads>>,
-    pub(crate) live_samples: Option<Arc<telemetry::LiveSamples>>,
 
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
     /// Sealed Ranks Cover Immutable Values, So Unlike Summaries the Host Store Shares Them.
@@ -110,15 +116,11 @@ pub struct Store {
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
-    /// Every Change, Sample Admissions and Flushes Included.
+    /// Every Change, Saved Samples Included.
     pub(crate) changed: Sender<u64>,
     /// Evidence and Lifecycle Changes; Samples Never Signal It.
     pub(crate) evidence: Sender<u64>,
     pub(crate) tally: Sender<Tally>,
-
-    /// Parks This Store's Flush Syncs While a Story Holds It; Other Stores Never Pass It.
-    #[cfg(test)]
-    pub(crate) sync_gate: Arc<telemetry::SyncGate>,
 }
 
 /// Evidence Rows by Kind and Saved Samples, Kept as They Commit So Counting Them Never Reads the Store.
@@ -140,13 +142,16 @@ pub struct ReadCancellation {
 /* === Implementations === */
 
 impl Tally {
-    /// Count One Execution's Rows, or Every Row, Through the Kind Index and the Telemetry Catalog.
+    /// Count One Execution's Rows, or Every Row, Through the Kind Index and the Sample Chunk Catalog.
     pub(crate) fn read(connection: &Connection, execution: Option<&str>) -> Result<Self> {
         let samples = match execution {
-            Some(_) => "SELECT COALESCE(SUM(b.rows),0) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1",
-            None => "SELECT COALESCE(SUM(rows),0) FROM telemetry_batches",
-        };
-        let samples = connection.query_row(samples, params_from_iter(execution), |row| row.get::<_, i64>(0))? as u64;
+            Some(execution) => connection.query_row(
+                "SELECT COALESCE(SUM(c.rows),0) FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1",
+                [records::scope(execution)?.as_str()],
+                |row| row.get::<_, i64>(0),
+            )?,
+            None => connection.query_row("SELECT COALESCE(SUM(rows),0) FROM arrow_chunks", [], |row| row.get::<_, i64>(0))?,
+        } as u64;
         Ok(Self {
             kinds: records::counts(connection, execution)?,
             samples,
@@ -178,8 +183,9 @@ impl Store {
         Self::open_with(root, storage_defaults())
     }
     pub fn open_with(root: &Path, settings: StorageSettings) -> Result<Self> {
-        let telemetry = telemetry::Telemetry::new(&settings)?;
-        let intake = telemetry::Intake::new(settings);
+        if settings.previews.bucket_interval.is_zero() || settings.previews.bucket_interval.as_nanos() > i128::MAX as u128 {
+            return Err(Error::Data("set a positive representable preview bucket interval"));
+        }
         fs::create_dir_all(root)?;
         let database = root.join(DATABASE);
         let exists = database.exists();
@@ -204,15 +210,12 @@ impl Store {
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
                 CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL, through INTEGER NOT NULL, case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE INDEX executions_cycle ON executions(cycle,id);
-                {telemetry_schema}
                 CREATE TABLE streams(execution TEXT NOT NULL REFERENCES executions(id), stream TEXT NOT NULL, closed INTEGER NOT NULL, PRIMARY KEY(execution,stream));
-                CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);", telemetry_schema=format_args!("{}{}",telemetry::catalog::SCHEMA,telemetry::previews::SCHEMA)))?;
+                CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);"))?;
             crate::backend::create_layout(&connection)?;
             connection.execute_batch("COMMIT")?;
         }
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
-        fs::create_dir_all(root.join("telemetry"))?;
-        telemetry::catalog::collect_garbage(root, &connection)?;
         let identity_path = root.join("backend-id");
         let identity = if identity_path.exists() {
             fs::read_to_string(&identity_path)?
@@ -261,15 +264,17 @@ impl Store {
             database: Arc::new(database),
             snapshot_pins: Arc::new(Mutex::new(BTreeMap::new())),
             projection: Arc::new(Mutex::new(None)),
-            telemetry: Arc::new(Mutex::new(telemetry)),
-            intake: Arc::new(Mutex::new(intake)),
             settings,
             codecs: Arc::default(),
+            targets: Arc::default(),
+            admitted: Arc::default(),
+            published: Arc::default(),
+            session: Uuid::now_v7().simple().to_string().into(),
+            mutations: Arc::default(),
             identity: identity.into(),
             cancelled: None,
             summaries: None,
             sample_reads: None,
-            live_samples: None,
             statistics: Arc::new(Mutex::new(HashMap::new())),
             ranks: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
@@ -277,10 +282,7 @@ impl Store {
             changed: watch::channel(0).0,
             evidence: watch::channel(0).0,
             tally: watch::channel(tally).0,
-            #[cfg(test)]
-            sync_gate: Arc::default(),
         };
-        store.restore_intake()?;
         Ok(store)
     }
     pub(crate) fn storage_history(&self) -> Result<History> {
@@ -311,7 +313,9 @@ impl Store {
     }
     pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
         let connection = Connection::open_with_flags(self.database.as_path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // A Deferred Transaction Takes Its Snapshot at the First Read, So Read Now to Pin the Session's Cut.
         connection.execute_batch("BEGIN")?;
+        connection.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |_| Ok(()))?;
         let interrupt = connection.get_interrupt_handle();
         let cancelled = Arc::new(AtomicBool::new(false));
         let session = Self {
@@ -322,15 +326,17 @@ impl Store {
             database: self.database.clone(),
             snapshot_pins: self.snapshot_pins.clone(),
             projection: Arc::new(Mutex::new(None)),
-            telemetry: self.telemetry.clone(),
-            intake: self.intake.clone(),
             settings: self.settings,
             codecs: self.codecs.clone(),
+            targets: self.targets.clone(),
+            admitted: self.admitted.clone(),
+            published: self.published.clone(),
+            session: self.session.clone(),
+            mutations: self.mutations.clone(),
             identity: self.identity.clone(),
             cancelled: Some(cancelled.clone()),
             summaries: Some(self.summaries.clone().unwrap_or_else(|| Arc::new(Mutex::new(BTreeMap::new())))),
             sample_reads: self.sample_reads.clone(),
-            live_samples: self.live_samples.clone(),
             statistics: self.statistics.clone(),
             ranks: self.ranks.clone(),
             verified: self.verified.clone(),
@@ -338,8 +344,6 @@ impl Store {
             changed: self.changed.clone(),
             evidence: self.evidence.clone(),
             tally: self.tally.clone(),
-            #[cfg(test)]
-            sync_gate: self.sync_gate.clone(),
         };
         Ok((session, ReadCancellation { cancelled, interrupt }))
     }
@@ -441,7 +445,9 @@ impl Store {
         if storage.lookup_schema(key).await.is_err() {
             storage.write_schema(key.clone(), schema.clone()).await?;
         }
-        self.storage.set(storage.clone()).map_err(|_| Error::Invalid("Attach Storage: Attach Each Store Once".into()))
+        self.storage.set(storage.clone()).map_err(|_| Error::Invalid("Attach Storage: Attach Each Store Once".into()))?;
+        self.follow_saved(storage.clone());
+        Ok(())
     }
     pub(crate) fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
@@ -455,7 +461,12 @@ impl Store {
             history: through.history.clone(),
             sequence: through.sequence - 1,
         };
-        self.storage()?.wait_saved_after(&before).await?;
+        // Storage Paces Its Flushes on the Host's Clock; a Held Clock Must Not Strand a Write, So Wall Time Bounds the Wait.
+        let storage = self.storage()?;
+        let bound = self.settings.write_flush_interval.saturating_mul(2);
+        if tokio::time::timeout(bound, storage.wait_saved_after(&before)).await.is_err() {
+            storage.flush_until(through).await?;
+        }
         Ok(())
     }
     /// Save Everything Admitted So Far Now, Without Waiting for the Next Flush.
@@ -528,22 +539,6 @@ impl Store {
         });
         self.evidence_changed();
     }
-    pub fn open_stream(&self, execution: &str, stream: &str) -> Result<()> {
-        self.open_streams(execution, &[stream.to_owned()])
-    }
-    pub fn sample(&self, execution: &str, sample: Sample) -> Result<u64> {
-        Ok(self.sample_batch(execution, &[sample])?[0])
-    }
-    pub fn close_streams(&self, execution: &str) -> Result<()> {
-        let mut connection = self.lock()?;
-        self.finalize_samples(&mut connection, execution)
-    }
-    pub fn streams_closed(&self, execution: &str) -> Result<bool> {
-        let connection = self.reader()?;
-        let count: i64 =
-            connection.query_row("SELECT COUNT(*) FROM streams WHERE execution=?1 AND closed=0", [execution], |row| row.get(0))?;
-        Ok(count == 0)
-    }
     /// Close an Execution Through Every Fact Admitted Before the Call, Which Storage Saves First.
     pub async fn close(&self, execution: &str, termination: Termination, outcome: ExecutionOutcome) -> Result<()> {
         self.flush().await?;
@@ -572,7 +567,10 @@ impl Store {
             params![execution, value.encode_to_vec(), through as i64],
         )?;
         transaction.commit()?;
-        self.retire_intake(execution)?;
+        self.published
+            .lock()
+            .map_err(|_| Error::Invalid("Close Execution: Restart After the Published Positions Failed".into()))?
+            .remove(execution);
         self.evidence_changed();
         self.statistics
             .lock()
@@ -611,9 +609,6 @@ impl Store {
             return Err(Error::Invalid("Execution Seal Does Not Match Evidence; Restore a Valid Backup".into()));
         }
         let evidence = records::read(&connection, &records::Selection::all(execution, i64::MAX as u64))?;
-        if state == 2 {
-            telemetry::catalog::verify_files(self.database.parent().unwrap(), &connection, execution)?;
-        }
         drop(connection);
         let samples = self.all_samples(execution, i64::MAX as u64)?;
         Ok(ExecutionSnapshot {
@@ -652,9 +647,13 @@ pub(crate) fn require_open(connection: &Connection, execution: &str) -> Result<(
     }
     Ok(())
 }
-/// An Execution's Last Saved Position: Its Newest Fact or, Through the Seek on Each File's Last Batch, Sample.
+/// An Execution's Last Saved Position: Its Newest Fact or, Through the Seek on Each File's Last Chunk, Sample.
 pub(crate) fn saved_position(connection: &Connection, execution: &str) -> Result<u64> {
-    let samples = connection.query_row("SELECT COALESCE(MAX((SELECT b.last_position FROM telemetry_batches b WHERE b.file=f.id ORDER BY b.first_position DESC LIMIT 1)),0) FROM telemetry_files f WHERE f.execution=?1",[execution],|row|row.get::<_,i64>(0))? as u64;
+    let samples = connection
+        .prepare_cached(
+            "SELECT COALESCE(MAX((SELECT c.last FROM arrow_chunks c WHERE c.file=f.id ORDER BY c.first DESC LIMIT 1)),0) FROM storage_stream_files f WHERE f.scope=?1",
+        )?
+        .query_row([records::scope(execution)?.as_str()], |row| row.get::<_, i64>(0))? as u64;
     Ok(records::last(connection, execution)?.max(samples))
 }
 pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>> {
@@ -680,31 +679,12 @@ pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>
     }
     drop(rows);
     drop(statement);
-    let mut files =
-        connection.prepare("SELECT id,stream,schema_hash,length,sha256,finalized FROM telemetry_files WHERE execution=?1 ORDER BY id")?;
-    for row in files.query_map([execution], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, Vec<u8>>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, Vec<u8>>(4)?,
-            row.get::<_, i32>(5)?,
-        ))
-    })? {
-        let (id, stream, schema, length, digest, finalized) = row?;
-        for bytes in [id.as_bytes(), stream.as_bytes(), &schema, &length.to_le_bytes(), &digest, &finalized.to_le_bytes()] {
-            hash.update((bytes.len() as u64).to_le_bytes());
-            hash.update(bytes);
-        }
-    }
-    for sql in [
-        "SELECT b.file,b.offset,b.metadata_bytes,b.body_bytes,b.rows,b.sha256,b.start_ns,b.end_ns,b.first_position,b.last_position FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 ORDER BY b.file,b.offset",
-        "SELECT p.file,p.field,p.through,p.start_ns,p.end_ns,p.encoding,p.payload FROM telemetry_previews p JOIN telemetry_files f ON f.id=p.file WHERE f.execution=?1 ORDER BY p.file,p.field",
-    ] {
+    // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
+    {
+        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
         let mut query = connection.prepare(sql)?;
         let columns = query.column_count();
-        let mut rows = query.query([execution])?;
+        let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;
         while let Some(row) = rows.next()? {
             for column in 0..columns {
                 match row.get_ref(column)? {

@@ -207,7 +207,7 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             .await?;
 
         // Closing the Execution Refuses New Writes and Preserves Original Admission Replay.
-        store.seal_unstarted("evidence", Default::default())?;
+        store.seal_unstarted("evidence", Default::default()).await?;
         let replay = client
             .evidence
             .notes

@@ -258,6 +258,7 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         query.query_map([], |row| row.get::<_, i64>(0)).map_err(db)?.collect::<result::Result<Vec<_>, _>>().map_err(db)?
     };
     for file in &emptied {
+        tx.execute("DELETE FROM stream_previews WHERE file=?1", [file]).map_err(db)?;
         tx.execute("DELETE FROM storage_stream_files WHERE id=?1", [file]).map_err(db)?;
     }
     if floor > 0 && oldest >= floor {
@@ -323,7 +324,6 @@ fn delete_scope(connection: &Connection, position: &StorageCursor, scope: &Ident
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
 
     use harmos_storage::{FileMetadata, StorageBackend, StoreHistory, execution::Execution};
 
@@ -339,16 +339,9 @@ mod tests {
             epoch: Identifier::new("epoch").unwrap(),
         };
         let directory = tempfile::tempdir().unwrap();
-        let backend = Backend::new(
-            directory.path().join("storage.sqlite3"),
-            history.clone(),
-            BackendSettings {
-                chunk_rows: NonZeroUsize::new(4).unwrap(),
-                chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-            },
-            Execution::default(),
-        )
-        .unwrap();
+        let backend =
+            Backend::new(directory.path().join("storage.sqlite3"), history.clone(), BackendSettings::small(), Execution::default())
+                .unwrap();
         backend.create_session().await.unwrap();
         let scope = Scope::CycleSeal("cycle").identifier().unwrap();
         let metadata = FileMetadata {

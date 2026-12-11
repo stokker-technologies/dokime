@@ -31,7 +31,11 @@ use prost_reflect::{DynamicMessage, Kind, MapKey, MessageDescriptor, ReflectMess
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use crate::{Error, Result, Sample};
+use crate::{Error, Execution, Result, Sample, Store};
+use harmos_protocol::model::Declarations;
+use prost_reflect::DescriptorPool;
+use rusqlite::Connection;
+use std::collections::BTreeMap;
 
 /* === Constants === */
 
@@ -144,32 +148,6 @@ impl Codec {
         };
         Ok(Interval { start_ns, period_ns, count, values })
     }
-    /// Assemble Admitted Values With Their Positions, Times and Sequences, One Arrow Row per Sample.
-    pub fn assemble(&self, first: u64, sequence: u64, interval: &Interval) -> Result<RecordBatch> {
-        let span = |index: u64| -> Result<i64> {
-            i64::try_from(i128::from(interval.start_ns) + i128::from(index) * i128::from(interval.period_ns))
-                .map_err(|_| Error::Data("keep interval sample times before 2262"))
-        };
-        let count = interval.count as u64;
-        span(count - 1)?;
-        let times = Arc::new(Int64Array::from_iter_values(
-            // The Last Time Fits, So Every Earlier Offset Fits Too; Wrapping Keeps Two's-Complement Exact.
-            (0..count).map(|index| interval.start_ns.wrapping_add(index.wrapping_mul(interval.period_ns) as i64)),
-        )) as ArrayRef;
-        let storage = StructArray::from(vec![
-            (
-                Arc::new(Field::new("position", DataType::UInt64, false)),
-                Arc::new(UInt64Array::from_iter_values(first..first + count)) as ArrayRef,
-            ),
-            (Arc::new(Field::new("source_ns", DataType::Int64, false)), times.clone()),
-            (Arc::new(Field::new("receipt_ns", DataType::Int64, false)), times),
-            (
-                Arc::new(Field::new("sequence", DataType::UInt64, false)),
-                Arc::new(UInt64Array::from_iter_values(sequence..sequence + count)) as ArrayRef,
-            ),
-        ]);
-        Ok(RecordBatch::try_new(self.schema.clone(), vec![Arc::new(storage), interval.values.clone()])?)
-    }
     pub fn sample(&self, stream: &str, batch: &RecordBatch, row: usize) -> Result<Sample> {
         let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("storage metadata differs"))?;
         let metadata = |name| storage.column_by_name(name).ok_or(Error::Corrupt("sample metadata missing"));
@@ -190,6 +168,47 @@ impl Codec {
             sequence,
             row: message.encode_to_vec(),
         })
+    }
+}
+
+impl Store {
+    /// The Codec of One Execution Stream.
+    ///
+    /// A miss decodes the execution's frozen catalog once and fills every declared stream, and
+    /// streams that share a row type share one codec.
+    pub(crate) fn codec(&self, connection: &Connection, execution: &str, stream: &str) -> Result<Arc<Codec>> {
+        let mut codecs = self.codecs.lock().map_err(|_| Error::Data("restart after the stream codec lock failed"))?;
+        let key = (execution.to_owned(), stream.to_owned());
+        if let Some(codec) = codecs.get(&key) {
+            return Ok(codec.clone());
+        }
+        let bytes: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+        let definition = Execution::decode(bytes.as_slice())?;
+        let mut frozen = Declarations::decode(definition.catalog.as_slice())?;
+        let types = frozen.types.take().ok_or(Error::Data("include frozen stream descriptors"))?;
+        let declaration =
+            frozen.streams.iter().find(|entry| entry.id == stream).ok_or(Error::Data("declare the stream in the frozen catalog"))?;
+        let pool = DescriptorPool::from_file_descriptor_set(types).map_err(|_| Error::Data("include valid frozen stream descriptors"))?;
+        let descriptor = pool.get_message_by_name(&declaration.row).ok_or(Error::Data("include the frozen row descriptor"))?;
+        let requested = Arc::new(Codec::new(descriptor)?);
+        let mut rows = BTreeMap::from([(declaration.row.as_str(), requested.clone())]);
+        for declaration in &frozen.streams {
+            let codec = match rows.get(declaration.row.as_str()) {
+                Some(codec) => codec.clone(),
+                None => {
+                    // A Sibling Stream's Invalid Row Fails Only When That Stream Is Used.
+                    let Some(Ok(codec)) = pool.get_message_by_name(&declaration.row).map(Codec::new) else {
+                        continue;
+                    };
+                    let codec = Arc::new(codec);
+                    rows.insert(declaration.row.as_str(), codec.clone());
+                    codec
+                }
+            };
+            codecs.entry((execution.to_owned(), declaration.id.clone())).or_insert(codec);
+        }
+        codecs.insert(key, requested.clone());
+        Ok(requested)
     }
 }
 

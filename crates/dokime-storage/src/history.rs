@@ -76,12 +76,6 @@ impl Store {
         transaction
             .execute("DELETE FROM administration WHERE substr(id,1,length(?1))=?1", [crate::plot_windows::ranks_prefix(execution)])?;
         let removed = crate::store::Tally::read(&transaction, Some(execution))?;
-        transaction.execute("INSERT INTO telemetry_garbage SELECT id FROM telemetry_files WHERE execution=?1", [execution])?;
-        transaction
-            .execute("DELETE FROM telemetry_previews WHERE file IN (SELECT id FROM telemetry_files WHERE execution=?1)", [execution])?;
-        transaction
-            .execute("DELETE FROM telemetry_batches WHERE file IN (SELECT id FROM telemetry_files WHERE execution=?1)", [execution])?;
-        transaction.execute("DELETE FROM telemetry_files WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM streams WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM executions WHERE id=?1", [execution])?;
         transaction.execute("INSERT INTO deletions VALUES (?1,?2,?3,?4)", params![request, execution, seal, response.encode_to_vec()])?;
@@ -92,7 +86,6 @@ impl Store {
         };
         transaction.execute("UPDATE administration SET payload=?1 WHERE id='evidence-read-history'", [history.encode_to_vec()])?;
         transaction.commit()?;
-        crate::telemetry::catalog::collect_garbage(self.database.parent().unwrap(), &connection)?;
         let prefix = crate::plot_windows::ranks_prefix(execution);
         self.ranks.lock().map_err(|_| Error::Data("restart after the rank cache lock failed"))?.retain(|key, _| !key.starts_with(&prefix));
         self.verified.lock().map_err(|_| Error::Data("restart after the seal verification lock failed"))?.remove(execution);

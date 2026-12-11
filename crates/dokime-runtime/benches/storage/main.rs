@@ -73,6 +73,7 @@ use dokime_protocol::builders::Plot;
 use dokime_protocol::model::card::Body;
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::origin;
+use dokime_storage::Attached;
 use dokime_storage::BatchSelection;
 use dokime_storage::Execution;
 use dokime_storage::NumericWindow;
@@ -91,6 +92,8 @@ const CLOSE_ROWS: usize = 65_536;
 const EXPORT_ROWS: usize = 16_384;
 const INGEST_ROWS: usize = 1_000_000;
 const INGEST_BATCH: usize = 4_096;
+/// Read Through Every Saved Position; Sample Positions Follow the Store's Global Sequence.
+const THROUGH: u64 = 1 << 62;
 
 /* === Macros === */
 
@@ -121,6 +124,7 @@ struct IngestRow {
 
 struct Fixture {
     store: Store,
+    _attached: Attached,
     root: TempDir,
 }
 struct DocumentFixture {
@@ -160,22 +164,22 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for StageTimes {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path()).unwrap();
+        let (store, _attached) = wait(Store::open_attached(root.path())).unwrap();
         store.create(&definition()).unwrap();
         store.open_stream("execution", "readings").unwrap();
-        Self { store, root }
+        Self { store, _attached, root }
     }
     fn populated(count: usize) -> Self {
         let fixture = Self::new();
         for first in (0..count).step_by(WRITE_ROWS) {
-            fixture.store.sample_batch("execution", &samples(first, (count - first).min(WRITE_ROWS))).unwrap();
+            wait(fixture.store.append_samples("execution", &samples(first, (count - first).min(WRITE_ROWS)))).unwrap();
         }
-        fixture.store.flush_samples().unwrap();
+        wait(fixture.store.flush()).unwrap();
         fixture
     }
     fn ingestion() -> Self {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path()).unwrap();
+        let (store, _attached) = wait(Store::open_attached(root.path())).unwrap();
         let mut execution = definition();
         let mut catalog = Declarations::decode(execution.catalog.as_slice()).unwrap();
         catalog.types.as_mut().unwrap().file[0].message_type[0].field =
@@ -194,11 +198,11 @@ impl Fixture {
         execution.catalog = catalog.encode_to_vec();
         store.create(&execution).unwrap();
         store.open_stream("execution", "samples").unwrap();
-        Self { store, root }
+        Self { store, _attached, root }
     }
     fn seal(&self) {
         self.store.close_streams("execution").unwrap();
-        self.store.close("execution", Termination::Completed, ExecutionOutcome::default()).unwrap();
+        wait(self.store.close("execution", Termination::Completed, ExecutionOutcome::default())).unwrap();
         self.store.seal("execution", Default::default()).unwrap();
     }
 }
@@ -235,10 +239,10 @@ impl DocumentFixture {
                     }
                     .encode_to_vec();
                 }
-                fixture.store.sample_batch("document", &batch).unwrap();
+                wait(fixture.store.append_samples("document", &batch)).unwrap();
             }
         }
-        fixture.store.flush_samples().unwrap();
+        wait(fixture.store.flush()).unwrap();
         let mut cards = (0..plots)
             .map(|i| Card {
                 body: Some(Body::Plot(Plot::time_series(FieldReference::new(format!("signal.{i}")).field("value")).message)),
@@ -398,7 +402,7 @@ fn window(count: u64) -> NumericWindow<'static> {
         stream: "readings",
         field: "value",
         after: 0,
-        through: count,
+        through: THROUGH,
         start_ns: 1_788_220_800_000_000_000 - 86_400_000_000_000,
         end_ns: 1_788_220_800_000_000_000 + count as i64 * 1_000_000,
         bins: NonZeroUsize::new(1500).unwrap(),
@@ -448,7 +452,7 @@ fn main() {
     live_group.sampling_mode(SamplingMode::Flat);
     boundary(
         "Live Visibility, 128 Streams at 1 kHz",
-        "sixteen rows per stream per simulated render frame; one coalesced notification; admission to captured live frontier; no flush",
+        "sixteen rows per stream per simulated render frame; one coalesced notification; admission to saved frontier; one flush",
     );
     live_group.throughput(Throughput::Elements(128 * 16));
     live_group.bench_function("Live Visibility, 128 Streams at 1 kHz", |benchmark| {
@@ -485,23 +489,21 @@ fn main() {
                     .collect::<Vec<_>>();
                 let started = Instant::now();
                 for batch in &batches {
-                    fixture.store.sample_batch("live", batch).unwrap();
+                    wait(fixture.store.append_samples("live", batch)).unwrap();
                 }
                 if changes.has_changed().unwrap() {
                     changes.borrow_and_update();
                     notifications += 1;
                 }
-                let (reader, _cancellation) = fixture.store.live_read_session().unwrap();
+                wait(fixture.store.flush()).unwrap();
+                let (reader, _cancellation) = fixture.store.read_session().unwrap();
                 let through = reader.accepted_frontier("live").unwrap();
                 for stream in &streams {
                     black_box(reader.sample_frontier("live", stream, 0, through).unwrap());
                 }
                 elapsed += started.elapsed();
-                // Keep Each Measurement Below Flush Pressure Without Charging Cleanup as Latency.
-                fixture.store.flush_samples().unwrap();
                 changes.borrow_and_update();
             }
-            executor.block_on(fixture.store.shutdown_samples()).unwrap();
             if env::var_os("DOKIME_BENCH_ONCE").is_some() {
                 println!("Live Notifications | {notifications} | {iterations} frames | {} rows", iterations * 128 * 16);
             }
@@ -516,7 +518,7 @@ fn main() {
     let mut offset = 0;
     boundary(
         "Store Admission and Flush, 1,024 Rows",
-        "warm open store; sample_batch and flush_samples, including file creation when absent; durable; row encoding excluded",
+        "warm open store; append_samples and flush, including file creation when absent; durable; row encoding excluded",
     );
     group.bench_function("store_admission_and_flush/1024", |b| {
         b.iter_custom(|iterations| {
@@ -525,14 +527,13 @@ fn main() {
                 let rows = samples(offset, WRITE_ROWS);
                 offset += WRITE_ROWS;
                 let started = Instant::now();
-                fixture.store.sample_batch("execution", black_box(&rows)).unwrap();
-                fixture.store.flush_samples().unwrap();
+                wait(fixture.store.append_samples("execution", black_box(&rows))).unwrap();
+                wait(fixture.store.flush()).unwrap();
                 elapsed += started.elapsed();
             }
             report(elapsed, iterations)
         })
     });
-    executor.block_on(fixture.store.shutdown_samples()).unwrap();
     let mut query = None;
     boundary("Window Preview, 1,000,000 Rows", "warm; persisted preview read and bounded points; read only");
     group.bench_function("window_preview_warm/1000000", |b| {
@@ -626,9 +627,8 @@ fn main() {
             }
             report(elapsed, iterations)
         });
-        executor.block_on(fixture.store.shutdown_samples()).unwrap();
     });
-    boundary("Stream Finalize, 65,536 Rows", "warm; close_streams and shutdown_samples only; durable; population excluded");
+    boundary("Stream Finalize, 65,536 Rows", "warm; close_streams only; durable; population excluded");
     group.bench_function("stream_finalize/65536", |b| {
         b.iter_custom(|iterations| {
             let mut elapsed = Duration::ZERO;
@@ -636,7 +636,6 @@ fn main() {
                 let fixture = Fixture::populated(CLOSE_ROWS);
                 let started = Instant::now();
                 fixture.store.close_streams("execution").unwrap();
-                executor.block_on(fixture.store.shutdown_samples()).unwrap();
                 elapsed += started.elapsed();
             }
             report(elapsed, iterations)
@@ -659,9 +658,9 @@ fn main() {
         boundary(
             if durable { "Store Ingest and Flush, 1,000,000 Rows" } else { "Store Ingest Admission, 1,000,000 Rows" },
             if durable {
-                "fresh empty store; generate, encode, admit and flush; durable; shutdown excluded"
+                "fresh empty store; generate, encode, admit and flush; durable"
             } else {
-                "fresh empty store; generate, encode and admit; automatic flush included; final tail not durable; shutdown excluded"
+                "fresh empty store; generate, encode and admit; the writer's own flushes included; final tail not durable"
             },
         );
         group.bench_function(BenchmarkId::new(if durable { "ingest_durable" } else { "ingest_accepted" }, INGEST_ROWS), |b| {
@@ -686,13 +685,13 @@ fn main() {
                                 ..Default::default()
                             })
                             .collect::<Vec<_>>();
-                        fixture.store.sample_batch("execution", &samples).unwrap();
+                        wait(fixture.store.append_samples("execution", &samples)).unwrap();
                     }
                     if durable {
-                        fixture.store.flush_samples().unwrap();
+                        wait(fixture.store.flush()).unwrap();
                     }
                     elapsed += started.elapsed();
-                    executor.block_on(fixture.store.shutdown_samples()).unwrap();
+                    wait(fixture.store.flush()).unwrap();
                     let mut rows = 0;
                     fixture
                         .store
@@ -701,7 +700,7 @@ fn main() {
                                 execution: "execution",
                                 stream: "samples",
                                 after: 0,
-                                through: INGEST_ROWS as u64,
+                                through: THROUGH,
                                 start_ns: i64::MIN,
                                 end_ns: i64::MAX,
                             },
@@ -718,10 +717,6 @@ fn main() {
             })
         });
     }
-    if let Some(query) = query {
-        executor.block_on(query.store.shutdown_samples()).unwrap();
-    }
-    executor.block_on(export.store.shutdown_samples()).unwrap();
     group.finish();
     let mut group = criterion.benchmark_group("telemetry");
     group.sample_size(10);
@@ -781,9 +776,6 @@ fn main() {
                 });
             });
         }
-        if let Some(document) = document {
-            executor.block_on(document._fixture.store.shutdown_samples()).unwrap();
-        }
     }
     group.finish();
     reports::benchmark(&mut criterion, &executor, &report_times);
@@ -794,6 +786,10 @@ fn main() {
     criterion.final_summary();
 }
 
+/// Wait for a Storage Future on the Benchmark Runtime Entered by `main`.
+fn wait<F: Future>(future: F) -> F::Output {
+    tokio::runtime::Handle::current().block_on(future)
+}
 fn boundary(case: &str, measured: &str) {
     println!("Boundary | {case} | {measured}");
 }

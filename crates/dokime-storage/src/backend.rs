@@ -15,6 +15,7 @@ mod definition_mutations;
 mod files;
 mod index;
 mod objects;
+mod previews;
 mod projection;
 mod recovery;
 mod rows;
@@ -94,6 +95,22 @@ static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 struct BackendSettings {
     pub chunk_rows: NonZeroUsize,
     pub chunk_bytes: NonZeroUsize,
+    pub previews: crate::PreviewSettings,
+    /// The Longest a Sample File's Advanced Previews Stay Unsaved.
+    pub preview_interval: std::time::Duration,
+}
+
+#[cfg(test)]
+impl BackendSettings {
+    fn small() -> Self {
+        let defaults = crate::storage_defaults();
+        Self {
+            chunk_rows: NonZeroUsize::new(4).unwrap(),
+            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
+            previews: defaults.previews,
+            preview_interval: defaults.flush_interval,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -168,6 +185,8 @@ impl Backend {
             BackendSettings {
                 chunk_rows: settings.flush_rows,
                 chunk_bytes: settings.pending_bytes,
+                previews: settings.previews,
+                preview_interval: settings.flush_interval,
             },
             clock,
         )?;
@@ -232,7 +251,7 @@ impl Backend {
                     clock: writer.clock.clone(),
                     recovery_closed: false,
                     shared: writer.shared.clone(),
-                    streams: streams::Files::new(path),
+                    streams: streams::Files::new(path, writer.settings),
                 }))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -272,7 +291,7 @@ impl Backend {
                 clock,
                 recovery_closed: false,
                 shared: Arc::default(),
-                streams: streams::Files::new(Path::new(connection_path.as_str())),
+                streams: streams::Files::new(Path::new(connection_path.as_str()), settings),
             })),
             readers: Arc::new([]),
         })
@@ -876,8 +895,12 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE INDEX IF NOT EXISTS storage_scope_sources ON storage_rows(scope,stream) WHERE kind=2;
             CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS storage_stream_files(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, scope TEXT, end INTEGER NOT NULL, hash BLOB NOT NULL, UNIQUE(source,scope));
-            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id));
+            CREATE INDEX IF NOT EXISTS storage_stream_scope ON storage_stream_files(scope);
+            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id), start_ns INTEGER, end_ns INTEGER);
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
+            CREATE INDEX IF NOT EXISTS arrow_file ON arrow_chunks(file,first);
+            CREATE INDEX IF NOT EXISTS arrow_file_end ON arrow_chunks(file,end_ns,first);
+            CREATE TABLE IF NOT EXISTS stream_previews(file INTEGER NOT NULL REFERENCES storage_stream_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));
             CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);

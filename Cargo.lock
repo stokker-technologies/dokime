@@ -2245,6 +2245,7 @@ dependencies = [
  "dokime-protocol",
  "flatbuffers",
  "harmos-domain",
+ "harmos-operations",
  "harmos-protocol",
  "harmos-query",
  "harmos-storage",

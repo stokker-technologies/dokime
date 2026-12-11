@@ -35,7 +35,7 @@ use prost_types::{
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::{task, time};
+
 use zip::ZipArchive;
 
 // Local Imports
@@ -84,6 +84,9 @@ use harmos_protocol::model::{FileMetadata, FileReference};
 
 /* === Constants === */
 
+/// Positions a Fresh Store Saves Before Its First Sample: the Execution's Opening and the Stream Schema's Registration.
+const BASE: u64 = 2;
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -115,7 +118,11 @@ struct ContainerRow {
 
 /* === Private Functions === */
 
-fn selection(through: u64) -> BatchSelection<'static> {
+/// Select the First `rows` Samples of a Fresh Store's Single Stream.
+fn selection(rows: u64) -> BatchSelection<'static> {
+    selection_at(BASE + rows)
+}
+fn selection_at(through: u64) -> BatchSelection<'static> {
     BatchSelection {
         execution: "execution",
         stream: "readings",
@@ -125,7 +132,11 @@ fn selection(through: u64) -> BatchSelection<'static> {
         end_ns: i64::MAX,
     }
 }
-fn numeric(through: u64) -> NumericWindow<'static> {
+/// Window the First `rows` Samples of a Fresh Store's Single Stream.
+fn numeric(rows: u64) -> NumericWindow<'static> {
+    numeric_at(BASE + rows)
+}
+fn numeric_at(through: u64) -> NumericWindow<'static> {
     NumericWindow {
         execution: "execution",
         stream: "readings",
@@ -140,36 +151,34 @@ fn numeric(through: u64) -> NumericWindow<'static> {
 
 /* === Tests === */
 
-#[tokio::test(start_paused = true)]
-async fn live_read_snapshot() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn read_sessions_keep_the_samples_saved_when_they_began() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut changes = store.subscribe();
-    store.sample_batch("execution", &fixture::samples(128))?;
-    assert!(changes.has_changed().unwrap());
-    changes.borrow_and_update();
-    assert_eq!(store.metadata("execution")?.frontier, 0);
+    store.append_samples("execution", &fixture::samples(128)).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+    while !changes.has_changed().unwrap() {
+        changes.changed().await.unwrap();
+    }
+    assert_eq!(store.tally().borrow().samples, 128);
 
-    let (reader, cancellation) = store.live_read_session()?;
-    let through = reader.accepted_frontier("execution")?;
-    assert_eq!(through, 128);
-    let (finite, _finite_cancellation) = store.read_session()?;
-    assert_eq!(finite.accepted_frontier("execution")?, 0);
-
-    // Flush and Admit Again After Capturing: the Snapshot Retains Each Original Row Exactly Once.
-    store.flush_samples()?;
-    store.sample_batch("execution", &fixture::samples(1))?;
+    // Saving More After a Session Began Leaves Its Rows Exactly as They Were.
+    let (reader, cancellation) = store.read_session()?;
+    store.append_samples("execution", &fixture::samples(1)).await?;
+    store.flush().await?;
     assert_eq!(reader.accepted_frontier("execution")?, through);
+    assert!(store.accepted_frontier("execution")? > through);
     let rows = reader.sample_page("execution", "readings", 0, through, NonZeroUsize::new(256).unwrap())?;
     assert_eq!(rows.len(), 128);
-    assert_eq!(rows.iter().map(|row| row.position).collect::<Vec<_>>(), (1..=128).collect::<Vec<_>>());
+    assert_eq!(rows.iter().map(|row| row.position).collect::<Vec<_>>(), (through - 127..=through).collect::<Vec<_>>());
     assert_eq!(reader.sample_frontier("execution", "readings", 0, through)?, through);
     assert_eq!(reader.numeric_bounds("execution", "readings", "value", through)?, Some((0, 127)));
     drop(cancellation);
     assert!(reader.sample_page("execution", "readings", 0, through, NonZeroUsize::new(256).unwrap()).is_err());
-    store.shutdown_samples().await?;
     Ok(())
 }
 
@@ -183,8 +192,8 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
     for (index, sample) in samples.iter_mut().enumerate() {
         sample.source_ns = (index * index) as i64;
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     for limit in [1, 2, 3, 4, 20, 41, 80] {
         let (frame, count, groups) = store.cartesian_window(KindWindow {
             window: NumericWindow {
@@ -238,8 +247,8 @@ async fn time_series_preserves_all_samples_within_budget_for_every_technique() -
     let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(41))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(41)).await?;
+    store.flush().await?;
     for technique in [Downsample::Unspecified, Downsample::Auto, Downsample::Raw, Downsample::MinMax, Downsample::Lttb] {
         for count in [1, 2, 41] {
             for limit in [count, count + 39] {
@@ -271,8 +280,8 @@ async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(6))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(6)).await?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let (mut reader, cancellation) = store.read_session()?;
     reader.reuse_sample_reads()?;
@@ -299,16 +308,16 @@ async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
         execution: "execution",
         streams: &["readings".into()],
         fields: &[],
-        after: &[("readings".into(), 1)],
-        through: 4,
+        after: &[("readings".into(), BASE + 1)],
+        through: BASE + 4,
         start_ns: i64::MIN,
         end_ns: i64::MAX,
         latest: false,
         limit: NonZeroUsize::new(6).unwrap(),
     })?;
-    assert_eq!(values.iter().map(|sample| sample.position).collect::<Vec<_>>(), vec![2, 3, 4]);
-    let earlier = reader.sample_page("execution", "readings", 0, 3, NonZeroUsize::new(6).unwrap())?;
-    assert_eq!(earlier.iter().map(|sample| sample.position).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(values.iter().map(|sample| sample.position).collect::<Vec<_>>(), (BASE + 2..=BASE + 4).collect::<Vec<_>>());
+    let earlier = reader.sample_page("execution", "readings", 0, BASE + 3, NonZeroUsize::new(6).unwrap())?;
+    assert_eq!(earlier.iter().map(|sample| sample.position).collect::<Vec<_>>(), (BASE + 1..=BASE + 3).collect::<Vec<_>>());
 
     // A New Request Cannot Borrow Another Request's Source Blocks.
     let (mut fresh, _fresh_cancellation) = store.read_session()?;
@@ -330,8 +339,8 @@ async fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<
     let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(6))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(6)).await?;
+    store.flush().await?;
     drop(store);
     attached.close().await?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
@@ -366,7 +375,7 @@ async fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<
     // Retained Positions, Source Windows and Filters Must Not Reuse the Full Selection.
     let (_, _, count) = reader.time_series_window(numeric(3))?;
     assert_eq!(count, 3);
-    let (_, summary, count) = reader.time_series_window(NumericWindow { after: 3, ..numeric(6) })?;
+    let (_, summary, count) = reader.time_series_window(NumericWindow { after: BASE + 3, ..numeric(6) })?;
     assert_eq!(count, 3);
     assert_eq!(summary.mean.unwrap().kind, Some(value::Kind::UnsignedInteger(4)));
     let (_, summary, count) = reader.time_series_window(NumericWindow { start_ns: 2, end_ns: 4, ..numeric(6) })?;
@@ -415,8 +424,8 @@ async fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<
     drop(cancellation);
     assert!(reader.numeric_rms(&numeric(6)).is_err());
     drop(reader);
-    store.sample_batch("execution", &fixture::samples(2))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(2)).await?;
+    store.flush().await?;
     let (reader, _cancellation) = store.read_session()?;
     assert_eq!(reader.numeric_statistics(&numeric(8))?.count, 8);
     assert_eq!(reader.numeric_statistics(&numeric(6))?.count, 6);
@@ -441,15 +450,15 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
         .encode_to_vec();
     }
     for batch in samples.chunks(32) {
-        store.sample_batch("execution", batch)?;
+        store.append_samples("execution", batch).await?;
     }
-    store.flush_samples()?;
+    store.flush().await?;
     let fixed = store.cut("execution")?.frontier;
     let mut late = samples[0].clone();
     late.sequence = 2049;
     late.row = Row { value: 999, label: String::new() }.encode_to_vec();
-    store.sample_batch("execution", &[late])?;
-    store.flush_samples()?;
+    store.append_samples("execution", &[late]).await?;
+    store.flush().await?;
     let options = PlotFftOptions {
         input_samples: Some(16),
         sample_rate_hz: Some(1.0),
@@ -460,7 +469,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
     let read = |store: &Store, through| {
         store.spectrum_window(
             KindWindow {
-                window: numeric(through),
+                window: numeric_at(through),
                 x: None,
                 z: None,
                 group: None,
@@ -494,7 +503,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
     };
     let read_grid = |store: &Store, frames: usize, highlights: &[GridHighlight]| {
         let kind = KindWindow {
-            window: numeric(fixed),
+            window: numeric_at(fixed),
             x: Some("value"),
             z: Some("value"),
             group: None,
@@ -517,7 +526,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
         read(&reader)?;
         Ok(reader.sample_read_work().0)
     };
-    let all = blocks(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
+    let all = blocks(&|reader| reader.box_window(numeric_at(fixed), 4).map(drop))?;
     let latest = (
         blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?,
         blocks(&|reader| read_grid(reader, 2, std::slice::from_ref(&highlight)).map(drop))?,
@@ -536,7 +545,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
     );
     let refused = store.spectrum_window(
         KindWindow {
-            window: numeric(fixed),
+            window: numeric_at(fixed),
             x: None,
             z: None,
             group: None,
@@ -554,37 +563,27 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
+async fn saved_samples_stay_readable_at_their_cut_and_closed_streams_refuse_more() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(1024))?;
-    assert_eq!(store.cut("execution")?.frontier, 0);
+    store.append_samples("execution", &fixture::samples(1024)).await?;
+    store.flush().await?;
+    let cut = store.cut("execution")?;
     let mut live = 0;
-    store.read_batches(selection(store.accepted_frontier("execution")?), &["value".into()], |batch| {
+    store.read_batches(selection_at(cut.frontier), &["value".into()], |batch| {
         live += batch.num_rows();
         Ok(true)
     })?;
     assert_eq!(live, 1024);
-    let db = Connection::open(root.path().join("storage.sqlite3"))?;
-    db.execute_batch(
-        "CREATE TRIGGER refuse_batch BEFORE INSERT ON telemetry_batches BEGIN SELECT RAISE(ABORT,'injected catalog failure'); END;",
-    )?;
-    assert!(store.flush_samples().is_err());
-    assert_eq!(store.cut("execution")?.frontier, 0);
-    db.execute_batch("DROP TRIGGER refuse_batch; CREATE TABLE fault_parent(id INTEGER PRIMARY KEY); CREATE TABLE fault_commit(id INTEGER REFERENCES fault_parent(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER refuse_commit AFTER INSERT ON telemetry_batches BEGIN INSERT INTO fault_commit VALUES(1); END;")?;
-    assert!(store.flush_samples().is_err());
-    assert_eq!(store.cut("execution")?.frontier, 0);
-    db.execute_batch("DROP TRIGGER refuse_commit; DROP TABLE fault_commit; DROP TABLE fault_parent;")?;
-    store.flush_samples()?;
-    let cut = store.cut("execution")?;
-    assert_eq!(cut.frontier, 1024);
+
+    // A Finite Read Keeps Its Cut While More Samples Are Saved.
     let (finite, _cancellation) = store.read_session()?;
-    store.sample_batch("execution", &fixture::samples(10))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(10)).await?;
+    store.flush().await?;
     let mut count = 0;
-    finite.read_batches(selection(cut.frontier), &["value".into()], |batch| {
+    finite.read_batches(selection_at(cut.frontier), &["value".into()], |batch| {
         count += batch.num_rows();
         let values = batch.column(1).as_any().downcast_ref::<StructArray>().unwrap();
         assert_eq!(values.num_columns(), 1);
@@ -592,15 +591,10 @@ async fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
         Ok(true)
     })?;
     assert_eq!(count, 1024);
-    store.sample_batch("execution", &fixture::samples(3))?;
-    db.execute_batch(
-        "CREATE TRIGGER refuse_barrier BEFORE INSERT ON telemetry_batches BEGIN SELECT RAISE(ABORT,'injected barrier failure'); END;",
-    )?;
-    assert!(store.flush_samples().is_err());
-    assert_eq!(store.cut("execution")?.frontier, 1034);
-    db.execute_batch("DROP TRIGGER refuse_barrier;")?;
-    store.flush_samples()?;
-    assert_eq!(store.cut("execution")?.frontier, 1037);
+    assert_eq!(store.cut("execution")?.frontier, cut.frontier + 10);
+
+    // A Failed Closure Leaves the Stream Open; a Closed Stream Refuses Samples, Across Reopening.
+    let db = Connection::open(root.path().join("storage.sqlite3"))?;
     db.execute_batch(
         "CREATE TRIGGER refuse_closure BEFORE UPDATE OF closed ON streams BEGIN SELECT RAISE(ABORT,'injected closure failure'); END;",
     )?;
@@ -610,12 +604,13 @@ async fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
     store.close_streams("execution")?;
     assert!(store.streams_closed("execution")?);
     let saved = store.cut("execution")?.frontier;
-    assert!(store.sample_batch("execution", &fixture::samples(1)).is_err());
+    assert!(store.append_samples("execution", &fixture::samples(1)).await.is_err());
     drop(finite);
     drop(store);
     attached.close().await?;
     let (reopened, _attached) = Store::open_attached(root.path()).await?;
     assert_eq!(reopened.cut("execution")?.frontier, saved);
+    assert_eq!(reopened.tally().borrow().samples, 1034);
     Ok(())
 }
 #[tokio::test(flavor = "multi_thread")]
@@ -682,12 +677,12 @@ async fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Res
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let rows = fixture::samples(65_536);
-    store.sample_batch("execution", &rows)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &rows).await?;
+    store.flush().await?;
     drop(store);
     attached.close().await?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
-    store.sample_batch("execution", &fixture::samples(4096))?;
+    store.append_samples("execution", &fixture::samples(4096)).await?;
     store.close_streams("execution")?;
     store
         .close(
@@ -705,9 +700,12 @@ async fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Res
     let mut zip = ZipArchive::new(Cursor::new(archive))?;
     let mut copied = Vec::new();
     zip.by_name("telemetry/readings.arrow")?.read_to_end(&mut copied)?;
-    let file = fs::read_dir(root.path().join("telemetry"))?.next().unwrap()?.path();
-    let source = fs::read(file)?;
-    assert_eq!(copied, source);
+    // The Archive Copies the Stream as One Arrow File in the Export Layout.
+    let source = copied;
+    let exported = arrow_ipc::reader::FileReader::try_new(Cursor::new(source.clone()), None)?
+        .map(|batch| batch.map(|batch| batch.num_rows()))
+        .sum::<result::Result<usize, _>>()?;
+    assert_eq!(exported, 65_536 + 4096);
     let manifest: serde_json::Value = serde_json::from_reader(zip.by_name("manifest.json")?)?;
     assert_eq!(
         manifest["entries"].as_array().unwrap().iter().find(|entry| entry["path"] == "telemetry/readings.arrow").unwrap()["size"],
@@ -740,9 +738,9 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     }
 
     // Declare an Optional Measurement So Rows Can Miss It
-    let open = async || -> Result<(tempfile::TempDir, Store)> {
+    let open = async || -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
         let root = tempfile::tempdir()?;
-        let (store, _attached) = Store::open_attached(root.path()).await?;
+        let (store, attached) = Store::open_attached(root.path()).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -751,7 +749,7 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
         execution.catalog = catalog.encode_to_vec();
         store.create(&execution)?;
         store.open_stream("execution", "readings")?;
-        Ok((root, store))
+        Ok(((root, attached), store))
     };
     let rows = (0..4000usize)
         .map(|index| {
@@ -772,24 +770,22 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
         })
         .collect::<Vec<_>>();
 
-    // Save Uneven Flushes, Then Read Live With the Last Rows Still Pending
+    // Save Uneven Flushes, So Saved Statistics Cover Only Part of the Rows
     let (_incremental, live) = open().await?;
-    for chunk in [&rows[..700], &rows[700..1901], &rows[1901..3500]] {
-        live.sample_batch("execution", chunk)?;
-        live.flush_samples()?;
+    for chunk in [&rows[..700], &rows[700..1901], &rows[1901..3500], &rows[3500..]] {
+        live.append_samples("execution", chunk).await?;
+        live.flush().await?;
     }
-    live.sample_batch("execution", &rows[3500..])?;
-    let (reader, _cancellation) = live.live_read_session()?;
+    let (reader, _cancellation) = live.read_session()?;
     let through = reader.accepted_frontier("execution")?;
-    assert!(through > reader.metadata("execution")?.frontier);
 
     // Save the Same Rows at Once, and Read Them Again Without Their Saved Statistics
     let (whole_root, whole) = open().await?;
-    whole.sample_batch("execution", &rows)?;
-    whole.flush_samples()?;
+    whole.append_samples("execution", &rows).await?;
+    whole.flush().await?;
     let window = NumericWindow {
         bins: NonZeroUsize::new(64).unwrap(),
-        ..numeric(through)
+        ..numeric_at(through)
     };
     let bounds = |store: &Store| store.numeric_bounds("execution", "readings", "value", through);
     let incremental =
@@ -800,8 +796,8 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     // An Open Execution's Full-History Median Waits for the Seal; Ranking Its Rows Gives the Exact Median
     assert_eq!((once.1.median.as_ref(), once.2.statistics.as_ref().unwrap().median.as_ref()), (None, None));
     let (sealed_root, sealed) = open().await?;
-    sealed.sample_batch("execution", &rows)?;
-    sealed.flush_samples()?;
+    sealed.append_samples("execution", &rows).await?;
+    sealed.flush().await?;
     sealed.close_streams("execution")?;
     sealed.close("execution", Termination::Completed, Default::default()).await?;
     sealed.seal("execution", Default::default())?;
@@ -820,13 +816,12 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     );
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
-    assert_eq!(Store::open(sealed_root.path())?.series_summary(&window)?.median, median);
-    Connection::open(whole_root.path().join("storage.sqlite3"))?.execute("DELETE FROM telemetry_previews", [])?;
+    assert_eq!(Store::open(sealed_root.0.path())?.series_summary(&window)?.median, median);
+
+    // Without Saved Previews, a Whole-Stream Read Rebuilds Them From the Rows and Answers the Same.
+    Connection::open(whole_root.0.path().join("storage.sqlite3"))?.execute("DELETE FROM stream_previews", [])?;
     let (reader, _cancellation) = whole.read_session()?;
-    let (mut summary, mut histogram) = (reader.series_summary(&window)?, reader.histogram_window(window, 24)?);
-    assert_eq!((summary.median.take(), histogram.statistics.as_mut().unwrap().median.take()), (median.clone(), median.clone()));
-    assert_eq!(median, reader.numeric_statistics(&window)?.median);
-    assert_eq!((bounds(&reader)?, summary, histogram), (once.0, once.1, once.2));
+    assert_eq!((bounds(&reader)?, reader.series_summary(&window)?, reader.histogram_window(window, 24)?), (once.0, once.1, once.2));
 
     // Missing, NaN and Infinite Values Are Missing Measurements Everywhere
     let finite = rows.iter().filter(|row| Reading::decode(row.row.as_slice()).unwrap().value.is_some_and(f64::is_finite)).count();
@@ -853,11 +848,11 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
             _ => Some(((index * 7919) % 1009) as f64 * 0.25 - 100.0),
         })
         .collect::<Vec<_>>();
-    let open = async |query_bytes: usize| -> Result<(tempfile::TempDir, Store)> {
+    let open = async |query_bytes: usize| -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
         let root = tempfile::tempdir()?;
         let mut settings = storage_defaults();
         settings.query_bytes = NonZeroUsize::new(query_bytes).unwrap();
-        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
+        let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -878,10 +873,10 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
             })
             .collect::<Vec<_>>();
         for chunk in rows.chunks(1500) {
-            store.sample_batch("execution", chunk)?;
-            store.flush_samples()?;
+            store.append_samples("execution", chunk).await?;
+            store.flush().await?;
         }
-        Ok((root, store))
+        Ok(((root, attached), store))
     };
 
     // The Library Summarizes the Window's Finite Values in Row Order
@@ -957,8 +952,8 @@ async fn integer_document_medians_preserve_exact_values() -> Result<()> {
             let value = if signed { (-(magnitude as i64)) as u64 } else { magnitude };
             sample.row = Row { value, label: "large".into() }.encode_to_vec();
         }
-        store.sample_batch("execution", &samples)?;
-        store.flush_samples()?;
+        store.append_samples("execution", &samples).await?;
+        store.flush().await?;
         let input = FieldReference::new("readings").field("value");
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
@@ -973,7 +968,7 @@ async fn integer_document_medians_preserve_exact_values() -> Result<()> {
         assert_eq!(store.document_value(&cut, &expression)?.kind, Some(expected));
 
         // An Even Selection Keeps Its Fractional Midpoint Exact.
-        let held = ExecutionCut { frontier: 2, ..cut };
+        let held = ExecutionCut { frontier: BASE + 2, ..cut };
         let expected = value::Kind::Exact(ExactNumber {
             negative: signed,
             numerator: (u128::from(base) * 2 + 1).to_string(),
@@ -1018,8 +1013,8 @@ async fn statistics_medians_match_native_integer_medians() -> Result<()> {
             let value = if signed { (-(magnitude as i64)) as u64 } else { magnitude };
             sample.row = Row { value, label: "large".into() }.encode_to_vec();
         }
-        store.sample_batch("execution", &samples)?;
-        store.flush_samples()?;
+        store.append_samples("execution", &samples).await?;
+        store.flush().await?;
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
                 input: Some(Box::new(FieldReference::new("readings").field("value"))),
@@ -1029,14 +1024,15 @@ async fn statistics_medians_match_native_integer_medians() -> Result<()> {
             ..Default::default()
         };
         // A Partial Window Ranks Exactly; the Open Stream's Whole History Is Estimated From Its Histogram Within One Fine Bin.
-        for through in [2, 3] {
+        for rows in [2, 3] {
+            let through = BASE + rows;
             let cut = ExecutionCut {
                 frontier: through,
                 ..store.cut("execution")?
             };
             let expected = store.document_value(&cut, &expression)?;
-            let median = store.numeric_statistics(&numeric(through))?.median;
-            if through == 2 {
+            let median = store.numeric_statistics(&numeric_at(through))?.median;
+            if rows == 2 {
                 assert_eq!(median, Some(expected));
                 continue;
             }
@@ -1060,8 +1056,8 @@ async fn large_integer_numeric_statistics_use_library_statistics() -> Result<()>
     for (sample, value) in samples.iter_mut().zip([u64::MAX, u64::MAX - 2, u64::MAX - 1]) {
         sample.row = Row { value, label: "large".into() }.encode_to_vec();
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let statistics = store.numeric_statistics(&numeric(3))?;
     assert_eq!(statistics.count, 3);
     assert_eq!(statistics.stddev, 0.0);
@@ -1085,8 +1081,8 @@ async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() ->
             }
             .encode_to_vec();
         }
-        store.sample_batch("execution", &samples)?;
-        store.flush_samples()?;
+        store.append_samples("execution", &samples).await?;
+        store.flush().await?;
     }
     let (store, _attached) = Store::open_attached(root.path()).await?;
     for kind in [value::Kind::Integer(-(base as i64)), value::Kind::UnsignedInteger(base)] {
@@ -1205,26 +1201,6 @@ async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() ->
     assert_eq!(&store.document_value(&store.cut("execution")?, &expression)?, sum);
     Ok(())
 }
-#[tokio::test(start_paused = true)]
-async fn configured_clock_flushes_without_waiting_for_wall_time() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let mut settings = storage_defaults();
-    settings.flush_rows = NonZeroUsize::new(10).unwrap();
-    let interval = settings.flush_interval;
-    let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
-    store.create(&fixture::execution())?;
-    store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(3))?;
-    assert_eq!(store.cut("execution")?.frontier, 0);
-    task::yield_now().await;
-    time::advance(interval).await;
-    let mut changes = store.subscribe();
-    while store.cut("execution")?.frontier < 3 {
-        changes.changed().await.unwrap();
-    }
-    store.shutdown_samples().await?;
-    Ok(())
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
@@ -1302,8 +1278,8 @@ async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()
     for (row, time) in rows.iter_mut().zip([1_000_000_000, 5_000_000_000, 9_000_000_000]) {
         row.source_ns = time;
     }
-    store.sample_batch("execution", &rows)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &rows).await?;
+    store.flush().await?;
     let expression = DataExpression {
         kind: Some(data_expression::Kind::Transform(Box::new(TransformExpression {
             input: Some(Box::new(DataExpression {
@@ -1330,7 +1306,7 @@ async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()
     let Some(data_expression::Kind::Stream(field)) = &selected.request.y_expressions[0].kind else { unreachable!() };
     let statistics = reader.numeric_statistics(&NumericWindow {
         field: &field.field,
-        ..numeric(cut.frontier)
+        ..numeric_at(cut.frontier)
     })?;
     assert_eq!(statistics.count, 2);
     assert_eq!(statistics.mean.unwrap().kind, Some(value::Kind::Number(2.0)));
@@ -1349,7 +1325,7 @@ async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()
         NumericWindow {
             stream: "",
             field: &field.field,
-            ..numeric(cut.frontier)
+            ..numeric_at(cut.frontier)
         },
         2,
     )?;
@@ -1412,7 +1388,7 @@ async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &samples)?;
+        store.append_samples("execution", &samples).await?;
         store
             .append(
                 "execution",
@@ -1500,9 +1476,9 @@ async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> R
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &samples)?;
+        store.append_samples("execution", &samples).await?;
     }
-    store.flush_samples()?;
+    store.flush().await?;
     for source_ns in [0, 499_999, 999_999, 1_000_000] {
         store
             .append(
@@ -1600,12 +1576,12 @@ async fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result
     for (sample, value) in rows.iter_mut().zip(&values) {
         sample.row = value.encode_to_vec();
     }
-    store.sample_batch("execution", &rows)?;
+    store.append_samples("execution", &rows).await?;
     store.close_streams("execution")?;
     drop(store);
     attached.close().await?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
-    let rows = store.sample_page("execution", "readings", 0, 2, NonZeroUsize::new(2).unwrap())?;
+    let rows = store.sample_page("execution", "readings", 0, BASE + 2, NonZeroUsize::new(2).unwrap())?;
     let actual = rows.iter().map(|sample| ContainerRow::decode(sample.row.as_slice())).collect::<result::Result<Vec<_>, _>>()?;
     assert_eq!(actual, values);
     Ok(())
@@ -1656,36 +1632,42 @@ async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()>
             .collect::<Vec<_>>()
     };
 
-    // One Batch Row Becomes Three Accepted Samples at Its Start Plus Whole Periods.
+    // One Batch Row Becomes Three Samples at Its Start Plus Whole Periods.
     let first = interval(1_000, 10, &[7, 8, u64::MAX], &["a", "b", "c"]);
-    assert_eq!(store.sample_interval("execution", "readings", &first, 1)?, 3);
-    let expected = vec![(1, 1, 1_000, 7, "a".to_owned()), (2, 2, 1_010, 8, "b".to_owned()), (3, 3, 1_020, u64::MAX, "c".to_owned())];
-    assert_eq!(observed(store.live_sample_window(window(0))?), expected);
-    assert_eq!(store.cut("execution")?.frontier, 0);
+    assert_eq!(store.append_interval("execution", "readings", &first, 1).await?, 3);
+    store.flush().await?;
+    let base = store.accepted_frontier("execution")? - 3;
+    let expected = vec![
+        (base + 1, 1, 1_000, 7, "a".to_owned()),
+        (base + 2, 2, 1_010, 8, "b".to_owned()),
+        (base + 3, 3, 1_020, u64::MAX, "c".to_owned()),
+    ];
+    assert_eq!(observed(store.sample_window(window(base + 3))?), expected);
 
     // A Malformed Batch Admits Nothing; the Next Batch Continues Positions and Sequence.
     let short = interval(1_030, 10, &[9, 10], &["d"]);
-    assert!(store.sample_interval("execution", "readings", &short, 4).is_err());
-    assert_eq!(store.accepted_frontier("execution")?, 3);
+    assert!(store.append_interval("execution", "readings", &short, 4).await.is_err());
+    store.flush().await?;
+    assert_eq!(store.accepted_frontier("execution")?, base + 3);
     let second = interval(1_030, 10, &[9, 10], &["d", "e"]);
-    assert_eq!(store.sample_interval("execution", "readings", &second, 4)?, 2);
+    assert_eq!(store.append_interval("execution", "readings", &second, 4).await?, 2);
 
-    // Flushed Rows Read Back Unchanged Across Reopening.
-    store.flush_samples()?;
+    // Saved Rows Read Back Unchanged Across Reopening.
+    store.flush().await?;
     let saved = store.cut("execution")?.frontier;
-    assert_eq!(saved, 5);
+    assert_eq!(saved, base + 5);
     drop(store);
     attached.close().await?;
     let (reopened, _attached) = Store::open_attached(root.path()).await?;
     let mut expected = expected;
-    expected.push((4, 4, 1_030, 9, "d".to_owned()));
-    expected.push((5, 5, 1_040, 10, "e".to_owned()));
+    expected.push((base + 4, 4, 1_030, 9, "d".to_owned()));
+    expected.push((base + 5, 5, 1_040, 10, "e".to_owned()));
     assert_eq!(observed(reopened.sample_window(window(saved))?), expected);
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<()> {
+async fn interval_batches_of_many_streams_keep_every_sample() -> Result<()> {
     let root = tempfile::tempdir()?;
     let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
@@ -1706,9 +1688,9 @@ async fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<(
         let stream = format!("level.stream_{index:03}");
         store.open_stream("execution", &stream)?;
         let payload = interval(index * 1_000, 1_000, &values, &labels);
-        assert_eq!(store.sample_interval("execution", &stream, &payload, 1)?, 20_000);
+        assert_eq!(store.append_interval("execution", &stream, &payload, 1).await?, 20_000);
     }
-    store.flush_samples()?;
+    store.flush().await?;
     assert_eq!(store.read("execution")?.samples.len(), 128 * 20_000);
     Ok(())
 }
@@ -1849,8 +1831,8 @@ async fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result
             })
         })
         .collect::<Vec<_>>();
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let window = NumericWindow {
         start_ns: 0,
         end_ns: 499_000_000_000,
@@ -1925,20 +1907,22 @@ async fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories(
         (0, "a", Some(9.0), 10),
         (1, "", Some(9.0), 11),
     ] {
-        store.sample(
-            "execution",
-            Sample {
-                stream: "readings".into(),
-                source_ns: time * 1_000_000_000,
-                row: HeatRow { value, cell, facet: facet.into() }.encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append_samples(
+                "execution",
+                &[Sample {
+                    stream: "readings".into(),
+                    source_ns: time * 1_000_000_000,
+                    row: HeatRow { value, cell, facet: facet.into() }.encode_to_vec(),
+                    ..Default::default()
+                }],
+            )
+            .await?;
     }
-    store.flush_samples()?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let binding = || KindWindow {
-        window: numeric(cut.frontier),
+        window: numeric_at(cut.frontier),
         x: Some("cell"),
         z: None,
         group: Some("facet"),
@@ -1980,7 +1964,7 @@ async fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories(
         KindWindow {
             window: NumericWindow {
                 end_ns: 4_000_000_000,
-                ..numeric(cut.frontier)
+                ..numeric_at(cut.frontier)
             },
             ..binding()
         },
@@ -1993,7 +1977,7 @@ async fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories(
             window: NumericWindow {
                 start_ns: 6_000_000_000,
                 end_ns: 6_000_000_000,
-                ..numeric(cut.frontier)
+                ..numeric_at(cut.frontier)
             },
             ..binding()
         },
@@ -2015,8 +1999,8 @@ async fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() 
     for (index, sample) in samples.iter_mut().enumerate() {
         sample.source_ns = index as i64 * 86_400_000_000_000;
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let source = FieldReference::new("readings");
     let request = PlotRequest {
@@ -2035,15 +2019,11 @@ async fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() 
     };
     let selected = store.plot_selection(&cut, &request)?;
     assert_eq!(store.plot_source_bounds(&cut, 0, cut.frontier)?, Some((0, 5 * 86_400_000_000_000)));
-    assert_eq!(store.plot_source_bounds(&cut, 1, 4)?, Some((86_400_000_000_000, 3 * 86_400_000_000_000)));
+    assert_eq!(store.plot_source_bounds(&cut, BASE + 1, BASE + 4)?, Some((86_400_000_000_000, 3 * 86_400_000_000_000)));
     let Some(data_expression::Kind::Stream(value)) = selected.request.y_expressions[0].kind.as_ref() else { panic!("projected value") };
     let (frame, count, groups) = store.heat_strip_window(
         KindWindow {
-            window: NumericWindow {
-                field: &value.field,
-                through: 5,
-                ..numeric(5)
-            },
+            window: NumericWindow { field: &value.field, ..numeric(5) },
             x: Some("value"),
             z: None,
             group: Some("label"),
@@ -2070,11 +2050,11 @@ async fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> R
         sample.row = Row { value, label: "group".into() }.encode_to_vec();
         sample.source_ns = source_ns;
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let request = || KindWindow {
-        window: numeric(cut.frontier),
+        window: numeric_at(cut.frontier),
         x: Some("label"),
         z: None,
         group: None,
