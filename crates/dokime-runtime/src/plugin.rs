@@ -11,20 +11,20 @@
 
 /* === Modules === */
 
-mod process;
-
 /* === Re-Exports === */
 
 /* === Imports === */
 
 // Standard Library Imports
 use std::{
+    collections::BTreeMap,
+    env,
+    ffi::OsString,
     future::Future,
-    io::{self, ErrorKind},
     num::{NonZeroU32, NonZeroUsize},
-    path::Path,
+    path::{Path, PathBuf},
     pin::Pin,
-    process::{Command, Stdio},
+    process::Command,
     result,
     time::Duration,
 };
@@ -32,22 +32,18 @@ use std::{
 // Third Party Imports
 use harmos_operations::plugins::Delete;
 use harmos_protocol::plugin::instance_client::InstanceClient;
-use harmos_protocol::plugin::{InstanceGetRequest, InstanceGetResponse, InstanceStopRequest};
+use harmos_protocol::plugin::{InstanceGetRequest, InstanceGetResponse};
 use harmos_runtime::bundle::validate_launch;
 use harmos_runtime::operations::ProtobufOperation;
-use harmos_runtime::plugin::grpc::{GrpcPluginPolicy, GrpcPluginSettings, Launches};
-use tokio::time;
+use harmos_runtime::plugin::grpc::{GrpcPluginPolicy, GrpcPluginSettings, Managed, Started, StartupOutput};
 use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
 use crate::{Error, Result};
 use dokime_packaging::project::PluginProject;
 use harmos_protocol::host::{PluginEntry, PluginState};
-use process::OwnedChild;
 
 /* === Constants === */
-
-const PROCESS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 /// The Plugins Operation Timeout: It Bounds a Plugin Connection and a Whole Managed Plugin Teardown.
 pub const PLUGINS_TIMEOUT: Duration = <Delete as ProtobufOperation>::POLICY.timeout;
@@ -95,9 +91,10 @@ pub struct PlacementSettings {
     pub plugin_load: Duration,
 }
 
+/// A Plugin Started by This Process, Such as a Development Server or a Bundle Inspection, on the Library's Managed Launch.
 pub struct PluginProcess {
+    started: Option<Started>,
     endpoint: String,
-    child: OwnedChild,
     remote: bool,
     settings: PlacementSettings,
 }
@@ -115,64 +112,39 @@ impl PluginProcess {
     pub async fn start_with_environment(
         executable: &Path, remote: bool, settings: &PlacementSettings, environment: &[(String, String)],
     ) -> Result<Self> {
-        let project = if executable.is_dir() {
-            Some(PluginProject::read(executable).map_err(|source| Error::Invalid(source.to_string()))?)
-        } else {
-            None
-        };
-        let launch = project.as_ref().and_then(|project| project.manifest.scripts.launch.as_deref());
-        let mut command = match &project {
-            Some(project) => match launch {
+        let mut managed = if executable.is_dir() {
+            let project = PluginProject::read(executable).map_err(|source| Error::Invalid(source.to_string()))?;
+            match project.manifest.scripts.launch.as_deref() {
                 Some(launch) => {
                     project.validate_inputs().map_err(|source| Error::Invalid(source.to_string()))?;
-                    Self::command(project, launch)?
+                    Self::managed(&project, launch)?
                 }
-                None => {
-                    let executable = project.executable().map_err(|source| Error::Invalid(source.to_string()))?;
-                    let mut command = crate::process::command(executable);
-                    command.current_dir(&project.root);
-                    command
-                }
-            },
-            None => crate::process::command(executable),
-        };
-        // The Library's Launch Credentials Make the Plugin Announce Its Bound Listener.
-        let launches = Launches::new();
-        let mut launch =
-            launches.reserve(command.get_program().to_string_lossy()).await.map_err(|source| Error::Invalid(source.to_string()))?;
-        command.envs(environment.iter().cloned());
-        command.envs(launch.environment());
-        command.env_remove("UV_PROJECT_ENVIRONMENT");
-        let program = command.get_program().to_string_lossy().into_owned();
-        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::inherit());
-        let mut child = OwnedChild::spawn(command).map_err(|source| {
-            if source.kind() == ErrorKind::NotFound {
-                Error::Invalid(format!("Start Plugin: Install {program} and Put It on PATH, or Correct dokime.toml, Then Retry"))
-            } else {
-                Error::Io(source)
+                None => Managed {
+                    executable: project.executable().map_err(|source| Error::Invalid(source.to_string()))?,
+                    arguments: Vec::new(),
+                    directory: Some(project.root.clone()),
+                    environment: BTreeMap::new(),
+                },
             }
-        })?;
-        let exited = async {
-            loop {
-                if let Some(status) = child.0.try_wait()? {
-                    return Ok::<_, io::Error>(status);
-                }
-                time::sleep(PROCESS_POLL_INTERVAL).await;
+        } else {
+            Managed {
+                executable: executable.to_path_buf(),
+                arguments: Vec::new(),
+                directory: None,
+                environment: BTreeMap::new(),
             }
         };
-        let announced = time::timeout(settings.plugin_load, async {
-            tokio::select! {
-                address = launch.announced() => address.map_err(|source| Error::Invalid(format!("Start Plugin: {source}"))),
-                status = exited => Err(Error::Invalid(format!("Start Plugin: It Exited With {}; Check Its Startup Logs", status?))),
-            }
-        })
-        .await;
-        launches.shutdown().await;
-        let address =
-            announced.map_err(|_| Error::Invalid("Start Plugin: It Did Not Announce Its Listener; Check Its Startup Logs".into()))??;
+        // A Project Launcher Such as `uv run` Uses the Plugin Project's Own Environment, Not the One Dokime Runs In.
+        managed.environment.insert("UV_PROJECT_ENVIRONMENT".into(), None);
+        managed.environment.extend(environment.iter().map(|(name, value)| (name.into(), Some(value.into()))));
+        let owner = managed.executable.display().to_string();
+        let started = managed
+            .start(&owner, StartupOutput::default(), settings.plugin_load, STOP_GRACE)
+            .await
+            .map_err(|source| Error::Invalid(format!("Start Plugin: {source}")))?;
         Ok(Self {
-            endpoint: format!("http://{address}"),
-            child,
+            endpoint: started.endpoint().to_owned(),
+            started: Some(started),
             remote,
             settings: settings.clone(),
         })
@@ -189,6 +161,24 @@ impl PluginProcess {
         command.args(&arguments[1..]).current_dir(&project.root).env_remove("UV_PROJECT_ENVIRONMENT");
         Ok(command)
     }
+    /// The Project's Launch Command as a Managed Placement: a Bare Program Is Found on PATH.
+    fn managed(project: &PluginProject, arguments: &[String]) -> Result<Managed> {
+        validate_launch(arguments).map_err(|source| Error::Invalid(source.to_string()))?;
+        let program = &arguments[0];
+        let executable = if program.contains(['/', '\\']) {
+            project.path(Path::new(program)).map_err(|source| Error::Invalid(source.to_string()))?
+        } else {
+            on_path(program).ok_or_else(|| {
+                Error::Invalid(format!("Start Plugin: Install {program} and Put It on PATH, or Correct dokime.toml, Then Retry"))
+            })?
+        };
+        Ok(Managed {
+            executable,
+            arguments: arguments[1..].iter().map(OsString::from).collect(),
+            directory: Some(project.root.clone()),
+            environment: BTreeMap::new(),
+        })
+    }
     pub async fn describe(&self) -> Result<InstanceGetResponse> {
         describe_plugin(&self.endpoint, &self.settings).await
     }
@@ -196,40 +186,15 @@ impl PluginProcess {
         &self.endpoint
     }
     pub fn id(&self) -> u32 {
-        self.child.0.id()
+        self.started.as_ref().and_then(Started::id).unwrap_or_default()
     }
+    /// Stop the Plugin, Then Reap Its Process Tree; a Plugin Serving Remote Placements Is Killed Once Stop Returns.
     pub async fn close(&mut self) -> Result<()> {
-        if self.child.0.try_wait()?.is_some() {
+        let Some(started) = self.started.take() else {
             return Ok(());
-        }
-        let stopped = time::timeout(STOP_GRACE, async {
-            let mut client = connect(&self.endpoint, &self.settings).await?;
-            client.stop(InstanceStopRequest { reason: "Host Removed the Entry".into() }).await?;
-            Ok::<(), Error>(())
-        })
-        .await;
-        let force = self.remote || !matches!(stopped, Ok(Ok(_)));
-        if force && self.child.0.try_wait()?.is_none() {
-            self.child.kill()?;
-        }
-        let exited = async {
-            loop {
-                if self.child.0.try_wait()?.is_some() {
-                    return Ok::<(), io::Error>(());
-                }
-                time::sleep(PROCESS_POLL_INTERVAL).await;
-            }
         };
-        match time::timeout(STOP_GRACE, exited).await {
-            Ok(status) => {
-                status?;
-            }
-            Err(_) => {
-                self.child.kill()?;
-                self.child.0.wait()?;
-            }
-        }
-        Ok(())
+        let exit = if self.remote { Duration::ZERO } else { STOP_GRACE };
+        started.close(exit, STOP_GRACE).await.map_err(|source| Error::Invalid(format!("Close Plugin: {source}")))
     }
 }
 
@@ -282,6 +247,14 @@ pub fn plugin_settings(placement: &PlacementSettings) -> GrpcPluginSettings {
 }
 
 /* === Private Functions === */
+
+/// The First Executable Named `program` in a PATH Directory.
+fn on_path(program: &str) -> Option<PathBuf> {
+    let names = [OsString::from(program), OsString::from(format!("{program}{}", env::consts::EXE_SUFFIX))];
+    env::split_paths(&env::var_os("PATH")?)
+        .flat_map(|directory| names.iter().map(move |name| directory.join(name)))
+        .find(|path| path.is_file())
+}
 
 async fn connect(endpoint: &str, settings: &PlacementSettings) -> Result<InstanceClient<Channel>> {
     let endpoint = Endpoint::from_shared(endpoint.to_owned())

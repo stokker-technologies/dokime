@@ -81,10 +81,14 @@ pub(super) async fn start(
 ) -> Result<Server> {
     // Resolve Every Environment Read Before the Host Starts
     let environment = crate::environment::Environment::read(env_file)?;
-    let filter = EnvFilter::builder()
+    let mut filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::INFO.into())
         .parse(environment.get("RUST_LOG").unwrap_or_default())
         .map_err(|error| Error::Invalid(format!("Configure Diagnostic Logging: {error}")))?;
+    if console {
+        // A Console Shows What Plugins Started From It Write to Standard Error, Such as a Development Plugin's Traceback.
+        filter = filter.add_directive("harmos::plugin::stderr=debug".parse().expect("valid plugin output directive"));
+    }
     let endpoint = endpoint.ok_or_else(|| Error::Invalid("Supply --endpoint HOST:PORT or Configure endpoint".into()))?;
     let endpoint = endpoint.strip_prefix("http://").unwrap_or(&endpoint).parse()?;
     let server = Box::pin(services::serve(endpoint, storage, settings.host(controlled_clock)?, settings.services())).await?;
