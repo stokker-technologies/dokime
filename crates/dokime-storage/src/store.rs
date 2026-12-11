@@ -65,6 +65,8 @@ pub(crate) const FORMAT_VERSION: i32 = 9;
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
+/// Bytes a WAL Keeps After a Checkpoint; Without It a Burst of Writes Leaves a WAL That Size Until Close Checkpoints It.
+pub(crate) const WAL_LIMIT: u64 = 64 << 20;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 /// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
@@ -217,7 +219,9 @@ impl Store {
             crate::backend::create_layout(&connection)?;
             connection.execute_batch("COMMIT")?;
         }
-        connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
+        connection.execute_batch(&format!(
+            "PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL; PRAGMA journal_size_limit={WAL_LIMIT};"
+        ))?;
         // Empty the Folder Instead of Replacing It: Windows Keeps a Deleted Folder's Name Until Its Delete Completes.
         let spill = root.join(SPILL);
         fs::create_dir_all(&spill)?;
