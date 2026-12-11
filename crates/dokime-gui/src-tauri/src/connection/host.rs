@@ -47,16 +47,16 @@ use tonic::{Code, Request, Status, transport::Endpoint};
 use dokime_client_internal::BackendOverviewGetOptions;
 use dokime_client_internal::OperationsListOptions;
 use dokime_client_internal::StatusGetOptions;
-use dokime_client_internal::host::plugin_placement;
 use dokime_sdk::StorageTransferSettings;
+use harmos_protocol::host::plugin_placement;
 
 use super::ConnectionTarget;
-use dokime_client_internal::host::PluginEntry;
-use dokime_client_internal::host::{PluginManaged, PluginPlacement, PluginState, PluginValue};
 use dokime_client_internal::{CallOptions, FilesDeleteOptions, PluginsCreateOptions, PluginsDeleteOptions, PluginsListOptions};
 use dokime_client_internal::{PluginsGetOptions, PluginsWatchOptions};
 use dokime_client_internal::{PluginsReplaceOptions, PluginsSetOptions};
 use dokime_sdk::FileReference;
+use harmos_protocol::host::PluginEntry;
+use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue};
 
 use dokime_runtime::{HostSettings, services};
 
@@ -459,7 +459,7 @@ impl Session {
     }
 
     pub(crate) async fn observe_plugins(&self) -> Result<(), Error> {
-        use dokime_client_internal::host::{plugin_change, plugins_watch_response};
+        use harmos_protocol::host::{plugin_change, plugins_watch_response};
         let observer = self.clone();
         let options = PluginsWatchOptions {
             context: self.call_options()?,
@@ -913,7 +913,7 @@ pub(super) fn validate_local(endpoint: &str) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::{log_failure, log_plugin_failure};
-    use dokime_client_internal::host::PluginEntry;
+    use harmos_protocol::host::PluginEntry;
     use harmos_protocol::model::Failure;
     use std::collections::HashMap;
     use std::{

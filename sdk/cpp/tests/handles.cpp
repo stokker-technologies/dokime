@@ -29,17 +29,17 @@
 #include "dokime/host/v1/prompts.grpc.pb.h"
 #include "dokime/host/v1/prompts/answers.grpc.pb.h"
 
-using dokime::host::v1::PLUGIN_STATE_CONNECTING;
-using dokime::host::v1::PLUGIN_STATE_READY;
-using dokime::host::v1::PluginEntry;
+using harmos::host::v1::PLUGIN_STATE_CONNECTING;
+using harmos::host::v1::PLUGIN_STATE_READY;
+using harmos::host::v1::PluginEntry;
 using dokime::host::v1::PluginsCreateRequest;
-using dokime::host::v1::PluginsCreateResponse;
-using dokime::host::v1::PluginsDeleteRequest;
-using dokime::host::v1::PluginsDeleteResponse;
-using dokime::host::v1::PluginsGetRequest;
-using dokime::host::v1::PluginsGetResponse;
-using dokime::host::v1::PluginsWatchRequest;
-using dokime::host::v1::PluginsWatchResponse;
+using harmos::host::v1::PluginsCreateResponse;
+using harmos::host::v1::PluginsDeleteRequest;
+using harmos::host::v1::PluginsDeleteResponse;
+using harmos::host::v1::PluginsGetRequest;
+using harmos::host::v1::PluginsGetResponse;
+using harmos::host::v1::PluginsWatchRequest;
+using harmos::host::v1::PluginsWatchResponse;
 using grpc::ServerBuilder;
 using grpc::ServerContext;
 using grpc::ServerWriter;

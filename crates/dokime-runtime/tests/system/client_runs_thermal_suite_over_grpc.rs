@@ -54,7 +54,7 @@ use std::path::Path;
 use std::process::Stdio;
 
 // Third Party Imports
-use dokime_protocol::host::plugin_placement;
+use harmos_protocol::host::plugin_placement;
 use prost_reflect::DescriptorPool;
 use prost_reflect::DynamicMessage;
 use prost_types::Timestamp;
@@ -87,16 +87,16 @@ use dokime_client_internal::ReportState;
 use dokime_client_internal::ReportSubject;
 use dokime_client_internal::ReportsCreateOptions;
 use dokime_client_internal::ResultStatus;
-use dokime_client_internal::host::PluginPlacement;
-use dokime_client_internal::host::PluginRemote;
-use dokime_client_internal::host::PluginValue;
-use dokime_protocol::host::PluginState;
 use dokime_protocol::host::evidence::sample_row;
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::report_subject;
 use dokime_protocol::model::value;
 use dokime_runtime::PluginProcess;
 use dokime_runtime::process;
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginRemote;
+use harmos_protocol::host::PluginState;
+use harmos_protocol::host::PluginValue;
 
 /* === Constants === */
 

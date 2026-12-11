@@ -21,7 +21,7 @@ use std::error::Error;
 use std::io::{Cursor, Read};
 
 // Third Party Imports
-use dokime_protocol::host::{PluginState, plugin_placement};
+use harmos_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::FileMetadata;
 use harmos_protocol::model::PageRequest;
 use sha2::Digest;
@@ -45,9 +45,6 @@ use dokime_client_internal::FilesUploadsCreateOptions;
 use dokime_client_internal::FilesUploadsPublishOptions;
 use dokime_client_internal::FilesUploadsResumeOptions;
 use dokime_client_internal::FilesWatchOptions;
-use dokime_client_internal::host::PluginPlacement;
-use dokime_client_internal::host::PluginRemote;
-use dokime_client_internal::host::PluginValue;
 use dokime_protocol::host::FilesDeleteRequest;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence_subject;
@@ -55,6 +52,9 @@ use dokime_protocol::model::{Metadata, Value, value};
 use dokime_runtime::Host;
 use dokime_runtime::PluginProcess;
 use dokime_storage::CONTENT_CHUNK_BYTES;
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginRemote;
+use harmos_protocol::host::PluginValue;
 
 /* === Constants === */
 

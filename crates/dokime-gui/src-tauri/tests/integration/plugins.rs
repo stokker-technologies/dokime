@@ -23,9 +23,9 @@ use std::error::Error;
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use dokime_client_internal::host::{PluginEntry, PluginState, plugin_placement};
 use dokime_gui::connection::host::{Connection, Session};
 use dokime_sdk::{FileMetadata, FileReference};
+use harmos_protocol::host::{PluginEntry, PluginState, plugin_placement};
 use harmos_runtime::bundle::Manifest;
 
 /* === Constants === */

@@ -7,6 +7,27 @@ using Dokime.Clients.PluginsResources;
 using Google.Protobuf;
 using Grpc.Core;
 using Harmos;
+using PluginChange = Harmos.Clients.PluginChange;
+using PluginEntry = Harmos.Clients.PluginEntry;
+using PluginSnapshot = Harmos.Clients.PluginSnapshot;
+using PluginState = Harmos.Clients.PluginState;
+using PluginsCreateResponse = Harmos.Clients.PluginsCreateResponse;
+using PluginsDeleteRequest = Harmos.Clients.PluginsDeleteRequest;
+using PluginsDeleteResponse = Harmos.Clients.PluginsDeleteResponse;
+using PluginsGetRequest = Harmos.Clients.PluginsGetRequest;
+using PluginsGetResponse = Harmos.Clients.PluginsGetResponse;
+using PluginsListRequest = Harmos.Clients.PluginsListRequest;
+using PluginsListResponse = Harmos.Clients.PluginsListResponse;
+using PluginsReplaceRequest = Harmos.Clients.PluginsReplaceRequest;
+using PluginsReplaceResponse = Harmos.Clients.PluginsReplaceResponse;
+using PluginsRestartRequest = Harmos.Clients.PluginsRestartRequest;
+using PluginsRestartResponse = Harmos.Clients.PluginsRestartResponse;
+using PluginsSetRequest = Harmos.Clients.PluginsSetRequest;
+using PluginsSetResponse = Harmos.Clients.PluginsSetResponse;
+using PluginsWatchRequest = Harmos.Clients.PluginsWatchRequest;
+using PluginsWatchResponse = Harmos.Clients.PluginsWatchResponse;
+using SettingsListRequest = Harmos.Clients.SettingsListRequest;
+using SettingsListResponse = Harmos.Clients.SettingsListResponse;
 
 namespace Stories.Support;
 
@@ -127,10 +148,10 @@ internal sealed class FakeBackend : CallInvoker
     }
     if (method == "/dokime.host.v1.plugins.Settings/List" && request is SettingsListRequest)
       return new SettingsListResponse { Value = settings.Clone(), Revision = ByteString.CopyFromUtf8("settings-revision") };
-    if (method == "/dokime.host.v1.plugins.Settings/Set" && request is Dokime.Clients.PluginsResources.SettingsSetRequest updatedSettings)
+    if (method == "/dokime.host.v1.plugins.Settings/Set" && request is Harmos.Clients.SettingsSetRequest updatedSettings)
     {
       settings = updatedSettings.Value.Clone();
-      return new Dokime.Clients.PluginsResources.SettingsSetResponse { Value = settings.Clone(), Revision = ByteString.CopyFromUtf8("settings-revision") };
+      return new Harmos.Clients.SettingsSetResponse { Value = settings.Clone(), Revision = ByteString.CopyFromUtf8("settings-revision") };
     }
     if (method == "/dokime.host.v1.Plugins/Delete" && request is PluginsDeleteRequest deletedPlugin)
     {

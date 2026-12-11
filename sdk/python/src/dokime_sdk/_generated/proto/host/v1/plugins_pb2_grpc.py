@@ -5,6 +5,7 @@ import grpc.experimental
 import warnings
 
 from dokime_sdk._generated.proto.host.v1 import plugins_pb2 as dokime_dot_host_dot_v1_dot_plugins__pb2
+from harmos._generated.proto.host.v1 import plugins_pb2 as harmos_dot_host_dot_v1_dot_plugins__pb2
 
 GRPC_GENERATED_VERSION = '1.85.1'
 GRPC_VERSION = grpc.__version__
@@ -29,7 +30,7 @@ if _version_not_supported:
 class PluginsStub:
     """=== Services === //
 
-    Owns product plugin registry and activation policy; library facilities do not provide administration routes.
+    Exposes the library plugin registry to product clients; Create adds the product's SDK admission and remote reuse policy.
     """
 
     def __init__(self, channel):
@@ -40,103 +41,103 @@ class PluginsStub:
         """
         self.Get = channel.unary_unary(
                 '/dokime.host.v1.Plugins/Get',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsGetRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsGetResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsGetRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsGetResponse.FromString,
                 _registered_method=True)
         self.List = channel.unary_unary(
                 '/dokime.host.v1.Plugins/List',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsListRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsListResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsListRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsListResponse.FromString,
                 _registered_method=True)
         self.Watch = channel.unary_stream(
                 '/dokime.host.v1.Plugins/Watch',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchResponse.FromString,
                 _registered_method=True)
         self.Create = channel.unary_unary(
                 '/dokime.host.v1.Plugins/Create',
                 request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateResponse.FromString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateResponse.FromString,
                 _registered_method=True)
         self.Set = channel.unary_unary(
                 '/dokime.host.v1.Plugins/Set',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsSetRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsSetResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsSetRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsSetResponse.FromString,
                 _registered_method=True)
         self.Delete = channel.unary_unary(
                 '/dokime.host.v1.Plugins/Delete',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteResponse.FromString,
                 _registered_method=True)
         self.Restart = channel.unary_unary(
                 '/dokime.host.v1.Plugins/Restart',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
                 _registered_method=True)
         self.Replace = channel.unary_unary(
                 '/dokime.host.v1.Plugins/Replace',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
                 _registered_method=True)
 
 
 class PluginsServicer:
     """=== Services === //
 
-    Owns product plugin registry and activation policy; library facilities do not provide administration routes.
+    Exposes the library plugin registry to product clients; Create adds the product's SDK admission and remote reuse policy.
     """
 
     def Get(self, request, context):
-        """Get the product plugin registry entry; product policy owns admission and durability.
+        """Get one registry entry.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def List(self, request, context):
-        """List the product plugin registry entry; product policy owns admission and durability.
+        """List the registry entries.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Watch(self, request, context):
-        """Watch the product plugin registry entry; product policy owns admission and durability.
+        """Watch the registry entries.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Create(self, request, context):
-        """Create the product plugin registry entry; product policy owns admission and durability.
+        """Create an entry; a remote placement whose name is already registered reuses that entry.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Set(self, request, context):
-        """Set the product plugin registry entry; product policy owns admission and durability.
+        """Set an entry's writable value.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Delete(self, request, context):
-        """Delete the product plugin registry entry; product policy owns admission and durability.
+        """Delete an entry and its installation.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Restart(self, request, context):
-        """Restart the product plugin registry entry; product policy owns admission and durability.
+        """Restart an entry's activation.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def Replace(self, request, context):
-        """Replace the product plugin registry entry; product policy owns admission and durability.
+        """Replace a managed entry's installation.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -147,43 +148,43 @@ def add_PluginsServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Get': grpc.unary_unary_rpc_method_handler(
                     servicer.Get,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsGetRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsGetResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsGetRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsGetResponse.SerializeToString,
             ),
             'List': grpc.unary_unary_rpc_method_handler(
                     servicer.List,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsListRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsListResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsListRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsListResponse.SerializeToString,
             ),
             'Watch': grpc.unary_stream_rpc_method_handler(
                     servicer.Watch,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchResponse.SerializeToString,
             ),
             'Create': grpc.unary_unary_rpc_method_handler(
                     servicer.Create,
                     request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateResponse.SerializeToString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateResponse.SerializeToString,
             ),
             'Set': grpc.unary_unary_rpc_method_handler(
                     servicer.Set,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsSetRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsSetResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsSetRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsSetResponse.SerializeToString,
             ),
             'Delete': grpc.unary_unary_rpc_method_handler(
                     servicer.Delete,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteResponse.SerializeToString,
             ),
             'Restart': grpc.unary_unary_rpc_method_handler(
                     servicer.Restart,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.SerializeToString,
             ),
             'Replace': grpc.unary_unary_rpc_method_handler(
                     servicer.Replace,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -196,7 +197,7 @@ def add_PluginsServicer_to_server(servicer, server):
 class Plugins:
     """=== Services === //
 
-    Owns product plugin registry and activation policy; library facilities do not provide administration routes.
+    Exposes the library plugin registry to product clients; Create adds the product's SDK admission and remote reuse policy.
     """
 
     @staticmethod
@@ -214,8 +215,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/Get',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsGetRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsGetResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsGetRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsGetResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -241,8 +242,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/List',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsListRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsListResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsListRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsListResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -268,8 +269,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/Watch',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsWatchResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -296,7 +297,7 @@ class Plugins:
             target,
             '/dokime.host.v1.Plugins/Create',
             dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsCreateResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -322,8 +323,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/Set',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsSetRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsSetResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsSetRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsSetResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -349,8 +350,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/Delete',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsDeleteResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -376,8 +377,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/Restart',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsRestartResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -403,8 +404,8 @@ class Plugins:
             request,
             target,
             '/dokime.host.v1.Plugins/Replace',
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins__pb2.PluginsReplaceResponse.FromString,
             options,
             channel_credentials,
             insecure,

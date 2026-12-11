@@ -46,29 +46,29 @@ namespace Dokime.Clients.PluginsResources;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.PluginsResources.SettingsListRequest> __Marshaller_dokime_host_v1_plugins_SettingsListRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.PluginsResources.SettingsListRequest.Parser));
+    static readonly grpc::Marshaller<global::Harmos.Clients.SettingsListRequest> __Marshaller_harmos_host_v1_plugins_SettingsListRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.SettingsListRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.PluginsResources.SettingsListResponse> __Marshaller_dokime_host_v1_plugins_SettingsListResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.PluginsResources.SettingsListResponse.Parser));
+    static readonly grpc::Marshaller<global::Harmos.Clients.SettingsListResponse> __Marshaller_harmos_host_v1_plugins_SettingsListResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.SettingsListResponse.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.PluginsResources.SettingsSetRequest> __Marshaller_dokime_host_v1_plugins_SettingsSetRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.PluginsResources.SettingsSetRequest.Parser));
+    static readonly grpc::Marshaller<global::Harmos.Clients.SettingsSetRequest> __Marshaller_harmos_host_v1_plugins_SettingsSetRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.SettingsSetRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.PluginsResources.SettingsSetResponse> __Marshaller_dokime_host_v1_plugins_SettingsSetResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.PluginsResources.SettingsSetResponse.Parser));
+    static readonly grpc::Marshaller<global::Harmos.Clients.SettingsSetResponse> __Marshaller_harmos_host_v1_plugins_SettingsSetResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.SettingsSetResponse.Parser));
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Dokime.Clients.PluginsResources.SettingsListRequest, global::Dokime.Clients.PluginsResources.SettingsListResponse> __Method_List = new grpc::Method<global::Dokime.Clients.PluginsResources.SettingsListRequest, global::Dokime.Clients.PluginsResources.SettingsListResponse>(
+    static readonly grpc::Method<global::Harmos.Clients.SettingsListRequest, global::Harmos.Clients.SettingsListResponse> __Method_List = new grpc::Method<global::Harmos.Clients.SettingsListRequest, global::Harmos.Clients.SettingsListResponse>(
         grpc::MethodType.Unary,
         __ServiceName,
         "List",
-        __Marshaller_dokime_host_v1_plugins_SettingsListRequest,
-        __Marshaller_dokime_host_v1_plugins_SettingsListResponse);
+        __Marshaller_harmos_host_v1_plugins_SettingsListRequest,
+        __Marshaller_harmos_host_v1_plugins_SettingsListResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Dokime.Clients.PluginsResources.SettingsSetRequest, global::Dokime.Clients.PluginsResources.SettingsSetResponse> __Method_Set = new grpc::Method<global::Dokime.Clients.PluginsResources.SettingsSetRequest, global::Dokime.Clients.PluginsResources.SettingsSetResponse>(
+    static readonly grpc::Method<global::Harmos.Clients.SettingsSetRequest, global::Harmos.Clients.SettingsSetResponse> __Method_Set = new grpc::Method<global::Harmos.Clients.SettingsSetRequest, global::Harmos.Clients.SettingsSetResponse>(
         grpc::MethodType.Unary,
         __ServiceName,
         "Set",
-        __Marshaller_dokime_host_v1_plugins_SettingsSetRequest,
-        __Marshaller_dokime_host_v1_plugins_SettingsSetResponse);
+        __Marshaller_harmos_host_v1_plugins_SettingsSetRequest,
+        __Marshaller_harmos_host_v1_plugins_SettingsSetResponse);
 
     /// <summary>Service descriptor</summary>
     public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
@@ -81,13 +81,13 @@ namespace Dokime.Clients.PluginsResources;
     public abstract partial class SettingsBase
     {
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.PluginsResources.SettingsListResponse> List(global::Dokime.Clients.PluginsResources.SettingsListRequest request, grpc::ServerCallContext context)
+      public virtual global::System.Threading.Tasks.Task<global::Harmos.Clients.SettingsListResponse> List(global::Harmos.Clients.SettingsListRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.PluginsResources.SettingsSetResponse> Set(global::Dokime.Clients.PluginsResources.SettingsSetRequest request, grpc::ServerCallContext context)
+      public virtual global::System.Threading.Tasks.Task<global::Harmos.Clients.SettingsSetResponse> Set(global::Harmos.Clients.SettingsSetRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -122,42 +122,42 @@ namespace Dokime.Clients.PluginsResources;
       }
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.PluginsResources.SettingsListResponse List(global::Dokime.Clients.PluginsResources.SettingsListRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      public virtual global::Harmos.Clients.SettingsListResponse List(global::Harmos.Clients.SettingsListRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return List(request, new grpc::CallOptions(headers, deadline, cancellationToken));
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.PluginsResources.SettingsListResponse List(global::Dokime.Clients.PluginsResources.SettingsListRequest request, grpc::CallOptions options)
+      public virtual global::Harmos.Clients.SettingsListResponse List(global::Harmos.Clients.SettingsListRequest request, grpc::CallOptions options)
       {
         return CallInvoker.BlockingUnaryCall(__Method_List, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.PluginsResources.SettingsListResponse> ListAsync(global::Dokime.Clients.PluginsResources.SettingsListRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      public virtual grpc::AsyncUnaryCall<global::Harmos.Clients.SettingsListResponse> ListAsync(global::Harmos.Clients.SettingsListRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return ListAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.PluginsResources.SettingsListResponse> ListAsync(global::Dokime.Clients.PluginsResources.SettingsListRequest request, grpc::CallOptions options)
+      public virtual grpc::AsyncUnaryCall<global::Harmos.Clients.SettingsListResponse> ListAsync(global::Harmos.Clients.SettingsListRequest request, grpc::CallOptions options)
       {
         return CallInvoker.AsyncUnaryCall(__Method_List, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.PluginsResources.SettingsSetResponse Set(global::Dokime.Clients.PluginsResources.SettingsSetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      public virtual global::Harmos.Clients.SettingsSetResponse Set(global::Harmos.Clients.SettingsSetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return Set(request, new grpc::CallOptions(headers, deadline, cancellationToken));
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.PluginsResources.SettingsSetResponse Set(global::Dokime.Clients.PluginsResources.SettingsSetRequest request, grpc::CallOptions options)
+      public virtual global::Harmos.Clients.SettingsSetResponse Set(global::Harmos.Clients.SettingsSetRequest request, grpc::CallOptions options)
       {
         return CallInvoker.BlockingUnaryCall(__Method_Set, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.PluginsResources.SettingsSetResponse> SetAsync(global::Dokime.Clients.PluginsResources.SettingsSetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      public virtual grpc::AsyncUnaryCall<global::Harmos.Clients.SettingsSetResponse> SetAsync(global::Harmos.Clients.SettingsSetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return SetAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.PluginsResources.SettingsSetResponse> SetAsync(global::Dokime.Clients.PluginsResources.SettingsSetRequest request, grpc::CallOptions options)
+      public virtual grpc::AsyncUnaryCall<global::Harmos.Clients.SettingsSetResponse> SetAsync(global::Harmos.Clients.SettingsSetRequest request, grpc::CallOptions options)
       {
         return CallInvoker.AsyncUnaryCall(__Method_Set, null, options, request);
       }
@@ -186,8 +186,8 @@ namespace Dokime.Clients.PluginsResources;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     public static void BindService(grpc::ServiceBinderBase serviceBinder, SettingsBase serviceImpl)
     {
-      serviceBinder.AddMethod(__Method_List, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.PluginsResources.SettingsListRequest, global::Dokime.Clients.PluginsResources.SettingsListResponse>(serviceImpl.List));
-      serviceBinder.AddMethod(__Method_Set, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.PluginsResources.SettingsSetRequest, global::Dokime.Clients.PluginsResources.SettingsSetResponse>(serviceImpl.Set));
+      serviceBinder.AddMethod(__Method_List, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Harmos.Clients.SettingsListRequest, global::Harmos.Clients.SettingsListResponse>(serviceImpl.List));
+      serviceBinder.AddMethod(__Method_Set, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Harmos.Clients.SettingsSetRequest, global::Harmos.Clients.SettingsSetResponse>(serviceImpl.Set));
     }
 
   }

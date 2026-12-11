@@ -20,7 +20,7 @@ use std::error::Error;
 use std::sync::{Arc, Mutex};
 
 // Third Party Imports
-use dokime_protocol::host::{PluginState, plugin_placement};
+use harmos_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::{
     Callers, Classification, Declarations, Failure, OperationContract, OperationPolicy, Position, Requirement, Section, StreamDeclaration,
     Visibility,
@@ -52,7 +52,6 @@ use dokime::{
     TestCaseTemplate, origin, value,
 };
 use dokime_client_internal::Client;
-use dokime_client_internal::host::{PluginPlacement, PluginRemote, PluginValue};
 use dokime_client_internal::{ExecutionMode, ExecutionOutcome, ResultStatus};
 use dokime_operations::host;
 use dokime_protocol::FILE_DESCRIPTOR_SET;
@@ -67,6 +66,7 @@ use dokime_protocol::model::Suite;
 use dokime_protocol::plugin::{StepsExecuteRequest, StepsExecuteResponse, TestCasesMaterializeRequest, TestCasesMaterializeResponse};
 use dokime_runtime::{Host, services};
 use dokime_storage::{Execution, Sample, Store};
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 
 /* === Constants === */
 

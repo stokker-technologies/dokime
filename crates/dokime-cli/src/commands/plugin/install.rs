@@ -27,9 +27,9 @@ use tokio::io::AsyncReadExt;
 use crate::{Result, output, settings::Settings};
 use dokime::FileMetadata;
 use dokime_client_internal::PluginsCreateOptions;
-use dokime_client_internal::host::plugin_placement::Kind;
-use dokime_client_internal::host::{PluginManaged, PluginPlacement, PluginValue};
+use dokime_client_internal::plugin_placement::Kind;
 use dokime_client_internal::{FilesUploadsAppendOptions, FilesUploadsCreateOptions, FilesUploadsDeleteOptions, FilesUploadsPublishOptions};
+use dokime_client_internal::{PluginManaged, PluginPlacement, PluginValue};
 
 /* === Constants === */
 

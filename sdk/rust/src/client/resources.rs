@@ -82,25 +82,7 @@ use dokime_protocol::host::FilesReadResponse;
 use dokime_protocol::host::FilesWatchRequest;
 use dokime_protocol::host::FilesWatchResponse;
 use dokime_protocol::host::Output;
-use dokime_protocol::host::PluginEntry;
-use dokime_protocol::host::PluginPlacement;
-use dokime_protocol::host::PluginValue;
 use dokime_protocol::host::PluginsCreateRequest;
-use dokime_protocol::host::PluginsCreateResponse;
-use dokime_protocol::host::PluginsDeleteRequest;
-use dokime_protocol::host::PluginsDeleteResponse;
-use dokime_protocol::host::PluginsGetRequest;
-use dokime_protocol::host::PluginsGetResponse;
-use dokime_protocol::host::PluginsListRequest;
-use dokime_protocol::host::PluginsListResponse;
-use dokime_protocol::host::PluginsReplaceRequest;
-use dokime_protocol::host::PluginsReplaceResponse;
-use dokime_protocol::host::PluginsRestartRequest;
-use dokime_protocol::host::PluginsRestartResponse;
-use dokime_protocol::host::PluginsSetRequest;
-use dokime_protocol::host::PluginsSetResponse;
-use dokime_protocol::host::PluginsWatchRequest;
-use dokime_protocol::host::PluginsWatchResponse;
 use dokime_protocol::host::PromptDefinitionsGetRequest;
 use dokime_protocol::host::PromptDefinitionsGetResponse;
 use dokime_protocol::host::PromptDefinitionsListRequest;
@@ -235,8 +217,6 @@ use dokime_protocol::host::plots::SnapshotsListRequest;
 use dokime_protocol::host::plots::SnapshotsListResponse;
 use dokime_protocol::host::plots::SnapshotsWatchRequest;
 use dokime_protocol::host::plots::SnapshotsWatchResponse;
-use dokime_protocol::host::plugins::SettingsListRequest;
-use dokime_protocol::host::plugins::SettingsListResponse;
 use dokime_protocol::host::prompts::AnswersCreateRequest;
 use dokime_protocol::host::prompts::AnswersCreateResponse;
 use dokime_protocol::host::storage::SourcesGetRequest;
@@ -256,6 +236,24 @@ use harmos_protocol::host::OperationsGetRequest;
 use harmos_protocol::host::OperationsGetResponse;
 use harmos_protocol::host::OperationsListRequest;
 use harmos_protocol::host::OperationsListResponse;
+use harmos_protocol::host::PluginEntry;
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginValue;
+use harmos_protocol::host::PluginsCreateResponse;
+use harmos_protocol::host::PluginsDeleteRequest;
+use harmos_protocol::host::PluginsDeleteResponse;
+use harmos_protocol::host::PluginsGetRequest;
+use harmos_protocol::host::PluginsGetResponse;
+use harmos_protocol::host::PluginsListRequest;
+use harmos_protocol::host::PluginsListResponse;
+use harmos_protocol::host::PluginsReplaceRequest;
+use harmos_protocol::host::PluginsReplaceResponse;
+use harmos_protocol::host::PluginsRestartRequest;
+use harmos_protocol::host::PluginsRestartResponse;
+use harmos_protocol::host::PluginsSetRequest;
+use harmos_protocol::host::PluginsSetResponse;
+use harmos_protocol::host::PluginsWatchRequest;
+use harmos_protocol::host::PluginsWatchResponse;
 use harmos_protocol::host::StatusGetRequest;
 use harmos_protocol::host::StatusWatchRequest;
 use harmos_protocol::host::access::CertificatesCreateRequest;
@@ -271,6 +269,8 @@ use harmos_protocol::host::access::PairingsDeleteRequest;
 use harmos_protocol::host::access::PairingsDeleteResponse;
 use harmos_protocol::host::access::PairingsListRequest;
 use harmos_protocol::host::access::PairingsListResponse;
+use harmos_protocol::host::plugins::SettingsListRequest;
+use harmos_protocol::host::plugins::SettingsListResponse;
 use harmos_protocol::host::status::DiagnosticsGetRequest;
 use harmos_protocol::host::status::DiagnosticsGetResponse;
 use harmos_protocol::host::status::LogsListRequest;
@@ -1764,14 +1764,12 @@ impl Clone for PluginsSecretsListOptions {
 }
 #[derive(Default)]
 pub struct PluginsSettingsListOptions {
-    pub name: Option<String>,
     pub at: Option<ReadCut>,
     pub context: CallOptions,
 }
 impl Clone for PluginsSettingsListOptions {
     fn clone(&self) -> Self {
         Self {
-            name: self.name.clone(),
             at: self.at.clone(),
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
@@ -5053,11 +5051,13 @@ impl PluginsSettings {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn list(&self) -> Result<SettingsListResponse, tonic::Status> {
-        self.list_with(PluginsSettingsListOptions::default()).await
+    pub async fn list(&self, name: impl Into<String>) -> Result<SettingsListResponse, tonic::Status> {
+        self.list_with(name, PluginsSettingsListOptions::default()).await
     }
-    pub async fn list_with(&self, options: PluginsSettingsListOptions) -> Result<SettingsListResponse, tonic::Status> {
-        let value = SettingsListRequest { name: options.name, at: options.at };
+    pub async fn list_with(
+        &self, name: impl Into<String>, options: PluginsSettingsListOptions,
+    ) -> Result<SettingsListResponse, tonic::Status> {
+        let value = SettingsListRequest { name: Some(name.into()), at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -5073,13 +5073,13 @@ impl PluginsSettings {
     }
     pub async fn set(
         &self, name: impl Into<String>, value: SettingValues, expected_revision: Vec<u8>,
-    ) -> Result<dokime_protocol::host::plugins::SettingsSetResponse, tonic::Status> {
+    ) -> Result<harmos_protocol::host::plugins::SettingsSetResponse, tonic::Status> {
         self.set_with(name, value, expected_revision, PluginsSettingsSetOptions::default()).await
     }
     pub async fn set_with(
         &self, name: impl Into<String>, value: SettingValues, expected_revision: Vec<u8>, options: PluginsSettingsSetOptions,
-    ) -> Result<dokime_protocol::host::plugins::SettingsSetResponse, tonic::Status> {
-        let value = dokime_protocol::host::plugins::SettingsSetRequest {
+    ) -> Result<harmos_protocol::host::plugins::SettingsSetResponse, tonic::Status> {
+        let value = harmos_protocol::host::plugins::SettingsSetRequest {
             name: name.into(),
             value: Some(value),
             expected_revision,
@@ -5091,10 +5091,10 @@ impl PluginsSettings {
         let request = options.context.request(value);
         let response = self
             .client
-            .unary::<dokime_protocol::host::plugins::SettingsSetRequest, dokime_protocol::host::plugins::SettingsSetResponse>(
+            .unary::<harmos_protocol::host::plugins::SettingsSetRequest, harmos_protocol::host::plugins::SettingsSetResponse>(
                 PathAndQuery::from_static("/dokime.host.v1.plugins.Settings/Set"),
                 request,
-                dokime_protocol::host::plugins::SettingsSetResponse::default().descriptor(),
+                harmos_protocol::host::plugins::SettingsSetResponse::default().descriptor(),
             )
             .await
             .map_err(|error| action_error("plugins.settings.set", error))?;

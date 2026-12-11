@@ -34,7 +34,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 // Third Party Imports
-use dokime_protocol::host::{PluginEntry, PluginState, ReportState};
+use dokime_protocol::host::ReportState;
+use harmos_protocol::host::{PluginEntry, PluginState};
 use harmos_protocol::model::StorageTransferSettings;
 use harmos_runtime::plugin::grpc::Launches;
 use sha2::{Digest, Sha256};

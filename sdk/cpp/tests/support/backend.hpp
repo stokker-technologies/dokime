@@ -83,10 +83,10 @@ class Suites final : public dokime::host::v1::Suites::Service {
 };
 
 class Plugins final : public dokime::host::v1::Plugins::CallbackService {
-  dokime::host::v1::PluginsListResponse entries_;
+  harmos::host::v1::PluginsListResponse entries_;
 
   grpc::ServerUnaryReactor *Create(grpc::CallbackServerContext *context, const dokime::host::v1::PluginsCreateRequest *request,
-                                   dokime::host::v1::PluginsCreateResponse *response) override {
+                                   harmos::host::v1::PluginsCreateResponse *response) override {
     auto *reactor = context->DefaultReactor();
     if (!request->placement().remote().url().starts_with("http://")) {
       reactor->Finish({grpc::StatusCode::INVALID_ARGUMENT, "Create Plugin: URL Is Required"});
@@ -96,14 +96,14 @@ class Plugins final : public dokime::host::v1::Plugins::CallbackService {
     entry->set_name(request->name());
     *entry->mutable_placement() = request->placement();
     *entry->mutable_value() = request->value();
-    entry->set_state(dokime::host::v1::PLUGIN_STATE_CONNECTING);
+    entry->set_state(harmos::host::v1::PLUGIN_STATE_CONNECTING);
     *entries_.add_entries() = *entry;
     reactor->Finish(grpc::Status::OK);
     return reactor;
   }
 
   grpc::ServerUnaryReactor *List(grpc::CallbackServerContext *context, const dokime::host::v1::PluginsListRequest *,
-                                 dokime::host::v1::PluginsListResponse *response) override {
+                                 harmos::host::v1::PluginsListResponse *response) override {
     auto *reactor = context->DefaultReactor();
     *response = entries_;
     reactor->Finish(grpc::Status::OK);

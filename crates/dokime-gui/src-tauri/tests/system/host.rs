@@ -58,14 +58,13 @@ use dokime_client_internal::SuitesGetResponse;
 use dokime_client_internal::SuitesListResponse;
 use dokime_client_internal::document_binding_result;
 use dokime_client_internal::document_frame_frame;
-use dokime_client_internal::host::PluginPlacement;
-use dokime_client_internal::host::PluginRemote;
-use dokime_client_internal::host::PluginValue;
-use dokime_client_internal::host::plugin_placement;
 use dokime_client_internal::report_subject;
 use dokime_client_internal::{ClientSettings, FrozenSchemaCache};
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginRemote;
+use harmos_protocol::host::PluginValue;
+use harmos_protocol::host::plugin_placement;
 
-use dokime_client_internal::host::PluginState;
 use dokime_client_internal::{PluginsGetOptions, PluginsWatchOptions};
 use dokime_gui::connection::host::{self, Connection, ConnectionSettings};
 use dokime_gui::connection::{ConnectRequest, ConnectionSession, ConnectionTarget};
@@ -112,6 +111,7 @@ use dokime_sdk::value;
 use dokime_sdk::{Card, Document, FftWindow, Plot, PlotKind, Suites, TestCaseTemplate};
 use dokime_sdk::{card, origin};
 use dokime_storage::{Execution, Sample, Store};
+use harmos_protocol::host::PluginState;
 
 /* === Constants === */
 

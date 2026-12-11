@@ -2632,9 +2632,9 @@ internal sealed class PluginsResource
     Secrets = new PluginsSecretsResource(invoker);
     Settings = new PluginsSettingsResource(invoker);
   }
-  public async Task<global::Dokime.Clients.PluginsGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginsGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsGetRequest
+    var request = new global::Harmos.Clients.PluginsGetRequest
     {
       Name = name,
     };
@@ -2642,11 +2642,11 @@ internal sealed class PluginsResource
     {
       request.At = at;
     }
-    var method = new Method<global::Dokime.Clients.PluginsGetRequest, global::Dokime.Clients.PluginsGetResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Get",
-        Marshallers.Create<global::Dokime.Clients.PluginsGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsGetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsGetResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsGetRequest, global::Harmos.Clients.PluginsGetResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Get",
+        Marshallers.Create<global::Harmos.Clients.PluginsGetRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsGetRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsGetResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsGetResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsGetResponse response;
+    global::Harmos.Clients.PluginsGetResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2657,20 +2657,20 @@ internal sealed class PluginsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.PluginsListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginsListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsListRequest
+    var request = new global::Harmos.Clients.PluginsListRequest
     {
     };
     if (at is not null)
     {
       request.At = at;
     }
-    var method = new Method<global::Dokime.Clients.PluginsListRequest, global::Dokime.Clients.PluginsListResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "List",
-        Marshallers.Create<global::Dokime.Clients.PluginsListRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsListRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsListResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsListResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsListRequest, global::Harmos.Clients.PluginsListResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "List",
+        Marshallers.Create<global::Harmos.Clients.PluginsListRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsListRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsListResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsListResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsListResponse response;
+    global::Harmos.Clients.PluginsListResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2681,9 +2681,9 @@ internal sealed class PluginsResource
     }
     return response;
   }
-  public async IAsyncEnumerable<global::Dokime.Clients.PluginsWatchResponse> Watch(string? name = null, global::Harmos.ReadCut? at = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+  public async IAsyncEnumerable<global::Harmos.Clients.PluginsWatchResponse> Watch(string? name = null, global::Harmos.ReadCut? at = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
-    var request = new global::Dokime.Clients.PluginsWatchRequest
+    var request = new global::Harmos.Clients.PluginsWatchRequest
     {
     };
     if (name is not null)
@@ -2694,9 +2694,9 @@ internal sealed class PluginsResource
     {
       request.At = at;
     }
-    var method = new Method<global::Dokime.Clients.PluginsWatchRequest, global::Dokime.Clients.PluginsWatchResponse>(MethodType.ServerStreaming, "dokime.host.v1.Plugins", "Watch",
-        Marshallers.Create<global::Dokime.Clients.PluginsWatchRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsWatchRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsWatchResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsWatchResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsWatchRequest, global::Harmos.Clients.PluginsWatchResponse>(MethodType.ServerStreaming, "dokime.host.v1.Plugins", "Watch",
+        Marshallers.Create<global::Harmos.Clients.PluginsWatchRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsWatchRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsWatchResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsWatchResponse.Parser.ParseFrom(bytes)));
     using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, cancellationToken);
     using var call = invoker.AsyncServerStreamingCall(method, null, context.WithCancellationToken(linked.Token), request);
     while (true)
@@ -2718,7 +2718,7 @@ internal sealed class PluginsResource
       yield return response;
     }
   }
-  public async Task<global::Dokime.Clients.PluginsCreateResponse> Create(string name, global::Dokime.Clients.PluginPlacement placement, global::Dokime.Clients.PluginValue value, string? requestId = null, string? origin = null, string? sdkVersion = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginsCreateResponse> Create(string name, global::Harmos.Clients.PluginPlacement placement, global::Harmos.Clients.PluginValue value, string? requestId = null, string? origin = null, string? sdkVersion = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PluginsCreateRequest
     {
@@ -2735,11 +2735,11 @@ internal sealed class PluginsResource
     {
       request.SdkVersion = sdkVersion;
     }
-    var method = new Method<global::Dokime.Clients.PluginsCreateRequest, global::Dokime.Clients.PluginsCreateResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Create",
+    var method = new Method<global::Dokime.Clients.PluginsCreateRequest, global::Harmos.Clients.PluginsCreateResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Create",
         Marshallers.Create<global::Dokime.Clients.PluginsCreateRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsCreateRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsCreateResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsCreateResponse.Parser.ParseFrom(bytes)));
+        Marshallers.Create<global::Harmos.Clients.PluginsCreateResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsCreateResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsCreateResponse response;
+    global::Harmos.Clients.PluginsCreateResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2750,19 +2750,19 @@ internal sealed class PluginsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.PluginsSetResponse> Set(string name, global::Dokime.Clients.PluginValue value, ByteString expectedRevision, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginsSetResponse> Set(string name, global::Harmos.Clients.PluginValue value, ByteString expectedRevision, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsSetRequest
+    var request = new global::Harmos.Clients.PluginsSetRequest
     {
       Name = name,
       Value = value,
       ExpectedRevision = expectedRevision,
     };
-    var method = new Method<global::Dokime.Clients.PluginsSetRequest, global::Dokime.Clients.PluginsSetResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Set",
-        Marshallers.Create<global::Dokime.Clients.PluginsSetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsSetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsSetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsSetResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsSetRequest, global::Harmos.Clients.PluginsSetResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Set",
+        Marshallers.Create<global::Harmos.Clients.PluginsSetRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsSetRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsSetResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsSetResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsSetResponse response;
+    global::Harmos.Clients.PluginsSetResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2775,16 +2775,16 @@ internal sealed class PluginsResource
   }
   public async Task<global::Harmos.Receipt> Delete(string name, ByteString expectedRevision, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsDeleteRequest
+    var request = new global::Harmos.Clients.PluginsDeleteRequest
     {
       Name = name,
       ExpectedRevision = expectedRevision,
     };
-    var method = new Method<global::Dokime.Clients.PluginsDeleteRequest, global::Dokime.Clients.PluginsDeleteResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Delete",
-        Marshallers.Create<global::Dokime.Clients.PluginsDeleteRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsDeleteRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsDeleteResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsDeleteResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsDeleteRequest, global::Harmos.Clients.PluginsDeleteResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Delete",
+        Marshallers.Create<global::Harmos.Clients.PluginsDeleteRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsDeleteRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsDeleteResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsDeleteResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsDeleteResponse response;
+    global::Harmos.Clients.PluginsDeleteResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2795,18 +2795,18 @@ internal sealed class PluginsResource
     }
     return response.Receipt ?? throw new InvalidOperationException("Read Plugins.Delete: Missing Payload");
   }
-  public async Task<global::Dokime.Clients.PluginEntry> Restart(string name, ByteString expectedRevision, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginEntry> Restart(string name, ByteString expectedRevision, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsRestartRequest
+    var request = new global::Harmos.Clients.PluginsRestartRequest
     {
       Name = name,
       ExpectedRevision = expectedRevision,
     };
-    var method = new Method<global::Dokime.Clients.PluginsRestartRequest, global::Dokime.Clients.PluginsRestartResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Restart",
-        Marshallers.Create<global::Dokime.Clients.PluginsRestartRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsRestartRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsRestartResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsRestartResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsRestartRequest, global::Harmos.Clients.PluginsRestartResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Restart",
+        Marshallers.Create<global::Harmos.Clients.PluginsRestartRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsRestartRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsRestartResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsRestartResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsRestartResponse response;
+    global::Harmos.Clients.PluginsRestartResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2817,20 +2817,20 @@ internal sealed class PluginsResource
     }
     return response.Entry ?? throw new InvalidOperationException("Read Plugins.Restart: Missing Payload");
   }
-  public async Task<global::Dokime.Clients.PluginsReplaceResponse> Replace(string name, global::Dokime.Clients.PluginPlacement placement, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.PluginsReplaceResponse> Replace(string name, global::Harmos.Clients.PluginPlacement placement, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsReplaceRequest
+    var request = new global::Harmos.Clients.PluginsReplaceRequest
     {
       Name = name,
       Placement = placement,
       ExpectedRevision = expectedRevision,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),
     };
-    var method = new Method<global::Dokime.Clients.PluginsReplaceRequest, global::Dokime.Clients.PluginsReplaceResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Replace",
-        Marshallers.Create<global::Dokime.Clients.PluginsReplaceRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsReplaceRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsReplaceResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsReplaceResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.PluginsReplaceRequest, global::Harmos.Clients.PluginsReplaceResponse>(MethodType.Unary, "dokime.host.v1.Plugins", "Replace",
+        Marshallers.Create<global::Harmos.Clients.PluginsReplaceRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsReplaceRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.PluginsReplaceResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.PluginsReplaceResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsReplaceResponse response;
+    global::Harmos.Clients.PluginsReplaceResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2885,9 +2885,9 @@ internal sealed class PluginsSettingsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.PluginsResources.SettingsListResponse> List(string? name = null, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.SettingsListResponse> List(string? name = null, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsResources.SettingsListRequest
+    var request = new global::Harmos.Clients.SettingsListRequest
     {
     };
     if (name is not null)
@@ -2898,11 +2898,11 @@ internal sealed class PluginsSettingsResource
     {
       request.At = at;
     }
-    var method = new Method<global::Dokime.Clients.PluginsResources.SettingsListRequest, global::Dokime.Clients.PluginsResources.SettingsListResponse>(MethodType.Unary, "dokime.host.v1.plugins.Settings", "List",
-        Marshallers.Create<global::Dokime.Clients.PluginsResources.SettingsListRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.SettingsListRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsResources.SettingsListResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.SettingsListResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.SettingsListRequest, global::Harmos.Clients.SettingsListResponse>(MethodType.Unary, "dokime.host.v1.plugins.Settings", "List",
+        Marshallers.Create<global::Harmos.Clients.SettingsListRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.SettingsListRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.SettingsListResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.SettingsListResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsResources.SettingsListResponse response;
+    global::Harmos.Clients.SettingsListResponse response;
     try
     {
       response = await call.ResponseAsync;
@@ -2913,20 +2913,20 @@ internal sealed class PluginsSettingsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.PluginsResources.SettingsSetResponse> Set(string name, global::Harmos.SettingValues value, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
+  public async Task<global::Harmos.Clients.SettingsSetResponse> Set(string name, global::Harmos.SettingValues value, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
   {
-    var request = new global::Dokime.Clients.PluginsResources.SettingsSetRequest
+    var request = new global::Harmos.Clients.SettingsSetRequest
     {
       Name = name,
       Value = value,
       ExpectedRevision = expectedRevision,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),
     };
-    var method = new Method<global::Dokime.Clients.PluginsResources.SettingsSetRequest, global::Dokime.Clients.PluginsResources.SettingsSetResponse>(MethodType.Unary, "dokime.host.v1.plugins.Settings", "Set",
-        Marshallers.Create<global::Dokime.Clients.PluginsResources.SettingsSetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.SettingsSetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.PluginsResources.SettingsSetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.SettingsSetResponse.Parser.ParseFrom(bytes)));
+    var method = new Method<global::Harmos.Clients.SettingsSetRequest, global::Harmos.Clients.SettingsSetResponse>(MethodType.Unary, "dokime.host.v1.plugins.Settings", "Set",
+        Marshallers.Create<global::Harmos.Clients.SettingsSetRequest>(value => value.ToByteArray(), bytes => global::Harmos.Clients.SettingsSetRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Harmos.Clients.SettingsSetResponse>(value => value.ToByteArray(), bytes => global::Harmos.Clients.SettingsSetResponse.Parser.ParseFrom(bytes)));
     using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.PluginsResources.SettingsSetResponse response;
+    global::Harmos.Clients.SettingsSetResponse response;
     try
     {
       response = await call.ResponseAsync;

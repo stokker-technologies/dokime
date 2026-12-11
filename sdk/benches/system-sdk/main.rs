@@ -50,10 +50,8 @@ use dokime::{ConnectionSettings, client::ExecutionsQuery, connect_with};
 use dokime_protocol::{
     host::{
         CasesCreateRequest, CasesCreateResponse, CyclesCreateRequest, CyclesCreateResponse, ExecutionsGetRequest, ExecutionsGetResponse,
-        PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest, PluginsDeleteRequest,
-        PluginsGetRequest, PluginsWatchRequest, RegisteredSelection, RegisteredSelectionParametersEntry, SelectionPlan, SelectionValues,
+        PluginsCreateRequest, RegisteredSelection, RegisteredSelectionParametersEntry, SelectionPlan, SelectionValues,
         evidence::{SamplesListRequest, SamplesListResponse, sample_row},
-        plugin_placement,
         plugins_client::PluginsClient,
     },
     model::{EvidenceScope, Metadata, Value, origin, value},
@@ -62,6 +60,10 @@ use dokime_runtime::{
     CaptureSettings, CredentialNamespace, HostSettings, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings,
     services::{self, ClientSettings, WallClock},
     storage_defaults,
+};
+use harmos_protocol::host::{
+    PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsDeleteRequest, PluginsGetRequest, PluginsWatchRequest,
+    plugin_placement,
 };
 use scenario::{Measurement, Scenario};
 

@@ -22,8 +22,8 @@ use std::iter;
 
 // Local Imports
 use dokime_client_internal::PluginsListOptions;
-use dokime_client_internal::host::plugin_placement::Kind;
-use dokime_client_internal::host::{PluginEntry, PluginState};
+use dokime_client_internal::plugin_placement::Kind;
+use dokime_client_internal::{PluginEntry, PluginState};
 
 /* === Constants === */
 
@@ -110,7 +110,7 @@ fn status(entry: &PluginEntry) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::summary;
-    use dokime_client_internal::host::{PluginDescription, PluginEntry, PluginState, PluginValue};
+    use dokime_client_internal::{PluginDescription, PluginEntry, PluginState, PluginValue};
 
     #[test]
     fn plugin_summary_keeps_identity_state_and_recovery_without_declarations() {

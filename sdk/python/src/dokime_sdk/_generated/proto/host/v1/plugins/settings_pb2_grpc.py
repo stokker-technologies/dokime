@@ -4,7 +4,7 @@ import grpc
 import grpc.experimental
 import warnings
 
-from dokime_sdk._generated.proto.host.v1.plugins import settings_pb2 as dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2
+from harmos._generated.proto.host.v1.plugins import settings_pb2 as harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2
 
 GRPC_GENERATED_VERSION = '1.85.1'
 GRPC_VERSION = grpc.__version__
@@ -40,13 +40,13 @@ class SettingsStub:
         """
         self.List = channel.unary_unary(
                 '/dokime.host.v1.plugins.Settings/List',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListResponse.FromString,
                 _registered_method=True)
         self.Set = channel.unary_unary(
                 '/dokime.host.v1.plugins.Settings/Set',
-                request_serializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetResponse.FromString,
+                request_serializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetRequest.SerializeToString,
+                response_deserializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetResponse.FromString,
                 _registered_method=True)
 
 
@@ -75,13 +75,13 @@ def add_SettingsServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'List': grpc.unary_unary_rpc_method_handler(
                     servicer.List,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListResponse.SerializeToString,
             ),
             'Set': grpc.unary_unary_rpc_method_handler(
                     servicer.Set,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetResponse.SerializeToString,
+                    request_deserializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetRequest.FromString,
+                    response_serializer=harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -112,8 +112,8 @@ class Settings:
             request,
             target,
             '/dokime.host.v1.plugins.Settings/List',
-            dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsListResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -139,8 +139,8 @@ class Settings:
             request,
             target,
             '/dokime.host.v1.plugins.Settings/Set',
-            dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetResponse.FromString,
+            harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetRequest.SerializeToString,
+            harmos_dot_host_dot_v1_dot_plugins_dot_settings__pb2.SettingsSetResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.13, <3.16"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -264,7 +264,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "harmos-sdk", specifier = "~=0.1.25" },
+    { name = "harmos-sdk", specifier = "~=0.1.26" },
     { name = "packaging", specifier = "==26.3" },
 ]
 
@@ -370,7 +370,7 @@ wheels = [
 
 [[package]]
 name = "harmos-sdk"
-version = "0.1.25"
+version = "0.1.26"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grpcio" },
@@ -378,7 +378,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/e9/c3da59345b055be4a731ef59a1bf87984b24f7e7e0df86e69fc44badeccd/harmos_sdk-0.1.25-py3-none-any.whl", hash = "sha256:a6bb7984f5f1e9fbc918dc334963b627143b0768ed558fab008126bb06be9784", size = 161417, upload-time = "2026-12-10T08:14:33.499Z" },
+    { url = "https://files.pythonhosted.org/packages/59/a5/3a12464e520c4021ab483cfb176ece8a438b3ea9af02965b59b559c89b99/harmos_sdk-0.1.26-py3-none-any.whl", hash = "sha256:95bde2fe752e5be87c6c508638666d51fa630c7575b81d60a1ae09afbaea3b05", size = 161442, upload-time = "2026-12-11T06:25:26.252Z" },
 ]
 
 [[package]]
