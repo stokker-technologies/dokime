@@ -7,7 +7,7 @@
 # ***
 
 [toolchain]
-channel = "1.99.0"
+channel = "1.99.1"
 components = ["clippy", "rustfmt", "llvm-tools"]
 # `check:wasm` compiles dokime-contract for a wasm guest's target.
 targets = ["wasm32-unknown-unknown"]
