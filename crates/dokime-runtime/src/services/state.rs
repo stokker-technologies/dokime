@@ -286,8 +286,8 @@ impl host::Host for State {
     fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()> {
         self.host.answer(execution, answer).map_err(convert)
     }
-    fn record_answer(&self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse) -> Result<Receipt> {
-        self.host.record_answer(execution, request_id, fingerprint, answer).map_err(convert)
+    async fn record_answer(&self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse) -> Result<Receipt> {
+        self.host.record_answer(execution, request_id, fingerprint, answer).await.map_err(convert)
     }
 }
 

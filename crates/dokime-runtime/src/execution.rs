@@ -420,16 +420,19 @@ fn launch(
                         if cut.state == ExecutionState::Open {
                             host.settle_content(&execution).await;
                             host.inner.store.close_streams(&execution)?;
-                            host.inner.store.close(
-                                &execution,
-                                Termination::Interrupted,
-                                ExecutionOutcome {
-                                    attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                                        termination: Termination::Interrupted as i32,
-                                        reason: "Execution Infrastructure Failed; Inspect the Host Diagnostic".into(),
-                                    })),
-                                },
-                            )?;
+                            host.inner
+                                .store
+                                .close(
+                                    &execution,
+                                    Termination::Interrupted,
+                                    ExecutionOutcome {
+                                        attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
+                                            termination: Termination::Interrupted as i32,
+                                            reason: "Execution Infrastructure Failed; Inspect the Host Diagnostic".into(),
+                                        })),
+                                    },
+                                )
+                                .await?;
                             host.inner.store.seal(&execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
                         }
                     }
@@ -486,26 +489,30 @@ fn launch(
                 Some(context) => Some(context.administration.lock().await),
                 None => None,
             };
-            let settled = (|| -> Result<()> {
+            let settled = async {
                 let cut = host.inner.store.cut(execution)?;
                 if cut.state == ExecutionState::Open {
                     host.inner.store.close_streams(execution)?;
-                    host.inner.store.close(
-                        execution,
-                        Termination::Interrupted,
-                        ExecutionOutcome {
-                            attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                                termination: Termination::Interrupted as i32,
-                                reason: "Execution Worker Failed; Inspect the Host Diagnostic".into(),
-                            })),
-                        },
-                    )?;
+                    host.inner
+                        .store
+                        .close(
+                            execution,
+                            Termination::Interrupted,
+                            ExecutionOutcome {
+                                attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
+                                    termination: Termination::Interrupted as i32,
+                                    reason: "Execution Worker Failed; Inspect the Host Diagnostic".into(),
+                                })),
+                            },
+                        )
+                        .await?;
                 }
                 if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
                     host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
                 }
-                Ok(())
-            })();
+                Ok::<(), Error>(())
+            }
+            .await;
             if let Err(error) = settled {
                 result = Err(error);
             }
@@ -663,7 +670,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             for (binding, streams) in &active.bindings {
                 if let Err(source) = binding.start_samples(streams).await {
                     let error = samples_settlement("Start Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error)?;
+                    dispatch.resources.failure("streams", &error).await?;
                     return Err(error);
                 }
             }
@@ -675,7 +682,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 let identifier =
                     step.metadata.as_ref().ok_or_else(|| Error::Invalid("Materialize Steps with Identifiers".into()))?.identifier.clone();
                 dispatch.resources.step = identifier.clone();
-                let position = dispatch.resources.evidence("step:start", Vec::new(), None)?;
+                let position = dispatch.resources.evidence("step:start", Vec::new(), None).await?;
                 if let Some(command) = &mut command {
                     command.phase = ExecutionCommandPhase::Running as i32;
                     command.attempt_id = Some(format!("{execution}/{position}"));
@@ -698,9 +705,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         },
                     )
                     .await;
-                dispatch.resources.evidence("step:end", Vec::new(), None)?;
+                dispatch.resources.evidence("step:end", Vec::new(), None).await?;
                 if let Err(error) = &result {
-                    dispatch.resources.failure("step", error)?;
+                    dispatch.resources.failure("step", error).await?;
                 }
                 if let Some(mut command) = command {
                     command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Failed } as i32;
@@ -721,7 +728,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             for (binding, streams) in &active.bindings {
                 if let Err(source) = binding.stop_samples().await {
                     let error = samples_settlement("Stop Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error)?;
+                    dispatch.resources.failure("streams", &error).await?;
                     return Err(error);
                 }
             }
@@ -746,7 +753,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         },
                     )
                     .await?;
-                dispatch.resources.evidence(&format!("criterion:{identifier}"), response.encode_to_vec(), None)?;
+                dispatch.resources.evidence(&format!("criterion:{identifier}"), response.encode_to_vec(), None).await?;
                 evaluated.push(response.passed);
             }
             Ok(())
@@ -773,7 +780,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 if let Err(source) = binding.stop_samples().await {
                     termination = Termination::Interrupted;
                     let error = samples_settlement("Stop Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error)?;
+                    dispatch.resources.failure("streams", &error).await?;
                 }
             }
         }
@@ -791,11 +798,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 .await;
             if let Err(error) = cleanup {
                 termination = Termination::Interrupted;
-                dispatch.resources.failure("cleanup", &error)?;
+                dispatch.resources.failure("cleanup", &error).await?;
             }
         }
         if let Err(error) = &result {
-            dispatch.resources.failure("execution", error)?;
+            dispatch.resources.failure("execution", error).await?;
         }
         Ok((dispatch.resources, termination, evaluated, result))
     }
@@ -822,12 +829,13 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let mut interruption = None;
     if let Err(error) = closed {
         termination = Termination::Interrupted;
-        resources.failure("streams", &error)?;
+        resources.failure("streams", &error).await?;
         interruption = Some(error.to_string());
     }
-    if let Some(source) = lock(&host.inner.sample_failures)?.remove(&execution) {
+    let failed = lock(&host.inner.sample_failures)?.remove(&execution);
+    if let Some(source) = failed {
         termination = Termination::Interrupted;
-        resources.failure("streams", &source)?;
+        resources.failure("streams", &source).await?;
         interruption.get_or_insert(source);
     }
     let _finality = resources.context.administration.lock().await;
@@ -853,7 +861,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             }),
         })
     };
-    host.inner.store.close(&execution, termination, ExecutionOutcome { attribution: Some(attribution) })?;
+    host.inner.store.close(&execution, termination, ExecutionOutcome { attribution: Some(attribution) }).await?;
     host.inner.store.seal(&execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
     states.push(RunState::Sealed);
     tracing::info!(execution = %execution, ?termination, "Sealed Execution");

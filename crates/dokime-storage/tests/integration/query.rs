@@ -43,11 +43,11 @@ use dokime_storage::{Error, Evidence, Result, Store};
 
 /* === Tests === */
 
-#[test]
-fn step_boundaries_span_the_first_start_and_last_end_across_pages() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn step_boundaries_span_the_first_start_and_last_end_across_pages() -> Result<()> {
     // Save Repeated Attempts and Unrelated Step Markers
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     let mut positions = Vec::new();
     for (step, kind) in [
@@ -69,7 +69,7 @@ fn step_boundaries_span_the_first_start_and_last_end_across_pages() -> Result<()
             kind: kind.into(),
             ..Default::default()
         };
-        positions.push(store.append("execution", evidence)?);
+        positions.push(store.append("execution", evidence).await?);
     }
     let snapshot = store.read("execution")?;
     let frontier = store.cut("execution")?.frontier;

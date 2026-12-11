@@ -17,15 +17,14 @@
 
 // Standard Library Imports
 use std::num::NonZeroUsize;
-use std::sync::atomic::Ordering;
 
 // Third Party Imports
 use prost::Message;
-use rusqlite::{StatementStatus, params};
+use rusqlite::params;
 use tokio::sync::watch::Receiver;
 
 // Local Imports
-use crate::{Evidence, Execution, ExecutionCut, ExecutionState, Result, Store};
+use crate::{Evidence, Execution, ExecutionCut, ExecutionState, Result, Store, records};
 
 /* === Constants === */
 
@@ -73,68 +72,84 @@ impl Store {
         self.changed.subscribe()
     }
     pub fn cycle_evidence_frontier(&self, cycle: &str) -> Result<u64> {
-        Ok(self.reader()?.query_row("SELECT COALESCE(MAX((SELECT rowid FROM evidence WHERE execution=x.id ORDER BY position DESC LIMIT 1)),0) FROM executions x WHERE cycle=?1",[cycle],|row|row.get::<_,i64>(0))? as u64)
+        let last: Option<i64> = self.reader()?.query_row(
+            "SELECT MAX((SELECT MAX(position) FROM storage_rows INDEXED BY storage_scope_position WHERE kind=2 AND scope='execution/'||x.id)) FROM executions x WHERE cycle=?1",
+            [cycle],
+            |row| row.get(0),
+        )?;
+        Ok(last.unwrap_or(0) as u64)
     }
-    /// Records, and Logs When Selected, Between Two Store Sequences, Oldest or Newest First.
+    /// Records, and Logs When Selected, Between Two Storage Positions, Oldest or Newest First.
     pub fn evidence_entries(
         &self, owner: EvidenceOwner<'_>, after: u64, through: u64, limit: NonZeroUsize, latest: bool, logs: bool,
     ) -> Result<Vec<(u64, String, Evidence)>> {
         let connection = self.reader()?;
-        let (column, _, owner) = owner.selection();
-        // Records Seek Past the Cursor Through Their Owner's Index; Logs Have None, So Reads With Them Walk Store Order.
-        let selection = if logs {
-            format!("+{column}=?4 AND (kind GLOB 'record:*' OR kind='log')")
-        } else {
-            format!("{column}=?4 AND kind GLOB 'record:*'")
-        };
-        let order = if latest { "DESC" } else { "ASC" };
-        let mut query = connection.prepare(&format!(
-            "SELECT rowid,execution,payload FROM evidence WHERE {selection} AND rowid>?1 AND rowid<=?2 ORDER BY rowid {order} LIMIT ?3"
-        ))?;
-        let rows = query
-            .query_map(params![after as i64, through as i64, limit.get() as i64, owner], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Vec<u8>>(2)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        self.evidence_steps.fetch_add(query.get_status(StatementStatus::VmStep) as u64, Ordering::Relaxed);
-        rows.into_iter().map(|(position, execution, bytes)| Ok((position as u64, execution, Evidence::decode(bytes.as_slice())?))).collect()
-    }
-    /// The Newest Record or Log of Each Kind Through a Store Sequence, With How Many Its Execution Holds Through It.
-    pub fn evidence_tallies(&self, owner: EvidenceOwner<'_>, through: u64) -> Result<Vec<(u64, u64, String, Evidence)>> {
-        let connection = self.reader()?;
         let (_, owned, owner) = owner.selection();
-        // Each Execution's Kinds Are Skipped Through Its Kind Index, So the Tally Never Walks Its Evidence.
-        let mut query = connection.prepare(&format!(
-            "WITH RECURSIVE owned(id) AS ({owned}),
-                kinds(execution,kind) AS (SELECT id,(SELECT MIN(kind) FROM evidence WHERE execution=owned.id) FROM owned
-                    UNION ALL SELECT execution,(SELECT MIN(kind) FROM evidence WHERE execution=kinds.execution AND kind>kinds.kind) FROM kinds WHERE kind IS NOT NULL)
-            SELECT e.rowid,e.ordinal,e.execution,e.payload FROM kinds JOIN evidence e ON e.rowid=(SELECT rowid FROM evidence INDEXED BY evidence_kind_position
-                WHERE execution=kinds.execution AND kind=kinds.kind AND rowid<=?2 ORDER BY position DESC LIMIT 1)
-            WHERE kinds.kind GLOB 'record:*' OR kinds.kind='log'"
+        let kinds = if logs { "(item GLOB 'record/*' OR item='log')" } else { "item GLOB 'record/*'" };
+        let order = if latest { "DESC" } else { "ASC" };
+        let mut query = connection.prepare_cached(&format!(
+            "SELECT position,scope,item,time_ns,data FROM storage_rows WHERE kind=2 AND schema_key=?5 AND scope IN (SELECT 'execution/'||id FROM ({owned})) AND {kinds} AND position>?1 AND position<=?2 ORDER BY position {order} LIMIT ?3",
+            owned = owned.replace("?1", "?4")
         ))?;
         let rows = query
-            .query_map(params![owner, through as i64], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?, row.get::<_, Vec<u8>>(3)?))
+            .query_map(params![after as i64, through as i64, limit.get() as i64, owner, records::schema_text()], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Vec<u8>>(4)?,
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        self.evidence_steps.fetch_add(query.get_status(StatementStatus::VmStep) as u64, Ordering::Relaxed);
         rows.into_iter()
-            .map(|(sequence, ordinal, execution, bytes)| {
-                Ok((sequence as u64, ordinal as u64, execution, Evidence::decode(bytes.as_slice())?))
+            .map(|(position, scope, item, time, data)| {
+                let execution = scope.strip_prefix("execution/").unwrap_or(&scope).to_owned();
+                Ok((position as u64, execution, records::decode(position, &item, time, &data)?.evidence))
             })
             .collect()
     }
+    /// The Newest Record or Log of Each Kind Through a Storage Position, With How Many Its Execution Holds Through It.
+    pub fn evidence_tallies(&self, owner: EvidenceOwner<'_>, through: u64) -> Result<Vec<(u64, u64, String, Evidence)>> {
+        let connection = self.reader()?;
+        let executions = match owner {
+            EvidenceOwner::Execution(execution) => vec![execution.to_owned()],
+            EvidenceOwner::Cycle(cycle) => {
+                let mut query = connection.prepare_cached("SELECT id FROM executions WHERE cycle=?1")?;
+                query.query_map([cycle], |row| row.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?
+            }
+        };
+        let mut tallies = Vec::new();
+        for execution in executions {
+            // Each Execution's Kinds Are Skipped Through Its Scope Index, So the Tally Never Walks Its Facts.
+            for kind in records::kinds(&connection, &execution)? {
+                if !kind.starts_with("record:") && kind != "log" {
+                    continue;
+                }
+                let selection = records::Selection {
+                    execution: &execution,
+                    kinds: &[kind.as_str()],
+                    after: 0,
+                    through,
+                    limit: Some(1),
+                    latest: true,
+                };
+                let Some(newest) = records::read(&connection, &selection)?.pop() else {
+                    continue;
+                };
+                let ordinal = records::ordinal(&connection, &execution, &kind, newest.position)?;
+                tallies.push((newest.position, ordinal, execution.clone(), newest));
+            }
+        }
+        tallies.sort_by_key(|(position, ..)| *position);
+        Ok(tallies)
+    }
     /// How Many Pieces of Evidence of Its Kind Its Execution Held When This One Was Appended.
     pub fn evidence_ordinal(&self, execution: &str, position: u64) -> Result<u64> {
-        Ok(self.reader()?.query_row(
-            "SELECT ordinal FROM evidence WHERE execution=?1 AND position=?2",
-            params![execution, position as i64],
-            |row| row.get::<_, i64>(0),
-        )? as u64)
-    }
-    /// SQLite Steps This Store and Its Read Sessions Spent Reading Records.
-    pub fn evidence_steps(&self) -> u64 {
-        self.evidence_steps.load(Ordering::Relaxed)
+        let connection = self.reader()?;
+        let evidence = records::at(&connection, execution, position)?
+            .ok_or_else(|| crate::Error::NotFound(format!("Read Evidence: Select Saved Evidence at {position}")))?;
+        records::ordinal(&connection, execution, &evidence.kind, position)
     }
 }
 

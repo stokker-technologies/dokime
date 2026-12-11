@@ -96,19 +96,22 @@ pub async fn handle(context: &Context, request: AnswersCreateRequest) -> Result<
         }
         let values = request.values.unwrap_or_default().values;
         crate::host::prompts::validation::validate(&definition, request.action.trim(), request.accepted, &values, &snapshot)?;
-        let receipt = context.host.record_answer(
-            &execution,
-            &request.request_id,
-            &fingerprint,
-            PromptsCreateResponse {
-                prompt: question.prompt,
-                action: request.action.trim().into(),
-                accepted: request.accepted,
-                values,
-                responder: "local".into(),
-                submitted_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
-            },
-        )?;
+        let receipt = context
+            .host
+            .record_answer(
+                &execution,
+                &request.request_id,
+                &fingerprint,
+                PromptsCreateResponse {
+                    prompt: question.prompt,
+                    action: request.action.trim().into(),
+                    accepted: request.accepted,
+                    values,
+                    responder: "local".into(),
+                    submitted_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+                },
+            )
+            .await?;
         let answer = crate::host::prompts::catalog::view(context, &request.parent)?.response;
         Ok(AnswersCreateResponse { answer, receipt: Some(receipt) })
     })

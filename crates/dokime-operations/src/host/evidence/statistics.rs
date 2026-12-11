@@ -49,12 +49,12 @@ pub const ID: &str = "dokime.host.v1.Evidence/Statistics";
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: EvidenceStatisticsRequest) -> Result<EvidenceStatisticsResponse> {
-    host::complete(ID, context.settings.read_timeout, async { read(context, request) }).await
+    host::complete(ID, context.settings.read_timeout, read(context, request)).await
 }
 
 /* === Private Functions === */
 
-fn read(context: &Context, request: EvidenceStatisticsRequest) -> Result<EvidenceStatisticsResponse> {
+async fn read(context: &Context, request: EvidenceStatisticsRequest) -> Result<EvidenceStatisticsResponse> {
     let selected = request.scope.as_ref().and_then(|scope| scope.execution_id.as_deref());
     let execution = context.resolve_execution(selected, ID)?.to_owned();
     if let Some(caller) = &context.caller {
@@ -63,7 +63,7 @@ fn read(context: &Context, request: EvidenceStatisticsRequest) -> Result<Evidenc
     let store = context.host.store();
     let read = select(&store, &execution, request)?;
     if let Some(caller) = &context.caller {
-        caller.evidence("read:statistics", read.encode_to_vec(), None)?;
+        caller.evidence("read:statistics", read.encode_to_vec(), None).await?;
     }
     Ok(read.response.unwrap())
 }

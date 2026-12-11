@@ -45,11 +45,10 @@ use harmos_query::{
 };
 use prost::Message;
 use prost_reflect::DescriptorPool;
-use rusqlite::params;
 
 // Local Imports
 use crate::{
-    BatchSelection, Error, Evidence, ExecutionCut, NumericWindow, Result, Sample, Store, plot_selection,
+    BatchSelection, Error, ExecutionCut, NumericWindow, Result, Sample, Store, plot_selection, records,
     scalar::{self, Agg, ScalarValue},
     telemetry::codec::Codec,
 };
@@ -467,28 +466,21 @@ impl Store {
         let codec = self.source_codec(cut, source)?;
         let mut cursor = after;
         loop {
-            let bytes = {
-                let connection = self.reader()?;
-                let mut query=connection.prepare("SELECT payload FROM evidence WHERE execution=?1 AND position>?2 AND position<=?3 AND kind=?4 ORDER BY position LIMIT ?5")?;
-                query
-                    .query_map(
-                        params![
-                            cut.execution.identifier,
-                            cursor as i64,
-                            through.min(i64::MAX as u64) as i64,
-                            format!("record:{}", source.1),
-                            self.storage_settings().flush_rows.get() as i64
-                        ],
-                        |row| row.get::<_, Vec<u8>>(0),
-                    )?
-                    .collect::<result::Result<Vec<_>, _>>()?
+            let kind = format!("record:{}", source.1);
+            let selection = records::Selection {
+                execution: &cut.execution.identifier,
+                kinds: &[kind.as_str()],
+                after: cursor,
+                through: through.min(i64::MAX as u64),
+                limit: Some(self.storage_settings().flush_rows.get()),
+                latest: false,
             };
-            if bytes.is_empty() {
+            let page = records::read(&*self.reader()?, &selection)?;
+            if page.is_empty() {
                 break;
             }
             let mut rows = Vec::new();
-            for bytes in bytes {
-                let evidence = Evidence::decode(bytes.as_slice())?;
+            for evidence in page {
                 cursor = evidence.position;
                 if evidence.source_ns < start || evidence.source_ns > end {
                     continue;

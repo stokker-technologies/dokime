@@ -468,8 +468,10 @@ impl Host {
     pub fn signal_change(&self) {
         self.changed.send_modify(|revision| *revision += 1);
     }
-    pub fn record_answer(&self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse) -> Result<Receipt> {
-        self.prompts.record_answer(execution, request_id, fingerprint, answer)
+    pub async fn record_answer(
+        &self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse,
+    ) -> Result<Receipt> {
+        self.prompts.record_answer(execution, request_id, fingerprint, answer).await
     }
     pub async fn shutdown(&self) -> Result<()> {
         let mut result = self.executions.shutdown().await;

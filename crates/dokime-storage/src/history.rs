@@ -18,13 +18,13 @@
 // Standard Library Imports
 
 // Third Party Imports
+use harmos_protocol::model::History;
 use prost::Message;
 use rusqlite::{OptionalExtension, params};
 
 // Local Imports
 use crate::{Error, Result, Store};
 use dokime_protocol::host::ExecutionsDeleteResponse;
-use harmos_protocol::model::History;
 
 /* === Constants === */
 
@@ -75,12 +75,7 @@ impl Store {
         }
         transaction
             .execute("DELETE FROM administration WHERE substr(id,1,length(?1))=?1", [crate::plot_windows::ranks_prefix(execution)])?;
-        transaction.execute("DELETE FROM record_fields WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM resource_requests WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM resource_values WHERE execution=?1", [execution])?;
         let removed = crate::store::Tally::read(&transaction, Some(execution))?;
-        transaction.execute("DELETE FROM attempts WHERE execution=?1", [execution])?;
-        transaction.execute("DELETE FROM evidence WHERE execution=?1", [execution])?;
         transaction.execute("INSERT INTO telemetry_garbage SELECT id FROM telemetry_files WHERE execution=?1", [execution])?;
         transaction
             .execute("DELETE FROM telemetry_previews WHERE file IN (SELECT id FROM telemetry_files WHERE execution=?1)", [execution])?;
@@ -90,7 +85,7 @@ impl Store {
         transaction.execute("DELETE FROM streams WHERE execution=?1", [execution])?;
         transaction.execute("DELETE FROM executions WHERE id=?1", [execution])?;
         transaction.execute("INSERT INTO deletions VALUES (?1,?2,?3,?4)", params![request, execution, seal, response.encode_to_vec()])?;
-        // A Global Evidence Cut Cannot Silently Lose a Deleted History.
+        // A Global Read Cut Cannot Silently Lose a Deleted History.
         let history = History {
             store: self.identity.to_string(),
             epoch: uuid::Uuid::now_v7().to_string(),

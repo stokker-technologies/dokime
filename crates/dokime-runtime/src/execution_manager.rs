@@ -137,16 +137,18 @@ impl ExecutionManager {
             let started = snapshot.frontier != 0;
             if snapshot.state == ExecutionState::Open && is_run && started {
                 store.close_streams(&identifier)?;
-                store.close(
-                    &identifier,
-                    Termination::Interrupted,
-                    ExecutionOutcome {
-                        attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                            termination: Termination::Interrupted as i32,
-                            reason: "Host Restarted During Execution".into(),
-                        })),
-                    },
-                )?;
+                store
+                    .close(
+                        &identifier,
+                        Termination::Interrupted,
+                        ExecutionOutcome {
+                            attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
+                                termination: Termination::Interrupted as i32,
+                                reason: "Host Restarted During Execution".into(),
+                            })),
+                        },
+                    )
+                    .await?;
                 store.seal(&identifier, clock::date(self.now_ns()).into())?;
             } else if snapshot.state == ExecutionState::Closed && is_run {
                 store.seal(&identifier, clock::date(self.now_ns()).into())?;

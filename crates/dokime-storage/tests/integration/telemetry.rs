@@ -143,7 +143,7 @@ fn numeric(through: u64) -> NumericWindow<'static> {
 #[tokio::test(start_paused = true)]
 async fn live_read_snapshot() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut changes = store.subscribe();
@@ -173,10 +173,10 @@ async fn live_read_snapshot() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(41);
@@ -232,10 +232,10 @@ fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction() -> R
     Ok(())
 }
 
-#[test]
-fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     store.sample_batch("execution", &fixture::samples(41))?;
@@ -264,11 +264,11 @@ fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Resu
     Ok(())
 }
 
-#[test]
-fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     // Save One Immutable Source Block.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     store.sample_batch("execution", &fixture::samples(6))?;
@@ -323,17 +323,18 @@ fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
     // Save and Reopen One Stream.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     store.sample_batch("execution", &fixture::samples(6))?;
     store.flush_samples()?;
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let cut = store.cut("execution")?;
     let (reader, cancellation) = store.read_session()?;
 
@@ -422,12 +423,12 @@ fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut settings = storage_defaults();
     settings.flush_rows = NonZeroUsize::new(32).unwrap();
-    let store = Store::open_with(root.path(), settings)?;
+    let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(2048);
@@ -546,15 +547,16 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     assert!(refused.is_err());
     store.close_streams("execution")?;
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     assert_eq!(read(&store, fixed)?.0, column);
     Ok(())
 }
 
-#[test]
-fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     store.sample_batch("execution", &fixture::samples(1024))?;
@@ -611,23 +613,26 @@ fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
     assert!(store.sample_batch("execution", &fixture::samples(1)).is_err());
     drop(finite);
     drop(store);
-    let reopened = Store::open(root.path())?;
+    attached.close().await?;
+    let (reopened, _attached) = Store::open_attached(root.path()).await?;
     assert_eq!(reopened.cut("execution")?.frontier, saved);
     Ok(())
 }
-#[test]
-fn execution_archive_orders_native_content_deterministically() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn execution_archive_orders_native_content_deterministically() -> Result<()> {
     // Seal Source Evidence.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
 
     // Export Opposite Source Inventory Orders.
@@ -670,26 +675,29 @@ fn execution_archive_orders_native_content_deterministically() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let rows = fixture::samples(65_536);
     store.sample_batch("execution", &rows)?;
     store.flush_samples()?;
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.sample_batch("execution", &fixture::samples(4096))?;
     store.close_streams("execution")?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
     assert_eq!(store.cut("execution")?.state, ExecutionState::Sealed);
     let mut archive = Vec::new();
@@ -723,8 +731,8 @@ fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()
     assert_eq!(store.sample_window(window)?.len(), 2);
     Ok(())
 }
-#[test]
-fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct Reading {
         #[prost(double, optional, tag = "1")]
@@ -732,9 +740,9 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     }
 
     // Declare an Optional Measurement So Rows Can Miss It
-    let open = || -> Result<(tempfile::TempDir, Store)> {
+    let open = async || -> Result<(tempfile::TempDir, Store)> {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -765,7 +773,7 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
         .collect::<Vec<_>>();
 
     // Save Uneven Flushes, Then Read Live With the Last Rows Still Pending
-    let (_incremental, live) = open()?;
+    let (_incremental, live) = open().await?;
     for chunk in [&rows[..700], &rows[700..1901], &rows[1901..3500]] {
         live.sample_batch("execution", chunk)?;
         live.flush_samples()?;
@@ -776,7 +784,7 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     assert!(through > reader.metadata("execution")?.frontier);
 
     // Save the Same Rows at Once, and Read Them Again Without Their Saved Statistics
-    let (whole_root, whole) = open()?;
+    let (whole_root, whole) = open().await?;
     whole.sample_batch("execution", &rows)?;
     whole.flush_samples()?;
     let window = NumericWindow {
@@ -791,11 +799,11 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 
     // An Open Execution's Full-History Median Waits for the Seal; Ranking Its Rows Gives the Exact Median
     assert_eq!((once.1.median.as_ref(), once.2.statistics.as_ref().unwrap().median.as_ref()), (None, None));
-    let (sealed_root, sealed) = open()?;
+    let (sealed_root, sealed) = open().await?;
     sealed.sample_batch("execution", &rows)?;
     sealed.flush_samples()?;
     sealed.close_streams("execution")?;
-    sealed.close("execution", Termination::Completed, Default::default())?;
+    sealed.close("execution", Termination::Completed, Default::default()).await?;
     sealed.seal("execution", Default::default())?;
     let (reader, _cancellation) = sealed.read_session()?;
     let median = reader.series_summary(&window)?.median;
@@ -827,8 +835,8 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct Reading {
         #[prost(double, optional, tag = "1")]
@@ -845,11 +853,11 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
             _ => Some(((index * 7919) % 1009) as f64 * 0.25 - 100.0),
         })
         .collect::<Vec<_>>();
-    let open = |query_bytes: usize| -> Result<(tempfile::TempDir, Store)> {
+    let open = async |query_bytes: usize| -> Result<(tempfile::TempDir, Store)> {
         let root = tempfile::tempdir()?;
         let mut settings = storage_defaults();
         settings.query_bytes = NonZeroUsize::new(query_bytes).unwrap();
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -910,7 +918,7 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
 
     // One Pass Within the Query Budget Equals It; a Window Beyond the Budget Reads Once More for Its Whiskers
     for (query_bytes, passes) in [(storage_defaults().query_bytes.get(), 1), (256 * 1024, 2)] {
-        let (_root, store) = open(query_bytes)?;
+        let (_root, store) = open(query_bytes).await?;
         let pass = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
             let (mut reader, _cancellation) = store.read_session()?;
             reader.reuse_sample_reads()?;
@@ -930,12 +938,12 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn integer_document_medians_preserve_exact_values() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn integer_document_medians_preserve_exact_values() -> Result<()> {
     let base = 1_152_921_504_606_847_975u64;
     for signed in [false, true] {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let mut execution = fixture::execution();
         if signed {
             let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
@@ -991,12 +999,12 @@ fn integer_document_medians_preserve_exact_values() -> Result<()> {
     }
     Ok(())
 }
-#[test]
-fn statistics_medians_match_native_integer_medians() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn statistics_medians_match_native_integer_medians() -> Result<()> {
     let base = (1u64 << 60) + 487;
     for signed in [false, true] {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let mut execution = fixture::execution();
         if signed {
             let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
@@ -1042,10 +1050,10 @@ fn statistics_medians_match_native_integer_medians() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn large_integer_numeric_statistics_use_library_statistics() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn large_integer_numeric_statistics_use_library_statistics() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(3);
@@ -1060,13 +1068,13 @@ fn large_integer_numeric_statistics_use_library_statistics() -> Result<()> {
     assert_eq!(store.numeric_rms(&numeric(3))?, (u64::MAX - 1) as f64);
     Ok(())
 }
-#[test]
-fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Result<()> {
     let root = tempfile::tempdir()?;
     let base = 1_152_921_504_606_847_975u64;
     let input = FieldReference::new("readings").field("value");
     {
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         store.create(&fixture::execution())?;
         store.open_stream("execution", "readings")?;
         let mut samples = fixture::samples(101);
@@ -1080,7 +1088,7 @@ fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Resul
         store.sample_batch("execution", &samples)?;
         store.flush_samples()?;
     }
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     for kind in [value::Kind::Integer(-(base as i64)), value::Kind::UnsignedInteger(base)] {
         let input = DataExpression {
             kind: Some(data_expression::Kind::Literal(model::Value { kind: Some(kind.clone()) })),
@@ -1203,7 +1211,7 @@ async fn configured_clock_flushes_without_waiting_for_wall_time() -> Result<()> 
     let mut settings = storage_defaults();
     settings.flush_rows = NonZeroUsize::new(10).unwrap();
     let interval = settings.flush_interval;
-    let store = Store::open_with(root.path(), settings)?;
+    let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     store.sample_batch("execution", &fixture::samples(3))?;
@@ -1218,8 +1226,8 @@ async fn configured_clock_flushes_without_waiting_for_wall_time() -> Result<()> 
     Ok(())
 }
 
-#[test]
-fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("storage.sqlite3");
     let reference = tempfile::tempdir()?;
@@ -1235,10 +1243,10 @@ fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     catalog.types.as_mut().unwrap().file[0].message_type.push(DescriptorProto {
@@ -1278,15 +1286,17 @@ fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
             payload: Vec::new(),
             ..Default::default()
         };
-        store.append(
-            "execution",
-            Evidence {
-                kind: format!("record:{record}"),
-                source_ns: time,
-                payload: payload.encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: format!("record:{record}"),
+                    source_ns: time,
+                    payload: payload.encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
     }
     let mut rows = fixture::samples(3);
     for (row, time) in rows.iter_mut().zip([1_000_000_000, 5_000_000_000, 9_000_000_000]) {
@@ -1349,8 +1359,8 @@ fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct AtRow {
         #[prost(uint64, optional, tag = "1")]
@@ -1362,7 +1372,7 @@ fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
 
     // Declare Optional Measurements and Status Records
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -1403,15 +1413,17 @@ fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
             })
             .collect::<Vec<_>>();
         store.sample_batch("execution", &samples)?;
-        store.append(
-            "execution",
-            Evidence {
-                kind: "record:status".into(),
-                source_ns,
-                payload: RecordsAppendRequest::default().encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "record:status".into(),
+                    source_ns,
+                    payload: RecordsAppendRequest::default().encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
 
         // Check Missing Measurements and Present Zero Values
         let cut = store.cut("execution")?;
@@ -1438,22 +1450,24 @@ fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
 
     // Check Sealed Evidence
     store.close_streams("execution")?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
     assert_eq!(store.document_value(&store.cut("execution")?, &sampled.sum())?.kind, Some(value::Kind::UnsignedInteger(10)));
     Ok(())
 }
 
-#[test]
-fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let contracts = RecordContracts {
@@ -1490,40 +1504,44 @@ fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<
     }
     store.flush_samples()?;
     for source_ns in [0, 499_999, 999_999, 1_000_000] {
-        store.append(
-            "execution",
-            Evidence {
-                kind: "record:status".into(),
-                source_ns,
-                payload: RecordsAppendRequest {
-                    payload: Row { value: 0, label: "connected".into() }.encode_to_vec(),
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "record:status".into(),
+                    source_ns,
+                    payload: RecordsAppendRequest {
+                        payload: Row { value: 0, label: "connected".into() }.encode_to_vec(),
+                        ..Default::default()
+                    }
+                    .encode_to_vec(),
                     ..Default::default()
-                }
-                .encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+                },
+            )
+            .await?;
     }
     let expression = FieldReference::new("readings").field("value").at("status").sum();
     let live = store.document_value(&store.cut("execution")?, &expression)?;
     assert_eq!(live.kind, Some(value::Kind::UnsignedInteger(2_499_997)));
     store.close_streams("execution")?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
     assert_eq!(store.document_value(&store.cut("execution")?, &expression)?, live);
     Ok(())
 }
 
-#[test]
-fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     let mut definition = fixture::execution();
     let mut catalog = Declarations::decode(definition.catalog.as_slice())?;
     let row = &mut catalog.types.as_mut().unwrap().file[0].message_type[0];
@@ -1585,7 +1603,8 @@ fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result<()> {
     store.sample_batch("execution", &rows)?;
     store.close_streams("execution")?;
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let rows = store.sample_page("execution", "readings", 0, 2, NonZeroUsize::new(2).unwrap())?;
     let actual = rows.iter().map(|sample| ContainerRow::decode(sample.row.as_slice())).collect::<result::Result<Vec<_>, _>>()?;
     assert_eq!(actual, values);
@@ -1610,10 +1629,10 @@ fn interval(start_ns: i64, period_ns: u64, values: &[u64], labels: &[&str]) -> V
     payload
 }
 
-#[test]
-fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let window = |through| SampleWindow {
@@ -1656,7 +1675,8 @@ fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
     let saved = store.cut("execution")?.frontier;
     assert_eq!(saved, 5);
     drop(store);
-    let reopened = Store::open(root.path())?;
+    attached.close().await?;
+    let (reopened, _attached) = Store::open_attached(root.path()).await?;
     let mut expected = expected;
     expected.push((4, 4, 1_030, 9, "d".to_owned()));
     expected.push((5, 5, 1_040, 10, "e".to_owned()));
@@ -1664,10 +1684,10 @@ fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let row = catalog.streams[0].row.clone();
@@ -1693,14 +1713,14 @@ fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn cycle_finality_seals_unstarted_without_inventing_a_verdict() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn cycle_finality_seals_unstarted_without_inventing_a_verdict() -> Result<()> {
     // Admit Evidence Before Its Run.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     // Seal the Never-Started Execution.
-    store.seal_unstarted("execution", Default::default())?;
+    store.seal_unstarted("execution", Default::default()).await?;
     let sealed = store.read("execution")?;
     assert_eq!(sealed.state, ExecutionState::Sealed);
     assert_eq!(sealed.execution.termination, Termination::NotRun as i32);
@@ -1710,18 +1730,18 @@ fn cycle_finality_seals_unstarted_without_inventing_a_verdict() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
     // Retain Both Owners and the Canonical Report Bytes.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     let summary = CycleSummary {
         cycle_id: "cycle".into(),
         updated_at: Some(Default::default()),
         ..Default::default()
     };
-    store.seal_unstarted("execution", Default::default())?;
+    store.seal_unstarted("execution", Default::default()).await?;
     let report = b"<html>frozen</html>";
     let note = OperatorNote {
         note_id: "cycle-note".into(),
@@ -1761,25 +1781,27 @@ fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn sealing_as_not_run_refuses_started_evidence() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn sealing_as_not_run_refuses_started_evidence() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
-    store.append(
-        "execution",
-        Evidence {
-            kind: "started".into(),
-            ..Default::default()
-        },
-    )?;
-    assert!(store.seal_unstarted("execution", Default::default()).is_err());
+    store
+        .append(
+            "execution",
+            Evidence {
+                kind: "started".into(),
+                ..Default::default()
+            },
+        )
+        .await?;
+    assert!(store.seal_unstarted("execution", Default::default()).await.is_err());
     assert_eq!(store.cut("execution")?.state, ExecutionState::Open);
     Ok(())
 }
 
-#[test]
-fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct HeatRow {
         #[prost(double, tag = "1")]
@@ -1792,7 +1814,7 @@ fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
         facet: String,
     }
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     catalog.types.as_mut().unwrap().file[0].message_type[0].field =
@@ -1856,8 +1878,8 @@ fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct HeatRow {
         #[prost(double, optional, tag = "1")]
@@ -1870,7 +1892,7 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
         facet: String,
     }
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -1983,10 +2005,10 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
     Ok(())
 }
 
-#[test]
-fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(6);
@@ -2037,10 +2059,10 @@ fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Res
     Ok(())
 }
 
-#[test]
-fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(2);

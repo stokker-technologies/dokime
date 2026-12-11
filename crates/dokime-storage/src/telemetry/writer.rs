@@ -29,7 +29,6 @@
 
 // Standard Library Imports
 use std::{
-    cell::Cell,
     collections::BTreeMap,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -109,18 +108,6 @@ pub(super) struct Unsynced {
     prepared: Vec<Prepared>,
     files: BTreeMap<String, Written>,
     befores: Vec<(String, ipc::Checkpoint)>,
-}
-
-/// A Position Reserved for Evidence Behind a Barrier.
-///
-/// Dropped before the evidence that used it committed, it returns the position unless intake has
-/// already allocated past it, so a failed or replayed request leaves no gap.
-pub(crate) struct Reservation {
-    store: Store,
-    execution: String,
-    position: u64,
-    used: Cell<bool>,
-    committed: Cell<bool>,
 }
 
 /// A Background Round Between Its Writes and Its Catalog Commit.
@@ -279,39 +266,6 @@ impl Intake {
     }
 }
 
-impl Reservation {
-    /// The Reserved Position, for Evidence Inserted at It.
-    pub(crate) fn take(&self) -> u64 {
-        self.used.set(true);
-        self.position
-    }
-    /// Keep the Position Once the Transaction Holding Its Evidence Committed, Publishing It for the Evidence's Kind.
-    pub(crate) fn committed(&self, kind: &str) {
-        self.committed.set(true);
-        if !self.used.get() {
-            return;
-        }
-        if let Ok(mut intake) = self.store.intake() {
-            intake.publish(&self.execution, kind, self.position);
-        }
-        self.store.tally.send_modify(|tally| *tally.kinds.entry(kind.to_owned()).or_default() += 1);
-    }
-}
-
-impl Drop for Reservation {
-    fn drop(&mut self) {
-        if self.used.get() && self.committed.get() {
-            return;
-        }
-        if let Ok(mut intake) = self.store.intake()
-            && let Some(accepted) = intake.accepted.get_mut(&self.execution)
-            && *accepted == self.position
-        {
-            *accepted -= 1;
-        }
-    }
-}
-
 #[cfg(test)]
 impl SyncGate {
     fn hold(&self) {
@@ -414,16 +368,6 @@ impl Store {
     pub fn published<T>(&self, execution: &str, read: impl FnOnce(&BTreeMap<String, u64>) -> T) -> Result<Option<T>> {
         Ok(self.intake()?.published.get(execution).map(read))
     }
-    /// Reserve an Execution's Next Position for Evidence; Intake Allocates From the Same Counter.
-    pub(crate) fn reserve_position(&self, connection: &Connection, execution: &str) -> Result<u64> {
-        let saved = crate::store::saved_position(connection, execution)?;
-        let mut intake = self.intake()?;
-        let next = saved.max(intake.accepted.get(execution).copied().unwrap_or(0)) + 1;
-        if let Some(accepted) = intake.accepted.get_mut(execution) {
-            *accepted = next;
-        }
-        Ok(next)
-    }
     /// The Last Position Visible to This Store or Its Captured Read Session.
     pub(crate) fn accepted_position(&self, connection: &Connection, execution: &str) -> Result<u64> {
         let saved = crate::store::saved_position(connection, execution)?;
@@ -434,22 +378,6 @@ impl Store {
             return Ok(saved);
         }
         Ok(saved.max(self.intake()?.accepted.get(execution).copied().unwrap_or(0)))
-    }
-    /// Save Every Sample an Execution Accepted So Far and Return the Position of the Evidence After Them.
-    ///
-    /// The position is reserved first, so samples accepted while the flush syncs follow the evidence
-    /// and stay pending; intake keeps admitting throughout. The caller holds the connection until it
-    /// commits the evidence at the returned position.
-    pub(crate) fn barrier(&self, connection: &mut Connection, execution: &str) -> Result<Reservation> {
-        let reservation = Reservation {
-            store: self.clone(),
-            execution: execution.to_owned(),
-            position: self.reserve_position(connection, execution)?,
-            used: Cell::new(false),
-            committed: Cell::new(false),
-        };
-        self.flush_locked(connection, Some((execution, reservation.position)), false)?;
-        Ok(reservation)
     }
     /// Open Execution Streams, Creating and Cataloging Each Stream's Arrow File in Parallel.
     ///
@@ -1174,10 +1102,10 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn streams_open_with_cataloged_files_and_recover_an_uncommitted_open() -> Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn streams_open_with_cataloged_files_and_recover_an_uncommitted_open() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         store.create(&execution())?;
         // A Crash Between Creating a Stream File and Its Catalog Commit Leaves a Header Without an Entry.
         let codec = {
@@ -1196,7 +1124,7 @@ mod tests {
         // Opening a Stream Again Is Refused Before It Touches Its Saved File.
         assert!(store.open_stream("execution", &stream(0)).is_err());
         drop(store);
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         require_saved_once(&store, 1)?;
         store.close_streams("execution")?;
         for entry in std::fs::read_dir(root.path().join("telemetry"))? {
@@ -1211,7 +1139,7 @@ mod tests {
         let root = tempfile::tempdir()?;
         let mut settings = storage_defaults();
         settings.flush_rows = NonZeroUsize::new(16).unwrap();
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         store.create(&execution())?;
         for index in 0..STREAMS {
             store.open_stream("execution", &stream(index))?;
@@ -1230,8 +1158,8 @@ mod tests {
     }
 
     /// Admitted Samples Wake Only Sample Readers; the Tally Counts Rows Once Saved and Evidence as It Commits.
-    #[test]
-    fn samples_never_signal_evidence_watches() -> Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn samples_never_signal_evidence_watches() -> Result<()> {
         let (root, store) = opened(storage_defaults())?;
         let (changed, evidence, mut tally) = (store.subscribe(), store.subscribe_evidence(), store.tally());
         // Without a Runtime Rows Below the Flush Threshold Stay Pending Until the Explicit Flush.
@@ -1243,13 +1171,15 @@ mod tests {
         store.flush_samples()?;
         assert!(!evidence.has_changed().unwrap());
         assert_eq!(tally.borrow_and_update().samples, ROUNDS * ROWS * STREAMS as u64);
-        store.append(
-            "execution",
-            Evidence {
-                kind: "prompt".into(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "prompt".into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
         assert!(evidence.has_changed().unwrap());
         let counted = tally.borrow_and_update().clone();
         assert_eq!(counted.kinds["prompt"], 1);
@@ -1350,39 +1280,6 @@ mod tests {
     }
 
     #[test]
-    fn evidence_follows_its_samples_while_intake_continues_during_its_sync() -> Result<()> {
-        let (_root, store) = opened(storage_defaults())?;
-        let round = ROWS * STREAMS as u64;
-        store.sample_batch("execution", &samples(0))?;
-        let evidence = Evidence {
-            kind: "note".into(),
-            ..Default::default()
-        };
-        let position = while_syncing(
-            &store,
-            || store.append("execution", evidence),
-            || {
-                assert!(store.intake.try_lock().is_ok());
-                store.sample_batch("execution", &samples(1)).unwrap();
-            },
-        )?;
-        // The Barrier Reserved the Evidence Position First: Earlier Samples Are Saved, Later Ones Follow It.
-        assert_eq!(position, round + 1);
-        assert_eq!(store.cut("execution")?.frontier, position);
-        assert_eq!(store.intake()?.pending.values().map(|pending| pending.rows).sum::<usize>(), round as usize);
-        store.flush_samples()?;
-        assert_eq!(saved_positions(&store, "execution")?, (1..=round).chain(round + 2..=2 * round + 1).collect::<Vec<_>>());
-        // Each Stream and Evidence Kind Publishes Its Own Last Position Until the Execution Closes.
-        let mut expected = (0..STREAMS).map(|index| (stream(index), 2 * round + 2 - (STREAMS - index) as u64)).collect::<BTreeMap<_, _>>();
-        expected.insert("note".into(), position);
-        assert_eq!(store.published("execution", Clone::clone)?, Some(expected));
-        store.close_streams("execution")?;
-        store.close("execution", Termination::Completed, Default::default())?;
-        assert_eq!(store.published("execution", Clone::clone)?, None);
-        Ok(())
-    }
-
-    #[test]
     fn finalization_stops_its_intake_while_other_executions_keep_admitting() -> Result<()> {
         let (_root, store) = opened(storage_defaults())?;
         let mut other = execution();
@@ -1442,11 +1339,11 @@ mod tests {
         require_saved_once(&store, 2)
     }
 
-    #[test]
-    fn a_round_syncs_without_the_locks_and_the_next_flush_settles_it() -> Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_round_syncs_without_the_locks_and_the_next_flush_settles_it() -> Result<()> {
         let root = tempfile::tempdir()?;
         let settings = storage_defaults();
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         store.create(&execution())?;
         for index in 0..STREAMS {
             store.open_stream("execution", &stream(index))?;
@@ -1477,19 +1374,19 @@ mod tests {
         let round = store.begin_round()?.expect("pending rows start a round");
         drop(round);
         drop(store);
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         require_saved_once(&store, 4)?;
         store.sample_batch("execution", &samples(4))?;
         store.flush_samples()?;
         require_saved_once(&store, 5)
     }
 
-    #[test]
-    fn concurrent_per_stream_flushes_save_each_row_once_and_survive_a_crash() -> Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn concurrent_per_stream_flushes_save_each_row_once_and_survive_a_crash() -> Result<()> {
         let root = tempfile::tempdir()?;
         let mut settings = storage_defaults();
         settings.flush_rows = NonZeroUsize::new(16).unwrap();
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         store.create(&execution())?;
         for index in 0..STREAMS {
             store.open_stream("execution", &stream(index))?;
@@ -1530,12 +1427,12 @@ mod tests {
         for entry in std::fs::read_dir(root.path().join("telemetry"))? {
             OpenOptions::new().append(true).open(entry?.path())?.write_all(b"uncommitted partial batch")?;
         }
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         require_saved_once(&store, ROUNDS)?;
         store.sample_batch("execution", &samples(ROUNDS))?;
         store.close_streams("execution")?;
         drop(store);
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
         require_saved_once(&store, ROUNDS + 1)?;
         for entry in std::fs::read_dir(root.path().join("telemetry"))? {
             let reader = FileReader::try_new(File::open(entry?.path())?, None)?;

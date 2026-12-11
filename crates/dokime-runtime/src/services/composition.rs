@@ -226,6 +226,8 @@ pub(super) async fn launch(
         let scopes = capturing_scopes.lock().expect("sample scope lock is healthy");
         scopes.iter().filter(|(_, scope)| scope.captures(stream)).map(|(execution, _)| execution.clone()).collect()
     });
+    // Facts and Samples Go Through the Started Storage Writer From Here On.
+    store.attach(&storage).await.map_err(|source| Error::ComposedStartup(Box::new(source)))?;
     let runtime = Arc::new(runtime);
     plugins.start(&runtime).await.map_err(|source| Error::ComposedStartup(Box::new(source)))?;
     Ok((runtime, lease, plugins))

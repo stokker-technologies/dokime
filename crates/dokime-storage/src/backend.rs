@@ -79,7 +79,7 @@ use tokio::{sync, task};
 
 /* === Constants === */
 
-const FORMAT: &str = "dokime.columnar.v4";
+const FORMAT: &str = "dokime.columnar.v5";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -249,52 +249,7 @@ impl Backend {
         validate_format(&connection)?;
         connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;").map_err(db)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
-        tx.execute_batch("CREATE TABLE IF NOT EXISTS recovery_entries(sequence INTEGER PRIMARY KEY, data BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS recovery_snapshots(sequence INTEGER PRIMARY KEY, header BLOB NOT NULL, payload BLOB NOT NULL, published INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_meta(name TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_rows(position INTEGER PRIMARY KEY, kind INTEGER NOT NULL, schema_key TEXT, schema_id TEXT, item TEXT, scope TEXT, stream TEXT, time_ns INTEGER, data BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_sample_appends(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,digest BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_sample_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS storage_sample_source ON storage_sample_ranges(schema_key,first,last);
-            CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
-            CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
-            CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
-            CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
-            CREATE TABLE IF NOT EXISTS storage_stream_files(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, scope TEXT, end INTEGER NOT NULL, hash BLOB NOT NULL, UNIQUE(source,scope));
-            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id));
-            CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
-            CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
-            CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);
-            CREATE INDEX IF NOT EXISTS storage_file_scope ON storage_files(scope,id);
-            CREATE TABLE IF NOT EXISTS storage_file_chunks(id TEXT NOT NULL REFERENCES storage_files(id), offset INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,offset));
-            CREATE TABLE IF NOT EXISTS storage_file_sessions(id TEXT PRIMARY KEY REFERENCES storage_files(id), generation INTEGER NOT NULL, abandoned INTEGER NOT NULL, checkpoint BLOB);
-            CREATE TABLE IF NOT EXISTS storage_mutations(id TEXT PRIMARY KEY, data BLOB NOT NULL, expires_at_s INTEGER NOT NULL, expires_at_ns INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_object_deletions(position INTEGER PRIMARY KEY,schema_id TEXT NOT NULL,item TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS storage_object_deletion_key ON storage_object_deletions(schema_id,item,position);
-            CREATE TABLE IF NOT EXISTS storage_row_deletions(position INTEGER PRIMARY KEY,deleted_at INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_retained_snapshots(token BLOB PRIMARY KEY,position INTEGER NOT NULL,generation INTEGER NOT NULL,scope TEXT,owner TEXT);
-            CREATE TABLE IF NOT EXISTS storage_scope_deletions(scope TEXT NOT NULL,position INTEGER PRIMARY KEY);
-            CREATE TEMP TABLE storage_snapshot_leases(token BLOB PRIMARY KEY,position INTEGER NOT NULL,generation INTEGER NOT NULL,scope TEXT);
-            CREATE TEMP VIEW storage_retained_cuts AS SELECT position,generation,scope FROM storage_retained_snapshots UNION ALL SELECT position,generation,scope FROM storage_snapshot_leases;
-            CREATE TABLE IF NOT EXISTS storage_compound_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_indexes(name TEXT PRIMARY KEY,revision INTEGER NOT NULL,source TEXT NOT NULL,definition BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_index_entries(name TEXT NOT NULL,revision INTEGER NOT NULL,key BLOB NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(name,revision,key,position)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS projection_definitions(name TEXT NOT NULL,revision INTEGER NOT NULL,definition BLOB NOT NULL,retired INTEGER,PRIMARY KEY(name,revision));
-            CREATE TABLE IF NOT EXISTS projection_active(name TEXT PRIMARY KEY,revision INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS projection_cuts(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,rows INTEGER NOT NULL,changes INTEGER NOT NULL,schema BLOB NOT NULL,PRIMARY KEY(name,revision,frontier));
-            CREATE TABLE IF NOT EXISTS projection_pages(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,first_row INTEGER NOT NULL,rows INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(name,revision,frontier,first_row));
-            CREATE TABLE IF NOT EXISTS projection_changes(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,ordinal INTEGER NOT NULL,key BLOB NOT NULL,PRIMARY KEY(name,revision,frontier,ordinal));
-            CREATE TABLE IF NOT EXISTS projection_bucket_state(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,source_rows INTEGER NOT NULL,output_rows INTEGER NOT NULL,PRIMARY KEY(name,revision)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS projection_bucket_members(name TEXT NOT NULL,revision INTEGER NOT NULL,identity BLOB NOT NULL,bucket_key BLOB NOT NULL,data BLOB NOT NULL,PRIMARY KEY(name,revision,bucket_key,identity),UNIQUE(name,revision,identity)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS projection_bucket_outputs(name TEXT NOT NULL,revision INTEGER NOT NULL,key BLOB NOT NULL,frontier INTEGER NOT NULL,data BLOB,PRIMARY KEY(name,revision,key,frontier)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS projection_bucket_cuts(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,PRIMARY KEY(name,revision,frontier)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS object_receipts(position INTEGER PRIMARY KEY,fingerprint BLOB NOT NULL,outcome BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_object_gaps(position INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT);
-            CREATE INDEX IF NOT EXISTS storage_object_gap_selection ON storage_object_gaps(schema_key,item,position);
-            CREATE TABLE IF NOT EXISTS object_releases(schema_key TEXT NOT NULL, item TEXT NOT NULL, through INTEGER NOT NULL, PRIMARY KEY(schema_key,item));").map_err(db)?;
-        tx.execute_batch("CREATE INDEX IF NOT EXISTS storage_mutation_expiry ON storage_mutations(expires_at_s DESC,expires_at_ns DESC);")
-            .map_err(db)?;
+        create_layout(&tx).map_err(db)?;
 
         let encoded = text(&history)?;
         let stored: Option<String> =
@@ -904,6 +859,60 @@ fn validate_format(connection: &Connection) -> Result<()> {
 }
 
 /// A Database Without Native Tables Is Still New; One With Them Must Carry This Layout's Mark.
+/// Create the Backend's Tables and Indexes Beside the Store's, So Store Reads Find Them Before the Backend Opens.
+pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
+    connection.execute_batch("CREATE TABLE IF NOT EXISTS recovery_entries(sequence INTEGER PRIMARY KEY, data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS recovery_snapshots(sequence INTEGER PRIMARY KEY, header BLOB NOT NULL, payload BLOB NOT NULL, published INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_meta(name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_rows(position INTEGER PRIMARY KEY, kind INTEGER NOT NULL, schema_key TEXT, schema_id TEXT, item TEXT, scope TEXT, stream TEXT, time_ns INTEGER, data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_sample_appends(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,digest BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_sample_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS storage_sample_source ON storage_sample_ranges(schema_key,first,last);
+            CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
+            CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
+            CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
+            CREATE INDEX IF NOT EXISTS storage_scope_records ON storage_rows(scope,item,position) WHERE kind=2;
+            CREATE INDEX IF NOT EXISTS storage_scope_position ON storage_rows(scope,position) WHERE kind=2;
+            CREATE INDEX IF NOT EXISTS storage_scope_sources ON storage_rows(scope,stream) WHERE kind=2;
+            CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
+            CREATE TABLE IF NOT EXISTS storage_stream_files(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, scope TEXT, end INTEGER NOT NULL, hash BLOB NOT NULL, UNIQUE(source,scope));
+            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id));
+            CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
+            CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
+            CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);
+            CREATE INDEX IF NOT EXISTS storage_file_scope ON storage_files(scope,id);
+            CREATE TABLE IF NOT EXISTS storage_file_chunks(id TEXT NOT NULL REFERENCES storage_files(id), offset INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(id,offset));
+            CREATE TABLE IF NOT EXISTS storage_file_sessions(id TEXT PRIMARY KEY REFERENCES storage_files(id), generation INTEGER NOT NULL, abandoned INTEGER NOT NULL, checkpoint BLOB);
+            CREATE TABLE IF NOT EXISTS storage_mutations(id TEXT PRIMARY KEY, data BLOB NOT NULL, expires_at_s INTEGER NOT NULL, expires_at_ns INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_object_deletions(position INTEGER PRIMARY KEY,schema_id TEXT NOT NULL,item TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS storage_object_deletion_key ON storage_object_deletions(schema_id,item,position);
+            CREATE TABLE IF NOT EXISTS storage_row_deletions(position INTEGER PRIMARY KEY,deleted_at INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_retained_snapshots(token BLOB PRIMARY KEY,position INTEGER NOT NULL,generation INTEGER NOT NULL,scope TEXT,owner TEXT);
+            CREATE TABLE IF NOT EXISTS storage_scope_deletions(scope TEXT NOT NULL,position INTEGER PRIMARY KEY);
+            CREATE TEMP TABLE storage_snapshot_leases(token BLOB PRIMARY KEY,position INTEGER NOT NULL,generation INTEGER NOT NULL,scope TEXT);
+            CREATE TEMP VIEW storage_retained_cuts AS SELECT position,generation,scope FROM storage_retained_snapshots UNION ALL SELECT position,generation,scope FROM storage_snapshot_leases;
+            CREATE TABLE IF NOT EXISTS storage_compound_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_indexes(name TEXT PRIMARY KEY,revision INTEGER NOT NULL,source TEXT NOT NULL,definition BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_index_entries(name TEXT NOT NULL,revision INTEGER NOT NULL,key BLOB NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(name,revision,key,position)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS projection_definitions(name TEXT NOT NULL,revision INTEGER NOT NULL,definition BLOB NOT NULL,retired INTEGER,PRIMARY KEY(name,revision));
+            CREATE TABLE IF NOT EXISTS projection_active(name TEXT PRIMARY KEY,revision INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS projection_cuts(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,rows INTEGER NOT NULL,changes INTEGER NOT NULL,schema BLOB NOT NULL,PRIMARY KEY(name,revision,frontier));
+            CREATE TABLE IF NOT EXISTS projection_pages(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,first_row INTEGER NOT NULL,rows INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(name,revision,frontier,first_row));
+            CREATE TABLE IF NOT EXISTS projection_changes(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,ordinal INTEGER NOT NULL,key BLOB NOT NULL,PRIMARY KEY(name,revision,frontier,ordinal));
+            CREATE TABLE IF NOT EXISTS projection_bucket_state(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,source_rows INTEGER NOT NULL,output_rows INTEGER NOT NULL,PRIMARY KEY(name,revision)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS projection_bucket_members(name TEXT NOT NULL,revision INTEGER NOT NULL,identity BLOB NOT NULL,bucket_key BLOB NOT NULL,data BLOB NOT NULL,PRIMARY KEY(name,revision,bucket_key,identity),UNIQUE(name,revision,identity)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS projection_bucket_outputs(name TEXT NOT NULL,revision INTEGER NOT NULL,key BLOB NOT NULL,frontier INTEGER NOT NULL,data BLOB,PRIMARY KEY(name,revision,key,frontier)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS projection_bucket_cuts(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,PRIMARY KEY(name,revision,frontier)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS object_receipts(position INTEGER PRIMARY KEY,fingerprint BLOB NOT NULL,outcome BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS storage_object_gaps(position INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT);
+            CREATE INDEX IF NOT EXISTS storage_object_gap_selection ON storage_object_gaps(schema_key,item,position);
+            CREATE TABLE IF NOT EXISTS object_releases(schema_key TEXT NOT NULL, item TEXT NOT NULL, through INTEGER NOT NULL, PRIMARY KEY(schema_key,item));")?;
+    connection
+        .execute_batch("CREATE INDEX IF NOT EXISTS storage_mutation_expiry ON storage_mutations(expires_at_s DESC,expires_at_ns DESC);")?;
+    connection.execute("INSERT OR IGNORE INTO storage_meta VALUES('format',?1)", [FORMAT])?;
+    Ok(())
+}
 pub(crate) fn compatible_layout(connection: &Connection) -> crate::Result<bool> {
     let created: bool =
         connection

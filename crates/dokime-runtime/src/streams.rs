@@ -103,10 +103,10 @@ impl Attempts {
             start_ns: Mutex::new(start_ns),
         }
     }
-    fn start(&self, resources: &Resources) -> Result<()> {
+    async fn start(&self, resources: &Resources) -> Result<()> {
         if !self.started.swap(true, Ordering::SeqCst) {
             let at = *self.start_ns.lock().expect("attempt clock lock is healthy");
-            resources.evidence("attempt:start", Vec::new(), Some(at))?;
+            resources.evidence("attempt:start", Vec::new(), Some(at)).await?;
         }
         Ok(())
     }
@@ -126,6 +126,7 @@ impl Middleware for Timing {
             {
                 attempts
                     .start(&resources)
+                    .await
                     .map_err(|source| harmos_runtime::Error::backend("Record Invocation Attempt", BackendFailure::Permanent, source))?;
             }
             if invocation.operation().id.as_str() == "harmos.plugin.v1.Time/Sleep"
@@ -147,10 +148,12 @@ impl Middleware for Timing {
                 resources.attempt.store(observation.attempt as u32 + 1, Ordering::SeqCst);
                 attempts
                     .start(&resources)
+                    .await
                     .map_err(|source| harmos_runtime::Error::backend("Record Invocation Attempt", BackendFailure::Permanent, source))?;
                 let kind = if observation.outcome == OperationOutcome::Succeeded { "attempt:succeeded" } else { "attempt:failed" };
                 resources
                     .evidence(kind, Vec::new(), None)
+                    .await
                     .map_err(|source| harmos_runtime::Error::backend("Record Invocation Attempt", BackendFailure::Permanent, source))?;
                 *attempts.start_ns.lock().expect("attempt clock lock is healthy") = resources.clock.now_ns();
                 resources.attempt.store(observation.attempt as u32 + 2, Ordering::SeqCst);
@@ -212,7 +215,15 @@ impl StreamConsumer<Application> for Samples {
             scopes: self.scopes.clone(),
         };
         // Storage Admission Takes Locks and Can Flush Under Byte Pressure, So It Runs Off the Async Delivery Task.
-        if let Err(error) = tokio::task::spawn_blocking(move || intake.drain(&batch)).await {
+        let drained = tokio::task::spawn_blocking(move || intake.drain(&batch)).await;
+        for (execution, gap) in drained.as_ref().map(Vec::as_slice).unwrap_or_default() {
+            if let Err(error) = self.store.append(execution, gap.clone()).await {
+                tracing::error!(%execution, %error, "Record Stream Gap");
+                let action = format!("Ingest Execution Samples: Record a Stream Gap: {error}; Rerun the Execution");
+                self.failures.lock().expect("sample failure lock is healthy").insert(execution.clone(), action);
+            }
+        }
+        if let Err(error) = drained {
             // A Delivery Whose Admission Failed Lost Its Rows, So Every Sampling Execution Fails.
             let scopes = self.scopes.lock().expect("sample scope lock is healthy");
             let mut failures = self.failures.lock().expect("sample failure lock is healthy");
@@ -263,7 +274,9 @@ impl SampleScope {
 }
 
 impl Intake {
-    fn drain(&self, batch: &Batch<Application>) {
+    /// Admit a Delivery's Samples, Returning the Window Gaps Each Execution Records as Evidence.
+    fn drain(&self, batch: &Batch<Application>) -> Vec<(String, Evidence)> {
+        let mut gapped = Vec::new();
         // A Delivery That Lost Rows Before Storage Read Them Fails Every Execution Sampling That Stream.
         for definition in batch.incomplete() {
             let scopes = self.scopes.lock().expect("sample scope lock is healthy");
@@ -279,7 +292,7 @@ impl Intake {
             }
         }
         for (definition, _, publication) in batch.publications() {
-            let result = self.ingest(definition, publication.value.row(), publication.value.gaps());
+            let result = self.ingest(definition, publication.value.row(), publication.value.gaps(), &mut gapped);
             if let Err(source) = result {
                 let scope = publication
                     .value
@@ -293,8 +306,11 @@ impl Intake {
                 tracing::error!(%source, "Ingest Execution Samples");
             }
         }
+        gapped
     }
-    fn ingest(&self, definition: &Definition, publication: &PublicationRow, gaps: &[Gap]) -> crate::Result<()> {
+    fn ingest(
+        &self, definition: &Definition, publication: &PublicationRow, gaps: &[Gap], gapped: &mut Vec<(String, Evidence)>,
+    ) -> crate::Result<()> {
         let Some(context) = &publication.context else { return Ok(()) };
         let context: Value = serde_json::from_str(context).map_err(|source| Error::Invalid(format!("Ingest Sample Scope: {source}")))?;
         let Some(execution) = context["scope"].as_str() else { return Ok(()) };
@@ -307,8 +323,8 @@ impl Intake {
                 time.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(time.nanos))
             });
             let payload = serde_json::json!({"stream": definition.id(), "missed": gap.missed, "start_ns": start_ns, "end_ns": end_ns});
-            self.store.append(
-                execution,
+            gapped.push((
+                execution.to_owned(),
                 Evidence {
                     kind: "streams:gap".into(),
                     source_ns: start_ns,
@@ -316,7 +332,7 @@ impl Intake {
                     payload: payload.to_string().into_bytes(),
                     ..Default::default()
                 },
-            )?;
+            ));
         }
         if stream.interval {
             // One Stored Batch Row Holds Consecutive Samples; Storage Expands It Column by Column.

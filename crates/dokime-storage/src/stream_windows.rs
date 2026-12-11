@@ -21,7 +21,6 @@ use std::num::NonZeroUsize;
 // Third Party Imports
 use arrow_array::{Array, BooleanArray, Int64Array, RecordBatch, StructArray, UInt64Array};
 use harmos_query::transform::{FieldPath, FieldPathExecution};
-use prost_reflect::{DynamicMessage, ReflectMessage, Value};
 
 // Local Imports
 use crate::telemetry::aggregates::{self, Numeric, Values};
@@ -214,38 +213,5 @@ pub(crate) fn visit(batch: &RecordBatch, column: &Numeric<'_>, mut read: impl Fn
 }
 
 /* === Private Functions === */
-
-pub(crate) fn indexed_fields(row: &DynamicMessage, prefix: &str) -> Vec<(String, Option<f64>, Option<String>)> {
-    let mut values = Vec::new();
-    for field in row.descriptor().fields() {
-        if field.is_list() || field.is_map() {
-            continue;
-        }
-        let path = if prefix.is_empty() { field.name().to_owned() } else { format!("{prefix}.{}", field.name()) };
-        let value = row.get_field(&field);
-        if let Value::Message(message) = value.as_ref() {
-            values.extend(indexed_fields(message, &path));
-            continue;
-        }
-        let number = match value.as_ref() {
-            Value::F64(value) => Some(*value),
-            Value::F32(value) => Some(*value as f64),
-            Value::I64(value) => Some(*value as f64),
-            Value::U64(value) => Some(*value as f64),
-            Value::I32(value) => Some(*value as f64),
-            Value::U32(value) => Some(*value as f64),
-            Value::Bool(value) => Some(u8::from(*value) as f64),
-            _ => None,
-        }
-        .filter(|value| value.is_finite());
-        let label = match value.as_ref() {
-            Value::String(value) => Some(value.clone()),
-            Value::EnumNumber(value) => Some(value.to_string()),
-            _ => None,
-        };
-        values.push((path, number, label));
-    }
-    values
-}
 
 /* === Tests === */
