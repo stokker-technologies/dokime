@@ -21,7 +21,8 @@ use std::{collections::HashMap, sync::Arc};
 // Third Party Imports
 use arrow_array::builder::{BinaryBuilder, StringBuilder};
 use arrow_array::{
-    Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int64Array, ListArray, RecordBatch, StringArray, StructArray, UInt64Array,
+    Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, Int64Array, ListArray, RecordBatch, StringArray, StructArray,
+    TimestampNanosecondArray, UInt64Array,
 };
 use arrow_buffer::{NullBuffer, OffsetBuffer, ScalarBuffer};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
@@ -31,8 +32,11 @@ use prost_reflect::{DynamicMessage, Kind, MapKey, MessageDescriptor, ReflectMess
 use sha2::{Digest, Sha256};
 
 // Local Imports
+use super::layout;
 use crate::{Error, Execution, Result, Sample, Store};
+use harmos_operations::execution::grpc::Dynamic;
 use harmos_protocol::model::Declarations;
+use harmos_query::Number;
 use prost_reflect::DescriptorPool;
 use rusqlite::Connection;
 use std::collections::BTreeMap;
@@ -50,6 +54,8 @@ pub(crate) struct Codec {
     pub descriptor: MessageDescriptor,
     pub schema: SchemaRef,
     pub digest: Vec<u8>,
+    /// The Row's Values Widened to 64 Bits, as Samples Decode.
+    wide: DataType,
 }
 
 /// One Stored Interval Batch: `count` Samples, the First at `start_ns`, Each `period_ns` Later.
@@ -68,20 +74,22 @@ pub(crate) struct Interval {
 
 impl Codec {
     pub fn new(descriptor: MessageDescriptor) -> Result<Self> {
-        let fields = message_fields(&descriptor, &mut Vec::new())?;
+        // Values Decode Widened to 64 Bits, Then Narrow to the Layout Storage Registers for the Row.
+        let wide = DataType::Struct(message_fields(&descriptor, &mut Vec::new())?);
+        let registered = Dynamic::schema(&descriptor).map_err(|source| Error::Invalid(format!("Register Stream Row: {source}")))?;
+        let fields = harmos_query::source::payload_fields(&registered)?;
         let storage = Fields::from(vec![
             Field::new("position", DataType::UInt64, false),
-            Field::new("source_ns", DataType::Int64, false),
-            Field::new("receipt_ns", DataType::Int64, false),
             Field::new("sequence", DataType::UInt64, false),
+            Field::new("source_time", layout::time(), true),
         ]);
         let schema = Arc::new(Schema::new(vec![
             Field::new("_storage", DataType::Struct(storage), false),
-            Field::new("values", DataType::Struct(fields), false),
+            Field::new("payload", DataType::Struct(fields), false),
         ]));
         let digest =
             Sha256::digest(format!("{}:{:?}", descriptor.full_name(), descriptor.parent_pool().encode_to_vec()).as_bytes()).to_vec();
-        Ok(Self { descriptor, schema, digest })
+        Ok(Self { descriptor, schema, digest, wide })
     }
     pub fn batch(&self, samples: &[Sample]) -> Result<RecordBatch> {
         let mut rows = Vec::with_capacity(samples.len());
@@ -98,19 +106,16 @@ impl Codec {
                 Arc::new(UInt64Array::from_iter_values(samples.iter().map(|s| s.position))) as ArrayRef,
             ),
             (
-                Arc::new(Field::new("source_ns", DataType::Int64, false)),
-                Arc::new(Int64Array::from_iter_values(samples.iter().map(|s| s.source_ns))) as ArrayRef,
-            ),
-            (
-                Arc::new(Field::new("receipt_ns", DataType::Int64, false)),
-                Arc::new(Int64Array::from_iter_values(samples.iter().map(|s| s.receipt_ns))) as ArrayRef,
-            ),
-            (
                 Arc::new(Field::new("sequence", DataType::UInt64, false)),
                 Arc::new(UInt64Array::from_iter_values(samples.iter().map(|s| s.sequence))) as ArrayRef,
             ),
+            (
+                Arc::new(Field::new("source_time", layout::time(), true)),
+                Arc::new(TimestampNanosecondArray::from_iter_values(samples.iter().map(|s| s.source_ns)).with_timezone(layout::ZONE))
+                    as ArrayRef,
+            ),
         ]);
-        let values = column(self.schema.field(1).data_type(), &rows)?;
+        let values = layout::conform(&column(&self.wide, &rows)?, self.schema.field(1).data_type())?;
         Ok(RecordBatch::try_new(self.schema.clone(), vec![Arc::new(storage), values])?)
     }
     /// Decode One Stored `harmos.batch.<row>` Row Straight Into This Row's Arrow Columns.
@@ -129,8 +134,8 @@ impl Codec {
         if present != 1 || count == 0 {
             return Err(Error::Data("store interval batches with at least one sample of every column"));
         }
-        let DataType::Struct(fields) = self.schema.field(1).data_type() else {
-            return Err(Error::Corrupt("values layout differs"));
+        let DataType::Struct(fields) = &self.wide else {
+            return Err(Error::Corrupt("payload layout differs"));
         };
         let mut columns = Vec::with_capacity(fields.len());
         for (field, arrow) in self.descriptor.fields().zip(fields.iter()) {
@@ -146,6 +151,7 @@ impl Codec {
         } else {
             Arc::new(StructArray::try_new(fields.clone(), columns, None)?)
         };
+        let values = layout::conform(&values, self.schema.field(1).data_type())?;
         Ok(Interval { start_ns, period_ns, count, values })
     }
     pub fn sample(&self, stream: &str, batch: &RecordBatch, row: usize) -> Result<Sample> {
@@ -155,16 +161,19 @@ impl Codec {
             metadata("position")?.as_any().downcast_ref::<UInt64Array>().ok_or(Error::Corrupt("position type differs"))?.value(row);
         let sequence =
             metadata("sequence")?.as_any().downcast_ref::<UInt64Array>().ok_or(Error::Corrupt("sequence type differs"))?.value(row);
-        let source_ns = metadata("source_ns")?.as_any().downcast_ref::<Int64Array>().ok_or(Error::Corrupt("time type differs"))?.value(row);
-        let receipt_ns =
-            metadata("receipt_ns")?.as_any().downcast_ref::<Int64Array>().ok_or(Error::Corrupt("time type differs"))?.value(row);
-        let values = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("values differ"))?;
+        // Storage Keeps No Separate Receipt Time, So a Sample's Receipt Time Is Its Source Time.
+        let source_ns = metadata("source_time")?
+            .as_any()
+            .downcast_ref::<TimestampNanosecondArray>()
+            .ok_or(Error::Corrupt("time type differs"))?
+            .value(row);
+        let values = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("payload differs"))?;
         let message = message(&self.descriptor, values, row)?;
         Ok(Sample {
             stream: stream.into(),
             position,
             source_ns,
-            receipt_ns,
+            receipt_ns: source_ns,
             sequence,
             row: message.encode_to_vec(),
         })
@@ -498,15 +507,16 @@ fn value(kind: &Kind, array: &ArrayRef, row: usize) -> Result<Value> {
             array.as_any().downcast_ref::<$ty>().ok_or(Error::Corrupt("column type differs"))?.value(row)
         };
     }
+    let number = || scalar_at(array, row);
     Ok(match kind {
         Kind::Bool => Value::Bool(get!(BooleanArray)),
-        Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => Value::I32(get!(Int64Array) as i32),
-        Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 => Value::I64(get!(Int64Array)),
-        Kind::Enum(_) => Value::EnumNumber(get!(Int64Array) as i32),
-        Kind::Uint32 | Kind::Fixed32 => Value::U32(get!(UInt64Array) as u32),
-        Kind::Uint64 | Kind::Fixed64 => Value::U64(get!(UInt64Array)),
-        Kind::Float => Value::F32(get!(Float64Array) as f32),
-        Kind::Double => Value::F64(get!(Float64Array)),
+        Kind::Int32 | Kind::Sint32 | Kind::Sfixed32 => Value::I32(signed(number()?)? as i32),
+        Kind::Int64 | Kind::Sint64 | Kind::Sfixed64 => Value::I64(signed(number()?)?),
+        Kind::Enum(_) => Value::EnumNumber(signed(number()?)? as i32),
+        Kind::Uint32 | Kind::Fixed32 => Value::U32(unsigned(number()?)? as u32),
+        Kind::Uint64 | Kind::Fixed64 => Value::U64(unsigned(number()?)?),
+        Kind::Float => Value::F32(float(number()?)? as f32),
+        Kind::Double => Value::F64(float(number()?)?),
         Kind::String => Value::String(get!(StringArray).into()),
         Kind::Bytes => Value::Bytes(get!(BinaryArray).to_vec().into()),
         Kind::Message(descriptor) => Value::Message(message(
@@ -515,6 +525,54 @@ fn value(kind: &Kind, array: &ArrayRef, row: usize) -> Result<Value> {
             row,
         )?),
     })
+}
+
+/// A Stored Number, Whatever Width Storage Keeps It In.
+fn scalar_at(array: &ArrayRef, row: usize) -> Result<Number> {
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{Float32Type, Int8Type, Int16Type, Int32Type, UInt8Type, UInt16Type, UInt32Type};
+    let any = array.as_any();
+    Ok(if let Some(values) = any.downcast_ref::<Int64Array>() {
+        Number::Signed(values.value(row))
+    } else if let Some(values) = any.downcast_ref::<UInt64Array>() {
+        Number::Unsigned(values.value(row))
+    } else if let Some(values) = any.downcast_ref::<Float64Array>() {
+        Number::Float(values.value(row))
+    } else if let Some(values) = array.as_primitive_opt::<Int32Type>() {
+        Number::Signed(values.value(row).into())
+    } else if let Some(values) = array.as_primitive_opt::<UInt32Type>() {
+        Number::Unsigned(values.value(row).into())
+    } else if let Some(values) = array.as_primitive_opt::<Float32Type>() {
+        Number::Float(values.value(row).into())
+    } else if let Some(values) = array.as_primitive_opt::<Int16Type>() {
+        Number::Signed(values.value(row).into())
+    } else if let Some(values) = array.as_primitive_opt::<Int8Type>() {
+        Number::Signed(values.value(row).into())
+    } else if let Some(values) = array.as_primitive_opt::<UInt16Type>() {
+        Number::Unsigned(values.value(row).into())
+    } else if let Some(values) = array.as_primitive_opt::<UInt8Type>() {
+        Number::Unsigned(values.value(row).into())
+    } else {
+        return Err(Error::Corrupt("column type differs"));
+    })
+}
+fn signed(value: Number) -> Result<i64> {
+    match value {
+        Number::Signed(value) => Ok(value),
+        _ => Err(Error::Corrupt("column type differs")),
+    }
+}
+fn unsigned(value: Number) -> Result<u64> {
+    match value {
+        Number::Unsigned(value) => Ok(value),
+        _ => Err(Error::Corrupt("column type differs")),
+    }
+}
+fn float(value: Number) -> Result<f64> {
+    match value {
+        Number::Float(value) => Ok(value),
+        _ => Err(Error::Corrupt("column type differs")),
+    }
 }
 
 /* === Tests === */

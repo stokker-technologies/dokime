@@ -2051,3 +2051,61 @@ async fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> R
     }
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn narrow_stored_numbers_read_back_exactly_and_summarize_widened() -> Result<()> {
+    #[derive(Clone, PartialEq, Message)]
+    struct Narrow {
+        #[prost(int32, tag = "1")]
+        value: i32,
+        #[prost(string, tag = "2")]
+        label: String,
+    }
+
+    // A 32-Bit Field Is Stored at Its Declared Width
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    catalog.types.as_mut().unwrap().file[0].message_type[0].field[0].r#type = Some(Type::Int32 as i32);
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let values = [-7, i32::MAX, 3, i32::MIN, 12];
+    let mut samples = fixture::samples(values.len());
+    for (sample, value) in samples.iter_mut().zip(values) {
+        sample.row = Narrow { value, label: "narrow".into() }.encode_to_vec();
+    }
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+
+    // Samples Decode Back to Their Rows, and Statistics Widen the Values Exactly
+    let read = store.sample_window(SampleWindow {
+        execution: "execution",
+        streams: &["readings".into()],
+        fields: &[],
+        after: &[],
+        through,
+        start_ns: i64::MIN,
+        end_ns: i64::MAX,
+        latest: false,
+        limit: NonZeroUsize::new(16).unwrap(),
+    })?;
+    let decoded =
+        read.iter().map(|sample| Narrow::decode(sample.row.as_slice()).map(|row| row.value)).collect::<std::result::Result<Vec<_>, _>>()?;
+    assert_eq!(decoded, values);
+    let statistics = store.numeric_statistics(&numeric_at(through))?;
+    assert_eq!(statistics.count, values.len() as u64);
+    let total = values.iter().map(|value| i64::from(*value)).sum::<i64>();
+    assert_eq!(statistics.sum, Some(model::Value { kind: Some(value::Kind::Integer(total)) }));
+    assert_eq!(
+        statistics.min,
+        Some(model::Value {
+            kind: Some(value::Kind::Integer(i32::MIN.into()))
+        })
+    );
+    let bins = store.numeric_bins(numeric_at(through))?;
+    assert_eq!(bins.iter().map(|bin| bin.count).sum::<u64>(), values.len() as u64);
+    Ok(())
+}

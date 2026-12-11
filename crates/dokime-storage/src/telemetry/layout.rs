@@ -23,8 +23,8 @@ use std::sync::Arc;
 // Third Party Imports
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float32Type, Float64Type, Int32Type, Int64Type, UInt32Type, UInt64Type};
-use arrow_array::{Array, ArrayRef, Int64Array, ListArray, RecordBatch, StructArray, new_null_array};
-use arrow_schema::{DataType, Field, FieldRef, Fields};
+use arrow_array::{Array, ArrayRef, ListArray, StructArray, new_null_array};
+use arrow_schema::{DataType, TimeUnit};
 use harmos_query::columnar::{ColumnKind, ColumnSource};
 use harmos_storage::{Identifier, PayloadEncoding, SchemaKey};
 
@@ -36,6 +36,9 @@ use crate::{Error, Result};
 
 /// Every Execution Stream's Schema Identifier Starts Here, So the Backend Knows Which Chunks Hold Samples.
 pub(crate) const PREFIX: &str = "dokime.stream/";
+
+/// The Time Zone of Storage's Source Times.
+pub(crate) const ZONE: &str = "UTC";
 
 /// The Metadata Columns Every Sample Read Selects From a Stored Chunk.
 pub(crate) const METADATA: [&str; 3] = ["position", "sequence", "source_time"];
@@ -72,34 +75,9 @@ pub(crate) fn source(key: &SchemaKey) -> Result<String> {
     })?)
 }
 
-/// A Projected Stream Page in Dokime's Sample Layout: Positions, Sequences and Source Times, Then the Selected Values
-/// Widened to 64 Bits.
-///
-/// Storage keeps no separate receipt time, so a sample's receipt time is its source time.
-pub(crate) fn adapt(batch: &RecordBatch, keys: &[String]) -> Result<RecordBatch> {
-    let column = |name: &str| batch.column_by_name(name).ok_or(Error::Corrupt("stored sample columns missing"));
-    let times: ArrayRef = Arc::new(Int64Array::new(
-        column("source_time")?
-            .as_primitive_opt::<arrow_array::types::TimestampNanosecondType>()
-            .ok_or(Error::Corrupt("stored sample time differs"))?
-            .values()
-            .clone(),
-        None,
-    ));
-    let metadata = StructArray::from(vec![
-        (Arc::new(Field::new("position", DataType::UInt64, false)), column("position")?.clone()),
-        (Arc::new(Field::new("source_ns", DataType::Int64, false)), times.clone()),
-        (Arc::new(Field::new("receipt_ns", DataType::Int64, false)), times),
-        (Arc::new(Field::new("sequence", DataType::UInt64, false)), column("sequence")?.clone()),
-    ]);
-    let values = keys.iter().map(|key| Ok((key.as_str(), widen(column(&format!("values.{key}"))?)?))).collect::<Result<Vec<_>>>()?;
-    let values: ArrayRef = if values.is_empty() {
-        Arc::new(StructArray::new_empty_fields(batch.num_rows(), None))
-    } else {
-        let fields = values.iter().map(|(name, array)| Arc::new(Field::new(*name, array.data_type().clone(), true))).collect::<Fields>();
-        Arc::new(StructArray::try_new(fields, values.into_iter().map(|(_, array)| array).collect(), None)?)
-    };
-    Ok(RecordBatch::try_from_iter(vec![("_storage", Arc::new(metadata) as ArrayRef), ("values", values)])?)
+/// The Type of Storage's Source Times.
+pub(crate) fn time() -> DataType {
+    DataType::Timestamp(TimeUnit::Nanosecond, Some(ZONE.into()))
 }
 
 /// Shape Values for a Registered Layout: Fields Match by Name, Numbers Convert Exactly and Absent Optional Fields Are Null.
@@ -141,39 +119,6 @@ pub(crate) fn conform(array: &ArrayRef, target: &DataType) -> Result<ArrayRef> {
 }
 
 /* === Private Functions === */
-
-/// Widen Every Number to Its 64-Bit Kind, the Layout Every Sample Reader Expects.
-fn widen(array: &ArrayRef) -> Result<ArrayRef> {
-    Ok(match array.data_type() {
-        DataType::Struct(fields) => {
-            let source = array.as_struct();
-            if fields.is_empty() {
-                return Ok(Arc::new(StructArray::new_empty_fields(source.len(), source.nulls().cloned())));
-            }
-            let columns = source.columns().iter().map(widen).collect::<Result<Vec<_>>>()?;
-            let fields = fields.iter().zip(&columns).map(|(field, column)| plain(field, column.data_type().clone())).collect::<Fields>();
-            Arc::new(StructArray::try_new(fields, columns, source.nulls().cloned())?)
-        }
-        DataType::List(item) => {
-            let source = array.as_list::<i32>();
-            let values = widen(source.values())?;
-            Arc::new(ListArray::try_new(
-                plain(item, values.data_type().clone()),
-                source.offsets().clone(),
-                values,
-                source.nulls().cloned(),
-            )?)
-        }
-        DataType::Int32 => Arc::new(signed(array)?),
-        DataType::UInt32 => Arc::new(unsigned(array)?),
-        DataType::Float32 => Arc::new(float(array)?),
-        _ => array.clone(),
-    })
-}
-
-fn plain(field: &FieldRef, kind: DataType) -> FieldRef {
-    Arc::new(Field::new(field.name(), kind, field.is_nullable()))
-}
 
 fn signed(array: &ArrayRef) -> Result<arrow_array::Int64Array> {
     if let Some(values) = array.as_primitive_opt::<Int64Type>() {

@@ -26,6 +26,7 @@ use std::{
 };
 
 // Third Party Imports
+use arrow_array::TimestampNanosecondArray;
 use arrow_array::{Array, ArrayRef, BooleanArray, Float64Array, Int64Array, RecordBatch, StringArray, StructArray, UInt64Array};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use arrow_select::filter::filter_record_batch;
@@ -172,7 +173,8 @@ impl Store {
             }
             let values =
                 if columns.is_empty() { StructArray::new_empty_fields(batch.num_rows(), None) } else { StructArray::from(columns) };
-            let output = RecordBatch::try_from_iter(vec![("_storage", batch.column(0).clone()), ("values", Arc::new(values) as ArrayRef)])?;
+            let output =
+                RecordBatch::try_from_iter(vec![("_storage", batch.column(0).clone()), ("payload", Arc::new(values) as ArrayRef)])?;
             let output = filter_record_batch(&output, &BooleanArray::from(keep))?;
             if output.num_rows() == 0 { Ok(true) } else { read(output) }
         })
@@ -241,23 +243,23 @@ impl Store {
             let value_fields = Fields::from(vec![Field::new("elapsed", DataType::Float64, true)]);
             let schema = Arc::new(Schema::new(vec![
                 current_table.schema().field(0).clone(),
-                Field::new("values", DataType::Struct(value_fields.clone()), false),
+                Field::new("payload", DataType::Struct(value_fields.clone()), false),
             ]));
             let mut output = TableWriter::new(schema.clone())?;
             let mut reader = paired.reader()?;
             while let Some(batch) = reader.next(&mut || Ok(()))? {
                 let current_times = (FieldPath {
-                    fields: vec!["_storage".into(), "source_ns".into()],
+                    fields: vec!["_storage".into(), "source_time".into()],
                 })
                 .array(&batch)?;
-                let current_times = current_times.as_any().downcast_ref::<Int64Array>().unwrap();
+                let current_times = current_times.as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
                 let previous_times = FieldPath {
-                    fields: vec!["_previous".into(), "_storage".into(), "source_ns".into()],
+                    fields: vec!["_previous".into(), "_storage".into(), "source_time".into()],
                 };
                 let values = (0..batch.num_rows())
                     .map(|row| {
                         Ok(match previous_times.value(&batch, row)? {
-                            ScalarValue::Signed(previous) => Some((current_times.value(row) as i128 - previous as i128) as f64 / 1e9),
+                            ScalarValue::Datetime(previous) => Some((current_times.value(row) as i128 - previous) as f64 / 1e9),
                             _ => None,
                         })
                     })
@@ -295,7 +297,7 @@ impl Store {
                 TableWriter::new(codec.batch(&[])?.schema())?.finish()?
             }
         };
-        let keys = ["source_ns", "position"]
+        let keys = ["source_time", "position"]
             .iter()
             .map(|name| SortKey {
                 field: FieldPath {
@@ -329,7 +331,7 @@ impl Store {
             fields,
             true,
             |batch| {
-                let times = storage_column::<Int64Array>(&batch, "source_ns")?;
+                let times = storage_column::<TimestampNanosecondArray>(&batch, "source_time")?;
                 let positions = storage_column::<UInt64Array>(&batch, "position")?;
                 for row in 0..batch.num_rows() {
                     let key = (times.value(row), positions.value(row));
@@ -358,11 +360,11 @@ impl Store {
     fn sampled_table(
         &self, cut: &ExecutionCut, source: &Source, base: &Table, through: u64, fields: &[String], present: &str,
     ) -> Result<Table> {
-        let present = FieldPath::from(format!("values.{}", self.source_field(cut, source, present)?).as_str());
+        let present = FieldPath::from(format!("payload.{}", self.source_field(cut, source, present)?).as_str());
         let mut instants = BTreeSet::new();
         let mut reader = base.reader()?;
         while let Some(batch) = reader.next(&mut || Ok(()))? {
-            instants.extend(storage_column::<Int64Array>(&batch, "source_ns")?.values().iter().copied());
+            instants.extend(storage_column::<TimestampNanosecondArray>(&batch, "source_time")?.values().iter().copied());
         }
         let mut writer = None;
         let mut previous = None;
@@ -377,7 +379,7 @@ impl Store {
                 end_ns: instant,
             };
             self.ordered_batches(selection, fields, true, |batch| {
-                let times = storage_column::<Int64Array>(&batch, "source_ns")?;
+                let times = storage_column::<TimestampNanosecondArray>(&batch, "source_time")?;
                 let positions = storage_column::<UInt64Array>(&batch, "position")?;
                 for row in 0..batch.num_rows() {
                     let key = (times.value(row), positions.value(row));
@@ -580,7 +582,7 @@ impl Evaluation<'_> {
                             .get(&(current.identifier.clone(), previous.clone()))
                             .ok_or(Error::Data("bind the record interval"))?;
                         (FieldPath {
-                            fields: vec![name.clone(), "values".into(), "elapsed".into()],
+                            fields: vec![name.clone(), "payload".into(), "elapsed".into()],
                         })
                         .value(batch, row)?
                     }
@@ -616,7 +618,7 @@ impl Evaluation<'_> {
         } else {
             vec![self.attached.get(&(source, binding.map(str::to_owned))).ok_or(Error::Data("bind the expression source"))?.clone()]
         };
-        path.push("values".into());
+        path.push("payload".into());
         path.extend(field.split('.').map(str::to_owned));
         Ok(FieldPath { fields: path }.value(batch, row)?)
     }
@@ -712,8 +714,8 @@ fn align(store: &Store, cut: &ExecutionCut, base: &Table, right: &Table, name: &
             source_end: None,
             after: 0,
         }),
-        primary_time: FieldPath::from("_storage.source_ns"),
-        secondary_time: FieldPath::from("_storage.source_ns"),
+        primary_time: FieldPath::from("_storage.source_time"),
+        secondary_time: FieldPath::from("_storage.source_time"),
         mode: TimeMergeMode::AtOrBefore,
         work: ReadLimits {
             rows: settings.flush_rows,

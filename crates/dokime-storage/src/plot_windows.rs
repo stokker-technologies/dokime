@@ -147,7 +147,7 @@ impl Store {
         Ok((column, summary, count))
     }
     fn boolean_window(&self, window: NumericWindow<'_>) -> Result<bool> {
-        let field = FieldPath::from(format!("values.{}", window.field).as_str());
+        let field = FieldPath::from(format!("payload.{}", window.field).as_str());
         if !self.has_projection(window)? {
             let codec = self.codec(&*self.reader()?, window.execution, window.stream)?;
             return Ok(field.field(codec.schema.as_ref())?.data_type() == &DataType::Boolean);

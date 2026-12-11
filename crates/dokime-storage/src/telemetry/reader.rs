@@ -26,13 +26,13 @@ use std::{
 
 // Third Party Imports
 use arrow_array::{Array, RecordBatch, StructArray, UInt64Array};
-use arrow_schema::DataType;
+use arrow_schema::{DataType, SchemaRef};
 use harmos_domain::model::storage::query::{Query, RowSlice, Source, StreamSelection};
-use harmos_query::QueryArrow;
 use harmos_query::transform::{
     FieldPath, Transform,
     project::{Project, Projection},
 };
+use harmos_query::{QueryArrow, columnar};
 use harmos_storage::Snapshot;
 use rusqlite::OptionalExtension;
 use rusqlite::{Connection, params};
@@ -70,7 +70,8 @@ pub(super) struct StreamRead {
     pub(super) snapshot: Arc<Snapshot>,
     pub(super) selection: StreamSelection,
     project: Project,
-    keys: Vec<String>,
+    /// The Codec's Sample Layout, Which Projected Pages Are Nested Back Into.
+    layout: SchemaRef,
     pub(super) through: u64,
     start_ns: i64,
     end_ns: i64,
@@ -246,7 +247,7 @@ impl Store {
         self.check_read()?;
         let codec = self.codec(&*self.reader()?, selection.execution, selection.stream)?;
         let DataType::Struct(fields) = codec.schema.field(1).data_type() else {
-            return Err(Error::Corrupt("values layout differs"));
+            return Err(Error::Corrupt("payload layout differs"));
         };
         for column in columns {
             let mut kind = codec.schema.field(1).data_type();
@@ -276,8 +277,8 @@ impl Store {
         // The Saved Cut Is Always a Complete Snapshot Frontier; Positions Past the Selection's Cut Are Dropped.
         let through = selection.through.min(saved.sequence);
         let snapshot = Arc::new(self.block(storage.snapshot(&saved))??);
-        let metadata = layout::METADATA.iter().map(|name| (format!("_storage.{name}"), (*name).to_owned()));
-        let values = keys.iter().map(|key| (format!("payload.{key}"), format!("values.{key}")));
+        let metadata = layout::METADATA.iter().map(|name| format!("_storage.{name}"));
+        let values = keys.iter().map(|key| format!("payload.{key}"));
         Ok(Some(StreamRead {
             snapshot,
             selection: StreamSelection {
@@ -292,13 +293,13 @@ impl Store {
             project: Project {
                 fields: metadata
                     .chain(values)
-                    .map(|(field, name)| Projection {
-                        field: FieldPath::from(field.as_str()),
+                    .map(|name| Projection {
+                        field: FieldPath::from(name.as_str()),
                         name,
                     })
                     .collect(),
             },
-            keys,
+            layout: codec.schema.clone(),
             through,
             start_ns: selection.start_ns,
             end_ns: selection.end_ns,
@@ -331,7 +332,7 @@ impl Store {
         while let Some(output) = self.block(reader.next())?? {
             self.check_read()?;
             let QueryArrow::Batch(batch) = output else { continue };
-            let batch = layout::adapt(batch.as_record_batch(), &stream.keys)?;
+            let batch = columnar::nest(batch.as_record_batch(), &stream.layout)?;
             // Later Windows Already Delivered the Rows Past This One.
             let inside = positions(&batch)?.values().iter().take_while(|position| **position <= high).count();
             if inside > 0 && !read(batch.slice(0, inside))? {

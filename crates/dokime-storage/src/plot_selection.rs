@@ -20,7 +20,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 // Third Party Imports
-use arrow_array::{Int64Array, StructArray};
+use arrow_array::StructArray;
+use arrow_array::TimestampNanosecondArray;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
 
 // Local Imports
@@ -104,7 +105,8 @@ impl Store {
                     &[],
                     |batch| {
                         let storage = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-                        let times = storage.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+                        let times =
+                            storage.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
                         for time in times.values() {
                             bounds = Some(bounds.map_or((*time, *time), |(start, end)| (start.min(*time), end.max(*time))));
                         }
@@ -128,7 +130,7 @@ impl Store {
             &[],
             |batch| {
                 let storage = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-                let times = storage.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+                let times = storage.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
                 for time in times.values() {
                     bounds = Some(bounds.map_or((*time, *time), |(start, end)| (start.min(*time), end.max(*time))));
                 }
@@ -142,7 +144,7 @@ impl Store {
         let mut groups = Vec::<ScalarValue>::new();
         self.evaluated_batches(window, &[field.into()], |batch| {
             for row in 0..batch.num_rows() {
-                let value = FieldPath::from(format!("values.{field}").as_str()).value(&batch, row)?;
+                let value = FieldPath::from(format!("payload.{field}").as_str()).value(&batch, row)?;
                 if matches!(value, ScalarValue::Missing | ScalarValue::Null) {
                     continue;
                 }

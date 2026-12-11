@@ -19,7 +19,8 @@
 use std::num::NonZeroUsize;
 
 // Third Party Imports
-use arrow_array::{Array, BooleanArray, Int64Array, RecordBatch, StructArray, UInt64Array};
+use arrow_array::TimestampNanosecondArray;
+use arrow_array::{Array, BooleanArray, RecordBatch, StructArray, UInt64Array};
 use harmos_query::transform::{FieldPath, FieldPathExecution};
 
 // Local Imports
@@ -125,7 +126,7 @@ impl Store {
     pub(crate) fn numeric_batches(
         &self, window: NumericWindow<'_>, mut read: impl FnMut(&RecordBatch, &Numeric<'_>) -> Result<()>,
     ) -> Result<()> {
-        let path = FieldPath::from(format!("values.{}", window.field).as_str());
+        let path = FieldPath::from(format!("payload.{}", window.field).as_str());
         self.evaluated_batches(window, &[window.field.into()], |batch| {
             if let Ok(column) = aggregates::numeric(&batch, window.field) {
                 read(&batch, &column)?;
@@ -134,7 +135,7 @@ impl Store {
                 read(
                     &batch,
                     &Numeric {
-                        values: Values::Unsigned(&values),
+                        values: Values::Unsigned(values.into()),
                         nulls: flags.logical_nulls(),
                     },
                 )?;
@@ -194,9 +195,9 @@ impl WindowBins {
 pub(crate) fn visit(batch: &RecordBatch, column: &Numeric<'_>, mut read: impl FnMut(u64, i64, f64) -> Result<()>) -> Result<()> {
     let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("sample metadata differs"))?;
     let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
-    let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+    let times = metadata.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
     for row in (0..batch.num_rows()).filter(|row| column.valid(*row)) {
-        let value = match column.values {
+        let value = match &column.values {
             Values::Signed(values) => values[row] as f64,
             Values::Unsigned(values) => values[row] as f64,
             Values::Float(values) => values[row],

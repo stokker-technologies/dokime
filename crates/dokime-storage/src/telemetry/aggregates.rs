@@ -16,11 +16,14 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 // Third Party Imports
-use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
+use arrow_array::cast::AsArray;
+use arrow_array::types::{Float32Type, Int8Type, Int16Type, Int32Type, UInt8Type, UInt16Type, UInt32Type};
+use arrow_array::{Array, ArrowPrimitiveType, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
 use arrow_buffer::NullBuffer;
 use harmos_query::config::QueryAccumulatorSettings;
 use harmos_query::scalar::Agg;
@@ -89,10 +92,11 @@ pub(crate) struct Ranked {
 
 /* === Enums === */
 
+/// A Numeric Column Widened to 64 Bits; Columns Stored at 64 Bits Are Borrowed.
 pub(crate) enum Values<'a> {
-    Signed(&'a [i64]),
-    Unsigned(&'a [u64]),
-    Float(&'a [f64]),
+    Signed(Cow<'a, [i64]>),
+    Unsigned(Cow<'a, [u64]>),
+    Float(Cow<'a, [f64]>),
 }
 
 /* === Traits === */
@@ -106,7 +110,7 @@ impl Numeric<'_> {
 
     /// Visit Every Valid Value in Row Order.
     pub(crate) fn each(&self, mut visit: impl FnMut(Number)) {
-        match self.values {
+        match &self.values {
             Values::Signed(values) => (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Signed(values[row]))),
             Values::Unsigned(values) => {
                 (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Unsigned(values[row])))
@@ -292,7 +296,7 @@ impl Store {
         let values = rank_values(
             |push| {
                 self.evaluated_batches(window, &[window.field.into()], |batch| {
-                    let field = FieldPath::from(format!("values.{}", window.field).as_str());
+                    let field = FieldPath::from(format!("payload.{}", window.field).as_str());
                     for row in 0..batch.num_rows() {
                         push(field.value(&batch, row)?)?;
                     }
@@ -327,20 +331,35 @@ pub(crate) fn rank_values(
 
 /// Resolve a Numeric Value Column With the Validity of Every Enclosing Structure Folded In.
 pub(crate) fn numeric<'a>(batch: &'a RecordBatch, path: &str) -> Result<Numeric<'a>> {
-    let mut array = batch.column_by_name("values").ok_or(Error::Corrupt("values column missing"))?;
+    let mut array = batch.column_by_name("payload").ok_or(Error::Corrupt("payload column missing"))?;
     let mut nulls = array.nulls().cloned();
     for name in path.split('.') {
         let structure = array.as_any().downcast_ref::<StructArray>().ok_or(Error::Data("select a scalar field path"))?;
         array = structure.column_by_name(name).ok_or(Error::Data("declare the selected scalar column"))?;
         nulls = NullBuffer::union(nulls.as_ref(), array.nulls());
     }
+    fn widened<T: ArrowPrimitiveType, U: Clone>(array: &dyn Array, map: impl Fn(T::Native) -> U) -> Option<Cow<'static, [U]>> {
+        array.as_primitive_opt::<T>().map(|array| array.values().iter().map(|value| map(*value)).collect::<Vec<_>>().into())
+    }
     let any = array.as_any();
     let values = if let Some(array) = any.downcast_ref::<Int64Array>() {
-        Values::Signed(array.values())
+        Values::Signed(array.values().as_ref().into())
     } else if let Some(array) = any.downcast_ref::<UInt64Array>() {
-        Values::Unsigned(array.values())
+        Values::Unsigned(array.values().as_ref().into())
     } else if let Some(array) = any.downcast_ref::<Float64Array>() {
-        Values::Float(array.values())
+        Values::Float(array.values().as_ref().into())
+    } else if let Some(values) = widened::<Int32Type, _>(array.as_ref(), i64::from)
+        .or_else(|| widened::<Int16Type, _>(array.as_ref(), i64::from))
+        .or_else(|| widened::<Int8Type, _>(array.as_ref(), i64::from))
+    {
+        Values::Signed(values)
+    } else if let Some(values) = widened::<UInt32Type, _>(array.as_ref(), u64::from)
+        .or_else(|| widened::<UInt16Type, _>(array.as_ref(), u64::from))
+        .or_else(|| widened::<UInt8Type, _>(array.as_ref(), u64::from))
+    {
+        Values::Unsigned(values)
+    } else if let Some(values) = widened::<Float32Type, _>(array.as_ref(), f64::from) {
+        Values::Float(values)
     } else {
         return Err(Error::Data("select a numeric value column"));
     };
