@@ -370,7 +370,7 @@ fn scan_rows(
     while !complete && rows.len() < wanted && fetched < budget {
         cancel.check()?;
         let request = (wanted - rows.len()).min(budget - fetched);
-        let page = query
+        let mut page = query
             .query_map(
                 params![if objects { 1 } else { 2 }, key, integer(cursor)?, integer(at)?, scope, prefix, upper, request as i64],
                 |row| {
@@ -388,14 +388,24 @@ fn scan_rows(
             .collect::<result::Result<Vec<_>, _>>()
             .map_err(db)?;
         complete = page.len() < request;
+        // A Page Ends Before the Row Whose Decoded Size Would Pass the Work Budget; Its First Row Always Fits, So Large
+        // Rows Shorten Pages Instead of Failing the Read.
+        let mut kept = 0;
+        for row in &page {
+            let bytes = bytes_read.saturating_add(row.1.size());
+            if fetched + kept > 0 && bytes.saturating_mul(4) > read.work.bytes.get() {
+                break;
+            }
+            bytes_read = bytes;
+            kept += 1;
+        }
+        let full = kept < page.len();
+        page.truncate(kept);
+        complete &= !full;
         let (Some(first), Some(last)) = (page.first().map(|row| row.0), page.last().map(|row| row.0)) else {
             break;
         };
         fetched += page.len();
-        bytes_read = page.iter().fold(bytes_read, |bytes, row| bytes.saturating_add(row.1.size()));
-        if bytes_read.saturating_mul(4) > read.work.bytes.get() {
-            return Err(exhausted());
-        }
         let mut visible = super::compound::visible_positions(&state.connection, &read.source, first, last, at)?;
         if objects && !history {
             // Only Each Object's Revision Current at the Cut Is Visible.
@@ -408,6 +418,9 @@ fn scan_rows(
         }
         rows.extend(page.into_iter().filter(|(position, _)| visible.contains(position)));
         cursor = last;
+        if full {
+            break;
+        }
     }
     let batch = if rows.is_empty() {
         empty.clone()
@@ -434,7 +447,7 @@ fn scan_rows(
     counters.source_rows += fetched as u64;
     counters.source_bytes += bytes_read as u64;
     drop(counters);
-    if bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
+    if batch.num_rows() > 1 && bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
         return Err(exhausted());
     }
     let payload_rows = if required.iter().any(|name| name.starts_with("payload.")) { batch.num_rows() } else { 0 };
