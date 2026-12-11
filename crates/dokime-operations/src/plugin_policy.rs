@@ -33,16 +33,13 @@ use semver::{Version, VersionReq};
 use dokime_protocol::host::plugins::{SettingsListRequest, SettingsListResponse, SettingsSetRequest, SettingsSetResponse};
 use dokime_protocol::host::{
     PluginChange, PluginDescription, PluginEntry, PluginGuest, PluginManaged, PluginPlacement, PluginProcess, PluginRemote, PluginSnapshot,
-    PluginState, PluginValue, PluginsCreateRequest, PluginsCreateResponse, PluginsDeleteRequest, PluginsDeleteResponse, PluginsGetRequest,
+    PluginValue, PluginsCreateRequest, PluginsCreateResponse, PluginsDeleteRequest, PluginsDeleteResponse, PluginsGetRequest,
     PluginsGetResponse, PluginsListRequest, PluginsListResponse, PluginsReplaceRequest, PluginsReplaceResponse, PluginsRestartRequest,
     PluginsRestartResponse, PluginsSetRequest, PluginsSetResponse, PluginsWatchRequest, PluginsWatchResponse, plugin_change,
     plugin_placement, plugins_watch_response,
 };
 
 /* === Constants === */
-
-/// The Library's Failure Code for an Activation It Cannot Reach.
-const UNREACHABLE: &str = "plugin_unavailable";
 
 /// The Library's Failure Code for a Create Whose Entry Name Is Already Registered.
 const EXISTS: &str = "entry_exists";
@@ -324,14 +321,13 @@ impl Project<PluginPlacement> for host::PluginPlacement {
 impl Project<PluginEntry> for host::PluginEntry {
     fn project(self) -> PluginEntry {
         let value = self;
-        let offline = offline(&value);
         PluginEntry {
             name: value.name,
             placement: value.placement.map(Project::project),
             value: value.value.map(Project::project),
             revision: value.revision,
-            state: if offline { PluginState::Offline as i32 } else { value.state },
-            failure: if offline { None } else { value.failure },
+            state: value.state,
+            failure: value.failure,
             description: value.description.map(|description| PluginDescription {
                 id: description.id,
                 version: description.version,
@@ -499,13 +495,6 @@ pub fn entry(value: host::PluginEntry) -> PluginEntry {
     value.project()
 }
 
-/// A Remote Placement the Library Reports Unreachable Is Offline: Its Entry and Description Stay.
-pub fn offline(entry: &host::PluginEntry) -> bool {
-    matches!(entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()), Some(host::plugin_placement::Kind::Remote(_)))
-        && entry.state == host::PluginState::Unavailable as i32
-        && entry.failure.as_ref().is_none_or(|failure| failure.code == UNREACHABLE)
-}
-
 /* === Private Functions === */
 
 /// Refuse a Registered Plugin Built Against a Product SDK This Host Cannot Serve.
@@ -544,40 +533,10 @@ fn compatible(plugin: &str, sdk_version: &str, host_version: &str) -> Result<(),
 
 #[cfg(test)]
 mod tests {
-    use harmos_protocol::host;
     use harmos_protocol::model::Failure;
     use harmos_runtime::operations::ServingError;
 
-    use super::{compatible, entry, offline};
-    use dokime_protocol::host::PluginState;
-
-    fn remote(state: host::PluginState, code: &str) -> host::PluginEntry {
-        host::PluginEntry {
-            name: "fixture".into(),
-            placement: Some(host::PluginPlacement {
-                kind: Some(host::plugin_placement::Kind::Remote(host::PluginRemote { url: "http://127.0.0.1:1".into() })),
-            }),
-            state: state as i32,
-            failure: Some(Failure { code: code.into(), ..Default::default() }),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn unreachable_remote_entries_present_as_offline_without_a_failure() {
-        let projected = entry(remote(host::PluginState::Unavailable, "plugin_unavailable"));
-        assert_eq!(projected.state, PluginState::Offline as i32);
-        assert!(projected.failure.is_none());
-        let failed = entry(remote(host::PluginState::Unavailable, "initialize_failed"));
-        assert_eq!(failed.state, PluginState::Unavailable as i32);
-        assert!(failed.failure.is_some());
-        let mut managed = remote(host::PluginState::Unavailable, "plugin_unavailable");
-        managed.placement = Some(host::PluginPlacement {
-            kind: Some(host::plugin_placement::Kind::Managed(host::PluginManaged::default())),
-        });
-        assert!(!offline(&managed));
-        assert!(!offline(&remote(host::PluginState::Ready, "plugin_unavailable")));
-    }
+    use super::compatible;
 
     #[test]
     fn registration_compatibility_follows_the_sdk_caret_range() {
