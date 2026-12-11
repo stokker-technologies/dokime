@@ -1,6 +1,5 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { DropdownMenu } from "bits-ui";
   import { FileArchive, Maximize2, Minimize2 } from "lucide-svelte";
   import type { Snippet } from "svelte";
   import Button from "../../components/ui/Button.svelte";
@@ -29,8 +28,6 @@
   } = $props();
 
   const focusLabel = $derived(focusPresentation(focus.focused).toggleLabel);
-  const itemClass =
-    "flex cursor-default items-center gap-2 rounded-lg px-2 py-1 text-sm outline-none data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:opacity-50 [&>svg]:size-4";
 
   async function exportEvidence() {
     if (!subject?.sealed || commands.exportEvidence.isPending) {
@@ -49,6 +46,29 @@
 
 <div class="grid auto-cols-max grid-flow-col items-center gap-x-[var(--bar-gap)]" data-node-actions>
   {@render primary?.()}
+  {#if subject}
+    <Button
+      class="h-[var(--bar-control-height)] px-3"
+      data-testid="evidence-export"
+      disabled={!subject.sealed || commands.exportEvidence.isPending}
+      onclick={exportEvidence}
+      title={subject.sealed
+        ? "Download Samples, Records, Files, Notes and Report"
+        : subject.executionId
+          ? "Wait for This Execution to Seal"
+          : "Seal This Cycle Before Exporting"}
+      variant="outline"
+    >
+      <FileArchive data-icon="inline-start" />
+      {commands.exportEvidence.isPending ? "Exporting Evidence…" : "Export Evidence"}
+    </Button>
+    <DownloadReportAction
+      mutation={commands.downloadReport}
+      executionId={subject.executionId}
+      label={subject.label}
+      sealed={reportSealed}
+    />
+  {/if}
   <Button
     aria-label={focusLabel}
     aria-pressed={focus.focused}
@@ -64,28 +84,5 @@
       <Maximize2 />
     {/if}
   </Button>
-  <NodeMenu {menu}>
-    {#if subject}
-      <DropdownMenu.Item
-        class={itemClass}
-        data-testid="evidence-export"
-        disabled={!subject.sealed || commands.exportEvidence.isPending}
-        onSelect={exportEvidence}
-        title={subject.sealed
-          ? "Download Samples, Records, Files, Notes and Report"
-          : subject.executionId
-            ? "Wait for This Execution to Seal"
-            : "Seal This Cycle Before Exporting"}
-      >
-        <FileArchive data-icon="inline-start" />
-        {commands.exportEvidence.isPending ? "Exporting Evidence…" : "Export Evidence"}
-      </DropdownMenu.Item>
-      <DownloadReportAction
-        mutation={commands.downloadReport}
-        executionId={subject.executionId}
-        label={subject.label}
-        sealed={reportSealed}
-      />
-    {/if}
-  </NodeMenu>
+  <NodeMenu {menu} />
 </div>

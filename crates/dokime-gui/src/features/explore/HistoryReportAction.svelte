@@ -27,4 +27,4 @@
   }, client);
 </script>
 
-<DownloadReportAction {mutation} executionId={null} {label} sealed={available} presentation="button" />
+<DownloadReportAction {mutation} executionId={null} {label} sealed={available} />

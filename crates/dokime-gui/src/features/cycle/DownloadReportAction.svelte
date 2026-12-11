@@ -1,6 +1,5 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { DropdownMenu } from "bits-ui";
   import { Download } from "lucide-svelte";
   import Button from "../../components/ui/Button.svelte";
   import type { downloadNativeReport } from "../../lib/api/native-reports";
@@ -13,7 +12,6 @@
     executionId,
     label,
     sealed,
-    presentation = "menu",
   }: {
     mutation: {
       isPending: boolean;
@@ -22,7 +20,6 @@
     executionId: string | null;
     label: string;
     sealed: boolean;
-    presentation?: "menu" | "button";
   } = $props();
   const delivery = $derived(reportDownloadState(mutation.isPending, sealed));
 
@@ -44,20 +41,7 @@
   }
 </script>
 
-{#snippet content()}
+<Button class="h-[var(--bar-control-height)] px-3" disabled={delivery.disabled} onclick={save} title={delivery.title} variant="outline">
   <Download data-icon="inline-start" />
   {mutation.isPending ? "Saving Report…" : delivery.label}
-{/snippet}
-
-{#if presentation === "button"}
-  <Button disabled={delivery.disabled} onclick={save} size="sm" title={delivery.title} variant="outline"> {@render content()} </Button>
-{:else}
-  <DropdownMenu.Item
-    class="flex cursor-default items-center gap-2 rounded-lg px-2 py-1 text-sm outline-none data-highlighted:bg-accent data-disabled:pointer-events-none data-disabled:opacity-50 [&>svg]:size-4"
-    disabled={delivery.disabled}
-    onSelect={save}
-    title={delivery.title}
-  >
-    {@render content()}
-  </DropdownMenu.Item>
-{/if}
+</Button>
