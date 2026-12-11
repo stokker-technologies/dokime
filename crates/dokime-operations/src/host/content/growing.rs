@@ -352,14 +352,15 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
         // Storage Gave Up on the Writer; the Artifact Still Closes, So It Never Blocks Export.
         Ok(current) if current.state == UploadState::Abandoned as i32 => salvage(context, &request, &artifact, &attempt, &current).await?,
         // Publication Finished but Its Final Record Was Lost.
-        _ => {
+        lookup => {
             let scope = artifact_scope(request.scope.as_ref().unwrap_or(&ArtifactScope::default()))?;
             let item =
                 harmos_runtime::Identifier::new(upload.id.clone()).map_err(|source| Error::Invalid(format!("Close Artifact: {source}")))?;
-            crate::host::evidence::archive::published(context, scope, Some(item), None)
-                .await?
-                .pop()
-                .ok_or_else(|| Error::NotFound("Close Artifact: Restore Its Published File".into()))?
+            match crate::host::evidence::archive::published(context, scope, Some(item), None).await?.pop() {
+                Some(file) => file,
+                // Without a Publication, a Failed Lookup (Usually a Deadline) Is Why the Artifact Stays Open.
+                None => return Err(lookup.err().unwrap_or_else(|| Error::NotFound("Close Artifact: Restore Its Published File".into()))),
+            }
         }
     };
     complete(context, request, artifact, file).await
