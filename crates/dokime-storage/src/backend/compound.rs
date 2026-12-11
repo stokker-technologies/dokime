@@ -250,6 +250,16 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
             tx.execute("DELETE FROM arrow_chunks WHERE id=?1", [id]).map_err(db)?;
         }
     }
+    // A Stream File Without Chunks Holds Only Reclaimed Bytes; It Is Deleted Once Its Catalog Row Is Gone.
+    let emptied = {
+        let mut query = tx
+            .prepare("SELECT id FROM storage_stream_files f WHERE NOT EXISTS(SELECT 1 FROM arrow_chunks c WHERE c.file=f.id)")
+            .map_err(db)?;
+        query.query_map([], |row| row.get::<_, i64>(0)).map_err(db)?.collect::<result::Result<Vec<_>, _>>().map_err(db)?
+    };
+    for file in &emptied {
+        tx.execute("DELETE FROM storage_stream_files WHERE id=?1", [file]).map_err(db)?;
+    }
     if floor > 0 && oldest >= floor {
         for table in ["projection_pages", "projection_changes", "projection_cuts", "projection_bucket_outputs", "projection_bucket_cuts"] {
             tx.execute(&format!("DELETE FROM {table} WHERE frontier<?1"), [integer(floor)?]).map_err(db)?;
@@ -263,6 +273,7 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         }
     }
     tx.commit().map_err(db)?;
+    state.streams.remove(&emptied)?;
     files::reclaim(state)
 }
 

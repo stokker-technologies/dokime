@@ -330,6 +330,12 @@ pub(super) fn append_records(state: &mut State, values: &[StoredRecord]) -> Resu
 }
 
 pub(super) fn append_samples(state: &mut State, values: &[StoredRow]) -> Result<StorageCursor> {
+    let result = append_samples_in(state, values);
+    state.streams.settle(result.is_ok());
+    result
+}
+
+fn append_samples_in(state: &mut State, values: &[StoredRow]) -> Result<StorageCursor> {
     state.check()?;
     let through = values.last().ok_or_else(|| invalid("Append Samples: Supply a Nonempty Batch"))?.record.position.sequence;
     let writing = Instant::now();
@@ -379,12 +385,14 @@ pub(super) fn append_samples(state: &mut State, values: &[StoredRow]) -> Result<
                 schema: first.schema.clone(),
             };
             sample_ranges(&tx, &source, &batch)?;
-            columns::store(&tx, &source, &batch, state.settings)?;
+            columns::store(&tx, &mut state.streams, &source, &batch, state.settings)?;
         }
     }
     save(&tx, through)?;
     let writing_ns = u64::try_from(writing.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let commit_started = Instant::now();
+    // Stream Bytes Are Durable Before the Catalog That Indexes Them Commits.
+    state.streams.sync(&tx)?;
     tx.commit().map_err(db)?;
     let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let mut work = state.work();
@@ -399,6 +407,12 @@ pub(super) fn append_samples(state: &mut State, values: &[StoredRow]) -> Result<
 
 /// Commit Immutable Columns and Their Replay Receipt in One Durable Transaction.
 pub(super) fn append_sample_columns(state: &mut State, append: &SampleAppend) -> Result<MutationReceipt> {
+    let result = append_sample_columns_in(state, append);
+    state.streams.settle(result.is_ok());
+    result
+}
+
+fn append_sample_columns_in(state: &mut State, append: &SampleAppend) -> Result<MutationReceipt> {
     state.check()?;
     state.history.check(&append.first.history)?;
     state.history.check(&append.through.history)?;
@@ -466,7 +480,7 @@ pub(super) fn append_sample_columns(state: &mut State, append: &SampleAppend) ->
         schema: append.schema.key.clone(),
     };
     sample_ranges(&tx, &source, &batch)?;
-    columns::store(&tx, &source, &batch, state.settings)?;
+    columns::store(&tx, &mut state.streams, &source, &batch, state.settings)?;
     tx.execute(
         "INSERT INTO storage_compound_ranges VALUES(?1,?2)",
         params![integer(append.first.sequence)?, integer(append.through.sequence)?],
@@ -477,6 +491,8 @@ pub(super) fn append_sample_columns(state: &mut State, append: &SampleAppend) ->
     save(&tx, append.through.sequence)?;
     let writing_ns = u64::try_from(writing.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let commit_started = Instant::now();
+    // Stream Bytes Are Durable Before the Catalog That Indexes Them Commits.
+    state.streams.sync(&tx)?;
     tx.commit().map_err(db)?;
     let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let mut work = state.work();
@@ -773,8 +789,7 @@ pub(super) fn list_samples(
     let mut output = Vec::new();
     let mut bytes = 0;
     while let Some(chunk) = chunks.next().map_err(db)? {
-        let batch =
-            columns::read_chunk(&state.connection, chunk.get(0).map_err(db)?, &metadata, &values, state.settings.chunk_bytes.get())?;
+        let batch = columns::read_chunk(state, chunk.get(0).map_err(db)?, &metadata, &values, state.settings.chunk_bytes.get())?;
         let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or_else(incompatible)?;
         let payload = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or_else(incompatible)?;
         let positions =
