@@ -55,7 +55,7 @@ use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::Reduction;
 use dokime_storage::{
     ArchivedContent, ArchivedNativeFile, BatchSelection, Error, Evidence, ExecutionCut, ExecutionState, KindWindow, NumericWindow, Result,
-    Sample, SampleWindow, Store, StoredArtifact, storage_defaults,
+    Sample, SampleWindow, StorageSettings, Store, StoredArtifact, storage_defaults,
 };
 
 use dokime_protocol::host::UnevaluatedOutcome;
@@ -714,10 +714,14 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
         value: Option<f64>,
     }
 
-    // Declare an Optional Measurement So Rows Can Miss It
+    // Declare an Optional Measurement So Rows Can Miss It; Small Flushes Save Previews Between Appends
     let open = async || -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
         let root = tempfile::tempdir()?;
-        let (store, attached) = Store::open_attached(root.path()).await?;
+        let settings = StorageSettings {
+            flush_rows: NonZeroUsize::new(512).unwrap(),
+            ..storage_defaults()
+        };
+        let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];

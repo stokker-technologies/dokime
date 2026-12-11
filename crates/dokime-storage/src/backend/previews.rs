@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -27,9 +27,8 @@ use rusqlite::{Connection, params};
 // Local Imports
 use super::{BackendFailure, db, integer, unsigned};
 use crate::PreviewSettings;
-use crate::telemetry::aggregates::Statistics;
-use crate::telemetry::layout;
-use harmos_storage::{Error, Result};
+use crate::telemetry::previews::{self, Envelope};
+use harmos_storage::{Error, Result, StorageCursor, StoreHistory};
 
 /* === Constants === */
 
@@ -43,8 +42,9 @@ use harmos_storage::{Error, Result};
 ///
 /// Saving every chunk's previews would rewrite each field's envelope at the storage cadence, so a
 /// file's previews are saved once its unsaved rows or their age reach the store's flush settings;
-/// a read extends a saved preview with the chunks committed after it.
+/// a read extends a saved preview with the rows committed after it.
 pub(super) struct Previews {
+    history: StoreHistory,
     settings: PreviewSettings,
     interval: Duration,
     rows: usize,
@@ -53,7 +53,8 @@ pub(super) struct Previews {
 }
 
 struct Running {
-    statistics: Statistics,
+    /// Each Numeric Field's Envelope.
+    fields: BTreeMap<String, Envelope>,
     through: u64,
     unsaved: usize,
     saved: Instant,
@@ -66,8 +67,9 @@ struct Running {
 /* === Implementations === */
 
 impl Previews {
-    pub(super) fn new(settings: PreviewSettings, interval: Duration, rows: usize) -> Self {
+    pub(super) fn new(history: StoreHistory, settings: PreviewSettings, interval: Duration, rows: usize) -> Self {
         Self {
+            history,
             settings,
             interval,
             rows,
@@ -84,11 +86,10 @@ impl Previews {
         }
         let running = self.open.get_mut(&file).expect("loaded previews stay open");
         self.touched.insert(file);
-        running.statistics.advance(&layout::adapt_chunk(batch).map_err(product)?).map_err(product)?;
-        running.through = last;
+        running.extend(&self.history, self.settings, batch, last)?;
         running.unsaved += batch.num_rows();
         if running.unsaved >= self.rows || running.saved.elapsed() >= self.interval {
-            running.statistics.save(connection, file, last).map_err(product)?;
+            running.save(connection, file)?;
             running.unsaved = 0;
             running.saved = Instant::now();
         }
@@ -110,9 +111,48 @@ impl Previews {
         }
     }
 
-    /// A File's Saved Previews, Advanced by the Chunks Committed After Them.
+    /// A File's Saved Previews, Advanced by the Chunks Committed After Them; Saved Previews of Other Settings Are
+    /// Rebuilt From the File's First Chunk.
     fn load(&self, connection: &Connection, root: &Path, file: i64) -> Result<Running> {
-        let (mut statistics, through) = Statistics::load(connection, file, self.settings).map_err(product)?;
+        let mut query = connection.prepare_cached("SELECT field,through,payload FROM stream_previews WHERE file=?1").map_err(db)?;
+        let saved = query
+            .query_map([file], |row| Ok((row.get::<_, String>(0)?, unsigned(row, 1)?, row.get::<_, Vec<u8>>(2)?)))
+            .map_err(db)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        let through = saved.iter().map(|(_, through, _)| *through).min().unwrap_or(0);
+        let fields = saved
+            .into_iter()
+            .map(|(field, through, payload)| {
+                let cut = StorageCursor {
+                    history: self.history.clone(),
+                    sequence: through,
+                };
+                Ok((field.clone(), previews::open(self.settings, &field, cut, Some(payload)).map_err(product)?))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()
+            .ok()
+            .filter(|fields| fields.values().all(|envelope| envelope.source_cut().sequence == through));
+        let (mut running, through) = match fields {
+            Some(fields) => (
+                Running {
+                    fields,
+                    through,
+                    unsaved: 0,
+                    saved: Instant::now(),
+                },
+                through,
+            ),
+            None => (
+                Running {
+                    fields: BTreeMap::new(),
+                    through: 0,
+                    unsaved: 0,
+                    saved: Instant::now(),
+                },
+                0,
+            ),
+        };
         let mut query =
             connection.prepare_cached("SELECT id,last FROM arrow_chunks WHERE file=?1 AND first>?2 ORDER BY first").map_err(db)?;
         let chunks = query
@@ -120,20 +160,50 @@ impl Previews {
             .map_err(db)?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(db)?;
-        let mut last = through;
-        let mut unsaved = 0;
         for (chunk, end) in chunks {
             let batch = super::columns::read_samples(connection, root, chunk)?;
-            statistics.advance(&layout::adapt_chunk(&batch).map_err(product)?).map_err(product)?;
-            unsaved += batch.num_rows();
-            last = end;
+            running.extend(&self.history, self.settings, &batch, end)?;
+            running.unsaved += batch.num_rows();
         }
-        Ok(Running {
-            statistics,
-            through: last,
-            unsaved,
-            saved: Instant::now(),
-        })
+        Ok(running)
+    }
+}
+
+impl Running {
+    /// Advance Every Numeric Field's Envelope by One Stored Chunk Ending at `last`.
+    fn extend(&mut self, history: &StoreHistory, settings: PreviewSettings, batch: &RecordBatch, last: u64) -> Result<()> {
+        for field in previews::numeric_fields(batch).map_err(product)? {
+            let envelope = match self.fields.entry(field) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    // A Field First Seen Now Has No Earlier Values in This File, Since Its Schema Is Frozen.
+                    let cut = StorageCursor {
+                        history: history.clone(),
+                        sequence: self.through,
+                    };
+                    let envelope = previews::open(settings, entry.key(), cut, None).map_err(product)?;
+                    entry.insert(envelope)
+                }
+            };
+            envelope.advance(last).map_err(query)?;
+            envelope.extend(batch, &mut || Ok(())).map_err(query)?;
+        }
+        self.through = last;
+        Ok(())
+    }
+
+    /// Save Every Field's Envelope Through the Last Position of the Chunks It Covers.
+    fn save(&mut self, connection: &Connection, file: i64) -> Result<()> {
+        for (field, envelope) in &mut self.fields {
+            envelope.advance(self.through).map_err(query)?;
+            let Some((start, end)) = previews::bounds(envelope) else { continue };
+            connection
+                .prepare_cached("INSERT INTO stream_previews VALUES(?1,?2,?3,?4,?5,1,?6) ON CONFLICT(file,field) DO UPDATE SET through=excluded.through,start_ns=excluded.start_ns,end_ns=excluded.end_ns,encoding=1,payload=excluded.payload")
+                .map_err(db)?
+                .execute(params![file, field, integer(self.through)?, start, end, envelope.continuation().map_err(query)?])
+                .map_err(db)?;
+        }
+        Ok(())
     }
 }
 
@@ -142,6 +212,9 @@ impl Previews {
 /* === Private Functions === */
 
 fn product(source: crate::Error) -> Error {
+    Error::backend("Advance Sample Previews", BackendFailure::Corrupt, source)
+}
+fn query(source: harmos_query::Error) -> Error {
     Error::backend("Advance Sample Previews", BackendFailure::Corrupt, source)
 }
 

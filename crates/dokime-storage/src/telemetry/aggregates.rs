@@ -22,18 +22,13 @@ use std::sync::{Arc, Mutex};
 // Third Party Imports
 use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
 use arrow_buffer::NullBuffer;
-use arrow_schema::{DataType, Fields};
 use harmos_query::config::QueryAccumulatorSettings;
 use harmos_query::scalar::Agg;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
-use harmos_query::{Accumulator, Aggregate};
-use rusqlite::Connection;
+use harmos_query::{Accumulator, Aggregate, Number, Totals};
 use tracing::info_span;
 
 // Local Imports
-use super::config::PreviewSettings;
-use super::previews::{self, Envelope};
-use super::summary::Running;
 use crate::scalar::ScalarValue;
 use crate::{Error, NumericWindow, Result, Store};
 
@@ -92,12 +87,6 @@ pub(crate) struct Ranked {
     capacity: usize,
 }
 
-/// A Sample File's Envelopes, Advanced by Every Committed Chunk; One of an Earlier Layout Is Left As Saved.
-pub(crate) struct Statistics {
-    settings: PreviewSettings,
-    previews: BTreeMap<String, Option<Envelope>>,
-}
-
 /* === Enums === */
 
 pub(crate) enum Values<'a> {
@@ -113,6 +102,55 @@ pub(crate) enum Values<'a> {
 impl Numeric<'_> {
     pub(crate) fn valid(&self, row: usize) -> bool {
         self.nulls.as_ref().is_none_or(|nulls| nulls.is_valid(row))
+    }
+
+    /// Visit Every Valid Value in Row Order.
+    pub(crate) fn each(&self, mut visit: impl FnMut(Number)) {
+        match self.values {
+            Values::Signed(values) => (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Signed(values[row]))),
+            Values::Unsigned(values) => {
+                (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Unsigned(values[row])))
+            }
+            Values::Float(values) => (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Float(values[row]))),
+        }
+    }
+
+    /// Count Every Valid Value Into Totals, Numbering Values in Row Order From `next`.
+    pub(crate) fn total(&self, totals: &mut Totals, next: &mut u64) {
+        self.each(|value| {
+            *next += 1;
+            totals.push(*next, value);
+        });
+    }
+}
+
+impl NumericSummary {
+    /// The Summary Every Plot, Document and Statistics Read Reports for Totals.
+    pub(crate) fn of(totals: &Totals) -> Result<Self> {
+        let finite = |value: ScalarValue| match value {
+            ScalarValue::Float(number) if !number.is_finite() => {
+                Err(Error::Data("narrow the selection: its aggregate exceeds the finite range"))
+            }
+            value => Ok(value),
+        };
+        let (sum, average) = match totals.count() {
+            0 => (ScalarValue::Unsigned(0), ScalarValue::Missing),
+            _ => (
+                finite(totals.sum().ok_or(Error::Data("narrow the selection: its exact integer total overflows"))?)?,
+                finite(totals.mean().ok_or(Error::Data("narrow the selection: its exact mean overflows"))?)?,
+            ),
+        };
+        Ok(Self {
+            count: totals.count(),
+            min: totals.min().unwrap_or(ScalarValue::Missing),
+            max: totals.max().unwrap_or(ScalarValue::Missing),
+            first: totals.first().unwrap_or(ScalarValue::Missing),
+            last: totals.last().unwrap_or(ScalarValue::Missing),
+            sum,
+            average,
+            standard_deviation: totals.std().unwrap_or(0.0),
+            rms: totals.rms().unwrap_or(0.0),
+        })
     }
 }
 
@@ -213,40 +251,12 @@ impl From<NumericWindow<'_>> for SummarySelection {
     }
 }
 
-impl Statistics {
-    /// A File's Saved Previews and the Last Position They Cover.
-    pub(crate) fn load(connection: &Connection, file: i64, settings: PreviewSettings) -> Result<(Self, u64)> {
-        let (previews, through) = previews::load(connection, file)?;
-        Ok((Self { settings, previews }, through))
-    }
-
-    pub(crate) fn advance(&mut self, batch: &RecordBatch) -> Result<()> {
-        for field in numeric_fields(batch)? {
-            let Some(envelope) = self.previews.entry(field.clone()).or_insert_with(|| Some(Envelope::empty(self.settings))) else {
-                continue;
-            };
-            previews::extend(envelope, batch, &field, self.settings.bucket_count.get())?;
-        }
-        Ok(())
-    }
-
-    /// Save Every Field's Preview Through `through`, the Last Position of the Chunks They Cover.
-    pub(crate) fn save(&self, connection: &Connection, file: i64, through: u64) -> Result<()> {
-        for (field, envelope) in &self.previews {
-            if let Some(envelope) = envelope.as_ref().filter(|envelope| !envelope.buckets.is_empty()) {
-                previews::save(connection, file, field, through, envelope)?;
-            }
-        }
-        Ok(())
-    }
-}
-
 impl Store {
     /// A Selection's Summary: the Field's Incremental Statistics When It Selects Every Value, Otherwise One Pass.
     pub(crate) fn numeric_summary(&self, window: NumericWindow<'_>) -> Result<NumericSummary> {
         self.check_read()?;
         if let Some(envelope) = self.envelope(window)? {
-            return envelope.summary.finish();
+            return NumericSummary::of(envelope.totals());
         }
         // Only Finite Read Sessions Share Results; Live Tails and Projected Selections Are Recomputed.
         let summaries = if self.has_projection(window)? { None } else { self.summaries.as_ref() };
@@ -265,12 +275,12 @@ impl Store {
         if let Some(summary) = saved.as_ref().and_then(|saved| saved.as_ref()) {
             return Ok(summary.clone());
         }
-        let mut running = Running::default();
+        let (mut totals, mut next) = (Totals::default(), 0);
         self.numeric_batches(window, |_, column| {
-            running.extend(&column.values, |row| column.valid(row));
+            column.total(&mut totals, &mut next);
             Ok(())
         })?;
-        let summary = running.finish()?;
+        let summary = NumericSummary::of(&totals)?;
         if let Some(saved) = saved.as_mut() {
             **saved = Some(summary.clone());
         }
@@ -315,13 +325,6 @@ pub(crate) fn rank_values(
     ranked.finish(statistics)
 }
 
-pub(super) fn numeric_fields(batch: &RecordBatch) -> Result<Vec<String>> {
-    let values = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("summary values differ"))?;
-    let mut fields = Vec::new();
-    scalar_fields(values.fields(), "", &mut fields);
-    Ok(fields)
-}
-
 /// Resolve a Numeric Value Column With the Validity of Every Enclosing Structure Folded In.
 pub(crate) fn numeric<'a>(batch: &'a RecordBatch, path: &str) -> Result<Numeric<'a>> {
     let mut array = batch.column_by_name("values").ok_or(Error::Corrupt("values column missing"))?;
@@ -342,17 +345,6 @@ pub(crate) fn numeric<'a>(batch: &'a RecordBatch, path: &str) -> Result<Numeric<
         return Err(Error::Data("select a numeric value column"));
     };
     Ok(Numeric { values, nulls })
-}
-
-fn scalar_fields(fields: &Fields, prefix: &str, output: &mut Vec<String>) {
-    for field in fields {
-        let name = if prefix.is_empty() { field.name().clone() } else { format!("{prefix}.{}", field.name()) };
-        match field.data_type() {
-            DataType::Struct(fields) => scalar_fields(fields, &name, output),
-            DataType::Int64 | DataType::UInt64 | DataType::Float64 => output.push(name),
-            _ => (),
-        }
-    }
 }
 
 /* === Tests === */

@@ -66,12 +66,12 @@ pub struct BatchSelection<'a> {
 }
 
 /// One Selection's Stream Query: Its Snapshot, Source and Projection.
-struct StreamRead {
-    snapshot: Arc<Snapshot>,
-    selection: StreamSelection,
+pub(super) struct StreamRead {
+    pub(super) snapshot: Arc<Snapshot>,
+    pub(super) selection: StreamSelection,
     project: Project,
     keys: Vec<String>,
-    through: u64,
+    pub(super) through: u64,
     start_ns: i64,
     end_ns: i64,
 }
@@ -242,7 +242,7 @@ impl Store {
     }
 
     /// Open a Selection's Stream Query at Its Saved Cut; None When It Selects No Time or the Stream Never Saved.
-    fn stream_read(&self, selection: BatchSelection<'_>, columns: &[String]) -> Result<Option<StreamRead>> {
+    pub(super) fn stream_read(&self, selection: BatchSelection<'_>, columns: &[String]) -> Result<Option<StreamRead>> {
         self.check_read()?;
         let codec = self.codec(&*self.reader()?, selection.execution, selection.stream)?;
         let DataType::Struct(fields) = codec.schema.field(1).data_type() else {
@@ -359,7 +359,7 @@ fn positions(batch: &RecordBatch) -> Result<&UInt64Array> {
         .ok_or(Error::Corrupt("sample positions differ"))
 }
 
-fn time(nanoseconds: i64) -> SystemTime {
+pub(super) fn time(nanoseconds: i64) -> SystemTime {
     if nanoseconds < 0 {
         UNIX_EPOCH - Duration::from_nanos(nanoseconds.unsigned_abs())
     } else {

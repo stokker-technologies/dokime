@@ -102,22 +102,6 @@ pub(crate) fn adapt(batch: &RecordBatch, keys: &[String]) -> Result<RecordBatch>
     Ok(RecordBatch::try_from_iter(vec![("_storage", Arc::new(metadata) as ArrayRef), ("values", values)])?)
 }
 
-/// A Stored Chunk, Nested as Storage Keeps It, in Dokime's Sample Layout.
-pub(crate) fn adapt_chunk(batch: &RecordBatch) -> Result<RecordBatch> {
-    let [storage, payload] = batch.columns() else {
-        return Err(Error::Corrupt("stored sample roots differ"));
-    };
-    let storage = storage.as_struct_opt().ok_or(Error::Corrupt("stored sample metadata differs"))?;
-    let payload = payload.as_struct_opt().ok_or(Error::Corrupt("stored sample values differ"))?;
-    let mut columns = Vec::new();
-    for name in METADATA {
-        columns.push((name.to_owned(), storage.column_by_name(name).ok_or(Error::Corrupt("stored sample metadata missing"))?.clone()));
-    }
-    let keys = payload.fields().iter().map(|field| field.name().clone()).collect::<Vec<_>>();
-    columns.extend(keys.iter().zip(payload.columns()).map(|(key, column)| (format!("values.{key}"), column.clone())));
-    adapt(&RecordBatch::try_from_iter(columns)?, &keys)
-}
-
 /// Shape Values for a Registered Layout: Fields Match by Name, Numbers Convert Exactly and Absent Optional Fields Are Null.
 pub(crate) fn conform(array: &ArrayRef, target: &DataType) -> Result<ArrayRef> {
     if array.data_type() == target {

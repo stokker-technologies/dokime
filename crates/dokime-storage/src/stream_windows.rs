@@ -24,8 +24,9 @@ use harmos_query::transform::{FieldPath, FieldPathExecution};
 
 // Local Imports
 use crate::telemetry::aggregates::{self, Numeric, Values};
-use crate::telemetry::previews::{Bucket, Point};
+use crate::telemetry::previews;
 use crate::{Error, Result, Store};
+use harmos_query::{OrderedSummary, Point};
 
 /* === Constants === */
 
@@ -66,7 +67,7 @@ pub struct NumericWindow<'a> {
 pub(crate) struct WindowBins {
     start_ns: i64,
     width: i128,
-    bins: Vec<Option<Bucket>>,
+    bins: Vec<Option<OrderedSummary>>,
 }
 
 #[derive(Clone, Debug)]
@@ -80,9 +81,6 @@ pub struct NumericBin {
     pub max_ns: i64,
     pub min: f64,
     pub max: f64,
-    pub mean: f64,
-    pub scaled_squares: f64,
-    pub scale: f64,
     pub first: f64,
     pub last: f64,
 }
@@ -113,7 +111,7 @@ impl Store {
             bins: NonZeroUsize::MIN,
         };
         if let Some(envelope) = self.envelope(window)? {
-            return Ok(envelope.bounds());
+            return Ok(previews::bounds(&envelope));
         }
         let mut bounds = None::<(i64, i64)>;
         self.numeric_values(window, |_, time, _| {
@@ -175,20 +173,18 @@ impl WindowBins {
 
     /// Merge One Value Into Its Bin; Values Outside the Window Belong to No Bin.
     pub(crate) fn push(&mut self, position: u64, time: i64, value: f64) -> Result<()> {
-        let point = Point { time: time.into(), position, value };
+        let point = Point { time_ns: time, position, value };
         let index = usize::try_from((i128::from(time) - i128::from(self.start_ns)) / self.width).ok();
         match index.and_then(|index| self.bins.get_mut(index)) {
-            Some(Some(bin)) => bin.merge(Bucket::new(point)),
-            Some(empty) => {
-                *empty = Some(Bucket::new(point));
-                Ok(())
-            }
-            None => Ok(()),
+            Some(Some(bin)) => bin.push(point),
+            Some(empty) => *empty = Some(OrderedSummary::new(point)),
+            None => (),
         }
+        Ok(())
     }
 
     pub(crate) fn finish(self) -> Vec<NumericBin> {
-        self.bins.iter().flatten().map(Bucket::bin).collect()
+        self.bins.iter().flatten().map(previews::bin).collect()
     }
 }
 

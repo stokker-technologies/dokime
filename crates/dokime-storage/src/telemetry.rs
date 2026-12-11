@@ -18,7 +18,6 @@ pub(crate) mod layout;
 pub(crate) mod previews;
 mod reader;
 pub(crate) mod samples;
-pub(crate) mod summary;
 
 /* === Re-Exports === */
 

@@ -543,6 +543,7 @@ fn library_bucket_continuation_coarsens_a_stored_envelope() -> StoryResult {
         value: FieldPath::from("value"),
         width_ns: NonZeroU64::MIN,
         max_buckets: NonZeroUsize::new(4).unwrap(),
+        histogram: None,
         source_cut: StorageCursor {
             history: StoreHistory {
                 store: Identifier::new("preview-story")?,
@@ -557,6 +558,7 @@ fn library_bucket_continuation_coarsens_a_stored_envelope() -> StoryResult {
     assert!(!continuation.is_null(0));
     let coarsened = Transform::BucketSummary(BucketSummary {
         max_buckets: NonZeroUsize::new(2).unwrap(),
+        histogram: None,
         prior: Some(continuation.value(0).to_vec()),
         ..opening
     })

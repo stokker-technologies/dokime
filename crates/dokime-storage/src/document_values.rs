@@ -135,7 +135,7 @@ impl Store {
                         .then(|| reader.envelope(window))
                         .transpose()?
                         .flatten()
-                        .and_then(|envelope| envelope.histogram.percentile(percentile as u8));
+                        .and_then(|envelope| envelope.grid()?.percentile(percentile as u8));
                     match live {
                         Some(value) => Some(ScalarValue::Float(value)),
                         None => Some(reader.ranks(window, &[percentile as u8])?[&(percentile as u8)].clone()),

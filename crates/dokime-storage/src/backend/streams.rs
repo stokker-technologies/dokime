@@ -61,12 +61,12 @@ impl Files {
         &self.root
     }
 
-    pub(super) fn new(database: &Path, settings: super::BackendSettings) -> Self {
+    pub(super) fn new(database: &Path, history: harmos_storage::StoreHistory, settings: super::BackendSettings) -> Self {
         Self {
             root: database.parent().map(|parent| parent.join(DIRECTORY)).unwrap_or_default(),
             open: HashMap::new(),
             touched: HashMap::new(),
-            previews: super::previews::Previews::new(settings.previews, settings.preview_interval, settings.chunk_rows.get()),
+            previews: super::previews::Previews::new(history, settings.previews, settings.preview_interval, settings.chunk_rows.get()),
         }
     }
 

@@ -251,7 +251,7 @@ impl Backend {
                     clock: writer.clock.clone(),
                     recovery_closed: false,
                     shared: writer.shared.clone(),
-                    streams: streams::Files::new(path, writer.settings),
+                    streams: streams::Files::new(path, writer.history.clone(), writer.settings),
                 }))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -283,6 +283,7 @@ impl Backend {
         Ok(Self {
             history: history.clone(),
             state: Arc::new(sync::Mutex::new(State {
+                streams: streams::Files::new(Path::new(connection_path.as_str()), history.clone(), settings),
                 connection,
                 lease: Arc::new(Mutex::new(lease)),
                 history,
@@ -291,7 +292,6 @@ impl Backend {
                 clock,
                 recovery_closed: false,
                 shared: Arc::default(),
-                streams: streams::Files::new(Path::new(connection_path.as_str()), settings),
             })),
             readers: Arc::new([]),
         })
