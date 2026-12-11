@@ -377,7 +377,7 @@ impl Context {
         T::from_value(value).map_err(|error| Error::Invalid(format!("Parameter {identifier}: {error}")))
     }
 
-    pub(crate) async fn request_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
+    pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
             Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
             Transport::Local(local) => {
@@ -420,7 +420,7 @@ impl Context {
             Transport::Harmos(transport) => transport.sleep(duration).await,
             Transport::Local(_) => {
                 let duration = duration.try_into().map_err(|error| Error::Invalid(format!("Sleep: Invalid Duration: {error}")))?;
-                self.request_with(TimeSleepRequest { duration: Some(duration) }, None).await?;
+                self.operation_with(TimeSleepRequest { duration: Some(duration) }, None).await?;
                 Ok(())
             }
         }
@@ -429,7 +429,7 @@ impl Context {
         match &self.transport {
             Transport::Harmos(transport) => transport.now().await,
             Transport::Local(_) => self
-                .request_with(TimeGetRequest {}, None)
+                .operation_with(TimeGetRequest {}, None)
                 .await?
                 .now
                 .ok_or_else(|| Error::Invalid("Get Host Time: Supply the Current Time".into())),
@@ -560,7 +560,7 @@ impl Context {
     }
     pub async fn record_with<T: Payload>(&self, record: &Record<T>, value: T, options: RecordAppendOptions) -> Result<u64> {
         let kind = self.resolve(record.identifier())?;
-        self.request_with(
+        self.operation_with(
             RecordsAppendRequest {
                 execution: self.execution_id().into(),
                 kind,
@@ -593,7 +593,7 @@ impl Context {
     ) -> Result<StatisticsSnapshot> {
         let step = step.into();
         let response = self
-            .request_with(
+            .operation_with(
                 EvidenceStatisticsRequest {
                     stream: self.case_stream(stream.as_ref())?,
                     field: field.into(),
@@ -632,7 +632,7 @@ impl Context {
         self.log_with(severity, message, LogAppendOptions::default()).await
     }
     pub async fn log_with(&self, severity: Severity, message: impl Into<String>, options: LogAppendOptions) -> Result<()> {
-        self.request_with(
+        self.operation_with(
             LogsAppendRequest {
                 execution: self.execution_id().into(),
                 severity: severity as i32,
@@ -774,7 +774,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
     async fn read(&self, limit: u32) -> Result<RecordsListResponse> {
         let step = if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? };
         self.context
-            .request_with(
+            .operation_with(
                 RecordsListRequest {
                     record_type: self.context.resolve(self.record.identifier())?,
                     step,
@@ -806,7 +806,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
         loop {
             let page = self
                 .context
-                .request_with(
+                .operation_with(
                     RecordsListRequest {
                         record_type: self.context.resolve(self.record.identifier())?,
                         step: step.clone(),

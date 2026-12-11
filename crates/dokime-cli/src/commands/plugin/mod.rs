@@ -30,7 +30,7 @@ mod secrets;
 
 // Local Imports
 use crate::{Result, settings::Settings};
-use dokime_client_internal::{Client, PluginsGetOptions, PluginsWatchOptions, host::PluginEntry};
+use dokime_client_internal::{Client, PluginEntry, PluginsGetOptions, PluginsWatchOptions};
 
 /* === Constants === */
 

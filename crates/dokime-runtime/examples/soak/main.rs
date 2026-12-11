@@ -44,7 +44,6 @@ use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
 use dokime::{EvidenceScope, RecordScope, Value, record_scope};
-use dokime_client_internal::host::{PluginPlacement, PluginRemote, PluginValue};
 use dokime_client_internal::{
     Client, ClientSettings, DocumentScope, DocumentsGetOptions, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState,
     PluginsWatchOptions, RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions,
@@ -53,11 +52,13 @@ use dokime_client_internal::{
 use dokime_operations::host::documents::plot;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest};
-use dokime_protocol::host::{PluginState, report_subject};
+use dokime_protocol::host::report_subject;
 use dokime_protocol::model::card::Body;
 use dokime_protocol::model::{origin, value};
 use dokime_runtime::{CredentialNamespace, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess, process};
 use dokime_test_support::credentials::CredentialStore;
+use harmos_protocol::host::PluginState;
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 use harmos_protocol::model::{PageRequest, StorageTransferSettings};
 use probe::Footprint;
 
@@ -379,16 +380,19 @@ async fn soak(options: Options) -> Result<()> {
         }
     };
     fs::write(output.join("host-logs.txt"), logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n")))?;
-    println!("Soak | Report Frozen; Reading the Sealed Run");
+    println!("Soak | Reading the Sealed Run");
     let sealed = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await?;
     let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
     drop(snapshots);
     drop(client);
     let closing = Instant::now();
-    host.close().await?;
+    // A Failed Shutdown Is Reported With the Run Rather Than Discarding It
+    let shutdown_error = host.close().await.err().map(|error| error.to_string());
     let shutdown_s = closing.elapsed().as_secs_f64();
-
-    println!("Soak | Host Closed in {shutdown_s:.3} s; Restarting");
+    match &shutdown_error {
+        Some(error) => println!("Soak | Host Close Failed After {shutdown_s:.3} s: {error}; Restarting"),
+        None => println!("Soak | Host Closed in {shutdown_s:.3} s; Restarting"),
+    }
     // Reopen the Sealed Root as the Desktop Does After a Restart; a Failed Reopen Is Reported, Not Fatal
     let reopening = Instant::now();
     let reopened = async {
@@ -441,6 +445,7 @@ async fn soak(options: Options) -> Result<()> {
             "poll_failures": poll_failures,
             "report_on_demand": created,
             "shutdown_s": shutdown_s,
+            "shutdown_error": shutdown_error,
         },
         "after_seal": {
             "host_private": after.0.private,
@@ -627,7 +632,7 @@ fn requests(execution: &str, document: &dokime::Document, window_s: Option<f64>)
         .collect()
 }
 
-async fn ready(client: &Client, mut entry: dokime_protocol::host::PluginEntry) -> Result<()> {
+async fn ready(client: &Client, mut entry: harmos_protocol::host::PluginEntry) -> Result<()> {
     let mut watching = client
         .plugins
         .watch_with(PluginsWatchOptions {
@@ -698,8 +703,8 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
     Ok((cycle, execution, streams))
 }
 
-fn plot_placement(endpoint: &str) -> dokime_protocol::host::plugin_placement::Kind {
-    dokime_protocol::host::plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })
+fn plot_placement(endpoint: &str) -> harmos_protocol::host::plugin_placement::Kind {
+    harmos_protocol::host::plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })
 }
 
 /// The Placement the Host Binary Uses.

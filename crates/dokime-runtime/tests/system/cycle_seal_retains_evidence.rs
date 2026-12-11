@@ -25,7 +25,7 @@ use std::{
 };
 
 // Third Party Imports
-use dokime_protocol::host::{PluginState, plugin_placement};
+use harmos_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::FileMetadata;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -34,7 +34,6 @@ use zip::ZipArchive;
 
 // Local Imports
 use super::{client_runs_thermal_suite_over_grpc::HostProcess, documents_and_reports::decode_report, support};
-use dokime_client_internal::host::{PluginPlacement, PluginRemote, PluginValue};
 use dokime_client_internal::{Client, ContentArtifactsCreateOptions, EvidenceSubject, ExecutionMode, ReportSubject};
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable, annotation_owner_owner};
 use dokime_protocol::host::{
@@ -42,6 +41,7 @@ use dokime_protocol::host::{
 };
 use dokime_protocol::model::{ArtifactScope, Metadata, Termination};
 use dokime_runtime::PluginProcess;
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 
 /* === Constants === */
 

@@ -22,6 +22,7 @@ use std::fs;
 use std::path::Path;
 
 // Third Party Imports
+use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue, plugin_placement};
 use harmos_protocol::model::{Callers, Declarations, OperationContract, OperationPolicy, Visibility};
 use harmos_protocol::plugin::InstanceGetResponse;
 use harmos_protocol::schema::method_callers;
@@ -34,8 +35,8 @@ use prost_types::{Duration, Timestamp};
 use dokime_protocol::builders;
 use dokime_protocol::host::{
     CasesCreateRequest, CasesCreateResponse, EvaluatedOutcome, ExecutionDetail, ExecutionOutcome, ExecutionsGetResponse, PlannedCase,
-    PluginPlacement, PluginRemote, PluginValue, PluginsCreateRequest, RegisteredSelection, RegisteredSelectionParametersEntry,
-    ResultStatus, SelectionPlan, SelectionValues, execution_outcome, plugin_placement,
+    PluginsCreateRequest, RegisteredSelection, RegisteredSelectionParametersEntry, ResultStatus, SelectionPlan, SelectionValues,
+    execution_outcome,
 };
 use dokime_protocol::model::{
     BarArrangement, ContourRender, Document, FieldReference, GridAxisEntry, Origin, PlotKind, PluginRun, Reduction, Section, Step,
@@ -270,14 +271,16 @@ fn product_wrappers_reuse_library_payloads_with_client_admission() {
 
 #[test]
 fn product_plugin_policy_owns_administration_payloads_and_preserves_origin() {
-    // Resolve Product Policy Without Reintroducing Library Administration Services.
+    // Resolve Product Policy on Library Payloads: Only Creation Carries Product Provenance.
     let pool = dokime_protocol::descriptor_pool();
     for (package, name) in [("dokime.host.v1", "Plugins"), ("dokime.host.v1.plugins", "Settings")] {
         let service = pool.get_service_by_name(&format!("{package}.{name}")).unwrap();
+        let library = package.replacen("dokime", "harmos", 1);
         for method in service.methods() {
             assert_eq!(method_callers(&method).unwrap(), Callers::Clients);
-            assert_eq!(method.input().full_name(), format!("{package}.{name}{}Request", method.name()));
-            assert_eq!(method.output().full_name(), format!("{package}.{name}{}Response", method.name()));
+            let input = if method.name() == "Create" { package } else { &library };
+            assert_eq!(method.input().full_name(), format!("{input}.{name}{}Request", method.name()));
+            assert_eq!(method.output().full_name(), format!("{library}.{name}{}Response", method.name()));
             assert!(!method.is_client_streaming());
             assert_eq!(method.is_server_streaming(), method.name() == "Watch");
         }

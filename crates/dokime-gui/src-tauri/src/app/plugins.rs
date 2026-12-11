@@ -26,9 +26,9 @@ use tauri::{AppHandle, Manager, State, WebviewWindow};
 use super::desktop::{ensure_generation_token, ensure_main_window};
 use crate::Error;
 use crate::connection::{ConnectionSession, SessionLease};
-use dokime_client_internal::host::PluginEntry;
 use dokime_client_internal::{FilesUploadsAppendOptions, FilesUploadsCreateOptions, FilesUploadsDeleteOptions, FilesUploadsPublishOptions};
 use dokime_sdk::{FileMetadata, Upload};
+use harmos_protocol::host::PluginEntry;
 use sha2::{Digest, Sha256};
 
 /* === Constants === */

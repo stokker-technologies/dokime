@@ -9,6 +9,10 @@ using Stories.Support;
 using Xunit;
 
 using Harmos;
+using PluginManaged = Harmos.Clients.PluginManaged;
+using PluginPlacement = Harmos.Clients.PluginPlacement;
+using PluginValue = Harmos.Clients.PluginValue;
+using PluginsReplaceRequest = Harmos.Clients.PluginsReplaceRequest;
 
 namespace Stories.Integration;
 
@@ -71,7 +75,7 @@ public sealed class ClientInspectsABackend
     var update = Assert.Single(backend.Requests.OfType<PluginsReplaceRequest>());
     Assert.Equal("replace-example", update.RequestId);
     Assert.Equal(entry.Revision, update.ExpectedRevision);
-    var setting = Assert.Single(backend.Requests.OfType<Dokime.Clients.PluginsResources.SettingsSetRequest>());
+    var setting = Assert.Single(backend.Requests.OfType<Harmos.Clients.SettingsSetRequest>());
     Assert.Equal("set-example", setting.RequestId);
     Assert.Equal(settings.Revision, setting.ExpectedRevision);
     Assert.Equal(new[]

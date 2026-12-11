@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::error::Error;
 
 // Third Party Imports
-use dokime_protocol::host::{PluginState, plugin_placement};
+use harmos_protocol::host::{PluginState, plugin_placement};
 use tokio::time;
 use tonic::Code;
 use tonic::transport::Endpoint;
@@ -36,11 +36,11 @@ use dokime_client_internal::ExecutionsGetOptions;
 use dokime_client_internal::ExecutionsProgressGetOptions;
 use dokime_client_internal::ExecutionsProgressWatchOptions;
 use dokime_client_internal::ExecutionsSealOptions;
-use dokime_client_internal::host::PluginPlacement;
-use dokime_client_internal::host::PluginRemote;
-use dokime_client_internal::host::PluginValue;
 use dokime_protocol::host::executions::ProgressGetRequest;
 use dokime_runtime::PluginProcess;
+use harmos_protocol::host::PluginPlacement;
+use harmos_protocol::host::PluginRemote;
+use harmos_protocol::host::PluginValue;
 
 /* === Constants === */
 
