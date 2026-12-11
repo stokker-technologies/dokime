@@ -360,6 +360,9 @@ async fn soak(options: Options) -> Result<()> {
         }
         time::sleep(POLL).await;
     }
+    // The Host Keeps Only Its Latest Events, So Save Those Around Stop and Seal Before Later Work Displaces Them
+    let seal_logs = logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n"));
+    fs::write(output.join("host-logs-seal.txt"), seal_logs)?;
     // A Freeze That Never Lands Is Timed as Download Would Create It on Demand.
     let created = match report_s {
         Some(_) => None,
