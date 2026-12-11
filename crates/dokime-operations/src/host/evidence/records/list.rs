@@ -139,6 +139,8 @@ fn read(
             return Err(Error::Invalid("List Records: Use Its Returned Evidence Cut".into()));
         }
         store.evidence_position(at.positions.first())?
+    } else if let (EvidenceOwner::Execution(execution), None) = (&owner, &after) {
+        store.execution_evidence_position(execution)?
     } else {
         store.evidence_position(None)?
     };

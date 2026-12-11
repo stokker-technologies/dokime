@@ -16,7 +16,7 @@ use std::num::NonZeroUsize;
 
 // Third Party Imports
 use harmos_operations::storage::{GetSchema, GetSchemaRequest};
-use harmos_protocol::model::{FileReference, PageRequest};
+use harmos_protocol::model::{FileReference, PageRequest, Receipt};
 use harmos_runtime::storage::ObjectDefinition;
 use harmos_runtime::storage::query::ObjectVersions;
 use prost::Message;
@@ -79,13 +79,14 @@ pub async fn list(context: &Context) -> Result<Vec<CycleSummary>> {
     }
 }
 /// Replace a Cycle's Persisted State; the Last Save Wins, as Each Caller Writes a Complete Value.
-pub async fn save(context: &Context, cycle: &CycleSummary) -> Result<()> {
+/// Save a Cycle; the Receipt Names the Position Its Write Was Accepted At.
+pub async fn save(context: &Context, cycle: &CycleSummary) -> Result<Receipt> {
     let value = stored(cycle, bound(context)?)?;
     for _ in 0..SAVE_ATTEMPTS {
         let (_, expected, _) = get_object::<Cycle>(context, &cycle.cycle_id, None).await?;
         match set_object(context, &cycle.cycle_id, &value, expected, &Uuid::now_v7().to_string()).await {
             Err(Error::Conflict(_)) => continue,
-            saved => return saved.map(|_| ()),
+            saved => return saved.map(|(_, _, receipt)| receipt),
         }
     }
     Err(Error::Conflict("Save Cycle: Retry After Concurrent Changes Settle".into()))

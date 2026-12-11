@@ -127,13 +127,14 @@ impl Store {
                 }],
             }));
         }
+        let (source_start, source_end, exact) = super::reader::source_window(window.start_ns, window.end_ns);
+        transforms.extend(exact);
         transforms.push(Transform::BucketSummary(plan));
-        let bounded = window.start_ns != i64::MIN || window.end_ns != i64::MAX;
         let query = Query {
             at,
             source: Source::Stream(StreamSelection {
-                source_start: bounded.then(|| super::reader::time(window.start_ns)),
-                source_end: bounded.then(|| super::reader::time(window.end_ns.saturating_add(1))),
+                source_start,
+                source_end,
                 ..read.selection.clone()
             }),
             merge: None,

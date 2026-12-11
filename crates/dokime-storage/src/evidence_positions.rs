@@ -44,6 +44,15 @@ impl Store {
         resolve(&*self.reader()?, at)
     }
 
+    /// The Position Through an Execution's Last Saved Fact or Sample: a Settled Execution Reads at One Stable Cut,
+    /// However Far the Shared Sequence Moves On.
+    pub fn execution_evidence_position(&self, execution: &str) -> Result<Position> {
+        let connection = self.reader()?;
+        let mut position = resolve(&connection, None)?;
+        position.sequence = position.sequence.min(crate::store::saved_position(&connection, execution)?);
+        Ok(position)
+    }
+
     /// The Current Evidence Position, Read Without Issuing It.
     pub fn current_evidence_position(&self) -> Result<Position> {
         resolve(&*self.reader()?, None)

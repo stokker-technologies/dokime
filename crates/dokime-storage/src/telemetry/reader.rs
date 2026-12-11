@@ -27,6 +27,8 @@ use std::{
 // Third Party Imports
 use arrow_array::{Array, RecordBatch, StructArray, UInt64Array};
 use arrow_schema::{DataType, SchemaRef};
+use harmos_domain::model::storage::query::scalar::ScalarValue;
+use harmos_domain::model::storage::query::transform::filter::{Clause, Compare, Condition, Filter, Term};
 use harmos_domain::model::storage::query::{Query, RowSlice, Source, StreamSelection};
 use harmos_query::transform::{
     FieldPath, Transform,
@@ -45,6 +47,9 @@ use crate::{Error, Result, Sample, SampleWindow, Store};
 
 /// Positions a Latest-First Read Covers in Its First Window; Each Earlier Window Doubles It.
 const LATEST_WINDOW: u64 = 1 << 16;
+
+/// Nanoseconds in One Windows `SystemTime` Tick.
+const TICK: i128 = 100;
 
 /// Source Time a Latest-First Read Before an End Covers in Its First Window; Each Earlier Window Doubles It.
 const LATEST_SECONDS: i64 = 1_000_000_000;
@@ -314,17 +319,17 @@ impl Store {
         if start > end {
             return Ok(());
         }
-        let bounded = start != i64::MIN || end != i64::MAX;
+        let (source_start, source_end, exact) = source_window(start, end);
         let query = Query {
             at: stream.snapshot.at().clone(),
             source: Source::Stream(StreamSelection {
                 after: low,
-                source_start: bounded.then(|| time(start)),
-                source_end: bounded.then(|| time(end.saturating_add(1))),
+                source_start,
+                source_end,
                 ..stream.selection.clone()
             }),
             merge: None,
-            transforms: vec![Transform::Project(stream.project.clone())],
+            transforms: exact.into_iter().chain([Transform::Project(stream.project.clone())]).collect(),
             slice: RowSlice::default(),
         };
         let storage = self.storage()?;
@@ -360,12 +365,35 @@ fn positions(batch: &RecordBatch) -> Result<&UInt64Array> {
         .ok_or(Error::Corrupt("sample positions differ"))
 }
 
-pub(super) fn time(nanoseconds: i64) -> SystemTime {
-    if nanoseconds < 0 {
-        UNIX_EPOCH - Duration::from_nanos(nanoseconds.unsigned_abs())
-    } else {
-        UNIX_EPOCH + Duration::from_nanos(nanoseconds as u64)
+/// A Source-Time Window `[start, end]` as Harmos Selects It, Plus the Filter That Keeps It Exact.
+///
+/// Harmos takes `SystemTime` bounds, which Windows keeps in 100 ns ticks, so the bounds widen to whole ticks on every
+/// platform and a filter on the source time drops the rows the widening let in.
+pub(super) fn source_window(start: i64, end: i64) -> (Option<SystemTime>, Option<SystemTime>, Option<Transform>) {
+    if start == i64::MIN && end == i64::MAX {
+        return (None, None, None);
     }
+    let (start, end) = (i128::from(start), i128::from(end) + 1);
+    let low = start.div_euclid(TICK) * TICK;
+    let high = (end + TICK - 1).div_euclid(TICK) * TICK;
+    let bound = |op, value| Term {
+        field: FieldPath::from("_storage.source_time"),
+        condition: Condition::Compare { op, value: ScalarValue::Datetime(value) },
+        negate: false,
+    };
+    let exact = (low != start || high != end).then(|| {
+        Transform::Filter(Filter {
+            clauses: vec![Clause {
+                terms: vec![bound(Compare::Ge, start), bound(Compare::Lt, end)],
+            }],
+        })
+    });
+    (Some(time(low)), Some(time(high)), exact)
+}
+
+fn time(nanoseconds: i128) -> SystemTime {
+    let magnitude = Duration::from_nanos(u64::try_from(nanoseconds.unsigned_abs()).unwrap_or(u64::MAX));
+    if nanoseconds < 0 { UNIX_EPOCH - magnitude } else { UNIX_EPOCH + magnitude }
 }
 
 /* === Tests === */

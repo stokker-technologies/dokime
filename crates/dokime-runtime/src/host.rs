@@ -442,7 +442,8 @@ impl Host {
     /// Replace a Cycle's Saved Summary Through Native Storage.
     pub async fn save_cycle(&self, cycle: &dokime_protocol::host::CycleSummary) -> Result<()> {
         let context = self.executions.context("Save Cycle")?;
-        Ok(dokime_operations::host::cycles::stored::save(&context, cycle).await?)
+        dokime_operations::host::cycles::stored::save(&context, cycle).await?;
+        Ok(())
     }
     pub fn cycle_counts(&self, cycle: &str) -> Result<OutcomeCounts> {
         let outcomes = self.store.cycle_outcomes(cycle)?;
