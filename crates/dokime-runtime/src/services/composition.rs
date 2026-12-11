@@ -127,7 +127,12 @@ pub(super) async fn launch(
                     u64::try_from(chunk_bytes.get()).map_err(|source| Error::Invalid(format!("Start Storage Transfers: {source}")))?,
                 ),
             },
-            policy: StoragePolicy::default(),
+            // Dokime Settings Own How Often Harmos Persists Its Queued Writes.
+            policy: StoragePolicy {
+                flush_interval: backend_settings.write_flush_interval,
+                flush_bytes: backend_settings.write_flush_bytes,
+                ..StoragePolicy::default()
+            },
             request: StorageRequestSettings {
                 max_file_productions: capacity,
                 max_mutation_receipts: capacity,

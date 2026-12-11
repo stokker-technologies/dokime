@@ -65,6 +65,10 @@ pub(crate) struct Settings {
     pub telemetry_interval_ms: u64,
     pub telemetry_pending_bytes: NonZeroUsize,
     pub telemetry_query_bytes: NonZeroUsize,
+    /// How Often Storage Persists Queued Writes; Lower Is More Responsive, Higher Writes to Disk Less Often.
+    pub storage_flush_interval_ms: u64,
+    /// Queued Write Bytes That Persist Early, Before the Flush Interval.
+    pub storage_flush_bytes: NonZeroUsize,
     pub connect_timeout_s: u64,
     pub read_timeout_s: u64,
     pub mutation_timeout_s: u64,
@@ -103,6 +107,8 @@ impl Default for Settings {
             telemetry_interval_ms: storage_defaults().flush_interval.as_millis() as u64,
             telemetry_pending_bytes: storage_defaults().pending_bytes,
             telemetry_query_bytes: storage_defaults().query_bytes,
+            storage_flush_interval_ms: storage_defaults().write_flush_interval.as_millis() as u64,
+            storage_flush_bytes: storage_defaults().write_flush_bytes,
             connect_timeout_s: 30,
             read_timeout_s: 30,
             mutation_timeout_s: 30,
@@ -140,6 +146,7 @@ impl Settings {
             settings.watch_timeout_s,
             settings.plugin_load_s,
             settings.telemetry_interval_ms,
+            settings.storage_flush_interval_ms,
         ]
         .contains(&0)
         {
@@ -176,6 +183,8 @@ impl Settings {
                 flush_interval: Duration::from_millis(self.telemetry_interval_ms),
                 pending_bytes: self.telemetry_pending_bytes,
                 query_bytes: self.telemetry_query_bytes,
+                write_flush_interval: Duration::from_millis(self.storage_flush_interval_ms),
+                write_flush_bytes: self.storage_flush_bytes,
                 previews: storage_defaults().previews,
             },
             capture: CaptureSettings {

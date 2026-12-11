@@ -36,6 +36,10 @@ pub struct StorageSettings {
     pub flush_rows: NonZeroUsize,
     pub flush_interval: Duration,
     pub pending_bytes: NonZeroUsize,
+    /// Harmos Persists Queued Writes at Least This Often; Shorter Is Snappier, Longer Writes Less Often.
+    pub write_flush_interval: Duration,
+    /// Harmos Persists Queued Writes Early Once They Reach This Many Encoded Bytes.
+    pub write_flush_bytes: NonZeroUsize,
     pub query_bytes: NonZeroUsize,
     pub previews: PreviewSettings,
 }
@@ -69,6 +73,8 @@ pub fn storage_defaults() -> StorageSettings {
         flush_rows: NonZeroUsize::new(65_536).unwrap(),
         flush_interval: Duration::from_secs(5),
         pending_bytes: NonZeroUsize::new(64 * 1024 * 1024).unwrap(),
+        write_flush_interval: Duration::from_millis(100),
+        write_flush_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
         query_bytes: NonZeroUsize::new(64 * 1024 * 1024).unwrap(),
         previews: PreviewSettings {
             bucket_count: NonZeroUsize::new(256).unwrap(),
