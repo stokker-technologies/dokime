@@ -29,7 +29,7 @@ use prost::Message;
 use super::PreparedReport;
 use crate::host::{Context, documents};
 use crate::{Error, Result};
-use dokime_protocol::host::{self, content, evidence, executions, plots};
+use dokime_protocol::host::{self, evidence, executions, plots};
 use dokime_protocol::model::{ArtifactScope, EvidenceScope, Suites};
 use dokime_storage::ExecutionState;
 
@@ -394,41 +394,18 @@ pub(super) async fn collect(
         "Report Stage"
     );
     let phase = Instant::now();
-    let mut at = None;
-    let mut token = String::new();
-    loop {
-        let reply = crate::host::content::artifacts::list::handle(
-            context,
-            content::ArtifactsListRequest {
-                scope: Some(ArtifactScope {
-                    cycle_id: scope.cycle_id.clone(),
-                    execution_id: scope.execution_id.clone(),
-                    ..Default::default()
-                }),
-                at: at.clone(),
-                page: Some(PageRequest { page_token: token, ..Default::default() }),
-            },
-        )
-        .await?;
-        at = reply.resolved_at;
-        token = reply.next_page_token;
-        for artifact in reply.artifacts {
-            let reply = crate::host::content::artifacts::get::handle(
-                context,
-                content::ArtifactsGetRequest {
-                    name: artifact.artifact_id,
-                    ..Default::default()
-                },
-            )
-            .await?;
-            if let Some(file) = &reply.file {
-                capture.files.push(read_file(context, file).await?);
-            }
-            capture.artifacts.push(reply);
+    // Captured Through Current Reads: Retaining a View per Artifact Churned the Bounded View Set and Retired the List's.
+    let selected = ArtifactScope {
+        cycle_id: scope.cycle_id.clone(),
+        execution_id: scope.execution_id.clone(),
+        ..Default::default()
+    };
+    for artifact in crate::host::content::artifacts::list::current(context, Some(&selected)).await? {
+        let reply = crate::host::content::artifacts::get::current(context, &artifact.artifact_id).await?;
+        if let Some(file) = &reply.file {
+            capture.files.push(read_file(context, file).await?);
         }
-        if token.is_empty() {
-            break;
-        }
+        capture.artifacts.push(reply);
     }
     tracing::debug!(phase = "artifacts", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let mut embedded = BTreeSet::new();
