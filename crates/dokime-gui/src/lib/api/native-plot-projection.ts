@@ -138,6 +138,7 @@ export function mapNativePlotPayload(payload: NativePlotPayload, plotType?: Docu
           y: column?.y[row]?.value ?? null,
           ...(column?.totals[row] ? { exact_y: statisticValue(column.totals[row]) } : {}),
           z: column?.z[row]?.value ?? null,
+          ...(column?.color.length ? { color: column.color[row]?.value ?? null } : {}),
           instant: column?.instants[row] ?? null,
         })),
       };
@@ -330,7 +331,10 @@ function mapNativeCartesianFrame(frame?: NativePlotFrame): PlotCartesianFrame | 
         valid = false;
       }
     }
-    return mode === "faceted" && column.instants.length === column.y.length ? { x, y, instants: column.instants } : { x, y };
+    const color = column.color.length === column.y.length ? { color: column.color.map((value) => value.value ?? null) } : {};
+    return mode === "faceted" && column.instants.length === column.y.length
+      ? { x, y, instants: column.instants, ...color }
+      : { x, y, ...color };
   });
   if (!valid) {
     return null;

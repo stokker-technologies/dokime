@@ -162,6 +162,8 @@ message PlotColumn {
   repeated .dokime.host.v1.plots.NullableNumber z = 4;
   // Exact category totals; y remains the separate drawing coordinate.
   repeated .dokime.model.v1.Value totals = 6;
+  // Each point's colour value when the request colours its points.
+  repeated .dokime.host.v1.plots.NullableNumber color = 7;
 }
 
 // PlotDomain value owned by this resource.
@@ -360,6 +362,8 @@ message PlotRequest {
   optional .harmos.model.v1.ReadCut at = 39;
   .dokime.model.v1.DataExpression cell_expression = 40;
   .dokime.model.v1.DataExpression facet_expression = 41;
+  // Colours each XY or trajectory point; the frame carries it as each column's color.
+  .dokime.model.v1.DataExpression color_expression = 42;
 }
 
 // PlotWindow value owned by this resource.

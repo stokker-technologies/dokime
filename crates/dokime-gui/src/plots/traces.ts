@@ -28,6 +28,7 @@ export function withTraces(plot: DocumentViewPlot, traces: DocumentTrace[]): Doc
     traces,
     y: traces.map((trace) => traceField(trace.y)).filter((field) => field !== null),
     y_expressions: traces.map((trace) => trace.y),
+    color_expression: traces.find((trace) => trace.color)?.color ?? null,
   };
 }
 

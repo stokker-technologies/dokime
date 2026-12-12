@@ -459,6 +459,7 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
     cell_expression: mapNativeExpression(request.cellExpression),
     facet_expression: mapNativeExpression(request.facetExpression),
     z_expression: mapNativeExpression(definition.traces.find((trace) => trace.z)?.z ?? request.zExpression),
+    color_expression: mapNativeExpression(request.colorExpression),
     z_stream: request.zStream ?? null,
     z_field: request.zField ?? null,
     x: request.xKey,
@@ -594,10 +595,24 @@ function mapFilterOperator(value: FilterOperator | undefined): "eq" | "ne" | "gt
   }
 }
 
+const COLOR_SCALES = {
+  [hostModel.ColorScale.UNSPECIFIED]: "thermal",
+  [hostModel.ColorScale.THERMAL]: "thermal",
+  [hostModel.ColorScale.VIRIDIS]: "viridis",
+  [hostModel.ColorScale.CIVIDIS]: "cividis",
+  [hostModel.ColorScale.INFERNO]: "inferno",
+} as const;
+
 function mapNativeTraces(traces: NativePlotDefinition["traces"]): DocumentTrace[] {
   return traces.flatMap((trace) =>
     trace.y
-      ? [{ y: validatedExpression(trace.y), axis: trace.axis === hostModel.TraceAxis.RIGHT ? ("right" as const) : ("left" as const) }]
+      ? [
+          {
+            y: validatedExpression(trace.y),
+            axis: trace.axis === hostModel.TraceAxis.RIGHT ? ("right" as const) : ("left" as const),
+            ...(trace.color ? { color: validatedExpression(trace.color), color_scale: COLOR_SCALES[trace.colorScale] ?? "thermal" } : {}),
+          },
+        ]
       : [],
   );
 }
