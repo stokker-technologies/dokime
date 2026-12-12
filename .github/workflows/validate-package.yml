@@ -73,6 +73,38 @@ jobs:
           runner: ubuntu-22.04
         - platform: windows
           runner: windows-latest
+  package_csharp:
+    name: Package / SDK / C#
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: unix
+        bootstrap: '[]'
+        prepare-arguments: --tools-only
+    - name: Install C# SDK Tools
+      run: mise -C sdk/csharp install dotnet
+    - name: Restore the C# SDK
+      run: mise -C sdk/csharp run restore
+    # The Check Job Verifies Frozen Generation, so Packaging Builds Without Regenerating.
+    - name: Build the C# SDK
+      run: mise -C sdk/csharp run --skip-deps build
+    - name: Package the C# SDK
+      run: mise -C sdk/csharp run package
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: package-${{ env.PROFILE }}-csharp-any
+        path: target/cs/feed/Dokime.*.nupkg
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    env:
+      MISE_ENABLE_TOOLS: python,uv,dotnet
   package:
     name: Package / ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}

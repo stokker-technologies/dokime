@@ -6,12 +6,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <!-- Immutable Library Feed Revisions and Their Consumers Have Tracked Locks. -->
     <NuGetLockFilePath>$(MSBuildProjectDirectory)/packages.lock.json</NuGetLockFilePath>
     <UseArtifactsOutput>true</UseArtifactsOutput>
     <ArtifactsPath>$(RepoRoot)target/cs</ArtifactsPath>
     <RestorePackagesPath>$(ArtifactsPath)/packages</RestorePackagesPath>
     <PackageOutputPath>$(ArtifactsPath)/feed</PackageOutputPath>
     <IsPackable>false</IsPackable>
+    <!-- The Product Version and the Harmos Pin Both Come From the Workspace Manifest. -->
+    <DokimeVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(RepoRoot)Cargo.toml')), '(?m)^version = &quot;([^&quot;]+)&quot;').Groups[1].Value)</DokimeVersion>
+    <HarmosVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(RepoRoot)Cargo.toml')), '(?m)^harmos = \{ version = &quot;=([^&quot;]+)&quot;').Groups[1].Value)</HarmosVersion>
   </PropertyGroup>
 </Project>

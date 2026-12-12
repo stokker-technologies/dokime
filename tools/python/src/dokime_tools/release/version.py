@@ -102,8 +102,8 @@ def run(directory: Path, verb: str, *, value: str | None = None) -> None:
                 raise policy.ToolError(f"Synchronize Release Versions: could not synchronize version: {name}")
             pending.append((path, text))
     for package, names in settings.get("requirements", {}).items():
-        # Match a Cargo `package = "X"` or a PEP 508 `package~=X` Requirement.
-        pattern = r"((?<![\w.-])" + re.escape(package) + r"""\s*(?:~=\s*|=\s*["']))(""" + VERSION + ")"
+        # Match a Cargo `package = "X"`, a PEP 508 `package~=X` or a NuGet `Include="package" Version="[X]"` Requirement.
+        pattern = r"((?<![\w.-])" + re.escape(package) + r"""\s*(?:~=\s*|=\s*["']|"\s+Version="\[))(""" + VERSION + ")"
         for name in names:
             path = policy.inside(directory, name)
             text = path.read_text(encoding="utf-8", newline="")

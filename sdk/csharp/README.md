@@ -7,18 +7,20 @@ owns the records its templates share.
 
 ## Install
 
-The C# SDK is not published to a package registry yet. Clone the
-[repository](https://github.com/stokker-technologies/dokime#contributing) and create projects from that checkout, so
-they build against its SDK:
+Add the [package](https://www.nuget.org/packages/Dokime) to an existing project:
 
 ```sh
-git clone https://github.com/stokker-technologies/dokime.git
-dokime new my-project --lang csharp --from dokime
+dotnet add package Dokime
+```
+
+Or create a project from the starter with the
+[`dokime` command](https://github.com/stokker-technologies/dokime#install):
+
+```sh
+dokime new my-project --lang csharp
 ```
 
 ## Quick Start
-
-With the [`dokime` command](https://github.com/stokker-technologies/dokime#install) installed:
 
 ```sh
 cd my-project
