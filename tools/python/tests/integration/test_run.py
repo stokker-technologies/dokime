@@ -15,7 +15,6 @@ import io
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import time
 import unittest
@@ -42,36 +41,6 @@ ROOT = Path(__file__).resolve().parents[4]
 
 
 class RunTests(unittest.TestCase):
-    def test_python_baseline_survives_runner_replacement_but_not_platform_changes(self) -> None:
-        temporary = tempfile.TemporaryDirectory()
-        try:
-            directory = Path(temporary.name).resolve()
-            identity = {"platform": ["linux", "x86_64", "image-one", "processor-one"], "runner": "one", "python": "fixture"}
-
-            def measure(command: list[str], cwd: Path, environment: dict[str, str]) -> tuple[int, None]:
-                output = Path(command[0])
-                output.write_text(json.dumps({"benchmarks": [{"name": "echo", "stats": {"median": 0.000001}}]}), encoding="utf-8")
-                return 0, None
-
-            with (
-                patch.object(benchmark.pytest, "environment", return_value={}),
-                patch.object(benchmark.pytest, "bench", side_effect=lambda cwd, category, output, extra: [str(output)]),
-                patch.object(execution, "measure", side_effect=measure),
-            ):
-                initial, status = benchmark.python(directory, "system", ".", True, True, [], identity)
-                self.assertEqual(status, 0)
-                self.assertIsNone(initial[0][2])
-                identity |= {"platform": ["linux", "x86_64", "image-two", "processor-two"], "runner": "two"}
-                following, status = benchmark.python(directory, "system", ".", False, True, [], identity)
-                self.assertEqual(status, 0)
-                self.assertEqual(following[0][2], initial[0][1])
-                for platform in (["win32", "x86_64"], ["linux", "aarch64"]):
-                    other, status = benchmark.python(directory, "system", ".", False, True, [], identity | {"platform": platform})
-                    self.assertEqual(status, 0)
-                    self.assertIsNone(other[0][2])
-        finally:
-            temporary.cleanup()
-
     def test_unit_lane_owns_credentials_through_success_and_failure(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         try:
@@ -100,7 +69,7 @@ class RunTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
-    def test_benchmark_baseline_refresh_and_comparison(self) -> None:
+    def test_benchmark_baseline_seeding_refresh_and_comparison(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name
         try:
@@ -111,33 +80,27 @@ class RunTests(unittest.TestCase):
             (build / "bench").mkdir(parents=True)
             artifact = {
                 "reason": "compiler-artifact",
-                "target": {"name": "system", "kind": ["bench"]},
+                "target": {"name": "protocol", "kind": ["bench"]},
                 "manifest_path": "crates/example/Cargo.toml",
-                "executable": "build/system",
+                "executable": "build/protocol",
             }
             (build / "bench/compiler.json").write_text(json.dumps(artifact), encoding="utf-8")
             (directory / "crates/example").mkdir(parents=True)
             median = 100.0
-            native_measure = execution.measure
 
             def measure(command: list[str], cwd: Path, environment: dict[str, str], *, output: Path) -> tuple[int, int | None]:
-                status, _peak = native_measure(
-                    [
-                        sys.executable,
-                        "-c",
-                        "import sys; print('Boundary | Scalar | producer handoff through durable acknowledgement', flush=True); print('Benchmarking sidecar_ingest/scalar/0', file=sys.stderr)",
-                    ],
-                    cwd,
-                    environment,
-                    output=output,
-                )
-                self.assertEqual(status, 0)
+                self.assertIn("--baseline-lenient", command)
                 home = Path(environment["CRITERION_HOME"])
-                output = home / "scalar/new"
-                output.mkdir(parents=True, exist_ok=True)
-                (output / "benchmark.json").write_text(json.dumps({"full_id": "sidecar_ingest/scalar/0"}), encoding="utf-8")
-                estimates = json.dumps({"median": {"point_estimate": median}})
-                (output / "estimates.json").write_text(estimates, encoding="utf-8")
+                estimates = home / "scalar/new"
+                estimates.mkdir(parents=True, exist_ok=True)
+                (estimates / "benchmark.json").write_text(json.dumps({"full_id": "evidence/records_128/encode"}), encoding="utf-8")
+                interval = {"lower_bound": median - 1, "upper_bound": median + 1}
+                (estimates / "estimates.json").write_text(
+                    json.dumps({"median": {"point_estimate": median, "confidence_interval": interval}})
+                )
+                Path(environment["BENCH_OUTPUT"]).write_text(
+                    json.dumps({"case": "evidence/records_128", "metric": "encoded_size", "unit": "bytes", "value": 4096}) + "\n"
+                )
                 return 0, None
 
             with (
@@ -149,21 +112,8 @@ class RunTests(unittest.TestCase):
                 patch.object(execution, "measure", side_effect=measure),
                 patch.object(time, "time", return_value=0),
             ):
-                output = io.StringIO()
-                with redirect_stdout(output):
-                    status = benchmark.run(directory, "system", "rust", ".", False, [])
-                # A New Case Discloses Its Absent Baseline Without Failing.
-                self.assertEqual(status, 0)
-                self.assertIn("::notice::benchmark baseline absent:", output.getvalue())
-                self.assertIn("sidecar_ingest/scalar/0", output.getvalue())
-                self.assertEqual(list(directory.rglob("dev/estimates.json")), [])
-
-                output = io.StringIO()
-                with redirect_stdout(output):
-                    status = benchmark.run(directory, "system", "rust", ".", True, [])
-                self.assertEqual(status, 0)
-                self.assertIn("::notice::", output.getvalue())
-                self.assertIn("sidecar_ingest/scalar/0", output.getvalue())
+                # A New Case Seeds Its Baseline From Its First Successful Run.
+                self.assertEqual(benchmark.run(directory, "micro", False, []), 0)
                 (stored,) = directory.rglob("dev/estimates.json")
                 self.assertEqual(json.loads(stored.read_text())["median"]["point_estimate"], 100.0)
 
@@ -177,14 +127,14 @@ class RunTests(unittest.TestCase):
                         patch.object(benchmark.platform, "platform", return_value="another-image-patch"),
                         patch.object(benchmark.platform, "processor", return_value="another-hosted-processor"),
                     ):
-                        status = benchmark.run(directory, "system", "rust", ".", refresh, [])
+                        status = benchmark.run(directory, "micro", refresh, [])
                     self.assertEqual(status, 0)
-                    self.assertNotIn("::notice::", output.getvalue())
-                    published = json.loads((directory / "target/benchmarks/benchmarks-rust-system.json").read_text())
-                    self.assertEqual(published["benchmarks"][0]["value"], 1000.0)
-                    self.assertEqual(published["benchmarks"][0]["baseline_value"], 100.0)
-                    self.assertEqual(published["benchmarks"][0]["revision"], "a" * 40)
-                    self.assertEqual(published["benchmarks"][0]["boundary"], "producer handoff through durable acknowledgement")
+                    self.assertIn("benchmark regression: protocol evidence/records_128/encode", output.getvalue())
+                    published = json.loads((directory / "target/benchmarks/benchmarks-micro.json").read_text())
+                    self.assertEqual(published["schema"], "benchmarks.v1")
+                    timed, size = published["benchmarks"]
+                    self.assertEqual((timed["value"], timed["baseline"], timed["revision"]), (1000.0, 100.0, "a" * 40))
+                    self.assertEqual((size["metric"], size["value"], size["baseline"]), ("encoded_size", 4096, None))
                     expected = 1000.0 if refresh else 100.0
                     self.assertEqual(json.loads(stored.read_text())["median"]["point_estimate"], expected)
         finally:

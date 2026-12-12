@@ -99,6 +99,7 @@ heck = { workspace = true }
 # UI
 
 # Testing
+criterion = { workspace = true }
 
 # === Target Dependencies === #
 
@@ -109,6 +110,11 @@ name = "integration"
 path = "tests/integration/main.rs"
 
 # === Bench Targets === #
+
+[[bench]]
+name = "protocol"
+path = "benches/protocol/main.rs"
+harness = false
 
 # === Example Targets === #
 
