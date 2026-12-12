@@ -274,9 +274,12 @@ async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> 
     let snapshot = crate::host::execution_state::read(context, execution)?;
     let template_label =
         crate::host::execution_state::template_metadata(&snapshot)?.map(|(_, template)| template.label).filter(|label| !label.is_empty());
+    let identity = context.host.identity();
     Ok(ArchivedContent {
         template_label,
         files,
+        host: identity.backend_id,
+        host_label: identity.display_name,
         reports: crate::host::reports::published::stored(context, execution).await?,
         ..Default::default()
     })
@@ -430,7 +433,7 @@ pub(crate) async fn published(
     }
 }
 
-async fn native_file(context: &Context, reference: FileReference, at: Option<ReadCut>) -> Result<ArchivedNativeFile> {
+pub(crate) async fn native_file(context: &Context, reference: FileReference, at: Option<ReadCut>) -> Result<ArchivedNativeFile> {
     let snapshot = if at.is_none() { Some(context.storage::<CreateSnapshot>(CreateSnapshotRequest { at: None }).await?) } else { None };
     let at = snapshot.as_ref().and_then(|snapshot| snapshot.resolved_at.clone()).or(at);
     let result = async {

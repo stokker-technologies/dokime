@@ -17,6 +17,7 @@ import "dokime/model/v1/scalar.proto";
 import "google/protobuf/timestamp.proto";
 import "harmos/model/v1/callers.proto";
 import "harmos/model/v1/failure.proto";
+import "harmos/model/v1/file.proto";
 import "harmos/model/v1/page.proto";
 import "harmos/model/v1/position.proto";
 import "harmos/model/v1/receipt.proto";
@@ -72,6 +73,10 @@ service Executions {
   }
   // Delete the Executions resource; admission and policy are owned by the executor.
   rpc Delete(.dokime.host.v1.ExecutionsDeleteRequest) returns (.dokime.host.v1.ExecutionsDeleteResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // Import a sealed execution from an evidence archive another host exported; repetition returns the same execution.
+  rpc Import(.dokime.host.v1.ExecutionsImportRequest) returns (.dokime.host.v1.ExecutionsImportResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
   // Read resolved parameters for the Executions resource; admission and policy are owned by the executor.
@@ -228,6 +233,19 @@ message ExecutionsDeleteResponse {
   .harmos.model.v1.Receipt receipt = 2;
 }
 
+// ExecutionsImportRequest for Executions.Import.
+// The archive is a published file holding one sealed execution's evidence archive.
+message ExecutionsImportRequest {
+  .harmos.model.v1.FileReference archive = 1;
+  string request_id = 2;
+}
+
+// ExecutionsImportResponse for Executions.Import.
+message ExecutionsImportResponse {
+  .dokime.host.v1.ExecutionDetail execution = 1;
+  .harmos.model.v1.Receipt receipt = 2;
+}
+
 // ExecutionsParametersRequest for Executions.Parameters.
 message ExecutionsParametersRequest {
   string name = 1;
@@ -325,6 +343,7 @@ message ExecutionDetail {
   .dokime.host.v1.ExecutionOutcome outcome = 15;
   .dokime.host.v1.FrozenSchemas schemas = 16;
   optional .dokime.host.v1.LiveExecutionState live_state = 17;
+  .dokime.model.v1.Provenance provenance = 22;
 }
 
 // ExecutionFilter value owned by this resource.

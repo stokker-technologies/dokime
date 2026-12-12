@@ -117,7 +117,7 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
                 bytes_out.extend(page.data);
             }
             assert_eq!(Sha256::digest(&bytes_out).as_slice(), archived.sha256);
-            let mut archive = ZipArchive::new(Cursor::new(bytes_out))?;
+            let mut archive = ZipArchive::new(Cursor::new(bytes_out.clone()))?;
             let manifest: serde_json::Value = serde_json::from_reader(archive.by_name("manifest.json")?)?;
             assert_eq!(manifest["version"], 1);
             // Each File Sits Under Its Output Path, and data/files.json Lists Its Native Reference
@@ -154,6 +154,23 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             assert_eq!(client.files.read(reference.clone(), 0, 64).await?.data, b"replacement\n");
             client.executions.delete(execution.clone()).await?;
             assert!(client.files.read(reference, 0, 64).await.is_err());
+
+            // Importing the Archive Restores the Sealed Execution With Its Artifact and File Bytes
+            let uploaded = super::support::native_file(&client, "imported-archive", "", &bytes_out).await?;
+            let imported = client.executions.import(uploaded).await?.execution.unwrap();
+            assert_eq!(imported.summary.unwrap().execution_id, execution);
+            assert!(imported.provenance.is_some());
+            let scope = ArtifactScope {
+                execution_id: Some(execution.clone()),
+                ..Default::default()
+            };
+            let restored = client.content.artifacts.list(scope).await?.artifacts.remove(0);
+            assert_eq!(
+                (restored.artifact_id.as_str(), restored.filename.as_str()),
+                (artifact.artifact_id.as_str(), artifact.filename.as_str())
+            );
+            let file = client.content.artifacts.get(restored.artifact_id).await?.file.unwrap();
+            assert_eq!(client.files.read(file, 0, 64).await?.data, b"replacement\n");
             process.close().await?;
             Ok::<_, Box<dyn Error>>(())
         })

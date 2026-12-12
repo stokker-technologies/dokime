@@ -97,6 +97,9 @@
       <Badge class={STATUS_PILL_CLASS} variant={status.variant}>{status.label}</Badge>
       <span class="text-xs text-muted-foreground">
         {progressText}
+        {#if execution?.ran_on}
+          {` · Ran on ${execution.ran_on}`}
+        {/if}
         {#if rerun}
           {" · Rerun of "}
           <a class="underline" href={rerun.href} onclick={onRerun}>{rerun.label}</a>

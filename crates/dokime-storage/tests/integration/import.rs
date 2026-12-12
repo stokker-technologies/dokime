@@ -1,0 +1,217 @@
+/* ***
+ *
+ * dokime-rust-workspace
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::io::{Cursor, Read, Write};
+use std::num::NonZeroUsize;
+
+// Third Party Imports
+use prost::Message;
+use sha2::{Digest, Sha256};
+use tempfile::NamedTempFile;
+use zip::write::SimpleFileOptions;
+use zip::{ZipArchive, ZipWriter};
+
+// Local Imports
+use super::fixture;
+use dokime_protocol::host::execution_outcome;
+use dokime_protocol::host::{ExecutionOutcome, UnevaluatedOutcome};
+use dokime_protocol::model::{ArtifactMetadata, Termination};
+use dokime_storage::{ArchivedContent, ArchivedNativeFile, Error, Evidence, ExecutionState, Result, Store, StoredArtifact};
+use harmos_protocol::model::{FileMetadata, FileReference};
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+fn content() -> Result<ArchivedContent> {
+    let data = b"time,value\n0,1\n";
+    let digest = Sha256::digest(data).to_vec();
+    let reference = FileReference {
+        metadata: Some(FileMetadata {
+            id: "upload".into(),
+            scope: Some("execution/execution".into()),
+            media_type: "text/csv".into(),
+            expected_length: Some(data.len() as u64),
+            expected_sha256: Some(digest.clone()),
+        }),
+        length: data.len() as u64,
+        sha256: digest,
+        ..Default::default()
+    };
+    let mut file = NamedTempFile::new()?;
+    file.write_all(data)?;
+    let artifact = StoredArtifact {
+        artifact: Some(ArtifactMetadata {
+            artifact_id: "trace".into(),
+            upload_id: "upload".into(),
+            filename: "trace.csv".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    Ok(ArchivedContent {
+        host: "host-a".into(),
+        host_label: "Bench A".into(),
+        files: vec![ArchivedNativeFile { reference, path: file.into_temp_path() }],
+        artifacts: vec![artifact.encode_to_vec()],
+        ..Default::default()
+    })
+}
+
+/// An Execution's Evidence Without Its Host-Local Positions.
+fn evidence(store: &Store) -> Result<Vec<Evidence>> {
+    let through = store.cut("execution")?.frontier;
+    Ok(store
+        .evidence_page("execution", 0, through, NonZeroUsize::new(1024).unwrap())?
+        .into_iter()
+        .map(|entry| Evidence { position: 0, ..entry })
+        .collect())
+}
+
+fn telemetry(archive: &[u8]) -> Result<Vec<u8>> {
+    let mut zip = ZipArchive::new(Cursor::new(archive))?;
+    let mut bytes = Vec::new();
+    zip.by_name("telemetry/readings.arrow")?.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/* === Tests === */
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
+    // Seal an Execution With Evidence and Two Gapped Sample Runs on Host A
+    let first = tempfile::tempdir()?;
+    let (source, _source_attached) = Store::open_attached(first.path()).await?;
+    let execution = fixture::execution();
+    source.create(&execution)?;
+    source.open_stream("execution", "readings")?;
+    for (step, kind) in [("measure", "step:start"), ("measure", "record:reading"), ("measure", "step:end")] {
+        let entry = Evidence {
+            step: step.into(),
+            kind: kind.into(),
+            source_ns: 7,
+            ..Default::default()
+        };
+        source.append("execution", entry).await?;
+    }
+    let mut samples = fixture::samples(300);
+    samples.drain(100..150);
+    source.append_samples("execution", &samples).await?;
+    source.close_streams("execution")?;
+    let outcome = ExecutionOutcome {
+        attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+    };
+    source.close("execution", Termination::Completed, outcome.clone()).await?;
+    source.seal("execution", prost_types::Timestamp { seconds: 42, nanos: 0 })?;
+    let mut archive = Vec::new();
+    source.write_execution_archive("execution", &mut archive, content()?)?;
+
+    // Import It on Host B, Twice
+    let second = tempfile::tempdir()?;
+    let (target, _target_attached) = Store::open_attached(second.path()).await?;
+    let imported_at = prost_types::Timestamp { seconds: 99, nanos: 0 };
+    let imported = target.import_execution(Cursor::new(&archive), imported_at).await?;
+    assert!(imported.created && imported.execution == "execution");
+    let again = target.import_execution(Cursor::new(&archive), imported_at).await?;
+    assert!(!again.created && again.execution == "execution");
+
+    // Its Artifact Comes Back With Its Record and Checked Bytes
+    for mut artifact in [imported.artifacts, again.artifacts].into_iter().flatten() {
+        let metadata = artifact.stored.artifact.clone().expect("imported artifacts keep metadata");
+        assert_eq!((metadata.artifact_id.as_str(), metadata.filename.as_str()), ("trace", "trace.csv"));
+        let mut bytes = Vec::new();
+        artifact.file.read_to_end(&mut bytes)?;
+        assert_eq!(bytes, b"time,value\n0,1\n");
+    }
+
+    // The Copy Is Sealed Locally, Keeps Its Outcome and Records Where It Ran
+    let origin = source.cut("execution")?;
+    let copy = target.cut("execution")?;
+    assert_eq!(copy.state, ExecutionState::Sealed);
+    assert_eq!(copy.execution.outcome, Some(outcome));
+    assert_eq!(copy.execution.termination, Termination::Completed as i32);
+    assert_eq!(copy.execution.sealed_at, origin.execution.sealed_at);
+    assert_eq!(copy.execution.origin, origin.execution.origin);
+    let provenance = copy.execution.provenance.clone().expect("imported executions record provenance");
+    assert_eq!((provenance.host.as_str(), provenance.host_label.as_str()), ("host-a", "Bench A"));
+    assert_eq!(provenance.seal, origin.seal);
+    assert_eq!(provenance.imported_at, Some(imported_at));
+    assert_eq!(evidence(&target)?, evidence(&source)?);
+
+    // Samples Keep Their Sequences, Gap and Values Byte for Byte
+    let mut exported = Vec::new();
+    target.write_execution_archive("execution", &mut exported, content()?)?;
+    assert_eq!(telemetry(&exported)?, telemetry(&archive)?);
+
+    // A Copy Exported Again Still Names the Host That Ran It
+    let third = tempfile::tempdir()?;
+    let (relay, _relay_attached) = Store::open_attached(third.path()).await?;
+    relay.import_execution(Cursor::new(&exported), imported_at).await?;
+    let relayed = relay.cut("execution")?.execution.provenance.expect("relayed executions keep provenance");
+    assert_eq!((relayed.host.as_str(), relayed.seal.as_slice()), ("host-a", origin.seal.as_slice()));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn damaged_archives_are_refused() -> Result<()> {
+    // Seal and Export an Execution
+    let first = tempfile::tempdir()?;
+    let (source, _source_attached) = Store::open_attached(first.path()).await?;
+    source.create(&fixture::execution())?;
+    let outcome = ExecutionOutcome {
+        attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+    };
+    source.close("execution", Termination::Completed, outcome).await?;
+    source.seal("execution", Default::default())?;
+    let mut archive = Vec::new();
+    source.write_execution_archive("execution", &mut archive, content()?)?;
+
+    // Rewrite the Archive With One Byte of the Native Member Flipped
+    let mut zip = ZipArchive::new(Cursor::new(&archive))?;
+    let mut damaged = ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index)?;
+        let name = entry.name()?.into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        if name == "native/execution.binpb" {
+            bytes[0] ^= 0x01;
+        }
+        damaged.start_file(name, SimpleFileOptions::default())?;
+        damaged.write_all(&bytes)?;
+    }
+    let damaged = damaged.finish()?.into_inner();
+    let second = tempfile::tempdir()?;
+    let (target, _target_attached) = Store::open_attached(second.path()).await?;
+    let result = target.import_execution(Cursor::new(&damaged), Default::default()).await;
+    assert!(matches!(result, Err(Error::Invalid(_))), "a damaged archive must not import: {result:?}");
+    assert!(matches!(target.cut("execution"), Err(Error::NotFound(_))));
+    Ok(())
+}

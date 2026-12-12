@@ -118,6 +118,10 @@ struct ExecutionsDeleteOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
+struct ExecutionsImportOptions {
+  std::optional<std::string> request_id;
+  std::shared_ptr<grpc::ClientContext> context;
+};
 struct ExecutionsParametersOptions {
   std::optional<::harmos::Position> at;
   std::shared_ptr<grpc::ClientContext> context;
@@ -2164,6 +2168,18 @@ struct ExecutionsResource {
     const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Delete(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("executions.delete", status, *context);
+    }
+    return response;
+  }
+  ::dokime::client::ExecutionsImportResponse import_(const ::harmos::FileReference &archive, client::ExecutionsImportOptions options = {}) {
+    detail::packages::dokime::host::ExecutionsImportRequest request;
+    *request.mutable_archive() = archive;
+    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
+    detail::packages::dokime::host::ExecutionsImportResponse response;
+    const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Import(context.get(), request, &response);
+    if (!status.ok()) {
+      throw ::dokime::detail::rpc_error("executions.import", status, *context);
     }
     return response;
   }

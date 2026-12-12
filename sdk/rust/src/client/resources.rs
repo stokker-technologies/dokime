@@ -57,6 +57,8 @@ use dokime_protocol::host::ExecutionsDeleteRequest;
 use dokime_protocol::host::ExecutionsDeleteResponse;
 use dokime_protocol::host::ExecutionsGetRequest;
 use dokime_protocol::host::ExecutionsGetResponse;
+use dokime_protocol::host::ExecutionsImportRequest;
+use dokime_protocol::host::ExecutionsImportResponse;
 use dokime_protocol::host::ExecutionsListRequest;
 use dokime_protocol::host::ExecutionsListResponse;
 use dokime_protocol::host::ExecutionsParametersRequest;
@@ -728,6 +730,22 @@ pub struct ExecutionsDeleteOptions {
     pub context: CallOptions,
 }
 impl Clone for ExecutionsDeleteOptions {
+    fn clone(&self) -> Self {
+        Self {
+            request_id: self.request_id.clone(),
+            context: CallOptions {
+                metadata: self.context.metadata.clone(),
+                timeout: self.context.timeout,
+            },
+        }
+    }
+}
+#[derive(Default)]
+pub struct ExecutionsImportOptions {
+    pub request_id: Option<String>,
+    pub context: CallOptions,
+}
+impl Clone for ExecutionsImportOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
@@ -4022,6 +4040,32 @@ impl Executions {
             )
             .await
             .map_err(|error| action_error("executions.delete", error))?;
+        let response = response.into_inner();
+        Ok(response)
+    }
+    pub async fn import(&self, archive: FileReference) -> Result<ExecutionsImportResponse, tonic::Status> {
+        self.import_with(archive, ExecutionsImportOptions::default()).await
+    }
+    pub async fn import_with(
+        &self, archive: FileReference, options: ExecutionsImportOptions,
+    ) -> Result<ExecutionsImportResponse, tonic::Status> {
+        let value = ExecutionsImportRequest {
+            archive: Some(archive),
+            request_id: match options.request_id {
+                Some(value) => value,
+                None => request_id()?,
+            },
+        };
+        let request = options.context.request(value);
+        let response = self
+            .client
+            .unary::<ExecutionsImportRequest, ExecutionsImportResponse>(
+                PathAndQuery::from_static("/dokime.host.v1.Executions/Import"),
+                request,
+                ExecutionsImportResponse::default().descriptor(),
+            )
+            .await
+            .map_err(|error| action_error("executions.import", error))?;
         let response = response.into_inner();
         Ok(response)
     }

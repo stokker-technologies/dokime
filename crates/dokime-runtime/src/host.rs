@@ -47,14 +47,15 @@ use crate::{CaptureSettings, Cycle, Error, ExecutionCapabilities, PlacementSetti
 use dokime_operations::host::content;
 use dokime_operations::host::credentials::CredentialNamespace;
 use dokime_operations::host::evidence::archive;
+use dokime_operations::host::executions::import;
 use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_packaging::bundle;
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::{
-    EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, FilesReadRequest, PromptsCreateRequest,
-    PromptsCreateResponse, evidence_subject,
+    EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
+    PromptsCreateRequest, PromptsCreateResponse, evidence_subject,
 };
 use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
@@ -160,7 +161,7 @@ impl Host {
         let bytes = bundle::create(executable, assets, identity, None)
             .map_err(|source| Error::Invalid(format!("Create Plugin Bundle: {source}")))?;
         let content = self
-            .upload_plugin_bundle(
+            .upload(
                 &bytes,
                 FileMetadata {
                     media_type: "application/x-tar".into(),
@@ -176,14 +177,14 @@ impl Host {
         };
         self.create_plugin(name.into(), placement, None).await
     }
-    async fn upload_plugin_bundle(&self, bytes: &[u8], metadata: FileMetadata) -> Result<FileReference> {
+    async fn upload(&self, bytes: &[u8], metadata: FileMetadata) -> Result<FileReference> {
         let context = self
             .executions
             .inner
             .context
             .get()
             .and_then(Weak::upgrade)
-            .ok_or_else(|| Error::Invalid("Add Plugin: Assemble the Host Context".into()))?;
+            .ok_or_else(|| Error::Invalid("Upload File: Assemble the Host Context".into()))?;
         let created = create::handle(
             &context,
             UploadsCreateRequest {
@@ -192,7 +193,7 @@ impl Host {
             },
         )
         .await?;
-        let mut upload = created.upload.ok_or_else(|| Error::Invalid("Add Plugin: Create Its Upload".into()))?;
+        let mut upload = created.upload.ok_or_else(|| Error::Invalid("Upload File: Create Its Upload".into()))?;
         let mut offset = 0;
         for chunk in bytes.chunks(created.chunk_bytes as usize) {
             let response = append::handle(
@@ -205,7 +206,7 @@ impl Host {
                 },
             )
             .await?;
-            upload = response.upload.ok_or_else(|| Error::Invalid("Add Plugin: Retain Its Upload".into()))?;
+            upload = response.upload.ok_or_else(|| Error::Invalid("Upload File: Retain Its Upload".into()))?;
             offset += chunk.len() as u64;
         }
         let content = publish::handle(
@@ -219,7 +220,7 @@ impl Host {
         )
         .await?
         .upload
-        .ok_or_else(|| Error::Invalid("Add Plugin: Publish Its Bundle".into()))?;
+        .ok_or_else(|| Error::Invalid("Upload File: Publish Its Content".into()))?;
         Ok(content)
     }
     async fn create_plugin(&self, name: String, placement: PluginPlacement, origin: Option<String>) -> Result<String> {
@@ -425,6 +426,31 @@ impl Host {
             bytes.extend(response.data);
         }
         Ok(bytes)
+    }
+    /// Store the Sealed Execution Another Host Exported, Returning Its Identifier.
+    pub async fn import_execution(&self, archive: &[u8]) -> Result<String> {
+        let file = self
+            .upload(
+                archive,
+                FileMetadata {
+                    media_type: "application/zip".into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        let context = self
+            .executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid("Import Execution: Open the Host Before Importing Evidence".into()))?;
+        let request = ExecutionsImportRequest {
+            archive: Some(file),
+            request_id: Uuid::now_v7().to_string(),
+        };
+        let detail = import::handle(&context, request).await?.execution;
+        Ok(detail.and_then(|detail| detail.summary).map(|summary| summary.execution_id).unwrap_or_default())
     }
     pub fn now_ns(&self) -> i64 {
         self.settings.clock.now_ns()

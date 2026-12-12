@@ -118,6 +118,7 @@ pub use crate::wire::model::PromptField;
 pub use crate::wire::model::PromptFieldKind;
 pub use crate::wire::model::PromptFieldValidation;
 pub use crate::wire::model::PromptValues;
+pub use crate::wire::model::Provenance;
 pub use crate::wire::model::RecordContract;
 pub use crate::wire::model::RecordContracts;
 pub use crate::wire::model::RecordListener;

@@ -27,6 +27,7 @@ use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::evidence::LogsAppendRequest;
 use dokime_protocol::model::ExecutionProgressValue;
 use dokime_protocol::model::Origin;
+use dokime_protocol::model::Provenance;
 use dokime_protocol::model::Termination;
 
 /* === Constants === */
@@ -60,6 +61,10 @@ pub struct Execution {
 
     #[prost(message, optional, tag = "7")]
     pub sealed_at: Option<Timestamp>,
+
+    /// The Host That Ran and Sealed an Execution This Store Imported; Absent for Executions Run Here.
+    #[prost(message, optional, tag = "8")]
+    pub provenance: Option<Provenance>,
 }
 
 #[derive(Clone, PartialEq, Message)]

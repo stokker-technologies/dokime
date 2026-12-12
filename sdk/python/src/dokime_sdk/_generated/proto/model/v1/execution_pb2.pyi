@@ -109,6 +109,19 @@ class ImportSource(_message.Message, metaclass=GeneratedProtocolMessageType):
     def __init__(self, name: _Optional[str] = ..., sha256: _Optional[bytes] = ..., attached: _Optional[bool] = ...) -> None: ...
 
 @final
+class Provenance(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    HOST_FIELD_NUMBER: _ClassVar[int]
+    HOST_LABEL_FIELD_NUMBER: _ClassVar[int]
+    SEAL_FIELD_NUMBER: _ClassVar[int]
+    IMPORTED_AT_FIELD_NUMBER: _ClassVar[int]
+    host: str
+    host_label: str
+    seal: bytes
+    imported_at: _timestamp_pb2.Timestamp
+    def __init__(self, host: _Optional[str] = ..., host_label: _Optional[str] = ..., seal: _Optional[bytes] = ..., imported_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ...) -> None: ...
+
+@final
 class Step(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     METADATA_FIELD_NUMBER: _ClassVar[int]

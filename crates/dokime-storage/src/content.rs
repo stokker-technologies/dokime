@@ -47,6 +47,9 @@ use harmos_protocol::model::Declarations;
 
 pub const CONTENT_CHUNK_BYTES: usize = 64 * 1024;
 
+/// The Archive Member Holding an Execution's Native Form, Relative to the Execution.
+pub(crate) const NATIVE: &str = "native/execution.binpb";
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -68,12 +71,17 @@ pub struct ArchivedContent {
 
     /// Published Reports of This Execution, Retained Natively Beside Their Files.
     pub reports: Vec<Report>,
+    /// The Exporting Host's Identity and Display Name, Recorded as an Import's Provenance.
+    pub host: String,
+    pub host_label: String,
 }
 
 struct ArchivedExecution {
     execution: Execution,
     evidence: Vec<Evidence>,
     seal: Vec<u8>,
+    case: String,
+    label: String,
     reports: Vec<Report>,
     artifacts: Vec<StoredArtifact>,
     notes: Vec<OperatorNote>,
@@ -82,6 +90,50 @@ struct ArchivedExecution {
 pub struct ArchivedNativeFile {
     pub reference: FileReference,
     pub path: TempPath,
+}
+
+/// A Sealed Execution's Lossless Native Form, Which `native/execution.binpb` Carries So Another Host Can Import It.
+#[derive(Clone, PartialEq, Message)]
+pub(crate) struct NativeExecution {
+    /// The Stored Execution Value, Outcome and Seal Time Included.
+    #[prost(bytes = "vec", tag = "1")]
+    pub execution: Vec<u8>,
+    /// The Seal the Running Host Computed.
+    #[prost(bytes = "vec", tag = "2")]
+    pub seal: Vec<u8>,
+    #[prost(message, repeated, tag = "3")]
+    pub evidence: Vec<Evidence>,
+    #[prost(string, tag = "4")]
+    pub case: String,
+    #[prost(string, tag = "5")]
+    pub label: String,
+    #[prost(message, repeated, tag = "6")]
+    pub streams: Vec<NativeStream>,
+    /// The Host That Ran the Execution and Its Display Name.
+    #[prost(string, tag = "7")]
+    pub host: String,
+    #[prost(string, tag = "8")]
+    pub host_label: String,
+    #[prost(message, repeated, tag = "9")]
+    pub artifacts: Vec<NativeArtifact>,
+}
+
+/// One Artifact's Stored Record and the Archive Member, Relative to the Execution, Holding Its File.
+#[derive(Clone, PartialEq, Message)]
+pub(crate) struct NativeArtifact {
+    #[prost(bytes = "vec", tag = "1")]
+    pub stored: Vec<u8>,
+    #[prost(string, tag = "2")]
+    pub member: String,
+}
+
+/// One Stream and the Archive Member, Relative to the Execution, Holding Its Samples.
+#[derive(Clone, PartialEq, Message)]
+pub(crate) struct NativeStream {
+    #[prost(string, tag = "1")]
+    pub name: String,
+    #[prost(string, tag = "2")]
+    pub member: String,
 }
 
 /// One Append-Only Artifact Record; a Growing Record Names Its Live Upload, a Complete One Its Published File.
@@ -210,12 +262,20 @@ impl Store {
             let bytes = serde_json::to_vec_pretty(&value)?;
             write_entry(archive, &format!("{prefix}data/{kind}.json"), options.clone(), &bytes, &mut entries)?;
         }
+        let mut streams = Vec::new();
         for stream in self.stream_names(execution)? {
-            let member = format!("{prefix}telemetry/{}.arrow", stream.replace('.', "-"));
+            let relative = format!("telemetry/{}.arrow", stream.replace('.', "-"));
+            let member = format!("{prefix}{relative}");
             crate::content_name::validate_member_path(&member)?;
             entries.push(self.write_stream(archive, &member, options.clone(), execution, &stream)?);
+            streams.push(NativeStream { name: stream, member: relative });
         }
-        write_native_files(
+        // An Imported Execution Keeps the Host That Ran It and That Host's Seal.
+        let (host, host_label) = match &metadata.execution.provenance {
+            Some(provenance) => (provenance.host.clone(), provenance.host_label.clone()),
+            None => (content.host.clone(), content.host_label.clone()),
+        };
+        let artifacts = write_native_files(
             archive,
             prefix,
             Scope::Execution(execution).identifier()?.as_str(),
@@ -224,6 +284,18 @@ impl Store {
             options.clone(),
             &mut entries,
         )?;
+        let native = NativeExecution {
+            execution: metadata.execution.encode_to_vec(),
+            seal: metadata.execution.provenance.as_ref().map_or_else(|| metadata.seal.clone(), |provenance| provenance.seal.clone()),
+            evidence: metadata.evidence.clone(),
+            case: metadata.case.clone(),
+            label: metadata.label.clone(),
+            streams,
+            host,
+            host_label,
+            artifacts,
+        };
+        write_entry(archive, &format!("{prefix}{NATIVE}"), options.clone(), &native.encode_to_vec(), &mut entries)?;
         if let Some(report) = content.report {
             entries.push(write_file(
                 archive,
@@ -251,9 +323,9 @@ impl Store {
 
     fn execution_archive(&self, execution: &str, content: &ArchivedContent) -> Result<ArchivedExecution> {
         let connection = self.reader()?;
-        let (state, payload, seal): (i32, Vec<u8>, Vec<u8>) =
-            connection.query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        let (state, payload, seal, case, label): (i32, Vec<u8>, Vec<u8>, String, String) =
+            connection.query_row("SELECT state,payload,seal,case_id,label FROM executions WHERE id=?1", [execution], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
             })?;
         if state != 2 || crate::store::digest(&connection, execution)? != seal {
             return Err(Error::Invalid("Download Evidence: Select a Valid Sealed Execution".into()));
@@ -263,6 +335,8 @@ impl Store {
             execution: Execution::decode(payload.as_slice())?,
             evidence,
             seal,
+            case,
+            label,
             reports: content.reports.clone(),
             artifacts: content.artifacts.iter().map(|bytes| Ok(StoredArtifact::decode(bytes.as_slice())?)).collect::<Result<Vec<_>>>()?,
             notes: content.notes.clone(),
@@ -318,18 +392,20 @@ impl Store {
 fn write_native_files<W: Write + Seek>(
     archive: &mut ZipWriter<W>, prefix: &str, owner: &str, mut files: Vec<ArchivedNativeFile>, artifacts: &[Vec<u8>],
     options: FullFileOptions<'static, 'static>, entries: &mut Vec<serde_json::Value>,
-) -> Result<()> {
+) -> Result<Vec<NativeArtifact>> {
     files.sort_by_cached_key(|file| file.reference.encode_to_vec());
     let artifacts = artifacts.iter().map(|bytes| StoredArtifact::decode(bytes.as_slice())).collect::<result::Result<Vec<_>, _>>()?;
     let mut used = std::collections::HashSet::new();
     let mut listed = Vec::new();
+    let mut native = Vec::new();
     for file in files {
         let reference = &file.reference;
         let metadata = reference.metadata.as_ref().ok_or(Error::Data("Export Native File: Restore Its Metadata"))?;
         if metadata.scope.as_deref() != Some(owner) {
             return Err(Error::Data("Export Native File: Select the Owner's Own File Reference"));
         }
-        let artifact = artifacts.iter().filter_map(|entry| entry.artifact.as_ref()).find(|artifact| artifact.upload_id == metadata.id);
+        let stored = artifacts.iter().find(|entry| entry.artifact.as_ref().is_some_and(|artifact| artifact.upload_id == metadata.id));
+        let artifact = stored.and_then(|stored| stored.artifact.as_ref());
         // An Artifact Keeps Its Output Path, Under media/ When It Is a Picture or Recording; Any Other File Is Named by
         // Its Item With Its Media Type's Extension.
         let (directory, name) = match artifact {
@@ -345,6 +421,13 @@ fn write_native_files<W: Write + Seek>(
         let member = unique_member(&format!("{prefix}{directory}/{name}"), &mut used)
             .or_else(|_| unique_member(&format!("{prefix}{directory}/{}", hex(&Sha256::digest(reference.encode_to_vec()))), &mut used))?;
         entries.push(write_file(archive, &member, options.clone(), &file.path, file.reference.length, &file.reference.sha256)?);
+        let relative = member.strip_prefix(prefix).unwrap_or(&member);
+        if let Some(stored) = stored {
+            native.push(NativeArtifact {
+                stored: stored.encode_to_vec(),
+                member: relative.to_owned(),
+            });
+        }
         listed.push(serde_json::json!({
             "path": member.strip_prefix(prefix).unwrap_or(&member),
             "artifact_id": artifact.map(|artifact| artifact.artifact_id.clone()),
@@ -354,7 +437,7 @@ fn write_native_files<W: Write + Seek>(
     if !listed.is_empty() {
         write_entry(archive, &format!("{prefix}data/files.json"), options, &serde_json::to_vec_pretty(&listed)?, entries)?;
     }
-    Ok(())
+    Ok(native)
 }
 
 /// A File's Item Named With the Extension Its Media Type Implies, Unless It Already Carries an Extension.
@@ -838,6 +921,7 @@ mod tests {
             let data: &[&str] =
                 if index == 3 { &["execution", "outcome", "parameters"] } else { &["execution", "outcome", "parameters", "steps"] };
             expected.extend(data.iter().map(|kind| format!("{prefix}data/{kind}.json")));
+            expected.push(format!("{prefix}{NATIVE}"));
             expected.push(format!("{prefix}report.html"));
             expected.push(format!("{prefix}manifest.json"));
         }
@@ -968,6 +1052,8 @@ mod tests {
                 ..Default::default()
             }],
             seal: Vec::new(),
+            case: String::new(),
+            label: String::new(),
             reports: Vec::new(),
             artifacts: Vec::new(),
         };
