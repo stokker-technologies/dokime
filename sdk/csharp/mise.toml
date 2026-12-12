@@ -18,23 +18,18 @@ dotnet = "10.0.403"
 [tasks."prepare:protocol"]
 hide = true
 description = "Restore the Pinned Protocol Compiler"
-run = [
-  '"{{tools.dotnet.path}}/dotnet" restore tools/Harmos.csproj --packages ../../target/cs/packages --locked-mode -p:ManagePackageVersionsCentrally=false',
-]
+run = ['"{{tools.dotnet.path}}/dotnet" restore tools/Protocol.csproj --locked-mode']
 
-[tasks."prepare:harmos"]
+[tasks."prepare:library"]
 hide = true
-description = "Prepare the Pinned Harmos Project and NuGet Feed"
-usage = 'flag "--refresh-lock"'
-run = [
-  'python tools/prepare_harmos.py "{{tools.dotnet.path}}/dotnet" --configuration {{vars.configuration}}{% if usage.refresh_lock %} --refresh-lock{% endif %}',
-]
+description = "Stage the Locked Library Release Sources"
+run = 'uv run --no-sync --project ../../tools/python python -m dokime_tools.build.protocol --inputs-only'
 
 [tasks."restore"]
 hide = true
 description = "Restore the C# Solution"
 usage = 'flag "--refresh-lock"'
-depends = ["prepare:harmos{% if usage.refresh_lock %} --refresh-lock{% endif %}"]
+depends = ["prepare:library"]
 run = [
   '"{{tools.dotnet.path}}/dotnet" restore Dokime.slnx --configfile NuGet.Config {% if usage.refresh_lock %}--force-evaluate{% else %}--locked-mode{% endif %}',
 ]
@@ -143,7 +138,6 @@ description = "Clean C# Compiler Outputs"
 run = [
   '"{{tools.dotnet.path}}/dotnet" clean Dokime.slnx --configuration {{vars.configuration}}',
   '"{{tools.dotnet.path}}/dotnet" clean examples/Starter/Example.slnx --configuration {{vars.configuration}}',
-  '"{{tools.dotnet.path}}/dotnet" clean ../../target/cs/h/Harmos.csproj --configuration {{vars.configuration}}',
 ]
 
 [tasks."check:generated"]

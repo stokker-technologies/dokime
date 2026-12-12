@@ -191,6 +191,7 @@ value = "0.1.17"
 
 # Starters Require the Released SDK, so Their Requirements Move With the Version.
 [version.requirements]
+Dokime = ["sdk/csharp/examples/Starter/src/Example/Example.csproj"]
 dokime = ["sdk/rust/examples/starter/Cargo.toml"]
 dokime-sdk = [
   "sdk/python/examples/client/pyproject.toml",
