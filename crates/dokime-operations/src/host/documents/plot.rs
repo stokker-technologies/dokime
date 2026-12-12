@@ -20,6 +20,7 @@
 // Third Party Imports
 
 // Local Imports
+use crate::host::plots::snapshots::list::numeric;
 use crate::{Error, Result};
 
 use dokime_protocol::host::PlotPresentation;
@@ -29,6 +30,7 @@ use dokime_protocol::host::PlotReferenceValue;
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::EvidenceScope;
+use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::Plot;
 use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::PlotFilter;
@@ -36,9 +38,13 @@ use dokime_protocol::model::PlotHistogramOptions;
 use dokime_protocol::model::PlotKind;
 use dokime_storage::{ExecutionCut, Store};
 
+use dokime_protocol::model::data_expression;
 use dokime_protocol::model::value;
 
 /* === Constants === */
+
+/// The plot kinds whose trace table lets a viewer choose the traces.
+pub const TRACED: [PlotKind; 3] = [PlotKind::TimeSeries, PlotKind::Xy, PlotKind::Trajectory];
 
 /* === Macros === */
 
@@ -63,8 +69,13 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
         y_scale: plot.y_scale,
         scope: Some(scope),
         x_expression: plot.x.clone(),
-        y_expressions: plot.y.clone(),
-        z_expression: plot.z.clone(),
+        y_expressions: plot.traces.iter().filter_map(|trace| trace.y.clone()).collect(),
+        z_expression: plot.traces.iter().find_map(|trace| trace.z.clone()),
+        color_expressions: if plot.traces.iter().any(|trace| trace.color.is_some()) {
+            plot.traces.iter().filter(|trace| trace.y.is_some()).map(|trace| trace.color.clone().unwrap_or_default()).collect()
+        } else {
+            Vec::new()
+        },
         series_by_expression: plot.series_by.clone(),
         filters: plot
             .filters
@@ -97,6 +108,41 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
     };
     request.validate_heat_strip().map_err(Error::Invalid)?;
     Ok(request)
+}
+
+/// The numeric scalar columns of a traced plot's stream, which a viewer can add as traces.
+pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<Vec<DataExpression>> {
+    let stream = plot.traces.iter().find_map(|trace| match trace.y.as_ref()?.kind.as_ref()? {
+        data_expression::Kind::Stream(reference) => Some(reference.identifier.as_str()),
+        data_expression::Kind::Aggregate(aggregate) => match aggregate.input.as_ref()?.kind.as_ref()? {
+            data_expression::Kind::Stream(reference) => Some(reference.identifier.as_str()),
+            _ => None,
+        },
+        _ => None,
+    });
+    let Some(stream) = stream.filter(|_| TRACED.iter().any(|kind| *kind as i32 == plot.kind)) else {
+        return Ok(Vec::new());
+    };
+    let catalog = store.frozen_catalog(&cut.execution.catalog)?;
+    let row = catalog
+        .declarations
+        .streams
+        .iter()
+        .find(|declaration| declaration.id == stream)
+        .zip(catalog.pool.as_ref().and_then(|pool| pool.as_ref().ok()))
+        .and_then(|(declaration, pool)| pool.get_message_by_name(&declaration.row));
+    Ok(row
+        .iter()
+        .flat_map(|row| row.fields())
+        .filter(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
+        .map(|field| DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Stream(FieldReference {
+                identifier: stream.to_owned(),
+                field: field.name().to_owned(),
+            })),
+        })
+        .collect())
 }
 
 pub fn presentation(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<PlotPresentation> {
@@ -397,7 +443,10 @@ mod tests {
                 assert_eq!(sum.kind, Some(value::Kind::UnsignedInteger(distances.iter().sum::<f64>() as u64)));
                 let plot = Plot {
                     kind: PlotKind::TimeSeries as i32,
-                    y: vec![sampled.clone().per_case()],
+                    traces: vec![dokime_protocol::model::Trace {
+                        y: Some(sampled.clone().per_case()),
+                        ..Default::default()
+                    }],
                     filters: plot.filters,
                     ..Default::default()
                 };
@@ -430,12 +479,18 @@ mod tests {
         };
         let temporal = Plot {
             kind: PlotKind::TimeSeries as i32,
-            y: vec![expression.clone()],
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(expression.clone()),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let boxes = Plot {
             kind: PlotKind::BoxPlot as i32,
-            y: vec![expression.clone()],
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(expression.clone()),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let categories = Plot {
@@ -447,12 +502,15 @@ mod tests {
                 })),
                 ..Default::default()
             }),
-            y: vec![DataExpression {
-                kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
-                    input: Some(Box::new(expression)),
-                    kind: Aggregate::Sum as i32,
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(DataExpression {
+                    kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
+                        input: Some(Box::new(expression)),
+                        kind: Aggregate::Sum as i32,
+                        ..Default::default()
+                    }))),
                     ..Default::default()
-                }))),
+                }),
                 ..Default::default()
             }],
             ..Default::default()
@@ -509,7 +567,10 @@ mod tests {
         let cut = store.cut("stream-execution").unwrap();
         let plot = Plot {
             kind: PlotKind::TimeSeries as i32,
-            y: vec![FieldReference::new("readings").field("value")],
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(FieldReference::new("readings").field("value")),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let request = request(
@@ -536,8 +597,11 @@ mod tests {
         let (_root, store, _) = fixture().await;
         let cut = store.cut("execution").unwrap();
         let plot = Plot {
-            y: vec![DataExpression {
-                kind: Some(data_expression::Kind::Literal(Value { kind: Some(value::Kind::Number(2.0)) })),
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(DataExpression {
+                    kind: Some(data_expression::Kind::Literal(Value { kind: Some(value::Kind::Number(2.0)) })),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }],
             ..Default::default()
@@ -546,6 +610,22 @@ mod tests {
         assert!(store.plot_selection(&cut, &request).is_err());
         assert!(store.plot_selection(&cut, &Default::default()).is_err());
     }
+
+    #[test]
+    fn each_trace_colours_only_its_own_points() {
+        let column = |field: &str| FieldReference::new("readings").field(field);
+        let trace = |y: &str, color: Option<&str>| dokime_protocol::model::Trace {
+            y: Some(column(y)),
+            color: color.map(column),
+            ..Default::default()
+        };
+        let plot = |traces| Plot { traces, ..Default::default() };
+        let colored = request(&plot(vec![trace("north", None), trace("south", Some("speed"))]), EvidenceScope::default()).unwrap();
+        assert_eq!(colored.color_expressions, vec![DataExpression::default(), column("speed")]);
+        let plain = request(&plot(vec![trace("north", None)]), EvidenceScope::default()).unwrap();
+        assert!(plain.color_expressions.is_empty());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn heat_strip_sample_snapshots_retain_history_and_freeze_the_captured_cut() {
         let (_root, store, _) = fixture().await;

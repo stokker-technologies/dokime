@@ -204,7 +204,17 @@ fn main() -> Result<()> {
             context.set(Lagging);
             Ok(())
         })
-        .step(Step::new("Capture", async |context: &Context| context.sleep(Duration::from_secs(2)).await).identifier("capture"))
+        // Short Sleeps Keep a Timer Due Behind Every Lagging Window, So Virtual Time Cannot Jump Past One
+        // Before Its Observer's Own Sleep Reaches the Host.
+        .step(
+            Step::new("Capture", async |context: &Context| {
+                for _ in 0..20 {
+                    context.sleep(Duration::from_millis(100)).await?;
+                }
+                Ok(())
+            })
+            .identifier("capture"),
+        )
         .uses_observer::<LagWindow>();
     Plugin::of::<()>("1.0.0")
         .identifier("execution")

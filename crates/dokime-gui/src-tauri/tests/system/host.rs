@@ -184,7 +184,10 @@ fn large_document_and_long_history_frequency_use_bounded_native_reads() -> Resul
                     ..Default::default()
                 }),
                 kind: if index == 64 { PlotKind::FrequencySeries } else { PlotKind::TimeSeries } as i32,
-                y: vec![FieldReference::new("wave").field("min")],
+                traces: vec![dokime_sdk::Trace {
+                    y: Some(FieldReference::new("wave").field("min")),
+                    ..Default::default()
+                }],
                 input_samples: (index == 64).then_some(16),
                 sample_rate_hz: (index == 64).then_some(1.0),
                 ..Default::default()

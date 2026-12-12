@@ -46,16 +46,17 @@ namespace Dokime.Clients.PlotsResources;
             "ZXR0aW5nc1NldFJlc3BvbnNlEj0KBXZhbHVlGAEgASgLMicuZG9raW1lLmhv",
             "c3QudjEucGxvdHMuUGxvdFNldHRpbmdzVmFsdWVSBXZhbHVlEhoKCHJldmlz",
             "aW9uGAIgASgMUghyZXZpc2lvbhIyCgdyZWNlaXB0GAMgASgLMhguaGFybW9z",
-            "Lm1vZGVsLnYxLlJlY2VpcHRSB3JlY2VpcHQijwEKEVBsb3RTZXR0aW5nc1Zh",
+            "Lm1vZGVsLnYxLlJlY2VpcHRSB3JlY2VpcHQivwEKEVBsb3RTZXR0aW5nc1Zh",
             "bHVlEioKDmRpc3BsYXlfcG9pbnRzGAEgASgNSABSDWRpc3BsYXlQb2ludHOI",
             "AQESOwoKZG93bnNhbXBsZRgCIAEoDjIbLmRva2ltZS5tb2RlbC52MS5Eb3du",
-            "c2FtcGxlUgpkb3duc2FtcGxlQhEKD19kaXNwbGF5X3BvaW50czLOAQoIU2V0",
-            "dGluZ3MSYAoDR2V0EiguZG9raW1lLmhvc3QudjEucGxvdHMuU2V0dGluZ3NH",
-            "ZXRSZXF1ZXN0GikuZG9raW1lLmhvc3QudjEucGxvdHMuU2V0dGluZ3NHZXRS",
-            "ZXNwb25zZSIEyPMYARJgCgNTZXQSKC5kb2tpbWUuaG9zdC52MS5wbG90cy5T",
-            "ZXR0aW5nc1NldFJlcXVlc3QaKS5kb2tpbWUuaG9zdC52MS5wbG90cy5TZXR0",
-            "aW5nc1NldFJlc3BvbnNlIgTI8xgBQiCqAh1Eb2tpbWUuQ2xpZW50cy5QbG90",
-            "c1Jlc291cmNlc2IGcHJvdG8z"));
+            "c2FtcGxlUgpkb3duc2FtcGxlEi4KBnRyYWNlcxgDIAMoCzIWLmRva2ltZS5t",
+            "b2RlbC52MS5UcmFjZVIGdHJhY2VzQhEKD19kaXNwbGF5X3BvaW50czLOAQoI",
+            "U2V0dGluZ3MSYAoDR2V0EiguZG9raW1lLmhvc3QudjEucGxvdHMuU2V0dGlu",
+            "Z3NHZXRSZXF1ZXN0GikuZG9raW1lLmhvc3QudjEucGxvdHMuU2V0dGluZ3NH",
+            "ZXRSZXNwb25zZSIEyPMYARJgCgNTZXQSKC5kb2tpbWUuaG9zdC52MS5wbG90",
+            "cy5TZXR0aW5nc1NldFJlcXVlc3QaKS5kb2tpbWUuaG9zdC52MS5wbG90cy5T",
+            "ZXR0aW5nc1NldFJlc3BvbnNlIgTI8xgBQiCqAh1Eb2tpbWUuQ2xpZW50cy5Q",
+            "bG90c1Jlc291cmNlc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.Clients.DocumentsReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
@@ -63,7 +64,7 @@ namespace Dokime.Clients.PlotsResources;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsGetResponse), global::Dokime.Clients.PlotsResources.SettingsGetResponse.Parser, new[]{ "Value", "Revision", "ResolvedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsSetRequest), global::Dokime.Clients.PlotsResources.SettingsSetRequest.Parser, new[]{ "Scope", "DocumentId", "PlotId", "Value", "ExpectedRevision", "RequestId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.SettingsSetResponse), global::Dokime.Clients.PlotsResources.SettingsSetResponse.Parser, new[]{ "Value", "Revision", "Receipt" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSettingsValue), global::Dokime.Clients.PlotsResources.PlotSettingsValue.Parser, new[]{ "DisplayPoints", "Downsample" }, new[]{ "DisplayPoints" }, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSettingsValue), global::Dokime.Clients.PlotsResources.PlotSettingsValue.Parser, new[]{ "DisplayPoints", "Downsample", "Traces" }, new[]{ "DisplayPoints" }, null, null, null)
           }));
     }
     #endregion
@@ -1417,6 +1418,7 @@ namespace Dokime.Clients.PlotsResources;
       _hasBits0 = other._hasBits0;
       displayPoints_ = other.displayPoints_;
       downsample_ = other.downsample_;
+      traces_ = other.traces_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1465,6 +1467,17 @@ namespace Dokime.Clients.PlotsResources;
       }
     }
 
+    /// <summary>Field number for the "traces" field.</summary>
+    public const int TracesFieldNumber = 3;
+    private static readonly pb::FieldCodec<global::Dokime.Trace> _repeated_traces_codec
+        = pb::FieldCodec.ForMessage(26, global::Dokime.Trace.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Trace> traces_ = new pbc::RepeatedField<global::Dokime.Trace>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.Trace> Traces {
+      get { return traces_; }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1482,6 +1495,7 @@ namespace Dokime.Clients.PlotsResources;
       }
       if (DisplayPoints != other.DisplayPoints) return false;
       if (Downsample != other.Downsample) return false;
+      if(!traces_.Equals(other.traces_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1491,6 +1505,7 @@ namespace Dokime.Clients.PlotsResources;
       int hash = 1;
       if (HasDisplayPoints) hash ^= DisplayPoints.GetHashCode();
       if (Downsample != global::Dokime.Downsample.Unspecified) hash ^= Downsample.GetHashCode();
+      hash ^= traces_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1517,6 +1532,7 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(16);
         output.WriteEnum((int) Downsample);
       }
+      traces_.WriteTo(output, _repeated_traces_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1535,6 +1551,7 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(16);
         output.WriteEnum((int) Downsample);
       }
+      traces_.WriteTo(ref output, _repeated_traces_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1551,6 +1568,7 @@ namespace Dokime.Clients.PlotsResources;
       if (Downsample != global::Dokime.Downsample.Unspecified) {
         size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Downsample);
       }
+      size += traces_.CalculateSize(_repeated_traces_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1569,6 +1587,7 @@ namespace Dokime.Clients.PlotsResources;
       if (other.Downsample != global::Dokime.Downsample.Unspecified) {
         Downsample = other.Downsample;
       }
+      traces_.Add(other.traces_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -1596,6 +1615,10 @@ namespace Dokime.Clients.PlotsResources;
             Downsample = (global::Dokime.Downsample) input.ReadEnum();
             break;
           }
+          case 26: {
+            traces_.AddEntriesFrom(input, _repeated_traces_codec);
+            break;
+          }
         }
       }
     #endif
@@ -1621,6 +1644,10 @@ namespace Dokime.Clients.PlotsResources;
           }
           case 16: {
             Downsample = (global::Dokime.Downsample) input.ReadEnum();
+            break;
+          }
+          case 26: {
+            traces_.AddEntriesFrom(ref input, _repeated_traces_codec);
             break;
           }
         }

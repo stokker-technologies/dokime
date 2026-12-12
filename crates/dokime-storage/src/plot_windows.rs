@@ -469,7 +469,11 @@ fn wired(median: &Option<ScalarValue>) -> Result<Option<Value>> {
 }
 
 fn series(selected: &Selected, boolean: bool) -> Result<PlotSeriesSummary> {
-    let moments = &selected.moments;
+    summary(&selected.moments, &selected.median, boolean)
+}
+
+/// The Statistics a Trace Table Shows; Booleans and Empty Windows Report Only Their Count.
+pub(crate) fn summary(moments: &NumericSummary, median: &Option<ScalarValue>, boolean: bool) -> Result<PlotSeriesSummary> {
     if boolean || moments.count == 0 {
         return Ok(PlotSeriesSummary {
             count: moments.count,
@@ -481,7 +485,7 @@ fn series(selected: &Selected, boolean: bool) -> Result<PlotSeriesSummary> {
         min: Some(scalar::wire(&moments.min)?),
         max: Some(scalar::wire(&moments.max)?),
         mean: Some(scalar::wire(&moments.average)?),
-        median: wired(&selected.median)?,
+        median: wired(median)?,
         std: Some(moments.standard_deviation),
         rms: Some(moments.rms),
         ..Default::default()

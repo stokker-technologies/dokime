@@ -163,13 +163,16 @@ namespace Dokime.Clients;
             "d1NwYW4SFAoFb3JkZXIYBCABKAVSBW9yZGVyEjkKB2RlbnNpdHkYBSABKA4y",
             "Hy5kb2tpbWUuaG9zdC52MS5Eb2N1bWVudERlbnNpdHlSB2RlbnNpdHkSMAoE",
             "cmFpbBgGIAEoDjIcLmRva2ltZS5ob3N0LnYxLkRvY3VtZW50UmFpbFIEcmFp",
-            "bCKWAgoWRG9jdW1lbnRQbG90RGVmaW5pdGlvbhI1CghtZXRhZGF0YRgBIAEo",
+            "bCKdAwoWRG9jdW1lbnRQbG90RGVmaW5pdGlvbhI1CghtZXRhZGF0YRgBIAEo",
             "CzIZLmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRhdGESOwoHcmVx",
             "dWVzdBgCIAEoCzIhLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RSZXF1ZXN0",
             "UgdyZXF1ZXN0EkQKDHByZXNlbnRhdGlvbhgDIAEoCzIgLmRva2ltZS5ob3N0",
-            "LnYxLlBsb3RQcmVzZW50YXRpb25SDHByZXNlbnRhdGlvbhJCCgx6X2V4cHJl",
-            "c3Npb24YBCABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25S",
-            "C3pFeHByZXNzaW9uIpcCCg5Eb2N1bWVudFJlcGVhdBI1CgV2YWx1ZRgBIAEo",
+            "LnYxLlBsb3RQcmVzZW50YXRpb25SDHByZXNlbnRhdGlvbhIuCgZ0cmFjZXMY",
+            "BSADKAsyFi5kb2tpbWUubW9kZWwudjEuVHJhY2VSBnRyYWNlcxI/Cg9kb2N1",
+            "bWVudF90cmFjZXMYBiADKAsyFi5kb2tpbWUubW9kZWwudjEuVHJhY2VSDmRv",
+            "Y3VtZW50VHJhY2VzEkQKDXRyYWNlX2Nob2ljZXMYByADKAsyHy5kb2tpbWUu",
+            "bW9kZWwudjEuRGF0YUV4cHJlc3Npb25SDHRyYWNlQ2hvaWNlc0oECAQQBVIM",
+            "el9leHByZXNzaW9uIpcCCg5Eb2N1bWVudFJlcGVhdBI1CgV2YWx1ZRgBIAEo",
             "CzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIFdmFsdWUSJQoO",
             "bGFiZWxfdGVtcGxhdGUYAiABKAlSDWxhYmVsVGVtcGxhdGUSJAoLaWRfdGVt",
             "cGxhdGUYAyABKAlIAFIKaWRUZW1wbGF0ZYgBARI6CghvcmRlcl9ieRgEIAEo",
@@ -340,7 +343,7 @@ namespace Dokime.Clients;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentOwnerReference), global::Dokime.Clients.DocumentOwnerReference.Parser, new[]{ "Kind", "PlotId", "Plot" }, new[]{ "PlotId" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentPage), global::Dokime.Clients.DocumentPage.Parser, new[]{ "Current", "Next" }, new[]{ "Next" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentPlacement), global::Dokime.Clients.DocumentPlacement.Parser, new[]{ "CardId", "ColumnSpan", "RowSpan", "Order", "Density", "Rail" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentPlotDefinition), global::Dokime.Clients.DocumentPlotDefinition.Parser, new[]{ "Metadata", "Request", "Presentation", "ZExpression" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentPlotDefinition), global::Dokime.Clients.DocumentPlotDefinition.Parser, new[]{ "Metadata", "Request", "Presentation", "Traces", "DocumentTraces", "TraceChoices" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentRepeat), global::Dokime.Clients.DocumentRepeat.Parser, new[]{ "Value", "LabelTemplate", "IdTemplate", "OrderBy", "Filters" }, new[]{ "IdTemplate" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentRepeatInstance), global::Dokime.Clients.DocumentRepeatInstance.Parser, new[]{ "SelectionId", "Ordinal", "Suffix", "NodeId", "Filter" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.DocumentRepeatSelection), global::Dokime.Clients.DocumentRepeatSelection.Parser, new[]{ "NodeId", "InstanceCount", "Pending" }, null, null, null, null),
@@ -9110,7 +9113,9 @@ namespace Dokime.Clients;
       metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
       request_ = other.request_ != null ? other.request_.Clone() : null;
       presentation_ = other.presentation_ != null ? other.presentation_.Clone() : null;
-      zExpression_ = other.zExpression_ != null ? other.zExpression_.Clone() : null;
+      traces_ = other.traces_.Clone();
+      documentTraces_ = other.documentTraces_.Clone();
+      traceChoices_ = other.traceChoices_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -9156,16 +9161,37 @@ namespace Dokime.Clients;
       }
     }
 
-    /// <summary>Field number for the "z_expression" field.</summary>
-    public const int ZExpressionFieldNumber = 4;
-    private global::Dokime.DataExpression zExpression_;
+    /// <summary>Field number for the "traces" field.</summary>
+    public const int TracesFieldNumber = 5;
+    private static readonly pb::FieldCodec<global::Dokime.Trace> _repeated_traces_codec
+        = pb::FieldCodec.ForMessage(42, global::Dokime.Trace.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Trace> traces_ = new pbc::RepeatedField<global::Dokime.Trace>();
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.DataExpression ZExpression {
-      get { return zExpression_; }
-      set {
-        zExpression_ = value;
-      }
+    public pbc::RepeatedField<global::Dokime.Trace> Traces {
+      get { return traces_; }
+    }
+
+    /// <summary>Field number for the "document_traces" field.</summary>
+    public const int DocumentTracesFieldNumber = 6;
+    private static readonly pb::FieldCodec<global::Dokime.Trace> _repeated_documentTraces_codec
+        = pb::FieldCodec.ForMessage(50, global::Dokime.Trace.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Trace> documentTraces_ = new pbc::RepeatedField<global::Dokime.Trace>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.Trace> DocumentTraces {
+      get { return documentTraces_; }
+    }
+
+    /// <summary>Field number for the "trace_choices" field.</summary>
+    public const int TraceChoicesFieldNumber = 7;
+    private static readonly pb::FieldCodec<global::Dokime.DataExpression> _repeated_traceChoices_codec
+        = pb::FieldCodec.ForMessage(58, global::Dokime.DataExpression.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.DataExpression> traceChoices_ = new pbc::RepeatedField<global::Dokime.DataExpression>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.DataExpression> TraceChoices {
+      get { return traceChoices_; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -9186,7 +9212,9 @@ namespace Dokime.Clients;
       if (!object.Equals(Metadata, other.Metadata)) return false;
       if (!object.Equals(Request, other.Request)) return false;
       if (!object.Equals(Presentation, other.Presentation)) return false;
-      if (!object.Equals(ZExpression, other.ZExpression)) return false;
+      if(!traces_.Equals(other.traces_)) return false;
+      if(!documentTraces_.Equals(other.documentTraces_)) return false;
+      if(!traceChoices_.Equals(other.traceChoices_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -9197,7 +9225,9 @@ namespace Dokime.Clients;
       if (metadata_ != null) hash ^= Metadata.GetHashCode();
       if (request_ != null) hash ^= Request.GetHashCode();
       if (presentation_ != null) hash ^= Presentation.GetHashCode();
-      if (zExpression_ != null) hash ^= ZExpression.GetHashCode();
+      hash ^= traces_.GetHashCode();
+      hash ^= documentTraces_.GetHashCode();
+      hash ^= traceChoices_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -9228,10 +9258,9 @@ namespace Dokime.Clients;
         output.WriteRawTag(26);
         output.WriteMessage(Presentation);
       }
-      if (zExpression_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(ZExpression);
-      }
+      traces_.WriteTo(output, _repeated_traces_codec);
+      documentTraces_.WriteTo(output, _repeated_documentTraces_codec);
+      traceChoices_.WriteTo(output, _repeated_traceChoices_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -9254,10 +9283,9 @@ namespace Dokime.Clients;
         output.WriteRawTag(26);
         output.WriteMessage(Presentation);
       }
-      if (zExpression_ != null) {
-        output.WriteRawTag(34);
-        output.WriteMessage(ZExpression);
-      }
+      traces_.WriteTo(ref output, _repeated_traces_codec);
+      documentTraces_.WriteTo(ref output, _repeated_documentTraces_codec);
+      traceChoices_.WriteTo(ref output, _repeated_traceChoices_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -9277,9 +9305,9 @@ namespace Dokime.Clients;
       if (presentation_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Presentation);
       }
-      if (zExpression_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(ZExpression);
-      }
+      size += traces_.CalculateSize(_repeated_traces_codec);
+      size += documentTraces_.CalculateSize(_repeated_documentTraces_codec);
+      size += traceChoices_.CalculateSize(_repeated_traceChoices_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -9310,12 +9338,9 @@ namespace Dokime.Clients;
         }
         Presentation.MergeFrom(other.Presentation);
       }
-      if (other.zExpression_ != null) {
-        if (zExpression_ == null) {
-          ZExpression = new global::Dokime.DataExpression();
-        }
-        ZExpression.MergeFrom(other.ZExpression);
-      }
+      traces_.Add(other.traces_);
+      documentTraces_.Add(other.documentTraces_);
+      traceChoices_.Add(other.traceChoices_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -9356,11 +9381,16 @@ namespace Dokime.Clients;
             input.ReadMessage(Presentation);
             break;
           }
-          case 34: {
-            if (zExpression_ == null) {
-              ZExpression = new global::Dokime.DataExpression();
-            }
-            input.ReadMessage(ZExpression);
+          case 42: {
+            traces_.AddEntriesFrom(input, _repeated_traces_codec);
+            break;
+          }
+          case 50: {
+            documentTraces_.AddEntriesFrom(input, _repeated_documentTraces_codec);
+            break;
+          }
+          case 58: {
+            traceChoices_.AddEntriesFrom(input, _repeated_traceChoices_codec);
             break;
           }
         }
@@ -9403,11 +9433,16 @@ namespace Dokime.Clients;
             input.ReadMessage(Presentation);
             break;
           }
-          case 34: {
-            if (zExpression_ == null) {
-              ZExpression = new global::Dokime.DataExpression();
-            }
-            input.ReadMessage(ZExpression);
+          case 42: {
+            traces_.AddEntriesFrom(ref input, _repeated_traces_codec);
+            break;
+          }
+          case 50: {
+            documentTraces_.AddEntriesFrom(ref input, _repeated_documentTraces_codec);
+            break;
+          }
+          case 58: {
+            traceChoices_.AddEntriesFrom(ref input, _repeated_traceChoices_codec);
             break;
           }
         }

@@ -6,9 +6,10 @@ from dokime_sdk._generated.proto.model.v1 import plots_pb2 as _plots_pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as _callers_pb2
 from harmos._generated.proto.model.v1 import position_pb2 as _position_pb2
 from harmos._generated.proto.model.v1 import receipt_pb2 as _receipt_pb2
+from google.protobuf.internal import containers as _containers
 from google.protobuf import descriptor as _descriptor
 from google.protobuf import message as _message
-from collections.abc import Mapping as _Mapping
+from collections.abc import Iterable as _Iterable, Mapping as _Mapping
 from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
@@ -70,6 +71,8 @@ class PlotSettingsValue(_message.Message, metaclass=GeneratedProtocolMessageType
     __slots__: tuple[str, ...]
     DISPLAY_POINTS_FIELD_NUMBER: _ClassVar[int]
     DOWNSAMPLE_FIELD_NUMBER: _ClassVar[int]
+    TRACES_FIELD_NUMBER: _ClassVar[int]
     display_points: int
     downsample: _plots_pb2.Downsample
-    def __init__(self, display_points: _Optional[int] = ..., downsample: _Optional[_Union[_plots_pb2.Downsample, str]] = ...) -> None: ...
+    traces: _containers.RepeatedCompositeFieldContainer[_plots_pb2.Trace]
+    def __init__(self, display_points: _Optional[int] = ..., downsample: _Optional[_Union[_plots_pb2.Downsample, str]] = ..., traces: _Optional[_Iterable[_Union[_plots_pb2.Trace, _Mapping]]] = ...) -> None: ...

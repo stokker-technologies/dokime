@@ -8,7 +8,7 @@
   /* === Local Imports === */
 
   import type { ValueFormat } from "@generated/host/model";
-  import { markerColor, plotColor, resolvePlotCssColor, resolvePlotThemeColors } from "@/plots/colors";
+  import { markerColor, plotColor, resolvePlotCssColor, resolvePlotThemeColors, sequentialColorScale } from "@/plots/colors";
   import { attachPan, type HeldViewport, heldViewport, PLOT_DRAG_OPTIONS } from "@/plots/viewport";
   import ErrorCard from "../components/ErrorCard.svelte";
   import Button from "../components/ui/Button.svelte";
@@ -48,7 +48,8 @@
   import type { PromptMarker } from "./prompt-markers";
   import { m4Indices } from "./reduce";
   import StatsSummaryTable from "./StatsSummaryTable.svelte";
-  import type { PlotViewportMode } from "./types";
+  import type { TraceEditor } from "./traces";
+  import type { PlotViewportMode, PointColor } from "./types";
 
   /* === Constants === */
 
@@ -87,6 +88,7 @@
   const EMPTY_TRACES: ReadonlySet<string> = new Set();
   const NO_MARKERS: PlotMarker[] = [];
   const NO_PROMPTS: PromptMarker[] = [];
+  const NO_SERIES: readonly string[] = [];
 
   /* === Types === */
 
@@ -139,7 +141,11 @@
      * Replaces the canvas legend with the trace statistics table: one clickable
      * row per trace with the backend's statistics of the shown window.
      */
-    legend?: { summaries: SeriesSummary[]; pending: boolean } | null;
+    legend?: { summaries: SeriesSummary[]; pending: boolean; editor?: TraceEditor | null } | null;
+    /** Keys of the series drawn against a second y axis on the right. */
+    rightSeries?: readonly string[];
+    /** Fills each coloured trace's faceted points by their frame colour value, by the column the trace plots. */
+    pointColors?: Record<string, PointColor>;
   };
 
   /** Where the pointer sits on x, and what the visible window spans. */
@@ -421,6 +427,7 @@
     marks: PointMarks,
     color: string,
     currentPosition = false,
+    fill?: (row: number) => string | null,
   ): uPlot.Series.PathBuilder {
     return (plot, seriesIdx) => {
       const data = facetedSeriesData(plot, seriesIdx);
@@ -438,6 +445,7 @@
       let lineStarted = false;
       let previousTop: number | null = null;
       let position: [number, number] | null = null;
+      const colored: [number, number, string][] = [];
 
       ctx.save();
       ctx.beginPath();
@@ -472,6 +480,12 @@
           }
           previousTop = top;
         }
+        const filled = fill?.(index);
+        if (filled) {
+          // A Coloured Point Is Its Own Fill, Drawn Over the Line.
+          colored.push([left, top, filled]);
+          continue;
+        }
         const previous = isNumber(xValues[index - 1]) && isNumber(yValues[index - 1]);
         const next = isNumber(xValues[index + 1]) && isNumber(yValues[index + 1]);
         if (marks.show || (!previous && !next)) {
@@ -490,6 +504,13 @@
       ctx.strokeStyle = marks.stroke;
       ctx.lineWidth = marks.width * pixelRatio;
       ctx.stroke(points);
+      const colorRadius = Math.max(radius, 2.5 * pixelRatio);
+      for (const [left, top, filled] of colored) {
+        ctx.beginPath();
+        ctx.arc(left, top, colorRadius, 0, Math.PI * 2);
+        ctx.fillStyle = filled;
+        ctx.fill();
+      }
       if (currentPosition && position) {
         ctx.beginPath();
         ctx.arc(position[0], position[1], radius * 1.8, 0, Math.PI * 2);
@@ -648,6 +669,8 @@
     windowS = null,
     viewportMode = "fit",
     legend = null,
+    rightSeries = NO_SERIES,
+    pointColors,
     currentPosition = false,
     localViewport = false,
   }: CartesianPlotProps = $props();
@@ -668,7 +691,8 @@
 
   /* Props resolve through the parent's per-revision spec, so effects read
      values derived from them: an equal value re-runs no effect. */
-  const summaryPlotId = $derived(!localViewport && !zoom && setSummaryWindow ? plotId : undefined);
+  // Summary windows bound source time, so only a time axis's zoom narrows the statistics.
+  const summaryPlotId = $derived(timeAxis && !localViewport && !zoom && setSummaryWindow ? plotId : undefined);
 
   /** Reports the x range a zoom holds, or `null` once the plot follows again. */
   function updateViewport(window: { from: number; to: number } | null) {
@@ -729,7 +753,45 @@
 
   const chartFrame = $derived(backendCartesian ? chartFrameFromCartesian(backendCartesian, xScale, yScale) : null);
 
-  const seriesKey = $derived(renderedSeries.map((item) => `${series.indexOf(item)}:${item.key}:${item.label}`).join("|"));
+  // Read at Draw Time, So a New Frame Recolours Its Points Without Rebuilding the Chart.
+  // Each Coloured Trace Has One Scale Across the Series It Splits Into.
+  const pointColoring = $derived.by(() => {
+    const frame = cartesian;
+    if (!pointColors || frame?.mode !== "faceted") {
+      return null;
+    }
+    const fields = frame.series.map((_, index) => {
+      const key = renderedSeries[index]?.key ?? "";
+      return key in pointColors ? key : key.split("/")[0];
+    });
+    const legends = Object.entries(pointColors).flatMap(([field, color]) => {
+      const values = frame.series.flatMap((column, index) => (fields[index] === field ? (column.color ?? []) : []));
+      const scale = sequentialColorScale(values, color.scale);
+      return scale.present ? [{ ...scale, field, label: color.label }] : [];
+    });
+    const scales = new Map(legends.map((legend) => [legend.field, legend.color]));
+    const series = frame.series.map((column, index) => {
+      const color = scales.get(fields[index]);
+      return color ? { color, values: column.color ?? [] } : null;
+    });
+    return legends.length ? { legends, series } : null;
+  });
+
+  function pointFill(index: number, row: number): string | null {
+    const coloring = pointColoring?.series[index];
+    const value = coloring?.values[row];
+    return coloring && value != null && Number.isFinite(value) ? coloring.color(value) : null;
+  }
+
+  const rightKeys = $derived(new Set(rightSeries));
+
+  const seriesScale = (key: string) => (rightKeys.has(key) ? "y2" : "y");
+
+  const rightAxis = $derived(renderedSeries.some((item) => rightKeys.has(item.key)));
+
+  const seriesKey = $derived(
+    renderedSeries.map((item) => `${series.indexOf(item)}:${item.key}:${item.label}:${seriesScale(item.key)}`).join("|"),
+  );
 
   const colorsKey = $derived(colors.join("|"));
 
@@ -1052,6 +1114,22 @@
                     : CartesianChart.rangeNum(dataMin, dataMax, 0.1, true);
                 },
           },
+          ...(rightAxis
+            ? {
+                y2: {
+                  auto: true,
+                  distr: yScale === "log" ? 3 : 1,
+                  range: (_plot: uPlot, dataMin: number, dataMax: number): uPlot.Range.MinMax => {
+                    if (!Number.isFinite(dataMin) || !Number.isFinite(dataMax)) {
+                      return [null, null];
+                    }
+                    return yScale === "log"
+                      ? CartesianChart.rangeLog(dataMin, dataMax, 10, false)
+                      : CartesianChart.rangeNum(dataMin, dataMax, 0.1, true);
+                  },
+                },
+              }
+            : {}),
         },
         /* The last tick label is centred on the plot's right edge, so half of it
            hangs outside the plotting area; uPlot's own 25px is not enough for a
@@ -1081,6 +1159,20 @@
             values: yAxisValues,
             splits: booleanAxis ? () => [0, 1] : undefined,
           },
+          ...(rightAxis
+            ? [
+                {
+                  scale: "y2",
+                  side: 1,
+                  stroke: themeColors.mutedForeground,
+                  font: plotFont,
+                  labelFont: plotFont,
+                  grid: { show: false },
+                  size: (_plot: uPlot, values: string[] | null) => yAxisGutter(values, plotFont),
+                  values: yAxisValues,
+                },
+              ]
+            : []),
         ],
         series: [
           faceted
@@ -1094,9 +1186,10 @@
             facets: faceted
               ? [
                   { scale: "x", auto: true },
-                  { scale: "y", auto: true },
+                  { scale: seriesScale(item.key), auto: true },
                 ]
               : undefined,
+            scale: seriesScale(item.key),
             label: item.label,
             // A reduced report frame reduces each trace on its own, so the
             // shared x leaves holes no sample ever had; only a full frame's
@@ -1109,7 +1202,7 @@
             // uPlot copies point options once; visibility reads the marks each revision restyles.
             points: faceted ? { show: false } : { ...marks[index], show: () => marks[index].show },
             paths: faceted
-              ? facetedSeriesPaths(style, marks[index], seriesColor(index), currentPosition)
+              ? facetedSeriesPaths(style, marks[index], seriesColor(index), currentPosition, (row) => pointFill(index, row))
               : style === "step"
                 ? CartesianChart.paths.stepped?.({ align: 1 })
                 : undefined,
@@ -1358,6 +1451,18 @@
     </div>
   {/if}
   {@render controls?.()}
+  {#each pointColoring?.legends ?? [] as scale (scale.field)}
+    <div class="flex items-center gap-2 text-xs text-muted-foreground" data-point-color-legend={scale.field}>
+      <span class="truncate">{scale.label}</span>
+      <span class="tabular-nums">{formatNumber(scale.min, null)}</span>
+      <span
+        aria-hidden="true"
+        class="h-2 w-24 shrink-0 rounded-full"
+        style:background-image={`linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map((step) => scale.color(scale.min + step * (scale.max - scale.min))).join(", ")})`}
+      ></span>
+      <span class="tabular-nums">{formatNumber(scale.max, null)}</span>
+    </div>
+  {/each}
   {#if description}
     <p class="text-xs text-muted-foreground">{description}</p>
   {/if}
@@ -1370,6 +1475,7 @@
         columns: legendColumns,
         rows: legendRows,
         pending: legend?.pending ?? false,
+        editor: legend?.editor ?? null,
         onToggle: (key) => {
           hiddenTraces = toggleTrace(hiddenTraces, key);
         },

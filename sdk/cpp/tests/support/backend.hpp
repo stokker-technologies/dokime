@@ -102,7 +102,7 @@ class Plugins final : public dokime::host::v1::Plugins::CallbackService {
     return reactor;
   }
 
-  grpc::ServerUnaryReactor *List(grpc::CallbackServerContext *context, const dokime::host::v1::PluginsListRequest *,
+  grpc::ServerUnaryReactor *List(grpc::CallbackServerContext *context, const harmos::host::v1::PluginsListRequest *,
                                  harmos::host::v1::PluginsListResponse *response) override {
     auto *reactor = context->DefaultReactor();
     *response = entries_;

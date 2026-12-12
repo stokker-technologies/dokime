@@ -24,12 +24,14 @@ use std::iter;
 // Third Party Imports
 use arrow_array::TimestampNanosecondArray;
 use arrow_array::{StructArray, UInt64Array};
-use harmos_query::Accumulator;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
+use harmos_query::{Accumulator, Number, Totals};
 use prost_types::Timestamp;
 
 // Local Imports
+use crate::plot_windows::summary;
 use crate::scalar::{self, ScalarValue};
+use crate::telemetry::aggregates::{NumericSummary, Ranked};
 use crate::{BatchSelection, expressions};
 use crate::{Error, NumericWindow, Result, Store};
 use dokime_protocol::host::plots::PlotWindow;
@@ -53,6 +55,7 @@ use dokime_protocol::host::plots::NullableNumber;
 use dokime_protocol::host::plots::PlotCartesianMode;
 use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::host::plots::PlotFrame;
+use dokime_protocol::host::plots::PlotSeriesSummary;
 use dokime_protocol::host::plots::PlotSigmaBin;
 use dokime_protocol::host::plots::PlotSigmaIntervalAnalysis;
 use dokime_protocol::host::plots::PlotSigmaSeries;
@@ -66,6 +69,8 @@ use dokime_protocol::model::data_expression;
 /* === Type Aliases === */
 
 pub type CartesianRead = (PlotFrame, u64, Vec<(String, u64)>);
+/// A cartesian read with each group's y statistics over every sample the window holds, by group.
+pub type SummarizedRead = (CartesianRead, BTreeMap<String, PlotSeriesSummary>);
 type GridReduction = BTreeMap<(String, String), (ScalarValue, ScalarValue, f64, u64)>;
 
 /* === Structs === */
@@ -97,6 +102,8 @@ pub struct KindWindow<'a> {
     pub window: NumericWindow<'a>,
     pub x: Option<&'a str>,
     pub z: Option<&'a str>,
+    /// The column that colours each point, carried as each column's `color`.
+    pub color: Option<&'a str>,
     pub group: Option<&'a str>,
     pub limit: usize,
 }
@@ -170,11 +177,13 @@ impl ValueGroup {
 }
 
 impl Store {
-    pub fn cartesian_window(&self, request: KindWindow<'_>) -> Result<CartesianRead> {
+    pub fn cartesian_window(&self, request: KindWindow<'_>) -> Result<SummarizedRead> {
         if request.limit == 0 {
             return Err(Error::Invalid("Read Cartesian Plot: Select a Positive Display Resolution".into()));
         }
         let mut raw_counts = BTreeMap::<String, CartesianGroup>::new();
+        let mut statistics = BTreeMap::<String, (Totals, Ranked)>::new();
+        let budget = self.storage_settings().query_bytes.get();
         let mut count = 0u64;
         self.kind_values(&request, false, |row| {
             if missing(&row.x) {
@@ -185,9 +194,20 @@ impl Store {
                 return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
             }
             count += 1;
-            raw_counts.entry(group).or_default().count += 1;
+            let (totals, ranked) = statistics.entry(group.clone()).or_insert_with(|| (Totals::default(), Ranked::new(budget)));
+            let entry = raw_counts.entry(group).or_default();
+            entry.count += 1;
+            totals.push(entry.count, Number::Float(row.y));
+            ranked.push(&ScalarValue::Float(row.y))?;
             Ok(())
         })?;
+        let summaries = statistics
+            .into_iter()
+            .map(|(group, (totals, ranked))| {
+                let median = Some(ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
+                Ok((group, summary(&NumericSummary::of(&totals)?, &median, false)?))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
 
         let mut points = (request.limit as u64).min(count);
         let mut samples = count;
@@ -219,7 +239,7 @@ impl Store {
         let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
         let mut points = 0;
         for row in rows {
-            let Input { time, x, y, z, g, .. } = row;
+            let Input { time, x, y, z, c, g, .. } = row;
             let z = scalar::number(&z);
             points += 1;
             if points > request.limit {
@@ -230,18 +250,18 @@ impl Store {
             column.x.push(value(x));
             column.y.push(NullableNumber { value: Some(y) });
             column.z.push(NullableNumber { value: z });
+            if request.color.is_some() {
+                column.color.push(NullableNumber { value: scalar::number(&c) });
+            }
         }
         let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).map_or(0, |group| group.count))).collect();
-        Ok((
-            PlotFrame {
-                mode: Some(PlotCartesianMode::Faceted as i32),
-                series: columns.into_values().collect(),
-                point_count: points as u64,
-                ..Default::default()
-            },
-            count,
-            keys,
-        ))
+        let frame = PlotFrame {
+            mode: Some(PlotCartesianMode::Faceted as i32),
+            series: columns.into_values().collect(),
+            point_count: points as u64,
+            ..Default::default()
+        };
+        Ok(((frame, count, keys), summaries))
     }
     pub fn heat_strip_window(&self, request: KindWindow<'_>, reduction: Reduction) -> Result<CartesianRead> {
         if request.x.is_none() || request.limit == 0 {
@@ -723,6 +743,7 @@ impl Store {
                 window: request.window,
                 x: Some(&row),
                 z: Some(&column),
+                color: None,
                 group: request.group,
                 limit: request.limit,
             };
@@ -906,6 +927,7 @@ struct Input {
     y: f64,
     scalar: ScalarValue,
     z: ScalarValue,
+    c: ScalarValue,
     g: ScalarValue,
 }
 impl Store {
@@ -943,8 +965,13 @@ impl Store {
         Ok(earliest(&instants))
     }
     fn kind_values(&self, request: &KindWindow<'_>, retain_absent: bool, mut read: impl FnMut(Input) -> Result<()>) -> Result<()> {
-        let fields =
-            iter::once(request.window.field).chain(request.x).chain(request.z).chain(request.group).map(str::to_owned).collect::<Vec<_>>();
+        let fields = iter::once(request.window.field)
+            .chain(request.x)
+            .chain(request.z)
+            .chain(request.color)
+            .chain(request.group)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         self.evaluated_batches(request.window, &fields, |batch| {
             let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
             let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
@@ -952,6 +979,7 @@ impl Store {
             let ys = FieldPath::from(format!("payload.{}", request.window.field).as_str());
             let xs = request.x.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
             let zs = request.z.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
+            let colors = request.color.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
             let groups = request.group.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
             for row in 0..batch.num_rows() {
                 let scalar = ys.value(&batch, row)?;
@@ -967,6 +995,7 @@ impl Store {
                     y,
                     scalar,
                     z: zs.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
+                    c: colors.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
                     g: groups.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Text(String::new())),
                 })?;
             }

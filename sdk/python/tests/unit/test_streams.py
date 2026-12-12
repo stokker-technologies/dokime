@@ -55,8 +55,8 @@ class StreamsTests(unittest.TestCase):
         self.assertEqual(list(template.build({}).message.streams), ["peer_fixture.system", "capture_fixture.system"])
         self.assertEqual(len(plugin.declarations().streams), 0)
         plot = template.definition().documents[0].sections[0].cards[0].plot
-        self.assertEqual(plot.y[0].stream.identifier, "peer_fixture.system")
-        self.assertEqual(plot.y[0].stream.field, "value")
+        self.assertEqual(plot.traces[0].y.stream.identifier, "peer_fixture.system")
+        self.assertEqual(plot.traces[0].y.stream.field, "value")
         self.assertRaises(ValueError, template.resolve, Stream("unlisted.system"))
 
     def test_streams_require_explicit_qualified_identifiers(self) -> None:

@@ -44,6 +44,8 @@
   cartesian={frame}
   colors={plot.colors}
   currentPosition={timed}
+  pointColors={plot.pointColors}
+  legend={{ summaries: plot.summaries ?? [], pending: plot.summaryPending ?? false, editor: plot.traceEditor }}
   referenceBands={plot.referenceBands}
   referenceLines={plot.referenceLines}
   {actions}

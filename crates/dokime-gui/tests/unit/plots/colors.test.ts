@@ -56,3 +56,11 @@ test("Sequential Colour Domains Ignore Missing Values and Share Constant and Emp
   assert.equal(empty.present, false);
   assert.ok(empty.color.domain().every(Number.isFinite));
 });
+
+test("Colour Scales Share a Domain and Differ in Their Ramps", () => {
+  const thermal = sequentialColorScale([0, 5, 10]);
+  const viridis = sequentialColorScale([0, 5, 10], "viridis");
+  assert.deepEqual([viridis.min, viridis.max], [0, 10]);
+  assert.notEqual(thermal.color(10), viridis.color(10));
+  assert.equal(viridis.color(0), sequentialColorScale([10, 0, null], "viridis").color(0));
+});

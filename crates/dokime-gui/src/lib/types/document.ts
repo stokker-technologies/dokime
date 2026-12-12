@@ -73,6 +73,17 @@ export type DocumentViewMetricGroup = {
   metrics: DocumentViewMetric[];
 };
 
+export type DocumentColorScale = "thermal" | "viridis" | "cividis" | "inferno";
+
+/** One plotted value; the plot owns x, the axes and the window. */
+export type DocumentTrace = {
+  y: DocumentDataExpression;
+  axis: "left" | "right";
+  /** The value that colours each point, on `color_scale`. */
+  color?: DocumentDataExpression | null;
+  color_scale?: DocumentColorScale;
+};
+
 export type DocumentViewPlot = {
   arrangement?: "grouped" | "stacked" | null;
   pareto?: boolean;
@@ -98,6 +109,8 @@ export type DocumentViewPlot = {
   cell_expression?: DocumentDataExpression | null;
   facet_expression?: DocumentDataExpression | null;
   z_expression?: DocumentDataExpression | null;
+  /** What colours each XY or trajectory point, by y expression; `null` leaves that trace uncoloured. */
+  color_expressions?: (DocumentDataExpression | null)[];
   z_stream?: string | null;
   z_field?: string | null;
   x?: string | null;
@@ -117,6 +130,12 @@ export type DocumentViewPlot = {
   display_points?: number | null;
   /** Reduction technique; absent is the host default (`auto`). */
   downsample?: DocumentDownsampleTechnique | null;
+  /** The traces shown: the viewer's saved traces, else the document's. */
+  traces?: DocumentTrace[];
+  /** The document's own traces, which Reset restores. */
+  document_traces?: DocumentTrace[];
+  /** The numeric values a viewer can add as traces; empty where the traces are fixed. */
+  trace_choices?: DocumentDataExpression[];
 };
 
 /** Presentation-ready table row: cells are already formatted for display, so no

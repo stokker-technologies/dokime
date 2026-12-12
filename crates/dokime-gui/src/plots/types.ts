@@ -12,6 +12,7 @@
 import type { ValueFormat } from "@generated/host/model";
 import type { Wire } from "../lib/rpc/canonical";
 import type { NotificationFailure } from "../lib/notification-details";
+import type { DocumentColorScale } from "../lib/types";
 import type { SeriesSummary } from "../lib/statistics";
 import type {
   DocumentAxisScale,
@@ -28,8 +29,12 @@ import type {
 } from "../lib/types";
 import type { HistogramAxes } from "./histogram-axes";
 import type { PromptMarker } from "./prompt-markers";
+import type { TraceEditor } from "./traces";
 
 /* === Types === */
+
+/** Colours a trace's points by its colour value on `scale`. */
+export type PointColor = { scale: DocumentColorScale; label: string };
 
 export type PlotCardSpec = {
   key: string;
@@ -80,6 +85,12 @@ export type PlotCardSpec = {
   summaries?: SeriesSummary[] | null;
   /** A new window's statistics are in flight, so the shown ones are dimmed. */
   summaryPending?: boolean;
+  /** How each coloured trace colours its points, by the column its trace plots. */
+  pointColors?: Record<string, PointColor>;
+  /** Keys of the series drawn against the right y axis. */
+  rightSeries?: string[];
+  /** Lets the viewer choose the plotted values in the trace table. */
+  traceEditor?: TraceEditor | null;
   /** The drawn frame outlived a failed refresh: a compact marker, never a replacement. */
   stale?: { label: string; detail: string } | null;
 };

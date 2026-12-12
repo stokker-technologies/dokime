@@ -63,7 +63,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
 
         owner = DurationPlugin()
         template = owner._suites[0].templates[0]
-        bound = template.documents[0].message.sections[0].cards[0].plot.y[0]
+        bound = template.documents[0].message.sections[0].cards[0].plot.traces[0].y
         self.assertEqual(bound.transform.time_between, template.resolve(began))
         self.assertEqual(bound.transform.input.record.identifier, template.resolve(ended))
         self.assertEqual(elapsed.message.transform.time_between, "began")

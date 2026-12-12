@@ -101,6 +101,9 @@ export function plotRequestForDocumentPlot(
     xScale: axisScale(plot.x_scale),
     yScale: axisScale(plot.y_scale),
     ...(plot.z_expression == null ? {} : { zExpression: validatedExpression(plot.z_expression) }),
+    colorExpressions: (plot.color_expressions ?? []).map((expression) =>
+      expression ? validatedExpression(expression) : { label: "", kind: { case: undefined } },
+    ),
     ...(plot.fft == null
       ? {}
       : {

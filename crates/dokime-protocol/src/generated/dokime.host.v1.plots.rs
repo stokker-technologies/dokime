@@ -181,6 +181,8 @@ pub struct PlotColumn {
     pub z: ::prost::alloc::vec::Vec<NullableNumber>,
     #[prost(message, repeated, tag = "6")]
     pub totals: ::prost::alloc::vec::Vec<super::super::super::model::v1::Value>,
+    #[prost(message, repeated, tag = "7")]
+    pub color: ::prost::alloc::vec::Vec<NullableNumber>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -527,6 +529,10 @@ pub struct PlotRequest {
     >,
     #[prost(message, optional, tag = "41")]
     pub facet_expression: ::core::option::Option<
+        super::super::super::model::v1::DataExpression,
+    >,
+    #[prost(message, repeated, tag = "43")]
+    pub color_expressions: ::prost::alloc::vec::Vec<
         super::super::super::model::v1::DataExpression,
     >,
 }
@@ -1009,7 +1015,7 @@ pub struct SettingsGetResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SettingsSetRequest {
     #[prost(message, optional, tag = "1")]
     pub scope: ::core::option::Option<super::DocumentScope>,
@@ -1025,7 +1031,7 @@ pub struct SettingsSetRequest {
     pub request_id: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SettingsSetResponse {
     #[prost(message, optional, tag = "1")]
     pub value: ::core::option::Option<PlotSettingsValue>,
@@ -1035,12 +1041,14 @@ pub struct SettingsSetResponse {
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
 }
 #[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PlotSettingsValue {
     #[prost(uint32, optional, tag = "1")]
     pub display_points: ::core::option::Option<u32>,
     #[prost(enumeration = "super::super::super::model::v1::Downsample", tag = "2")]
     pub downsample: i32,
+    #[prost(message, repeated, tag = "3")]
+    pub traces: ::prost::alloc::vec::Vec<super::super::super::model::v1::Trace>,
 }
 /// Generated client implementations.
 pub mod settings_client {

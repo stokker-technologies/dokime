@@ -70,7 +70,20 @@ fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
         assert_eq!(Termination::try_from(execution.execution.termination)?, Termination::Completed);
         assert!(!execution.evidence.iter().any(|evidence| evidence.kind == "streams:failure"));
         let gaps = execution.evidence.iter().filter(|evidence| evidence.kind == "streams:gap").collect::<Vec<_>>();
-        assert!(!gaps.is_empty());
+        let lagged = execution
+            .samples
+            .iter()
+            .filter(|sample| sample.stream == "execution.window.lag")
+            .map(|sample| sample.source_ns)
+            .collect::<Vec<_>>();
+        let kinds = execution.evidence.iter().map(|evidence| evidence.kind.as_str()).collect::<Vec<_>>();
+        assert!(
+            !gaps.is_empty(),
+            "No Stream Gap Among {kinds:?}; {} Lag Samples Span {:?}..{:?}",
+            lagged.len(),
+            lagged.first(),
+            lagged.last()
+        );
         for evidence in gaps {
             let gap: Value = serde_json::from_slice(&evidence.payload)?;
             assert_eq!(gap["stream"], "execution.window.lag");

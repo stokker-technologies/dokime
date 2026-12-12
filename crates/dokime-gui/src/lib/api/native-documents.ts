@@ -46,7 +46,14 @@ import {
 import { nativeValueToJson, nativeValuesToJson } from "@/lib/host/values";
 import { failureOf } from "@/lib/notification-details";
 import type { Wire } from "@/lib/rpc/canonical";
-import type { DocumentDataExpression, DocumentDownsampleTechnique, DocumentViewCard, DocumentViewPayload, Metadata } from "@/lib/types";
+import type {
+  DocumentDataExpression,
+  DocumentDownsampleTechnique,
+  DocumentTrace,
+  DocumentViewCard,
+  DocumentViewPayload,
+  Metadata,
+} from "@/lib/types";
 import { safeNumber } from "@/lib/api/native-values";
 
 const DOCUMENTS_ENCODED_DEPTH = 32;
@@ -451,7 +458,8 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
     series_by_expression: seriesByExpression,
     cell_expression: mapNativeExpression(request.cellExpression),
     facet_expression: mapNativeExpression(request.facetExpression),
-    z_expression: mapNativeExpression(definition.zExpression ?? request.zExpression),
+    z_expression: mapNativeExpression(definition.traces.find((trace) => trace.z)?.z ?? request.zExpression),
+    color_expressions: request.colorExpressions.map((expression) => (expression.kind.case ? validatedExpression(expression) : null)),
     z_stream: request.zStream ?? null,
     z_field: request.zField ?? null,
     x: request.xKey,
@@ -466,6 +474,9 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
     x_format: presentation?.xFormat ?? null,
     y_format: presentation?.yFormat ?? null,
     x_axis: mapNativePlotAxis(presentation?.xAxis, presentation?.xAxisUnit),
+    traces: mapNativeTraces(definition.traces),
+    document_traces: mapNativeTraces(definition.documentTraces),
+    trace_choices: definition.traceChoices.map(validatedExpression),
     display_points: request.maxPoints === undefined ? null : safeNumber(request.maxPoints, "plot display points"),
     downsample: mapDownsampleTechnique(request.technique),
   });
@@ -582,6 +593,28 @@ function mapFilterOperator(value: FilterOperator | undefined): "eq" | "ne" | "gt
     default:
       return "eq";
   }
+}
+
+const COLOR_SCALES = {
+  [hostModel.ColorScale.UNSPECIFIED]: "thermal",
+  [hostModel.ColorScale.THERMAL]: "thermal",
+  [hostModel.ColorScale.VIRIDIS]: "viridis",
+  [hostModel.ColorScale.CIVIDIS]: "cividis",
+  [hostModel.ColorScale.INFERNO]: "inferno",
+} as const;
+
+function mapNativeTraces(traces: NativePlotDefinition["traces"]): DocumentTrace[] {
+  return traces.flatMap((trace) =>
+    trace.y
+      ? [
+          {
+            y: validatedExpression(trace.y),
+            axis: trace.axis === hostModel.TraceAxis.RIGHT ? ("right" as const) : ("left" as const),
+            ...(trace.color ? { color: validatedExpression(trace.color), color_scale: COLOR_SCALES[trace.colorScale] ?? "thermal" } : {}),
+          },
+        ]
+      : [],
+  );
 }
 
 function mapNativeExpression(value?: DataExpression): DataExpression | null {

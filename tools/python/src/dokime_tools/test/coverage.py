@@ -19,7 +19,6 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from ..build import paths
-from ..ci.matrices import SDK_LANGUAGES, SDKS
 from . import archive, execution, lanes, nextest, policy, pytest, report
 
 # Type Checking Imports
@@ -60,8 +59,8 @@ def run(
         if language == "rust":
             binaries = archive.binaries(directory, profile)
             names = sorted(set(binaries.values()))
-            # Equivalence Stories of Unshipped SDKs Need Fixtures CI No Longer Builds.
-            unshipped = [f"test({sdk}_plugin_matches_rust_thermal_evidence)" for sdk in SDKS if sdk not in SDK_LANGUAGES]
+            # C# and C++ Equivalence Stories Need Plugin Fixtures CI Does Not Build.
+            unshipped = [f"test({sdk}_plugin_matches_rust_thermal_evidence)" for sdk in ("csharp", "cpp")]
             exclusion = ["-E", f"not ({' or '.join(unshipped)})"] if unshipped else []
             expression, rest = nextest.selection(category, [*extra, *exclusion], names)
             measured = nextest.overrides(rules, category, coverage=True, binaries=binaries)

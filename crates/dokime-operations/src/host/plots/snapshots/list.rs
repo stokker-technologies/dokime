@@ -53,6 +53,7 @@ use dokime_protocol::host::plots::PlotPayload;
 use dokime_protocol::host::plots::PlotPayloadDiagnostics;
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::host::plots::PlotSeries;
+use dokime_protocol::host::plots::PlotSeriesSummary;
 use dokime_protocol::host::plots::PlotWindow;
 use dokime_protocol::host::plots::SnapshotsListRequest;
 use dokime_protocol::host::plots::SnapshotsListResponse;
@@ -449,6 +450,19 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let x = field_reference(request.x_expression.as_ref(), request.x_key.as_deref())?;
     let group = field_reference(request.series_by_expression.as_ref(), request.series_by.as_deref())?;
     let z = field_reference(request.z_expression.as_ref(), request.z_field.as_deref())?;
+    if !request.color_expressions.is_empty() && request.color_expressions.len() != request.y_expressions.len() {
+        return Err(Error::Invalid("Query Plot: Supply One Colour Expression per Y Expression".into()));
+    }
+    let mut colors = BTreeMap::new();
+    for (expression, color) in request.y_expressions.iter().zip(&request.color_expressions) {
+        let reference = match expression.kind.as_ref() {
+            Some(data_expression::Kind::Aggregate(aggregate)) => aggregate.input.as_ref().and_then(|input| input.kind.as_ref()),
+            kind => kind,
+        };
+        if let (Some(data_expression::Kind::Stream(reference)), Some(color)) = (reference, field_reference(Some(color), None)?) {
+            colors.insert(reference.field.clone(), color);
+        }
+    }
     let cell = field_reference(request.cell_expression.as_ref(), None)?;
     let facet = field_reference(request.facet_expression.as_ref(), None)?;
     // An Unfiltered, Ungrouped Time Series Reads Each Other Stream's Line From That Stream's Own Rows and Previews,
@@ -649,6 +663,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 window,
                 x: Some(x),
                 z: z.as_deref(),
+                color: colors.get(&field).map(String::as_str),
                 group: group.as_deref(),
                 limit: if kind == PlotKind::Contour {
                     display.min(bins.get().saturating_mul(request.panel_height.unwrap_or(display as u32) as usize))
@@ -691,7 +706,13 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 let (mut series, count, groups) = if matches!(kind, PlotKind::Bar | PlotKind::Pie) {
                     store.category_window(settings, aggregate, kind == PlotKind::Pie || request.pareto)?
                 } else {
-                    store.cartesian_window(settings)?
+                    // The trace table summarises each series' y values, keyed as the series is.
+                    let (read, summaries) = store.cartesian_window(settings)?;
+                    payload.summaries.extend(summaries.into_iter().map(|(group, summary)| PlotSeriesSummary {
+                        series_id: if group.is_empty() { field.clone() } else { format!("{field}/{group}") },
+                        ..summary
+                    }));
+                    read
                 };
                 if request.pareto {
                     for column in &mut series.series {
@@ -715,6 +736,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     window,
                     x: cell.as_deref(),
                     z: None,
+                    color: None,
                     group: facet.as_deref(),
                     limit: display,
                 },
@@ -739,6 +761,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     window,
                     x: row.as_deref(),
                     z: column.as_deref(),
+                    color: None,
                     group: instant.as_deref(),
                     limit: display,
                 },
@@ -758,6 +781,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     window,
                     x: None,
                     z: None,
+                    color: None,
                     group: None,
                     limit: maximum,
                 },
@@ -1037,7 +1061,7 @@ fn order_categories(column: &mut PlotColumn) -> Result<()> {
     Ok(())
 }
 
-fn numeric(kind: &Kind) -> bool {
+pub(crate) fn numeric(kind: &Kind) -> bool {
     matches!(
         kind,
         Kind::Double
@@ -1079,7 +1103,7 @@ mod tests {
     use dokime_protocol::host::evidence::RecordsAppendRequest;
     use dokime_protocol::host::plots::NullableNumber;
     use dokime_protocol::host::plots::{PlotRequest, PlotWindow, SnapshotsListResponse};
-    use dokime_protocol::model::{Downsample, EvidenceScope, FieldReference, Import, Origin, PlotKind, origin};
+    use dokime_protocol::model::{DataExpression, Downsample, EvidenceScope, FieldReference, Import, Origin, PlotKind, origin};
     use dokime_protocol::model::{FilterOperator, Metadata, PlotFilter, RecordContract, RecordContracts};
     use dokime_storage::{Evidence, Execution, Sample, StorageSettings, Store, storage_defaults};
     use std::time::Duration;
@@ -1418,6 +1442,25 @@ mod tests {
                     }
                 }
                 if budget == 2000 && technique == Downsample::Auto {
+                    let summaries = payload.summaries.iter().map(|summary| (summary.series_id.as_str(), summary.count)).collect::<Vec<_>>();
+                    assert_eq!(summaries, vec![("value", samples.len() as u64)]);
+                    let colored = PlotRequest {
+                        y_keys: Vec::new(),
+                        y_expressions: vec![FieldReference::new("readings").field("value")],
+                        color_expressions: vec![FieldReference::new("readings").field("elapsed_s")],
+                        ..request.clone()
+                    };
+                    let colored = snapshots_at(&reader, &cut, vec![colored], 1000, 0, "epoch").await.unwrap();
+                    let column = &colored[0].payload.as_ref().unwrap().frame.as_ref().unwrap().series[0];
+                    assert_eq!(column.color.len(), column.y.len());
+                    let uncolored = PlotRequest {
+                        y_keys: Vec::new(),
+                        y_expressions: vec![FieldReference::new("readings").field("value")],
+                        color_expressions: vec![DataExpression::default()],
+                        ..request.clone()
+                    };
+                    let uncolored = snapshots_at(&reader, &cut, vec![uncolored], 1000, 0, "epoch").await.unwrap();
+                    assert!(uncolored[0].payload.as_ref().unwrap().frame.as_ref().unwrap().series[0].color.is_empty());
                     let grouped = PlotRequest {
                         series_by: Some("phase".into()),
                         ..request.clone()
@@ -1427,6 +1470,9 @@ mod tests {
                     assert_eq!(payload.frame.as_ref().unwrap().point_count, budget);
                     assert_eq!(payload.series.len(), 2);
                     assert!(payload.series.iter().all(|series| series.downsampled));
+                    let keys = payload.series.iter().map(|series| (series.key.as_str(), series.raw_points)).collect::<Vec<_>>();
+                    let summaries = payload.summaries.iter().map(|summary| (summary.series_id.as_str(), summary.count)).collect::<Vec<_>>();
+                    assert_eq!(summaries, keys);
                 }
                 let response = SnapshotsListResponse { envelopes, ..Default::default() };
                 if budget >= samples.len() as u64 {

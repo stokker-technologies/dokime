@@ -6374,8 +6374,12 @@ pub struct DocumentPlotDefinition {
     pub request: ::core::option::Option<plots::PlotRequest>,
     #[prost(message, optional, tag = "3")]
     pub presentation: ::core::option::Option<PlotPresentation>,
-    #[prost(message, optional, tag = "4")]
-    pub z_expression: ::core::option::Option<super::super::model::v1::DataExpression>,
+    #[prost(message, repeated, tag = "5")]
+    pub traces: ::prost::alloc::vec::Vec<super::super::model::v1::Trace>,
+    #[prost(message, repeated, tag = "6")]
+    pub document_traces: ::prost::alloc::vec::Vec<super::super::model::v1::Trace>,
+    #[prost(message, repeated, tag = "7")]
+    pub trace_choices: ::prost::alloc::vec::Vec<super::super::model::v1::DataExpression>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
