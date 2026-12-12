@@ -264,7 +264,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "harmos-sdk", specifier = "~=0.1.29" },
+    { name = "harmos-sdk", specifier = "~=0.1.30" },
     { name = "packaging", specifier = "==26.3" },
 ]
 
@@ -370,7 +370,7 @@ wheels = [
 
 [[package]]
 name = "harmos-sdk"
-version = "0.1.29"
+version = "0.1.30"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grpcio" },
@@ -378,7 +378,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/32/4edeff9be5b002c76f0fea2c19a8021f12d7cb22755b165b565a3230fa8a/harmos_sdk-0.1.29-py3-none-any.whl", hash = "sha256:8ccd6dcbeb2f18238a6115a1547806b053c7df9b0b7e6d142a34550cdee88f90", size = 161445, upload-time = "2026-12-11T19:43:30.713Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/2d/a13538132590958ea6ff9c317083a8a5a240e29820848d9fb7b4edef6bd7/harmos_sdk-0.1.30-py3-none-any.whl", hash = "sha256:3bf6bbf04d1e56fa8d3bc1115d45748701b30491e7dd0d1210ba31d99a9b77bb", size = 161444, upload-time = "2026-12-12T08:23:31.705Z" },
 ]
 
 [[package]]
