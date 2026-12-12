@@ -18,7 +18,7 @@
 // Standard Library Imports
 use std::path::Path;
 use std::{
-    num::{NonZeroU32, NonZeroU64, NonZeroUsize},
+    num::{NonZeroU32, NonZeroUsize},
     result,
     sync::Arc,
 };
@@ -33,11 +33,10 @@ use harmos_runtime::operations;
 use harmos_runtime::operations::Lane;
 use harmos_runtime::plugin::grpc::{IntervalLag, PlacementSettings};
 use harmos_runtime::plugin::manager::{self, Manager, PluginManagerSettings, PluginStateSettings};
-use harmos_runtime::state::{Never, SnapshotPolicy};
+use harmos_runtime::state::Never;
 use harmos_runtime::storage::Cursor;
 use harmos_runtime::storage::{
-    Identifier, PayloadEncoding, ReadLimits, SchemaKey, StorageFilesystemSettings, StorageManager, StoragePolicy, StorageRequestSettings,
-    StorageResponseSettings, StorageSettings,
+    ReadLimits, StorageFilesystemSettings, StorageManager, StoragePolicy, StorageRequestSettings, StorageResponseSettings, StorageSettings,
 };
 use harmos_runtime::{
     Runtime, Setup, Startup,
@@ -193,15 +192,7 @@ pub(super) async fn launch(
                 bytes: backend_settings.pending_bytes,
             },
             journal_tail: capacity.get(),
-            snapshots: Some(SnapshotPolicy {
-                schema: SchemaKey {
-                    id: Identifier::new("dokime-runtime-state").expect("valid recovery schema identifier"),
-                    version: NonZeroU32::new(1).unwrap(),
-                    payload_encoding: PayloadEncoding::PostcardV1,
-                },
-                every: NonZeroU64::new(backend_settings.flush_rows.get() as u64).unwrap(),
-                max_bytes: bytes,
-            }),
+            snapshots: None,
         };
         setup
             .settings()

@@ -77,8 +77,6 @@ const BUSY_BACKOFF_MS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100
 /* === Type Aliases === */
 
 type StatisticsCache = HashMap<(String, String, String, u64), (u64, StatisticsRead)>;
-/// Sealed Fields' Exact Full-Range Ranks by Execution, Stream and Field; a Field's Readers Share One Ranking.
-pub(crate) type RankCache = HashMap<String, Arc<Mutex<Option<Vec<u8>>>>>;
 
 /* === Structs === */
 
@@ -99,6 +97,8 @@ pub struct Store {
     pub(crate) settings: StorageSettings,
     /// Stream Codecs by Execution and Stream; Their Short Lock Never Waits for a Flush.
     pub(crate) codecs: Arc<Mutex<telemetry::Codecs>>,
+    /// The Query Spill Folder This Store Configured; Released When the Last Clone Drops.
+    spill: Arc<Spill>,
     /// Where Each Open Execution Stream's Samples Go, Resolved on Its First Sample.
     pub(crate) targets: Arc<Mutex<telemetry::samples::Targets>>,
     /// Samples Admitted but Not Yet Saved, in Position Order.
@@ -116,7 +116,7 @@ pub struct Store {
 
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
     /// Sealed Ranks Cover Immutable Values, So Unlike Summaries the Host Store Shares Them.
-    pub(crate) ranks: Arc<Mutex<RankCache>>,
+    pub(crate) ranks: Arc<Mutex<crate::plot_windows::RankCache>>,
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
@@ -169,6 +169,20 @@ impl Tally {
         }
         self.kinds.retain(|_, count| *count > 0);
         self.samples = self.samples.saturating_sub(removed.samples);
+    }
+}
+
+/// The Process-Wide Query Spill Folder a Store Configured.
+struct Spill(PathBuf);
+
+impl Drop for Spill {
+    // Queries Outliving Their Store, Such as Another Store's in the Same Process, Spill to the System Folder Instead of
+    // a Removed One.
+    fn drop(&mut self) {
+        let workspace = harmos_query::config::workspace();
+        if workspace.directory.as_ref() == Some(&self.0) {
+            harmos_query::config::configure(harmos_query::config::QueryWorkspace { directory: None, ..workspace });
+        }
     }
 }
 
@@ -234,9 +248,10 @@ impl Store {
         }
         harmos_query::config::configure(harmos_query::config::QueryWorkspace {
             memory_bytes: settings.query_bytes.get(),
-            directory: Some(spill),
+            directory: Some(spill.clone()),
             ..Default::default()
         });
+        let spill = Arc::new(Spill(spill));
         let identity_path = root.join("backend-id");
         let identity = if identity_path.exists() {
             fs::read_to_string(&identity_path)?
@@ -288,6 +303,7 @@ impl Store {
             projection: Arc::new(Mutex::new(None)),
             settings,
             codecs: Arc::default(),
+            spill,
             targets: Arc::default(),
             admitted: Arc::default(),
             published: Arc::default(),
@@ -350,6 +366,7 @@ impl Store {
             projection: Arc::new(Mutex::new(None)),
             settings: self.settings,
             codecs: self.codecs.clone(),
+            spill: self.spill.clone(),
             targets: self.targets.clone(),
             admitted: self.admitted.clone(),
             published: self.published.clone(),
