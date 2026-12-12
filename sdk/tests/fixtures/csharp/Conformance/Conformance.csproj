@@ -2,7 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>dokime-conformance-plugin</AssemblyName>
-    <!-- The Locked Library Release Archive, Staged by dokime_tools.build.protocol --inputs-only. -->
+    <!-- The Locked Library Release Archive That prepare:library Stages. -->
     <HarmosSource>$(RepoRoot)target/library/$(HarmosVersion)/</HarmosSource>
   </PropertyGroup>
   <ItemGroup>

@@ -4,14 +4,14 @@
     "net10.0": {
       "Dokime": {
         "type": "Direct",
-        "requested": "[0.1.0-dev, 0.1.0-dev]",
-        "resolved": "0.1.0-dev",
-        "contentHash": "tFZiBCsnnG6QIAPebWsSOnPTT6fV7PjhDl8xlFKxcqioYDnOnQK1X+oEgwq2q7ni8sB0fgeGW3q2m2SvIYoIwQ==",
+        "requested": "[0.1.17, 0.1.17]",
+        "resolved": "0.1.17",
+        "contentHash": "tPBwhZ0deXLA5/TMj5T/IQyR22nEmxP3jkfUtonkQRbzwCU1TQNjXjH2rnqlKKyVY4Fu80ngUL1yoRXG1O+0TA==",
         "dependencies": {
           "Google.Protobuf": "3.36.2",
           "Grpc.AspNetCore": "2.76.0",
           "Grpc.Net.Client": "2.76.0",
-          "Harmos": "0.1.0-dev.324ad01b0892"
+          "Harmos": "[0.1.31]"
         }
       },
       "Grpc.Tools": {
@@ -57,16 +57,6 @@
         "contentHash": "bZpiMVYgvpB44/wBh1RotrkqC7bg2FOasLri2GhR3hMKyzsiTxCoDE49YjPrJeFc4RW0wS8u+EInI09sjxVFRA==",
         "dependencies": {
           "Grpc.Core.Api": "2.76.0"
-        }
-      },
-      "Harmos": {
-        "type": "Transitive",
-        "resolved": "0.1.0-dev.324ad01b0892",
-        "contentHash": "o50Aej4D9DOohN6y+Ntu3N4YTdxjQMjTGqOFckNTp8DMwqBr7HR+x3Quk9KhXZSY0CpTz0x7OlQnWJPN9awJUg==",
-        "dependencies": {
-          "Google.Protobuf": "3.36.2",
-          "Grpc.AspNetCore": "2.76.0",
-          "Grpc.Net.Client": "2.76.0"
         }
       },
       "Microsoft.Extensions.Configuration": {
@@ -208,6 +198,17 @@
         "dependencies": {
           "Grpc.Net.Common": "2.76.0",
           "Microsoft.Extensions.Logging.Abstractions": "8.0.0"
+        }
+      },
+      "Harmos": {
+        "type": "CentralTransitive",
+        "requested": "[0.1.31, 0.1.31]",
+        "resolved": "0.1.31",
+        "contentHash": "ftRGgllaYIqLdwzfqFC79w0d6wzh3/r5OzRosYejVtz56q6SDDQpJx+T6BUEwC2HsSGPN3k2SJFs8CZL0sOr4w==",
+        "dependencies": {
+          "Google.Protobuf": "3.33.1",
+          "Grpc.AspNetCore": "2.76.0",
+          "Grpc.Net.Client": "2.76.0"
         }
       }
     }
