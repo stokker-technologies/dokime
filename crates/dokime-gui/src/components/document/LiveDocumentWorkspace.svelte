@@ -9,7 +9,8 @@
   import { toast } from "../../lib/notifications";
   import { livePlotDefinition, widthBudgeted } from "../../plots/live-data";
   import { createLivePlotPayloads } from "../../plots/live-data.svelte";
-  import type { PlotDisplaySettings, ReportDefaults } from "../../plots/plot-settings";
+  import type { PlotSettingsPatch, ReportDefaults } from "../../plots/plot-settings";
+  import { withTraces } from "../../plots/traces";
   import { summaryWindowStore } from "../../stores/summary-window-store";
   import MediaCaptureControls from "../MediaCaptureControls.svelte";
   import MediaGalleryView from "../MediaGalleryView.svelte";
@@ -36,7 +37,7 @@
   const resolvedCardFilter = $derived(workspace.cardFilter ?? isDocumentSurfaceCard);
   const plotResetKey = $derived(plotWindow?.option().label ?? "");
   const scopeKey = $derived(`${workspace.document?.document_id}/${plotResetKey}`);
-  let overrides = $state.raw<{ key: string; settings: Record<string, PlotDisplaySettings> }>({ key: "", settings: {} });
+  let overrides = $state.raw<{ key: string; settings: Record<string, PlotSettingsPatch> }>({ key: "", settings: {} });
   const document = $derived.by(() => {
     const source = workspace.document;
     if (!source || overrides.key !== scopeKey) {
@@ -46,9 +47,14 @@
       ...source,
       cards: source.cards.map((card) => ({
         ...card,
-        plots: card.plots.map((plot) =>
-          Object.hasOwn(overrides.settings, plot.plot_id) ? { ...plot, ...overrides.settings[plot.plot_id] } : plot,
-        ),
+        plots: card.plots.map((plot) => {
+          if (!Object.hasOwn(overrides.settings, plot.plot_id)) {
+            return plot;
+          }
+          const { traces, ...display } = overrides.settings[plot.plot_id];
+          const shown = { ...plot, ...display };
+          return traces ? withTraces(shown, traces.length ? traces : (plot.document_traces ?? [])) : shown;
+        }),
       })),
     };
   });
@@ -102,7 +108,7 @@
     };
   });
 
-  async function onPlotSettingsChange(plotId: string, settings: PlotDisplaySettings) {
+  async function onPlotSettingsChange(plotId: string, settings: PlotSettingsPatch) {
     const current = session;
     const cycleId = workspace.scope?.cycleId;
     const executionId = workspace.scope?.executionId;
@@ -119,15 +125,16 @@
       plotId,
       displayPoints: settings.display_points,
       downsample: settings.downsample,
+      traces: settings.traces,
     });
     if (!current.identity.isCurrent()) {
       return;
     }
     if (scopeKey === key) {
       const previous = overrides.key === key ? overrides.settings : {};
-      overrides = { key, settings: { ...previous, [plotId]: settings } };
+      overrides = { key, settings: { ...previous, [plotId]: { ...previous[plotId], ...settings } } };
     }
-    if (pointsKey === savedKey) {
+    if (pointsKey === savedKey && settings.display_points !== undefined) {
       const previous = savedPoints.key === savedKey ? savedPoints.points : {};
       savedPoints = { key: savedKey, points: { ...previous, [plotId]: settings.display_points } };
     }

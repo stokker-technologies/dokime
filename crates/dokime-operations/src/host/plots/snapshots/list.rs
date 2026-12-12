@@ -1037,7 +1037,7 @@ fn order_categories(column: &mut PlotColumn) -> Result<()> {
     Ok(())
 }
 
-fn numeric(kind: &Kind) -> bool {
+pub(crate) fn numeric(kind: &Kind) -> bool {
     matches!(
         kind,
         Kind::Double

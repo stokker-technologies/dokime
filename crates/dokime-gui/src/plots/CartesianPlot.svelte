@@ -48,6 +48,7 @@
   import type { PromptMarker } from "./prompt-markers";
   import { m4Indices } from "./reduce";
   import StatsSummaryTable from "./StatsSummaryTable.svelte";
+  import type { TraceEditor } from "./traces";
   import type { PlotViewportMode } from "./types";
 
   /* === Constants === */
@@ -87,6 +88,7 @@
   const EMPTY_TRACES: ReadonlySet<string> = new Set();
   const NO_MARKERS: PlotMarker[] = [];
   const NO_PROMPTS: PromptMarker[] = [];
+  const NO_SERIES: readonly string[] = [];
 
   /* === Types === */
 
@@ -139,7 +141,9 @@
      * Replaces the canvas legend with the trace statistics table: one clickable
      * row per trace with the backend's statistics of the shown window.
      */
-    legend?: { summaries: SeriesSummary[]; pending: boolean } | null;
+    legend?: { summaries: SeriesSummary[]; pending: boolean; editor?: TraceEditor | null } | null;
+    /** Keys of the series drawn against a second y axis on the right. */
+    rightSeries?: readonly string[];
   };
 
   /** Where the pointer sits on x, and what the visible window spans. */
@@ -648,6 +652,7 @@
     windowS = null,
     viewportMode = "fit",
     legend = null,
+    rightSeries = NO_SERIES,
     currentPosition = false,
     localViewport = false,
   }: CartesianPlotProps = $props();
@@ -729,7 +734,15 @@
 
   const chartFrame = $derived(backendCartesian ? chartFrameFromCartesian(backendCartesian, xScale, yScale) : null);
 
-  const seriesKey = $derived(renderedSeries.map((item) => `${series.indexOf(item)}:${item.key}:${item.label}`).join("|"));
+  const rightKeys = $derived(new Set(rightSeries));
+
+  const seriesScale = (key: string) => (rightKeys.has(key) ? "y2" : "y");
+
+  const rightAxis = $derived(renderedSeries.some((item) => rightKeys.has(item.key)));
+
+  const seriesKey = $derived(
+    renderedSeries.map((item) => `${series.indexOf(item)}:${item.key}:${item.label}:${seriesScale(item.key)}`).join("|"),
+  );
 
   const colorsKey = $derived(colors.join("|"));
 
@@ -1052,6 +1065,22 @@
                     : CartesianChart.rangeNum(dataMin, dataMax, 0.1, true);
                 },
           },
+          ...(rightAxis
+            ? {
+                y2: {
+                  auto: true,
+                  distr: yScale === "log" ? 3 : 1,
+                  range: (_plot: uPlot, dataMin: number, dataMax: number): uPlot.Range.MinMax => {
+                    if (!Number.isFinite(dataMin) || !Number.isFinite(dataMax)) {
+                      return [null, null];
+                    }
+                    return yScale === "log"
+                      ? CartesianChart.rangeLog(dataMin, dataMax, 10, false)
+                      : CartesianChart.rangeNum(dataMin, dataMax, 0.1, true);
+                  },
+                },
+              }
+            : {}),
         },
         /* The last tick label is centred on the plot's right edge, so half of it
            hangs outside the plotting area; uPlot's own 25px is not enough for a
@@ -1081,6 +1110,20 @@
             values: yAxisValues,
             splits: booleanAxis ? () => [0, 1] : undefined,
           },
+          ...(rightAxis
+            ? [
+                {
+                  scale: "y2",
+                  side: 1,
+                  stroke: themeColors.mutedForeground,
+                  font: plotFont,
+                  labelFont: plotFont,
+                  grid: { show: false },
+                  size: (_plot: uPlot, values: string[] | null) => yAxisGutter(values, plotFont),
+                  values: yAxisValues,
+                },
+              ]
+            : []),
         ],
         series: [
           faceted
@@ -1094,9 +1137,10 @@
             facets: faceted
               ? [
                   { scale: "x", auto: true },
-                  { scale: "y", auto: true },
+                  { scale: seriesScale(item.key), auto: true },
                 ]
               : undefined,
+            scale: seriesScale(item.key),
             label: item.label,
             // A reduced report frame reduces each trace on its own, so the
             // shared x leaves holes no sample ever had; only a full frame's
@@ -1370,6 +1414,7 @@
         columns: legendColumns,
         rows: legendRows,
         pending: legend?.pending ?? false,
+        editor: legend?.editor ?? null,
         onToggle: (key) => {
           hiddenTraces = toggleTrace(hiddenTraces, key);
         },

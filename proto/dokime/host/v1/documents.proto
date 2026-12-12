@@ -275,8 +275,12 @@ message DocumentPlotDefinition {
   .dokime.model.v1.Metadata metadata = 1;
   .dokime.host.v1.plots.PlotRequest request = 2;
   .dokime.host.v1.PlotPresentation presentation = 3;
-  // The authored traces, before the request's selection rewrites their expressions.
+  // The traces shown: the viewer's saved traces, else the document's.
   repeated .dokime.model.v1.Trace traces = 5;
+  // The document's own traces, which Reset restores.
+  repeated .dokime.model.v1.Trace document_traces = 6;
+  // The numeric values a viewer can add as traces.
+  repeated .dokime.model.v1.DataExpression trace_choices = 7;
 }
 
 // DocumentRepeat value owned by this resource.
