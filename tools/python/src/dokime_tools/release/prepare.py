@@ -16,12 +16,7 @@ import os
 import re
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.screenshots.run
 

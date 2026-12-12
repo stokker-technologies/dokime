@@ -18,12 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 from ..process import spawn_flags
@@ -104,7 +99,7 @@ def main(arguments: list[str] | None = None) -> int:
         )
         if result.returncode:
             print(
-                f"Install {language} SDK Tools Failed (Exit {result.returncode}): Fix the Tool Installation Error Above and Rerun mise run ci:{operation} -- --language {options.language} --profile {options.profile}",
+                f"Install {language} SDK Tools Failed (Exit {result.returncode}): Fix the Tool Installation Error Above and Rerun mise run ci -- {operation} --language {options.language} --profile {options.profile}",
                 file=sys.stderr,
                 flush=True,
             )

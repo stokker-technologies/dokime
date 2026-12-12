@@ -15,11 +15,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

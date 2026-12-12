@@ -17,12 +17,7 @@ import sys
 import time
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..ci import bootstrap
 

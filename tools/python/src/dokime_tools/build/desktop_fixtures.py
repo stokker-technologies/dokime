@@ -19,12 +19,7 @@ import shutil
 import subprocess
 import sys
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.policy
 from dokime_tools.build import configuration, paths

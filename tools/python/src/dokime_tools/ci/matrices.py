@@ -14,11 +14,7 @@
 # Standard Library Imports
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 
@@ -109,7 +105,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "runner": "ubuntu-22.04",
         "minutes": 120,
         "work": "SDK / C#",
-        "command": "ci:sdk-check -- --language csharp",
+        "command": "ci -- sdk-check --language csharp",
         "bootstrap": "[]",
         "inputs": "",
         "language": "csharp",
@@ -119,7 +115,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "runner": "windows-latest",
         "minutes": 120,
         "work": "SDK / C#",
-        "command": "ci:sdk-check -- --language csharp",
+        "command": "ci -- sdk-check --language csharp",
         "bootstrap": "[]",
         "inputs": "",
         "language": "csharp",
@@ -129,7 +125,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "runner": "ubuntu-22.04",
         "minutes": 120,
         "work": "SDK / C++",
-        "command": "ci:sdk-check -- --language cpp",
+        "command": "ci -- sdk-check --language cpp",
         "bootstrap": "[]",
         "inputs": "",
         "language": "cpp",
@@ -139,7 +135,7 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "runner": "windows-latest",
         "minutes": 120,
         "work": "SDK / C++",
-        "command": "ci:sdk-check -- --language cpp",
+        "command": "ci -- sdk-check --language cpp",
         "bootstrap": "[]",
         "inputs": "",
         "language": "cpp",
@@ -376,7 +372,7 @@ TESTS: tuple[dict[str, Any], ...] = (
         "runner": "ubuntu-22.04",
         "minutes": 120,
         "work": "SDK / C#",
-        "command": "ci:sdk-test -- --language csharp",
+        "command": "ci -- sdk-test --language csharp",
         "bootstrap": "[]",
         "archives": "[]",
         "language": "csharp",
@@ -386,7 +382,7 @@ TESTS: tuple[dict[str, Any], ...] = (
         "runner": "windows-latest",
         "minutes": 120,
         "work": "SDK / C#",
-        "command": "ci:sdk-test -- --language csharp",
+        "command": "ci -- sdk-test --language csharp",
         "bootstrap": "[]",
         "archives": "[]",
         "language": "csharp",
@@ -396,7 +392,7 @@ TESTS: tuple[dict[str, Any], ...] = (
         "runner": "ubuntu-22.04",
         "minutes": 120,
         "work": "C++ / SDK",
-        "command": "ci:sdk-test -- --language cpp",
+        "command": "ci -- sdk-test --language cpp",
         "bootstrap": "[]",
         "archives": "[]",
         "language": "cpp",
@@ -406,7 +402,7 @@ TESTS: tuple[dict[str, Any], ...] = (
         "runner": "windows-latest",
         "minutes": 120,
         "work": "C++ / SDK",
-        "command": "ci:sdk-test -- --language cpp",
+        "command": "ci -- sdk-test --language cpp",
         "bootstrap": "[]",
         "archives": "[]",
         "language": "cpp",

@@ -1,8 +1,30 @@
 # Dokime C++ SDK
 
-The C++20 authoring API uses explicit plugin, suite and template classes, ordinary
-operation handlers, and separate operation and template contexts. The
-[capture example](examples/starter/src/plugin/main.cpp) serves a plugin without arguments.
+The C++20 SDK authors Dokime plugins with explicit plugin, suite and template
+classes and ordinary operation handlers, and drives a running Dokime host as a
+client. The [starter's plugin](https://github.com/stokker-technologies/dokime/blob/dev/sdk/cpp/examples/starter/src/plugin/main.cpp)
+serves itself without arguments.
+
+## Install
+
+The C++ SDK is not published to a package registry yet. Clone the
+[repository](https://github.com/stokker-technologies/dokime#contributing) and create projects from that checkout, so
+they build against its SDK:
+
+```sh
+git clone https://github.com/stokker-technologies/dokime.git
+dokime new my-project --lang cpp --from dokime
+```
+
+## Quick Start
+
+With the [`dokime` command](https://github.com/stokker-technologies/dokime#install) installed:
+
+```sh
+cd my-project
+mise trust
+dokime dev --plugin .
+```
 
 Authoring libraries include `dokime/dokime.hpp` or `dokime/plugin.hpp` and link `Dokime::Plugin`,
 which compiles no product gRPC stubs. Clients include `dokime/client.hpp` and link
@@ -11,15 +33,6 @@ which compiles no product gRPC stubs. Clients include `dokime/client.hpp` and li
 The starter's `mise run build` builds Release plugin and client binaries and stages
 the plugin's runtime files in `assets/plugin` for bundling. The `development`
 CMake preset keeps Debug outputs in the build directory.
-
-## Operation Calls
-
-Both handler contexts support `ctx.operation("example.measure", dokime::json(R"({"channel":1})"))`,
-returning a `google::protobuf::Struct`. The library owns JSON conversion, validation and child admission.
-
-## Operation Lanes
-
-`dokime::Lane` re-exports the library declaration. Create `auto instrument = Lane::serial("instrument");`, assign it with `operation.lane(instrument)`, and register it with `plugin.lane(instrument)`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Plugin descriptions retain lane declarations and operation references; the library rejects undeclared references.
 
 ## Author a Plugin
 
@@ -148,6 +161,26 @@ plugin.operation(dokime::operations::operation<std::string, std::string>(
 `ctx.operation(echo_operation)(request)` returns the typed response. Retry
 policies require positive backoff. Authors declare no host requirements.
 
+## Operation Calls
+
+Both handler contexts support `ctx.operation("example.measure", dokime::json(R"({"channel":1})"))`,
+returning a `google::protobuf::Struct`. The library owns JSON conversion, validation and child admission.
+
+## Operation Lanes
+
+`dokime::Lane` re-exports the library declaration. Create `auto instrument = Lane::serial("instrument");`, assign it with `operation.lane(instrument)`, and register it with `plugin.lane(instrument)`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Plugin descriptions retain lane declarations and operation references; the library rejects undeclared references.
+
+## Operation Failures and Shared Records
+
+Operation calls throw the library's `harmos::OperationError`, retaining kind, code,
+message, action, operation and retry evidence. `plugin.failure(mapper)` accepts an
+exception mapper returning `std::optional<harmos::OperationError>`; unmapped exceptions
+become Permanent with their text and handler identity.
+
+Declare shared records with `plugin.record(record)`. Template and operation contexts
+write them with `ctx.record(record, value)`. Observer writes reach every execution
+in the host call's capture set and no other execution.
+
 ## Configuration
 
 `Plugin::serve()` selects library announcement from launch credentials,
@@ -205,7 +238,9 @@ handler failures; destructors release resources without throwing. `harmos::Opera
 the library failure in `.value`, including classification, code, action, cause,
 details, diagnostics and host retry evidence.
 
-## Build and Test
+## Development
+
+From a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
 
 ```sh
 mise -C sdk/cpp run prepare
@@ -248,15 +283,4 @@ dotenv parsing and managed/remote calls. The C++ thermal host fixture is the
 `dokime-system-suite` target. Native Windows and Linux proof are independent.
 
 Use fresh development storage when changing evidence schemas; preserve existing
-roots. The [SDK guide](../../docs/sdks/cpp.md) is maintained by the owner.
-
-## Operation Failures and Shared Records
-
-Operation calls throw the library's `harmos::OperationError`, retaining kind, code,
-message, action, operation and retry evidence. `plugin.failure(mapper)` accepts an
-exception mapper returning `std::optional<harmos::OperationError>`; unmapped exceptions
-become Permanent with their text and handler identity.
-
-Declare shared records with `plugin.record(record)`. Template and operation contexts
-write them with `ctx.record(record, value)`. Observer writes reach every execution
-in the host call's capture set and no other execution.
+roots.

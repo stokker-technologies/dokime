@@ -19,12 +19,7 @@ import subprocess
 from pathlib import Path
 from typing import TypedDict, cast
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.credentials
 import dokime_tools.test.desktop

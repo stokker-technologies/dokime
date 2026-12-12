@@ -22,12 +22,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.build.bench
 import dokime_tools.process

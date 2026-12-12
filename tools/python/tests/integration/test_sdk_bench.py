@@ -19,11 +19,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-# isort: split
-
 # Local Imports
 from dokime_tools.release import reports
 from dokime_tools.task import bench

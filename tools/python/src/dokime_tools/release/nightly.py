@@ -17,12 +17,7 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.release.verify
 

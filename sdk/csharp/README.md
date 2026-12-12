@@ -1,8 +1,30 @@
 # Dokime C# SDK
 
-Author plugins with `Dokime.Plugin` and connect to a running host with
-`Dokime.Client`. The [starter](examples/Starter) includes a plugin, client and
-inert description tests. Its plugin owns records shared by its templates.
+Author Dokime plugins with `Dokime.Plugin` and drive a running Dokime host with
+`Dokime.Client` on .NET 10. The [starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/csharp/examples/Starter)
+holds a plugin, a client and description tests that run without a host. Its plugin
+owns the records its templates share.
+
+## Install
+
+The C# SDK is not published to a package registry yet. Clone the
+[repository](https://github.com/stokker-technologies/dokime#contributing) and create projects from that checkout, so
+they build against its SDK:
+
+```sh
+git clone https://github.com/stokker-technologies/dokime.git
+dokime new my-project --lang csharp --from dokime
+```
+
+## Quick Start
+
+With the [`dokime` command](https://github.com/stokker-technologies/dokime#install) installed:
+
+```sh
+cd my-project
+mise trust
+dokime dev --plugin .
+```
 
 ## Plugin Declarations
 
@@ -61,15 +83,14 @@ setting declaration's required flag, choices and bounds.
 `NowAsync` and `SleepAsync` use the library clock. Generated product resources
 exclude the duplicate clock facade and retain the library dependencies.
 
-## Build and Test
+## Development
 
-From this SDK directory:
+From `sdk/csharp` in a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
 
-```powershell
+```sh
 mise run build
 mise run test
 ```
 
 `mise run generate -- --write` regenerates the frozen C# projection. Generated
 output remains tracked. Use `mise run format` to format authored sources.
-The [documentation](../../docs/) is maintained by the owner.

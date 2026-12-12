@@ -16,17 +16,17 @@ lockfile = true
 [tools]
 # Languages and Runtimes
 go = "1.27.3"
-node = "26.11.1"
+node = "26.12.1"
 powershell = { version = "7.6.7", os = ["windows"] }
-python = "3.15.0"
-rust = { version = "1.99.0", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "wasm32-unknown-unknown" }
+python = "3.15.2"
+rust = { version = "1.99.1", components = "clippy,rustfmt,llvm-tools", profile = "minimal", targets = "wasm32-unknown-unknown" }
 
 # Package Managers
 pnpm = "12.11.2"
 uv = "0.13.7"
 
 # Rust Toolchain
-"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.148"
+"aqua:nextest-rs/nextest/cargo-nextest" = "0.9.150"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9.1"
 "github:bnjbvr/cargo-machete" = "0.9.2"
 sccache = "0.19.0"
@@ -246,15 +246,6 @@ run = "{{vars.tools}} dokime_tools.ci.tasks screenshots"
 hide = true
 description = "Check Python"
 run = [{ task = "format:python --check" }, { task = "lint:python" }, { task = "test:python:integration --project tools/python" }]
-
-[tasks."check:python:tools"]
-hide = true
-description = "Check Python Tooling"
-run = [
-  { task = "format:python --check --project tools/python" },
-  "{{vars.python}} ruff check tools/python",
-  "{{vars.python}} ty check --project tools/python",
-]
 
 [tasks."check:python:bindings"]
 hide = true
@@ -626,41 +617,6 @@ run = [
   "{{vars.tools}} dokime_tools.package.native --profile {{usage.profile}}",
 ]
 
-[tasks."ci:nightly-freshness"]
-hide = true
-description = "Nightly Freshness"
-run = "{{vars.tools}} dokime_tools.ci.workflow nightly-freshness"
-
-[tasks."ci:nightly-report"]
-hide = true
-description = "Nightly Report"
-run = "{{vars.tools}} dokime_tools.ci.workflow nightly-report"
-
-[tasks."ci:release-mode"]
-hide = true
-description = "Select Release Preparation or Tagging"
-run = "{{vars.tools}} dokime_tools.ci.workflow release-mode"
-
-[tasks."ci:review"]
-hide = true
-description = "Review"
-run = "{{vars.tools}} dokime_tools.ci.workflow review"
-
-[tasks."ci:required"]
-hide = true
-description = "Required"
-run = "{{vars.tools}} dokime_tools.ci.workflow required"
-
-[tasks."ci:mirror"]
-hide = true
-description = "Mirror"
-run = "{{vars.tools}} dokime_tools.ci.workflow mirror"
-
-[tasks."ci:bindings"]
-hide = true
-description = "Bindings"
-run = "{{vars.tools}} dokime_tools.ci.workflow bindings"
-
 [tasks."ci:test"]
 hide = true
 lock = true
@@ -691,16 +647,6 @@ hide = true
 description = "Publish the Pure Python SDK to Its Registry"
 run = "{{vars.tools}} dokime_tools.release.run python"
 
-[tasks."check:locks"]
-hide = true
-description = "Check Immutable Dependency Locks"
-run = [
-  "cargo metadata --locked --offline --format-version 1",
-  "cargo metadata --manifest-path sdk/rust/tests/consumer/Cargo.toml --locked --offline --format-version 1",
-  "uv lock --check",
-  "uv lock --check --project sdk/python",
-]
-
 [tasks."check:generated"]
 hide = true
 description = "Compile Generated SDK Barrels Without Product Consumers"
@@ -711,6 +657,11 @@ run = "{{vars.tools}} dokime_tools.build.generation{% if usage.language %} --lan
 hide = true
 description = "Generate Desktop Messages from Frozen Definitions"
 run = "{{vars.tools}} dokime_tools.prepare.generated --generate"
+
+[tasks.ci]
+hide = true
+description = "Run One CI Workflow Step, Such as review, required or sdk-check"
+run = "{{vars.tools}} dokime_tools.ci.workflow"
 
 [tasks."ci:impact"]
 hide = true
@@ -726,31 +677,6 @@ run = "python tools/python/src/dokime_tools/ci/bootstrap.py --commands"
 hide = true
 description = "Install Selected Native CI Prerequisites"
 run = "python tools/python/src/dokime_tools/ci/bootstrap.py"
-
-[tasks."ci:send"]
-hide = true
-description = "Export Declared CI Artifacts"
-run = "{{vars.tools}} dokime_tools.ci.workflow send"
-
-[tasks."ci:receive"]
-hide = true
-description = "Receive Declared CI Artifacts"
-run = "{{vars.tools}} dokime_tools.ci.workflow receive"
-
-[tasks."ci:summary"]
-hide = true
-description = "Write the Execution Host Coverage Summary"
-run = "{{vars.tools}} dokime_tools.ci.workflow summary"
-
-[tasks."ci:sdk-check"]
-hide = true
-description = "Check the Selected Native SDK"
-run = "{{vars.tools}} dokime_tools.ci.workflow sdk-check"
-
-[tasks."ci:sdk-test"]
-hide = true
-description = "Build and Test the Selected Native SDK"
-run = "{{vars.tools}} dokime_tools.ci.workflow sdk-test"
 
 [tasks."ci:sign-select"]
 hide = true
