@@ -24,7 +24,7 @@ use std::{
     env,
     error::Error,
     num::NonZeroUsize,
-    path::PathBuf,
+    path::Path,
     process::{self, Stdio},
     sync::Arc,
     time::{Duration, Instant, SystemTime},
@@ -36,6 +36,7 @@ use harmos_protocol::{
     model::PageRequest,
 };
 use harmos_runtime::plugin::grpc::Launches;
+use harmos_storage::bench_support::report;
 use prost::Message;
 use prost_types::Timestamp;
 use tokio::{
@@ -69,6 +70,8 @@ use scenario::{Measurement, Scenario};
 
 /* === Constants === */
 
+const LANGUAGES: [&str; 4] = ["rust", "python", "csharp", "cpp"];
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -97,8 +100,7 @@ struct Echo {
 
 impl Plugin {
     async fn start(channel: Channel, language: &str) -> BenchResult<Self> {
-        let executable = env::var_os(if language == "rust" { "DOKIME_BENCH_REFERENCE" } else { "DOKIME_BENCH_EXECUTABLE" })
-            .ok_or("Start SDK Bench: Supply the Built Reference Plugin Executable")?;
+        let executable = env::var_os(variable(language)).ok_or("Start SDK Bench: Supply the Built Plugin Executable")?;
         let mut command = Command::from(dokime_runtime::process::command(executable));
         if language == "python" {
             command.args(["-m", "thermal_example.plugin"]);
@@ -177,12 +179,40 @@ impl Plugin {
 
 #[tokio::main]
 async fn main() -> BenchResult<()> {
-    let language = env::var("DOKIME_BENCH_LANGUAGE").map_err(|_| "Measure SDK: Set DOKIME_BENCH_LANGUAGE")?;
-    let root = PathBuf::from(env::var("DOKIME_BENCH_ROOT")?);
+    report::adapter("dokime");
+    // The Thermal Plugin in Every SDK Whose Executable the Runner Built; Rust Is Also the Reference Catalog.
+    let filter = env::args().skip(1).find(|argument| !argument.starts_with('-'));
+    let languages = LANGUAGES
+        .into_iter()
+        .filter(|language| env::var_os(variable(language)).is_some())
+        .filter(|language| filter.as_deref().is_none_or(|filter| language.contains(filter) || filter.contains(language)))
+        .collect::<Vec<_>>();
+    if languages.is_empty() {
+        return Err("Measure Plugins: Build at Least One Thermal Plugin".into());
+    }
+    for language in languages {
+        let root = tempfile::tempdir()?;
+        for measurement in Box::pin(host(root.path(), language)).await? {
+            match measurement.value {
+                Some(value) => report::row(measurement.language.as_str(), measurement.metric, measurement.unit, value),
+                None => println!("Not Measured | {language} {} | {}", measurement.metric, measurement.reason.unwrap_or_default()),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The Environment Variable Naming One SDK's Thermal Plugin Executable.
+fn variable(language: &str) -> String {
+    format!("DOKIME_BENCH_{}", language.to_uppercase())
+}
+
+/// Serve a Fresh Host in `root` and Measure One SDK Against It.
+async fn host(root: &Path, language: &str) -> BenchResult<Vec<Measurement>> {
     let namespace = CredentialNamespace::new(format!("sdk-bench-{}", process::id()))?;
     let server = Box::pin(services::serve(
         "127.0.0.1:0".parse()?,
-        &root,
+        root,
         HostSettings {
             installation: None,
             credentials: namespace.clone(),
@@ -211,14 +241,14 @@ async fn main() -> BenchResult<()> {
     .await?;
     let endpoint = format!("http://{}", server.endpoint());
     let channel = Channel::from_shared(endpoint.clone())?.connect().await?;
-    let result = Box::pin(run(channel.clone(), &endpoint, &language)).await;
+    let result = Box::pin(run(channel.clone(), &endpoint, language)).await;
     let closed = server.close().await;
-    services::remove_credentials(&root, &namespace)?;
+    services::remove_credentials(root, &namespace)?;
     closed?;
     result
 }
 
-async fn run(channel: Channel, endpoint: &str, language: &str) -> BenchResult<()> {
+async fn run(channel: Channel, endpoint: &str, language: &str) -> BenchResult<Vec<Measurement>> {
     let reference = Plugin::start(channel.clone(), "rust").await?;
     let reference_catalog = scenario::catalog(
         reference
@@ -259,20 +289,12 @@ async fn run(channel: Channel, endpoint: &str, language: &str) -> BenchResult<()
             .ok_or("Inspect Plugin: Admit Its Declarations")?;
         scenario::guard(&reference_catalog, &scenario::catalog(declarations)?, language)?;
         let mut measurements = Vec::new();
-        measurements.push(Measurement::new(
-            language,
-            "start_to_ready",
-            "Start to Ready [ms]",
-            "ms",
-            scenario::percentile(&ready, 50),
-            None,
-        ));
+        measurements.push(Measurement::new(language, "start_to_ready", "ms", scenario::percentile(&ready, 50), None));
         let pid = plugin.child.id().ok_or("Read Plugin Memory: Keep Its Process Running")?;
         let idle = memory::resident(pid);
         measurements.push(Measurement::new(
             language,
-            "memory/idle",
-            "Memory [bytes]",
+            "memory.idle",
             "bytes",
             idle,
             idle.is_none().then(|| "Read Plugin Memory: Process Resident Memory Is Unavailable on This Platform".into()),
@@ -290,12 +312,8 @@ async fn run(channel: Channel, endpoint: &str, language: &str) -> BenchResult<()
             echo(channel.clone(), fingerprint.clone()).await?;
             latencies.push(started.elapsed().as_secs_f64() * 1e9);
         }
-        for (percentile, case, label) in [
-            (50, "round_trip/echo/p50", "Round Trip p50 [ns]"),
-            (95, "round_trip/echo/p95", "Round Trip p95 [ns]"),
-            (99, "round_trip/echo/p99", "Round Trip p99 [ns]"),
-        ] {
-            measurements.push(Measurement::new(language, case, label, "ns", scenario::percentile(&latencies, percentile), None));
+        for (percentile, case) in [(50, "round_trip.echo.p50"), (95, "round_trip.echo.p95"), (99, "round_trip.echo.p99")] {
+            measurements.push(Measurement::new(language, case, "ns", scenario::percentile(&latencies, percentile), None));
         }
         let started = Instant::now();
         let mut callers = JoinSet::new();
@@ -314,56 +332,26 @@ async fn run(channel: Channel, endpoint: &str, language: &str) -> BenchResult<()
         }
         measurements.push(Measurement::new(
             language,
-            "round_trip/echo_rate",
-            "Calls [calls/s]",
+            "round_trip.echo_rate",
             "calls/s",
             Some((scenario::CALLS * scenario::CONCURRENCY) as f64 / started.elapsed().as_secs_f64()),
             None,
         ));
         let scenario = Scenario::default();
         let (rate, loaded) = throughput(channel.clone(), endpoint, &scenario.channels, pid).await?;
+        measurements.push(Measurement::new(language, "throughput.channels_128_at_1khz", "samples/s", Some(rate), None));
         measurements.push(Measurement::new(
             language,
-            "throughput/channels_128_at_1khz",
-            "Throughput [samples/s]",
-            "samples/s",
-            Some(rate),
-            None,
-        ));
-        measurements.push(Measurement::new(
-            language,
-            "memory/loaded",
-            "Memory [bytes]",
+            "memory.loaded",
             "bytes",
             loaded,
             loaded.is_none().then(|| "Read Plugin Memory: Process Resident Memory Is Unavailable on This Platform".into()),
-        ));
-        measurements.push(Measurement::new(
-            language,
-            "throughput/ceiling",
-            "Throughput [samples/s]",
-            "samples/s",
-            None,
-            Some(format!(
-                "Count {} at {:?} ns: Provide Bounded Receipt-Time Counting; Samples.List Exceeded Its Read Deadline During the Sweep",
-                scenario.ceiling, scenario.intervals_ns
-            )),
         ));
         Ok::<_, Box<dyn Error + Send + Sync>>(measurements)
     }
     .await;
     plugin.close(channel).await?;
-    for measurement in measured? {
-        println!(
-            "SDK\t{}\t{}\t{}\t{}\t{}",
-            measurement.case,
-            measurement.unit,
-            measurement.value.map(|value| value.to_string()).unwrap_or_else(|| "not_measured".into()),
-            measurement.label,
-            measurement.reason.unwrap_or_default()
-        );
-    }
-    Ok(())
+    measured
 }
 
 async fn call<Q: Message + Default + Send + Sync + 'static, R: Message + Default + Send + Sync + 'static>(

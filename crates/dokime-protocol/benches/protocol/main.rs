@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{env, error::Error, fs, hint::black_box, path::PathBuf};
+use std::{env, error::Error, fs::OpenOptions, hint::black_box, io::Write};
 
 // Third Party Imports
 use criterion::Criterion;
@@ -122,25 +122,31 @@ fn main() -> Result<(), Box<dyn Error>> {
         ..Default::default()
     };
     let sizes = [
-        measure(&mut criterion, "protocol/evidence/records_128", records),
-        measure(&mut criterion, "protocol/samples/rows_1024", samples),
-        measure(&mut criterion, "protocol/plots/series_4_points_1024", frame),
-        measure(&mut criterion, "protocol/reports/response", report),
+        measure(&mut criterion, "evidence/records_128", records),
+        measure(&mut criterion, "samples/rows_1024", samples),
+        measure(&mut criterion, "plots/series_4_points_1024", frame),
+        measure(&mut criterion, "reports/response", report),
     ];
-    let home = PathBuf::from(env::var("CRITERION_HOME").map_err(|_| "Record Protocol Sizes: Run the Project Bench Task")?);
-    fs::create_dir_all(&home)?;
-    fs::write(home.join("encoded-sizes.json"), format!("{{{}}}", sizes.join(",")))?;
+    // Encoded Sizes Are Exact, So They Join The Criterion Timings As Shared Benchmark Rows.
+    let mut output = env::var_os("BENCH_OUTPUT").map(|path| OpenOptions::new().create(true).append(true).open(path)).transpose()?;
+    for (case, size) in sizes {
+        let row = format!(r#"{{"case":"{case}","metric":"encoded_size","unit":"bytes","value":{size}}}"#);
+        println!("BENCH {row}");
+        if let Some(output) = output.as_mut() {
+            writeln!(output, "{row}")?;
+        }
+    }
     criterion.final_summary();
     Ok(())
 }
 
-fn measure<T: Message + Default>(criterion: &mut Criterion, name: &str, message: T) -> String {
+fn measure<T: Message + Default>(criterion: &mut Criterion, name: &'static str, message: T) -> (&'static str, usize) {
     let encoded = message.encode_to_vec();
     criterion.bench_function(&format!("{name}/encode"), |bench| bench.iter(|| black_box(&message).encode_to_vec()));
     criterion.bench_function(&format!("{name}/decode"), |bench| {
         bench.iter(|| T::decode(black_box(encoded.as_slice())).expect("Decode the Encoded Protocol Fixture"))
     });
-    format!("\"{name}/size\":{}", encoded.len())
+    (name, encoded.len())
 }
 
 /* === Tests === */

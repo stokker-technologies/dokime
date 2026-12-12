@@ -9,9 +9,10 @@
 # === Package === #
 
 [package]
-name = "dokime-sdk-benches"
-description = "Shared SDK scenarios and product protocol measurements."
+name = "dokime-benches"
+description = "System benchmarks: the shared Harmos storage workloads and plugin scenarios on the Dokime adapter."
 autotests = false
+autobenches = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -27,13 +28,17 @@ publish = false
 
 [dependencies]
 # Local
-dokime = { path = "../rust" }
+dokime = { path = "../sdk/rust" }
+dokime-client-internal = { workspace = true }
+dokime-operations = { workspace = true }
 dokime-protocol = { workspace = true }
 dokime-runtime = { workspace = true }
+dokime-storage = { workspace = true }
 
 # Git
 harmos-protocol = { workspace = true }
 harmos-runtime = { workspace = true, features = ["grpc"] }
+harmos-storage = { workspace = true, features = ["testing"] }
 
 # Serialization
 prost = { workspace = true }
@@ -46,6 +51,19 @@ tokio = { workspace = true, features = ["process"] }
 # Networking
 tonic = { workspace = true, features = ["codegen", "transport"] }
 tonic-prost = { workspace = true }
+
+# Utilities
+sha2 = { workspace = true }
+
+# Storage
+rusqlite = { workspace = true }
+
+# Logging
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# Filesystem
+tempfile = { workspace = true }
 
 # Testing
 criterion = { workspace = true }
@@ -68,19 +86,19 @@ windows-sys = { workspace = true, features = [
 # === Test Targets === #
 
 [[test]]
-name = "sdk-bench-scenario"
-path = "system-sdk/tests.rs"
+name = "plugins-scenario"
+path = "plugins/tests.rs"
 
 # === Bench Targets === #
 
 [[bench]]
-name = "system-sdk"
-path = "system-sdk/main.rs"
+name = "storage"
+path = "storage/main.rs"
 harness = false
 
 [[bench]]
-name = "protocol"
-path = "protocol/main.rs"
+name = "plugins"
+path = "plugins/main.rs"
 harness = false
 
 # === Example Targets === #
