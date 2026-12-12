@@ -31,7 +31,7 @@ use crate::domain::telemetry::{
 use crate::settings;
 use crate::streams;
 use dokime::operations::Context;
-use dokime::plugin::{Collection, CollectionOutput, Plugin};
+use dokime::plugin::{Collection, CollectionOutput, PluginStream};
 use dokime::{Error, Result, setting_value};
 use harmos::plugin::Stream;
 
@@ -52,7 +52,7 @@ use harmos::plugin::Stream;
 /* === Public Functions === */
 
 /// Declare the Link, Scan and Latency Collections and Every Stream They Feed.
-pub fn catalog(plugin: Plugin, host: Arc<Host>) -> Result<Plugin> {
+pub fn catalog(host: Arc<Host>) -> Result<Vec<PluginStream>> {
     let link = Collection::operation({
         let host = host.clone();
         async move |transport, rows: CollectionOutput| {
@@ -114,7 +114,7 @@ pub fn catalog(plugin: Plugin, host: Arc<Host>) -> Result<Plugin> {
     .stream(Stream::<WifiLatency>::new(WifiLatency::STREAM).description(WifiLatency::LABEL))
     .stream(Stream::<WifiLoss>::new(WifiLoss::STREAM).description(WifiLoss::LABEL))
     .interval_setting(settings::WIFI_LATENCY_INTERVAL);
-    Ok(plugin.collection(link).collection(scan).collection(latency))
+    Ok(vec![link.into(), scan.into(), latency.into()])
 }
 
 /// Publish the Link Groups Whose Fields Were All Read; the Outcome Row Always.

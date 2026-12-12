@@ -74,32 +74,41 @@ fn main() -> Result<()> {
     } else {
         ("secret_reader", vec![declared("secrets.owned", None)])
     };
-    let template = Template::of::<()>()
-        .identifier("read")
-        .label("Read Secret")
-        .record(Record::<ReadResult>::new("read_result", "Secret Read"))
-        .parameters(Parameters {
+    let template = Template {
+        id: "read".into(),
+        label: "Read Secret".into(),
+        records: vec![Record::<ReadResult>::new("read_result", "Secret Read").into()],
+        parameters: TemplateParameters::of(Parameters {
             identifier: secrets[0].metadata.as_ref().unwrap().identifier.clone(),
-        })
-        .step(Step::new("Read Secret", read));
-    let plugin = Plugin::of::<()>("1.0.0")
-        .identifier(plugin)
-        .suite(Suite::of::<()>().identifier(format!("{plugin}.secrets")).label("Secret Reader").template(template));
-    secrets
-        .into_iter()
-        .fold(plugin, Plugin::secret)
-        .setting(SettingDeclaration {
-            minimum: None,
-            maximum: None,
-            name: "secrets.text".into(),
-            title: "Text Setting".into(),
-            description: String::new(),
-            default: Some(SettingValue {
-                value: Some(setting_value::Value::Text(String::new())),
-            }),
-            ..Default::default()
-        })
-        .run()
+        }),
+        steps: vec![Step::new("Read Secret", read)],
+        ..Template::of::<()>()
+    };
+    let suite = Suite {
+        id: format!("{plugin}.secrets"),
+        label: "Secret Reader".into(),
+        templates: vec![template],
+        ..Suite::of::<()>()
+    };
+    let text = SettingDeclaration {
+        minimum: None,
+        maximum: None,
+        name: "secrets.text".into(),
+        title: "Text Setting".into(),
+        description: String::new(),
+        default: Some(SettingValue {
+            value: Some(setting_value::Value::Text(String::new())),
+        }),
+        ..Default::default()
+    };
+    Plugin {
+        id: plugin.into(),
+        secrets,
+        settings: vec![text],
+        suites: vec![suite],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .run()
 }
 
 async fn read(ctx: &Context) -> Result<()> {

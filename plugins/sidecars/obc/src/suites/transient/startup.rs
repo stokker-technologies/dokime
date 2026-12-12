@@ -27,11 +27,12 @@ use crate::prompts::inspection::{CHECK, inspect};
 use crate::records::charger::{self, Completed, Initialized, Started};
 use crate::settings;
 use crate::streams::measurement;
-use crate::suites::{self, attach, parameters, read_supply, sample_count, supply, timing};
+use crate::suites::{self, attach, read_supply, sample_count, supply, timing};
 use dokime::documents::Document;
-use dokime::plugin::{Criterion, Record, Step, Template};
+use dokime::parameters::Flag;
+use dokime::plugin::{Criterion, Handler, Record, Step, Template};
 use dokime::templates::Context;
-use dokime::{Error, Parameter, Result, Severity};
+use dokime::{Error, Result, Severity};
 
 /* === Constants === */
 
@@ -76,40 +77,61 @@ pub fn checkpoint() -> Record<Checkpoint> {
 }
 
 pub fn template() -> Template {
-    let template = Template::of::<()>()
-        .identifier("startup")
-        .label("Start-Up Sequence")
-        .description("Measure the AC start-up inrush, inspect the charger, then observe settling.")
-        .tag("device")
-        .tag("startup");
-    let template = charger::catalog(template).prompt(crate::prompts::catalog().into_iter().next().expect("Inspection Prompt"));
-    let template = parameters(template, supply());
-    let template = parameters(template, timing("Observation Duration", 0.02));
-    let template = parameters(
-        template,
-        [
-            Parameter::flag("emit_artifact", "Attach Measurement Summary").default(true).build(),
-            Parameter::flag("attach_reference", "Attach reference.png From the Image Directory").default(false).build(),
-            Parameter::flag("realtime", "Pace Samples in Real Time").default(false).build(),
-            Parameter::flag("continuous", "Observe Until Stopped").default(false).build(),
+    let options = [
+        Flag {
+            default: Some(true),
+            ..Flag::new("emit_artifact", "Attach Measurement Summary")
+        },
+        Flag {
+            default: Some(false),
+            ..Flag::new("attach_reference", "Attach reference.png From the Image Directory")
+        },
+        Flag {
+            default: Some(false),
+            ..Flag::new("realtime", "Pace Samples in Real Time")
+        },
+        Flag {
+            default: Some(false),
+            ..Flag::new("continuous", "Observe Until Stopped")
+        },
+    ];
+    Template {
+        id: "startup".into(),
+        label: "Start-Up Sequence".into(),
+        description: "Measure the AC start-up inrush, inspect the charger, then observe settling.".into(),
+        tags: vec!["device".into(), "startup".into()],
+        parameters: supply().into_iter().chain(timing("Observation Duration", 0.02)).chain(options.map(Into::into)).collect(),
+        records: charger::catalog().into_iter().chain([checkpoint().into()]).collect(),
+        prompts: crate::prompts::catalog().into(),
+        streams: vec![measurement::catalog()],
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "setup".into(),
+                ..Step::new("Initialize and Start Charger", setup)
+            },
+            Step {
+                id: "inrush".into(),
+                ..Step::new("Measure Start-Up Inrush", inrush)
+            },
+            Step {
+                id: "inspection".into(),
+                ..Step::new("Inspect Powered Charger", inspection)
+            },
+            Step {
+                id: "settle".into(),
+                ..Step::new("Observe Settling and Attach Evidence", settle)
+            },
         ],
-    );
-    measurement::catalog(
-        template
-            .initialize(initialize)
-            .record(checkpoint())
-            .step(Step::new("Initialize and Start Charger", setup).identifier("setup"))
-            .step(Step::new("Measure Start-Up Inrush", inrush).identifier("inrush"))
-            .step(Step::new("Inspect Powered Charger", inspection).identifier("inspection"))
-            .step(Step::new("Observe Settling and Attach Evidence", settle).identifier("settle"))
-            .criterion(
-                Criterion::new("Start-Up Trace and Operator Inspection", accepted)
-                    .identifier("acceptance")
-                    .description("Passed once the trace is unfaulted and, for a bounded run, the operator accepted it."),
-            )
-            .cleanup(cleanup)
-            .document(document()),
-    )
+        criteria: vec![Criterion {
+            id: "acceptance".into(),
+            description: "Passed once the trace is unfaulted and, for a bounded run, the operator accepted it.".into(),
+            ..Criterion::new("Start-Up Trace and Operator Inspection", accepted)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![document().into()],
+        ..Template::of::<()>()
+    }
 }
 
 pub fn document() -> Document {

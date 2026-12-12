@@ -167,7 +167,7 @@ PromptDeclaration::PromptDeclaration(string name, Prompt value, optional<string>
 }
 Case::Case(shared_ptr<const detail::Bindings> bindings, const vector<Step> &steps, const vector<Criterion> &criteria)
     : bindings_(move(bindings)), steps_(steps), criteria_(criteria) {}
-Case &Case::step(const Step &step, string label, optional<string> identifier) {
+void Case::step(const Step &step, string label, optional<string> identifier) {
   const auto declared = find_if(steps_.begin(), steps_.end(), [&](const Step &value) {
     return value.key == step.key;
   });
@@ -182,9 +182,8 @@ Case &Case::step(const Step &step, string label, optional<string> identifier) {
   *value->mutable_metadata() = metadata(identity, move(label));
   value->set_operation(operation);
   value->set_repeatable(declared->repeatable);
-  return *this;
 }
-Case &Case::criterion(const Criterion &criterion, string label, optional<string> identifier) {
+void Case::criterion(const Criterion &criterion, string label, optional<string> identifier) {
   const auto declared = find_if(criteria_.begin(), criteria_.end(), [&](const Criterion &value) {
     return value.key == criterion.key;
   });
@@ -198,7 +197,6 @@ Case &Case::criterion(const Criterion &criterion, string label, optional<string>
   auto *value = message.add_criteria();
   *value->mutable_metadata() = metadata(identity, move(label));
   value->set_operation(operation);
-  return *this;
 }
 } // namespace dokime::templates
 namespace dokime {
@@ -227,15 +225,28 @@ templates::Context Plugin::execution_context(harmos::plugin::Context &transport,
   }
   return templates::Context(transport, request.test_case(), move(item), move(resources), move(bindings), move(plugin));
 }
-Plugin::Plugin(string identifier, string version, vector<Suite> suites)
+Plugin::Plugin(string identifier, string version, PluginContents contents)
     : identifier_(identifier), version_(version), plugin_(make_shared<dokime::detail::PluginState>()),
-      native_(move(identifier), move(version)), executions_(make_shared<templates::detail::Executions>()) {
+      native_(move(identifier), move(version)), secrets_(move(contents.secrets)),
+      executions_(make_shared<templates::detail::Executions>()) {
   plugin_->plugin = this;
   context_operations();
-  for (auto &suite : suites)
+  for (const auto &lane : contents.lanes)
+    native_.lane(lane);
+  if (contents.failure)
+    native_.failure_mapper(move(contents.failure));
+  for (const auto &resource : contents.resources)
+    resource.apply(*this);
+  for (const auto &settings : contents.settings)
+    settings.apply(*this);
+  for (const auto &record : contents.records)
+    record.apply(*this);
+  for (auto &suite : contents.suites)
     this->suite(move(suite));
+  for (const auto &operation : contents.operations)
+    operation.apply(*this);
 }
-Plugin &Plugin::suite(Suite suite) {
+void Plugin::suite(Suite suite) {
   const auto suite_id = build_identifier(suite.name, suite.identifier, {}, true);
   for (const auto &existing : suites_.suites())
     if (existing.metadata().identifier() == suite_id)
@@ -427,7 +438,6 @@ Plugin &Plugin::suite(Suite suite) {
     *declaration.add_templates() = move(definition);
   }
   *suites_.add_suites() = move(declaration);
-  return *this;
 }
 Plugin &Plugin::context_operations() {
   Registrar registrar(native_);
@@ -498,10 +508,6 @@ harmos::plugin::Plugin Plugin::compose() const {
   if (secrets_.secrets_size())
     registrar.add(Contribution{secrets_});
   return result;
-}
-Plugin &Plugin::secrets(SecretsDeclarations secrets) {
-  secrets_ = move(secrets);
-  return *this;
 }
 Declarations Plugin::declarations() const {
   return compose().declarations();

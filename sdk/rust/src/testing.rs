@@ -33,7 +33,7 @@ use crate::context::{Execution, Local, LocalHost};
 use crate::operation::FutureResult;
 use crate::plugin::Window;
 use crate::stream::Sampler;
-use crate::template::Parts;
+use crate::template::{Parts, TemplateParameters};
 use crate::wire::host::evidence::{
     CapturedRecord, LogsAppendRequest, LogsAppendResponse, RecordsAppendRequest, RecordsAppendResponse, RecordsListRequest,
     RecordsListResponse,
@@ -60,11 +60,16 @@ const CANCEL: &str = "cancel";
 /* === Structs === */
 
 /// Run One Template In-Process Against an In-Memory Host With a Controlled Clock.
+///
+/// Fields left at their defaults run the template's declared parameter defaults, answer every
+/// prompt with its first non-cancel action and start the clock at zero.
 pub struct Harness {
-    selected: Result<Selected>,
-    parameters: HashMap<String, Value>,
-    answers: HashMap<String, Answer>,
-    origin_ns: i64,
+    pub plugin: Plugin,
+    pub template: String,
+    /// Overrides for declared parameter defaults.
+    pub parameters: TemplateParameters,
+    pub answers: Vec<Answer>,
+    pub start: Timestamp,
 }
 
 /// What One Harness Run Captured; Nothing Outlives the Report.
@@ -116,8 +121,15 @@ pub(crate) struct Selected {
     pub samplers: Vec<Sampler>,
 }
 
+/// A scripted answer to one prompt type.
+pub struct Answer {
+    pub prompt: String,
+    pub action: String,
+    pub values: HashMap<String, Value>,
+}
+
 #[derive(Clone)]
-struct Answer {
+struct Reply {
     action: String,
     values: HashMap<String, Value>,
 }
@@ -144,7 +156,7 @@ struct Memory {
     execution: Arc<Execution>,
     requirements: Vec<&'static str>,
     prompts: Vec<crate::wire::model::Prompt>,
-    answers: HashMap<String, Answer>,
+    answers: HashMap<String, Reply>,
     observers: Vec<(Sampler, i64)>,
     state: Mutex<State>,
 }
@@ -169,45 +181,25 @@ struct State {
 
 /* === Implementations === */
 
-impl Harness {
-    pub fn new(plugin: Plugin, template: &str) -> Self {
+impl Answer {
+    pub fn new(prompt: impl Into<String>, action: impl Into<String>) -> Self {
         Self {
-            selected: plugin.into_testing(template),
-            parameters: HashMap::new(),
-            answers: HashMap::new(),
-            origin_ns: 0,
+            prompt: prompt.into(),
+            action: action.into(),
+            values: HashMap::new(),
         }
     }
-    /// Override Declared Defaults With Every Field of a Typed Parameters Value.
-    pub fn parameters<T: crate::Message>(mut self, values: T) -> Self {
-        match crate::data::parameters(values) {
-            Ok(parameters) => {
-                for parameter in parameters {
-                    let name = parameter.metadata.map(|metadata| metadata.identifier).unwrap_or_default();
-                    if let Some(value) = literal(parameter.expression) {
-                        self.parameters.insert(name, value);
-                    }
-                }
-            }
-            Err(error) => self.selected = Err(error),
+}
+
+impl Harness {
+    pub fn new(plugin: Plugin, template: impl Into<String>) -> Self {
+        Self {
+            plugin,
+            template: template.into(),
+            parameters: TemplateParameters::default(),
+            answers: Vec::new(),
+            start: Timestamp::default(),
         }
-        self
-    }
-    pub fn parameter(mut self, name: impl Into<String>, value: Value) -> Self {
-        self.parameters.insert(name.into(), value);
-        self
-    }
-    /// Answer a Prompt Type; Unanswered Declared Prompts Take Their First Non-Cancel Action.
-    pub fn answer(self, prompt_type: impl Into<String>, action: impl Into<String>) -> Self {
-        self.answer_with(prompt_type, action, HashMap::new())
-    }
-    pub fn answer_with(mut self, prompt_type: impl Into<String>, action: impl Into<String>, values: HashMap<String, Value>) -> Self {
-        self.answers.insert(prompt_type.into(), Answer { action: action.into(), values });
-        self
-    }
-    pub fn starting_at(mut self, at: Timestamp) -> Self {
-        self.origin_ns = at.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(at.nanos));
-        self
     }
 
     /// Materialize, Initialize, Run Each Step and Criterion, Then Clean Up, Like the Host.
@@ -219,7 +211,28 @@ impl Harness {
             prompts,
             requirements,
             samplers,
-        } = self.selected?;
+        } = self.plugin.assemble().into_testing(&self.template)?;
+        let mut overrides = HashMap::new();
+        for parameter in self.parameters.into_parameters()? {
+            let name = parameter.metadata.map(|metadata| metadata.identifier).unwrap_or_default();
+            let value =
+                literal(parameter.expression).ok_or_else(|| Error::Invalid(format!("Test Template: Give Parameter {name} a Value")))?;
+            overrides.insert(name, value);
+        }
+        let answers = self
+            .answers
+            .into_iter()
+            .map(|answer| {
+                (
+                    answer.prompt,
+                    Reply {
+                        action: answer.action,
+                        values: answer.values,
+                    },
+                )
+            })
+            .collect();
+        let origin_ns = self.start.seconds.saturating_mul(1_000_000_000).saturating_add(i64::from(self.start.nanos));
         let Parts {
             definition,
             case,
@@ -237,14 +250,14 @@ impl Harness {
         let mut resolved = HashMap::new();
         for parameter in &definition.parameters {
             let name = parameter.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
-            let value = match self.parameters.get(&name) {
+            let value = match overrides.get(&name) {
                 Some(value) => value.clone(),
                 None => literal(parameter.expression.clone())
-                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Harness::parameter")))?,
+                    .ok_or_else(|| Error::Invalid(format!("Test Template: Supply Parameter {name} With Harness::parameters")))?,
             };
             resolved.insert(name, value);
         }
-        if let Some(unknown) = self.parameters.keys().find(|name| !resolved.contains_key(*name)) {
+        if let Some(unknown) = overrides.keys().find(|name| !resolved.contains_key(*name)) {
             return Err(Error::Invalid(format!("Test Template: Remove Undeclared Parameter {unknown}")));
         }
         let mut case = case;
@@ -271,7 +284,7 @@ impl Harness {
             })),
         };
         let execution = Execution::new(case.clone(), origin);
-        let due_ns = observers.iter().map(|(_, interval_ns)| self.origin_ns.saturating_add(*interval_ns)).collect();
+        let due_ns = observers.iter().map(|(_, interval_ns)| origin_ns.saturating_add(*interval_ns)).collect();
         let sequences = vec![0; observers.len()];
         let host = Arc::new_cyclic(|me| Memory {
             plugin_state,
@@ -279,10 +292,10 @@ impl Harness {
             execution: execution.clone(),
             requirements,
             prompts,
-            answers: self.answers,
+            answers,
             observers,
             state: Mutex::new(State {
-                now_ns: self.origin_ns,
+                now_ns: origin_ns,
                 sequences,
                 due_ns,
                 ..State::default()
@@ -604,7 +617,7 @@ impl Memory {
                         .get(identity)
                         .cloned()
                         .or_else(|| {
-                            definition.actions.first().map(|action| Answer {
+                            definition.actions.first().map(|action| Reply {
                                 action: action.identifier.clone(),
                                 values: HashMap::new(),
                             })
@@ -680,7 +693,7 @@ impl Memory {
         }
     }
 
-    fn respond(&self, prompt_type: &str) -> Result<Answer> {
+    fn respond(&self, prompt_type: &str) -> Result<Reply> {
         if let Some(answer) = self.answers.get(prompt_type) {
             return Ok(answer.clone());
         }
@@ -689,7 +702,7 @@ impl Memory {
             .filter(|prompt| prompt.metadata.as_ref().is_some_and(|metadata| metadata.identifier == prompt_type))
             .flat_map(|prompt| prompt.actions.iter())
             .find(|action| action.identifier != CANCEL)
-            .map(|action| Answer {
+            .map(|action| Reply {
                 action: action.identifier.clone(),
                 values: HashMap::new(),
             })
@@ -802,7 +815,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::Harness;
-    use crate::templates::{Context, Step, Template};
+    use crate::templates::{Context, Handler, Step, Template};
     use crate::{Classification, Error, Plugin, Result, Suite, Termination};
 
     #[tokio::test]
@@ -810,25 +823,34 @@ mod tests {
         for cancelled in [false, true] {
             let observed = Arc::new(Mutex::new(Vec::new()));
             let cleanup_observed = observed.clone();
-            let template = Template::of::<()>()
-                .identifier("partial")
-                .initialize(async move |context: &Context| {
+            let template = Template {
+                id: "partial".into(),
+                initialize: Some(Handler::new(async move |context: &Context| {
                     context.set(37_u32);
                     if cancelled {
                         return Err(Error::failure(Classification::Cancelled, "cancelled", "Initialization Cancelled", "Run Again"));
                     }
                     Err(Error::Invalid("Initialize: Connect the Device".into()))
-                })
-                .step(
-                    Step::new("Unreachable", async |_: &Context| panic!("A Failed Initialization Cannot Run Steps"))
-                        .identifier("unreachable"),
-                )
-                .cleanup(async move |context: &Context| {
+                })),
+                steps: vec![Step {
+                    id: "unreachable".into(),
+                    ..Step::new("Unreachable", async |_: &Context| panic!("A Failed Initialization Cannot Run Steps"))
+                }],
+                cleanup: Some(Handler::new(async move |context: &Context| {
                     cleanup_observed.lock().unwrap().push((*context.get::<u32>()?, context.termination()));
                     Ok(())
-                });
-            let plugin =
-                Plugin::of::<()>("1.0.0").identifier("fixture").suite(Suite::of::<()>().identifier("fixture.fixture").template(template));
+                })),
+                ..Template::of::<()>()
+            };
+            let plugin = Plugin {
+                id: "fixture".into(),
+                suites: vec![Suite {
+                    id: "fixture.fixture".into(),
+                    templates: vec![template],
+                    ..Suite::of::<()>()
+                }],
+                ..Plugin::of::<()>("1.0.0")
+            };
             let report = Harness::new(plugin, "fixture.fixture.partial").run().await?;
             let termination = if cancelled { Termination::Cancelled } else { Termination::Failed };
             assert_eq!(report.termination(), termination);

@@ -89,14 +89,16 @@ impl Drop for Device {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let template = Template::of::<()>()
-        .identifier("case")
-        .label("Resource Lifetime")
-        .initialize(async |ctx: &Context| {
+    let template = Template {
+        id: "case".into(),
+        label: "Resource Lifetime".into(),
+        initialize: Some(Handler::new(async |ctx: &Context| {
             ctx.set(Device(ctx.plugin::<Signals>()?.dropped.clone()));
             Ok(())
-        })
-        .uses_observer::<StateObserver>();
+        })),
+        streams: vec![TemplateStream::observer::<StateObserver>()],
+        ..Template::of::<()>()
+    };
     let ready = Operation::new("resources.observer_ready", dokime::Visibility::Protected, async |ctx: &operations::Context, _: ()| {
         ctx.plugin::<Signals>()?.entered.notified().await;
         Ok(())
@@ -105,14 +107,21 @@ fn main() -> Result<()> {
         ctx.plugin::<Signals>()?.released.notify_one();
         Ok(())
     });
-    Plugin::of::<()>("1.0.0")
-        .identifier("resources")
-        .state(Signals::default())
-        .observer::<StateObserver>()
-        .suite(Suite::of::<()>().identifier("resources.resources").label("Resources").template(template))
-        .operation(ready)
-        .operation(release)
-        .run()
+    let suite = Suite {
+        id: "resources.resources".into(),
+        label: "Resources".into(),
+        templates: vec![template],
+        ..Suite::of::<()>()
+    };
+    Plugin {
+        id: "resources".into(),
+        state: State::new(Signals::default()),
+        streams: vec![PluginStream::observer::<StateObserver>()],
+        suites: vec![suite],
+        operations: vec![ready, release],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .run()
 }
 
 /* === Tests === */

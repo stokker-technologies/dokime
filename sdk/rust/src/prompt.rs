@@ -30,8 +30,22 @@ use crate::{AnswerRule, EvidenceCondition, Metadata, PromptAction, PromptArchety
 
 /* === Structs === */
 
-#[derive(Clone)]
+/// An operator prompt; compose it with `..Prompt::new(id, label, message)`.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Prompt {
+    pub id: String,
+    pub label: String,
+    pub message: String,
+    pub archetype: PromptArchetype,
+    pub fields: Vec<PromptField>,
+    pub actions: Vec<PromptAction>,
+    pub rules: Vec<AnswerRule>,
+    pub condition: Option<EvidenceCondition>,
+}
+
+/// A prompt as asked during an execution: a declared template prompt, or an ad hoc question.
+#[derive(Clone)]
+pub struct Question {
     pub(crate) definition: model::Prompt,
     pub(crate) declared: bool,
 }
@@ -42,71 +56,69 @@ pub struct Prompt {
 
 /* === Implementations === */
 
-impl From<&str> for Prompt {
-    fn from(text: &str) -> Self {
-        let mut prompt = Self::new("question", text, text).archetype(PromptArchetype::Choice).action("0", "OK");
-        prompt.declared = false;
-        prompt
-    }
-}
-
-impl From<&Prompt> for Prompt {
-    fn from(prompt: &Prompt) -> Self {
-        prompt.clone()
-    }
-}
-
 impl Prompt {
     pub fn of<H: Fn() -> Self>(_: H, label: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(crate::authoring::code_name::<H>(false), label, message)
     }
 
-    pub fn new(identifier: impl Into<String>, label: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn new(id: impl Into<String>, label: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
-            declared: true,
-            definition: model::Prompt {
-                metadata: Some(Metadata {
-                    identifier: identifier.into(),
-                    label: label.into(),
-                    description: String::new(),
-                    ..Default::default()
-                }),
-                message: message.into(),
-                ..Default::default()
-            },
+            id: id.into(),
+            label: label.into(),
+            message: message.into(),
+            ..Self::default()
         }
     }
-    pub fn field(mut self, field: PromptField) -> Self {
-        self.definition.fields.push(field);
-        self
-    }
-    pub fn action(mut self, identifier: impl Into<String>, label: impl Into<String>) -> Self {
-        self.definition.actions.push(PromptAction {
-            identifier: identifier.into(),
-            label: label.into(),
+}
+
+impl From<Prompt> for model::Prompt {
+    fn from(prompt: Prompt) -> Self {
+        Self {
+            metadata: Some(Metadata {
+                identifier: prompt.id,
+                label: prompt.label,
+                ..Default::default()
+            }),
+            message: prompt.message,
+            archetype: prompt.archetype as i32,
+            fields: prompt.fields,
+            actions: prompt.actions,
+            rules: prompt.rules,
+            condition: prompt.condition,
             ..Default::default()
-        });
-        self
+        }
     }
-    pub fn archetype(mut self, archetype: PromptArchetype) -> Self {
-        self.definition.archetype = archetype as i32;
-        self
+}
+
+impl From<Prompt> for Question {
+    fn from(prompt: Prompt) -> Self {
+        Self {
+            definition: prompt.into(),
+            declared: true,
+        }
     }
-    pub fn rule(mut self, rule: AnswerRule) -> Self {
-        self.definition.rules.push(rule);
-        self
+}
+
+impl From<&Prompt> for Question {
+    fn from(prompt: &Prompt) -> Self {
+        prompt.clone().into()
     }
-    pub fn condition(mut self, condition: EvidenceCondition) -> Self {
-        self.definition.condition = Some(condition);
-        self
-    }
-    pub fn into_message(self) -> model::Prompt {
-        self.definition
+}
+
+impl From<&str> for Question {
+    fn from(text: &str) -> Self {
+        let prompt = Prompt {
+            archetype: PromptArchetype::Choice,
+            actions: vec![PromptAction::new("0", "OK")],
+            ..Prompt::new("question", text, text)
+        };
+        Self {
+            definition: prompt.into(),
+            declared: false,
+        }
     }
 }
 
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-/* === Tests === */

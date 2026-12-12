@@ -25,7 +25,8 @@ use crate::records::charger;
 use crate::{settings, suites};
 use dokime::documents::Document;
 use dokime::operations;
-use dokime::plugin::{Criterion, Sampling, Step, Template, Window, WindowObserver};
+use dokime::parameters::{Count, Number};
+use dokime::plugin::{Criterion, Handler, Sampling, Step, Template, TemplateStream, Window, WindowObserver};
 use dokime::templates::Context;
 use dokime::{Parameter, Result};
 
@@ -92,22 +93,44 @@ impl WindowObserver for ComputationObserver {
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    charger::catalog(
-        Template::of::<()>()
-            .identifier("observers")
-            .label("Heavy Observers")
-            .parameter(Parameter::number("duration_s", "Capture Duration").unit("s").default(0.25).range(0.001..=100.0))
-            .parameter(Parameter::count("iterations", "Iterations per Sample").default(4096_u64).range(1.0..=65536.0))
-            .initialize(initialize)
-            .step(Step::new("Capture Observer Output", capture).identifier("capture"))
-            .criterion(Criterion::new("Observer Output Captured", captured).identifier("captured"))
-            .cleanup(cleanup)
-            .uses_observer::<ComputationObserver>()
-            .document(Document {
+    let duration = Number {
+        unit: "s".into(),
+        default: Some(0.25),
+        min: Some(0.001),
+        max: Some(100.0),
+        ..Number::new("duration_s", "Capture Duration")
+    };
+    let iterations = Count {
+        default: Some(4096),
+        min: Some(1.0),
+        max: Some(65536.0),
+        ..Count::new("iterations", "Iterations per Sample")
+    };
+    Template {
+        id: "observers".into(),
+        label: "Heavy Observers".into(),
+        parameters: [Parameter::from(duration), iterations.into()].into_iter().collect(),
+        records: charger::catalog(),
+        streams: vec![TemplateStream::observer::<ComputationObserver>()],
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![Step {
+            id: "capture".into(),
+            ..Step::new("Capture Observer Output", capture)
+        }],
+        criteria: vec![Criterion {
+            id: "captured".into(),
+            ..Criterion::new("Observer Output Captured", captured)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![
+            Document {
                 id: format!("{TEMPLATE}.report"),
                 ..Document::new("Heavy Observers")
-            }),
-    )
+            }
+            .into(),
+        ],
+        ..Template::of::<()>()
+    }
 }
 async fn initialize(ctx: &Context) -> Result<()> {
     ctx.set(Iterations(ctx.parameter("iterations")?));

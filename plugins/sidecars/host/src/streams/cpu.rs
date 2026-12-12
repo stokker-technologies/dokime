@@ -31,7 +31,7 @@ use crate::collectors::cpu::sampling::Sampler;
 use crate::domain::telemetry::{LoadFlopsControl, LoadPercentControl};
 use crate::settings::{self, CpuLoad};
 use dokime::operations::{Context, Operation};
-use dokime::plugin::{Plugin, Publisher, Stream};
+use dokime::plugin::{PluginStream, Producer, Publisher, Stream};
 use dokime::{Error, Result, Visibility};
 
 /* === Constants === */
@@ -65,16 +65,26 @@ pub struct LoadRead {}
 /* === Public Functions === */
 
 /// Declare the Load Control Stream and the Public CPU Load Operations.
-pub fn catalog(plugin: Plugin) -> Result<Plugin> {
-    let percent = Stream::<LoadPercentControl>::new(LoadPercentControl::STREAM, LoadPercentControl::LABEL).publish_on(publish_percent);
-    let flops = Stream::<LoadFlopsControl>::new(LoadFlopsControl::STREAM, LoadFlopsControl::LABEL).publish_on(publish_flops);
-    let load = Operation::new(LOAD, Visibility::Public, read)
-        .policy(settings::policy(LOAD_BUDGET, Duration::ZERO))
-        .description("Report the Calibrated CPU Capacity, Current Utilization and Their Product.");
-    let load_hold = Operation::new(LOAD_HOLD, Visibility::Public, load_hold)
-        .policy(settings::policy(HOLD_BUDGET, settings::CPU_LOAD_CANCELLATION_GRACE))
-        .description("Hold a CPU Utilization or Throughput Target Until Cancelled, Publishing Each Controller Period.");
-    Ok(plugin.stream(percent).stream(flops).operation(load).operation(load_hold))
+pub fn catalog() -> Result<(Vec<PluginStream>, Vec<Operation>)> {
+    let percent = Stream {
+        producer: Some(Producer::new(publish_percent)),
+        ..Stream::<LoadPercentControl>::new(LoadPercentControl::STREAM, LoadPercentControl::LABEL)
+    };
+    let flops = Stream {
+        producer: Some(Producer::new(publish_flops)),
+        ..Stream::<LoadFlopsControl>::new(LoadFlopsControl::STREAM, LoadFlopsControl::LABEL)
+    };
+    let load = Operation {
+        policy: Some(settings::policy(LOAD_BUDGET, Duration::ZERO)),
+        description: "Report the Calibrated CPU Capacity, Current Utilization and Their Product.".into(),
+        ..Operation::new(LOAD, Visibility::Public, read)
+    };
+    let load_hold = Operation {
+        policy: Some(settings::policy(HOLD_BUDGET, settings::CPU_LOAD_CANCELLATION_GRACE)),
+        description: "Hold a CPU Utilization or Throughput Target Until Cancelled, Publishing Each Controller Period.".into(),
+        ..Operation::new(LOAD_HOLD, Visibility::Public, load_hold)
+    };
+    Ok((vec![percent.into(), flops.into()], vec![load, load_hold]))
 }
 
 /* === Private Functions === */

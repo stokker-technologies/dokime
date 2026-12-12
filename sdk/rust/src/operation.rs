@@ -35,24 +35,33 @@ use crate::{Error, Lane, Message, Payload, Result, context, context::Executions,
 /* === Type Aliases === */
 
 pub(crate) type FutureResult<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + 'a>>;
-pub(crate) type Action<T> = Arc<dyn Handler<T>>;
+pub(crate) type Action<T> = Handler<T>;
 
 /* === Structs === */
 
 // An Ordinary Plugin Operation Composed by Value.
+/// A plugin operation; compose it with `..Operation::new(identifier, visibility, handler)`.
 pub struct Operation {
-    policy: Option<OperationPolicy>,
-    register: Box<dyn FnOnce(Executions) -> plugin::Operation + Send>,
-    configure: Vec<Box<dyn FnOnce(plugin::Operation) -> plugin::Operation + Send>>,
+    pub handler: Wired,
+    pub description: String,
+    pub lane: Option<Lane>,
+    pub replay_safe: bool,
+    pub policy: Option<OperationPolicy>,
 }
 
+/// An operation's typed handler, bound to the plugin's executions when it registers.
+pub struct Wired(Box<dyn FnOnce(Executions) -> plugin::Operation + Send>);
+
 struct Function<H>(H);
+
+/// A template lifecycle, step or criterion handler.
+pub struct Handler<T>(Arc<dyn Execute<T>>);
 
 /* === Enums === */
 
 /* === Traits === */
 
-pub(crate) trait Handler<T>: Send + Sync {
+trait Execute<T>: Send + Sync {
     fn execute<'a>(&'a self, context: &'a Context) -> FutureResult<'a, T>;
 }
 
@@ -67,44 +76,33 @@ impl Operation {
     {
         let identifier = identifier.into();
         Self {
-            policy: None,
-            register: Box::new(move |executions| {
+            handler: Wired(Box::new(move |executions| {
                 wire(identifier, visibility, async move |transport: &plugin::Context, request: Q::Message| {
                     let context = operations::Context::invocation(transport, &executions)?;
                     let response = handler(&context, Q::from_message(request)).await?;
                     Ok(response.into_message())
                 })
-            }),
-            configure: Vec::new(),
+            })),
+            description: String::new(),
+            lane: None,
+            replay_safe: false,
+            policy: None,
         }
-    }
-    pub fn lane(self, lane: &Lane) -> Self {
-        let lane = lane.clone();
-        self.configure(move |operation| operation.lane(&lane))
-    }
-    pub fn replay_safe(self) -> Self {
-        self.configure(|operation| operation.replay_safe())
-    }
-    pub fn policy(mut self, policy: OperationPolicy) -> Self {
-        self.policy = Some(policy);
-        self
-    }
-    pub fn description(self, description: impl Into<String>) -> Self {
-        let description = description.into();
-        self.configure(move |operation| operation.description(description))
-    }
-    fn configure(mut self, configure: impl FnOnce(plugin::Operation) -> plugin::Operation + Send + 'static) -> Self {
-        self.configure.push(Box::new(configure));
-        self
     }
     pub(crate) fn registration(self) -> Result<Registration> {
         if let Some(policy) = &self.policy {
             validate_policy(policy)?;
         }
         Ok(Box::new(move |plugin, executions, _| {
-            let mut operation = (self.register)(executions);
-            for configure in self.configure {
-                operation = configure(operation);
+            let mut operation = (self.handler.0)(executions);
+            if !self.description.is_empty() {
+                operation = operation.description(self.description);
+            }
+            if let Some(lane) = &self.lane {
+                operation = operation.lane(lane);
+            }
+            if self.replay_safe {
+                operation = operation.replay_safe();
             }
             if let Some(policy) = self.policy {
                 operation = operation.policy(policy);
@@ -114,7 +112,7 @@ impl Operation {
     }
 }
 
-impl<T, H> Handler<T> for Function<H>
+impl<T, H> Execute<T> for Function<H>
 where
     H: for<'a> AsyncFn(&'a Context) -> Result<T> + Send + Sync + 'static,
 {
@@ -123,13 +121,31 @@ where
     }
 }
 
+impl<T: 'static> Handler<T> {
+    pub fn new<H>(handler: H) -> Self
+    where
+        H: for<'a> AsyncFn(&'a Context) -> Result<T> + Send + Sync + 'static,
+    {
+        Self(Arc::new(Function(handler)))
+    }
+    pub(crate) fn execute<'a>(&'a self, context: &'a Context) -> FutureResult<'a, T> {
+        self.0.execute(context)
+    }
+}
+
+impl<T> Clone for Handler<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
 /* === Public Functions === */
 
-pub(crate) fn action<T, H>(handler: H) -> Action<T>
+pub(crate) fn action<T: 'static, H>(handler: H) -> Action<T>
 where
     H: for<'a> AsyncFn(&'a Context) -> Result<T> + Send + Sync + 'static,
 {
-    Arc::new(Function(handler))
+    Handler::new(handler)
 }
 
 pub(crate) fn wire<Q, R, H>(identifier: impl Into<String>, visibility: Visibility, handler: H) -> plugin::Operation

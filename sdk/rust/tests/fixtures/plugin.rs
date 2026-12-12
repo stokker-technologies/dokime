@@ -20,8 +20,8 @@
 // Third Party Imports
 
 // Local Imports
-use dokime::Plugin;
 use dokime::operations::{Context, Operation};
+use dokime::plugin::{Plugin, State};
 use dokime::{Result, Visibility};
 
 /* === Constants === */
@@ -54,8 +54,12 @@ fn main() -> Result<()> {
         }
         Ok(request)
     });
-    let plugin = Plugin::of::<ExamplePlugin>("0.1.0").state(ExamplePlugin { greeting: "Ready".into() }).operation(ping);
-    plugin.run()
+    Plugin {
+        state: State::new(ExamplePlugin { greeting: "Ready".into() }),
+        operations: vec![ping],
+        ..Plugin::of::<ExamplePlugin>("0.1.0")
+    }
+    .run()
 }
 
 /* === Tests === */

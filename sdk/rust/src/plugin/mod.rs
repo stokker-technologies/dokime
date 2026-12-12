@@ -21,11 +21,12 @@ mod types;
 /* === Re-Exports === */
 
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
-pub use crate::prompt::Prompt;
+pub use crate::operation::Handler;
+pub use crate::prompt::{Prompt, Question};
 pub use crate::record::Record;
-pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
+pub use crate::stream::{Observer, Producer, Sampling, Stream, WindowObserver};
 pub use crate::suite::Suite;
-pub use crate::template::{Criterion, Step, Template};
+pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateRecord, TemplateStream};
 pub use ::harmos::plugin::{Collection, CollectionOutput, Publisher, Window};
 pub use types::*;
 include!("host_exports.rs");
@@ -70,7 +71,7 @@ use crate::{authoring, client, configuration, follow};
 /* === Type Aliases === */
 
 /// Maps a Handler's Application Error to an Operation Error, or Leaves It to the Default Mapping.
-type FailureMapper = Arc<dyn Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync>;
+pub type FailureMapper = Arc<dyn Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync>;
 
 type DependencyRegistration = Box<dyn FnOnce(&mut plugin::Registrar<'_>) -> ::harmos::Result<()> + Send>;
 
@@ -78,15 +79,47 @@ type DependencyRegistration = Box<dyn FnOnce(&mut plugin::Registrar<'_>) -> ::ha
 
 struct Finalize(Executions);
 
-// A Product Plugin. Composition Is Inert Until Declaration Validation or Serve.
+/// A product plugin; compose it with `..Plugin::of::<T>(version)`. Composition is inert until declaration validation or serve.
 pub struct Plugin {
+    pub id: String,
+    pub version: String,
+    pub state: State,
+    pub failure: Option<FailureMapper>,
+    pub initialize: Option<Lifecycle>,
+    pub finalize: Option<Lifecycle>,
+    pub suites: Vec<Suite>,
+    pub operations: Vec<Operation>,
+    pub records: Vec<PluginRecord>,
+    pub streams: Vec<PluginStream>,
+    pub lanes: Vec<Lane>,
+    pub resources: Vec<PluginResource>,
+    pub settings: Vec<SettingDeclaration>,
+    pub secrets: Vec<SecretDeclaration>,
+}
+
+/// Plugin-lived state shared with every operation.
+pub struct State(Arc<dyn Any + Send + Sync>);
+
+/// A plugin initialize or finalize hook.
+pub struct Lifecycle(Box<dyn FnOnce(&'static str) -> stream::Registration + Send>);
+
+/// A record type the plugin writes outside templates.
+pub struct PluginRecord(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
+
+/// A plugin stream: a typed stream, a collection or an observer.
+pub struct PluginStream(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
+
+/// A plugin-lived resource type.
+pub struct PluginResource(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
+
+// A Plugin Whose Composed Values Are Assembled Into Registrations.
+pub(crate) struct Assembled {
     assembly: Assembly,
 }
 
 struct Assembly {
     identifier: String,
     version: String,
-    label: String,
     state: Arc<dyn Any + Send + Sync>,
     failure: Option<FailureMapper>,
     requirements: Vec<&'static str>,
@@ -94,7 +127,7 @@ struct Assembly {
     follows: follow::Retired,
     collections: bool,
     dependencies: Vec<DependencyRegistration>,
-    suites: Vec<Suite>,
+    suites: Vec<crate::suite::Bound>,
     records: Vec<RecordContract>,
     settings: Vec<SettingDeclaration>,
     resources: Resources,
@@ -158,7 +191,7 @@ impl Drop for Finalize {
     }
 }
 
-impl Plugin {
+impl Assembled {
     pub(crate) fn registration_identifier(&self) -> &str {
         &self.assembly.identifier
     }
@@ -174,13 +207,10 @@ impl Plugin {
             .collect()
     }
 
-    pub fn of<T>(version: impl Into<String>) -> Self {
-        let identifier = authoring::code_name::<T>(true);
-        let version = version.into();
+    fn new(identifier: String, version: String) -> Self {
         Self {
             assembly: Assembly {
                 identifier,
-                label: authoring::type_label::<T>(),
                 version,
                 state: Arc::new(()),
                 failure: None,
@@ -204,24 +234,19 @@ impl Plugin {
     }
 }
 
-impl Plugin {
-    pub fn initialize<H>(mut self, handler: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a operations::Context) -> Result<()> + Send + Sync + 'static,
-    {
-        self.assembly.initialize = lifecycle("initialize", handler);
-        self
-    }
-    pub fn finalize<H>(mut self, handler: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a operations::Context) -> Result<()> + Send + Sync + 'static,
-    {
-        self.assembly.finalize = lifecycle("finalize", handler);
+impl Assembled {
+    fn lifecycles(mut self, initialize: Option<Lifecycle>, finalize: Option<Lifecycle>) -> Self {
+        if let Some(initialize) = initialize {
+            self.assembly.initialize = (initialize.0)("initialize");
+        }
+        if let Some(finalize) = finalize {
+            self.assembly.finalize = (finalize.0)("finalize");
+        }
         self
     }
 }
 
-impl Plugin {
+impl Assembled {
     fn with_requirements(mut self) -> Self {
         if !self.assembly.requirements.is_empty() {
             return self;
@@ -238,89 +263,73 @@ impl Plugin {
         self
     }
 
-    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
-        self.assembly.identifier = identifier.into();
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.assembly.label = label.into();
-        self
-    }
-    pub fn failure(mut self, mapper: impl Fn(&(dyn error::Error + 'static)) -> Option<Error> + Send + Sync + 'static) -> Self {
-        self.assembly.failure = Some(Arc::new(mapper));
-        self
-    }
-    pub fn state<T: Send + Sync + 'static>(mut self, state: T) -> Self {
-        self.assembly.state = Arc::new(state);
-        self
-    }
-    pub fn record<T: Payload>(mut self, record: Record<T>) -> Self {
+    fn record<T: Payload>(mut self, record: Record<T>) -> Self {
         self.assembly.records.push(record.definition);
         self.assembly.dependencies.push(Box::new(|registrar| registrar.register(plugin::Descriptor::<T::Message>::new())));
         self
     }
-    pub fn suite(mut self, suite: Suite) -> Self {
+    fn suite(mut self, suite: Suite) -> Self {
         self.assembly.suites.push(suite.bind());
         self
     }
-    pub fn lane(mut self, lane: Lane) -> Self {
+    fn lane(mut self, lane: Lane) -> Self {
         self.assembly.lanes.push(lane);
         self
     }
-    pub fn operation(mut self, operation: Operation) -> Self {
+    fn operation(mut self, operation: Operation) -> Self {
         match operation.registration() {
             Ok(registration) => self.assembly.registrations.push(registration),
             Err(error) => self.assembly.errors.push(error.to_string()),
         }
         self
     }
-    pub fn resource<T: Resource>(mut self) -> Self {
+    fn resource<T: Resource>(mut self) -> Self {
         if let Err(error) = self.assembly.resources.register::<T>() {
             self.assembly.errors.push(error.to_string());
         }
         self
     }
-    pub fn setting(mut self, setting: SettingDeclaration) -> Self {
+    fn setting(mut self, setting: SettingDeclaration) -> Self {
         self.assembly.settings.push(setting);
         self
     }
     /// Declare a Secret Read by Its Identifier; Its `default` Is Stored When the Host Registers the Plugin While Secret Storage Lacks It.
-    pub fn secret(mut self, secret: SecretDeclaration) -> Self {
+    fn secret(mut self, secret: SecretDeclaration) -> Self {
         self.assembly.secrets.push(secret);
         self
     }
-    pub fn stream<T: Message>(mut self, stream: Stream<T>) -> Self {
+    fn stream<T: Message>(mut self, stream: Stream<T>) -> Self {
         self.assembly.registrations.push(stream.registration());
         self
     }
     /// Feed Several Streams From One Measurement per Tick, Only While One of Them Has a Listener.
-    pub fn collection(mut self, collection: Collection) -> Self {
+    fn collection(mut self, collection: Collection) -> Self {
         self.assembly.collections = true;
         self.assembly.registrations.push(Box::new(move |plugin, _, _| plugin.register(|registrar| registrar.register(collection))));
         self
     }
     /// Register Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
-    pub fn observer<T: Observer + Default>(self) -> Self {
+    fn observer<T: Observer + Default>(self) -> Self {
         self.declare(stream::observer(T::identifier(), stream::label::<T>(), T::default))
     }
     /// Register Text Observer Type `T` and Its `<observer>.match` Record; Templates Select Its Stream With `uses_observer::<T>()`.
-    pub fn text_observer<T: TextObserver + Default>(self) -> Self {
+    fn text_observer<T: TextObserver + Default>(self) -> Self {
         let declared = follow::text_observer::<T>(&self.assembly.follows);
         self.record(T::matches()).declare(declared)
     }
     /// Register Binary Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
-    pub fn binary_observer<T: BinaryObserver + Default>(self) -> Self {
+    fn binary_observer<T: BinaryObserver + Default>(self) -> Self {
         let declared = follow::binary_observer::<T>(&self.assembly.follows);
         self.declare(declared)
     }
     /// Register Window Observer Type `T`; Templates Select Its Stream With `uses_observer::<T>()`.
-    pub fn window_observer<T: WindowObserver + Default>(self) -> Self {
+    fn window_observer<T: WindowObserver + Default>(self) -> Self {
         self.window_observer_as(T::identifier(), stream::label::<T>(), T::default)
     }
     /// Register One of Many Streams Sharing Window Observer Type `T`, Like Python's Observer Classes Built per Stream.
     ///
     /// Templates select each with `uses_stream` and its qualified identifier.
-    pub fn window_observer_as<T: WindowObserver>(
+    fn window_observer_as<T: WindowObserver>(
         self, identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
     ) -> Self {
         self.declare(stream::window_observer(identifier.into(), label.into(), create))
@@ -397,7 +406,6 @@ impl Plugin {
         let Assembly {
             identifier,
             version,
-            label: _,
             state,
             failure,
             requirements: _,
@@ -517,12 +525,65 @@ impl Plugin {
         inner.declarations()?;
         Ok(inner)
     }
+}
+
+impl Plugin {
+    pub fn of<T>(version: impl Into<String>) -> Self {
+        Self {
+            id: authoring::code_name::<T>(true),
+            version: version.into(),
+            state: State::default(),
+            failure: None,
+            initialize: None,
+            finalize: None,
+            suites: Vec::new(),
+            operations: Vec::new(),
+            records: Vec::new(),
+            streams: Vec::new(),
+            lanes: Vec::new(),
+            resources: Vec::new(),
+            settings: Vec::new(),
+            secrets: Vec::new(),
+        }
+    }
+
+    pub(crate) fn assemble(self) -> Assembled {
+        let mut assembled = Assembled::new(self.id, self.version).lifecycles(self.initialize, self.finalize);
+        assembled.assembly.state = self.state.0;
+        assembled.assembly.failure = self.failure;
+        for lane in self.lanes {
+            assembled = assembled.lane(lane);
+        }
+        for record in self.records {
+            assembled = (record.0)(assembled);
+        }
+        for resource in self.resources {
+            assembled = (resource.0)(assembled);
+        }
+        for setting in self.settings {
+            assembled = assembled.setting(setting);
+        }
+        for secret in self.secrets {
+            assembled = assembled.secret(secret);
+        }
+        for stream in self.streams {
+            assembled = (stream.0)(assembled);
+        }
+        for operation in self.operations {
+            assembled = assembled.operation(operation);
+        }
+        for suite in self.suites {
+            assembled = assembled.suite(suite);
+        }
+        assembled
+    }
+
     pub fn declarations(self) -> Result<Declarations> {
-        self.into_harmos()?.declarations()
+        self.assemble().into_harmos()?.declarations()
     }
     pub fn run(self) -> Result<()> {
         if env::var_os("HARMOS_HOST_ENDPOINT").is_some() || env::var_os("HARMOS_LAUNCH_TOKEN").is_some() {
-            return self.into_harmos()?.run();
+            return self.assemble().into_harmos()?.run();
         }
         let values = configuration::load()?;
         let configured = env::var_os("DOKIME_REMOTE")
@@ -533,7 +594,7 @@ impl Plugin {
         let runtime = Builder::new_current_thread().enable_all().build()?;
         if !configured {
             return runtime.block_on(async move {
-                let mut listener = self.into_harmos()?.remote().start(address).await?;
+                let mut listener = self.assemble().into_harmos()?.remote().start(address).await?;
                 signal::ctrl_c().await?;
                 listener.close().await?;
                 Ok(())
@@ -568,6 +629,76 @@ impl Plugin {
     }
 }
 
+impl State {
+    pub fn new<T: Send + Sync + 'static>(state: T) -> Self {
+        Self(Arc::new(state))
+    }
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self::new(())
+    }
+}
+
+impl Lifecycle {
+    pub fn new<H>(handler: H) -> Self
+    where
+        H: for<'a> AsyncFn(&'a operations::Context) -> Result<()> + Send + Sync + 'static,
+    {
+        Self(Box::new(move |name| lifecycle(name, handler)))
+    }
+}
+
+impl<T: Payload> From<Record<T>> for PluginRecord {
+    fn from(record: Record<T>) -> Self {
+        Self(Box::new(move |plugin| plugin.record(record)))
+    }
+}
+
+impl<T: Message> From<Stream<T>> for PluginStream {
+    fn from(stream: Stream<T>) -> Self {
+        Self(Box::new(move |plugin| plugin.stream(stream)))
+    }
+}
+
+impl From<Collection> for PluginStream {
+    /// Feed several streams from one measurement per tick, only while one of them has a listener.
+    fn from(collection: Collection) -> Self {
+        Self(Box::new(move |plugin| plugin.collection(collection)))
+    }
+}
+
+impl PluginStream {
+    /// Observer type `T`; templates select its stream with `TemplateStream::observer::<T>()`.
+    pub fn observer<T: Observer + Default>() -> Self {
+        Self(Box::new(Assembled::observer::<T>))
+    }
+    /// Text observer type `T` and its `<observer>.match` record.
+    pub fn text_observer<T: TextObserver + Default>() -> Self {
+        Self(Box::new(Assembled::text_observer::<T>))
+    }
+    pub fn binary_observer<T: BinaryObserver + Default>() -> Self {
+        Self(Box::new(Assembled::binary_observer::<T>))
+    }
+    pub fn window_observer<T: WindowObserver + Default>() -> Self {
+        Self(Box::new(Assembled::window_observer::<T>))
+    }
+    /// One of many streams sharing window observer type `T`; templates select each with `TemplateStream::external`.
+    pub fn window_observer_as<T: WindowObserver>(
+        identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
+    ) -> Self {
+        let (identifier, label) = (identifier.into(), label.into());
+        Self(Box::new(move |plugin| plugin.window_observer_as(identifier, label, create)))
+    }
+}
+
+impl PluginResource {
+    pub fn of<T: Resource>() -> Self {
+        Self(Box::new(Assembled::resource::<T>))
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
@@ -598,7 +729,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{HostOperation, Plugin, Visibility};
+    use super::{HostOperation, Lifecycle, Plugin, Visibility};
     use crate::operations::{Context, Operation};
     use crate::{Error, Lane, Result};
     use dokime_protocol::descriptor_pool;
@@ -625,7 +756,12 @@ mod tests {
             .stream(first)
             .stream(second)
             .every(prost_types::Duration { seconds: 0, nanos: 25_000_000 });
-        let declarations = Plugin::of::<()>("1.0.0").identifier("native").collection(collection).declarations()?;
+        let declarations = Plugin {
+            id: "native".into(),
+            streams: vec![collection.into()],
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         assert_eq!(declarations.streams.len(), 2);
         let group = &declarations.streams[0].collection;
         assert!(!group.is_empty());
@@ -636,8 +772,17 @@ mod tests {
     #[test]
     fn lanes_preserve_declarations_and_operation_assignments() -> Result<()> {
         let instrument = Lane::serial("instrument");
-        let operation = Operation::new("example.measure", Visibility::Public, async |_: &Context, value: f64| Ok(value)).lane(&instrument);
-        let declarations = Plugin::of::<()>("1.0.0").lane(instrument).identifier("example").operation(operation).declarations()?;
+        let operation = Operation {
+            lane: Some(instrument.clone()),
+            ..Operation::new("example.measure", Visibility::Public, async |_: &Context, value: f64| Ok(value))
+        };
+        let declarations = Plugin {
+            id: "example".into(),
+            lanes: vec![instrument],
+            operations: vec![operation],
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         assert_eq!(declarations.lanes.len(), 1);
         assert_eq!(declarations.lanes[0].name, "instrument");
         assert_eq!(declarations.lanes[0].capacity, Some(lane_declaration::Capacity::Serial(true)));
@@ -645,18 +790,28 @@ mod tests {
         assert_eq!(operation.lane, "instrument");
 
         let missing = Lane::serial("missing");
-        let operation = Operation::new("example.measure", Visibility::Public, async |_: &Context, value: f64| Ok(value)).lane(&missing);
-        assert!(Plugin::of::<()>("1.0.0").identifier("example").operation(operation).declarations().is_err());
+        let operation = Operation {
+            lane: Some(missing),
+            ..Operation::new("example.measure", Visibility::Public, async |_: &Context, value: f64| Ok(value))
+        };
+        let plugin = Plugin {
+            id: "example".into(),
+            operations: vec![operation],
+            ..Plugin::of::<()>("1.0.0")
+        };
+        assert!(plugin.declarations().is_err());
         Ok(())
     }
 
     #[test]
     fn lifecycle_hooks_are_inert_protected_operations_with_final_identity() -> Result<()> {
-        let declarations = Plugin::of::<()>("1.0.0")
-            .initialize(async |_| panic!("Inspecting Declarations Entered Initialize"))
-            .finalize(async |_| panic!("Inspecting Declarations Entered Finalize"))
-            .identifier("author")
-            .declarations()?;
+        let declarations = Plugin {
+            id: "author".into(),
+            initialize: Some(Lifecycle::new(async |_| panic!("Inspecting Declarations Entered Initialize"))),
+            finalize: Some(Lifecycle::new(async |_| panic!("Inspecting Declarations Entered Finalize"))),
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         for name in ["author.initialize", "author.finalize"] {
             let operation = declarations.operations.iter().find(|operation| operation.id == name).expect("Lifecycle Operation");
             assert_eq!(operation.visibility, Visibility::Protected as i32);
@@ -669,7 +824,11 @@ mod tests {
     #[test]
     fn default_host_requirements_preserve_protocol_operation_kinds() -> Result<()> {
         // Compose the Complete Default Inventory Without Starting a Host.
-        let declarations = Plugin::of::<()>("1.0.0").identifier("requirements").declarations()?;
+        let declarations = Plugin {
+            id: "requirements".into(),
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         assert_eq!(declarations.requires.len(), HostOperation::ALL.len());
 
         // Fingerprint Each Requirement From the Authoritative Protocol Kind.

@@ -51,26 +51,24 @@ var playback = new Grid(Expressions.Field("scan", "row"), Expressions.Field("sca
 Dokime.Plot grid = new Dokime.Documents.GridChart { Traces = [new(Expressions.Field("scan", "value"))], Grid = playback, Reduction = Reduction.Max };
 if (grid.Grid.Frame.Stream.Field != "timestamp" || grid.Reduction != Reduction.Max || grid.Metadata.Label != "value")
   throw new InvalidOperationException("canonical grid bindings differ");
-var voltage = Parameters.Number("voltage", "Voltage").WithUnit("V").WithDefault(230.0).Range(0.0, 300.0);
-var count = Parameters.Count("samples", "Samples").WithDefault(ulong.MaxValue);
-var flag = Parameters.Flag("enabled", "Enabled").WithDefault(true);
-var sweep = Parameters.Sweep("load", "Load", new[] { 80.0, 100.0 });
-var ladder = Parameters.Numbers("steps", "Steps", new[] { 10.0, 20.0 }).Items(1, 8);
+Parameter voltage = new Number("voltage", "Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
+Parameter count = new Count("samples", "Samples") { Default = ulong.MaxValue };
+Parameter flag = new Flag("enabled", "Enabled") { Default = true };
+Parameter sweep = new Sweep("load", "Load", [80.0, 100.0]);
+Parameter ladder = new Numbers("steps", "Steps", [10.0, 20.0]) { MinimumItems = 1, MaximumItems = 8 };
+Parameter open = new Number("open", "Open");
 var decodedParameter = Parameter.Parser.ParseFrom(voltage.ToByteArray());
-if (decodedParameter.Min != 0.0 || decodedParameter.Max != 300.0 || decodedParameter.Expression.Literal.Number != 230.0 ||
+if (decodedParameter.Min != 0.0 || decodedParameter.Max != 300.0 || decodedParameter.Expression.Literal.Number != 230.0 || decodedParameter.Unit != "V" ||
     count.Expression.Literal.UnsignedInteger != ulong.MaxValue || !flag.Expression.Literal.Boolean ||
     !sweep.Expansion.Cartesian || sweep.Expression.Array.Values.Count != 2 ||
-    ladder.Expression.Literal.List.Values[1].Number != 20.0 || ladder.MinItems != 1 || ladder.MaxItems != 8)
-  throw new InvalidOperationException("Parameter Builders: Restore Types, Expansion and Bounds");
+    ladder.Expression.Literal.List.Values[1].Number != 20.0 || ladder.MinItems != 1 || ladder.MaxItems != 8 ||
+    open.HasMin || open.HasMax || open.Expression is not null)
+  throw new InvalidOperationException("Parameters: Restore Types, Expansion and Bounds");
 var line = new TimeSeries { Label = "Voltage", Id = "voltage", Unit = "V", Columns = 6, Traces = [new(Expressions.Field("samples", "voltage"))] };
 var cards = new Dokime.Documents.Section("Values") { Cards = [line, new Records { Id = "records" }] }.ToMessage().Cards;
 if (cards[0].Plot.Traces.Count != 1 || cards[0].Layout.Columns != 6 || cards[0].Metadata.Identifier != "voltage" ||
     cards[1].Evidence != EvidenceCard.Records || cards[1].Metadata.Identifier != "records")
   throw new InvalidOperationException("Cards: Preserve Their Owned Plot, Layout and Evidence Kind");
-voltage.Range();
-ladder.Items();
-if (voltage.HasMin || voltage.HasMax || ladder.HasMinItems || ladder.HasMaxItems)
-  throw new InvalidOperationException("Parameter Builders: Clear Unbounded Fields");
 
 var cells = new HeatStrip { Traces = [new(Expressions.Field("scan", "value"))], Cells = Expressions.Field("scan", "cell"), Facet = Expressions.Field("scan", "facet") };
 if (cells.ToMessage().Reduction != Reduction.Last)

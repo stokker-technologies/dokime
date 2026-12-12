@@ -61,6 +61,13 @@ public sealed class ActivationFacilities
       var second = await context.Resource<Connection>();
       Assert.Same(first, second);
     }
+    public override IReadOnlyList<Delegate> Operations => [Fail];
+    [Operation("example.fail")]
+    public static async Task<bool> Fail(Context context, bool value)
+    {
+      await context.Resource<Disconnected>();
+      return value;
+    }
     public override Func<Exception, OperationException?> Failure => error => error is IOException
       ? new OperationException(new Failure { Classification = Classification.Transient, Message = error.Message, Action = "Reconnect the Device" })
       : null;
@@ -91,11 +98,7 @@ public sealed class ActivationFacilities
   [Fact]
   public async Task PluginFailureMapperPreservesTheRecoveryAction()
   {
-    var plugin = new FacilityPlugin().Operation(new Operation<bool, bool>("example.fail"), async (context, value) =>
-    {
-      await context.Resource<Disconnected>();
-      return value;
-    });
+    var plugin = new FacilityPlugin();
     await using var server = await PluginServer.StartAsync(plugin);
     var description = await server.Wire.DescribeAsync();
     var failure = await Assert.ThrowsAsync<OperationException>(() => server.Wire.InvokeAsync<BoolValue>(description, "example.fail", new BoolValue()));

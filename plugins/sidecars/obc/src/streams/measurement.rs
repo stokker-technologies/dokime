@@ -27,7 +27,7 @@ use dokime::Result;
 use dokime::documents::{Document, Section, TimeSeries, Trace, Xy};
 use dokime::operations::Context;
 use dokime::plugin::{Observer, Sampling};
-use dokime::templates::Template;
+use dokime::templates::TemplateStream;
 
 /* === Constants === */
 
@@ -106,8 +106,8 @@ impl Measurement {
 
 /* === Public Functions === */
 
-pub fn catalog(template: Template) -> Template {
-    template.uses_observer::<MeasurementObserver>()
+pub fn catalog() -> TemplateStream {
+    TemplateStream::observer::<MeasurementObserver>()
 }
 
 /// AC Waveforms Against Model Time and the Battery Charging Outputs.

@@ -25,9 +25,10 @@ use crate::records::charger;
 use crate::{settings, suites};
 use dokime::documents::{Document, Records, Section, Summary, Tile};
 use dokime::operations;
-use dokime::plugin::{Criterion, Prompt, Record, Sampling, Step, Template, Window, WindowObserver};
+use dokime::parameters::Number;
+use dokime::plugin::{Criterion, Handler, Prompt, Record, Sampling, Step, Template, TemplateStream, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Aggregate, Error, Parameter, PromptArchetype, Result, Value, value};
+use dokime::{Aggregate, Error, PromptAction, PromptArchetype, Result, Value, value};
 
 /* === Constants === */
 
@@ -98,27 +99,46 @@ pub fn contracts() -> Record<Confirmation> {
     Record::new("confirmation_record", "Meter Readings Confirmed")
 }
 pub fn prompt() -> Prompt {
-    Prompt::new("confirm", "Confirm Meter Readings", "Does the Meter Register Look Plausible?")
-        .archetype(PromptArchetype::Confirmation)
-        .action("yes", "Yes")
-        .action("no", "No")
+    Prompt {
+        archetype: PromptArchetype::Confirmation,
+        actions: vec![PromptAction::new("yes", "Yes"), PromptAction::new("no", "No")],
+        ..Prompt::new("confirm", "Confirm Meter Readings", "Does the Meter Register Look Plausible?")
+    }
 }
 pub fn template() -> Template {
-    charger::catalog(
-        Template::of::<()>()
-            .identifier("exact_values")
-            .label("Exact Values")
-            .record(contracts())
-            .prompt(prompt())
-            .parameter(Parameter::number("duration_s", "Capture Duration").unit("s").default(0.25).range(0.001..=100.0))
-            .initialize(initialize)
-            .step(Step::new("Capture Meter Register", capture).identifier("capture"))
-            .step(Step::new("Confirm Meter Register", confirmation).identifier("confirmation"))
-            .criterion(Criterion::new("Exact Meter Register", exact).identifier("exact_register"))
-            .cleanup(cleanup)
-            .uses_observer::<MeterObserver>()
-            .document(document()),
-    )
+    let duration = Number {
+        unit: "s".into(),
+        default: Some(0.25),
+        min: Some(0.001),
+        max: Some(100.0),
+        ..Number::new("duration_s", "Capture Duration")
+    };
+    Template {
+        id: "exact_values".into(),
+        label: "Exact Values".into(),
+        parameters: [duration].into_iter().collect(),
+        records: charger::catalog().into_iter().chain([contracts().into()]).collect(),
+        prompts: vec![prompt()],
+        streams: vec![TemplateStream::observer::<MeterObserver>()],
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "capture".into(),
+                ..Step::new("Capture Meter Register", capture)
+            },
+            Step {
+                id: "confirmation".into(),
+                ..Step::new("Confirm Meter Register", confirmation)
+            },
+        ],
+        criteria: vec![Criterion {
+            id: "exact_register".into(),
+            ..Criterion::new("Exact Meter Register", exact)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![document().into()],
+        ..Template::of::<()>()
+    }
 }
 pub fn document() -> Document {
     let register = || MeterObserver::field("energy_register");

@@ -102,12 +102,45 @@ shorthands. The SDK's protocol-backed values preserve typed lists, Cartesian
 sweeps and exact unsigned integers:
 
 ```rust
-let voltage = Parameter::number("ac_voltage_v", "AC RMS Voltage")
-    .unit("V").default(230.0).range(0.0..=300.0);
-let samples = Parameter::count("samples", "Samples").default(100_u64);
-let loads = Parameter::sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
-let ladder = Parameter::numbers("steps", "Steps", [100.0, 50.0]).items(1..=16);
+use dokime::parameters::{Count, Number, Numbers, Sweep};
+
+let voltage = Number { unit: "V".into(), default: Some(230.0), min: Some(0.0), max: Some(300.0), ..Number::new("ac_voltage_v", "AC RMS Voltage") };
+let samples = Count { default: Some(100), ..Count::new("samples", "Samples") };
+let loads = Sweep { values: vec![80.0, 100.0], ..Sweep::new("load_ohm", "Load Resistance") };
+let ladder = Numbers { values: vec![100.0, 50.0], min_items: Some(1), max_items: Some(16), ..Numbers::new("steps", "Steps") };
 ```
+
+Templates, steps, criteria, prompts, suites, plugins and operations are structs
+with public fields, filled with struct literals over a `new`/`of` default:
+
+```rust
+let template = Template {
+    id: "load".into(),
+    label: "Load Test".into(),
+    parameters: [voltage.into(), loads.into()].into_iter().collect::<TemplateParameters>(),
+    streams: vec![TemplateStream::observer::<Measurement>()],
+    records: vec![fault().into()],
+    initialize: Some(Handler::new(initialize)),
+    steps: vec![Step { id: "apply".into(), ..Step::new("Apply Load", apply) }],
+    criteria: vec![Criterion::new("Within Limit", within_limit)],
+    documents: vec![document.into()],
+    ..Template::of::<()>()
+};
+let suite = Suite { id: "obc.load".into(), label: "Load".into(), templates: vec![template], ..Suite::of::<()>() };
+Plugin {
+    streams: vec![PluginStream::observer::<Measurement>()],
+    operations: operations::catalog(),
+    suites: vec![suite],
+    ..Plugin::of::<Obc>(env!("CARGO_PKG_VERSION"))
+}
+.run()
+```
+
+`TemplateParameters::of(defaults)` declares one parameter per field of a
+`#[derive(Parameters)]` struct. Test with `Harness { parameters, answers, start,
+..Harness::new(plugin, "obc.load.load") }.run()`. File captures take their interval
+as an argument: `ctx.stream(source, "logs", Duration::from_secs(1))` or
+`Interval::Setting("capture_interval".into())`.
 
 Documents are plain structs in `dokime::documents`, composed with struct literals:
 
@@ -126,8 +159,7 @@ let supply = Section { cards: vec![rails.into(), Records::default().into()], ..S
 let document = Document { sections: vec![supply], ..Document::new("Load Test") };
 ```
 
-Pass a parameter builder directly to `Template::parameter`, or use `.build()` for
-an array of canonical parameter messages. `Parameter::flag` declares a boolean.
+Every parameter value converts into a canonical `Parameter`; `Flag` declares a boolean.
 IDs use `<plugin>.<suite>.<template>`; OBC deliberately has no aliases for retired
 suites. Single- and three-phase templates take resistance and reactance, test
 conversion efficiency and power factor, and share the Measurement sampler.
@@ -184,41 +216,46 @@ Do not redirect Python environments or require context managers.
 
 ## C#
 
-Use `Dokime.Plugins.Parameters` and `Dokime.Documents`. Qualify names when they
+Use the parameter records in `Dokime.Templates` and `Dokime.Documents`. Qualify names when they
 collide with generated service names. Document values are records with init
 properties that convert to canonical messages accepted by templates; no generated
 protocol source is hand-edited.
 
 ```csharp
-var voltage = Parameters.Number("ac_voltage_v", "AC RMS Voltage")
-    .WithUnit("V").WithDefault(230.0).Range(0.0, 300.0);
-var loads = Parameters.Sweep("load_ohm", "Load Resistance", new[] { 80.0, 100.0 });
+Parameter voltage = new Number("ac_voltage_v", "AC RMS Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
+Parameter loads = new Sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
 var current = new Trace(supplyCurrent) { Axis = TraceAxis.Right };
 var rails = new TimeSeries("Supply Rails") { Unit = "V", Columns = 6, Traces = [new Trace(supplyVoltage), current] };
 var supply = new Section("Supply") { Cards = [rails, new Records()] };
 ```
 
-`Count`, `Flag`, `Numbers` and `Items` preserve their Rust meanings. Use `ulong`
-for exact counters. Execution resources belong to template initialization/cleanup;
+`Count`, `Flag` and `Numbers` (with `MinimumItems`/`MaximumItems`) preserve their
+Rust meanings. Use `ulong` for exact counters. A plugin lists everything it declares
+in overridden properties (`Suites`, `Operations`, `Lanes`, `Settings`, `Resources`,
+`Records`, `Secrets`); an operation joins a lane with `[Operation("id", Lane = "name")]`. Execution resources belong to template initialization/cleanup;
 plugin operations own only plugin-lived resources.
 
 ## C++
 
 Include `dokime/dokime.hpp`. Parameters live in `dokime::authoring`; document
 values are aggregates in `dokime::documents`, written with designated initializers
-and converted to canonical messages. Pass built parameter messages to the template
-definition and `dokime::documents::Document` values to its documents.
+and converted to canonical messages. Parameters (`Number`, `Count`, `Flag`, `Sweep`,
+`Numbers`) and `OperationValue` are aggregates too. A template lists its `steps`,
+`criteria`, `records` and observer `streams` in its fields, and a plugin takes a
+`PluginContents` aggregate (`suites`, `lanes`, `records`, `operations`, `settings`,
+`resources`, `secrets`, `failure`).
 Keep execution benches behind their device interface and explicit cleanup.
 
 ```cpp
-auto voltage = dokime::authoring::Parameter::number("ac_voltage_v", "AC RMS Voltage")
-    .unit("V").default_value(230.0).range(0.0, 300.0).build();
-auto loads = dokime::authoring::Parameter::sweep("load_ohm", "Load Resistance", {80.0, 100.0}).build();
+using dokime::authoring::Number, dokime::authoring::Sweep;
+const Number voltage{.id = "ac_voltage_v", .label = "AC RMS Voltage", .unit = "V", .default_value = 230.0, .min = 0.0, .max = 300.0};
+const Sweep loads{.id = "load_ohm", .label = "Load Resistance", .values = {80.0, 100.0}};
+const dokime::Plugin plugin("obc", "1.0.0", {.suites = {load}, .records = {fault}, .settings = {dokime::PluginSettings::of<Bench>()}});
 using namespace dokime::documents;
 const auto current = Trace{.y = supply_current, .axis = dokime::TRACE_AXIS_RIGHT};
 const TimeSeries rails{.label = "Supply Rails", .traces = {Trace{.y = supply_voltage}, current}, .unit = "V", .columns = 6};
 const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 
-`count`, `flag`, `numbers` and `items` mirror the other SDKs. Use `std::uint64_t`
+`Count`, `Flag` and `Numbers` mirror the other SDKs. Use `std::uint64_t`
 for exact counters; avoid namespace/type renaming aliases.

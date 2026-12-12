@@ -240,7 +240,7 @@ public:
     });
     const auto contract = description.declarations().operations(0);
     const auto client = state_;
-    const auto configured_policy = value.policy_.has_value();
+    const auto configured_policy = value.policy.has_value();
     return operations::BoundOperation<Q, R>(
         [client, contract, configured_policy](const Q &request, std::optional<operations::OperationPolicy> policy) {
           if (policy || configured_policy) {

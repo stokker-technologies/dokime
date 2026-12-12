@@ -22,7 +22,6 @@ use std::time::Duration;
 
 // Local Imports
 use crate::context::{self, Context};
-use crate::operation::FutureResult;
 use crate::templates::{CaptureGap, CaptureResult, CapturedArtifact};
 use crate::{Error, Result, Source, wire};
 
@@ -40,23 +39,15 @@ pub struct Capture {
     id: u64,
 }
 
-/// A Stream or Mirror That Starts When Awaited, Passing Every Second Unless Told Otherwise.
-#[must_use = "Await the Capture to Start It"]
-pub struct CaptureStart<'a> {
-    context: &'a Context,
-    mode: Mode,
-    source: Source,
-    output: String,
-    interval: Duration,
-    interval_setting: String,
+/// How Often a Stream or Mirror Passes Over Its Source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Interval {
+    Every(Duration),
+    /// Read From This Plugin Duration Setting When the Capture Starts.
+    Setting(String),
 }
 
 /* === Enums === */
-
-enum Mode {
-    Stream,
-    Mirror,
-}
 
 /* === Traits === */
 
@@ -70,60 +61,35 @@ impl Context {
     }
 
     /// Append Each Selected File Into One Growing Artifact: Files Present Now From Their End, Later Files From Their Start.
-    pub fn stream(&self, source: Source, output: impl Into<String>) -> CaptureStart<'_> {
-        CaptureStart::new(self, Mode::Stream, source, output.into())
+    pub async fn stream(&self, source: Source, output: impl Into<String>, interval: impl Into<Interval>) -> Result<Capture> {
+        let output = output.into();
+        let interval_ms = self.interval_ms(&output, interval.into()).await?;
+        Ok(Capture {
+            id: self.host().files.captures.stream(source, output, interval_ms).await?,
+        })
     }
 
     /// Copy the Selection Now, Then Every New or Changed File Whole as a New Artifact, Keeping Every Version.
-    pub fn mirror(&self, source: Source, output: impl Into<String>) -> CaptureStart<'_> {
-        CaptureStart::new(self, Mode::Mirror, source, output.into())
-    }
-}
-
-impl<'a> CaptureStart<'a> {
-    fn new(context: &'a Context, mode: Mode, source: Source, output: String) -> Self {
-        Self {
-            context,
-            mode,
-            source,
-            output,
-            interval: Duration::from_secs(1),
-            interval_setting: String::new(),
-        }
-    }
-
-    /// Pass Over the Source at This Interval.
-    pub fn interval(mut self, interval: Duration) -> Self {
-        self.interval = interval;
-        self
-    }
-
-    /// Take the Interval From This Plugin Duration Setting Instead.
-    pub fn interval_setting(mut self, setting: impl Into<String>) -> Self {
-        self.interval_setting = setting.into();
-        self
-    }
-}
-
-impl<'a> IntoFuture for CaptureStart<'a> {
-    type Output = Result<Capture>;
-    type IntoFuture = FutureResult<'a, Capture>;
-
-    fn into_future(self) -> Self::IntoFuture {
-        Box::pin(async move {
-            let interval = match self.interval_setting.as_str() {
-                "" => self.interval,
-                setting => self.context.duration_setting(setting).await?,
-            };
-            let interval_ms = u32::try_from(interval.as_millis())
-                .map_err(|_| Error::Invalid(format!("Start Capture {}: Supply an Interval Below 49 Days", self.output)))?;
-            let captures = self.context.host().files.captures;
-            let id = match self.mode {
-                Mode::Stream => captures.stream(self.source, self.output, interval_ms).await?,
-                Mode::Mirror => captures.mirror(self.source, self.output, interval_ms).await?,
-            };
-            Ok(Capture { id })
+    pub async fn mirror(&self, source: Source, output: impl Into<String>, interval: impl Into<Interval>) -> Result<Capture> {
+        let output = output.into();
+        let interval_ms = self.interval_ms(&output, interval.into()).await?;
+        Ok(Capture {
+            id: self.host().files.captures.mirror(source, output, interval_ms).await?,
         })
+    }
+
+    async fn interval_ms(&self, output: &str, interval: Interval) -> Result<u32> {
+        let interval = match interval {
+            Interval::Every(interval) => interval,
+            Interval::Setting(setting) => self.duration_setting(&setting).await?,
+        };
+        u32::try_from(interval.as_millis()).map_err(|_| Error::Invalid(format!("Start Capture {output}: Supply an Interval Below 49 Days")))
+    }
+}
+
+impl From<Duration> for Interval {
+    fn from(interval: Duration) -> Self {
+        Self::Every(interval)
     }
 }
 
