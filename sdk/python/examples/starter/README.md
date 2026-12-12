@@ -1,18 +1,40 @@
 # Starter Project
 
-Install the project and its tools with `uv sync`. Copy `.env.example` to `.env`
-and set `DOKIME_REMOTE` to the desktop's address or exported `.pair` file.
+A Dokime plugin with a confirmation suite, an echo operation and a client that
+runs the suite and saves its evidence.
 
-Run `uv run python -m starter_project` to register the plugin, run the capture
-procedure and observe temperature every 100 ms, seal its cycle and save evidence
-under `_output/YYYY-MM-DD_HH-MM-SS.zip`, using the cycle creation time.
-The ZIP contains `report.html`, `manifest.json` and `executions/01 Confirmation/`
-with the execution report, readable JSON evidence and Arrow telemetry. Answer the question
-in the desktop. The host must support execution sealing and sealed progress.
+## Set Up
 
-Run `uv run python -m starter_project.plugin` to serve only the plugin, or
-`mise run dev` to start a disposable host. Run `uv run python -m unittest` or
-`mise run test` to check the plugin's description without a host.
+```sh
+mise trust
+mise run build
+cp .env.example .env
+```
 
-The plugin entry prints its bound address when run by hand. Its SDK endpoint
-provides that address directly; managed launches use the host's readiness protocol.
+`mise run build` installs the project and its tools with `uv sync`. In `.env`,
+set `DOKIME_REMOTE` to the address of a running Dokime host or to an exported
+`.pair` file.
+
+## Run
+
+| Command | What it does |
+| --- | --- |
+| `mise run dev` | Starts a disposable host with the plugin attached. |
+| `mise run run` | Registers the plugin with `DOKIME_REMOTE`, runs the capture suite and saves its evidence. |
+| `uv run python -m starter_project.plugin` | Serves only the plugin and prints its address. |
+| `mise run test` | Checks the plugin's description without a host. |
+
+The client asks the operator a question: answer it in the desktop or with
+`dokime execution prompt answer`. While the suite runs it samples a temperature
+every 100 ms. When the cycle is sealed, the client saves its evidence as
+`_output/YYYY-MM-DD_HH-MM-SS.zip`, named after the cycle's creation time. The ZIP
+holds `report.html`, `manifest.json` and one folder per execution with its
+report, readable JSON evidence and Arrow telemetry.
+
+## Bundle
+
+```sh
+dokime plugin bundle . --out ../starter-project.dokime
+```
+
+Install the bundle on a host with `dokime plugin install`.
