@@ -35,9 +35,10 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
+    #[arg(help = "Cycle Identifier")]
     cycle: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

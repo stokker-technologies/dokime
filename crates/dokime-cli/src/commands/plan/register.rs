@@ -42,7 +42,7 @@ pub(crate) struct Args {
     #[arg(long, help = "Save the Protobuf Reply for Cycle Creation")]
     out: Option<PathBuf>,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

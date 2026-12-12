@@ -62,13 +62,13 @@ pub(crate) struct File {
 
 #[derive(clap::Args)]
 pub(crate) struct ExportArgs {
-    #[arg(long, default_value = "operator.pair")]
+    #[arg(long, default_value = "operator.pair", help = "Pairing File to Write")]
     out: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Name Shown for This Pairing on the Host")]
     label: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 
@@ -76,12 +76,14 @@ pub(crate) struct ExportArgs {
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Manage Pairing Files.
     #[command(subcommand)]
     Pairing(PairingCommand),
 }
 
 #[derive(clap::Subcommand)]
 pub(crate) enum PairingCommand {
+    /// Export a .pair File for an Operator or Client.
     Export(ExportArgs),
 }
 

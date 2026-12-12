@@ -35,6 +35,7 @@ mod export;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Write the Protocol Contracts and Their Imports to a Folder.
     Export(export::Args),
 }
 

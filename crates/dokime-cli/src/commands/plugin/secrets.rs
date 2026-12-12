@@ -36,7 +36,7 @@ pub(crate) struct Args {
     #[command(subcommand)]
     command: Command,
 
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help = "Print the Result as JSON")]
     json: bool,
 }
 
@@ -45,7 +45,10 @@ pub(crate) struct Args {
 #[derive(clap::Subcommand)]
 enum Command {
     /// List Each Declared Secret Identifier and Whether Secret Storage Holds It
-    List { name: String },
+    List {
+        #[arg(help = "Plugin Entry Name")]
+        name: String,
+    },
 }
 
 /* === Traits === */

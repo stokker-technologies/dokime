@@ -36,6 +36,7 @@ const ACTION: &str = "Export Execution Evidence";
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Execution Identifier")]
     execution: String,
 
     #[arg(long, help = "New ZIP Path; an Existing File Is Refused")]

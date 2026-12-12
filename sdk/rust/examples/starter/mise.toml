@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 [tools]
 rust = "1.99.1"
+[tools."github:stokker-technologies/dokime"]
+version = "latest"
+matching = "dokime-cli"
 [tasks.build]
 description = "Build the Plugin and Client"
 run = "cargo build --bins"

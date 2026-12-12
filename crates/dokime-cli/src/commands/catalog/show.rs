@@ -32,9 +32,10 @@ use dokime_client_internal::SuitesGetOptions;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Suite Identifier")]
     suite: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 
