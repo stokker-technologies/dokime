@@ -13,6 +13,10 @@ export type TraceEditor = {
   onChange: (traces: DocumentTrace[] | null) => Promise<void>;
   /** Builds the trace that Add Trace appends, or `null` when every column is shown. */
   added: () => DocumentTrace | null;
+  /** Whether a trace picks its y axis (time series). */
+  axes: boolean;
+  /** Whether a trace picks a colour value and scale (XY and trajectory). */
+  coloring: boolean;
 };
 
 /** The stream column a trace plots, through any aggregate or transform. */
@@ -28,13 +32,22 @@ export function withTraces(plot: DocumentViewPlot, traces: DocumentTrace[]): Doc
     traces,
     y: traces.map((trace) => traceField(trace.y)).filter((field) => field !== null),
     y_expressions: traces.map((trace) => trace.y),
-    color_expression: traces.find((trace) => trace.color)?.color ?? null,
+    color_expressions: traces.some((trace) => trace.color) ? traces.map((trace) => trace.color ?? null) : [],
   };
 }
 
 /** `trace` reading `field` instead, keeping its aggregate, transforms and axis. */
 export function retargetedTrace(trace: DocumentTrace, field: string): DocumentTrace {
   return { ...trace, y: retargeted(trace.y, field) };
+}
+
+/** `trace` coloured by `field` of its own stream, or uncoloured for `null`, keeping its scale. */
+export function recoloredTrace(trace: DocumentTrace, field: string | null): DocumentTrace {
+  const source = expressionSource(trace.y);
+  if (!field || source.kind.case !== "stream") {
+    return { ...trace, color: null };
+  }
+  return { ...trace, color: { label: "", kind: { case: "stream", value: { ...source.kind.value, field } } } };
 }
 
 /** A copy of the last trace on the first choice no trace plots yet, or `null` when every choice is shown. */
@@ -54,7 +67,13 @@ export function addedTrace(traces: readonly DocumentTrace[], choices: readonly D
 export function sameTraces(left: readonly DocumentTrace[], right: readonly DocumentTrace[]): boolean {
   return (
     left.length === right.length &&
-    left.every((trace, index) => trace.axis === right[index].axis && traceField(trace.y) === traceField(right[index].y))
+    left.every(
+      (trace, index) =>
+        trace.axis === right[index].axis &&
+        traceField(trace.y) === traceField(right[index].y) &&
+        (trace.color ? traceField(trace.color) : null) === (right[index].color ? traceField(right[index].color) : null) &&
+        (trace.color_scale ?? "thermal") === (right[index].color_scale ?? "thermal"),
+    )
   );
 }
 

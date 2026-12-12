@@ -51,6 +51,8 @@ test("Trace Rows Expand to One Line of Pickers, and Add and Reset Save the Trace
       saved.push(next);
     },
     added: () => addedTrace(traces, choices),
+    axes: true,
+    coloring: false,
   };
   const rows = seriesLegendRows({ hidden: new Set(), summaries: [], traces: [{ key: "voltage", label: "Voltage", color: "#000000" }] });
   const { container, getByRole, getByText } = render(StatsSummaryTable, {
@@ -79,4 +81,40 @@ test("Trace Rows Expand to One Line of Pickers, and Add and Reset Save the Trace
   await fireEvent.click(getByText("Reset Traces"));
   await tick();
   assert.equal(saved[1], null);
+});
+
+test("XY Trace Rows Pick a Colour Value and Scale Instead of an Axis", async () => {
+  const saved: (DocumentTrace[] | null)[] = [];
+  const traces: DocumentTrace[] = [{ y: column("north"), axis: "left", color: column("speed"), color_scale: "viridis" }];
+  const editor: TraceEditor = {
+    traces,
+    choices: [
+      { value: "north", label: "North" },
+      { value: "speed", label: "Speed" },
+    ],
+    resettable: false,
+    onChange: async (next) => {
+      saved.push(next);
+    },
+    added: () => null,
+    axes: false,
+    coloring: true,
+  };
+  const rows = seriesLegendRows({ hidden: new Set(), summaries: [], traces: [{ key: "north", label: "North", color: "#000000" }] });
+  const { container, getByRole, queryByText } = render(StatsSummaryTable, {
+    legend: { columns: seriesLegendColumns(null), rows, pending: false, editor },
+  });
+
+  await fireEvent.click(getByRole("button", { name: "Edit North" }));
+  const pickers = [...container.querySelectorAll('[data-trace-editor="north"] [data-slot="select-trigger"]')];
+  assert.deepEqual(
+    pickers.map((picker) => [picker.getAttribute("aria-label"), picker.textContent?.trim()]),
+    [
+      ["Value", "North"],
+      ["Colour By", "Speed"],
+      ["Colour Scale", "Viridis"],
+    ],
+  );
+  assert.equal(queryByText("Reset Traces"), null);
+  assert.equal(saved.length, 0);
 });

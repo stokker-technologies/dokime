@@ -44,7 +44,7 @@ use dokime_protocol::model::value;
 /* === Constants === */
 
 /// The plot kinds whose trace table lets a viewer choose the traces.
-pub const TRACED: [PlotKind; 1] = [PlotKind::TimeSeries];
+pub const TRACED: [PlotKind; 3] = [PlotKind::TimeSeries, PlotKind::Xy, PlotKind::Trajectory];
 
 /* === Macros === */
 
@@ -71,7 +71,11 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
         x_expression: plot.x.clone(),
         y_expressions: plot.traces.iter().filter_map(|trace| trace.y.clone()).collect(),
         z_expression: plot.traces.iter().find_map(|trace| trace.z.clone()),
-        color_expression: plot.traces.iter().find_map(|trace| trace.color.clone()),
+        color_expressions: if plot.traces.iter().any(|trace| trace.color.is_some()) {
+            plot.traces.iter().filter(|trace| trace.y.is_some()).map(|trace| trace.color.clone().unwrap_or_default()).collect()
+        } else {
+            Vec::new()
+        },
         series_by_expression: plot.series_by.clone(),
         filters: plot
             .filters
@@ -606,6 +610,22 @@ mod tests {
         assert!(store.plot_selection(&cut, &request).is_err());
         assert!(store.plot_selection(&cut, &Default::default()).is_err());
     }
+
+    #[test]
+    fn each_trace_colours_only_its_own_points() {
+        let column = |field: &str| FieldReference::new("readings").field(field);
+        let trace = |y: &str, color: Option<&str>| dokime_protocol::model::Trace {
+            y: Some(column(y)),
+            color: color.map(column),
+            ..Default::default()
+        };
+        let plot = |traces| Plot { traces, ..Default::default() };
+        let colored = request(&plot(vec![trace("north", None), trace("south", Some("speed"))]), EvidenceScope::default()).unwrap();
+        assert_eq!(colored.color_expressions, vec![DataExpression::default(), column("speed")]);
+        let plain = request(&plot(vec![trace("north", None)]), EvidenceScope::default()).unwrap();
+        assert!(plain.color_expressions.is_empty());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn heat_strip_sample_snapshots_retain_history_and_freeze_the_captured_cut() {
         let (_root, store, _) = fixture().await;

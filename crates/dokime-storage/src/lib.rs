@@ -50,7 +50,7 @@ pub use error::Error;
 pub use execution::{Evidence, Execution, ExecutionSnapshot, ExecutionState, Sample};
 pub use frozen::{FrozenCatalog, frozen_schemas};
 pub use outcome::OutcomeCounts;
-pub use plot_kinds::{CartesianRead, KindWindow};
+pub use plot_kinds::{CartesianRead, KindWindow, SummarizedRead};
 pub use plot_selection::{PlotGroup, PlotSelection};
 pub use query::{ExecutionCut, StatisticsRead};
 pub use report::Report;

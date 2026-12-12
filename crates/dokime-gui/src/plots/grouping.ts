@@ -60,13 +60,18 @@ export function documentPlotSpec({
     .filter((trace) => trace.axis === "right")
     .map((trace) => traceField(trace.y))
     .filter((field) => field !== null);
-  const colored = plot.traces?.find((trace) => trace.color);
-  const colorField = colored?.color ? traceField(colored.color) : null;
+  const pointColors = Object.fromEntries(
+    (plot.traces ?? []).flatMap((trace) => {
+      const field = traceField(trace.y);
+      const color = trace.color;
+      return field && color
+        ? [[field, { scale: trace.color_scale ?? "thermal", label: color.label || columnLabel(traceField(color) ?? "") }]]
+        : [];
+    }),
+  );
   const spec: PlotCardSpec = {
     ...(rightSeries.length ? { rightSeries } : {}),
-    ...(colored
-      ? { pointColor: { scale: colored.color_scale ?? "thermal", label: colored.color?.label || columnLabel(colorField ?? "") } }
-      : {}),
+    ...(Object.keys(pointColors).length ? { pointColors } : {}),
     key: plot.plot_id,
     stream: plot.stream,
     title: plot.title,

@@ -193,7 +193,7 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
     store.append_samples("execution", &samples).await?;
     store.flush().await?;
     for limit in [1, 2, 3, 4, 20, 41, 80] {
-        let (frame, count, groups) = store.cartesian_window(KindWindow {
+        let ((frame, count, groups), summaries) = store.cartesian_window(KindWindow {
             window: NumericWindow {
                 bins: NonZeroUsize::new(1).unwrap(),
                 ..numeric(41)
@@ -209,6 +209,10 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
         assert_eq!(frame.series[0].color.len(), frame.series[0].y.len());
         assert!(frame.series[0].color.iter().zip(&frame.series[0].y).all(|(color, y)| color.value == y.value));
         assert_eq!(groups, vec![(String::new(), 41)]);
+        // The Statistics Cover Every Sample, However Few Points Are Drawn.
+        let summary = &summaries[""];
+        assert_eq!((summary.count, summary.std.is_some()), (41, true));
+        assert_eq!(summary.median.as_ref().and_then(|median| median.kind.clone()), Some(value::Kind::Number(20.0)));
         assert_eq!(frame.point_count, limit.min(41) as u64);
         assert_eq!(frame.series[0].y.len(), limit.min(41));
         if limit >= 41 {
@@ -236,8 +240,12 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
             group: Some("label"),
             limit,
         };
-        let (frame, count, groups) = store.cartesian_window(grouped)?;
+        let ((frame, count, groups), summaries) = store.cartesian_window(grouped)?;
         assert_eq!(count, 41);
+        assert_eq!(
+            summaries.values().map(|summary| summary.count).collect::<Vec<_>>(),
+            groups.iter().map(|(_, count)| *count).collect::<Vec<_>>()
+        );
         assert_eq!(frame.point_count, limit as u64);
         assert_eq!(frame.series.len(), 3);
         assert_eq!(groups.iter().map(|(_, count)| count).sum::<u64>(), count);

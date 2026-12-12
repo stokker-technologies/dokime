@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
   import type { SeriesLegendColumn, SeriesLegendRow, StatsSummaryRow } from "../lib/statistics";
-  import type { DocumentTrace } from "../lib/types";
+  import type { DocumentColorScale, DocumentTrace } from "../lib/types";
   import type { TraceEditor } from "./traces";
 
   type SeriesLegend = {
@@ -16,6 +16,16 @@
     { value: "left", label: "Left Axis" },
     { value: "right", label: "Right Axis" },
   ];
+
+  /** Stands for an uncoloured trace; protobuf field names never contain a dash. */
+  const UNCOLORED = "-";
+
+  const SCALES: { value: DocumentColorScale; label: string }[] = [
+    { value: "thermal", label: "Thermal" },
+    { value: "viridis", label: "Viridis" },
+    { value: "cividis", label: "Cividis" },
+    { value: "inferno", label: "Inferno" },
+  ];
 </script>
 
 <script lang="ts">
@@ -27,7 +37,7 @@
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
   import { seriesLegendColumns, seriesLegendRows } from "../lib/statistics";
-  import { retargetedTrace, traceField } from "./traces";
+  import { recoloredTrace, retargetedTrace, traceField } from "./traces";
 
   let { rows = [], legend }: { rows?: StatsSummaryRow[]; legend?: SeriesLegend } = $props();
   const columns = $derived([
@@ -184,14 +194,36 @@
                 options={editor.choices.map((choice) => ({ ...choice, disabled: choice.value !== row.key && shown.has(choice.value) }))}
                 onChange={(field) => replace(index, retargetedTrace(trace, field))}
               />
-              <SelectField
-                label="Axis"
-                size="sm"
-                disabled={saving}
-                value={trace.axis}
-                options={AXES}
-                onChange={(axis) => replace(index, { ...trace, axis })}
-              />
+              {#if editor.axes}
+                <SelectField
+                  label="Axis"
+                  size="sm"
+                  disabled={saving}
+                  value={trace.axis}
+                  options={AXES}
+                  onChange={(axis) => replace(index, { ...trace, axis })}
+                />
+              {/if}
+              {#if editor.coloring}
+                <SelectField
+                  label="Colour By"
+                  size="sm"
+                  disabled={saving}
+                  value={(trace.color && traceField(trace.color)) || UNCOLORED}
+                  options={[{ value: UNCOLORED, label: "None" }, ...editor.choices]}
+                  onChange={(field) => replace(index, recoloredTrace(trace, field === UNCOLORED ? null : field))}
+                />
+                {#if trace.color}
+                  <SelectField
+                    label="Colour Scale"
+                    size="sm"
+                    disabled={saving}
+                    value={trace.color_scale ?? "thermal"}
+                    options={SCALES}
+                    onChange={(color_scale) => replace(index, { ...trace, color_scale })}
+                  />
+                {/if}
+              {/if}
               <Button
                 variant="ghost"
                 size="sm"
