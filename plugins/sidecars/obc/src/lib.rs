@@ -32,6 +32,7 @@ use dokime::plugin::Plugin;
 use dokime::{Declarations, Result};
 use streams::measurement::MeasurementObserver;
 use suites::benchmark::{self, exact_values::MeterObserver, observers::ComputationObserver, plots::SurveyObserver};
+use suites::soak;
 
 /* === Constants === */
 
@@ -59,7 +60,7 @@ pub fn plugin() -> Result<Plugin> {
         .observer::<SurveyObserver>()
         .window_observer::<MeterObserver>()
         .window_observer::<ComputationObserver>();
-    let mut plugin = benchmark::streams::observers(plugin);
+    let mut plugin = soak::observers(benchmark::streams::observers(plugin));
     for suite in suites::catalog() {
         plugin = plugin.suite(suite);
     }

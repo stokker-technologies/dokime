@@ -118,6 +118,7 @@ fn catalog_binds_every_document_to_declared_rows() {
                 "obc.benchmark.plots",
                 "obc.benchmark.observers",
                 "obc.benchmark.exact_values",
+                "obc.soak.run",
             ]
             .map(String::from)
         )

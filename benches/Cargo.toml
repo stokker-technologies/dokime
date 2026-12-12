@@ -10,7 +10,7 @@
 
 [package]
 name = "dokime-benches"
-description = "System benchmarks: the shared Harmos storage workloads and plugin scenarios on the Dokime adapter."
+description = "System benchmarks: the shared Harmos storage workloads and plugin scenarios on the Dokime adapter, and the long-run soak."
 autotests = false
 autobenches = false
 version.workspace = true
@@ -21,6 +21,10 @@ repository.workspace = true
 publish = false
 
 # === Package Targets === #
+
+[[bin]]
+name = "soak"
+path = "soak/main.rs"
 
 # === Features === #
 
@@ -34,6 +38,8 @@ dokime-operations = { workspace = true }
 dokime-protocol = { workspace = true }
 dokime-runtime = { workspace = true }
 dokime-storage = { workspace = true }
+dokime-test-support = { workspace = true }
+plugin-obc = { path = "../plugins/sidecars/obc" }
 
 # Git
 harmos-protocol = { workspace = true }
@@ -44,6 +50,7 @@ harmos-storage = { workspace = true, features = ["testing"] }
 prost = { workspace = true }
 prost-reflect = { workspace = true }
 prost-types = { workspace = true }
+serde_json = { workspace = true }
 
 # Async
 tokio = { workspace = true, features = ["process"] }
