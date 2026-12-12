@@ -21,11 +21,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-# isort: split
-
 # Local Imports
 from dokime_tools.ci import impact, matrices, required
 from dokime_tools.test import policy

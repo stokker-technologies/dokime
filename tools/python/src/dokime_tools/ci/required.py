@@ -17,12 +17,7 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .impact import JOBS
 

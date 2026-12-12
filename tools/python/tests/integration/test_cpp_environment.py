@@ -22,11 +22,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

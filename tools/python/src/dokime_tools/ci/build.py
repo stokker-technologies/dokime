@@ -19,12 +19,7 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..process import spawn_flags
 from . import compiler, summary

@@ -24,12 +24,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.package import distribution, native

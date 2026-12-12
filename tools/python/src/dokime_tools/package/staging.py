@@ -16,11 +16,7 @@ import shutil
 import stat
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

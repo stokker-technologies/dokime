@@ -15,12 +15,7 @@
 import json
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy, temporary
 from ..package.changelog import notes

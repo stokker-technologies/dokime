@@ -19,12 +19,7 @@ import sys
 import tarfile
 from pathlib import Path, PurePosixPath
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..build.paths import target
 from ..process import spawn_flags

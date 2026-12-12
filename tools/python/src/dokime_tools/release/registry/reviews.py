@@ -17,12 +17,7 @@ import re
 import subprocess
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.ci.review
 

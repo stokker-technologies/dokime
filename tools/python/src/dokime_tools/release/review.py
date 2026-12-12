@@ -19,12 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 from ..package.changelog import notes

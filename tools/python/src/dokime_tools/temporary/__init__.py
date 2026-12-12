@@ -16,11 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import BinaryIO
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

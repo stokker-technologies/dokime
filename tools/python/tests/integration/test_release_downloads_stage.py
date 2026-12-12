@@ -21,12 +21,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.package.definition
 import dokime_tools.package.verification

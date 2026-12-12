@@ -17,12 +17,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from . import policy, report
 

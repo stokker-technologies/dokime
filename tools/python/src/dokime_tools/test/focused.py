@@ -19,12 +19,7 @@ import xml.etree.ElementTree
 from collections.abc import Sequence
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.credentials
 import dokime_tools.test.scratch
@@ -65,7 +60,7 @@ def run(directory: Path, arguments: Sequence[str], *, plan: bool = False) -> int
     names = []
     binary_names = []
     packages = set()
-    for argument, value in zip(compiler_arguments, compiler_arguments[1:]):
+    for argument, value in zip(compiler_arguments, compiler_arguments[1:], strict=False):
         if argument == "--test":
             names.append(value)
         elif argument == "--bin":

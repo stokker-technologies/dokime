@@ -15,12 +15,7 @@ import argparse
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import wheel
 from dokime_tools.test import policy, run

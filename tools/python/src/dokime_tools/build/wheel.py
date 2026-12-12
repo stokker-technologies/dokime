@@ -21,12 +21,7 @@ from email.parser import Parser
 from pathlib import Path
 from zipfile import ZipFile
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.build import paths

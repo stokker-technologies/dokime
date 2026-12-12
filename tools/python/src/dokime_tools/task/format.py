@@ -14,11 +14,7 @@
 # Standard Library Imports
 import argparse
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

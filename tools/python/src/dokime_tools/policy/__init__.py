@@ -22,12 +22,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..process import spawn_flags
 

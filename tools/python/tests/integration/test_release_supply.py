@@ -31,12 +31,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.package import assembly

@@ -16,11 +16,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

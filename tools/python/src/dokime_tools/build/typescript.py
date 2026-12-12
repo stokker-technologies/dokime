@@ -14,12 +14,7 @@
 # Standard Library Imports
 import subprocess
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import configuration, frontend, organization
 from dokime_tools.prepare import generated

@@ -20,12 +20,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import paths
 from dokime_tools.package.assembly import write_file

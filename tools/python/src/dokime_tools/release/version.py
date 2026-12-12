@@ -15,12 +15,7 @@ import re
 import tomllib
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 

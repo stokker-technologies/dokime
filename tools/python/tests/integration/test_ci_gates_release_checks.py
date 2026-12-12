@@ -15,12 +15,7 @@
 import runpy
 import unittest
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .ci_gates_fixtures import ROOT
 from .environment import isolate_environment

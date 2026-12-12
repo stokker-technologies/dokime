@@ -16,12 +16,7 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..build import paths
 from ..ci.matrices import SDK_LANGUAGES, SDKS

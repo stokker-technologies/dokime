@@ -19,12 +19,7 @@ import sys
 from pathlib import Path
 from time import perf_counter
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.policy
 from dokime_tools.build import cargo, configuration, paths

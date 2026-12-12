@@ -14,12 +14,7 @@
 import subprocess
 import sys
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import frontend
 from dokime_tools.process import spawn_flags

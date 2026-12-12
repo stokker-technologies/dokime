@@ -16,11 +16,7 @@ import re
 import sys
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

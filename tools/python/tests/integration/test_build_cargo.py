@@ -24,12 +24,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.build.rust.__main__
 import dokime_tools.task.test

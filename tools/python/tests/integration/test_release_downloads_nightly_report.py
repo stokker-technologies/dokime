@@ -20,12 +20,7 @@ from itertools import product
 from pathlib import Path
 from unittest import mock
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.ci.matrices import SDK_LANGUAGES
@@ -51,7 +46,7 @@ class NightlyReportTests(unittest.TestCase):
         try:
             root = Path(temporary.name)
             for platform, multiplier in (("linux-x86_64", 1), ("windows-x86_64", 10)):
-                for language, value in zip(SDK_LANGUAGES, (12, 24, 18, 9)):
+                for language, value in zip(SDK_LANGUAGES, (12, 24), strict=True):
                     rows = []
                     for measure, unit in (("round_trip/echo/p50", "ns"), ("throughput/ceiling", "samples/s")):
                         name = f"sdk/{language}/{measure}"

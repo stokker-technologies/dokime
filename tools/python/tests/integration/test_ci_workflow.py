@@ -24,12 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.ci import bootstrap, build, compiler, native, signing, tasks, tokens, transport, workflow
@@ -64,7 +59,7 @@ class WorkflowTests(unittest.TestCase):
                 environment = {"COMPILER_CACHE_BACKEND": backend, "COMPILER_CACHE_MODE": mode, "GITHUB_ENV": str(destination)}
 
                 def compile_command(command: list[str], *, statistics: dict) -> int:
-                    statistics["cache_writes"] = writes
+                    statistics["cache_writes"] = writes  # noqa: B023 - the test changes writes between calls on purpose.
                     return 0
 
                 with (

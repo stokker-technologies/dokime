@@ -19,12 +19,7 @@ import re
 import urllib.parse
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 from ..test import archive

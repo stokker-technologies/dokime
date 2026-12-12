@@ -22,12 +22,7 @@ import tarfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import temporary
 from ..build import paths

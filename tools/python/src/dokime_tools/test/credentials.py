@@ -17,12 +17,7 @@ import subprocess
 import sys
 from selectors import EVENT_READ, DefaultSelector
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.policy
 

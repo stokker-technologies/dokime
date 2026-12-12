@@ -9,12 +9,7 @@ import re
 import time
 from collections.abc import Callable
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.ci import review
 
