@@ -187,8 +187,9 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
     if source.kind == ColumnKind::Stream {
         let mut ranges = connection
             .prepare(
-                "SELECT first,last FROM storage_sample_ranges r WHERE schema_key=?1 AND first<=?3 AND last>=?2
-            AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=r.scope AND d.position>r.last AND d.position<=?4)",
+                "SELECT r.first,r.last FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+            AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2
+            AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?4)",
             )
             .map_err(db)?;
         let ranges = ranges
@@ -241,12 +242,21 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         let mut query = tx
             .prepare(
                 "DELETE FROM storage_sample_ranges WHERE first IN(SELECT r.first FROM storage_scope_deletions d
-                JOIN storage_sample_ranges r ON r.scope=d.scope AND r.last<d.position WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c
-                WHERE c.position>=r.first AND c.position<d.position AND (c.scope IS NULL OR c.scope=r.scope)))
-                RETURNING schema_key,first,last",
+                JOIN storage_sample_streams s ON s.scope=d.scope JOIN storage_sample_ranges r ON r.stream=s.id AND r.last<d.position
+                WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c
+                WHERE c.position>=r.first AND c.position<d.position AND (c.scope IS NULL OR c.scope=s.scope)))
+                RETURNING stream,first,last",
             )
             .map_err(db)?;
-        freed.extend(query.query_map([], span).map_err(db)?.collect::<result::Result<Vec<_>, _>>().map_err(db)?);
+        let ranges = query
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, unsigned(row, 1)?, unsigned(row, 2)?)))
+            .map_err(db)?
+            .collect::<result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        let mut schema = tx.prepare_cached("SELECT schema_key FROM storage_sample_streams WHERE id=?1").map_err(db)?;
+        for (stream, first, last) in ranges {
+            freed.push((schema.query_row([stream], |row| row.get(0)).map_err(db)?, first, last));
+        }
     }
     // Only Streams Keep Arrow Chunks; One Is Reclaimed Once No Visible Sample Range Covers It.
     let mut candidates = BTreeMap::new();
@@ -270,7 +280,8 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
     for (id, (source, first, last)) in candidates {
         let referenced: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges WHERE schema_key=?1 AND first<=?3 AND last>=?2)",
+                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+                AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2)",
                 params![text(&source.schema)?, integer(first)?, integer(last)?],
                 |row| row.get(0),
             )

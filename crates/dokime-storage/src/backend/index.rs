@@ -237,8 +237,10 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
     let upper_bound = if upper.is_some() { "AND (i.key,i.position)<(?6,?7)" } else { "AND ?6 IS NULL AND ?7 IS NULL" };
     let (join, visible) = if definition.source.kind == ColumnKind::Stream {
         (
-            "JOIN storage_sample_ranges s ON i.position BETWEEN s.first AND s.last AND s.schema_key=?9",
-            "AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>s.last AND d.position<=?3)",
+            // Ranges Are Disjoint: the Last Starting at or Before an Entry Is the Only One That Can Hold It.
+            "JOIN storage_sample_ranges r ON r.first=(SELECT max(first) FROM storage_sample_ranges WHERE first<=i.position) AND i.position<=r.last
+             JOIN storage_sample_streams s ON s.id=r.stream AND s.schema_key=?9",
+            "AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?3)",
         )
     } else {
         (

@@ -705,8 +705,8 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let connection = Connection::open(root.path().join("storage.sqlite3"))?;
     let deleted_chunks = {
         let mut query = connection.prepare(
-            "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r
-             WHERE r.scope=?1 AND r.first<=c.last AND r.last>=c.first)",
+            "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream
+             WHERE s.scope=?1 AND r.first<=c.last AND r.last>=c.first)",
         )?;
         query.query_map([scope.as_str()], |row| row.get::<_, i64>(0))?.collect::<result::Result<Vec<_>, _>>()?
     };
@@ -939,7 +939,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let settings = storage.settings().clone();
     storage.close().await?;
     let sample_ranges: i64 =
-        connection.query_row("SELECT count(*) FROM storage_sample_ranges WHERE scope=?1", [sample_scope.as_str()], |row| row.get(0))?;
+        connection.query_row("SELECT count(*) FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.scope=?1", [sample_scope.as_str()], |row| row.get(0))?;
     assert_eq!(sample_ranges, 0);
     let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let storage = StorageManager::with_catalog(catalog.clone(), backends, settings)?;

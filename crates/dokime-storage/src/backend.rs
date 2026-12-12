@@ -894,9 +894,11 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS storage_meta(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_rows(position INTEGER PRIMARY KEY, kind INTEGER NOT NULL, schema_key TEXT, schema_id TEXT, item TEXT, scope TEXT, stream TEXT, time_ns INTEGER, data BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_sample_appends(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,digest BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_sample_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS storage_sample_source ON storage_sample_ranges(schema_key,first,last);
-            CREATE INDEX IF NOT EXISTS storage_sample_scope ON storage_sample_ranges(scope,last);
+            CREATE TABLE IF NOT EXISTS storage_sample_streams(id INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS storage_sample_identity ON storage_sample_streams(schema_key,item,stream,scope);
+            CREATE INDEX IF NOT EXISTS storage_sample_scope ON storage_sample_streams(scope);
+            CREATE TABLE IF NOT EXISTS storage_sample_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,stream INTEGER NOT NULL);
+            CREATE INDEX IF NOT EXISTS storage_sample_stream ON storage_sample_ranges(stream,first);
             CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
             CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
             CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
