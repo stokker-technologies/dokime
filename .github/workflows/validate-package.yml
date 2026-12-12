@@ -24,6 +24,55 @@ env:
   GIT_CONFIG_KEY_0: core.longpaths
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
+  package_cpp:
+    name: Package / SDK / C++ (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: ${{ matrix.platform }}
+        bootstrap: '[]'
+        prepare-arguments: --tools-only
+    - id: cpp-cache
+      uses: ./.github/actions/cpp-cache
+    - name: Install C++ SDK Tools
+      run: mise -C sdk/cpp install cmake ninja
+    - name: Stage Protocol Inputs
+      run: uv run --no-sync --project tools/python python -m dokime_tools.build.protocol --inputs-only
+    - name: Build the C++ SDK
+      run: mise -C sdk/cpp run build -- --preset release
+    - name: Package the C++ SDK
+      run: mise -C sdk/cpp run package -- --preset release
+    # A Cold Dependency Build Resumes From Its Archives Even When This Job Fails or Times Out.
+    - uses: ./.github/actions/cpp-cache
+      if: always()
+      with:
+        operation: save
+        restored-key: ${{ steps.cpp-cache.outputs.restored-key }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: package-${{ env.PROFILE }}-cpp-${{ matrix.platform }}
+        path: |
+          target/cp/release/dokime-cpp-*.tar.gz
+          target/cp/release/dokime-cpp-*.tar.gz.sha256
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+    env:
+      MISE_ENABLE_TOOLS: python,uv,cmake,ninja
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - platform: unix
+          runner: ubuntu-22.04
+        - platform: windows
+          runner: windows-latest
   package:
     name: Package / ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}

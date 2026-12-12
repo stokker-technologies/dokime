@@ -105,17 +105,20 @@ def main(arguments: list[str] | None = None) -> int:
             )
             return result.returncode
         commands = ["check"] if operation == "sdk-check" else ["build", "test"]
-        if options.language == "csharp" and operation == "sdk-check":
-            commands = ["restore", "check"]
+        if options.language == "csharp":
+            # The Check Job Verifies Frozen Generation, so Tests Restore and Build Without Regenerating.
+            commands = ["restore", "check"] if operation == "sdk-check" else ["restore", "build", "test"]
         for command in commands:
-            invocation = ["mise", "-C", f"sdk/{options.language}", "run", "--output", "interleave", command]
+            skip = ["--skip-deps"] if options.language == "csharp" and command == "build" else []
+            invocation = ["mise", "-C", f"sdk/{options.language}", "run", "--output", "interleave", *skip, command]
             if options.language == "cpp":
                 preset = "release" if options.profile == "release" else "tests"
                 invocation += ["--", "--preset", preset]
-                if operation == "sdk-test":
-                    packages = sorted(Path("target/sdk-cpp").glob("dokime-cpp-*.tar.gz"))
-                    if len(packages) != 1:
-                        raise RuntimeError("Test C++ SDK: Download the Matching Build SDK C++ Artifact Into target/sdk-cpp")
+                # Tests Compile Against a Downloaded SDK Package When One Is Present, Otherwise Against the Sources.
+                packages = sorted(Path("target/sdk-cpp").glob("dokime-cpp-*.tar.gz")) if operation == "sdk-test" else []
+                if len(packages) > 1:
+                    raise RuntimeError("Test C++ SDK: Keep One SDK Package in target/sdk-cpp")
+                if packages:
                     invocation += ["--sdk-package", str(packages[0].resolve())]
                 if command == "test":
                     invocation.append("--verbose")

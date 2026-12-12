@@ -117,14 +117,14 @@ Run `dokime --help` or `dokime <command> --help` for every command and option.
 
 Each SDK authors plugins and drives a running host as a client.
 `dokime new <path> --lang <language>` creates a starter project for each of them;
-C# and C++ starters need `--from <checkout>` until those SDKs are published.
+C# starters need `--from <checkout>` until that SDK is published.
 
 | Language | Package | Install | Guide |
 | --- | --- | --- | --- |
 | Python 3.13+ | [`dokime-sdk`](https://pypi.org/project/dokime-sdk/) | `uv add dokime-sdk` | [Python SDK](sdk/python/README.md) |
 | Rust | [`dokime`](https://crates.io/crates/dokime) | `cargo add dokime` | [Rust SDK](sdk/rust/README.md) |
 | C# (.NET 10) | `Dokime` | Not published yet; build from a checkout | [C# SDK](sdk/csharp/README.md) |
-| C++20 | `Dokime::Plugin`, `Dokime::Client` | Not published yet; build from a checkout | [C++ SDK](sdk/cpp/README.md) |
+| C++20 | `Dokime::Plugin`, `Dokime::Client` | [Release archive](https://github.com/stokker-technologies/dokime/releases) via `dokime new <path> --lang cpp` | [C++ SDK](sdk/cpp/README.md) |
 
 A Python plugin looks like this:
 
