@@ -16,11 +16,7 @@ import ctypes
 import os
 import subprocess
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

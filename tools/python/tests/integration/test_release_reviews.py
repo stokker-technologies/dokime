@@ -17,12 +17,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.ci.review
 from dokime_tools.release import registry, review

@@ -18,12 +18,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from xml.etree import ElementTree
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 from ..build import paths

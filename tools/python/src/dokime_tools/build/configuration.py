@@ -20,12 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import cargo, paths
 from dokime_tools.test import policy

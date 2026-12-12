@@ -23,12 +23,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.package.staging import stage_file
 

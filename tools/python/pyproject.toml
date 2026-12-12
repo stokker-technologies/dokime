@@ -22,15 +22,12 @@ python = "../../.venv"
 include = ["src", "tests"]
 
 [tool.ruff]
-# Match the Shared Formatter Width.
-line-length = 140
-# Templates Are Rendered Before Source Formatting.
-extend-exclude = ["**/.*/**"]
-force-exclude = true
+target-version = "py313"
 
 [tool.ruff.lint]
-# Every Authored Function Declares Its Typed Contract.
-select = ["E4", "E7", "E9", "F", "ANN001", "ANN002", "ANN003", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206"]
+select = ["E4", "E7", "E9", "F", "I", "N", "UP", "B", "ANN"]
+# Provider API documents and pass-through test doubles stay dynamically typed.
+ignore = ["ANN401"]
 
 [tool.uv]
 # Use the Workstation Certificate Store for Dependency Downloads.

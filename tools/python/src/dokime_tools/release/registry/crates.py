@@ -21,12 +21,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ... import policy
 from ...package import changelog

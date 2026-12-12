@@ -19,12 +19,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.policy
 from dokime_tools.build import cargo, configuration, frontend, paths, protocol

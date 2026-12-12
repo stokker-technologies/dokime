@@ -21,12 +21,7 @@ from io import BytesIO
 from pathlib import Path
 from unittest import mock
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import protocol
 from dokime_tools.build.protocol import Placement, cpp_dependency, place

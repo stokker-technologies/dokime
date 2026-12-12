@@ -19,12 +19,7 @@ import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.package.definition
 import dokime_tools.package.verification

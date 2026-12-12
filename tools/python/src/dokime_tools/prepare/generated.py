@@ -16,12 +16,7 @@ import argparse
 import subprocess
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import cargo, frontend, paths
 from dokime_tools.package.staging import sync_output

@@ -23,12 +23,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 from zipfile import ZipFile
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.package.run
 from dokime_tools import policy
