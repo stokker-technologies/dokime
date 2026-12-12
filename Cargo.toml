@@ -167,6 +167,7 @@ tauri-winres = { version = "0.3.6" }
 
 # Testing
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+gungraun = "0.20.1"
 handlebars = { version = "6.4.4" }
 
 # === Workspace Lints === #

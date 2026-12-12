@@ -207,30 +207,11 @@ jobs:
       minutes: 120
       suite: storage-bench
   bench_micro:
-    name: Bench / Micro (${{ matrix.platform }})
-    uses: ./.github/workflows/validate-test.yml
+    name: Bench / Micro
+    uses: ./.github/workflows/validate-bench-micro.yml
     needs:
-    - build_bench
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [unix, windows]
-        include:
-        - platform: unix
-          runner: ubuntu-latest
-        - platform: windows
-          runner: windows-latest
-    with:
-      channel: nightly
-      profile: release
-      platform: ${{ matrix.platform }}
-      runner: ${{ matrix.runner }}
-      bootstrap: '[]'
-      work: Micro
-      command: bench -- --tier micro --refresh-baseline
-      archives: '["target/ci/build-bench-{platform}.tar.zst"]'
-      minutes: 120
-      suite: micro-bench
+    - freshness
+    if: needs.freshness.outputs.build == 'true'
   build_python:
     if: needs.plan.outputs.product == 'true'
     name: Build / SDK / Python

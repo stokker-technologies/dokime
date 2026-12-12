@@ -1,0 +1,53 @@
+name: Validation / Bench / Micro
+'on':
+  workflow_call: {}
+permissions:
+  contents: read
+env:
+  PROFILE: dev
+  MISE_LOCKED: '1'
+  MISE_EXPERIMENTAL: '1'
+  CARGO_INCREMENTAL: '0'
+  CARGO_HOME: ${{ github.workspace }}/.cache/cargo
+  pnpm_config_store_dir: ${{ github.workspace }}/.cache/pnpm
+  UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: 'true'
+jobs:
+  bench_micro:
+    # Micro Benchmarks Count Instructions Under Callgrind: Each Push to dev Saves the Baseline Pull Requests Gate Against.
+    name: Bench / Micro (unix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+    - id: setup
+      uses: ./.github/actions/setup
+      with:
+        platform: unix
+        bootstrap: '[]'
+    - name: Install Valgrind
+      run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
+    - run: mise run build -- --artifact bench --binary protocol
+    - run: mise run bench -- --tier micro ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && '--refresh-baseline' || '' }}
+    - name: Save Benchmark Baselines
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: success() && github.event_name == 'push' && github.ref == 'refs/heads/dev' && steps.setup.outputs.bench_baselines-path != ''
+      with:
+        path: ${{ steps.setup.outputs.bench_baselines-path }}
+        key: ${{ steps.setup.outputs.bench_baselines-cache-primary-key }}
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      if: always()
+      with:
+        name: results-bench-micro
+        path: target/benchmarks/
+        if-no-files-found: ignore
+        retention-days: 7
+        include-hidden-files: true
+    env:
+      MISE_ENABLE_TOOLS: aqua:bufbuild/buf,cargo:gungraun-runner,node,pnpm,protoc,python,rust,uv
+      CI_BENCH: 'true'
+      CI_BENCH_LAYER: micro

@@ -37,6 +37,7 @@ JOBS = (
     "check",
     "build_product",
     "build_tests",
+    "bench_micro",
     "build_python",
     "build_docs",
     "check_generated",
@@ -44,7 +45,8 @@ JOBS = (
     "package",
     "rehearsal",
 )
-DEVELOPMENT = {"check", "build_product", "build_python", "build_docs"}
+# A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
+DEVELOPMENT = {"check", "build_product", "build_python", "build_docs", "bench_micro"}
 CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
 LANGUAGES = frozenset({"repository", "typescript", *SDK_LANGUAGES})
@@ -153,7 +155,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.update(JOBS)
     if "rust_tests" in classes:
         languages.add("rust")
-        selected.update({"check", "test"})
+        selected.update({"check", "test", "bench_micro"})
     if "fixtures" in classes:
         languages.update(LANGUAGES)
         selected.update({"check", "test"})

@@ -12,7 +12,7 @@ Keys, all optional:
     [conventions.testing]
     limits = { unit = 512, integration = 256, acceptance = 128, system = 64 }
     deadlines = { unit = 30, integration = 120, acceptance = 900, system = 900 }
-    bench_regression_percent = 20
+    bench_regression_percent = 2
 
     [[conventions.testing.overrides]]
     category = "acceptance"
@@ -87,7 +87,7 @@ class Policy:
     limits: dict[str, int]
     deadlines: dict[str, int]
     overrides: tuple[Override, ...]
-    bench_regression_percent: float = 20
+    bench_regression_percent: float = 2
 
     def deadline(self, category: str, coverage: bool = False) -> int:
         """The lane hang guard, multiplied for instrumented runs."""
@@ -144,7 +144,7 @@ def load(directory: Path) -> Policy:
         if not _positive(entry["timeout_seconds"], MINIMUM_TIMEOUT) or not str(entry["reason"]).strip():
             raise TestError(f"Run Policy Tests: override needs a timeout of at least 30 seconds and a reason: {entry}")
         overrides.append(Override(**entry))
-    threshold = testing.get("bench_regression_percent", 20)
+    threshold = testing.get("bench_regression_percent", 2)
     if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or threshold <= 0:
         raise TestError("Run Policy Tests: bench_regression_percent must be finite and positive")
     return Policy(
