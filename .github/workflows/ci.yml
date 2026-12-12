@@ -50,6 +50,7 @@ jobs:
       check: ${{ steps.impact.outputs.check }}
       build_product: ${{ steps.impact.outputs.build_product }}
       build_tests: ${{ steps.impact.outputs.build_tests }}
+      bench_micro: ${{ steps.impact.outputs.bench_micro }}
       build_python: ${{ steps.impact.outputs.build_python }}
       build_docs: ${{ steps.impact.outputs.build_docs }}
       check_generated: ${{ steps.impact.outputs.check_generated }}
@@ -89,6 +90,12 @@ jobs:
     needs:
     - impact
     - build_product
+  bench_micro:
+    name: Bench / Micro
+    uses: ./.github/workflows/validate-bench-micro.yml
+    if: always() && needs.impact.result == 'success' && needs.impact.outputs.bench_micro == 'true'
+    needs:
+    - impact
   build_python:
     name: Build / SDK / Python
     uses: ./.github/workflows/validate-build-python.yml
@@ -160,6 +167,7 @@ jobs:
     - check
     - build_product
     - build_tests
+    - bench_micro
     - build_python
     - build_docs
     - check_generated

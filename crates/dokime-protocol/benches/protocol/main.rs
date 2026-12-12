@@ -7,7 +7,7 @@
  * ***
  */
 
-// Measure Product Protocol Encoding and Decoding
+// Count the Instructions of Product Protocol Encoding and Decoding
 
 /* === Modules === */
 
@@ -16,10 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{env, error::Error, fs::OpenOptions, hint::black_box, io::Write};
+use std::hint::black_box;
 
 // Third Party Imports
-use criterion::Criterion;
+use gungraun::{library_benchmark, library_benchmark_group, main};
 use prost::Message;
 use prost_types::Timestamp;
 
@@ -43,39 +43,104 @@ use dokime_protocol::{
 
 /* === Enums === */
 
+/// One Product Response Shaped Like a Live Page Read.
+enum Fixture {
+    Records(RecordsListResponse),
+    Samples(SamplesListResponse),
+    Plot(PlotFrame),
+    Report(ReportsGetResponse),
+}
+
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Fixture {
+    fn encode(&self) -> Vec<u8> {
+        match self {
+            Self::Records(message) => message.encode_to_vec(),
+            Self::Samples(message) => message.encode_to_vec(),
+            Self::Plot(message) => message.encode_to_vec(),
+            Self::Report(message) => message.encode_to_vec(),
+        }
+    }
+
+    /// Decode Bytes Into a Message of This Fixture's Type.
+    fn decode(&self, bytes: &[u8]) -> Self {
+        let decoded = match self {
+            Self::Records(_) => RecordsListResponse::decode(bytes).map(Self::Records),
+            Self::Samples(_) => SamplesListResponse::decode(bytes).map(Self::Samples),
+            Self::Plot(_) => PlotFrame::decode(bytes).map(Self::Plot),
+            Self::Report(_) => ReportsGetResponse::decode(bytes).map(Self::Report),
+        };
+        decoded.expect("Decode the Encoded Protocol Fixture")
+    }
+}
 
 /* === Public Functions === */
 
 /* === Private Functions === */
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let mut criterion = Criterion::default().configure_from_args();
-    let timestamp = Timestamp { seconds: 1_700_000_000, nanos: 0 };
-    let scope = EvidenceScope {
+#[library_benchmark]
+#[bench::records_128(records())]
+#[bench::rows_1024(samples())]
+#[bench::series_4_points_1024(plot())]
+#[bench::report(report())]
+fn encode(fixture: Fixture) -> Vec<u8> {
+    black_box(black_box(&fixture).encode())
+}
+
+#[library_benchmark]
+#[bench::records_128(encoded(records()))]
+#[bench::rows_1024(encoded(samples()))]
+#[bench::series_4_points_1024(encoded(plot()))]
+#[bench::report(encoded(report()))]
+fn decode((fixture, bytes): (Fixture, Vec<u8>)) -> Fixture {
+    black_box(fixture.decode(black_box(&bytes)))
+}
+
+library_benchmark_group!(name = protocol, benchmarks = [encode, decode]);
+
+main!(library_benchmark_groups = protocol);
+
+fn encoded(fixture: Fixture) -> (Fixture, Vec<u8>) {
+    let bytes = fixture.encode();
+    (fixture, bytes)
+}
+
+fn timestamp() -> Timestamp {
+    Timestamp { seconds: 1_700_000_000, nanos: 0 }
+}
+
+fn scope() -> EvidenceScope {
+    EvidenceScope {
         execution_id: Some("00000000-0000-7000-8000-000000000001".into()),
         ..Default::default()
-    };
-    let records = RecordsListResponse {
+    }
+}
+
+fn records() -> Fixture {
+    Fixture::Records(RecordsListResponse {
         records: (0..128)
             .map(|index| CapturedRecord {
                 record_id: format!("00000000-0000-7000-8000-{index:012x}"),
                 record_type: "thermal.cycle.door".into(),
                 sequence: index,
                 schema_version: 1,
-                timestamp: Some(timestamp),
-                received_at: Some(timestamp),
-                scope: Some(scope.clone()),
+                timestamp: Some(timestamp()),
+                received_at: Some(timestamp()),
+                scope: Some(scope()),
                 payload: vec![8, 1],
                 ..Default::default()
             })
             .collect(),
         count: 128,
         ..Default::default()
-    };
-    let samples = SamplesListResponse {
+    })
+}
+
+fn samples() -> Fixture {
+    Fixture::Samples(SamplesListResponse {
         samples: (0..1024)
             .map(|index| SampleRow {
                 kind: Some(Kind::Raw(TelemetrySample {
@@ -83,17 +148,20 @@ fn main() -> Result<(), Box<dyn Error>> {
                     stream: "thermal.cycle.counter".into(),
                     schema_version: 1,
                     sequence: index,
-                    timestamp: Some(timestamp),
-                    received_at: Some(timestamp),
-                    scope: Some(scope.clone()),
+                    timestamp: Some(timestamp()),
+                    received_at: Some(timestamp()),
+                    scope: Some(scope()),
                     payload: vec![8, 1],
                     ..Default::default()
                 })),
             })
             .collect(),
         ..Default::default()
-    };
-    let frame = PlotFrame {
+    })
+}
+
+fn plot() -> Fixture {
+    Fixture::Plot(PlotFrame {
         time: (0..1024).map(|index| index as f64 / 1000.0).collect(),
         series: (0..4)
             .map(|_| PlotColumn {
@@ -104,8 +172,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         point_count: 1024,
         signature: "thermal.cycle.counter".into(),
         ..Default::default()
-    };
-    let report = ReportsGetResponse {
+    })
+}
+
+fn report() -> Fixture {
+    Fixture::Report(ReportsGetResponse {
         report: Some(ReportMetadata {
             test_cycle_id: "00000000-0000-7000-8000-000000000002".into(),
             test_execution_id: Some("00000000-0000-7000-8000-000000000001".into()),
@@ -115,38 +186,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 label: "Thermal Report".into(),
                 ..Default::default()
             }),
-            generated_at: Some(timestamp),
+            generated_at: Some(timestamp()),
             origin: ReportOrigin::Sealed as i32,
             ..Default::default()
         }),
         ..Default::default()
-    };
-    let sizes = [
-        measure(&mut criterion, "evidence/records_128", records),
-        measure(&mut criterion, "samples/rows_1024", samples),
-        measure(&mut criterion, "plots/series_4_points_1024", frame),
-        measure(&mut criterion, "reports/response", report),
-    ];
-    // Encoded Sizes Are Exact, So They Join The Criterion Timings As Shared Benchmark Rows.
-    let mut output = env::var_os("BENCH_OUTPUT").map(|path| OpenOptions::new().create(true).append(true).open(path)).transpose()?;
-    for (case, size) in sizes {
-        let row = format!(r#"{{"case":"{case}","metric":"encoded_size","unit":"bytes","value":{size}}}"#);
-        println!("BENCH {row}");
-        if let Some(output) = output.as_mut() {
-            writeln!(output, "{row}")?;
-        }
-    }
-    criterion.final_summary();
-    Ok(())
-}
-
-fn measure<T: Message + Default>(criterion: &mut Criterion, name: &'static str, message: T) -> (&'static str, usize) {
-    let encoded = message.encode_to_vec();
-    criterion.bench_function(&format!("{name}/encode"), |bench| bench.iter(|| black_box(&message).encode_to_vec()));
-    criterion.bench_function(&format!("{name}/decode"), |bench| {
-        bench.iter(|| T::decode(black_box(encoded.as_slice())).expect("Decode the Encoded Protocol Fixture"))
-    });
-    (name, encoded.len())
+    })
 }
 
 /* === Tests === */

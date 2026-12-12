@@ -69,7 +69,7 @@ class RunTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
-    def test_benchmark_baseline_seeding_refresh_and_comparison(self) -> None:
+    def test_micro_instruction_counts_gate_only_comparisons(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name
         try:
@@ -86,21 +86,15 @@ class RunTests(unittest.TestCase):
             }
             (build / "bench/compiler.json").write_text(json.dumps(artifact), encoding="utf-8")
             (directory / "crates/example").mkdir(parents=True)
-            median = 100.0
+            commands = []
 
             def measure(command: list[str], cwd: Path, environment: dict[str, str], *, output: Path) -> tuple[int, int | None]:
-                self.assertIn("--baseline-lenient", command)
-                home = Path(environment["CRITERION_HOME"])
-                estimates = home / "scalar/new"
-                estimates.mkdir(parents=True, exist_ok=True)
-                (estimates / "benchmark.json").write_text(json.dumps({"full_id": "evidence/records_128/encode"}), encoding="utf-8")
-                interval = {"lower_bound": median - 1, "upper_bound": median + 1}
-                (estimates / "estimates.json").write_text(
-                    json.dumps({"median": {"point_estimate": median, "confidence_interval": interval}})
-                )
-                Path(environment["BENCH_OUTPUT"]).write_text(
-                    json.dumps({"case": "evidence/records_128", "metric": "encoded_size", "unit": "bytes", "value": 4096}) + "\n"
-                )
+                commands.append(command)
+                case = Path(environment["GUNGRAUN_HOME"]) / "protocol/protocol/encode.records_128"
+                case.mkdir(parents=True, exist_ok=True)
+                summary = {"group": "protocol", "function_name": "encode", "id": "records_128"}
+                summary["profiles"] = [{"data": {"total": {"metrics": {"Ir": {"values": {"new": 1030, "old": 1000}}}}}}]
+                (case / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
                 return 0, None
 
             with (
@@ -112,31 +106,15 @@ class RunTests(unittest.TestCase):
                 patch.object(execution, "measure", side_effect=measure),
                 patch.object(time, "time", return_value=0),
             ):
-                # A New Case Seeds Its Baseline From Its First Successful Run.
-                self.assertEqual(benchmark.run(directory, "micro", False, []), 0)
-                (stored,) = directory.rglob("dev/estimates.json")
-                self.assertEqual(json.loads(stored.read_text())["median"]["point_estimate"], 100.0)
-
-                median = 1000.0
-                # A Fresh Hosted Runner Must Read the Restored Baseline.
-                os.environ["RUNNER_NAME"] = "runner-two"
-                for refresh in (False, True):
+                for refresh, expected, baseline in ((False, 1, "--baseline=dev"), (True, 0, "--save-baseline=dev")):
                     output = io.StringIO()
-                    with (
-                        redirect_stdout(output),
-                        patch.object(benchmark.platform, "platform", return_value="another-image-patch"),
-                        patch.object(benchmark.platform, "processor", return_value="another-hosted-processor"),
-                    ):
-                        status = benchmark.run(directory, "micro", refresh, [])
-                    self.assertEqual(status, 0)
-                    self.assertIn("benchmark regression: protocol evidence/records_128/encode", output.getvalue())
+                    with redirect_stdout(output):
+                        self.assertEqual(benchmark.run(directory, "micro", refresh, []), expected)
+                    self.assertIn(baseline, commands[-1])
+                    self.assertIn("benchmark regression: protocol protocol/encode/records_128: 3.0%", output.getvalue())
                     published = json.loads((directory / "target/benchmarks/benchmarks-micro.json").read_text())
-                    self.assertEqual(published["schema"], "benchmarks.v1")
-                    timed, size = published["benchmarks"]
-                    self.assertEqual((timed["value"], timed["baseline"], timed["revision"]), (1000.0, 100.0, "a" * 40))
-                    self.assertEqual((size["metric"], size["value"], size["baseline"]), ("encoded_size", 4096, None))
-                    expected = 1000.0 if refresh else 100.0
-                    self.assertEqual(json.loads(stored.read_text())["median"]["point_estimate"], expected)
+                    (row,) = published["benchmarks"]
+                    self.assertEqual((row["metric"], row["unit"], row["value"], row["baseline"]), ("instructions", "count", 1030, 1000))
         finally:
             temporary_directory.cleanup()
 

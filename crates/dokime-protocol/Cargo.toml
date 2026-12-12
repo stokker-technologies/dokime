@@ -99,7 +99,7 @@ heck = { workspace = true }
 # UI
 
 # Testing
-criterion = { workspace = true }
+gungraun = { workspace = true }
 
 # === Target Dependencies === #
 
