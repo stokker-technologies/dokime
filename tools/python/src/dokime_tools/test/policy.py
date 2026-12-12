@@ -54,7 +54,6 @@ from typing import Any
 # === Constants === #
 
 CATEGORIES = ("unit", "integration", "acceptance", "system")
-BENCH_CATEGORIES = ("unit", "integration", "system")
 LANGUAGES = ("rust", "python", "typescript", "javascript")
 PROFILES = ("dev", "release")
 LIMITS = {"unit": 512, "integration": 256, "acceptance": 128, "system": 64}
