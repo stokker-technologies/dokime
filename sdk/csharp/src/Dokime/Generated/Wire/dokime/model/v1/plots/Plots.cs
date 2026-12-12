@@ -27,128 +27,140 @@ namespace Dokime;
             "Chtkb2tpbWUvbW9kZWwvdjEvcGxvdHMucHJvdG8SD2Rva2ltZS5tb2RlbC52",
             "MRohZG9raW1lL21vZGVsL3YxL2V4cHJlc3Npb25zLnByb3RvGh5kb2tpbWUv",
             "bW9kZWwvdjEvbWV0YWRhdGEucHJvdG8aHGRva2ltZS9tb2RlbC92MS9zY2Fs",
-            "YXIucHJvdG8i0QsKBFBsb3QSNQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUu",
+            "YXIucHJvdG8itQsKBFBsb3QSNQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUu",
             "bW9kZWwudjEuTWV0YWRhdGFSCG1ldGFkYXRhEi0KBGtpbmQYAiABKA4yGS5k",
             "b2tpbWUubW9kZWwudjEuUGxvdEtpbmRSBGtpbmQSLQoBeBgDIAEoCzIfLmRv",
-            "a2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIBeBItCgF5GAQgAygLMh8u",
-            "ZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgF5Ei0KAXoYBSABKAsy",
-            "Hy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SAXoSPAoJc2VyaWVz",
-            "X2J5GAYgASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUghz",
-            "ZXJpZXNCeRI5CgdmaWx0ZXJzGAcgAygLMh8uZG9raW1lLm1vZGVsLnYxLkRv",
-            "Y3VtZW50RmlsdGVyUgdmaWx0ZXJzEhIKBHVuaXQYCCABKAlSBHVuaXQSJQoO",
-            "bWFya2VyX3JlY29yZHMYCSADKAlSDW1hcmtlclJlY29yZHMSKgoOaGlzdG9n",
-            "cmFtX2JpbnMYCiABKA1IAFINaGlzdG9ncmFtQmluc4gBARIpCg5zYW1wbGVf",
-            "cmF0ZV9oehgLIAEoAUgBUgxzYW1wbGVSYXRlSHqIAQESKgoOZGlzcGxheV9w",
-            "b2ludHMYDCABKA1IAlINZGlzcGxheVBvaW50c4gBARJHCg9yZWZlcmVuY2Vf",
-            "bGluZXMYDSADKAsyHi5kb2tpbWUubW9kZWwudjEuUmVmZXJlbmNlTGluZVIO",
-            "cmVmZXJlbmNlTGluZXMSRwoPcmVmZXJlbmNlX2JhbmRzGA4gAygLMh4uZG9r",
-            "aW1lLm1vZGVsLnYxLlJlZmVyZW5jZUJhbmRSDnJlZmVyZW5jZUJhbmRzEkYK",
-            "C2FycmFuZ2VtZW50GA8gASgOMh8uZG9raW1lLm1vZGVsLnYxLkJhckFycmFu",
-            "Z2VtZW50SANSC2FycmFuZ2VtZW50iAEBEhYKBnBhcmV0bxgQIAEoCFIGcGFy",
-            "ZXRvEhcKBGhvbGUYESABKAFIBFIEaG9sZYgBARI8CghpbnRlcnZhbBgSIAEo",
-            "DjIbLmRva2ltZS5tb2RlbC52MS5YeUludGVydmFsSAVSCGludGVydmFsiAEB",
-            "Ej0KCXJlZHVjdGlvbhgTIAEoDjIaLmRva2ltZS5tb2RlbC52MS5SZWR1Y3Rp",
-            "b25IBlIJcmVkdWN0aW9uiAEBEjYKBnJlbmRlchgUIAEoDjIeLmRva2ltZS5t",
-            "b2RlbC52MS5Db250b3VyUmVuZGVyUgZyZW5kZXISLgoEZ3JpZBgVIAEoCzIa",
-            "LmRva2ltZS5tb2RlbC52MS5HcmlkQ2hhcnRSBGdyaWQSMAoFc3R5bGUYFiAB",
-            "KA4yGi5kb2tpbWUubW9kZWwudjEuUGxvdFN0eWxlUgVzdHlsZRIzCgd4X3Nj",
-            "YWxlGBcgASgOMhouZG9raW1lLm1vZGVsLnYxLkF4aXNTY2FsZVIGeFNjYWxl",
-            "EjMKB3lfc2NhbGUYGCABKA4yGi5kb2tpbWUubW9kZWwudjEuQXhpc1NjYWxl",
-            "UgZ5U2NhbGUSKAoNaW5wdXRfc2FtcGxlcxgZIAEoDUgHUgxpbnB1dFNhbXBs",
-            "ZXOIAQESMwoEY2VsbBgaIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhw",
-            "cmVzc2lvblIEY2VsbBI1CgVmYWNldBgbIAEoCzIfLmRva2ltZS5tb2RlbC52",
-            "MS5EYXRhRXhwcmVzc2lvblIFZmFjZXRCEQoPX2hpc3RvZ3JhbV9iaW5zQhEK",
-            "D19zYW1wbGVfcmF0ZV9oekIRCg9fZGlzcGxheV9wb2ludHNCDgoMX2FycmFu",
-            "Z2VtZW50QgcKBV9ob2xlQgsKCV9pbnRlcnZhbEIMCgpfcmVkdWN0aW9uQhAK",
-            "Dl9pbnB1dF9zYW1wbGVzInIKDUdyaWRBeGlzRW50cnkSEAoDa2V5GAEgASgJ",
-            "UgNrZXkSFAoFbGFiZWwYAiABKAlSBWxhYmVsEhQKBW9yZGVyGAMgASgRUgVv",
-            "cmRlchIZCgVncm91cBgEIAEoCUgAUgVncm91cIgBAUIICgZfZ3JvdXAikQEK",
-            "DUdyaWRIaWdobGlnaHQSMQoDcm93GAEgASgLMh8uZG9raW1lLm1vZGVsLnYx",
-            "LkRhdGFFeHByZXNzaW9uUgNyb3cSNwoGY29sdW1uGAIgASgLMh8uZG9raW1l",
-            "Lm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgZjb2x1bW4SFAoFbGFiZWwYAyAB",
-            "KAlSBWxhYmVsIoEDCglHcmlkQ2hhcnQSMQoDcm93GAEgASgLMh8uZG9raW1l",
-            "Lm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgNyb3cSNwoGY29sdW1uGAIgASgL",
-            "Mh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgZjb2x1bW4SNQoF",
-            "ZnJhbWUYAyABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25S",
-            "BWZyYW1lEjIKBHJvd3MYBCADKAsyHi5kb2tpbWUubW9kZWwudjEuR3JpZEF4",
-            "aXNFbnRyeVIEcm93cxI4Cgdjb2x1bW5zGAUgAygLMh4uZG9raW1lLm1vZGVs",
-            "LnYxLkdyaWRBeGlzRW50cnlSB2NvbHVtbnMSPgoKaGlnaGxpZ2h0cxgGIAMo",
-            "CzIeLmRva2ltZS5tb2RlbC52MS5HcmlkSGlnaGxpZ2h0UgpoaWdobGlnaHRz",
-            "EiMKDXN1bW1hcnlfbGFiZWwYByABKAlSDHN1bW1hcnlMYWJlbCJyCg1SZWZl",
-            "cmVuY2VMaW5lEjUKBXZhbHVlGAEgASgLMh8uZG9raW1lLm1vZGVsLnYxLkRh",
-            "dGFFeHByZXNzaW9uUgV2YWx1ZRIUCgVsYWJlbBgCIAEoCVIFbGFiZWwSFAoF",
-            "Y29sb3IYAyABKAlSBWNvbG9yIpkCCg1SZWZlcmVuY2VCYW5kEjEKA21pbhgB",
-            "IAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIDbWluEjEK",
-            "A21heBgCIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblID",
-            "bWF4EhQKBWxhYmVsGAMgASgJUgVsYWJlbBIUCgVjb2xvchgEIAEoCVIFY29s",
-            "b3ISNwoGY2VudGVyGAUgASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHBy",
-            "ZXNzaW9uUgZjZW50ZXISPQoJdG9sZXJhbmNlGAYgASgLMh8uZG9raW1lLm1v",
-            "ZGVsLnYxLkRhdGFFeHByZXNzaW9uUgl0b2xlcmFuY2Ui4AMKDlBsb3RGZnRP",
-            "cHRpb25zEikKDnNhbXBsZV9yYXRlX2h6GAEgASgBSABSDHNhbXBsZVJhdGVI",
-            "eogBARIyCgZ3aW5kb3cYAiABKA4yGi5kb2tpbWUubW9kZWwudjEuRmZ0V2lu",
-            "ZG93UgZ3aW5kb3cSNQoHZGV0cmVuZBgDIAEoDjIbLmRva2ltZS5tb2RlbC52",
-            "MS5GZnREZXRyZW5kUgdkZXRyZW5kEkIKCmxldmVsX3VuaXQYBCABKA4yIy5k",
-            "b2tpbWUubW9kZWwudjEuRnJlcXVlbmN5TGV2ZWxVbml0UglsZXZlbFVuaXQS",
-            "HQoKaW5jbHVkZV9kYxgFIAEoCFIJaW5jbHVkZURjEi0KEG1pbl9mcmVxdWVu",
-            "Y3lfaHoYBiABKAFIAVIObWluRnJlcXVlbmN5SHqIAQESLQoQbWF4X2ZyZXF1",
-            "ZW5jeV9oehgHIAEoAUgCUg5tYXhGcmVxdWVuY3lIeogBARIoCg1pbnB1dF9z",
-            "YW1wbGVzGAggASgNSANSDGlucHV0U2FtcGxlc4gBAUIRCg9fc2FtcGxlX3Jh",
-            "dGVfaHpCEwoRX21pbl9mcmVxdWVuY3lfaHpCEwoRX21heF9mcmVxdWVuY3lf",
-            "aHpCEAoOX2lucHV0X3NhbXBsZXMiuAEKClBsb3RGaWx0ZXISPwoKZXhwcmVz",
-            "c2lvbhgBIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIK",
-            "ZXhwcmVzc2lvbhI7CghvcGVyYXRvchgCIAEoDjIfLmRva2ltZS5tb2RlbC52",
-            "MS5GaWx0ZXJPcGVyYXRvclIIb3BlcmF0b3ISLAoFdmFsdWUYAyABKAsyFi5k",
-            "b2tpbWUubW9kZWwudjEuVmFsdWVSBXZhbHVlIkwKFFBsb3RIaXN0b2dyYW1P",
-            "cHRpb25zEhIKBGJpbnMYASABKARSBGJpbnMSFwoEdW5pdBgCIAEoCUgAUgR1",
-            "bml0iAEBQgcKBV91bml0InIKE1Bsb3RJbnRlcnZhbE9wdGlvbnMSGwoJYmlu",
-            "X3dpZHRoGAEgASgBUghiaW5XaWR0aBIUCgVzaWdtYRgCIAEoAVIFc2lnbWES",
-            "KAoQY2xpcF90b19vYnNlcnZlZBgDIAEoCFIOY2xpcFRvT2JzZXJ2ZWQqhAEK",
-            "CVBsb3RTdHlsZRIaChZQTE9UX1NUWUxFX1VOU1BFQ0lGSUVEEAASEwoPUExP",
-            "VF9TVFlMRV9MSU5FEAESFQoRUExPVF9TVFlMRV9QT0lOVFMQAhIaChZQTE9U",
-            "X1NUWUxFX0xJTkVfUE9JTlRTEAMSEwoPUExPVF9TVFlMRV9TVEVQEAQqUgoJ",
-            "QXhpc1NjYWxlEhoKFkFYSVNfU0NBTEVfVU5TUEVDSUZJRUQQABIVChFBWElT",
-            "X1NDQUxFX0xJTkVBUhABEhIKDkFYSVNfU0NBTEVfTE9HEAIqiQEKCVJlZHVj",
-            "dGlvbhIZChVSRURVQ1RJT05fVU5TUEVDSUZJRUQQABISCg5SRURVQ1RJT05f",
-            "TUVBThABEhEKDVJFRFVDVElPTl9NSU4QAhIRCg1SRURVQ1RJT05fTUFYEAMS",
-            "EgoOUkVEVUNUSU9OX0xBU1QQBBITCg9SRURVQ1RJT05fQ09VTlQQBSpjCg1D",
-            "b250b3VyUmVuZGVyEh4KGkNPTlRPVVJfUkVOREVSX1VOU1BFQ0lGSUVEEAAS",
-            "GAoUQ09OVE9VUl9SRU5ERVJfQ0VMTFMQARIYChRDT05UT1VSX1JFTkRFUl9C",
-            "QU5EUxACKmsKDkJhckFycmFuZ2VtZW50Eh8KG0JBUl9BUlJBTkdFTUVOVF9V",
-            "TlNQRUNJRklFRBAAEhsKF0JBUl9BUlJBTkdFTUVOVF9HUk9VUEVEEAESGwoX",
-            "QkFSX0FSUkFOR0VNRU5UX1NUQUNLRUQQAipACgpYeUludGVydmFsEhsKF1hZ",
-            "X0lOVEVSVkFMX1VOU1BFQ0lGSUVEEAASFQoRWFlfSU5URVJWQUxfU0lHTUEQ",
-            "ASrVBAoIUGxvdEtpbmQSGQoVUExPVF9LSU5EX1VOU1BFQ0lGSUVEEAASGQoV",
-            "UExPVF9LSU5EX1RJTUVfU0VSSUVTEAESEQoNUExPVF9LSU5EX0JBUhACEhEK",
-            "DVBMT1RfS0lORF9QSUUQBRIQCgxQTE9UX0tJTkRfWFkQCBIYChRQTE9UX0tJ",
-            "TkRfVFJBSkVDVE9SWRAKEh4KGlBMT1RfS0lORF9GUkVRVUVOQ1lfU0VSSUVT",
-            "EA4SFwoTUExPVF9LSU5EX0hJU1RPR1JBTRAPEhUKEVBMT1RfS0lORF9DT05U",
-            "T1VSEBISGAoUUExPVF9LSU5EX0dSSURfQ0hBUlQQExIWChJQTE9UX0tJTkRf",
-            "Qk9YX1BMT1QQFBIYChRQTE9UX0tJTkRfSEVBVF9TVFJJUBAVIgQIAxADIgQI",
-            "BBAEIgQIBhAGIgQIBxAHIgQICRAJIgQICxALIgQIDBAMIgQIDRANIgQIEBAQ",
-            "IgQIERARKhVQTE9UX0tJTkRfR1JPVVBFRF9CQVIqFVBMT1RfS0lORF9TVEFD",
-            "S0VEX0JBUioPUExPVF9LSU5EX0RPTlVUKhBQTE9UX0tJTkRfUEFSRVRPKhVQ",
-            "TE9UX0tJTkRfWFlfSU5URVJWQUwqEVBMT1RfS0lORF9IRUFUTUFQKhpQTE9U",
-            "X0tJTkRfWFlfVkFMVUVfSEVBVE1BUCogUExPVF9LSU5EX1dJRklfQ0hBTk5F",
-            "TF9PQ0NVUEFOQ1kqFVBMT1RfS0lORF9CT1hfU1VNTUFSWSoZUExPVF9LSU5E",
-            "X0FHR1JFR0FURV9UQUJMRSp+CgpEb3duc2FtcGxlEhoKFkRPV05TQU1QTEVf",
-            "VU5TUEVDSUZJRUQQABISCg5ET1dOU0FNUExFX1JBVxABEhYKEkRPV05TQU1Q",
-            "TEVfTUlOX01BWBACEhMKD0RPV05TQU1QTEVfTFRUQhADEhMKD0RPV05TQU1Q",
-            "TEVfQVVUTxAEKlUKCkZmdERldHJlbmQSGwoXRkZUX0RFVFJFTkRfVU5TUEVD",
-            "SUZJRUQQABIUChBGRlRfREVUUkVORF9OT05FEAESFAoQRkZUX0RFVFJFTkRf",
-            "TUVBThACKlgKCUZmdFdpbmRvdxIaChZGRlRfV0lORE9XX1VOU1BFQ0lGSUVE",
-            "EAASEwoPRkZUX1dJTkRPV19IQU5OEAESGgoWRkZUX1dJTkRPV19SRUNUQU5H",
-            "VUxBUhACKrQBChJGcmVxdWVuY3lMZXZlbFVuaXQSJAogRlJFUVVFTkNZX0xF",
-            "VkVMX1VOSVRfVU5TUEVDSUZJRUQQABIfChtGUkVRVUVOQ1lfTEVWRUxfVU5J",
-            "VF9MSU5FQVIQARIbChdGUkVRVUVOQ1lfTEVWRUxfVU5JVF9EQhACEhwKGEZS",
-            "RVFVRU5DWV9MRVZFTF9VTklUX0RCVRADEhwKGEZSRVFVRU5DWV9MRVZFTF9V",
-            "TklUX0RCTRAEKoQBCglMaW5lU3R5bGUSGgoWTElORV9TVFlMRV9VTlNQRUNJ",
-            "RklFRBAAEhMKD0xJTkVfU1RZTEVfTElORRABEhUKEUxJTkVfU1RZTEVfUE9J",
-            "TlRTEAISGgoWTElORV9TVFlMRV9MSU5FX1BPSU5UUxADEhMKD0xJTkVfU1RZ",
-            "TEVfU1RFUBAEQgmqAgZEb2tpbWViBnByb3RvMw=="));
+            "a2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIBeBI8CglzZXJpZXNfYnkY",
+            "BiABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SCHNlcmll",
+            "c0J5EjkKB2ZpbHRlcnMYByADKAsyHy5kb2tpbWUubW9kZWwudjEuRG9jdW1l",
+            "bnRGaWx0ZXJSB2ZpbHRlcnMSEgoEdW5pdBgIIAEoCVIEdW5pdBIlCg5tYXJr",
+            "ZXJfcmVjb3JkcxgJIAMoCVINbWFya2VyUmVjb3JkcxIqCg5oaXN0b2dyYW1f",
+            "YmlucxgKIAEoDUgAUg1oaXN0b2dyYW1CaW5ziAEBEikKDnNhbXBsZV9yYXRl",
+            "X2h6GAsgASgBSAFSDHNhbXBsZVJhdGVIeogBARIqCg5kaXNwbGF5X3BvaW50",
+            "cxgMIAEoDUgCUg1kaXNwbGF5UG9pbnRziAEBEkcKD3JlZmVyZW5jZV9saW5l",
+            "cxgNIAMoCzIeLmRva2ltZS5tb2RlbC52MS5SZWZlcmVuY2VMaW5lUg5yZWZl",
+            "cmVuY2VMaW5lcxJHCg9yZWZlcmVuY2VfYmFuZHMYDiADKAsyHi5kb2tpbWUu",
+            "bW9kZWwudjEuUmVmZXJlbmNlQmFuZFIOcmVmZXJlbmNlQmFuZHMSRgoLYXJy",
+            "YW5nZW1lbnQYDyABKA4yHy5kb2tpbWUubW9kZWwudjEuQmFyQXJyYW5nZW1l",
+            "bnRIA1ILYXJyYW5nZW1lbnSIAQESFgoGcGFyZXRvGBAgASgIUgZwYXJldG8S",
+            "FwoEaG9sZRgRIAEoAUgEUgRob2xliAEBEjwKCGludGVydmFsGBIgASgOMhsu",
+            "ZG9raW1lLm1vZGVsLnYxLlh5SW50ZXJ2YWxIBVIIaW50ZXJ2YWyIAQESPQoJ",
+            "cmVkdWN0aW9uGBMgASgOMhouZG9raW1lLm1vZGVsLnYxLlJlZHVjdGlvbkgG",
+            "UglyZWR1Y3Rpb26IAQESNgoGcmVuZGVyGBQgASgOMh4uZG9raW1lLm1vZGVs",
+            "LnYxLkNvbnRvdXJSZW5kZXJSBnJlbmRlchIuCgRncmlkGBUgASgLMhouZG9r",
+            "aW1lLm1vZGVsLnYxLkdyaWRDaGFydFIEZ3JpZBIwCgVzdHlsZRgWIAEoDjIa",
+            "LmRva2ltZS5tb2RlbC52MS5QbG90U3R5bGVSBXN0eWxlEjMKB3hfc2NhbGUY",
+            "FyABKA4yGi5kb2tpbWUubW9kZWwudjEuQXhpc1NjYWxlUgZ4U2NhbGUSMwoH",
+            "eV9zY2FsZRgYIAEoDjIaLmRva2ltZS5tb2RlbC52MS5BeGlzU2NhbGVSBnlT",
+            "Y2FsZRIoCg1pbnB1dF9zYW1wbGVzGBkgASgNSAdSDGlucHV0U2FtcGxlc4gB",
+            "ARIzCgRjZWxsGBogASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNz",
+            "aW9uUgRjZWxsEjUKBWZhY2V0GBsgASgLMh8uZG9raW1lLm1vZGVsLnYxLkRh",
+            "dGFFeHByZXNzaW9uUgVmYWNldBIuCgZ0cmFjZXMYHCADKAsyFi5kb2tpbWUu",
+            "bW9kZWwudjEuVHJhY2VSBnRyYWNlc0IRCg9faGlzdG9ncmFtX2JpbnNCEQoP",
+            "X3NhbXBsZV9yYXRlX2h6QhEKD19kaXNwbGF5X3BvaW50c0IOCgxfYXJyYW5n",
+            "ZW1lbnRCBwoFX2hvbGVCCwoJX2ludGVydmFsQgwKCl9yZWR1Y3Rpb25CEAoO",
+            "X2lucHV0X3NhbXBsZXNKBAgEEAVKBAgFEAZSAXlSAXoiigIKBVRyYWNlEi0K",
+            "AXkYASABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SAXkS",
+            "LQoBehgCIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIB",
+            "ehI1CgVjb2xvchgDIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVz",
+            "c2lvblIFY29sb3ISPAoLY29sb3Jfc2NhbGUYBCABKA4yGy5kb2tpbWUubW9k",
+            "ZWwudjEuQ29sb3JTY2FsZVIKY29sb3JTY2FsZRIuCgRheGlzGAUgASgOMhou",
+            "ZG9raW1lLm1vZGVsLnYxLlRyYWNlQXhpc1IEYXhpcyJyCg1HcmlkQXhpc0Vu",
+            "dHJ5EhAKA2tleRgBIAEoCVIDa2V5EhQKBWxhYmVsGAIgASgJUgVsYWJlbBIU",
+            "CgVvcmRlchgDIAEoEVIFb3JkZXISGQoFZ3JvdXAYBCABKAlIAFIFZ3JvdXCI",
+            "AQFCCAoGX2dyb3VwIpEBCg1HcmlkSGlnaGxpZ2h0EjEKA3JvdxgBIAEoCzIf",
+            "LmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIDcm93EjcKBmNvbHVt",
+            "bhgCIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIGY29s",
+            "dW1uEhQKBWxhYmVsGAMgASgJUgVsYWJlbCKBAwoJR3JpZENoYXJ0EjEKA3Jv",
+            "dxgBIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIDcm93",
+            "EjcKBmNvbHVtbhgCIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVz",
+            "c2lvblIGY29sdW1uEjUKBWZyYW1lGAMgASgLMh8uZG9raW1lLm1vZGVsLnYx",
+            "LkRhdGFFeHByZXNzaW9uUgVmcmFtZRIyCgRyb3dzGAQgAygLMh4uZG9raW1l",
+            "Lm1vZGVsLnYxLkdyaWRBeGlzRW50cnlSBHJvd3MSOAoHY29sdW1ucxgFIAMo",
+            "CzIeLmRva2ltZS5tb2RlbC52MS5HcmlkQXhpc0VudHJ5Ugdjb2x1bW5zEj4K",
+            "CmhpZ2hsaWdodHMYBiADKAsyHi5kb2tpbWUubW9kZWwudjEuR3JpZEhpZ2hs",
+            "aWdodFIKaGlnaGxpZ2h0cxIjCg1zdW1tYXJ5X2xhYmVsGAcgASgJUgxzdW1t",
+            "YXJ5TGFiZWwicgoNUmVmZXJlbmNlTGluZRI1CgV2YWx1ZRgBIAEoCzIfLmRv",
+            "a2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIFdmFsdWUSFAoFbGFiZWwY",
+            "AiABKAlSBWxhYmVsEhQKBWNvbG9yGAMgASgJUgVjb2xvciKZAgoNUmVmZXJl",
+            "bmNlQmFuZBIxCgNtaW4YASABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0YUV4",
+            "cHJlc3Npb25SA21pbhIxCgNtYXgYAiABKAsyHy5kb2tpbWUubW9kZWwudjEu",
+            "RGF0YUV4cHJlc3Npb25SA21heBIUCgVsYWJlbBgDIAEoCVIFbGFiZWwSFAoF",
+            "Y29sb3IYBCABKAlSBWNvbG9yEjcKBmNlbnRlchgFIAEoCzIfLmRva2ltZS5t",
+            "b2RlbC52MS5EYXRhRXhwcmVzc2lvblIGY2VudGVyEj0KCXRvbGVyYW5jZRgG",
+            "IAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIJdG9sZXJh",
+            "bmNlIuADCg5QbG90RmZ0T3B0aW9ucxIpCg5zYW1wbGVfcmF0ZV9oehgBIAEo",
+            "AUgAUgxzYW1wbGVSYXRlSHqIAQESMgoGd2luZG93GAIgASgOMhouZG9raW1l",
+            "Lm1vZGVsLnYxLkZmdFdpbmRvd1IGd2luZG93EjUKB2RldHJlbmQYAyABKA4y",
+            "Gy5kb2tpbWUubW9kZWwudjEuRmZ0RGV0cmVuZFIHZGV0cmVuZBJCCgpsZXZl",
+            "bF91bml0GAQgASgOMiMuZG9raW1lLm1vZGVsLnYxLkZyZXF1ZW5jeUxldmVs",
+            "VW5pdFIJbGV2ZWxVbml0Eh0KCmluY2x1ZGVfZGMYBSABKAhSCWluY2x1ZGVE",
+            "YxItChBtaW5fZnJlcXVlbmN5X2h6GAYgASgBSAFSDm1pbkZyZXF1ZW5jeUh6",
+            "iAEBEi0KEG1heF9mcmVxdWVuY3lfaHoYByABKAFIAlIObWF4RnJlcXVlbmN5",
+            "SHqIAQESKAoNaW5wdXRfc2FtcGxlcxgIIAEoDUgDUgxpbnB1dFNhbXBsZXOI",
+            "AQFCEQoPX3NhbXBsZV9yYXRlX2h6QhMKEV9taW5fZnJlcXVlbmN5X2h6QhMK",
+            "EV9tYXhfZnJlcXVlbmN5X2h6QhAKDl9pbnB1dF9zYW1wbGVzIrgBCgpQbG90",
+            "RmlsdGVyEj8KCmV4cHJlc3Npb24YASABKAsyHy5kb2tpbWUubW9kZWwudjEu",
+            "RGF0YUV4cHJlc3Npb25SCmV4cHJlc3Npb24SOwoIb3BlcmF0b3IYAiABKA4y",
+            "Hy5kb2tpbWUubW9kZWwudjEuRmlsdGVyT3BlcmF0b3JSCG9wZXJhdG9yEiwK",
+            "BXZhbHVlGAMgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZhbHVlUgV2YWx1ZSJM",
+            "ChRQbG90SGlzdG9ncmFtT3B0aW9ucxISCgRiaW5zGAEgASgEUgRiaW5zEhcK",
+            "BHVuaXQYAiABKAlIAFIEdW5pdIgBAUIHCgVfdW5pdCJyChNQbG90SW50ZXJ2",
+            "YWxPcHRpb25zEhsKCWJpbl93aWR0aBgBIAEoAVIIYmluV2lkdGgSFAoFc2ln",
+            "bWEYAiABKAFSBXNpZ21hEigKEGNsaXBfdG9fb2JzZXJ2ZWQYAyABKAhSDmNs",
+            "aXBUb09ic2VydmVkKoQBCglQbG90U3R5bGUSGgoWUExPVF9TVFlMRV9VTlNQ",
+            "RUNJRklFRBAAEhMKD1BMT1RfU1RZTEVfTElORRABEhUKEVBMT1RfU1RZTEVf",
+            "UE9JTlRTEAISGgoWUExPVF9TVFlMRV9MSU5FX1BPSU5UUxADEhMKD1BMT1Rf",
+            "U1RZTEVfU1RFUBAEKo0BCgpDb2xvclNjYWxlEhsKF0NPTE9SX1NDQUxFX1VO",
+            "U1BFQ0lGSUVEEAASFwoTQ09MT1JfU0NBTEVfVEhFUk1BTBABEhcKE0NPTE9S",
+            "X1NDQUxFX1ZJUklESVMQAhIXChNDT0xPUl9TQ0FMRV9DSVZJRElTEAMSFwoT",
+            "Q09MT1JfU0NBTEVfSU5GRVJOTxAEKlIKCVRyYWNlQXhpcxIaChZUUkFDRV9B",
+            "WElTX1VOU1BFQ0lGSUVEEAASEwoPVFJBQ0VfQVhJU19MRUZUEAESFAoQVFJB",
+            "Q0VfQVhJU19SSUdIVBACKlIKCUF4aXNTY2FsZRIaChZBWElTX1NDQUxFX1VO",
+            "U1BFQ0lGSUVEEAASFQoRQVhJU19TQ0FMRV9MSU5FQVIQARISCg5BWElTX1ND",
+            "QUxFX0xPRxACKokBCglSZWR1Y3Rpb24SGQoVUkVEVUNUSU9OX1VOU1BFQ0lG",
+            "SUVEEAASEgoOUkVEVUNUSU9OX01FQU4QARIRCg1SRURVQ1RJT05fTUlOEAIS",
+            "EQoNUkVEVUNUSU9OX01BWBADEhIKDlJFRFVDVElPTl9MQVNUEAQSEwoPUkVE",
+            "VUNUSU9OX0NPVU5UEAUqYwoNQ29udG91clJlbmRlchIeChpDT05UT1VSX1JF",
+            "TkRFUl9VTlNQRUNJRklFRBAAEhgKFENPTlRPVVJfUkVOREVSX0NFTExTEAES",
+            "GAoUQ09OVE9VUl9SRU5ERVJfQkFORFMQAiprCg5CYXJBcnJhbmdlbWVudBIf",
+            "ChtCQVJfQVJSQU5HRU1FTlRfVU5TUEVDSUZJRUQQABIbChdCQVJfQVJSQU5H",
+            "RU1FTlRfR1JPVVBFRBABEhsKF0JBUl9BUlJBTkdFTUVOVF9TVEFDS0VEEAIq",
+            "QAoKWHlJbnRlcnZhbBIbChdYWV9JTlRFUlZBTF9VTlNQRUNJRklFRBAAEhUK",
+            "EVhZX0lOVEVSVkFMX1NJR01BEAEq1QQKCFBsb3RLaW5kEhkKFVBMT1RfS0lO",
+            "RF9VTlNQRUNJRklFRBAAEhkKFVBMT1RfS0lORF9USU1FX1NFUklFUxABEhEK",
+            "DVBMT1RfS0lORF9CQVIQAhIRCg1QTE9UX0tJTkRfUElFEAUSEAoMUExPVF9L",
+            "SU5EX1hZEAgSGAoUUExPVF9LSU5EX1RSQUpFQ1RPUlkQChIeChpQTE9UX0tJ",
+            "TkRfRlJFUVVFTkNZX1NFUklFUxAOEhcKE1BMT1RfS0lORF9ISVNUT0dSQU0Q",
+            "DxIVChFQTE9UX0tJTkRfQ09OVE9VUhASEhgKFFBMT1RfS0lORF9HUklEX0NI",
+            "QVJUEBMSFgoSUExPVF9LSU5EX0JPWF9QTE9UEBQSGAoUUExPVF9LSU5EX0hF",
+            "QVRfU1RSSVAQFSIECAMQAyIECAQQBCIECAYQBiIECAcQByIECAkQCSIECAsQ",
+            "CyIECAwQDCIECA0QDSIECBAQECIECBEQESoVUExPVF9LSU5EX0dST1VQRURf",
+            "QkFSKhVQTE9UX0tJTkRfU1RBQ0tFRF9CQVIqD1BMT1RfS0lORF9ET05VVCoQ",
+            "UExPVF9LSU5EX1BBUkVUTyoVUExPVF9LSU5EX1hZX0lOVEVSVkFMKhFQTE9U",
+            "X0tJTkRfSEVBVE1BUCoaUExPVF9LSU5EX1hZX1ZBTFVFX0hFQVRNQVAqIFBM",
+            "T1RfS0lORF9XSUZJX0NIQU5ORUxfT0NDVVBBTkNZKhVQTE9UX0tJTkRfQk9Y",
+            "X1NVTU1BUlkqGVBMT1RfS0lORF9BR0dSRUdBVEVfVEFCTEUqfgoKRG93bnNh",
+            "bXBsZRIaChZET1dOU0FNUExFX1VOU1BFQ0lGSUVEEAASEgoORE9XTlNBTVBM",
+            "RV9SQVcQARIWChJET1dOU0FNUExFX01JTl9NQVgQAhITCg9ET1dOU0FNUExF",
+            "X0xUVEIQAxITCg9ET1dOU0FNUExFX0FVVE8QBCpVCgpGZnREZXRyZW5kEhsK",
+            "F0ZGVF9ERVRSRU5EX1VOU1BFQ0lGSUVEEAASFAoQRkZUX0RFVFJFTkRfTk9O",
+            "RRABEhQKEEZGVF9ERVRSRU5EX01FQU4QAipYCglGZnRXaW5kb3cSGgoWRkZU",
+            "X1dJTkRPV19VTlNQRUNJRklFRBAAEhMKD0ZGVF9XSU5ET1dfSEFOThABEhoK",
+            "FkZGVF9XSU5ET1dfUkVDVEFOR1VMQVIQAiq0AQoSRnJlcXVlbmN5TGV2ZWxV",
+            "bml0EiQKIEZSRVFVRU5DWV9MRVZFTF9VTklUX1VOU1BFQ0lGSUVEEAASHwob",
+            "RlJFUVVFTkNZX0xFVkVMX1VOSVRfTElORUFSEAESGwoXRlJFUVVFTkNZX0xF",
+            "VkVMX1VOSVRfREIQAhIcChhGUkVRVUVOQ1lfTEVWRUxfVU5JVF9EQlUQAxIc",
+            "ChhGUkVRVUVOQ1lfTEVWRUxfVU5JVF9EQk0QBCqEAQoJTGluZVN0eWxlEhoK",
+            "FkxJTkVfU1RZTEVfVU5TUEVDSUZJRUQQABITCg9MSU5FX1NUWUxFX0xJTkUQ",
+            "ARIVChFMSU5FX1NUWUxFX1BPSU5UUxACEhoKFkxJTkVfU1RZTEVfTElORV9Q",
+            "T0lOVFMQAxITCg9MSU5FX1NUWUxFX1NURVAQBEIJqgIGRG9raW1lYgZwcm90",
+            "bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.ExpressionsReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, },
-          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.PlotStyle), typeof(global::Dokime.AxisScale), typeof(global::Dokime.Reduction), typeof(global::Dokime.ContourRender), typeof(global::Dokime.BarArrangement), typeof(global::Dokime.XyInterval), typeof(global::Dokime.PlotKind), typeof(global::Dokime.Downsample), typeof(global::Dokime.FftDetrend), typeof(global::Dokime.FftWindow), typeof(global::Dokime.FrequencyLevelUnit), typeof(global::Dokime.LineStyle), }, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plot), global::Dokime.Plot.Parser, new[]{ "Metadata", "Kind", "X", "Y", "Z", "SeriesBy", "Filters", "Unit", "MarkerRecords", "HistogramBins", "SampleRateHz", "DisplayPoints", "ReferenceLines", "ReferenceBands", "Arrangement", "Pareto", "Hole", "Interval", "Reduction", "Render", "Grid", "Style", "XScale", "YScale", "InputSamples", "Cell", "Facet" }, new[]{ "HistogramBins", "SampleRateHz", "DisplayPoints", "Arrangement", "Hole", "Interval", "Reduction", "InputSamples" }, null, null, null),
+          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.PlotStyle), typeof(global::Dokime.ColorScale), typeof(global::Dokime.TraceAxis), typeof(global::Dokime.AxisScale), typeof(global::Dokime.Reduction), typeof(global::Dokime.ContourRender), typeof(global::Dokime.BarArrangement), typeof(global::Dokime.XyInterval), typeof(global::Dokime.PlotKind), typeof(global::Dokime.Downsample), typeof(global::Dokime.FftDetrend), typeof(global::Dokime.FftWindow), typeof(global::Dokime.FrequencyLevelUnit), typeof(global::Dokime.LineStyle), }, null, new pbr::GeneratedClrTypeInfo[] {
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Plot), global::Dokime.Plot.Parser, new[]{ "Metadata", "Kind", "X", "SeriesBy", "Filters", "Unit", "MarkerRecords", "HistogramBins", "SampleRateHz", "DisplayPoints", "ReferenceLines", "ReferenceBands", "Arrangement", "Pareto", "Hole", "Interval", "Reduction", "Render", "Grid", "Style", "XScale", "YScale", "InputSamples", "Cell", "Facet", "Traces" }, new[]{ "HistogramBins", "SampleRateHz", "DisplayPoints", "Arrangement", "Hole", "Interval", "Reduction", "InputSamples" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Trace), global::Dokime.Trace.Parser, new[]{ "Y", "Z", "Color", "ColorScale", "Axis" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.GridAxisEntry), global::Dokime.GridAxisEntry.Parser, new[]{ "Key", "Label", "Order", "Group" }, new[]{ "Group" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.GridHighlight), global::Dokime.GridHighlight.Parser, new[]{ "Row", "Column", "Label" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.GridChart), global::Dokime.GridChart.Parser, new[]{ "Row", "Column", "Frame", "Rows", "Columns", "Highlights", "SummaryLabel" }, null, null, null, null),
@@ -170,6 +182,20 @@ namespace Dokime;
     [pbr::OriginalName("PLOT_STYLE_POINTS")] Points = 2,
     [pbr::OriginalName("PLOT_STYLE_LINE_POINTS")] LinePoints = 3,
     [pbr::OriginalName("PLOT_STYLE_STEP")] Step = 4,
+  }
+
+  public enum ColorScale {
+    [pbr::OriginalName("COLOR_SCALE_UNSPECIFIED")] Unspecified = 0,
+    [pbr::OriginalName("COLOR_SCALE_THERMAL")] Thermal = 1,
+    [pbr::OriginalName("COLOR_SCALE_VIRIDIS")] Viridis = 2,
+    [pbr::OriginalName("COLOR_SCALE_CIVIDIS")] Cividis = 3,
+    [pbr::OriginalName("COLOR_SCALE_INFERNO")] Inferno = 4,
+  }
+
+  public enum TraceAxis {
+    [pbr::OriginalName("TRACE_AXIS_UNSPECIFIED")] Unspecified = 0,
+    [pbr::OriginalName("TRACE_AXIS_LEFT")] Left = 1,
+    [pbr::OriginalName("TRACE_AXIS_RIGHT")] Right = 2,
   }
 
   public enum AxisScale {
@@ -298,8 +324,6 @@ namespace Dokime;
       metadata_ = other.metadata_ != null ? other.metadata_.Clone() : null;
       kind_ = other.kind_;
       x_ = other.x_ != null ? other.x_.Clone() : null;
-      y_ = other.y_.Clone();
-      z_ = other.z_ != null ? other.z_.Clone() : null;
       seriesBy_ = other.seriesBy_ != null ? other.seriesBy_.Clone() : null;
       filters_ = other.filters_.Clone();
       unit_ = other.unit_;
@@ -322,6 +346,7 @@ namespace Dokime;
       inputSamples_ = other.inputSamples_;
       cell_ = other.cell_ != null ? other.cell_.Clone() : null;
       facet_ = other.facet_ != null ? other.facet_.Clone() : null;
+      traces_ = other.traces_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -364,29 +389,6 @@ namespace Dokime;
       get { return x_; }
       set {
         x_ = value;
-      }
-    }
-
-    /// <summary>Field number for the "y" field.</summary>
-    public const int YFieldNumber = 4;
-    private static readonly pb::FieldCodec<global::Dokime.DataExpression> _repeated_y_codec
-        = pb::FieldCodec.ForMessage(34, global::Dokime.DataExpression.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.DataExpression> y_ = new pbc::RepeatedField<global::Dokime.DataExpression>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.DataExpression> Y {
-      get { return y_; }
-    }
-
-    /// <summary>Field number for the "z" field.</summary>
-    public const int ZFieldNumber = 5;
-    private global::Dokime.DataExpression z_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.DataExpression Z {
-      get { return z_; }
-      set {
-        z_ = value;
       }
     }
 
@@ -770,6 +772,17 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "traces" field.</summary>
+    public const int TracesFieldNumber = 28;
+    private static readonly pb::FieldCodec<global::Dokime.Trace> _repeated_traces_codec
+        = pb::FieldCodec.ForMessage(226, global::Dokime.Trace.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Trace> traces_ = new pbc::RepeatedField<global::Dokime.Trace>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.Trace> Traces {
+      get { return traces_; }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -788,8 +801,6 @@ namespace Dokime;
       if (!object.Equals(Metadata, other.Metadata)) return false;
       if (Kind != other.Kind) return false;
       if (!object.Equals(X, other.X)) return false;
-      if(!y_.Equals(other.y_)) return false;
-      if (!object.Equals(Z, other.Z)) return false;
       if (!object.Equals(SeriesBy, other.SeriesBy)) return false;
       if(!filters_.Equals(other.filters_)) return false;
       if (Unit != other.Unit) return false;
@@ -812,6 +823,7 @@ namespace Dokime;
       if (InputSamples != other.InputSamples) return false;
       if (!object.Equals(Cell, other.Cell)) return false;
       if (!object.Equals(Facet, other.Facet)) return false;
+      if(!traces_.Equals(other.traces_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -822,8 +834,6 @@ namespace Dokime;
       if (metadata_ != null) hash ^= Metadata.GetHashCode();
       if (Kind != global::Dokime.PlotKind.Unspecified) hash ^= Kind.GetHashCode();
       if (x_ != null) hash ^= X.GetHashCode();
-      hash ^= y_.GetHashCode();
-      if (z_ != null) hash ^= Z.GetHashCode();
       if (seriesBy_ != null) hash ^= SeriesBy.GetHashCode();
       hash ^= filters_.GetHashCode();
       if (Unit.Length != 0) hash ^= Unit.GetHashCode();
@@ -846,6 +856,7 @@ namespace Dokime;
       if (HasInputSamples) hash ^= InputSamples.GetHashCode();
       if (cell_ != null) hash ^= Cell.GetHashCode();
       if (facet_ != null) hash ^= Facet.GetHashCode();
+      hash ^= traces_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -875,11 +886,6 @@ namespace Dokime;
       if (x_ != null) {
         output.WriteRawTag(26);
         output.WriteMessage(X);
-      }
-      y_.WriteTo(output, _repeated_y_codec);
-      if (z_ != null) {
-        output.WriteRawTag(42);
-        output.WriteMessage(Z);
       }
       if (seriesBy_ != null) {
         output.WriteRawTag(50);
@@ -957,6 +963,7 @@ namespace Dokime;
         output.WriteRawTag(218, 1);
         output.WriteMessage(Facet);
       }
+      traces_.WriteTo(output, _repeated_traces_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -978,11 +985,6 @@ namespace Dokime;
       if (x_ != null) {
         output.WriteRawTag(26);
         output.WriteMessage(X);
-      }
-      y_.WriteTo(ref output, _repeated_y_codec);
-      if (z_ != null) {
-        output.WriteRawTag(42);
-        output.WriteMessage(Z);
       }
       if (seriesBy_ != null) {
         output.WriteRawTag(50);
@@ -1060,6 +1062,7 @@ namespace Dokime;
         output.WriteRawTag(218, 1);
         output.WriteMessage(Facet);
       }
+      traces_.WriteTo(ref output, _repeated_traces_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1078,10 +1081,6 @@ namespace Dokime;
       }
       if (x_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(X);
-      }
-      size += y_.CalculateSize(_repeated_y_codec);
-      if (z_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Z);
       }
       if (seriesBy_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(SeriesBy);
@@ -1141,6 +1140,7 @@ namespace Dokime;
       if (facet_ != null) {
         size += 2 + pb::CodedOutputStream.ComputeMessageSize(Facet);
       }
+      size += traces_.CalculateSize(_repeated_traces_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1167,13 +1167,6 @@ namespace Dokime;
           X = new global::Dokime.DataExpression();
         }
         X.MergeFrom(other.X);
-      }
-      y_.Add(other.y_);
-      if (other.z_ != null) {
-        if (z_ == null) {
-          Z = new global::Dokime.DataExpression();
-        }
-        Z.MergeFrom(other.Z);
       }
       if (other.seriesBy_ != null) {
         if (seriesBy_ == null) {
@@ -1245,6 +1238,7 @@ namespace Dokime;
         }
         Facet.MergeFrom(other.Facet);
       }
+      traces_.Add(other.traces_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -1280,17 +1274,6 @@ namespace Dokime;
               X = new global::Dokime.DataExpression();
             }
             input.ReadMessage(X);
-            break;
-          }
-          case 34: {
-            y_.AddEntriesFrom(input, _repeated_y_codec);
-            break;
-          }
-          case 42: {
-            if (z_ == null) {
-              Z = new global::Dokime.DataExpression();
-            }
-            input.ReadMessage(Z);
             break;
           }
           case 50: {
@@ -1393,6 +1376,10 @@ namespace Dokime;
             input.ReadMessage(Facet);
             break;
           }
+          case 226: {
+            traces_.AddEntriesFrom(input, _repeated_traces_codec);
+            break;
+          }
         }
       }
     #endif
@@ -1428,17 +1415,6 @@ namespace Dokime;
               X = new global::Dokime.DataExpression();
             }
             input.ReadMessage(X);
-            break;
-          }
-          case 34: {
-            y_.AddEntriesFrom(ref input, _repeated_y_codec);
-            break;
-          }
-          case 42: {
-            if (z_ == null) {
-              Z = new global::Dokime.DataExpression();
-            }
-            input.ReadMessage(Z);
             break;
           }
           case 50: {
@@ -1541,6 +1517,383 @@ namespace Dokime;
             input.ReadMessage(Facet);
             break;
           }
+          case 226: {
+            traces_.AddEntriesFrom(ref input, _repeated_traces_codec);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class Trace : pb::IMessage<Trace>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<Trace> _parser = new pb::MessageParser<Trace>(() => new Trace());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<Trace> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[1]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Trace() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Trace(Trace other) : this() {
+      y_ = other.y_ != null ? other.y_.Clone() : null;
+      z_ = other.z_ != null ? other.z_.Clone() : null;
+      color_ = other.color_ != null ? other.color_.Clone() : null;
+      colorScale_ = other.colorScale_;
+      axis_ = other.axis_;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public Trace Clone() {
+      return new Trace(this);
+    }
+
+    /// <summary>Field number for the "y" field.</summary>
+    public const int YFieldNumber = 1;
+    private global::Dokime.DataExpression y_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.DataExpression Y {
+      get { return y_; }
+      set {
+        y_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "z" field.</summary>
+    public const int ZFieldNumber = 2;
+    private global::Dokime.DataExpression z_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.DataExpression Z {
+      get { return z_; }
+      set {
+        z_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "color" field.</summary>
+    public const int ColorFieldNumber = 3;
+    private global::Dokime.DataExpression color_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.DataExpression Color {
+      get { return color_; }
+      set {
+        color_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "color_scale" field.</summary>
+    public const int ColorScaleFieldNumber = 4;
+    private global::Dokime.ColorScale colorScale_ = global::Dokime.ColorScale.Unspecified;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.ColorScale ColorScale {
+      get { return colorScale_; }
+      set {
+        colorScale_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "axis" field.</summary>
+    public const int AxisFieldNumber = 5;
+    private global::Dokime.TraceAxis axis_ = global::Dokime.TraceAxis.Unspecified;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.TraceAxis Axis {
+      get { return axis_; }
+      set {
+        axis_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as Trace);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(Trace other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (!object.Equals(Y, other.Y)) return false;
+      if (!object.Equals(Z, other.Z)) return false;
+      if (!object.Equals(Color, other.Color)) return false;
+      if (ColorScale != other.ColorScale) return false;
+      if (Axis != other.Axis) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (y_ != null) hash ^= Y.GetHashCode();
+      if (z_ != null) hash ^= Z.GetHashCode();
+      if (color_ != null) hash ^= Color.GetHashCode();
+      if (ColorScale != global::Dokime.ColorScale.Unspecified) hash ^= ColorScale.GetHashCode();
+      if (Axis != global::Dokime.TraceAxis.Unspecified) hash ^= Axis.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (y_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Y);
+      }
+      if (z_ != null) {
+        output.WriteRawTag(18);
+        output.WriteMessage(Z);
+      }
+      if (color_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Color);
+      }
+      if (ColorScale != global::Dokime.ColorScale.Unspecified) {
+        output.WriteRawTag(32);
+        output.WriteEnum((int) ColorScale);
+      }
+      if (Axis != global::Dokime.TraceAxis.Unspecified) {
+        output.WriteRawTag(40);
+        output.WriteEnum((int) Axis);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (y_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Y);
+      }
+      if (z_ != null) {
+        output.WriteRawTag(18);
+        output.WriteMessage(Z);
+      }
+      if (color_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Color);
+      }
+      if (ColorScale != global::Dokime.ColorScale.Unspecified) {
+        output.WriteRawTag(32);
+        output.WriteEnum((int) ColorScale);
+      }
+      if (Axis != global::Dokime.TraceAxis.Unspecified) {
+        output.WriteRawTag(40);
+        output.WriteEnum((int) Axis);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (y_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Y);
+      }
+      if (z_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Z);
+      }
+      if (color_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Color);
+      }
+      if (ColorScale != global::Dokime.ColorScale.Unspecified) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) ColorScale);
+      }
+      if (Axis != global::Dokime.TraceAxis.Unspecified) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Axis);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(Trace other) {
+      if (other == null) {
+        return;
+      }
+      if (other.y_ != null) {
+        if (y_ == null) {
+          Y = new global::Dokime.DataExpression();
+        }
+        Y.MergeFrom(other.Y);
+      }
+      if (other.z_ != null) {
+        if (z_ == null) {
+          Z = new global::Dokime.DataExpression();
+        }
+        Z.MergeFrom(other.Z);
+      }
+      if (other.color_ != null) {
+        if (color_ == null) {
+          Color = new global::Dokime.DataExpression();
+        }
+        Color.MergeFrom(other.Color);
+      }
+      if (other.ColorScale != global::Dokime.ColorScale.Unspecified) {
+        ColorScale = other.ColorScale;
+      }
+      if (other.Axis != global::Dokime.TraceAxis.Unspecified) {
+        Axis = other.Axis;
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            if (y_ == null) {
+              Y = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Y);
+            break;
+          }
+          case 18: {
+            if (z_ == null) {
+              Z = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Z);
+            break;
+          }
+          case 26: {
+            if (color_ == null) {
+              Color = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Color);
+            break;
+          }
+          case 32: {
+            ColorScale = (global::Dokime.ColorScale) input.ReadEnum();
+            break;
+          }
+          case 40: {
+            Axis = (global::Dokime.TraceAxis) input.ReadEnum();
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            if (y_ == null) {
+              Y = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Y);
+            break;
+          }
+          case 18: {
+            if (z_ == null) {
+              Z = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Z);
+            break;
+          }
+          case 26: {
+            if (color_ == null) {
+              Color = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Color);
+            break;
+          }
+          case 32: {
+            ColorScale = (global::Dokime.ColorScale) input.ReadEnum();
+            break;
+          }
+          case 40: {
+            Axis = (global::Dokime.TraceAxis) input.ReadEnum();
+            break;
+          }
         }
       }
     }
@@ -1563,7 +1916,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[1]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[2]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1886,7 +2239,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[2]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[3]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2176,7 +2529,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[3]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[4]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2590,7 +2943,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[4]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[5]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2871,7 +3224,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[5]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[6]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3291,7 +3644,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[6]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[7]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -3809,7 +4162,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[7]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[8]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4099,7 +4452,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[8]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[9]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -4348,7 +4701,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[9]; }
+      get { return global::Dokime.PlotsReflection.Descriptor.MessageTypes[10]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

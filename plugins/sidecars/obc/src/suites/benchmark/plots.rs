@@ -174,10 +174,13 @@ async fn cleanup(ctx: &Context) -> Result<()> {
 }
 /// All Ten Plot Families and One Hundred Independent Time Series.
 pub fn document() -> Document {
-    let mut voltage =
-        Plot::time_series(MeasurementObserver::field("voltage_v")).id("obc.benchmark.plots.signals").label("AC Voltage").unit("V").message;
-    voltage.style = PlotStyle::LinePoints as i32;
-    voltage.y = vec![MeasurementObserver::field("voltage_v"), MeasurementObserver::field("voltage_rms_v")];
+    let mut voltage = Plot::time_series(MeasurementObserver::field("voltage_v"))
+        .y(MeasurementObserver::field("voltage_rms_v"))
+        .id("obc.benchmark.plots.signals")
+        .label("AC Voltage")
+        .unit("V")
+        .style(PlotStyle::LinePoints)
+        .message;
     voltage.marker_records = vec![STARTED.into(), COMPLETED.into()];
     voltage.reference_bands.push(ReferenceBand {
         center: Some(parameter("ac_voltage_v")),
@@ -191,15 +194,15 @@ pub fn document() -> Document {
     let timeline = model::Section::new("Signal Timeline").id("obc.benchmark.plots.timeline").plot(voltage);
 
     // Scattered Electrical Samples and the Independent Thermal Survey
-    let mut surface = Plot::contour(MeasurementObserver::field("input_power_w"))
+    let surface = Plot::contour(MeasurementObserver::field("input_power_w"))
         .id("obc.benchmark.plots.power_map")
         .label("Input Power Map")
         .unit("W")
+        .x(MeasurementObserver::field("voltage_v"))
+        .y(MeasurementObserver::field("current_a"))
+        .reduce(Reduction::Mean)
+        .render(ContourRender::Bands)
         .message;
-    surface.x = Some(MeasurementObserver::field("voltage_v"));
-    surface.y = vec![MeasurementObserver::field("current_a")];
-    surface.reduction = Some(Reduction::Mean as i32);
-    surface.render = ContourRender::Bands as i32;
     let trajectory = Plot::trajectory(MeasurementObserver::field("current_a"))
         .x(MeasurementObserver::field("voltage_v"))
         .id("obc.benchmark.plots.trajectory")
@@ -258,36 +261,29 @@ pub fn document() -> Document {
         .plot(by_phase)
         .plot(spectrum);
 
-    let mut means = Plot::bar(MeasurementObserver::field("voltage_v"))
+    let means = Plot::bar(MeasurementObserver::field("voltage_v").mean())
+        .y(MeasurementObserver::field("voltage_rms_v").mean())
+        .x(MeasurementObserver::field("phase"))
         .id("obc.benchmark.plots.mean_signal_by_phase")
         .label("Mean Signal by Phase")
-        .unit("V")
-        .message;
-    means.x = Some(MeasurementObserver::field("phase"));
-    means.y = vec![MeasurementObserver::field("voltage_v").mean(), MeasurementObserver::field("voltage_rms_v").mean()];
-    let mut counts = Plot::bar(MeasurementObserver::field("sample_index"))
+        .unit("V");
+    let counts = Plot::bar(MeasurementObserver::field("sample_index").count())
+        .x(MeasurementObserver::field("phase"))
         .id("obc.benchmark.plots.sample_count_by_phase")
         .label("Sample Count by Phase")
-        .unit("samples")
-        .message;
-    counts.x = Some(MeasurementObserver::field("phase"));
-    counts.y = vec![MeasurementObserver::field("sample_index").count()];
-    let mut share = Plot::pie(MeasurementObserver::field("sample_index"))
+        .unit("samples");
+    let share = Plot::pie(MeasurementObserver::field("sample_index").count())
+        .x(MeasurementObserver::field("phase"))
+        .hole(0.5)
         .id("obc.benchmark.plots.phase_share")
         .label("Samples by Phase")
-        .unit("samples")
-        .message;
-    share.x = Some(MeasurementObserver::field("phase"));
-    share.y = vec![MeasurementObserver::field("sample_index").count()];
-    share.hole = Some(0.5);
-    let mut totals = Plot::bar(MeasurementObserver::field("sample_index"))
+        .unit("samples");
+    let totals = Plot::bar(MeasurementObserver::field("sample_index").count())
+        .x(MeasurementObserver::field("phase"))
+        .pareto(true)
         .id("obc.benchmark.plots.phase_totals")
         .label("Phase Sample Totals")
-        .unit("samples")
-        .message;
-    totals.x = Some(MeasurementObserver::field("phase"));
-    totals.y = vec![MeasurementObserver::field("sample_index").count()];
-    totals.pareto = true;
+        .unit("samples");
     let mut correlation = Plot::xy(MeasurementObserver::field("current_a"))
         .id("obc.benchmark.plots.signal_correlation")
         .label("Signal Correlation")
@@ -305,9 +301,12 @@ pub fn document() -> Document {
         .plot(totals)
         .plot(correlation);
 
-    let mut current =
-        Plot::time_series(MeasurementObserver::field("current_a")).id("obc.benchmark.plots.current").label("AC Current").unit("A").message;
-    current.y = vec![MeasurementObserver::field("current_a"), MeasurementObserver::field("current_rms_a")];
+    let mut current = Plot::time_series(MeasurementObserver::field("current_a"))
+        .y(MeasurementObserver::field("current_rms_a"))
+        .id("obc.benchmark.plots.current")
+        .label("AC Current")
+        .unit("A")
+        .message;
     current.reference_lines.push(ReferenceLine {
         value: Some(parameter("current_limit_a")),
         label: "RMS Current Limit".into(),

@@ -173,10 +173,9 @@ fn typed_plot_builders_produce_canonical_document_messages() {
         .reduce(Reduction::Mean)
         .render(ContourRender::Bands);
     assert_eq!(surface.message.kind, PlotKind::Contour as i32);
-    assert_eq!(surface.message.y.len(), 1);
-    let data_expression::Kind::Transform(transform) = surface.message.z.as_ref().unwrap().kind.as_ref().unwrap() else {
-        panic!("typed scale")
-    };
+    let [trace] = surface.message.traces.as_slice() else { panic!("one contour trace") };
+    assert_eq!(trace.y, Some(scan.field("position_y")));
+    let data_expression::Kind::Transform(transform) = trace.z.as_ref().unwrap().kind.as_ref().unwrap() else { panic!("typed scale") };
     assert_eq!(transform.kind, Some(transform_expression::Kind::Scale(1.0)));
     let grid = builders::Plot::grid_chart(scan.field("value"))
         .row(scan.field("row_key"))
@@ -429,7 +428,7 @@ fn heat_strip_builder_roundtrips_and_request_shape_refuses_invalid_options() {
         assert_eq!(dokime_protocol::model::Plot::decode(model.encode_to_vec().as_slice()).unwrap(), model);
         let mut request = dokime_protocol::host::plots::PlotRequest {
             plot_type: model.kind,
-            y_expressions: model.y,
+            y_expressions: model.traces.into_iter().filter_map(|trace| trace.y).collect(),
             cell_expression: model.cell,
             facet_expression: model.facet,
             reduction: model.reduction,

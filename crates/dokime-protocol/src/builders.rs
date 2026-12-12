@@ -13,7 +13,9 @@
 
 /* === Re-Exports === */
 
-pub use crate::model::{AxisScale, BarArrangement, ContourRender, GridAxisEntry, GridHighlight, PlotStyle, Reduction, XyInterval};
+pub use crate::model::{
+    AxisScale, BarArrangement, ColorScale, ContourRender, GridAxisEntry, GridHighlight, PlotStyle, Reduction, TraceAxis, XyInterval,
+};
 
 /* === Imports === */
 
@@ -45,6 +47,12 @@ pub struct Plot {
     pub message: model::Plot,
 }
 
+/// One Plotted Value: Its Own Y, Optional Z and Colour, Drawn Against the Plot's Axes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trace {
+    pub message: model::Trace,
+}
+
 /// An Owned Parameter Value Under Construction.
 pub struct ParameterBuilder {
     message: model::Parameter,
@@ -68,11 +76,41 @@ impl From<Plot> for model::Plot {
     }
 }
 
+impl Trace {
+    pub fn new(y: DataExpression) -> Self {
+        Self {
+            message: model::Trace { y: Some(y), ..Default::default() },
+        }
+    }
+
+    pub fn z(mut self, value: DataExpression) -> Self {
+        self.message.z = Some(value);
+        self
+    }
+
+    pub fn color(mut self, value: DataExpression, scale: ColorScale) -> Self {
+        self.message.color = Some(value);
+        self.message.color_scale = scale as i32;
+        self
+    }
+
+    pub fn axis(mut self, axis: TraceAxis) -> Self {
+        self.message.axis = axis as i32;
+        self
+    }
+}
+
+impl From<Trace> for model::Trace {
+    fn from(trace: Trace) -> Self {
+        trace.message
+    }
+}
+
 impl Plot {
     pub fn time_series(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::TimeSeries as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -80,7 +118,7 @@ impl Plot {
     pub fn frequency_series(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::FrequencySeries as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -88,7 +126,7 @@ impl Plot {
     pub fn xy(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::Xy as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -96,7 +134,7 @@ impl Plot {
     pub fn trajectory(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::Trajectory as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -104,7 +142,7 @@ impl Plot {
     pub fn contour(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::Contour as i32,
-            z: Some(value),
+            traces: vec![model::Trace { z: Some(value), ..Default::default() }],
             ..Default::default()
         })
     }
@@ -112,7 +150,7 @@ impl Plot {
     pub fn heat_strip(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::HeatStrip as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             reduction: Some(Reduction::Last as i32),
             ..Default::default()
         })
@@ -131,7 +169,7 @@ impl Plot {
     pub fn grid_chart(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::GridChart as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -139,7 +177,7 @@ impl Plot {
     pub fn bar(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::Bar as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -147,7 +185,7 @@ impl Plot {
     pub fn pie(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::Pie as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -163,7 +201,7 @@ impl Plot {
     pub fn box_plot(value: DataExpression) -> Self {
         Self::from(model::Plot {
             kind: PlotKind::BoxPlot as i32,
-            y: vec![value],
+            traces: vec![Trace::new(value).into()],
             ..Default::default()
         })
     }
@@ -173,8 +211,19 @@ impl Plot {
         self
     }
 
+    /// A contour's value trace takes its y coordinate; any other plot gains a trace of `value` against its x.
     pub fn y(mut self, value: DataExpression) -> Self {
-        self.message.y.push(value);
+        match self.message.traces.last_mut() {
+            Some(trace) if trace.z.is_some() && trace.y.is_none() => {
+                trace.y = Some(value);
+                self
+            }
+            _ => self.trace(Trace::new(value)),
+        }
+    }
+
+    pub fn trace(mut self, trace: impl Into<model::Trace>) -> Self {
+        self.message.traces.push(trace.into());
         self
     }
 

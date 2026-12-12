@@ -58,13 +58,14 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   document.mutable_metadata()->set_identifier("scan");
   document.mutable_metadata()->set_label("Scan");
   section(document, target);
-  surface.message.clear_y();
+  surface.message.clear_traces();
   input.message.mutable_stream()->set_field("changed");
   Document decoded;
   REQUIRE(decoded.ParseFromString(document.SerializeAsString()));
   const auto &captured = decoded.sections(0).cards(0).plot();
-  REQUIRE(captured.y_size() == 1);
-  REQUIRE(captured.z().transform().input().transform().input().stream().field() == "temperature");
+  REQUIRE(captured.traces_size() == 1);
+  REQUIRE(captured.traces(0).y().stream().field() == "position_y");
+  REQUIRE(captured.traces(0).z().transform().input().transform().input().stream().field() == "temperature");
   REQUIRE(captured.reference_bands(0).tolerance().parameter() == "tolerance");
   const auto grid = grid_chart(field("scan", "value"))
                         .row(field("scan", "row"))
@@ -95,8 +96,8 @@ TEST_CASE("Parameter Builders Preserve Types Expansion and Bounds") {
   REQUIRE(ladder.max_items() == 8);
   auto line = dokime::authoring::Plot::line("voltage", "Voltage").unit("V").y(dokime::authoring::field("samples", "voltage"));
   const auto card = dokime::authoring::plot_card(line, 6);
-  line.message.clear_y();
-  REQUIRE(card.plot().y_size() == 1);
+  line.message.clear_traces();
+  REQUIRE(card.plot().traces_size() == 1);
   REQUIRE(card.layout().columns() == 6);
   REQUIRE(dokime::authoring::records_card("records").evidence() == dokime::EVIDENCE_CARD_RECORDS);
 }
@@ -137,6 +138,6 @@ TEST_CASE("Heat Strip Builders Preserve Bindings and Reducers") {
     REQUIRE(decoded.reduction() == reduction);
     REQUIRE(decoded.cell().stream().field() == "cell");
     REQUIRE(decoded.facet().stream().field() == "facet");
-    REQUIRE(decoded.y_size() == 1);
+    REQUIRE(decoded.traces_size() == 1);
   }
 }

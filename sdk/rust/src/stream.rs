@@ -440,7 +440,10 @@ mod tests {
         // Python's build_identifier("HTTPProbeObserver", class_name=True) Splits the Acronym Before the Next Word.
         assert_eq!(HTTPProbeObserver::identifier(), "http_probe_observer");
         let plot = crate::Plot {
-            y: vec![HTTPProbeObserver::field("value")],
+            traces: vec![crate::Trace {
+                y: Some(HTTPProbeObserver::field("value")),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let document = Document::new("Probe").id("probe.report").section(model::Section::new("Probe").id("probe.section").plot(plot));
@@ -456,7 +459,7 @@ mod tests {
         let Some(card::Body::Plot(plot)) = &suites.suites[0].templates[0].documents[0].sections[0].cards[0].body else {
             panic!("Plot Card")
         };
-        let Some(data_expression::Kind::Stream(reference)) = &plot.y[0].kind else { panic!("Stream Field") };
+        let Some(data_expression::Kind::Stream(reference)) = &plot.traces[0].y.as_ref().unwrap().kind else { panic!("Stream Field") };
         assert_eq!(reference.identifier, "probe.http_probe_observer");
         // Python Refuses a Template Selecting an Observer Its Plugin Does Not Declare.
         let unregistered = Template::of::<()>().identifier("probe").uses_observer::<HTTPProbeObserver>();

@@ -99,7 +99,10 @@ impl Observer for ReadingObserver {
 fn main() -> Result<()> {
     let plot = Plot {
         kind: PlotKind::TimeSeries as i32,
-        y: vec![ReadingObserver::field("value")],
+        traces: vec![dokime::Trace {
+            y: Some(ReadingObserver::field("value")),
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let heat = dokime::builders::Plot::heat_strip(ReadingObserver::field("value"))
