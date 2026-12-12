@@ -12,7 +12,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dokime-sdk"
-version = "0.1.17"
+version = "0.1.18"
 description = "Remote Dokime plugin authoring and generated gRPC clients."
 readme = "README.md"
 requires-python = ">=3.13"

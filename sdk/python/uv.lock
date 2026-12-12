@@ -88,7 +88,7 @@ wheels = [
 
 [[package]]
 name = "dokime-sdk"
-version = "0.1.17"
+version = "0.1.18"
 source = { editable = "." }
 dependencies = [
     { name = "grpcio" },
@@ -116,7 +116,7 @@ stubs = [
 [package.metadata]
 requires-dist = [
     { name = "grpcio", specifier = ">=1.85.1,<2" },
-    { name = "harmos-sdk", specifier = "==0.1.25" },
+    { name = "harmos-sdk", specifier = "==0.1.30" },
     { name = "polars", marker = "extra == 'polars'", specifier = ">=2.1,<3" },
     { name = "protobuf", specifier = ">=7.35.1,<8" },
 ]
@@ -220,7 +220,7 @@ wheels = [
 
 [[package]]
 name = "harmos-sdk"
-version = "0.1.25"
+version = "0.1.30"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "grpcio" },
@@ -228,7 +228,7 @@ dependencies = [
     { name = "pydantic" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/e9/c3da59345b055be4a731ef59a1bf87984b24f7e7e0df86e69fc44badeccd/harmos_sdk-0.1.25-py3-none-any.whl", hash = "sha256:a6bb7984f5f1e9fbc918dc334963b627143b0768ed558fab008126bb06be9784", size = 161417, upload-time = "2026-12-10T08:14:33.499Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/2d/a13538132590958ea6ff9c317083a8a5a240e29820848d9fb7b4edef6bd7/harmos_sdk-0.1.30-py3-none-any.whl", hash = "sha256:3bf6bbf04d1e56fa8d3bc1115d45748701b30491e7dd0d1210ba31d99a9b77bb", size = 161444, upload-time = "2026-12-12T08:23:31.705Z" },
 ]
 
 [[package]]
