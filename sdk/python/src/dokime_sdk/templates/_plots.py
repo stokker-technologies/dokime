@@ -316,7 +316,7 @@ class Plot:
             if not isinstance(item, Filter):
                 raise TypeError("Plot filters require Filter values")
             message.filters.add().CopyFrom(item.message)
-        for name, value, kind in (
+        for name, choice, kind in (
             ("style", style, PlotStyle),
             ("x_scale", x_scale, AxisScale),
             ("y_scale", y_scale, AxisScale),
@@ -325,8 +325,8 @@ class Plot:
             ("arrangement", arrangement, BarArrangement),
             ("interval", interval, XyInterval),
         ):
-            if value is not None:
-                setattr(message, name, _enum(value, kind))
+            if choice is not None:
+                setattr(message, name, _enum(choice, kind))
         for name, number in (
             ("hole", hole),
             ("sample_rate_hz", sample_rate_hz),
@@ -350,8 +350,8 @@ class Plot:
             message.reference_bands.add().CopyFrom(band)
         message.marker_records.extend(markers)
         if label is None:
-            trace = message.traces[0] if message.traces else None
-            expression = (trace.z if trace.HasField("z") else trace.y) if trace is not None else message.x
+            first = message.traces[0] if message.traces else None
+            expression = (first.z if first.HasField("z") else first.y) if first is not None else message.x
             label = expression_label(expression)
         message.metadata.CopyFrom(metadata(label))
         if id is not None:
