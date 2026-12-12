@@ -256,7 +256,8 @@ pub(super) fn read(state: &State, read: &ProjectionRead) -> Result<ProjectionPag
         .map_err(db)?;
 
     let page=state.connection.query_row("SELECT first_row,rows,length(data) FROM projection_pages WHERE name=?1 AND revision=?2 AND frontier=?3 AND first_row<=?4 AND first_row+rows>?4 ORDER BY first_row DESC LIMIT 1",params![read.name.as_str(),integer(read.revision)?,integer(read.frontier.sequence)?,integer(read.after as u64)?],|row|Ok((size(row,0)?,size(row,1)?,size(row,2)?))).optional().map_err(db)?;
-    let (batch, start) = if let Some((start, rows, bytes)) = page {
+    // Work Is Charged by Stored IPC Bytes: Decoded Arrays Share One Buffer, So Their Memory Sizes Count It Once per Array.
+    let (batch, start, cost) = if let Some((start, rows, bytes)) = page {
         if rows > read.work.rows.get() || bytes.saturating_mul(4) > read.work.bytes.get() {
             return Err(exhausted());
         }
@@ -268,7 +269,7 @@ pub(super) fn read(state: &State, read: &ProjectionRead) -> Result<ProjectionPag
                 |row| row.get(0),
             )
             .map_err(db)?;
-        (columns::from_ipc(&data)?, start)
+        (columns::from_ipc(&data)?, start, bytes)
     } else {
         if read.after < total_rows {
             return Err(incompatible());
@@ -284,7 +285,7 @@ pub(super) fn read(state: &State, read: &ProjectionRead) -> Result<ProjectionPag
                 |row| row.get(0),
             )
             .map_err(db)?;
-        (columns::from_ipc(&data)?, read.after)
+        (columns::from_ipc(&data)?, read.after, schema_bytes)
     };
     let key_limit = read.limits.rows.get().min(read.work.rows.get());
     let mut query = state
@@ -307,7 +308,7 @@ pub(super) fn read(state: &State, read: &ProjectionRead) -> Result<ProjectionPag
     while let Some(row) = rows.next().map_err(db)? {
         let key = row.get_ref(0).map_err(db)?.as_blob().map_err(|_| incompatible())?;
         let bytes = key.len() + std::mem::size_of::<Vec<u8>>();
-        if used.saturating_add(bytes).saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
+        if used.saturating_add(bytes).saturating_add(cost.saturating_mul(3)) > read.work.bytes.get() {
             if keys.is_empty() {
                 return Err(exhausted());
             }
@@ -381,9 +382,6 @@ fn check_retired(connection: &Connection, name: &Identifier, revision: u64, cut:
 fn bounded_page(
     read: &ProjectionRead, batch: &RecordBatch, start: usize, keys: &[Vec<u8>], total_rows: usize, total_keys: usize,
 ) -> Result<ProjectionPage> {
-    if batch.num_rows() > read.work.rows.get() || batch.get_array_memory_size().saturating_mul(3) > read.work.bytes.get() {
-        return Err(exhausted());
-    }
     let offset = read.after.saturating_sub(start).min(batch.num_rows());
     let mut available = if read.after < total_rows {
         batch.num_rows() - offset
