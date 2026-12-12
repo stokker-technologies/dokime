@@ -1,44 +1,34 @@
 # Dokime Rust SDK
 
-Author executable test plugins and call a running host with the `dokime` crate.
-The plugin owns shared records; the [Capture Suite](examples/starter/src/plugin/suites/capture/confirmation.rs) owns its steps and criteria.
+[![crates.io](https://img.shields.io/crates/v/dokime)](https://crates.io/crates/dokime)
+[![docs.rs](https://img.shields.io/docsrs/dokime)](https://docs.rs/dokime)
 
-Plugin lifecycle hooks use ordinary async operation contexts:
+The `dokime` crate authors Dokime test plugins and drives a running Dokime host
+as a client.
 
-```rust
-Plugin::of::<ExamplePlugin>("0.1.0")
-    .initialize(async |ctx: &dokime::operations::Context| Ok(()))
-    .finalize(async |ctx: &dokime::operations::Context| Ok(()));
+## Install
+
+```sh
+cargo add dokime
 ```
 
-The SDK encodes protected `<plugin>.initialize` and `<plugin>.finalize` operations
-with empty payloads. Hooks share plugin-owned state with other operations.
-Host-backed `ctx.sleep(...)` and `ctx.now()` use the library context's clock.
-The product generator retains clock dependencies and excludes duplicate clock resources.
+## Quick Start
 
-Operation and template contexts accept the library's typed requests and untyped
-JSON calls through the same method:
+The [`dokime` command](https://github.com/stokker-technologies/dokime#install)
+creates a starter project and runs it against a disposable host:
 
-```rust
-use dokime::untyped;
-use serde_json::json;
-
-let reply = ctx.operation(untyped("example.measure", json!({"channel": 1}))).await?;
+```sh
+dokime new my-project --lang rust
+cd my-project
+mise trust
+dokime dev --plugin .
 ```
 
-The host converts protobuf JSON, validates every field, and returns its structured
-failure unchanged. An in-process testing host does not simulate operation calls;
-exercise these calls against a real host.
-
-`Plugin::run()` and `Plugin::run_with(address)` register with the host selected by `DOKIME_REMOTE` in the process
-environment or working-directory `.env`. Managed launches take precedence.
-Registration sends the SDK version and uses the plugin identifier as its stable
-entry name. Closing the client stops its listener and retains the entry;
-`RegisteredPlugin::unregister()` removes it explicitly.
-
-## Operation Lanes
-
-`dokime::Lane` re-exports the library declaration. Create `let instrument = Lane::serial("instrument");`, assign it with `operation.lane(&instrument)`, and register it with `plugin.lane(instrument)`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Declaration validation rejects undeclared lane references.
+The starter is one Cargo package with a plugin binary and a client binary. The
+plugin owns its shared records, and the
+[Capture Suite](https://github.com/stokker-technologies/dokime/blob/dev/sdk/rust/examples/starter/src/plugin/suites/capture/confirmation.rs)
+owns its steps and criteria. `dokime::testing::Harness` runs a template under
+`cargo test` against an in-memory host with a controlled clock and no hardware.
 
 ## Author a Suite
 
@@ -84,6 +74,41 @@ Operation handlers receive `dokime::operations::Context`; template handlers rece
 Template state uses `set(value)` and `get::<T>()` and lasts for one execution.
 Authors do not declare host requirements.
 
+## Plugin Lifecycle and Registration
+
+Plugin lifecycle hooks use ordinary async operation contexts:
+
+```rust
+Plugin::of::<ExamplePlugin>("0.1.0")
+    .initialize(async |ctx: &dokime::operations::Context| Ok(()))
+    .finalize(async |ctx: &dokime::operations::Context| Ok(()));
+```
+
+The SDK encodes protected `<plugin>.initialize` and `<plugin>.finalize` operations
+with empty payloads. Hooks share plugin-owned state with other operations.
+Host-backed `ctx.sleep(...)` and `ctx.now()` use the library context's clock.
+The product generator retains clock dependencies and excludes duplicate clock resources.
+
+Operation and template contexts accept the library's typed requests and untyped
+JSON calls through the same method:
+
+```rust
+use dokime::untyped;
+use serde_json::json;
+
+let reply = ctx.operation(untyped("example.measure", json!({"channel": 1}))).await?;
+```
+
+The host converts protobuf JSON, validates every field, and returns its structured
+failure unchanged. An in-process testing host does not simulate operation calls;
+exercise these calls against a real host.
+
+`Plugin::run()` and `Plugin::run_with(address)` register with the host selected by `DOKIME_REMOTE` in the process
+environment or working-directory `.env`. Managed launches take precedence.
+Registration sends the SDK version and uses the plugin identifier as its stable
+entry name. Closing the client stops its listener and retains the entry;
+`RegisteredPlugin::unregister()` removes it explicitly.
+
 ## Observers
 
 Observers are types, one per stream, as in Python. `Sampling` declares the row,
@@ -125,6 +150,57 @@ execution gets a note when the observer fails and when it recovers, and sampling
 `window_observer_as(identifier, label, constructor)` and are selected with
 `uses_stream`. Observers sample with the operation context: `execution_id()` is
 empty for an unscoped demand and `get::<T>()` reads what the execution stored.
+
+## Values and Operations
+
+Records and simple operations accept `bool`, `String`, `i64` and `f64`; the SDK
+encodes their well-known protobuf wrappers. Structured rows use `#[derive(Message)]`
+or `#[derive(dokime::Record)]` with `#[dokime(package = "example")]` when needed.
+
+```rust
+use dokime::{Plugin, Result, Visibility};
+use dokime::operations::{Context, Operation};
+struct ExamplePlugin;
+let echo = Operation::new("example.echo", Visibility::Public,
+    async |_: &Context, request: String| Ok(request));
+let plugin = Plugin::of::<ExamplePlugin>("0.1.0").operation(echo);
+```
+
+Declare structured questions with `dokime::templates::Prompt` on the template and
+pass the declaration to `ctx.prompt(&question, &[])`. The short text call uses `<template>.question`. The call returns the chosen
+label and refuses rejected or unknown actions. `records(&declaration).last()`
+returns a typed value and refuses an empty result. `.step(handler)` or
+`.step(&step_declaration)` selects one declared step.
+
+## Operation Lanes
+
+`dokime::Lane` re-exports the library declaration. Create `let instrument = Lane::serial("instrument");`, assign it with `operation.lane(&instrument)`, and register it with `plugin.lane(instrument)`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Declaration validation rejects undeclared lane references.
+
+## Activation Resources
+
+Implement `dokime::operations::Resource::open(&Context)` and optional `close(&self)`;
+register with `plugin.resource::<RemoteApi>()` and call `ctx.resource::<RemoteApi>().await?`.
+Resources open lazily once per activation and close in reverse opening order.
+
+`dokime::Error` and `Result<T>` are the library types. `plugin.failure(mapper)` maps
+application errors preserved by `Error::other(error)`; unmapped errors become Permanent
+with their text and operation identity. Read `error.action()` for the caller's next step.
+Declare shared records with `plugin.record(record)`; operation and template contexts
+both expose `record(&record, value).await?`. Observer records fan out on the host.
+
+## Collections and Durable Plugin State
+
+`Plugin::collection` registers the library `Collection` directly. Declare native
+member streams, publish through `CollectionOutput`, select an `interval_setting`,
+and acquire/release resources through `on_start`/`on_stop`. The host owns demand,
+windows and timestamps. Bind a collection invocation to shared author state with
+`operations::Context::from_collection`; never retain an earlier invocation.
+Collection sampling requires a product host; the in-process template harness
+refuses it rather than running another scheduler.
+
+Operation contexts expose `state()?`: call `get::<T>().await?` before
+`put(&value).await?` on the same handle. Put compares the observed revision;
+conflicts require a fresh read and reapplication within the operation's policy.
 
 ## Captures and Followed Files
 
@@ -195,77 +271,6 @@ An observer's `close` cannot reach the host, so a follow it opened closes on the
 plugin's next text or binary observer sample, or when the plugin stops. `PATTERNS` use
 the `regex` crate's syntax, which has no lookaround or backreferences.
 
-## Collections and Durable Plugin State
-
-`Plugin::collection` registers the library `Collection` directly. Declare native
-member streams, publish through `CollectionOutput`, select an `interval_setting`,
-and acquire/release resources through `on_start`/`on_stop`. The host owns demand,
-windows and timestamps. Bind a collection invocation to shared author state with
-`operations::Context::from_collection`; never retain an earlier invocation.
-Collection sampling requires a product host; the in-process template harness
-refuses it rather than running another scheduler.
-
-Operation contexts expose `state()?`: call `get::<T>().await?` before
-`put(&value).await?` on the same handle. Put compares the observed revision;
-conflicts require a fresh read and reapplication within the operation's policy.
-
-## Values and Operations
-
-Records and simple operations accept `bool`, `String`, `i64` and `f64`; the SDK
-encodes their well-known protobuf wrappers. Structured rows use `#[derive(Message)]`
-or `#[derive(dokime::Record)]` with `#[dokime(package = "example")]` when needed.
-
-```rust
-use dokime::{Plugin, Result, Visibility};
-use dokime::operations::{Context, Operation};
-struct ExamplePlugin;
-let echo = Operation::new("example.echo", Visibility::Public,
-    async |_: &Context, request: String| Ok(request));
-let plugin = Plugin::of::<ExamplePlugin>("0.1.0").operation(echo);
-```
-
-Declare structured questions with `dokime::templates::Prompt` on the template and
-pass the declaration to `ctx.prompt(&question, &[])`. The short text call uses `<template>.question`. The call returns the chosen
-label and refuses rejected or unknown actions. `records(&declaration).last()`
-returns a typed value and refuses an empty result. `.step(handler)` or
-`.step(&step_declaration)` selects one declared step.
-
-## Run the Examples
-
-The [Starter](examples/starter/) is one Cargo package with a plugin binary and a
-[Client Flow](examples/starter/src/bin/client.rs). The client connects through
-`DOKIME_REMOTE`, registers its owned listener, materializes the confirmation case,
-runs it, seals the execution and cycle, saves a timestamped archive in `_output/`
-and closes the registration and listener.
-
-```powershell
-mise -C sdk/rust run build
-mise -C sdk/rust run test -- --layer unit
-mise -C sdk/rust run test
-# Create a standalone consumer of this checkout:
-./target/debug/dokime new my-project --lang rust --from .
-cd my-project
-mise trust
-mise run build
-# With DOKIME_REMOTE naming a running host:
-mise run run
-```
-
-`--from` (or `DOKIME_NEW_FROM`) selects the checkout's starter and writes a Cargo
-path dependency on its Rust SDK. The explicit argument wins over the environment.
-Without either, the command uses its embedded starter and published dependency.
-The plugin binary calls `plugin()?.run()` without parsing arguments. Launch credentials
-select library announcement; otherwise `DOKIME_REMOTE` selects self-registration,
-and no remote selects standalone serving.
-`register_with` accepts a `PluginRegisterOptions` address override; otherwise
-`127.0.0.1:0` selects its owned listener. `client.close()` retains the host entries
-and joins their listeners; repeated close is safe.
-
-`dokime::testing::Harness` runs a template against an in-memory host
-with a controlled clock, without hardware.
-Cleanup runs after attempted initialization, including failure and cancellation,
-and can inspect resources created before initialization failed.
-
 ## Read Bound Resources
 
 `client.plugins().list()`, `client.cases().list()`, `client.cycles().list()` and
@@ -305,14 +310,35 @@ Their `note()` and `note_with()` write on the calling execution, authored by the
 Context records, progress, logs, traceability and document mutations also
 accept operation-specific request identity options through `_with` methods.
 
-## Activation Resources
+## Starter
 
-Implement `dokime::operations::Resource::open(&Context)` and optional `close(&self)`;
-register with `plugin.resource::<RemoteApi>()` and call `ctx.resource::<RemoteApi>().await?`.
-Resources open lazily once per activation and close in reverse opening order.
+The [Starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/rust/examples/starter/) is one Cargo package with a plugin binary and a
+[Client Flow](https://github.com/stokker-technologies/dokime/blob/dev/sdk/rust/examples/starter/src/bin/client.rs). The client connects through
+`DOKIME_REMOTE`, registers its owned listener, materializes the confirmation case,
+runs it, seals the execution and cycle, saves a timestamped archive in `_output/`
+and closes the registration and listener.
 
-`dokime::Error` and `Result<T>` are the library types. `plugin.failure(mapper)` maps
-application errors preserved by `Error::other(error)`; unmapped errors become Permanent
-with their text and operation identity. Read `error.action()` for the caller's next step.
-Declare shared records with `plugin.record(record)`; operation and template contexts
-both expose `record(&record, value).await?`. Observer records fan out on the host.
+The plugin binary calls `plugin()?.run()` without parsing arguments. Launch credentials
+select library announcement; otherwise `DOKIME_REMOTE` selects self-registration,
+and no remote selects standalone serving.
+`register_with` accepts a `PluginRegisterOptions` address override; otherwise
+`127.0.0.1:0` selects its owned listener. `client.close()` retains the host entries
+and joins their listeners; repeated close is safe.
+
+Cleanup runs after attempted initialization, including failure and cancellation,
+and can inspect resources created before initialization failed.
+
+## Development
+
+From a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
+
+```sh
+mise -C sdk/rust run build
+mise -C sdk/rust run test -- --layer unit
+mise -C sdk/rust run test
+```
+
+`dokime new my-project --lang rust --from .` (or `DOKIME_NEW_FROM`) creates a
+starter from this checkout with a Cargo path dependency on its Rust SDK. The
+explicit argument wins over the environment. Without either, the command uses
+its embedded starter and the published crate.

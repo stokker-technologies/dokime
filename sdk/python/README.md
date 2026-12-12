@@ -1,13 +1,35 @@
 # Dokime Python SDK
 
-`dokime-sdk` provides typed plugin declarations and async clients for a running
-Dokime host. It requires Python 3.13 or later. Resources close explicitly.
+[![PyPI](https://img.shields.io/pypi/v/dokime-sdk)](https://pypi.org/project/dokime-sdk/)
 
-## Operation Lanes
+`dokime-sdk` (imported as `dokime_sdk`) authors Dokime plugins and drives a
+running Dokime host from async Python. It requires Python 3.13 or later.
 
-`Lane` is re-exported by `dokime_sdk`. Declare `instrument = Lane("instrument", serial=True)`, list it in the plugin class's `lanes = [instrument]`, and select it with `@operation("example.measure", lane=instrument)`. `Lane("workers", concurrent=4)` bounds concurrency; `Lane("independent")` is unbounded. The library validates declarations and rejects an operation whose lane the plugin does not declare.
+## Install
 
-## Public Homes
+```sh
+uv add dokime-sdk
+```
+
+Add the `polars` extra (`uv add "dokime-sdk[polars]"`) to read captured streams
+as Polars data frames.
+
+## Quick Start
+
+The [`dokime` command](https://github.com/stokker-technologies/dokime#install)
+creates a starter project and runs it against a disposable host:
+
+```sh
+dokime new my-project --lang python
+cd my-project
+mise trust
+dokime dev --plugin .
+```
+
+The starter holds a confirmation suite, an echo operation and a client flow. See
+[Starter](#starter) for what each module does.
+
+## Modules
 
 ```python
 from dokime_sdk import Plugin, ResultStatus, Suite, connect
@@ -26,123 +48,6 @@ in `ExamplePlugin` registers `example.layout.tracking.status`. Explicit local
 identifiers follow the same rule; `example.status` stays `example.status`.
 Template `streams` and qualified document queries
 keep their identifiers as written.
-
-## Operation Calls
-
-Declare operation payloads in code. A `Request[Reply]` model names the `Model` it
-replies with, or `Request[None]` for an empty reply. Fields become protobuf fields in
-declaration order under the `dokime.user` package, as with the Rust `Message` derive,
-so equal payloads share one schema across languages. Fields take `float`, `int`,
-`bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
-`dict[str, T]`. The handler annotates its request with the `Request` class and returns
-its reply; declaring any other payload raises an error that names the fix.
-
-```python
-from dokime_sdk.operations import Context, Model, Request, Visibility, operation
-
-
-class Measured(Model):
-    volts: float
-
-
-class Measure(Request[Measured]):
-    channel: int
-
-
-class Reset(Request[None]):
-    pass
-
-
-@operation("example.measure", visibility=Visibility.PUBLIC)
-async def measure(ctx: Context, request: Measure) -> Measured:
-    return Measured(volts=3.3)
-```
-
-Call the plugin's own operations with their request; the reply is typed. A request
-class the plugin does not serve is refused.
-
-```python
-@step("Measure")
-async def measure(self, ctx: Context) -> None:
-    reading = await ctx.operation(Measure(channel=1))
-    await ctx.operation(Reset())
-```
-
-Call operations other plugins serve by identifier with an optional dict using
-protobuf's standard JSON mapping. The host owns JSON conversion, schema validation,
-operation admission and failure wording; unknown fields are rejected. An omitted
-request sends an empty object, and the reply is a dict. No peer binding or request
-declaration is required.
-
-```python
-status = await ctx.operation("charger.status", {"channel": 1})
-```
-
-Both forms accept `policy=`; the callee's operation policy applies unless the call
-supplies an override. Host-clock waits and reads delegate to the library context; the
-SDK converts durations and timestamps. Catch `dokime_sdk.operations.OperationError`
-and read `error.kind`, `error.code`, `error.message`, `error.action`, `error.operation`
-and `error.retry`; `error.to_dict()` returns the same structured evidence, including
-host retry decisions.
-
-Declare `failure = remote_failure` on the plugin class to map an exception to an
-`OperationError` or return `None`. The library applies this mapper once at its
-invocation boundary. Unmapped exceptions become permanent failures containing
-the exception text and the handler's operation identity.
-
-## Standard Logging
-
-Use `log = logging.getLogger(__name__)` and ordinary synchronous `log.debug(...)`,
-`log.info(...)`, `log.warning(...)` or `log.error(...)` calls. While a handler runs,
-records flush to execution evidence before awaited SDK host calls and on return.
-Outside execution scopes, records are written to plugin stderr for host diagnostics.
-
-## Secrets and Resources
-
-Declare resource classes in `resources`, settings classes in `settings`, and secret
-names in `secrets`. Handlers look up resources and settings by type without importing
-the plugin class. Secrets return UTF-8 text and name the recovery action when missing.
-`Secret(identifier, label, default="...")` carries a factory value, such as a device's
-FTP password: the host stores it under that identifier when the plugin registers while
-Secret Storage lacks it, and never replaces a stored secret, so owners change it there.
-
-```python
-from datetime import timedelta
-from dokime_sdk.operations import Context, Resource, Secret, Setting, Settings
-
-
-class ConnectionSettings(Settings):
-    api_address: str = Setting.text("Remote API Address", default="127.0.0.1:30059")
-    dll_timeout: timedelta = Setting.duration("DLL Host Timeout", default=timedelta(seconds=5), max=timedelta(seconds=30))
-
-
-class RemoteApi(Resource):
-    async def open(self, ctx: Context) -> None:
-        address = ctx.settings(ConnectionSettings).api_address
-        token = await ctx.secret("api_token")
-        self.remote = await Remote.connect(address, token)
-
-    async def close(self) -> None:
-        await self.remote.close()
-
-
-class ConnectionPlugin(Plugin):
-    resources = (RemoteApi,)
-    settings = (ConnectionSettings,)
-    secrets = (Secret("api_token", "Remote API Token"), Secret("example.ftp_password", "FTP Password", default="admin"))
-```
-
-Use `api = await ctx.resource(RemoteApi)` and
-`timeout = ctx.settings(ConnectionSettings).dll_timeout`. A resource opens lazily
-under a lock, once per activation. Resources close in reverse opening order when
-activation ends, including failed initialization or finalization. An unsuccessful
-`open` owns the cleanup of its partially initialized state.
-
-Settings are synchronous, read-only activation snapshots loaded before initialization
-and refreshed on Retry or restart. Field names are the host setting names, so names
-across declared settings classes must be unique. `Setting.flag`, `integer`, `number`,
-`text`, and `duration` use the library's typed defaults and inclusive numeric/duration
-bounds. `choices=(...)` and `required=True` project into the library declaration and are enforced by the host.
 
 ## Declarations
 
@@ -269,6 +174,135 @@ class CaptureSettings(Settings):
     sample_count: int = Setting.integer("Sample Count", default=10, min=0, max=100, description="Samples per Capture")
 ```
 
+## Operation Calls
+
+Declare operation payloads in code. A `Request[Reply]` model names the `Model` it
+replies with, or `Request[None]` for an empty reply. Fields become protobuf fields in
+declaration order under the `dokime.user` package, as with the Rust `Message` derive,
+so equal payloads share one schema across languages. Fields take `float`, `int`,
+`bool`, `str`, `bytes`, an int `Enum`, a `Model`, `T | None`, `list[T]` or
+`dict[str, T]`. The handler annotates its request with the `Request` class and returns
+its reply; declaring any other payload raises an error that names the fix.
+
+```python
+from dokime_sdk.operations import Context, Model, Request, Visibility, operation
+
+
+class Measured(Model):
+    volts: float
+
+
+class Measure(Request[Measured]):
+    channel: int
+
+
+class Reset(Request[None]):
+    pass
+
+
+@operation("example.measure", visibility=Visibility.PUBLIC)
+async def measure(ctx: Context, request: Measure) -> Measured:
+    return Measured(volts=3.3)
+```
+
+Call the plugin's own operations with their request; the reply is typed. A request
+class the plugin does not serve is refused.
+
+```python
+@step("Measure")
+async def measure(self, ctx: Context) -> None:
+    reading = await ctx.operation(Measure(channel=1))
+    await ctx.operation(Reset())
+```
+
+Call operations other plugins serve by identifier with an optional dict using
+protobuf's standard JSON mapping. The host owns JSON conversion, schema validation,
+operation admission and failure wording; unknown fields are rejected. An omitted
+request sends an empty object, and the reply is a dict. No peer binding or request
+declaration is required.
+
+```python
+status = await ctx.operation("charger.status", {"channel": 1})
+```
+
+Both forms accept `policy=`; the callee's operation policy applies unless the call
+supplies an override. Host-clock waits and reads delegate to the library context; the
+SDK converts durations and timestamps. Catch `dokime_sdk.operations.OperationError`
+and read `error.kind`, `error.code`, `error.message`, `error.action`, `error.operation`
+and `error.retry`; `error.to_dict()` returns the same structured evidence, including
+host retry decisions.
+
+Declare `failure = remote_failure` on the plugin class to map an exception to an
+`OperationError` or return `None`. The library applies this mapper once at its
+invocation boundary. Unmapped exceptions become permanent failures containing
+the exception text and the handler's operation identity.
+
+## Operation Lanes
+
+`Lane` is re-exported by `dokime_sdk`. Declare `instrument = Lane("instrument", serial=True)`, list it in the plugin class's `lanes = [instrument]`, and select it with `@operation("example.measure", lane=instrument)`. `Lane("workers", concurrent=4)` bounds concurrency; `Lane("independent")` is unbounded. The library validates declarations and rejects an operation whose lane the plugin does not declare.
+
+## Secrets and Resources
+
+Declare resource classes in `resources`, settings classes in `settings`, and secret
+names in `secrets`. Handlers look up resources and settings by type without importing
+the plugin class. Secrets return UTF-8 text and name the recovery action when missing.
+`Secret(identifier, label, default="...")` carries a factory value, such as a device's
+FTP password: the host stores it under that identifier when the plugin registers while
+Secret Storage lacks it, and never replaces a stored secret, so owners change it there.
+
+```python
+from datetime import timedelta
+from dokime_sdk.operations import Context, Resource, Secret, Setting, Settings
+
+
+class ConnectionSettings(Settings):
+    api_address: str = Setting.text("Remote API Address", default="127.0.0.1:30059")
+    dll_timeout: timedelta = Setting.duration("DLL Host Timeout", default=timedelta(seconds=5), max=timedelta(seconds=30))
+
+
+class RemoteApi(Resource):
+    async def open(self, ctx: Context) -> None:
+        address = ctx.settings(ConnectionSettings).api_address
+        token = await ctx.secret("api_token")
+        self.remote = await Remote.connect(address, token)
+
+    async def close(self) -> None:
+        await self.remote.close()
+
+
+class ConnectionPlugin(Plugin):
+    resources = (RemoteApi,)
+    settings = (ConnectionSettings,)
+    secrets = (Secret("api_token", "Remote API Token"), Secret("example.ftp_password", "FTP Password", default="admin"))
+```
+
+Use `api = await ctx.resource(RemoteApi)` and
+`timeout = ctx.settings(ConnectionSettings).dll_timeout`. A resource opens lazily
+under a lock, once per activation. Resources close in reverse opening order when
+activation ends, including failed initialization or finalization. An unsuccessful
+`open` owns the cleanup of its partially initialized state.
+
+Settings are synchronous, read-only activation snapshots loaded before initialization
+and refreshed on Retry or restart. Field names are the host setting names, so names
+across declared settings classes must be unique. `Setting.flag`, `integer`, `number`,
+`text`, and `duration` use the library's typed defaults and inclusive numeric/duration
+bounds. `choices=(...)` and `required=True` project into the library declaration and are enforced by the host.
+
+## Plugin Lifecycle
+
+Override `async def initialize(self, ctx: dokime_sdk.operations.Context) -> None`
+and `async def finalize(self, ctx: dokime_sdk.operations.Context) -> None` on the
+plugin class. The SDK encodes protected `<plugin>.initialize` and
+`<plugin>.finalize` operations with empty payloads. Both contexts expose the author
+instance through `ctx.plugin`; template initialize/cleanup retain execution scope.
+
+## Standard Logging
+
+Use `log = logging.getLogger(__name__)` and ordinary synchronous `log.debug(...)`,
+`log.info(...)`, `log.warning(...)` or `log.error(...)` calls. While a handler runs,
+records flush to execution evidence before awaited SDK host calls and on return.
+Outside execution scopes, records are written to plugin stderr for host diagnostics.
+
 ## Captures and Followed Files
 
 `Source` selects files: `Source.plugin(path)` on the plugin's machine, `Source.host(path)`
@@ -330,48 +364,6 @@ class DevicePlugin(Plugin):
 An observer's `close()` cannot reach the host, so a follow it opened closes on the
 plugin's next text or binary observer sample, or when the plugin stops.
 
-## Starter
-
-[The starter](examples/starter/) contains one uv project with an installed
-`src/starter_project/` package. `dokime new <name> --lang python` substitutes the
-project name and its normalized Python package name. There are no root entry
-scripts, argument parsing or shipped lockfile. The user's first `uv sync`
-creates the lock.
-
-```sh
-uv sync
-uv run python -m unittest
-uv run python -m starter_project.plugin
-uv run python -m starter_project
-```
-
-The starter calls `await plugin.serve()`. Launch credentials
-(`HARMOS_HOST_ENDPOINT` and `HARMOS_LAUNCH_TOKEN`) select the library's authenticated
-announcement; otherwise `DOKIME_REMOTE` selects self-registration, and an absent
-remote selects standalone serving. These paths do not print readiness output.
-Programmatic `client.plugins.register(plugin, address=...)` owns the listener.
-Closing that client stops its listener and retains the host entry. Use
-`unregister()` explicitly to remove an entry.
-
-The plugin version comes from its
-owning installed distribution, including editable installs; a class `version`
-overrides that metadata. Source-only plugins must declare a class version.
-The package module connects to the host,
-registers the plugin, creates a cycle, materializes its template classes and runs
-each execution. It prints progress and sealed outcomes, seals the cycle and
-writes its evidence archive under `_output/`. Operator questions remain pending
-until answered or the execution is stopped. Answer them in the desktop or with
-`dokime execution prompt answer EXECUTION --action 0 --accepted`.
-`dokime execution list --json` lists all cycles; each execution ID is at
-`executions[i].summary.execution_id`. Add `--cycle CYCLE` to narrow the list.
-`mise run test` checks the declared suites, template, steps, criterion
-and operations without starting a product host.
-
-Set `DOKIME_REMOTE` to an HTTP origin or `.pair` file in the process environment
-or working-directory `.env`. Explicit connection arguments take precedence, then
-the process environment, then `.env`. Listeners bind `127.0.0.1:0` unless a
-programmatic registration call supplies an address. Keep secrets in Secret Storage.
-
 ## Bound Client Flow
 
 ```python
@@ -426,7 +418,7 @@ iteration ends.
 
 A remote client holds no plugin classes: `await client.cases.templates()` lists the
 host's catalog, and `client.cases.materialize(template.identifier, suite=template.suite)`
-materializes one entry. [`examples/remote/rehearse.py`](examples/remote/rehearse.py)
+materializes one entry. [`examples/remote/rehearse.py`](https://github.com/stokker-technologies/dokime/blob/dev/sdk/python/examples/remote/rehearse.py)
 runs one execution through a `.pair` file and saves its report and evidence:
 `python rehearse.py lab.pair example.capture.confirmation --answer Yes`.
 `await client.operation("example.echo", {"confirmed": True})` calls any client-visible
@@ -471,11 +463,57 @@ into the live frame's columns: `sequence`, a UTC `timestamp`, then the fields. R
 streams needs `pip install dokime-sdk[polars]`. A zipped stream is copied to a
 temporary file for each read, so extract the archive to read large streams repeatedly.
 
-## Examples and Repository Proof
+## Starter
 
-- [Starter](examples/starter/): confirmation suite, public echo operation and client flow.
-- [Thermal](examples/thermal/): parameterized procedure, records, observers and window sampling.
-- [Client](examples/client/src/client_example/__main__.py): browse bound cycle handles.
+[The starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/starter/) contains one uv project with an installed
+`src/starter_project/` package. `dokime new <name> --lang python` substitutes the
+project name and its normalized Python package name. There are no root entry
+scripts, argument parsing or shipped lockfile. The user's first `uv sync`
+creates the lock.
+
+```sh
+uv sync
+uv run python -m unittest
+uv run python -m starter_project.plugin
+uv run python -m starter_project
+```
+
+The starter calls `await plugin.serve()`. Launch credentials
+(`HARMOS_HOST_ENDPOINT` and `HARMOS_LAUNCH_TOKEN`) select the library's authenticated
+announcement; otherwise `DOKIME_REMOTE` selects self-registration, and an absent
+remote selects standalone serving. These paths do not print readiness output.
+Programmatic `client.plugins.register(plugin, address=...)` owns the listener.
+Closing that client stops its listener and retains the host entry. Use
+`unregister()` explicitly to remove an entry.
+
+The plugin version comes from its
+owning installed distribution, including editable installs; a class `version`
+overrides that metadata. Source-only plugins must declare a class version.
+The package module connects to the host,
+registers the plugin, creates a cycle, materializes its template classes and runs
+each execution. It prints progress and sealed outcomes, seals the cycle and
+writes its evidence archive under `_output/`. Operator questions remain pending
+until answered or the execution is stopped. Answer them in the desktop or with
+`dokime execution prompt answer EXECUTION --action 0 --accepted`.
+`dokime execution list --json` lists all cycles; each execution ID is at
+`executions[i].summary.execution_id`. Add `--cycle CYCLE` to narrow the list.
+`mise run test` checks the declared suites, template, steps, criterion
+and operations without starting a product host.
+
+Set `DOKIME_REMOTE` to an HTTP origin or `.pair` file in the process environment
+or working-directory `.env`. Explicit connection arguments take precedence, then
+the process environment, then `.env`. Listeners bind `127.0.0.1:0` unless a
+programmatic registration call supplies an address. Keep secrets in Secret Storage.
+
+## Examples
+
+- [Starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/starter/): confirmation suite, public echo operation and client flow.
+- [Thermal](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/thermal/): parameterized procedure, records, observers and window sampling.
+- [Client](https://github.com/stokker-technologies/dokime/blob/dev/sdk/python/examples/client/src/client_example/__main__.py): browse bound cycle handles.
+
+## Development
+
+From a [checkout of this repository](https://github.com/stokker-technologies/dokime#contributing):
 
 ```sh
 mise -C sdk/python run prepare
@@ -486,18 +524,10 @@ mise -C sdk/python run example-test
 ```
 
 The check task verifies formatting, lint, types, strict authored/generated stubs
-and the three intentional public homes. Generated wire modules remain private
+and the three public modules. Generated wire modules remain private
 and tracked. Regenerate through the generation tasks; never edit them by hand.
 Repository host stories live in `tests/system/`; their shared host support lives
 in `tests/support/`. They require prepared host fixtures and are not shipped in
 the starter. Fixture lookup reads the exported build artifacts for `TEST_PROFILE`,
 using `dev` when unset; `DOKIME_TEST_HOST` selects a prepared host explicitly.
 Installed-wheel and cross-language stories remain repository proof.
-
-## Plugin Lifecycle
-
-Override `async def initialize(self, ctx: dokime_sdk.operations.Context) -> None`
-and `async def finalize(self, ctx: dokime_sdk.operations.Context) -> None` on the
-plugin class. The SDK encodes protected `<plugin>.initialize` and
-`<plugin>.finalize` operations with empty payloads. Both contexts expose the author
-instance through `ctx.plugin`; template initialize/cleanup retain execution scope.
