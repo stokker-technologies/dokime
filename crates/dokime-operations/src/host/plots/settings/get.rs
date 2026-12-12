@@ -53,6 +53,7 @@ pub async fn handle(context: &Context, request: SettingsGetRequest) -> Result<Se
         let initial = PlotSettingsValue {
             display_points: None,
             downsample: Downsample::Auto as i32,
+            traces: Vec::new(),
         }
         .encode_to_vec();
         let saved = administration::read(context, &key, &initial, request.at).await?;

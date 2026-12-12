@@ -73,6 +73,9 @@ export type DocumentViewMetricGroup = {
   metrics: DocumentViewMetric[];
 };
 
+/** One plotted value; the plot owns x, the axes and the window. */
+export type DocumentTrace = { y: DocumentDataExpression; axis: "left" | "right" };
+
 export type DocumentViewPlot = {
   arrangement?: "grouped" | "stacked" | null;
   pareto?: boolean;
@@ -117,6 +120,12 @@ export type DocumentViewPlot = {
   display_points?: number | null;
   /** Reduction technique; absent is the host default (`auto`). */
   downsample?: DocumentDownsampleTechnique | null;
+  /** The traces shown: the viewer's saved traces, else the document's. */
+  traces?: DocumentTrace[];
+  /** The document's own traces, which Reset restores. */
+  document_traces?: DocumentTrace[];
+  /** The numeric values a viewer can add as traces; empty where the traces are fixed. */
+  trace_choices?: DocumentDataExpression[];
 };
 
 /** Presentation-ready table row: cells are already formatted for display, so no

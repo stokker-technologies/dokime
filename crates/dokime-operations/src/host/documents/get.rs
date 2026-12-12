@@ -242,6 +242,7 @@ async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCu
             let initial = PlotSettingsValue {
                 display_points: None,
                 downsample: Downsample::Auto as i32,
+                traces: Vec::new(),
             }
             .encode_to_vec();
             let saved = administration::read(context, &key, &initial, None).await?;
@@ -538,6 +539,10 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                     let prepared = (|| -> Result<DocumentPlotDefinition> {
                         let mut plot = plot.clone();
                         plot.filters.extend(card.filters.clone());
+                        let document_traces = plot.traces.clone();
+                        if !preferences.traces.is_empty() {
+                            plot.traces = preferences.traces.clone();
+                        }
                         let mut selected = plot::request(&plot, evidence_scope.clone())?;
                         if let Some(points) = preferences.display_points {
                             selected.max_points = Some(u64::from(points));
@@ -557,10 +562,12 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                             revisions: Vec::new(),
                         });
                         Ok(DocumentPlotDefinition {
+                            trace_choices: plot::trace_choices(reader, &fixed, &plot)?,
                             request: Some(selected),
                             presentation: Some(plot::presentation(reader, &fixed, &plot)?),
                             metadata: plot.metadata.clone(),
-                            traces: plot.traces.clone(),
+                            traces: plot.traces,
+                            document_traces,
                         })
                     })();
                     binding = match prepared {
@@ -687,7 +694,7 @@ mod tests {
     };
     use dokime_protocol::model::{
         Aggregate, AggregateExpression, Card, DataExpression, Document, Downsample, FieldReference, Import, Metadata, Origin, Plot,
-        PlotKind, Section, Summary, SummaryTile, Table, TableRow, Value, card, data_expression, origin, value,
+        PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis, Value, card, data_expression, origin, value,
     };
     use dokime_storage::{Evidence, Execution, Sample, Store};
     use harmos_protocol::model::{Declarations, StreamDeclaration};
@@ -874,6 +881,7 @@ mod tests {
                 PlotSettingsValue {
                     display_points: Some(128),
                     downsample: Downsample::Lttb as i32,
+                    traces: Vec::new(),
                 },
             )]),
             backend_id: store.identity().into(),
@@ -983,5 +991,41 @@ mod tests {
         request.card_ids.clear();
         request.scope.as_mut().unwrap().cycle_id = "other".into();
         assert!(matches!(response_prepared(&request, saved, &store), Err(Error::Invalid(_))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn saved_traces_replace_shown_traces() {
+        let (_root, store, mut saved, request) = fixture().await;
+        let mut trace = Trace {
+            y: Some(DataExpression {
+                label: "Again".into(),
+                kind: Some(data_expression::Kind::Stream(FieldReference {
+                    identifier: "readings".into(),
+                    field: "value".into(),
+                })),
+            }),
+            axis: TraceAxis::Right as i32,
+            ..Default::default()
+        };
+        saved.preferences.get_mut("signal").unwrap().traces = vec![trace.clone(), trace.clone()];
+        let response = response_prepared(&request, saved, &store).unwrap();
+        let plot = response
+            .frames
+            .iter()
+            .find_map(|frame| match frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()) {
+                Some(document_frame_frame::Kind::Binding(binding)) => match binding.result.as_ref().and_then(|result| result.kind.as_ref())
+                {
+                    Some(document_binding_result::Kind::Plot(plot)) => Some(plot.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("plot binding");
+        assert_eq!(plot.request.unwrap().y_expressions.len(), 2);
+        assert_eq!(plot.traces, vec![trace.clone(), trace.clone()]);
+        trace.axis = TraceAxis::Unspecified as i32;
+        trace.y.as_mut().unwrap().label.clear();
+        assert_eq!(plot.trace_choices, vec![trace.y.clone().unwrap()]);
+        assert_eq!(plot.document_traces, vec![trace]);
     }
 }

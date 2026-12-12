@@ -20,6 +20,7 @@
 // Third Party Imports
 
 // Local Imports
+use crate::host::plots::snapshots::list::numeric;
 use crate::{Error, Result};
 
 use dokime_protocol::host::PlotPresentation;
@@ -29,6 +30,7 @@ use dokime_protocol::host::PlotReferenceValue;
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::EvidenceScope;
+use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::Plot;
 use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::PlotFilter;
@@ -36,9 +38,13 @@ use dokime_protocol::model::PlotHistogramOptions;
 use dokime_protocol::model::PlotKind;
 use dokime_storage::{ExecutionCut, Store};
 
+use dokime_protocol::model::data_expression;
 use dokime_protocol::model::value;
 
 /* === Constants === */
+
+/// The plot kinds whose trace table lets a viewer choose the traces.
+pub const TRACED: [PlotKind; 1] = [PlotKind::TimeSeries];
 
 /* === Macros === */
 
@@ -97,6 +103,41 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
     };
     request.validate_heat_strip().map_err(Error::Invalid)?;
     Ok(request)
+}
+
+/// The numeric scalar columns of a traced plot's stream, which a viewer can add as traces.
+pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<Vec<DataExpression>> {
+    let stream = plot.traces.iter().find_map(|trace| match trace.y.as_ref()?.kind.as_ref()? {
+        data_expression::Kind::Stream(reference) => Some(reference.identifier.as_str()),
+        data_expression::Kind::Aggregate(aggregate) => match aggregate.input.as_ref()?.kind.as_ref()? {
+            data_expression::Kind::Stream(reference) => Some(reference.identifier.as_str()),
+            _ => None,
+        },
+        _ => None,
+    });
+    let Some(stream) = stream.filter(|_| TRACED.iter().any(|kind| *kind as i32 == plot.kind)) else {
+        return Ok(Vec::new());
+    };
+    let catalog = store.frozen_catalog(&cut.execution.catalog)?;
+    let row = catalog
+        .declarations
+        .streams
+        .iter()
+        .find(|declaration| declaration.id == stream)
+        .zip(catalog.pool.as_ref().and_then(|pool| pool.as_ref().ok()))
+        .and_then(|(declaration, pool)| pool.get_message_by_name(&declaration.row));
+    Ok(row
+        .iter()
+        .flat_map(|row| row.fields())
+        .filter(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
+        .map(|field| DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Stream(FieldReference {
+                identifier: stream.to_owned(),
+                field: field.name().to_owned(),
+            })),
+        })
+        .collect())
 }
 
 pub fn presentation(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<PlotPresentation> {

@@ -474,11 +474,15 @@ class DocumentPlotDefinition(_message.Message, metaclass=GeneratedProtocolMessag
     REQUEST_FIELD_NUMBER: _ClassVar[int]
     PRESENTATION_FIELD_NUMBER: _ClassVar[int]
     TRACES_FIELD_NUMBER: _ClassVar[int]
+    DOCUMENT_TRACES_FIELD_NUMBER: _ClassVar[int]
+    TRACE_CHOICES_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     request: _snapshots_pb2.PlotRequest
     presentation: PlotPresentation
     traces: _containers.RepeatedCompositeFieldContainer[_plots_pb2.Trace]
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., request: _Optional[_Union[_snapshots_pb2.PlotRequest, _Mapping]] = ..., presentation: _Optional[_Union[PlotPresentation, _Mapping]] = ..., traces: _Optional[_Iterable[_Union[_plots_pb2.Trace, _Mapping]]] = ...) -> None: ...
+    document_traces: _containers.RepeatedCompositeFieldContainer[_plots_pb2.Trace]
+    trace_choices: _containers.RepeatedCompositeFieldContainer[_expressions_pb2.DataExpression]
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., request: _Optional[_Union[_snapshots_pb2.PlotRequest, _Mapping]] = ..., presentation: _Optional[_Union[PlotPresentation, _Mapping]] = ..., traces: _Optional[_Iterable[_Union[_plots_pb2.Trace, _Mapping]]] = ..., document_traces: _Optional[_Iterable[_Union[_plots_pb2.Trace, _Mapping]]] = ..., trace_choices: _Optional[_Iterable[_Union[_expressions_pb2.DataExpression, _Mapping]]] = ...) -> None: ...
 
 @final
 class DocumentRepeat(_message.Message, metaclass=GeneratedProtocolMessageType):

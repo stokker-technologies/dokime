@@ -2,11 +2,11 @@
 <script module lang="ts">
   import type { DocumentViewPlot, HubRecord, JsonObject, TelemetryStream } from "../../lib/types";
   import type { PlotMeasurements } from "../../plots/plot-interaction";
-  import type { PlotDisplaySettings, ReportDefaults } from "../../plots/plot-settings";
+  import type { PlotSettingsPatch, ReportDefaults } from "../../plots/plot-settings";
   import type { LivePlotStates } from "../../plots/live-frames";
   import type { PlotViewportMode } from "../../plots/types";
 
-  export type PlotSettingsChange = (plotId: string, settings: PlotDisplaySettings) => Promise<void>;
+  export type PlotSettingsChange = (plotId: string, settings: PlotSettingsPatch) => Promise<void>;
 
   export type PlotGroupGridProps = {
     documentPlots: DocumentViewPlot[];

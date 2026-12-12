@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
   import type { DocumentViewPlot, JsonObject, TelemetryStream } from "../../lib/types";
-  import { documentPlotSpec } from "../../plots/grouping";
+  import { columnLabel, documentPlotSpec } from "../../plots/grouping";
   import { type LivePlotState, plotWaitingLabel, staleFrame } from "../../plots/live-frames";
   import { STREAM_ERROR } from "../../plots/plot-placeholder";
   import type { PlotCardSpec, PlotViewportMode } from "../../plots/types";
@@ -102,6 +102,7 @@
   import PlotSettingsDialog from "../../plots/PlotSettingsDialog.svelte";
   import type { PlotDisplaySettings, ReportDefaults } from "../../plots/plot-settings";
   import type { PromptMarker } from "../../plots/prompt-markers";
+  import { addedTrace, sameTraces, type TraceEditor, traceField } from "../../plots/traces";
   import type { PlotSettingsChange } from "./PlotGroupGrid.svelte";
 
   let {
@@ -145,7 +146,7 @@
     if (!eager && !visible) {
       return cachedPlot;
     }
-    const spec = livePlotSpec({ descriptor, parameters, plotPalette, state: liveState, telemetry });
+    const spec = { ...livePlotSpec({ descriptor, parameters, plotPalette, state: liveState, telemetry }), traceEditor };
     // Prompts Use Wall-Clock Coordinates.
     const marked = spec.timeAxis && !spec.xElapsedUnit ? { ...spec, promptMarkers: prompts } : spec;
     cachedPlot = titleRepeated ? { ...marked, titleRepeated } : marked;
@@ -202,6 +203,27 @@
     return () => {
       observer.disconnect();
       report(id, null);
+    };
+  });
+
+  // A Split Series Draws Several Rows Per Trace, So Only Unsplit Plots Edit Their Traces.
+  const traceEditor = $derived.by((): TraceEditor | null => {
+    const traces = descriptor.traces ?? [];
+    const choices = descriptor.trace_choices ?? [];
+    const save = onPlotSettingsChange;
+    if (!save || !traces.length || !choices.length || descriptor.series_by || descriptor.series_by_expression) {
+      return null;
+    }
+    const id = descriptor.plot_id;
+    return {
+      traces,
+      choices: choices.flatMap((choice) => {
+        const field = traceField(choice);
+        return field ? [{ value: field, label: columnLabel(field) }] : [];
+      }),
+      resettable: !sameTraces(traces, descriptor.document_traces ?? []),
+      onChange: (next) => save(id, { traces: next ?? [] }),
+      added: () => addedTrace(traces, choices),
     };
   });
 

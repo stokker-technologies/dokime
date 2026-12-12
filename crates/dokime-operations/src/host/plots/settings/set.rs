@@ -21,6 +21,7 @@
 use prost::Message;
 
 // Local Imports
+use crate::host::documents::plot::TRACED;
 use crate::host::storage::administration;
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::plots::PlotSettingsValue;
@@ -33,6 +34,9 @@ use dokime_storage::persisted::Scope;
 /* === Constants === */
 
 pub const ID: &str = "dokime.host.v1.plots.Settings/Set";
+
+/// The traces one plot carries, so a saved view stays a readable chart.
+const MAX_TRACES: usize = 16;
 
 /* === Macros === */
 
@@ -57,17 +61,23 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         }
         let (document, _) = context.host.current_document(scope, &request.document_id)?;
         let mut sections = document.sections.iter().collect::<Vec<_>>();
-        let mut found = false;
+        let mut found = None;
         while let Some(section) = sections.pop() {
             for card in &section.cards {
-                if let Some(card::Body::Plot(plot)) = card.body.as_ref() {
-                    found |= plot.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.plot_id);
+                if let Some(card::Body::Plot(plot)) = card.body.as_ref()
+                    && plot.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.plot_id)
+                {
+                    found = Some(plot.kind);
                 }
             }
             sections.extend(section.sections.iter());
         }
-        if !found {
-            return Err(Error::Invalid("Set Plot Settings: Select a Plot ID from This Document".into()));
+        let kind = found.ok_or_else(|| Error::Invalid("Set Plot Settings: Select a Plot ID from This Document".into()))?;
+        if !value.traces.is_empty() && !TRACED.iter().any(|traced| *traced as i32 == kind) {
+            return Err(Error::Invalid("Set Plot Settings: Add Traces Only to Time Series Plots".into()));
+        }
+        if value.traces.len() > MAX_TRACES || value.traces.iter().any(|trace| trace.y.is_none() || trace.z.is_some()) {
+            return Err(Error::Invalid(format!("Set Plot Settings: Supply At Most {MAX_TRACES} Traces, Each With One Y Value")));
         }
         let key = format!("plot-settings:{}/{}/{}", scope.execution_id, request.document_id, request.plot_id);
         let (saved, receipt) = administration::replace(

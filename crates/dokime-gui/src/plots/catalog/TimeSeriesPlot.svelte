@@ -55,5 +55,6 @@
   yFormat={plot.yFormat}
   runStartedAt={plot.runStartedAt}
   cycleStartedAt={plot.cycleStartedAt}
-  legend={plot.booleanAxis ? null : { summaries: plot.summaries ?? [], pending: plot.summaryPending ?? false }}
+  rightSeries={plot.rightSeries}
+  legend={plot.booleanAxis ? null : { summaries: plot.summaries ?? [], pending: plot.summaryPending ?? false, editor: plot.traceEditor }}
 />
