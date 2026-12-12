@@ -110,6 +110,8 @@ pub struct Context {
     pub reports: Arc<Mutex<()>>,
     /// Admits One Evidence Archive Build at a Time, So an Export Joins the Seal's.
     pub archives: Arc<Mutex<()>>,
+    /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
+    pub imports: Arc<Mutex<()>>,
     pub host: Arc<dyn Host>,
     pub settings: ClientSettings,
     pub operations: OperationManager,

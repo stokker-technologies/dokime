@@ -25,6 +25,7 @@ use crate::host::files::transfer::{NativeReader, Production};
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::ExecutionsImportRequest;
 use dokime_protocol::host::ExecutionsImportResponse;
+use dokime_storage::persisted::Scope;
 use dokime_storage::{Imported, ImportedArtifact};
 
 /* === Constants === */
@@ -72,7 +73,14 @@ pub async fn handle(context: &Context, request: ExecutionsImportRequest) -> Resu
 async fn import(context: &Context, archive: FileReference, request_id: &str) -> Result<String> {
     let reader = NativeReader::new(context, archive, None)?;
     let imported_at = crate::host::projection::timestamp(context.host.now_ns());
-    let mut imported = context.host.store().import_execution(reader, imported_at).await?;
+    let _admitted = context.imports.lock().await;
+    let mut imported = match context.host.store().import_execution(reader, imported_at).await {
+        Ok(imported) => imported,
+        Err(source) => {
+            discard_interrupted(context).await?;
+            return Err(source.into());
+        }
+    };
     for artifact in imported.artifacts.clone() {
         if crate::host::content::artifact_recorded(context, artifact.stored.artifact.as_ref().map_or("", |artifact| &artifact.artifact_id))
             .await?
@@ -82,6 +90,18 @@ async fn import(context: &Context, archive: FileReference, request_id: &str) -> 
         restore(context, &mut imported, artifact, request_id).await?;
     }
     Ok(imported.execution)
+}
+
+/// Remove Every Import a Failure or Restart Interrupted, So Its Archive Imports Again From the Start.
+pub async fn discard_interrupted(context: &Context) -> Result<()> {
+    for execution in context.host.store().interrupted_imports()? {
+        // The Content Goes First, So a Discard the Host Interrupts Is Found and Finished Again.
+        let request_id = format!("discard-import/{execution}/{}", uuid::Uuid::now_v7());
+        crate::host::storage::delete_scope(context, Scope::Execution(&execution), "Discard Interrupted Import", &request_id).await?;
+        context.host.store().discard_import(&execution)?;
+        tracing::warn!(%execution, "Interrupted Import Discarded");
+    }
+    Ok(())
 }
 
 /// Republish One Artifact's File in Its Scope Under a Fresh Identity, Then Record the Artifact Over It.

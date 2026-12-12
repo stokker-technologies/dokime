@@ -28,8 +28,10 @@ use super::fixture;
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::{ExecutionOutcome, UnevaluatedOutcome};
 use dokime_protocol::model::{ArtifactMetadata, Termination};
+use dokime_storage::persisted::Scope;
 use dokime_storage::{ArchivedContent, ArchivedNativeFile, Error, Evidence, ExecutionState, Result, Store, StoredArtifact};
 use harmos_protocol::model::{FileMetadata, FileReference};
+use harmos_storage::{Identifier, MutationId, MutationItem};
 
 /* === Constants === */
 
@@ -215,5 +217,70 @@ async fn damaged_archives_are_refused() -> Result<()> {
     let result = target.import_execution(Cursor::new(&damaged), Default::default()).await;
     assert!(matches!(result, Err(Error::Invalid(_))), "a damaged archive must not import");
     assert!(matches!(target.cut("execution"), Err(Error::NotFound(_))));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupted_imports_are_discarded_and_import_again() -> Result<()> {
+    // Seal and Export an Execution With Samples
+    let first = tempfile::tempdir()?;
+    let (source, _source_attached) = Store::open_attached(first.path()).await?;
+    source.create(&fixture::execution())?;
+    source.open_stream("execution", "readings")?;
+    let entry = Evidence {
+        step: "measure".into(),
+        kind: "step:start".into(),
+        ..Default::default()
+    };
+    source.append("execution", entry).await?;
+    source.append_samples("execution", &fixture::samples(50)).await?;
+    source.close_streams("execution")?;
+    let outcome = ExecutionOutcome {
+        attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+    };
+    source.close("execution", Termination::Completed, outcome).await?;
+    source.seal("execution", Default::default())?;
+    let mut archive = Vec::new();
+    source.write_execution_archive("execution", &mut archive, content()?)?;
+
+    // A Damaged Stream Member Fails the Import After It Began
+    let mut zip = ZipArchive::new(Cursor::new(&archive))?;
+    let mut damaged = ZipWriter::new(Cursor::new(Vec::new()));
+    for index in 0..zip.len() {
+        let mut entry = zip.by_index(index)?;
+        let name = entry.name()?.into_owned();
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        if name == "telemetry/readings.arrow" {
+            let last = bytes.len() - 1;
+            bytes[last] ^= 0x01;
+        }
+        damaged.start_file(name, SimpleFileOptions::default())?;
+        damaged.write_all(&bytes)?;
+    }
+    let damaged = damaged.finish()?.into_inner();
+    let second = tempfile::tempdir()?;
+    let (target, target_attached) = Store::open_attached(second.path()).await?;
+    let result = target.import_execution(Cursor::new(&damaged), Default::default()).await;
+    assert!(matches!(result, Err(Error::Invalid(_))), "a damaged stream must not import");
+    assert_eq!(target.interrupted_imports()?, vec!["execution".to_owned()]);
+    assert_ne!(target.cut("execution")?.state, ExecutionState::Sealed);
+
+    // Discarding the Partial Copy and Its Content Lets the Archive Import Again
+    let deletion = MutationId {
+        window: target_attached.storage().mutation_window()?.id,
+        key: Identifier::new("discard-import").expect("a valid mutation key"),
+    };
+    target_attached.storage().mutate_once(&deletion, vec![MutationItem::DeleteScope(Scope::Execution("execution").identifier()?)]).await?;
+    target.discard_import("execution")?;
+    assert!(target.interrupted_imports()?.is_empty());
+    assert!(matches!(target.cut("execution"), Err(Error::NotFound(_))));
+    let imported = target.import_execution(Cursor::new(&archive), Default::default()).await?;
+    assert!(imported.created);
+    assert_eq!(target.cut("execution")?.state, ExecutionState::Sealed);
+    assert_eq!(evidence(&target)?, evidence(&source)?);
+
+    // Only an Interrupted Import Can Be Discarded
+    assert!(matches!(target.discard_import("execution"), Err(Error::Invalid(_))));
     Ok(())
 }
