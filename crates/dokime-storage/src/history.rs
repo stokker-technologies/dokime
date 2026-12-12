@@ -87,7 +87,7 @@ impl Store {
         transaction.execute("UPDATE administration SET payload=?1 WHERE id='evidence-read-history'", [history.encode_to_vec()])?;
         transaction.commit()?;
         let prefix = crate::plot_windows::ranks_prefix(execution);
-        self.ranks.lock().map_err(|_| Error::Data("restart after the rank cache lock failed"))?.retain(|key, _| !key.starts_with(&prefix));
+        self.ranks.lock().map_err(|_| Error::Data("restart after the rank cache lock failed"))?.forget(&prefix);
         self.verified.lock().map_err(|_| Error::Data("restart after the seal verification lock failed"))?.remove(execution);
         self.tally.send_modify(|tally| tally.remove(&removed));
         self.evidence_changed();
