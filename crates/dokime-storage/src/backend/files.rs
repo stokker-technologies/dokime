@@ -456,7 +456,8 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
     let tx = state.connection.transaction().map_err(db)?;
     tx.execute(
         "DELETE FROM storage_file_chunks WHERE id IN(SELECT d.id FROM deleted_files d JOIN storage_files f USING(id)
-         WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.generation<d.generation
+         WHERE EXISTS(SELECT 1 FROM storage_file_chunks k WHERE k.id=d.id)
+         AND NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.generation<d.generation
          AND c.position>=json_extract(f.finished,'$.position.sequence') AND (c.scope IS NULL OR c.scope=f.scope)))",
         [],
     )
@@ -500,10 +501,7 @@ mod tests {
             store: Identifier::new("store").unwrap(),
             epoch: Identifier::new("epoch").unwrap(),
         };
-        let settings = BackendSettings {
-            chunk_rows: NonZeroUsize::new(4).unwrap(),
-            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-        };
+        let settings = BackendSettings::small();
         let backend = Backend::new(directory.path().join("uploads.sqlite"), history, settings, Execution::default()).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
@@ -565,10 +563,7 @@ mod tests {
             store: Identifier::new("store").unwrap(),
             epoch: Identifier::new("epoch").unwrap(),
         };
-        let settings = BackendSettings {
-            chunk_rows: NonZeroUsize::new(4).unwrap(),
-            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-        };
+        let settings = BackendSettings::small();
         let backend = Backend::new(directory.path().join("uploads.sqlite"), history, settings, Execution::default()).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
@@ -639,10 +634,7 @@ mod tests {
             store: Identifier::new("store").unwrap(),
             epoch: Identifier::new("epoch").unwrap(),
         };
-        let settings = BackendSettings {
-            chunk_rows: NonZeroUsize::new(4).unwrap(),
-            chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-        };
+        let settings = BackendSettings::small();
         let backend = Backend::new(&path, history.clone(), settings, Execution::default()).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {

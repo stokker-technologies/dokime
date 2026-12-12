@@ -20,7 +20,8 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 // Third Party Imports
-use arrow_array::{Int64Array, StructArray};
+use arrow_array::StructArray;
+use arrow_array::TimestampNanosecondArray;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
 
 // Local Imports
@@ -75,17 +76,17 @@ impl Store {
         if !source.0 {
             let connection = self.reader()?;
             let upper = through.min(i64::MAX as u64) as i64;
+            let file = self.stream_file(&connection, &cut.execution.identifier, &source.1)?.unwrap_or(-1);
             let complete: (Option<i64>, Option<i64>) = connection.query_row(
-                "SELECT MIN(b.start_ns),MAX(b.end_ns) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 AND f.stream=?2 AND b.first_position>?3 AND b.last_position<=?4",
-                rusqlite::params![cut.execution.identifier, source.1, after as i64, upper],
+                "SELECT MIN(start_ns),MAX(end_ns) FROM arrow_chunks WHERE file=?1 AND first>?2 AND last<=?3",
+                rusqlite::params![file, after as i64, upper],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             bounds = complete.0.zip(complete.1);
-            let mut query = connection.prepare(
-                "SELECT b.first_position,b.last_position FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 AND f.stream=?2 AND b.last_position>?3 AND b.first_position<=?4 AND (b.first_position<=?3 OR b.last_position>?4)",
-            )?;
+            let mut query = connection
+                .prepare("SELECT first,last FROM arrow_chunks WHERE file=?1 AND last>?2 AND first<=?3 AND (first<=?2 OR last>?3)")?;
             let partial = query
-                .query_map(rusqlite::params![cut.execution.identifier, source.1, after as i64, upper], |row| {
+                .query_map(rusqlite::params![file, after as i64, upper], |row| {
                     Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64))
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -104,7 +105,8 @@ impl Store {
                     &[],
                     |batch| {
                         let storage = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-                        let times = storage.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+                        let times =
+                            storage.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
                         for time in times.values() {
                             bounds = Some(bounds.map_or((*time, *time), |(start, end)| (start.min(*time), end.max(*time))));
                         }
@@ -128,7 +130,7 @@ impl Store {
             &[],
             |batch| {
                 let storage = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
-                let times = storage.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+                let times = storage.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
                 for time in times.values() {
                     bounds = Some(bounds.map_or((*time, *time), |(start, end)| (start.min(*time), end.max(*time))));
                 }
@@ -142,7 +144,7 @@ impl Store {
         let mut groups = Vec::<ScalarValue>::new();
         self.evaluated_batches(window, &[field.into()], |batch| {
             for row in 0..batch.num_rows() {
-                let value = FieldPath::from(format!("values.{field}").as_str()).value(&batch, row)?;
+                let value = FieldPath::from(format!("payload.{field}").as_str()).value(&batch, row)?;
                 if matches!(value, ScalarValue::Missing | ScalarValue::Null) {
                     continue;
                 }

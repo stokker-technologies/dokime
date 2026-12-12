@@ -493,7 +493,7 @@ pub(super) fn open(store: &Store, document: Document) -> Vec<String> {
 }
 
 /// Write the Typical Capture's Rows and Records Within a Span of Whole Seconds, Returning Its Row Count.
-pub(super) fn capture(store: &Store, seconds: Range<usize>) -> usize {
+pub(super) async fn capture(store: &Store, seconds: Range<usize>) -> usize {
     let mut rows = 0;
     let telemetry = (0..TELEMETRY).map(|index| (format!("telemetry.{index}"), 1000));
     for (stream, rate) in telemetry.chain((0..STATUS).map(|index| (format!("status.{index}"), 10))) {
@@ -508,7 +508,7 @@ pub(super) fn capture(store: &Store, seconds: Range<usize>) -> usize {
                     sample(&stream, index, BASE_NS + index as i64 * period_ns, value.encode_to_vec())
                 })
                 .collect::<Vec<_>>();
-            store.sample_batch("execution", &batch).unwrap();
+            store.append_samples("execution", &batch).await.unwrap();
         }
         rows += indices.len();
     }
@@ -526,7 +526,7 @@ pub(super) fn capture(store: &Store, seconds: Range<usize>) -> usize {
         .collect::<Vec<_>>();
     rows += batch.len();
     for chunk in batch.chunks(BATCH_ROWS) {
-        store.sample_batch("execution", chunk).unwrap();
+        store.append_samples("execution", chunk).await.unwrap();
     }
     for index in seconds.start.div_ceil(RECORD_SECONDS)..seconds.end.div_ceil(RECORD_SECONDS) {
         let record = RecordsAppendRequest {
@@ -545,7 +545,7 @@ pub(super) fn capture(store: &Store, seconds: Range<usize>) -> usize {
             source_ns: BASE_NS + (index * RECORD_SECONDS) as i64 * 1_000_000_000,
             ..Default::default()
         };
-        store.append("execution", evidence).unwrap();
+        store.append("execution", evidence).await.unwrap();
     }
     rows
 }
@@ -600,9 +600,9 @@ pub(super) fn document() -> Document {
 
 /// Write and Seal the Typical Execution Directly Into a Fresh Storage Root.
 async fn seal(root: &Path) {
-    let store = Store::open(root).unwrap();
+    let (store, attached) = Store::open_attached(root).await.unwrap();
     let streams = open(&store, document());
-    let rows = capture(&store, 0..SECONDS);
+    let rows = capture(&store, 0..SECONDS).await;
     println!(
         "Delivery Source | {} streams | {rows} samples | {} plots | {} records",
         streams.len(),
@@ -610,9 +610,10 @@ async fn seal(root: &Path) {
         SECONDS.div_ceil(RECORD_SECONDS)
     );
     store.close_streams("execution").unwrap();
-    store.close("execution", Termination::Completed, ExecutionOutcome::default()).unwrap();
+    store.close("execution", Termination::Completed, ExecutionOutcome::default()).await.unwrap();
     store.seal("execution", Default::default()).unwrap();
-    store.shutdown_samples().await.unwrap();
+    drop(store);
+    attached.close().await.unwrap();
 }
 
 pub(super) fn sample(stream: &str, index: usize, source_ns: i64, row: Vec<u8>) -> Sample {

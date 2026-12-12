@@ -218,7 +218,7 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
             receipt_ns: now,
             ..Default::default()
         };
-        if let Err(error) = context.host.store().append(execution, evidence) {
+        if let Err(error) = context.host.store().append(execution, evidence).await {
             tracing::warn!(%execution, %error, "Record Unclosed Growing Artifact");
         }
     }
@@ -279,7 +279,7 @@ async fn interrupted(context: &Context, stored: StoredArtifact) -> Result<()> {
     if store.metadata(&execution)?.state != ExecutionState::Open {
         return Ok(());
     }
-    gap(context, &execution, &closed.filename, closed.size_bytes)?;
+    gap(context, &execution, &closed.filename, closed.size_bytes).await?;
     Ok(())
 }
 
@@ -427,29 +427,33 @@ async fn salvage(
     if let Some(execution) = request.scope.as_ref().and_then(|scope| scope.execution_id.as_deref())
         && context.host.store().metadata(execution)?.state == ExecutionState::Open
     {
-        gap(context, execution, &artifact.filename, offset)?;
+        gap(context, execution, &artifact.filename, offset).await?;
     }
     Ok(file)
 }
 
 // Records Where an Artifact's Captured Bytes Stop.
-fn gap(context: &Context, execution: &str, path: &str, offset: u64) -> Result<()> {
+async fn gap(context: &Context, execution: &str, path: &str, offset: u64) -> Result<()> {
     let gap = CaptureGap {
         path: path.into(),
         offset,
         reason: CaptureGapReason::Interrupted as i32,
     };
     let now = context.host.now_ns();
-    context.host.store().append(
-        execution,
-        Evidence {
-            kind: "capture:gap".into(),
-            payload: gap.encode_to_vec(),
-            source_ns: now,
-            receipt_ns: now,
-            ..Default::default()
-        },
-    )?;
+    context
+        .host
+        .store()
+        .append(
+            execution,
+            Evidence {
+                kind: "capture:gap".into(),
+                payload: gap.encode_to_vec(),
+                source_ns: now,
+                receipt_ns: now,
+                ..Default::default()
+            },
+        )
+        .await?;
     Ok(())
 }
 

@@ -234,7 +234,8 @@ async fn materialize(context: &Context, name: &str) -> Result<(FileReference, Fi
                 context
                     .host
                     .store()
-                    .seal_unstarted(&row.execution.identifier, crate::host::projection::timestamp(context.host.now_ns()))?;
+                    .seal_unstarted(&row.execution.identifier, crate::host::projection::timestamp(context.host.now_ns()))
+                    .await?;
             }
         }
         context.host.signal_change();

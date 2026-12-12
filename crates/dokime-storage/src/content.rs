@@ -210,20 +210,11 @@ impl Store {
             let bytes = serde_json::to_vec_pretty(&value)?;
             write_entry(archive, &format!("{prefix}data/{kind}.json"), options.clone(), &bytes, &mut entries)?;
         }
-        let connection = self.lock()?;
-        let mut query =
-            connection.prepare("SELECT id,stream,length,sha256 FROM telemetry_files WHERE execution=?1 AND finalized=1 ORDER BY stream")?;
-        for row in query.query_map([execution], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)? as u64, row.get::<_, Vec<u8>>(3)?))
-        })? {
-            let (id, stream, length, sha256) = row?;
+        for stream in self.stream_names(execution)? {
             let member = format!("{prefix}telemetry/{}.arrow", stream.replace('.', "-"));
             crate::content_name::validate_member_path(&member)?;
-            let path = crate::telemetry::catalog::path(self.database.parent().unwrap(), &id)?;
-            entries.push(write_file(archive, &member, options.clone(), &path, length, &sha256)?);
+            entries.push(self.write_stream(archive, &member, options.clone(), execution, &stream)?);
         }
-        drop(query);
-        drop(connection);
         write_native_files(
             archive,
             prefix,
@@ -267,11 +258,7 @@ impl Store {
         if state != 2 || crate::store::digest(&connection, execution)? != seal {
             return Err(Error::Invalid("Download Evidence: Select a Valid Sealed Execution".into()));
         }
-        let mut query = connection.prepare("SELECT payload FROM evidence WHERE execution=?1 ORDER BY position")?;
-        let evidence = query
-            .query_map([execution], |row| row.get::<_, Vec<u8>>(0))?
-            .map(|row| Ok(Evidence::decode(row?.as_slice())?))
-            .collect::<Result<Vec<_>>>()?;
+        let evidence = crate::records::read(&connection, &crate::records::Selection::all(execution, i64::MAX as u64))?;
         Ok(ArchivedExecution {
             execution: Execution::decode(payload.as_slice())?,
             evidence,
@@ -280,6 +267,44 @@ impl Store {
             artifacts: content.artifacts.iter().map(|bytes| Ok(StoredArtifact::decode(bytes.as_slice())?)).collect::<Result<Vec<_>>>()?,
             notes: content.notes.clone(),
         })
+    }
+}
+
+impl Store {
+    /// Write One Stream's Samples as an Arrow File in Dokime's Sample Layout, Staged Beside the Database.
+    fn write_stream<W: Write + Seek>(
+        &self, archive: &mut ZipWriter<W>, member: &str, options: FullFileOptions<'static, 'static>, execution: &str, stream: &str,
+    ) -> Result<serde_json::Value> {
+        let root = self.database.parent().ok_or(Error::Data("select a valid storage root"))?;
+        let path = root.join(format!("export-{}.arrow", uuid::Uuid::now_v7().simple()));
+        let written = (|| {
+            let mut writer = None::<crate::ipc::Writer>;
+            let selection = crate::BatchSelection {
+                execution,
+                stream,
+                after: 0,
+                through: i64::MAX as u64,
+                start_ns: i64::MIN,
+                end_ns: i64::MAX,
+            };
+            self.read_batches(selection, &[], |batch| {
+                let writer = match &mut writer {
+                    Some(writer) => writer,
+                    None => writer.insert(crate::ipc::Writer::create(&path, batch.schema())?),
+                };
+                let schema = batch.schema();
+                writer.write(&crate::ipc::encode(&schema, &batch)?)?;
+                Ok(true)
+            })?;
+            let mut writer = match writer {
+                Some(writer) => writer,
+                None => crate::ipc::Writer::create(&path, self.codec(&*self.reader()?, execution, stream)?.schema.clone())?,
+            };
+            writer.finish()
+        })();
+        let result = written.and_then(|(length, sha256)| write_file(archive, member, options, &path, length, &sha256));
+        let _ = std::fs::remove_file(&path);
+        result
     }
 }
 
@@ -691,10 +716,10 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn cycle_archive_has_ordered_folders_complete_manifests_and_seal_times() -> Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cycle_archive_has_ordered_folders_complete_manifests_and_seal_times() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let time = Timestamp { seconds: 1_732_018_482, nanos: 0 };
         let suites = Suites {
             suites: vec![Suite {
@@ -740,26 +765,30 @@ mod tests {
             };
             store.create(&execution)?;
             if index < 2 {
-                store.append(
-                    id,
-                    Evidence {
-                        kind: "step:start".into(),
-                        step: "confirm".into(),
-                        attempt: 1,
-                        receipt_ns: 42,
-                        ..Default::default()
-                    },
-                )?;
-                store.close(
-                    id,
-                    Termination::Completed,
-                    ExecutionOutcome {
-                        attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome {
-                            termination: Termination::Completed as i32,
-                            reason: String::new(),
-                        })),
-                    },
-                )?;
+                store
+                    .append(
+                        id,
+                        Evidence {
+                            kind: "step:start".into(),
+                            step: "confirm".into(),
+                            attempt: 1,
+                            receipt_ns: 42,
+                            ..Default::default()
+                        },
+                    )
+                    .await?;
+                store
+                    .close(
+                        id,
+                        Termination::Completed,
+                        ExecutionOutcome {
+                            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome {
+                                termination: Termination::Completed as i32,
+                                reason: String::new(),
+                            })),
+                        },
+                    )
+                    .await?;
                 store.seal(
                     id,
                     Timestamp {
@@ -768,13 +797,15 @@ mod tests {
                     },
                 )?;
             } else {
-                store.seal_unstarted(
-                    id,
-                    Timestamp {
-                        seconds: time.seconds + index as i64 * 2,
-                        nanos: 0,
-                    },
-                )?;
+                store
+                    .seal_unstarted(
+                        id,
+                        Timestamp {
+                            seconds: time.seconds + index as i64 * 2,
+                            nanos: 0,
+                        },
+                    )
+                    .await?;
             }
         }
         let mut outputs = Vec::new();
@@ -841,7 +872,7 @@ mod tests {
         let steps: serde_json::Value = serde_json::from_reader(archive.by_name("executions/01 Confirmation [°C]/data/steps.json")?)?;
         assert_eq!(
             steps,
-            serde_json::json!([{"attempt":1,"kind":"step:start","operation":"","payload":[],"position":1,"receipt_ns":42,"source_ns":0,"step":"confirm"}])
+            serde_json::json!([{"attempt":1,"kind":"step:start","operation":"","payload":[],"position":store.evidence_of_kinds("z-first", &["step:start"], i64::MAX as u64)?[0].position,"receipt_ns":42,"source_ns":0,"step":"confirm"}])
         );
         let outcome: serde_json::Value = serde_json::from_reader(archive.by_name("executions/03 Confirmation [°C]/data/outcome.json")?)?;
         assert_eq!(outcome[0]["not_evaluated"]["termination"], Termination::NotRun as i32);

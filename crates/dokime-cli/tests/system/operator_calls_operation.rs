@@ -112,7 +112,11 @@ fn operator_calls_operation() -> Result<(), Box<dyn std::error::Error>> {
             let replayed: serde_json::Value = serde_json::from_str(
                 &super::run(&["--endpoint", &host.endpoint, "operation", "call", "dokime.host.v1.Cycles/Set", "--json", &input]).await?,
             )?;
-            assert_eq!(replayed, updated);
+            // A Retry Applies Nothing Again; Its Receipt Names the Current Position, Which Covers the Original Write.
+            assert_eq!((&replayed["value"], &replayed["revision"]), (&updated["value"], &updated["revision"]));
+            let sequence =
+                |reply: &serde_json::Value| reply["receipt"]["accepted_at"]["sequence"].as_str().unwrap().parse::<u64>().unwrap();
+            assert!(sequence(&replayed) >= sequence(&updated));
             let mut stale = request;
             stale["request_id"] = "metadata-stale".into();
             stale["value"]["label"] = "Stale Write".into();

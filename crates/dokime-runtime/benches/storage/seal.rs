@@ -135,7 +135,7 @@ pub(super) fn measure(executor: &Runtime, times: &reports::Times) {
 
 /// Write and Seal One Run Directly Into the Shared Storage Root, Returning Its Sample Count.
 async fn seal(root: &TempDir, index: usize, seconds: usize) -> usize {
-    let store = Store::open(root.path()).unwrap();
+    let (store, attached) = Store::open_attached(root.path()).await.unwrap();
     let execution = identifier(index);
     let streams = streams();
     let messages = vec![
@@ -181,7 +181,7 @@ async fn seal(root: &TempDir, index: usize, seconds: usize) -> usize {
                     reports::sample(stream, ordinal, at, row)
                 })
                 .collect::<Vec<_>>();
-            store.sample_batch(&execution, &batch).unwrap();
+            store.append_samples(&execution, &batch).await.unwrap();
         }
         count += total;
     }
@@ -203,12 +203,13 @@ async fn seal(root: &TempDir, index: usize, seconds: usize) -> usize {
             source_ns,
             ..Default::default()
         };
-        store.append(&execution, evidence).unwrap();
+        store.append(&execution, evidence).await.unwrap();
     }
     store.close_streams(&execution).unwrap();
-    store.close(&execution, Termination::Completed, ExecutionOutcome::default()).unwrap();
+    store.close(&execution, Termination::Completed, ExecutionOutcome::default()).await.unwrap();
     store.seal(&execution, Default::default()).unwrap();
-    store.shutdown_samples().await.unwrap();
+    drop(store);
+    attached.close().await.unwrap();
     count
 }
 

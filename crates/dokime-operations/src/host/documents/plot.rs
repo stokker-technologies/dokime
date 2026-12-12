@@ -179,9 +179,9 @@ mod tests {
         event: String,
     }
 
-    fn fixture() -> (tempfile::TempDir, Store, DataExpression) {
+    async fn fixture() -> ((tempfile::TempDir, dokime_storage::Attached), Store, DataExpression) {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path()).unwrap();
+        let (store, attached) = Store::open_attached(root.path()).await.unwrap();
         let contracts = RecordContracts {
             records: ["connected", "disconnected"]
                 .into_iter()
@@ -254,6 +254,7 @@ mod tests {
                         ..Default::default()
                     },
                 )
+                .await
                 .unwrap();
         }
         let expression = DataExpression {
@@ -269,12 +270,12 @@ mod tests {
             }))),
             ..Default::default()
         };
-        (root, store, expression)
+        ((root, attached), store, expression)
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn telemetry_at_status_filters_preserve_record_rows_live_and_sealed() {
-        let (_root, store, _) = fixture();
+        let (_root, store, _) = fixture().await;
         let mut execution = store.cut("execution").unwrap().execution;
         execution.identifier = "sampled-execution".into();
         let mut catalog = Declarations::decode(execution.catalog.as_slice()).unwrap();
@@ -308,18 +309,19 @@ mod tests {
         store.open_stream("sampled-execution", "readings").unwrap();
         for (seconds, value) in [(1, 10), (2, 20), (2, 25), (3, 30)] {
             store
-                .sample(
+                .append_samples(
                     "sampled-execution",
-                    Sample {
+                    &[Sample {
                         stream: "readings".into(),
                         source_ns: seconds * 1_000_000_000,
                         row: Row { value }.encode_to_vec(),
                         ..Default::default()
-                    },
+                    }],
                 )
+                .await
                 .unwrap();
         }
-        store.flush_samples().unwrap();
+        store.flush().await.unwrap();
         for (seconds, event) in
             [(0, "disconnected"), (1, "connected"), (2, "disconnected"), (2, "connected"), (4, "disconnected"), (5, "connected")]
         {
@@ -337,6 +339,7 @@ mod tests {
                         ..Default::default()
                     },
                 )
+                .await
                 .unwrap();
         }
         let sampled = FieldReference::new("readings").field("value").at("status");
@@ -351,6 +354,7 @@ mod tests {
                             attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
                         },
                     )
+                    .await
                     .unwrap();
                 store.seal("sampled-execution", Default::default()).unwrap();
             }
@@ -409,9 +413,9 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn record_only_plots_render_intervals_without_a_stream() {
-        let (_root, store, expression) = fixture();
+        let (_root, store, expression) = fixture().await;
         let cut = store.cut("execution").unwrap();
         assert!(store.stream_names("execution").unwrap().is_empty());
         let scope = EvidenceScope {
@@ -473,9 +477,9 @@ mod tests {
         assert_eq!(frame.series[0].y.iter().map(|value| value.value).collect::<Vec<_>>(), vec![Some(6.0), Some(8.0)]);
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn stream_document_plots_match_stream_column_requests() {
-        let (_root, store, _) = fixture();
+        let (_root, store, _) = fixture().await;
         let mut execution = store.cut("execution").unwrap().execution;
         execution.identifier = "stream-execution".into();
         let mut catalog = Declarations::decode(execution.catalog.as_slice()).unwrap();
@@ -489,18 +493,19 @@ mod tests {
         store.open_stream("stream-execution", "readings").unwrap();
         for (index, value) in [2, 4, 2, 6].into_iter().enumerate() {
             store
-                .sample(
+                .append_samples(
                     "stream-execution",
-                    Sample {
+                    &[Sample {
                         stream: "readings".into(),
                         source_ns: index as i64 * 1_000_000_000,
                         row: Row { value }.encode_to_vec(),
                         ..Default::default()
-                    },
+                    }],
                 )
+                .await
                 .unwrap();
         }
-        store.flush_samples().unwrap();
+        store.flush().await.unwrap();
         let cut = store.cut("stream-execution").unwrap();
         let plot = Plot {
             kind: PlotKind::TimeSeries as i32,
@@ -526,9 +531,9 @@ mod tests {
         assert_eq!(frame.series[0].y.iter().map(|value| value.value).collect::<Vec<_>>(), vec![Some(2.0), Some(4.0), Some(2.0), Some(6.0)]);
     }
 
-    #[test]
-    fn plots_without_stored_bindings_are_refused() {
-        let (_root, store, _) = fixture();
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plots_without_stored_bindings_are_refused() {
+        let (_root, store, _) = fixture().await;
         let cut = store.cut("execution").unwrap();
         let plot = Plot {
             y: vec![DataExpression {
@@ -541,9 +546,9 @@ mod tests {
         assert!(store.plot_selection(&cut, &request).is_err());
         assert!(store.plot_selection(&cut, &Default::default()).is_err());
     }
-    #[tokio::test]
+    #[tokio::test(flavor = "multi_thread")]
     async fn heat_strip_sample_snapshots_retain_history_and_freeze_the_captured_cut() {
-        let (_root, store, _) = fixture();
+        let (_root, store, _) = fixture().await;
         let input = DataExpression {
             kind: Some(data_expression::Kind::Record(FieldReference {
                 identifier: "connected".into(),
@@ -602,6 +607,7 @@ mod tests {
                     ..Default::default()
                 },
             )
+            .await
             .unwrap();
         let latest = store.cut("execution").unwrap();
         let live = snapshots_at(&store, &latest, vec![binding.clone()], 128, 0, "epoch").await.unwrap();

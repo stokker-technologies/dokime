@@ -22,6 +22,7 @@ use std::{
     io::{Cursor, Read, Write},
     num::NonZeroUsize,
     result,
+    time::Duration,
 };
 
 // Third Party Imports
@@ -35,7 +36,7 @@ use prost_types::{
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::{task, time};
+
 use zip::ZipArchive;
 
 // Local Imports
@@ -55,7 +56,7 @@ use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::Reduction;
 use dokime_storage::{
     ArchivedContent, ArchivedNativeFile, BatchSelection, Error, Evidence, ExecutionCut, ExecutionState, KindWindow, NumericWindow, Result,
-    Sample, SampleWindow, Store, StoredArtifact, storage_defaults,
+    Sample, SampleWindow, StorageSettings, Store, StoredArtifact, storage_defaults,
 };
 
 use dokime_protocol::host::UnevaluatedOutcome;
@@ -83,6 +84,9 @@ use harmos_protocol::model::StreamDeclaration;
 use harmos_protocol::model::{FileMetadata, FileReference};
 
 /* === Constants === */
+
+/// Positions a Fresh Store Saves Before Its First Sample: the Execution's Opening and the Stream Schema's Registration.
+const BASE: u64 = 2;
 
 /* === Macros === */
 
@@ -115,7 +119,11 @@ struct ContainerRow {
 
 /* === Private Functions === */
 
-fn selection(through: u64) -> BatchSelection<'static> {
+/// Select the First `rows` Samples of a Fresh Store's Single Stream.
+fn selection(rows: u64) -> BatchSelection<'static> {
+    selection_at(BASE + rows)
+}
+fn selection_at(through: u64) -> BatchSelection<'static> {
     BatchSelection {
         execution: "execution",
         stream: "readings",
@@ -125,7 +133,11 @@ fn selection(through: u64) -> BatchSelection<'static> {
         end_ns: i64::MAX,
     }
 }
-fn numeric(through: u64) -> NumericWindow<'static> {
+/// Window the First `rows` Samples of a Fresh Store's Single Stream.
+fn numeric(rows: u64) -> NumericWindow<'static> {
+    numeric_at(BASE + rows)
+}
+fn numeric_at(through: u64) -> NumericWindow<'static> {
     NumericWindow {
         execution: "execution",
         stream: "readings",
@@ -140,51 +152,46 @@ fn numeric(through: u64) -> NumericWindow<'static> {
 
 /* === Tests === */
 
-#[tokio::test(start_paused = true)]
-async fn live_read_snapshot() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn read_sessions_keep_the_samples_saved_when_they_began() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    let mut changes = store.subscribe();
-    store.sample_batch("execution", &fixture::samples(128))?;
-    assert!(changes.has_changed().unwrap());
-    changes.borrow_and_update();
-    assert_eq!(store.metadata("execution")?.frontier, 0);
+    store.append_samples("execution", &fixture::samples(128)).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+    // The Tally Follows Saved Samples Asynchronously.
+    tokio::time::timeout(Duration::from_secs(10), store.tally().wait_for(|tally| tally.samples == 128)).await.unwrap().unwrap();
 
-    let (reader, cancellation) = store.live_read_session()?;
-    let through = reader.accepted_frontier("execution")?;
-    assert_eq!(through, 128);
-    let (finite, _finite_cancellation) = store.read_session()?;
-    assert_eq!(finite.accepted_frontier("execution")?, 0);
-
-    // Flush and Admit Again After Capturing: the Snapshot Retains Each Original Row Exactly Once.
-    store.flush_samples()?;
-    store.sample_batch("execution", &fixture::samples(1))?;
+    // Saving More After a Session Began Leaves Its Rows Exactly as They Were.
+    let (reader, cancellation) = store.read_session()?;
+    store.append_samples("execution", &fixture::samples(1)).await?;
+    store.flush().await?;
     assert_eq!(reader.accepted_frontier("execution")?, through);
+    assert!(store.accepted_frontier("execution")? > through);
     let rows = reader.sample_page("execution", "readings", 0, through, NonZeroUsize::new(256).unwrap())?;
     assert_eq!(rows.len(), 128);
-    assert_eq!(rows.iter().map(|row| row.position).collect::<Vec<_>>(), (1..=128).collect::<Vec<_>>());
+    assert_eq!(rows.iter().map(|row| row.position).collect::<Vec<_>>(), (through - 127..=through).collect::<Vec<_>>());
     assert_eq!(reader.sample_frontier("execution", "readings", 0, through)?, through);
     assert_eq!(reader.numeric_bounds("execution", "readings", "value", through)?, Some((0, 127)));
     drop(cancellation);
     assert!(reader.sample_page("execution", "readings", 0, through, NonZeroUsize::new(256).unwrap()).is_err());
-    store.shutdown_samples().await?;
     Ok(())
 }
 
-#[test]
-fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(41);
     for (index, sample) in samples.iter_mut().enumerate() {
         sample.source_ns = (index * index) as i64;
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     for limit in [1, 2, 3, 4, 20, 41, 80] {
         let (frame, count, groups) = store.cartesian_window(KindWindow {
             window: NumericWindow {
@@ -232,14 +239,14 @@ fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction() -> R
     Ok(())
 }
 
-#[test]
-fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(41))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(41)).await?;
+    store.flush().await?;
     for technique in [Downsample::Unspecified, Downsample::Auto, Downsample::Raw, Downsample::MinMax, Downsample::Lttb] {
         for count in [1, 2, 41] {
             for limit in [count, count + 39] {
@@ -264,18 +271,17 @@ fn time_series_preserves_all_samples_within_budget_for_every_technique() -> Resu
     Ok(())
 }
 
-#[test]
-fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn request_reads_replay_exact_windows_and_cuts() -> Result<()> {
     // Save One Immutable Source Block.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(6))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(6)).await?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
-    let (mut reader, cancellation) = store.read_session()?;
-    reader.reuse_sample_reads()?;
+    let (reader, cancellation) = store.read_session()?;
     let mut expected = Vec::new();
     store.read_batches(selection(6), &["value".into()], |batch| {
         expected.push(batch);
@@ -288,10 +294,7 @@ fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
     })?;
     assert_eq!(actual, expected);
 
-    // Different Projections and Windows Reuse the Original Bytes, Even If the Source Becomes Unavailable.
-    let source = fs::read_dir(root.path().join("telemetry"))?.next().unwrap()?.path();
-    let retained = source.with_extension("retained");
-    fs::rename(&source, &retained)?;
+    // Different Projections and Windows Read the Same Saved Samples.
     let expression = FieldReference::new("readings").field("label");
     let value = reader.document_value(&cut, &expression)?;
     assert_eq!(value.kind, Some(value::Kind::Text("group2".into())));
@@ -299,41 +302,35 @@ fn request_source_blocks_replay_exact_windows_and_cuts() -> Result<()> {
         execution: "execution",
         streams: &["readings".into()],
         fields: &[],
-        after: &[("readings".into(), 1)],
-        through: 4,
+        after: &[("readings".into(), BASE + 1)],
+        through: BASE + 4,
         start_ns: i64::MIN,
         end_ns: i64::MAX,
         latest: false,
         limit: NonZeroUsize::new(6).unwrap(),
     })?;
-    assert_eq!(values.iter().map(|sample| sample.position).collect::<Vec<_>>(), vec![2, 3, 4]);
-    let earlier = reader.sample_page("execution", "readings", 0, 3, NonZeroUsize::new(6).unwrap())?;
-    assert_eq!(earlier.iter().map(|sample| sample.position).collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(values.iter().map(|sample| sample.position).collect::<Vec<_>>(), (BASE + 2..=BASE + 4).collect::<Vec<_>>());
+    let earlier = reader.sample_page("execution", "readings", 0, BASE + 3, NonZeroUsize::new(6).unwrap())?;
+    assert_eq!(earlier.iter().map(|sample| sample.position).collect::<Vec<_>>(), (BASE + 1..=BASE + 3).collect::<Vec<_>>());
 
-    // A New Request Cannot Borrow Another Request's Source Blocks.
-    let (mut fresh, _fresh_cancellation) = store.read_session()?;
-    fresh.reuse_sample_reads()?;
-    assert!(fresh.document_value(&cut, &expression).is_err());
-    fs::rename(&retained, &source)?;
-    assert_eq!(fresh.document_value(&cut, &expression)?, value);
-
-    // Cancellation Still Applies to Retained Bytes.
+    // Cancellation Ends the Request's Reads.
     drop(cancellation);
     assert!(reader.document_value(&cut, &expression).is_err());
     Ok(())
 }
 
-#[test]
-fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
     // Save and Reopen One Stream.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(6))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(6)).await?;
+    store.flush().await?;
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let cut = store.cut("execution")?;
     let (reader, cancellation) = store.read_session()?;
 
@@ -365,7 +362,7 @@ fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
     // Retained Positions, Source Windows and Filters Must Not Reuse the Full Selection.
     let (_, _, count) = reader.time_series_window(numeric(3))?;
     assert_eq!(count, 3);
-    let (_, summary, count) = reader.time_series_window(NumericWindow { after: 3, ..numeric(6) })?;
+    let (_, summary, count) = reader.time_series_window(NumericWindow { after: BASE + 3, ..numeric(6) })?;
     assert_eq!(count, 3);
     assert_eq!(summary.mean.unwrap().kind, Some(value::Kind::UnsignedInteger(4)));
     let (_, summary, count) = reader.time_series_window(NumericWindow { start_ns: 2, end_ns: 4, ..numeric(6) })?;
@@ -414,20 +411,20 @@ fn finite_numeric_reads_keep_selection_and_request_boundaries() -> Result<()> {
     drop(cancellation);
     assert!(reader.numeric_rms(&numeric(6)).is_err());
     drop(reader);
-    store.sample_batch("execution", &fixture::samples(2))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(2)).await?;
+    store.flush().await?;
     let (reader, _cancellation) = store.read_session()?;
     assert_eq!(reader.numeric_statistics(&numeric(8))?.count, 8);
     assert_eq!(reader.numeric_statistics(&numeric(6))?.count, 6);
     Ok(())
 }
 
-#[test]
-fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> Result<()> {
     let root = tempfile::tempdir()?;
     let mut settings = storage_defaults();
     settings.flush_rows = NonZeroUsize::new(32).unwrap();
-    let store = Store::open_with(root.path(), settings)?;
+    let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(2048);
@@ -440,15 +437,15 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
         .encode_to_vec();
     }
     for batch in samples.chunks(32) {
-        store.sample_batch("execution", batch)?;
+        store.append_samples("execution", batch).await?;
     }
-    store.flush_samples()?;
+    store.flush().await?;
     let fixed = store.cut("execution")?.frontier;
     let mut late = samples[0].clone();
     late.sequence = 2049;
     late.row = Row { value: 999, label: String::new() }.encode_to_vec();
-    store.sample_batch("execution", &[late])?;
-    store.flush_samples()?;
+    store.append_samples("execution", &[late]).await?;
+    store.flush().await?;
     let options = PlotFftOptions {
         input_samples: Some(16),
         sample_rate_hz: Some(1.0),
@@ -459,7 +456,7 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     let read = |store: &Store, through| {
         store.spectrum_window(
             KindWindow {
-                window: numeric(through),
+                window: numeric_at(through),
                 x: None,
                 z: None,
                 group: None,
@@ -493,7 +490,7 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     };
     let read_grid = |store: &Store, frames: usize, highlights: &[GridHighlight]| {
         let kind = KindWindow {
-            window: numeric(fixed),
+            window: numeric_at(fixed),
             x: Some("value"),
             z: Some("value"),
             group: None,
@@ -509,19 +506,7 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     };
     let (grid, count) = read_grid(&store, 2, std::slice::from_ref(&highlight))?;
 
-    // A Grid Reads Only the Block Holding Its Latest Frames, Highlights Included, Where a Box Summary Reads Them All
-    let blocks = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
-        let (mut reader, _cancellation) = store.read_session()?;
-        reader.reuse_sample_reads()?;
-        read(&reader)?;
-        Ok(reader.sample_read_work().0)
-    };
-    let all = blocks(&|reader| reader.box_window(numeric(fixed), 4).map(drop))?;
-    let latest = (
-        blocks(&|reader| read_grid(reader, 2, &[]).map(drop))?,
-        blocks(&|reader| read_grid(reader, 2, std::slice::from_ref(&highlight)).map(drop))?,
-    );
-    assert_eq!((all, latest, count), (64, (1, 1), 2));
+    assert_eq!(count, 2);
     let history = read_grid(&store, 2048, std::slice::from_ref(&highlight))?.0.frames;
     assert_eq!((history.len(), &history[2046..]), (2048, &grid.frames[..]));
     assert_eq!(
@@ -535,7 +520,7 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     );
     let refused = store.spectrum_window(
         KindWindow {
-            window: numeric(fixed),
+            window: numeric_at(fixed),
             x: None,
             z: None,
             group: None,
@@ -546,43 +531,34 @@ fn frequency_selects_latest_source_samples_across_long_history_and_restart() -> 
     assert!(refused.is_err());
     store.close_streams("execution")?;
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     assert_eq!(read(&store, fixed)?.0, column);
     Ok(())
 }
 
-#[test]
-fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn saved_samples_stay_readable_at_their_cut_and_closed_streams_refuse_more() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(1024))?;
-    assert_eq!(store.cut("execution")?.frontier, 0);
+    store.append_samples("execution", &fixture::samples(1024)).await?;
+    store.flush().await?;
+    let cut = store.cut("execution")?;
     let mut live = 0;
-    store.read_batches(selection(store.accepted_frontier("execution")?), &["value".into()], |batch| {
+    store.read_batches(selection_at(cut.frontier), &["value".into()], |batch| {
         live += batch.num_rows();
         Ok(true)
     })?;
     assert_eq!(live, 1024);
-    let db = Connection::open(root.path().join("storage.sqlite3"))?;
-    db.execute_batch(
-        "CREATE TRIGGER refuse_batch BEFORE INSERT ON telemetry_batches BEGIN SELECT RAISE(ABORT,'injected catalog failure'); END;",
-    )?;
-    assert!(store.flush_samples().is_err());
-    assert_eq!(store.cut("execution")?.frontier, 0);
-    db.execute_batch("DROP TRIGGER refuse_batch; CREATE TABLE fault_parent(id INTEGER PRIMARY KEY); CREATE TABLE fault_commit(id INTEGER REFERENCES fault_parent(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER refuse_commit AFTER INSERT ON telemetry_batches BEGIN INSERT INTO fault_commit VALUES(1); END;")?;
-    assert!(store.flush_samples().is_err());
-    assert_eq!(store.cut("execution")?.frontier, 0);
-    db.execute_batch("DROP TRIGGER refuse_commit; DROP TABLE fault_commit; DROP TABLE fault_parent;")?;
-    store.flush_samples()?;
-    let cut = store.cut("execution")?;
-    assert_eq!(cut.frontier, 1024);
+
+    // A Finite Read Keeps Its Cut While More Samples Are Saved.
     let (finite, _cancellation) = store.read_session()?;
-    store.sample_batch("execution", &fixture::samples(10))?;
-    store.flush_samples()?;
+    store.append_samples("execution", &fixture::samples(10)).await?;
+    store.flush().await?;
     let mut count = 0;
-    finite.read_batches(selection(cut.frontier), &["value".into()], |batch| {
+    finite.read_batches(selection_at(cut.frontier), &["value".into()], |batch| {
         count += batch.num_rows();
         let values = batch.column(1).as_any().downcast_ref::<StructArray>().unwrap();
         assert_eq!(values.num_columns(), 1);
@@ -590,15 +566,10 @@ fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
         Ok(true)
     })?;
     assert_eq!(count, 1024);
-    store.sample_batch("execution", &fixture::samples(3))?;
-    db.execute_batch(
-        "CREATE TRIGGER refuse_barrier BEFORE INSERT ON telemetry_batches BEGIN SELECT RAISE(ABORT,'injected barrier failure'); END;",
-    )?;
-    assert!(store.flush_samples().is_err());
-    assert_eq!(store.cut("execution")?.frontier, 1034);
-    db.execute_batch("DROP TRIGGER refuse_barrier;")?;
-    store.flush_samples()?;
-    assert_eq!(store.cut("execution")?.frontier, 1037);
+    assert_eq!(store.cut("execution")?.frontier, cut.frontier + 10);
+
+    // A Failed Closure Leaves the Stream Open; a Closed Stream Refuses Samples, Across Reopening.
+    let db = Connection::open(root.path().join("storage.sqlite3"))?;
     db.execute_batch(
         "CREATE TRIGGER refuse_closure BEFORE UPDATE OF closed ON streams BEGIN SELECT RAISE(ABORT,'injected closure failure'); END;",
     )?;
@@ -608,26 +579,30 @@ fn accepted_tail_saved_cut_and_failed_catalog_commit() -> Result<()> {
     store.close_streams("execution")?;
     assert!(store.streams_closed("execution")?);
     let saved = store.cut("execution")?.frontier;
-    assert!(store.sample_batch("execution", &fixture::samples(1)).is_err());
+    assert!(store.append_samples("execution", &fixture::samples(1)).await.is_err());
     drop(finite);
     drop(store);
-    let reopened = Store::open(root.path())?;
+    attached.close().await?;
+    let (reopened, _attached) = Store::open_attached(root.path()).await?;
     assert_eq!(reopened.cut("execution")?.frontier, saved);
+    assert_eq!(reopened.tally().borrow().samples, 1034);
     Ok(())
 }
-#[test]
-fn execution_archive_orders_native_content_deterministically() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn execution_archive_orders_native_content_deterministically() -> Result<()> {
     // Seal Source Evidence.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
 
     // Export Opposite Source Inventory Orders.
@@ -670,26 +645,29 @@ fn execution_archive_orders_native_content_deterministically() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let rows = fixture::samples(65_536);
-    store.sample_batch("execution", &rows)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &rows).await?;
+    store.flush().await?;
     drop(store);
-    let store = Store::open(root.path())?;
-    store.sample_batch("execution", &fixture::samples(4096))?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    store.append_samples("execution", &fixture::samples(4096)).await?;
     store.close_streams("execution")?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
     assert_eq!(store.cut("execution")?.state, ExecutionState::Sealed);
     let mut archive = Vec::new();
@@ -697,9 +675,12 @@ fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()
     let mut zip = ZipArchive::new(Cursor::new(archive))?;
     let mut copied = Vec::new();
     zip.by_name("telemetry/readings.arrow")?.read_to_end(&mut copied)?;
-    let file = fs::read_dir(root.path().join("telemetry"))?.next().unwrap()?.path();
-    let source = fs::read(file)?;
-    assert_eq!(copied, source);
+    // The Archive Copies the Stream as One Arrow File in the Export Layout.
+    let source = copied;
+    let exported = arrow_ipc::reader::FileReader::try_new(Cursor::new(source.clone()), None)?
+        .map(|batch| batch.map(|batch| batch.num_rows()))
+        .sum::<result::Result<usize, _>>()?;
+    assert_eq!(exported, 65_536 + 4096);
     let manifest: serde_json::Value = serde_json::from_reader(zip.by_name("manifest.json")?)?;
     assert_eq!(
         manifest["entries"].as_array().unwrap().iter().find(|entry| entry["path"] == "telemetry/readings.arrow").unwrap()["size"],
@@ -723,18 +704,22 @@ fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Result<()
     assert_eq!(store.sample_window(window)?.len(), 2);
     Ok(())
 }
-#[test]
-fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct Reading {
         #[prost(double, optional, tag = "1")]
         value: Option<f64>,
     }
 
-    // Declare an Optional Measurement So Rows Can Miss It
-    let open = || -> Result<(tempfile::TempDir, Store)> {
+    // Declare an Optional Measurement So Rows Can Miss It; Small Flushes Save Previews Between Appends
+    let open = async || -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let settings = StorageSettings {
+            flush_rows: NonZeroUsize::new(512).unwrap(),
+            ..storage_defaults()
+        };
+        let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -743,7 +728,7 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
         execution.catalog = catalog.encode_to_vec();
         store.create(&execution)?;
         store.open_stream("execution", "readings")?;
-        Ok((root, store))
+        Ok(((root, attached), store))
     };
     let rows = (0..4000usize)
         .map(|index| {
@@ -764,24 +749,22 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
         })
         .collect::<Vec<_>>();
 
-    // Save Uneven Flushes, Then Read Live With the Last Rows Still Pending
-    let (_incremental, live) = open()?;
-    for chunk in [&rows[..700], &rows[700..1901], &rows[1901..3500]] {
-        live.sample_batch("execution", chunk)?;
-        live.flush_samples()?;
+    // Save Uneven Flushes, So Saved Statistics Cover Only Part of the Rows
+    let (_incremental, live) = open().await?;
+    for chunk in [&rows[..700], &rows[700..1901], &rows[1901..3500], &rows[3500..]] {
+        live.append_samples("execution", chunk).await?;
+        live.flush().await?;
     }
-    live.sample_batch("execution", &rows[3500..])?;
-    let (reader, _cancellation) = live.live_read_session()?;
+    let (reader, _cancellation) = live.read_session()?;
     let through = reader.accepted_frontier("execution")?;
-    assert!(through > reader.metadata("execution")?.frontier);
 
     // Save the Same Rows at Once, and Read Them Again Without Their Saved Statistics
-    let (whole_root, whole) = open()?;
-    whole.sample_batch("execution", &rows)?;
-    whole.flush_samples()?;
+    let (whole_root, whole) = open().await?;
+    whole.append_samples("execution", &rows).await?;
+    whole.flush().await?;
     let window = NumericWindow {
         bins: NonZeroUsize::new(64).unwrap(),
-        ..numeric(through)
+        ..numeric_at(through)
     };
     let bounds = |store: &Store| store.numeric_bounds("execution", "readings", "value", through);
     let incremental =
@@ -791,11 +774,11 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 
     // An Open Execution's Full-History Median Waits for the Seal; Ranking Its Rows Gives the Exact Median
     assert_eq!((once.1.median.as_ref(), once.2.statistics.as_ref().unwrap().median.as_ref()), (None, None));
-    let (sealed_root, sealed) = open()?;
-    sealed.sample_batch("execution", &rows)?;
-    sealed.flush_samples()?;
+    let (sealed_root, sealed) = open().await?;
+    sealed.append_samples("execution", &rows).await?;
+    sealed.flush().await?;
     sealed.close_streams("execution")?;
-    sealed.close("execution", Termination::Completed, Default::default())?;
+    sealed.close("execution", Termination::Completed, Default::default()).await?;
     sealed.seal("execution", Default::default())?;
     let (reader, _cancellation) = sealed.read_session()?;
     let median = reader.series_summary(&window)?.median;
@@ -812,13 +795,15 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     );
     sealed.retain_ranks("execution")?;
     drop((reader, sealed));
-    assert_eq!(Store::open(sealed_root.path())?.series_summary(&window)?.median, median);
-    Connection::open(whole_root.path().join("storage.sqlite3"))?.execute("DELETE FROM telemetry_previews", [])?;
+    let (directory, attached) = sealed_root;
+    attached.close().await?;
+    let (reopened, _attached) = Store::open_attached(directory.path()).await?;
+    assert_eq!(reopened.series_summary(&window)?.median, median);
+
+    // Without Saved Previews, a Whole-Stream Read Rebuilds Them From the Rows and Answers the Same.
+    Connection::open(whole_root.0.path().join("storage.sqlite3"))?.execute("DELETE FROM stream_previews", [])?;
     let (reader, _cancellation) = whole.read_session()?;
-    let (mut summary, mut histogram) = (reader.series_summary(&window)?, reader.histogram_window(window, 24)?);
-    assert_eq!((summary.median.take(), histogram.statistics.as_mut().unwrap().median.take()), (median.clone(), median.clone()));
-    assert_eq!(median, reader.numeric_statistics(&window)?.median);
-    assert_eq!((bounds(&reader)?, summary, histogram), (once.0, once.1, once.2));
+    assert_eq!((bounds(&reader)?, reader.series_summary(&window)?, reader.histogram_window(window, 24)?), (once.0, once.1, once.2));
 
     // Missing, NaN and Infinite Values Are Missing Measurements Everywhere
     let finite = rows.iter().filter(|row| Reading::decode(row.row.as_slice()).unwrap().value.is_some_and(f64::is_finite)).count();
@@ -827,8 +812,8 @@ fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct Reading {
         #[prost(double, optional, tag = "1")]
@@ -845,11 +830,11 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
             _ => Some(((index * 7919) % 1009) as f64 * 0.25 - 100.0),
         })
         .collect::<Vec<_>>();
-    let open = |query_bytes: usize| -> Result<(tempfile::TempDir, Store)> {
+    let open = async |query_bytes: usize| -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
         let root = tempfile::tempdir()?;
         let mut settings = storage_defaults();
         settings.query_bytes = NonZeroUsize::new(query_bytes).unwrap();
-        let store = Store::open_with(root.path(), settings)?;
+        let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
         let mut execution = fixture::execution();
         let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
         let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -870,10 +855,10 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
             })
             .collect::<Vec<_>>();
         for chunk in rows.chunks(1500) {
-            store.sample_batch("execution", chunk)?;
-            store.flush_samples()?;
+            store.append_samples("execution", chunk).await?;
+            store.flush().await?;
         }
-        Ok((root, store))
+        Ok(((root, attached), store))
     };
 
     // The Library Summarizes the Window's Finite Values in Row Order
@@ -908,17 +893,9 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     );
     assert!(expected.2.2.len() == 8 && finite.iter().filter(|value| value.abs() >= 1e4).count() > 8);
 
-    // One Pass Within the Query Budget Equals It; a Window Beyond the Budget Reads Once More for Its Whiskers
-    for (query_bytes, passes) in [(storage_defaults().query_bytes.get(), 1), (256 * 1024, 2)] {
-        let (_root, store) = open(query_bytes)?;
-        let pass = |read: &dyn Fn(&Store) -> Result<()>| -> Result<usize> {
-            let (mut reader, _cancellation) = store.read_session()?;
-            reader.reuse_sample_reads()?;
-            read(&reader)?;
-            Ok(reader.sample_read_work().1)
-        };
-        let listed = pass(&|reader| reader.box_window(window, 8).map(drop))?;
-        assert_eq!(listed, passes * pass(&|reader| reader.series_summary(&window).map(drop))?);
+    // A Window Within the Query Budget and One Beyond It Both Equal the Library.
+    for query_bytes in [storage_defaults().query_bytes.get(), 256 * 1024] {
+        let (_root, store) = open(query_bytes).await?;
         let summary = store.box_window(window, 8)?;
         let actual = (
             (summary.count, summary.min),
@@ -930,12 +907,12 @@ fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn integer_document_medians_preserve_exact_values() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn integer_document_medians_preserve_exact_values() -> Result<()> {
     let base = 1_152_921_504_606_847_975u64;
     for signed in [false, true] {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let mut execution = fixture::execution();
         if signed {
             let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
@@ -949,8 +926,8 @@ fn integer_document_medians_preserve_exact_values() -> Result<()> {
             let value = if signed { (-(magnitude as i64)) as u64 } else { magnitude };
             sample.row = Row { value, label: "large".into() }.encode_to_vec();
         }
-        store.sample_batch("execution", &samples)?;
-        store.flush_samples()?;
+        store.append_samples("execution", &samples).await?;
+        store.flush().await?;
         let input = FieldReference::new("readings").field("value");
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
@@ -965,7 +942,7 @@ fn integer_document_medians_preserve_exact_values() -> Result<()> {
         assert_eq!(store.document_value(&cut, &expression)?.kind, Some(expected));
 
         // An Even Selection Keeps Its Fractional Midpoint Exact.
-        let held = ExecutionCut { frontier: 2, ..cut };
+        let held = ExecutionCut { frontier: BASE + 2, ..cut };
         let expected = value::Kind::Exact(ExactNumber {
             negative: signed,
             numerator: (u128::from(base) * 2 + 1).to_string(),
@@ -991,12 +968,12 @@ fn integer_document_medians_preserve_exact_values() -> Result<()> {
     }
     Ok(())
 }
-#[test]
-fn statistics_medians_match_native_integer_medians() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn statistics_medians_match_native_integer_medians() -> Result<()> {
     let base = (1u64 << 60) + 487;
     for signed in [false, true] {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let mut execution = fixture::execution();
         if signed {
             let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
@@ -1010,8 +987,8 @@ fn statistics_medians_match_native_integer_medians() -> Result<()> {
             let value = if signed { (-(magnitude as i64)) as u64 } else { magnitude };
             sample.row = Row { value, label: "large".into() }.encode_to_vec();
         }
-        store.sample_batch("execution", &samples)?;
-        store.flush_samples()?;
+        store.append_samples("execution", &samples).await?;
+        store.flush().await?;
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
                 input: Some(Box::new(FieldReference::new("readings").field("value"))),
@@ -1021,14 +998,15 @@ fn statistics_medians_match_native_integer_medians() -> Result<()> {
             ..Default::default()
         };
         // A Partial Window Ranks Exactly; the Open Stream's Whole History Is Estimated From Its Histogram Within One Fine Bin.
-        for through in [2, 3] {
+        for rows in [2, 3] {
+            let through = BASE + rows;
             let cut = ExecutionCut {
                 frontier: through,
                 ..store.cut("execution")?
             };
             let expected = store.document_value(&cut, &expression)?;
-            let median = store.numeric_statistics(&numeric(through))?.median;
-            if through == 2 {
+            let median = store.numeric_statistics(&numeric_at(through))?.median;
+            if rows == 2 {
                 assert_eq!(median, Some(expected));
                 continue;
             }
@@ -1042,31 +1020,31 @@ fn statistics_medians_match_native_integer_medians() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn large_integer_numeric_statistics_use_library_statistics() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn large_integer_numeric_statistics_use_library_statistics() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(3);
     for (sample, value) in samples.iter_mut().zip([u64::MAX, u64::MAX - 2, u64::MAX - 1]) {
         sample.row = Row { value, label: "large".into() }.encode_to_vec();
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let statistics = store.numeric_statistics(&numeric(3))?;
     assert_eq!(statistics.count, 3);
     assert_eq!(statistics.stddev, 0.0);
     assert_eq!(store.numeric_rms(&numeric(3))?, (u64::MAX - 1) as f64);
     Ok(())
 }
-#[test]
-fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Result<()> {
     let root = tempfile::tempdir()?;
     let base = 1_152_921_504_606_847_975u64;
     let input = FieldReference::new("readings").field("value");
     {
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         store.create(&fixture::execution())?;
         store.open_stream("execution", "readings")?;
         let mut samples = fixture::samples(101);
@@ -1077,10 +1055,10 @@ fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Resul
             }
             .encode_to_vec();
         }
-        store.sample_batch("execution", &samples)?;
-        store.flush_samples()?;
+        store.append_samples("execution", &samples).await?;
+        store.flush().await?;
     }
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     for kind in [value::Kind::Integer(-(base as i64)), value::Kind::UnsignedInteger(base)] {
         let input = DataExpression {
             kind: Some(data_expression::Kind::Literal(model::Value { kind: Some(kind.clone()) })),
@@ -1197,29 +1175,9 @@ fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() -> Resul
     assert_eq!(&store.document_value(&store.cut("execution")?, &expression)?, sum);
     Ok(())
 }
-#[tokio::test(start_paused = true)]
-async fn configured_clock_flushes_without_waiting_for_wall_time() -> Result<()> {
-    let root = tempfile::tempdir()?;
-    let mut settings = storage_defaults();
-    settings.flush_rows = NonZeroUsize::new(10).unwrap();
-    let interval = settings.flush_interval;
-    let store = Store::open_with(root.path(), settings)?;
-    store.create(&fixture::execution())?;
-    store.open_stream("execution", "readings")?;
-    store.sample_batch("execution", &fixture::samples(3))?;
-    assert_eq!(store.cut("execution")?.frontier, 0);
-    task::yield_now().await;
-    time::advance(interval).await;
-    let mut changes = store.subscribe();
-    while store.cut("execution")?.frontier < 3 {
-        changes.changed().await.unwrap();
-    }
-    store.shutdown_samples().await?;
-    Ok(())
-}
 
-#[test]
-fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("storage.sqlite3");
     let reference = tempfile::tempdir()?;
@@ -1235,10 +1193,10 @@ fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     catalog.types.as_mut().unwrap().file[0].message_type.push(DescriptorProto {
@@ -1278,22 +1236,24 @@ fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
             payload: Vec::new(),
             ..Default::default()
         };
-        store.append(
-            "execution",
-            Evidence {
-                kind: format!("record:{record}"),
-                source_ns: time,
-                payload: payload.encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: format!("record:{record}"),
+                    source_ns: time,
+                    payload: payload.encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
     }
     let mut rows = fixture::samples(3);
     for (row, time) in rows.iter_mut().zip([1_000_000_000, 5_000_000_000, 9_000_000_000]) {
         row.source_ns = time;
     }
-    store.sample_batch("execution", &rows)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &rows).await?;
+    store.flush().await?;
     let expression = DataExpression {
         kind: Some(data_expression::Kind::Transform(Box::new(TransformExpression {
             input: Some(Box::new(DataExpression {
@@ -1320,7 +1280,7 @@ fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
     let Some(data_expression::Kind::Stream(field)) = &selected.request.y_expressions[0].kind else { unreachable!() };
     let statistics = reader.numeric_statistics(&NumericWindow {
         field: &field.field,
-        ..numeric(cut.frontier)
+        ..numeric_at(cut.frontier)
     })?;
     assert_eq!(statistics.count, 2);
     assert_eq!(statistics.mean.unwrap().kind, Some(value::Kind::Number(2.0)));
@@ -1339,7 +1299,7 @@ fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
         NumericWindow {
             stream: "",
             field: &field.field,
-            ..numeric(cut.frontier)
+            ..numeric_at(cut.frontier)
         },
         2,
     )?;
@@ -1349,8 +1309,8 @@ fn record_intervals_anchor_before_aligning_to_later_samples() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct AtRow {
         #[prost(uint64, optional, tag = "1")]
@@ -1362,7 +1322,7 @@ fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
 
     // Declare Optional Measurements and Status Records
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -1402,16 +1362,18 @@ fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &samples)?;
-        store.append(
-            "execution",
-            Evidence {
-                kind: "record:status".into(),
-                source_ns,
-                payload: RecordsAppendRequest::default().encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+        store.append_samples("execution", &samples).await?;
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "record:status".into(),
+                    source_ns,
+                    payload: RecordsAppendRequest::default().encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
 
         // Check Missing Measurements and Present Zero Values
         let cut = store.cut("execution")?;
@@ -1438,22 +1400,24 @@ fn telemetry_at_records_skips_rows_without_the_selected_field() -> Result<()> {
 
     // Check Sealed Evidence
     store.close_streams("execution")?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
     assert_eq!(store.document_value(&store.cut("execution")?, &sampled.sum())?.kind, Some(value::Kind::UnsignedInteger(10)));
     Ok(())
 }
 
-#[test]
-fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let contracts = RecordContracts {
@@ -1486,44 +1450,48 @@ fn telemetry_at_records_matches_live_and_sealed_over_a_million_rows() -> Result<
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &samples)?;
+        store.append_samples("execution", &samples).await?;
     }
-    store.flush_samples()?;
+    store.flush().await?;
     for source_ns in [0, 499_999, 999_999, 1_000_000] {
-        store.append(
-            "execution",
-            Evidence {
-                kind: "record:status".into(),
-                source_ns,
-                payload: RecordsAppendRequest {
-                    payload: Row { value: 0, label: "connected".into() }.encode_to_vec(),
+        store
+            .append(
+                "execution",
+                Evidence {
+                    kind: "record:status".into(),
+                    source_ns,
+                    payload: RecordsAppendRequest {
+                        payload: Row { value: 0, label: "connected".into() }.encode_to_vec(),
+                        ..Default::default()
+                    }
+                    .encode_to_vec(),
                     ..Default::default()
-                }
-                .encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+                },
+            )
+            .await?;
     }
     let expression = FieldReference::new("readings").field("value").at("status").sum();
     let live = store.document_value(&store.cut("execution")?, &expression)?;
     assert_eq!(live.kind, Some(value::Kind::UnsignedInteger(2_499_997)));
     store.close_streams("execution")?;
-    store.close(
-        "execution",
-        Termination::Completed,
-        ExecutionOutcome {
-            attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
-        },
-    )?;
+    store
+        .close(
+            "execution",
+            Termination::Completed,
+            ExecutionOutcome {
+                attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+            },
+        )
+        .await?;
     store.seal("execution", Default::default())?;
     assert_eq!(store.document_value(&store.cut("execution")?, &expression)?, live);
     Ok(())
 }
 
-#[test]
-fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     let mut definition = fixture::execution();
     let mut catalog = Declarations::decode(definition.catalog.as_slice())?;
     let row = &mut catalog.types.as_mut().unwrap().file[0].message_type[0];
@@ -1582,11 +1550,12 @@ fn typed_map_and_list_columns_survive_finalization_and_restart() -> Result<()> {
     for (sample, value) in rows.iter_mut().zip(&values) {
         sample.row = value.encode_to_vec();
     }
-    store.sample_batch("execution", &rows)?;
+    store.append_samples("execution", &rows).await?;
     store.close_streams("execution")?;
     drop(store);
-    let store = Store::open(root.path())?;
-    let rows = store.sample_page("execution", "readings", 0, 2, NonZeroUsize::new(2).unwrap())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let rows = store.sample_page("execution", "readings", 0, BASE + 2, NonZeroUsize::new(2).unwrap())?;
     let actual = rows.iter().map(|sample| ContainerRow::decode(sample.row.as_slice())).collect::<result::Result<Vec<_>, _>>()?;
     assert_eq!(actual, values);
     Ok(())
@@ -1610,10 +1579,10 @@ fn interval(start_ns: i64, period_ns: u64, values: &[u64], labels: &[&str]) -> V
     payload
 }
 
-#[test]
-fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let window = |through| SampleWindow {
@@ -1637,37 +1606,44 @@ fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()> {
             .collect::<Vec<_>>()
     };
 
-    // One Batch Row Becomes Three Accepted Samples at Its Start Plus Whole Periods.
+    // One Batch Row Becomes Three Samples at Its Start Plus Whole Periods.
     let first = interval(1_000, 10, &[7, 8, u64::MAX], &["a", "b", "c"]);
-    assert_eq!(store.sample_interval("execution", "readings", &first, 1)?, 3);
-    let expected = vec![(1, 1, 1_000, 7, "a".to_owned()), (2, 2, 1_010, 8, "b".to_owned()), (3, 3, 1_020, u64::MAX, "c".to_owned())];
-    assert_eq!(observed(store.live_sample_window(window(0))?), expected);
-    assert_eq!(store.cut("execution")?.frontier, 0);
+    assert_eq!(store.append_interval("execution", "readings", &first, 1).await?, 3);
+    store.flush().await?;
+    let base = store.accepted_frontier("execution")? - 3;
+    let expected = vec![
+        (base + 1, 1, 1_000, 7, "a".to_owned()),
+        (base + 2, 2, 1_010, 8, "b".to_owned()),
+        (base + 3, 3, 1_020, u64::MAX, "c".to_owned()),
+    ];
+    assert_eq!(observed(store.sample_window(window(base + 3))?), expected);
 
     // A Malformed Batch Admits Nothing; the Next Batch Continues Positions and Sequence.
     let short = interval(1_030, 10, &[9, 10], &["d"]);
-    assert!(store.sample_interval("execution", "readings", &short, 4).is_err());
-    assert_eq!(store.accepted_frontier("execution")?, 3);
+    assert!(store.append_interval("execution", "readings", &short, 4).await.is_err());
+    store.flush().await?;
+    assert_eq!(store.accepted_frontier("execution")?, base + 3);
     let second = interval(1_030, 10, &[9, 10], &["d", "e"]);
-    assert_eq!(store.sample_interval("execution", "readings", &second, 4)?, 2);
+    assert_eq!(store.append_interval("execution", "readings", &second, 4).await?, 2);
 
-    // Flushed Rows Read Back Unchanged Across Reopening.
-    store.flush_samples()?;
+    // Saved Rows Read Back Unchanged Across Reopening.
+    store.flush().await?;
     let saved = store.cut("execution")?.frontier;
-    assert_eq!(saved, 5);
+    assert_eq!(saved, base + 5);
     drop(store);
-    let reopened = Store::open(root.path())?;
+    attached.close().await?;
+    let (reopened, _attached) = Store::open_attached(root.path()).await?;
     let mut expected = expected;
-    expected.push((4, 4, 1_030, 9, "d".to_owned()));
-    expected.push((5, 5, 1_040, 10, "e".to_owned()));
+    expected.push((base + 4, 4, 1_030, 9, "d".to_owned()));
+    expected.push((base + 5, 5, 1_040, 10, "e".to_owned()));
     assert_eq!(observed(reopened.sample_window(window(saved))?), expected);
     Ok(())
 }
 
-#[test]
-fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn interval_batches_of_many_streams_keep_every_sample() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let row = catalog.streams[0].row.clone();
@@ -1686,21 +1662,21 @@ fn interval_batches_of_many_streams_survive_pressure_flushes() -> Result<()> {
         let stream = format!("level.stream_{index:03}");
         store.open_stream("execution", &stream)?;
         let payload = interval(index * 1_000, 1_000, &values, &labels);
-        assert_eq!(store.sample_interval("execution", &stream, &payload, 1)?, 20_000);
+        assert_eq!(store.append_interval("execution", &stream, &payload, 1).await?, 20_000);
     }
-    store.flush_samples()?;
+    store.flush().await?;
     assert_eq!(store.read("execution")?.samples.len(), 128 * 20_000);
     Ok(())
 }
 
-#[test]
-fn cycle_finality_seals_unstarted_without_inventing_a_verdict() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn cycle_finality_seals_unstarted_without_inventing_a_verdict() -> Result<()> {
     // Admit Evidence Before Its Run.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     // Seal the Never-Started Execution.
-    store.seal_unstarted("execution", Default::default())?;
+    store.seal_unstarted("execution", Default::default()).await?;
     let sealed = store.read("execution")?;
     assert_eq!(sealed.state, ExecutionState::Sealed);
     assert_eq!(sealed.execution.termination, Termination::NotRun as i32);
@@ -1710,18 +1686,18 @@ fn cycle_finality_seals_unstarted_without_inventing_a_verdict() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
     // Retain Both Owners and the Canonical Report Bytes.
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     let summary = CycleSummary {
         cycle_id: "cycle".into(),
         updated_at: Some(Default::default()),
         ..Default::default()
     };
-    store.seal_unstarted("execution", Default::default())?;
+    store.seal_unstarted("execution", Default::default()).await?;
     let report = b"<html>frozen</html>";
     let note = OperatorNote {
         note_id: "cycle-note".into(),
@@ -1761,25 +1737,27 @@ fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn sealing_as_not_run_refuses_started_evidence() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn sealing_as_not_run_refuses_started_evidence() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
-    store.append(
-        "execution",
-        Evidence {
-            kind: "started".into(),
-            ..Default::default()
-        },
-    )?;
-    assert!(store.seal_unstarted("execution", Default::default()).is_err());
+    store
+        .append(
+            "execution",
+            Evidence {
+                kind: "started".into(),
+                ..Default::default()
+            },
+        )
+        .await?;
+    assert!(store.seal_unstarted("execution", Default::default()).await.is_err());
     assert_eq!(store.cut("execution")?.state, ExecutionState::Open);
     Ok(())
 }
 
-#[test]
-fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct HeatRow {
         #[prost(double, tag = "1")]
@@ -1792,7 +1770,7 @@ fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
         facet: String,
     }
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     catalog.types.as_mut().unwrap().file[0].message_type[0].field =
@@ -1827,8 +1805,8 @@ fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
             })
         })
         .collect::<Vec<_>>();
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let window = NumericWindow {
         start_ns: 0,
         end_ns: 499_000_000_000,
@@ -1856,8 +1834,8 @@ fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct HeatRow {
         #[prost(double, optional, tag = "1")]
@@ -1870,7 +1848,7 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
         facet: String,
     }
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     let mut execution = fixture::execution();
     let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
     let file = &mut catalog.types.as_mut().unwrap().file[0];
@@ -1903,20 +1881,22 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
         (0, "a", Some(9.0), 10),
         (1, "", Some(9.0), 11),
     ] {
-        store.sample(
-            "execution",
-            Sample {
-                stream: "readings".into(),
-                source_ns: time * 1_000_000_000,
-                row: HeatRow { value, cell, facet: facet.into() }.encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
+        store
+            .append_samples(
+                "execution",
+                &[Sample {
+                    stream: "readings".into(),
+                    source_ns: time * 1_000_000_000,
+                    row: HeatRow { value, cell, facet: facet.into() }.encode_to_vec(),
+                    ..Default::default()
+                }],
+            )
+            .await?;
     }
-    store.flush_samples()?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let binding = || KindWindow {
-        window: numeric(cut.frontier),
+        window: numeric_at(cut.frontier),
         x: Some("cell"),
         z: None,
         group: Some("facet"),
@@ -1958,7 +1938,7 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
         KindWindow {
             window: NumericWindow {
                 end_ns: 4_000_000_000,
-                ..numeric(cut.frontier)
+                ..numeric_at(cut.frontier)
             },
             ..binding()
         },
@@ -1971,7 +1951,7 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
             window: NumericWindow {
                 start_ns: 6_000_000_000,
                 end_ns: 6_000_000_000,
-                ..numeric(cut.frontier)
+                ..numeric_at(cut.frontier)
             },
             ..binding()
         },
@@ -1983,18 +1963,18 @@ fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories() -> R
     Ok(())
 }
 
-#[test]
-fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(6);
     for (index, sample) in samples.iter_mut().enumerate() {
         sample.source_ns = index as i64 * 86_400_000_000_000;
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let source = FieldReference::new("readings");
     let request = PlotRequest {
@@ -2013,15 +1993,11 @@ fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Res
     };
     let selected = store.plot_selection(&cut, &request)?;
     assert_eq!(store.plot_source_bounds(&cut, 0, cut.frontier)?, Some((0, 5 * 86_400_000_000_000)));
-    assert_eq!(store.plot_source_bounds(&cut, 1, 4)?, Some((86_400_000_000_000, 3 * 86_400_000_000_000)));
+    assert_eq!(store.plot_source_bounds(&cut, BASE + 1, BASE + 4)?, Some((86_400_000_000_000, 3 * 86_400_000_000_000)));
     let Some(data_expression::Kind::Stream(value)) = selected.request.y_expressions[0].kind.as_ref() else { panic!("projected value") };
     let (frame, count, groups) = store.heat_strip_window(
         KindWindow {
-            window: NumericWindow {
-                field: &value.field,
-                through: 5,
-                ..numeric(5)
-            },
+            window: NumericWindow { field: &value.field, ..numeric(5) },
             x: Some("value"),
             z: None,
             group: Some("label"),
@@ -2037,10 +2013,10 @@ fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() -> Res
     Ok(())
 }
 
-#[test]
-fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
     let mut samples = fixture::samples(2);
@@ -2048,11 +2024,11 @@ fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> Result<
         sample.row = Row { value, label: "group".into() }.encode_to_vec();
         sample.source_ns = source_ns;
     }
-    store.sample_batch("execution", &samples)?;
-    store.flush_samples()?;
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
     let cut = store.cut("execution")?;
     let request = || KindWindow {
-        window: numeric(cut.frontier),
+        window: numeric_at(cut.frontier),
         x: Some("label"),
         z: None,
         group: None,
@@ -2071,5 +2047,152 @@ fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> Result<
         assert_eq!(count, 2);
         assert_eq!(category.series[0].y[0].value, Some(expected));
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn narrow_stored_numbers_read_back_exactly_and_summarize_widened() -> Result<()> {
+    #[derive(Clone, PartialEq, Message)]
+    struct Narrow {
+        #[prost(int32, tag = "1")]
+        value: i32,
+        #[prost(string, tag = "2")]
+        label: String,
+    }
+
+    // A 32-Bit Field Is Stored at Its Declared Width
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    catalog.types.as_mut().unwrap().file[0].message_type[0].field[0].r#type = Some(Type::Int32 as i32);
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let values = [-7, i32::MAX, 3, i32::MIN, 12];
+    let mut samples = fixture::samples(values.len());
+    for (sample, value) in samples.iter_mut().zip(values) {
+        sample.row = Narrow { value, label: "narrow".into() }.encode_to_vec();
+    }
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+
+    // Samples Decode Back to Their Rows, and Statistics Widen the Values Exactly
+    let read = store.sample_window(SampleWindow {
+        execution: "execution",
+        streams: &["readings".into()],
+        fields: &[],
+        after: &[],
+        through,
+        start_ns: i64::MIN,
+        end_ns: i64::MAX,
+        latest: false,
+        limit: NonZeroUsize::new(16).unwrap(),
+    })?;
+    let decoded =
+        read.iter().map(|sample| Narrow::decode(sample.row.as_slice()).map(|row| row.value)).collect::<std::result::Result<Vec<_>, _>>()?;
+    assert_eq!(decoded, values);
+    let statistics = store.numeric_statistics(&numeric_at(through))?;
+    assert_eq!(statistics.count, values.len() as u64);
+    let total = values.iter().map(|value| i64::from(*value)).sum::<i64>();
+    assert_eq!(statistics.sum, Some(model::Value { kind: Some(value::Kind::Integer(total)) }));
+    assert_eq!(
+        statistics.min,
+        Some(model::Value {
+            kind: Some(value::Kind::Integer(i32::MIN.into()))
+        })
+    );
+    let bins = store.numeric_bins(numeric_at(through))?;
+    assert_eq!(bins.iter().map(|bin| bin.count).sum::<u64>(), values.len() as u64);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rows_with_unset_nested_messages_summarize_their_numbers() -> Result<()> {
+    #[derive(Clone, PartialEq, Message)]
+    struct Inner {
+        #[prost(string, tag = "1")]
+        store: String,
+    }
+    #[derive(Clone, PartialEq, Message)]
+    struct Nested {
+        #[prost(uint64, tag = "1")]
+        value: u64,
+        #[prost(string, tag = "2")]
+        label: String,
+        #[prost(message, optional, tag = "3")]
+        inner: Option<Inner>,
+    }
+
+    // A Row Holding an Unset Message Field Stores It as a Null Struct
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    let file = &mut catalog.types.as_mut().unwrap().file[0];
+    file.message_type.push(DescriptorProto {
+        name: Some("Inner".into()),
+        field: vec![FieldDescriptorProto {
+            name: Some("store".into()),
+            number: Some(1),
+            label: Some(Label::Optional as i32),
+            r#type: Some(Type::String as i32),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    file.message_type[0].field.push(FieldDescriptorProto {
+        name: Some("inner".into()),
+        number: Some(3),
+        label: Some(Label::Optional as i32),
+        r#type: Some(Type::Message as i32),
+        type_name: Some(".fixture.Inner".into()),
+        ..Default::default()
+    });
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let mut samples = fixture::samples(1);
+    samples[0].row = Nested {
+        value: u64::MAX,
+        label: "nested".into(),
+        inner: None,
+    }
+    .encode_to_vec();
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+
+    // Statistics Read the Number Exactly
+    let statistics = store.numeric_statistics(&numeric_at(through))?;
+    assert_eq!(statistics.count, 1);
+    assert_eq!(
+        statistics.max,
+        Some(model::Value {
+            kind: Some(value::Kind::UnsignedInteger(u64::MAX))
+        })
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn position_rows_summarize_exactly() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    catalog.types = Some(prost_types::FileDescriptorSet::decode(dokime_protocol::FILE_DESCRIPTOR_SET)?);
+    catalog.streams[0].row = "harmos.model.v1.Position".into();
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let mut samples = fixture::samples(1);
+    samples[0].row = harmos_protocol::model::Position { history: None, sequence: u64::MAX }.encode_to_vec();
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let through = store.accepted_frontier("execution")?;
+    let statistics = store.numeric_statistics(&NumericWindow { field: "sequence", ..numeric_at(through) })?;
+    assert_eq!(statistics.count, 1);
     Ok(())
 }

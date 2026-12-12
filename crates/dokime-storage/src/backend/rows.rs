@@ -527,20 +527,40 @@ fn sample_ranges(connection: &Connection, source: &ColumnSource, batch: &RecordB
         {
             continue;
         }
-        connection
-            .execute(
-                "INSERT INTO storage_sample_ranges VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                params![
-                    integer(positions.value(first))?,
-                    integer(positions.value(end - 1))?,
-                    text(&source.schema)?,
-                    source.schema.id.as_str(),
-                    items.value(first),
-                    scope(first),
-                    streams.value(first),
-                ],
+        let identity = params![text(&source.schema)?, source.schema.id.as_str(), items.value(first), scope(first), streams.value(first)];
+        let stream = match connection
+            .prepare_cached(
+                "SELECT id FROM storage_sample_streams WHERE schema_key=?1 AND schema_id=?2 AND item=?3 AND scope IS ?4 AND stream=?5",
             )
+            .map_err(db)?
+            .query_row(identity, |row| row.get::<_, i64>(0))
+            .optional()
+            .map_err(db)?
+        {
+            Some(stream) => stream,
+            None => {
+                connection
+                    .prepare_cached("INSERT INTO storage_sample_streams(schema_key,schema_id,item,scope,stream) VALUES(?1,?2,?3,?4,?5)")
+                    .map_err(db)?
+                    .execute(identity)
+                    .map_err(db)?;
+                connection.last_insert_rowid()
+            }
+        };
+        let (start, through) = (integer(positions.value(first))?, integer(positions.value(end - 1))?);
+        // A Stream Appending Alone Extends Its Last Range, as No Other Position Lies Between Them.
+        let extended = connection
+            .prepare_cached("UPDATE storage_sample_ranges SET last=?2 WHERE stream=?3 AND last=?1-1")
+            .map_err(db)?
+            .execute(params![start, through, stream])
             .map_err(db)?;
+        if extended == 0 {
+            connection
+                .prepare_cached("INSERT INTO storage_sample_ranges VALUES(?1,?2,?3)")
+                .map_err(db)?
+                .execute(params![start, through, stream])
+                .map_err(db)?;
+        }
         first = end;
     }
     Ok(())
@@ -704,8 +724,9 @@ pub(super) fn list_identities(
     let sql = format!(
         "WITH identity_rows AS (
             SELECT position,kind,schema_key,schema_id,item,scope,stream FROM storage_rows
-            UNION ALL SELECT first,3,schema_key,schema_id,item,scope,stream FROM storage_sample_ranges r
-            WHERE NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=r.scope AND d.position>r.last AND d.position<=?2)
+            UNION ALL SELECT * FROM (SELECT (SELECT min(r.first) FROM storage_sample_ranges r WHERE r.stream=s.id
+              AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?2)) AS position,
+              3,schema_key,schema_id,item,scope,stream FROM storage_sample_streams s) WHERE position IS NOT NULL
          ) SELECT schema_key,scope,item,stream,position FROM identity_rows WHERE position IN
          (SELECT MIN(position) FROM identity_rows WHERE kind=?1 AND position<=?2
           AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=identity_rows.position AND d.deleted_at<=?2)

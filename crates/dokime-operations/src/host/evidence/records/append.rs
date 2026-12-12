@@ -49,7 +49,7 @@ pub async fn handle(resources: &Resources, mut request: RecordsAppendRequest) ->
             request.execution = resources.execution.clone();
         }
         resources.check_action_scope(&request.execution, ID)?;
-        return append(resources, request);
+        return append(resources, request).await;
     }
     if !request.execution.is_empty() {
         resources.check_scope(&request.execution)?;
@@ -63,7 +63,7 @@ pub async fn handle(resources: &Resources, mut request: RecordsAppendRequest) ->
         target.execution = execution.clone();
         let mut request = request.clone();
         request.execution = execution.clone();
-        let response = append(&target, request)?;
+        let response = append(&target, request).await?;
         first.get_or_insert(response);
     }
     Ok(first.expect("Capturing Executions Are Nonempty"))
@@ -71,16 +71,18 @@ pub async fn handle(resources: &Resources, mut request: RecordsAppendRequest) ->
 
 /* === Private Functions === */
 
-fn append(resources: &Resources, request: RecordsAppendRequest) -> Result<RecordsAppendResponse> {
+async fn append(resources: &Resources, request: RecordsAppendRequest) -> Result<RecordsAppendResponse> {
     let source = request.source_at.as_ref().map(crate::resources::timestamp_ns).transpose()?;
-    let (position, receipt) = resources.evidence_requested(
-        ID,
-        &request.request_id,
-        &request.encode_to_vec(),
-        &format!("record:{}", request.kind),
-        request.encode_to_vec(),
-        source,
-    )?;
+    let (position, receipt) = resources
+        .evidence_requested(
+            ID,
+            &request.request_id,
+            &request.encode_to_vec(),
+            &format!("record:{}", request.kind),
+            request.encode_to_vec(),
+            source,
+        )
+        .await?;
     let ordinal = resources.store.evidence_ordinal(&resources.execution, position)?;
     Ok(RecordsAppendResponse { ordinal, receipt: Some(receipt) })
 }

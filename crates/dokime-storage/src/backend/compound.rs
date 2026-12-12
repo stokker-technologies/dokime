@@ -16,7 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::BTreeSet, result, slice};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    result, slice,
+};
 
 // Third Party Imports
 use harmos_query::{
@@ -184,8 +187,9 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
     if source.kind == ColumnKind::Stream {
         let mut ranges = connection
             .prepare(
-                "SELECT first,last FROM storage_sample_ranges r WHERE schema_key=?1 AND first<=?3 AND last>=?2
-            AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=r.scope AND d.position>r.last AND d.position<=?4)",
+                "SELECT r.first,r.last FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+            AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2
+            AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?4)",
             )
             .map_err(db)?;
         let ranges = ranges
@@ -216,31 +220,68 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
     let tx = state.connection.transaction().map_err(db)?;
     tx.execute_batch("CREATE TEMP TABLE reclaim_rows(position INTEGER PRIMARY KEY);
         INSERT INTO reclaim_rows SELECT r.position FROM storage_rows r JOIN storage_row_deletions d USING(position)
-        WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.position>=r.position AND c.position<d.deleted_at AND (c.scope IS NULL OR c.scope=r.scope));
-        DELETE FROM storage_index_entries WHERE position IN(SELECT position FROM reclaim_rows);
+        WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.position>=r.position AND c.position<d.deleted_at AND (c.scope IS NULL OR c.scope=r.scope));").map_err(db)?;
+    // Only the Spans Freed Now Can Leave a Chunk Unreferenced, So Reads Releasing Snapshots Never Sweep Every Chunk.
+    let mut freed = {
+        let mut query = tx
+            .prepare(
+                "SELECT schema_key,position,position FROM storage_rows WHERE kind=3 AND position IN(SELECT position FROM reclaim_rows)",
+            )
+            .map_err(db)?;
+        query.query_map([], span).map_err(db)?.collect::<result::Result<Vec<_>, _>>().map_err(db)?
+    };
+    // A Deletion Marker Outlives Its Row Only Until Reclaim, So Each Close Visits Pending Deletions Alone.
+    tx.execute_batch(
+        "DELETE FROM storage_index_entries WHERE position IN(SELECT position FROM reclaim_rows);
         DELETE FROM storage_rows WHERE position IN(SELECT position FROM reclaim_rows);
-        DROP TABLE reclaim_rows;").map_err(db)?;
-    tx.execute(
-        "DELETE FROM storage_sample_ranges AS r WHERE EXISTS(SELECT 1 FROM storage_scope_deletions d
-        WHERE d.scope=r.scope AND d.position>r.last AND NOT EXISTS(SELECT 1 FROM storage_retained_cuts c
-        WHERE c.position>=r.first AND c.position<d.position AND (c.scope IS NULL OR c.scope=r.scope)))",
-        [],
+        DELETE FROM storage_row_deletions WHERE position IN(SELECT position FROM reclaim_rows);
+        DROP TABLE reclaim_rows;",
     )
     .map_err(db)?;
-    // Only Streams Keep Arrow Chunks; One Is Reclaimed Once No Visible Sample Range Covers It.
-    let chunks = {
-        let mut query = tx.prepare("SELECT id,source,first,last FROM arrow_chunks").map_err(db)?;
-        query
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, unsigned(row, 2)?, unsigned(row, 3)?)))
+    {
+        let mut query = tx
+            .prepare(
+                "DELETE FROM storage_sample_ranges WHERE first IN(SELECT r.first FROM storage_scope_deletions d
+                JOIN storage_sample_streams s ON s.scope=d.scope JOIN storage_sample_ranges r ON r.stream=s.id AND r.last<d.position
+                WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c
+                WHERE c.position>=r.first AND c.position<d.position AND (c.scope IS NULL OR c.scope=s.scope)))
+                RETURNING stream,first,last",
+            )
+            .map_err(db)?;
+        let ranges = query
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, unsigned(row, 1)?, unsigned(row, 2)?)))
             .map_err(db)?
             .collect::<result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        let mut schema = tx.prepare_cached("SELECT schema_key FROM storage_sample_streams WHERE id=?1").map_err(db)?;
+        for (stream, first, last) in ranges {
+            freed.push((schema.query_row([stream], |row| row.get(0)).map_err(db)?, first, last));
+        }
+    }
+    // Only Streams Keep Arrow Chunks; One Is Reclaimed Once No Visible Sample Range Covers It.
+    let mut candidates = BTreeMap::new();
+    for (schema, first, last) in &freed {
+        let mut query = tx.prepare_cached("SELECT id,source,first,last FROM arrow_chunks WHERE last>=?1 AND first<=?2").map_err(db)?;
+        let rows = query
+            .query_map(params![integer(*first)?, integer(*last)?], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, unsigned(row, 2)?, unsigned(row, 3)?))
+            })
             .map_err(db)?
-    };
-    for (id, source, first, last) in chunks {
-        let source: ColumnSource = decode(source.as_bytes())?;
+            .collect::<result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        for (id, source, first, last) in rows {
+            let source: ColumnSource = decode(source.as_bytes())?;
+            if &text(&source.schema)? == schema {
+                candidates.insert(id, (source, first, last));
+            }
+        }
+    }
+    let mut reclaimed = false;
+    for (id, (source, first, last)) in candidates {
         let referenced: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges WHERE schema_key=?1 AND first<=?3 AND last>=?2)",
+                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+                AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2)",
                 params![text(&source.schema)?, integer(first)?, integer(last)?],
                 |row| row.get(0),
             )
@@ -248,19 +289,24 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         if !referenced {
             tx.execute("DELETE FROM arrow_columns WHERE chunk=?1", [id]).map_err(db)?;
             tx.execute("DELETE FROM arrow_chunks WHERE id=?1", [id]).map_err(db)?;
+            reclaimed = true;
         }
     }
     // A Stream File Without Chunks Holds Only Reclaimed Bytes; It Is Deleted Once Its Catalog Row Is Gone.
-    let emptied = {
+    let emptied = if reclaimed {
         let mut query = tx
             .prepare("SELECT id FROM storage_stream_files f WHERE NOT EXISTS(SELECT 1 FROM arrow_chunks c WHERE c.file=f.id)")
             .map_err(db)?;
         query.query_map([], |row| row.get::<_, i64>(0)).map_err(db)?.collect::<result::Result<Vec<_>, _>>().map_err(db)?
+    } else {
+        Vec::new()
     };
     for file in &emptied {
+        tx.execute("DELETE FROM stream_previews WHERE file=?1", [file]).map_err(db)?;
         tx.execute("DELETE FROM storage_stream_files WHERE id=?1", [file]).map_err(db)?;
     }
-    if floor > 0 && oldest >= floor {
+    let prune = floor > state.pruned && oldest >= floor;
+    if prune {
         for table in ["projection_pages", "projection_changes", "projection_cuts", "projection_bucket_outputs", "projection_bucket_cuts"] {
             tx.execute(&format!("DELETE FROM {table} WHERE frontier<?1"), [integer(floor)?]).map_err(db)?;
         }
@@ -273,11 +319,19 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         }
     }
     tx.commit().map_err(db)?;
+    if prune {
+        state.pruned = floor;
+    }
     state.streams.remove(&emptied)?;
     files::reclaim(state)
 }
 
 /* === Private Functions === */
+
+/// A Freed Position Span of One Schema.
+fn span(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, u64, u64)> {
+    Ok((row.get(0)?, unsigned(row, 1)?, unsigned(row, 2)?))
+}
 
 fn delete_scope(connection: &Connection, position: &StorageCursor, scope: &Identifier) -> Result<()> {
     let active: bool = connection
@@ -323,7 +377,6 @@ fn delete_scope(connection: &Connection, position: &StorageCursor, scope: &Ident
 
 #[cfg(test)]
 mod tests {
-    use std::num::NonZeroUsize;
 
     use harmos_storage::{FileMetadata, StorageBackend, StoreHistory, execution::Execution};
 
@@ -339,16 +392,9 @@ mod tests {
             epoch: Identifier::new("epoch").unwrap(),
         };
         let directory = tempfile::tempdir().unwrap();
-        let backend = Backend::new(
-            directory.path().join("storage.sqlite3"),
-            history.clone(),
-            BackendSettings {
-                chunk_rows: NonZeroUsize::new(4).unwrap(),
-                chunk_bytes: NonZeroUsize::new(4096).unwrap(),
-            },
-            Execution::default(),
-        )
-        .unwrap();
+        let backend =
+            Backend::new(directory.path().join("storage.sqlite3"), history.clone(), BackendSettings::small(), Execution::default())
+                .unwrap();
         backend.create_session().await.unwrap();
         let scope = Scope::CycleSeal("cycle").identifier().unwrap();
         let metadata = FileMetadata {

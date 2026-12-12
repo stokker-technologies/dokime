@@ -53,22 +53,25 @@ pub async fn handle(resources: &Resources, request: ProgressSetRequest) -> Resul
         return Err(Error::Invalid("Set Progress: Keep Completed Progress Within Its Total".into()));
     }
     let now = resources.clock.now_ns();
-    let (saved, receipt) = resources.store.set_resource_value(
-        name,
-        "progress",
-        &request.expected_revision,
-        &request.request_id,
-        Evidence {
-            kind: "progress".into(),
-            step: resources.step.clone(),
-            payload: value.encode_to_vec(),
-            source_ns: now,
-            receipt_ns: now,
-            operation: resources.operation.clone(),
-            attempt: resources.attempt(),
-            ..Default::default()
-        },
-    )?;
+    let (saved, receipt) = resources
+        .store
+        .set_resource_value(
+            name,
+            "progress",
+            &request.expected_revision,
+            &request.request_id,
+            Evidence {
+                kind: "progress".into(),
+                step: resources.step.clone(),
+                payload: value.encode_to_vec(),
+                source_ns: now,
+                receipt_ns: now,
+                operation: resources.operation.clone(),
+                attempt: resources.attempt(),
+                ..Default::default()
+            },
+        )
+        .await?;
     Ok(ProgressSetResponse {
         value: Some(value),
         revision: saved.revision,

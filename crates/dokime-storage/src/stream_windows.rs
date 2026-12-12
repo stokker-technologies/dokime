@@ -19,14 +19,15 @@
 use std::num::NonZeroUsize;
 
 // Third Party Imports
-use arrow_array::{Array, BooleanArray, Int64Array, RecordBatch, StructArray, UInt64Array};
+use arrow_array::TimestampNanosecondArray;
+use arrow_array::{Array, BooleanArray, RecordBatch, StructArray, UInt64Array};
 use harmos_query::transform::{FieldPath, FieldPathExecution};
-use prost_reflect::{DynamicMessage, ReflectMessage, Value};
 
 // Local Imports
 use crate::telemetry::aggregates::{self, Numeric, Values};
-use crate::telemetry::previews::{Bucket, Point};
+use crate::telemetry::previews;
 use crate::{Error, Result, Store};
+use harmos_query::{OrderedSummary, Point};
 
 /* === Constants === */
 
@@ -67,7 +68,7 @@ pub struct NumericWindow<'a> {
 pub(crate) struct WindowBins {
     start_ns: i64,
     width: i128,
-    bins: Vec<Option<Bucket>>,
+    bins: Vec<Option<OrderedSummary>>,
 }
 
 #[derive(Clone, Debug)]
@@ -81,9 +82,6 @@ pub struct NumericBin {
     pub max_ns: i64,
     pub min: f64,
     pub max: f64,
-    pub mean: f64,
-    pub scaled_squares: f64,
-    pub scale: f64,
     pub first: f64,
     pub last: f64,
 }
@@ -114,7 +112,7 @@ impl Store {
             bins: NonZeroUsize::MIN,
         };
         if let Some(envelope) = self.envelope(window)? {
-            return Ok(envelope.bounds());
+            return Ok(previews::bounds(&envelope));
         }
         let mut bounds = None::<(i64, i64)>;
         self.numeric_values(window, |_, time, _| {
@@ -128,7 +126,7 @@ impl Store {
     pub(crate) fn numeric_batches(
         &self, window: NumericWindow<'_>, mut read: impl FnMut(&RecordBatch, &Numeric<'_>) -> Result<()>,
     ) -> Result<()> {
-        let path = FieldPath::from(format!("values.{}", window.field).as_str());
+        let path = FieldPath::from(format!("payload.{}", window.field).as_str());
         self.evaluated_batches(window, &[window.field.into()], |batch| {
             if let Ok(column) = aggregates::numeric(&batch, window.field) {
                 read(&batch, &column)?;
@@ -137,7 +135,7 @@ impl Store {
                 read(
                     &batch,
                     &Numeric {
-                        values: Values::Unsigned(&values),
+                        values: Values::Unsigned(values.into()),
                         nulls: flags.logical_nulls(),
                     },
                 )?;
@@ -176,20 +174,18 @@ impl WindowBins {
 
     /// Merge One Value Into Its Bin; Values Outside the Window Belong to No Bin.
     pub(crate) fn push(&mut self, position: u64, time: i64, value: f64) -> Result<()> {
-        let point = Point { time: time.into(), position, value };
+        let point = Point { time_ns: time, position, value };
         let index = usize::try_from((i128::from(time) - i128::from(self.start_ns)) / self.width).ok();
         match index.and_then(|index| self.bins.get_mut(index)) {
-            Some(Some(bin)) => bin.merge(Bucket::new(point)),
-            Some(empty) => {
-                *empty = Some(Bucket::new(point));
-                Ok(())
-            }
-            None => Ok(()),
+            Some(Some(bin)) => bin.push(point),
+            Some(empty) => *empty = Some(OrderedSummary::new(point)),
+            None => (),
         }
+        Ok(())
     }
 
     pub(crate) fn finish(self) -> Vec<NumericBin> {
-        self.bins.iter().flatten().map(Bucket::bin).collect()
+        self.bins.iter().flatten().map(previews::bin).collect()
     }
 }
 
@@ -199,9 +195,9 @@ impl WindowBins {
 pub(crate) fn visit(batch: &RecordBatch, column: &Numeric<'_>, mut read: impl FnMut(u64, i64, f64) -> Result<()>) -> Result<()> {
     let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("sample metadata differs"))?;
     let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
-    let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+    let times = metadata.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
     for row in (0..batch.num_rows()).filter(|row| column.valid(*row)) {
-        let value = match column.values {
+        let value = match &column.values {
             Values::Signed(values) => values[row] as f64,
             Values::Unsigned(values) => values[row] as f64,
             Values::Float(values) => values[row],
@@ -214,38 +210,5 @@ pub(crate) fn visit(batch: &RecordBatch, column: &Numeric<'_>, mut read: impl Fn
 }
 
 /* === Private Functions === */
-
-pub(crate) fn indexed_fields(row: &DynamicMessage, prefix: &str) -> Vec<(String, Option<f64>, Option<String>)> {
-    let mut values = Vec::new();
-    for field in row.descriptor().fields() {
-        if field.is_list() || field.is_map() {
-            continue;
-        }
-        let path = if prefix.is_empty() { field.name().to_owned() } else { format!("{prefix}.{}", field.name()) };
-        let value = row.get_field(&field);
-        if let Value::Message(message) = value.as_ref() {
-            values.extend(indexed_fields(message, &path));
-            continue;
-        }
-        let number = match value.as_ref() {
-            Value::F64(value) => Some(*value),
-            Value::F32(value) => Some(*value as f64),
-            Value::I64(value) => Some(*value as f64),
-            Value::U64(value) => Some(*value as f64),
-            Value::I32(value) => Some(*value as f64),
-            Value::U32(value) => Some(*value as f64),
-            Value::Bool(value) => Some(u8::from(*value) as f64),
-            _ => None,
-        }
-        .filter(|value| value.is_finite());
-        let label = match value.as_ref() {
-            Value::String(value) => Some(value.clone()),
-            Value::EnumNumber(value) => Some(value.to_string()),
-            _ => None,
-        };
-        values.push((path, number, label));
-    }
-    values
-}
 
 /* === Tests === */

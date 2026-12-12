@@ -43,11 +43,11 @@ const DIRECTORY: &str = "telemetry";
 /* === Structs === */
 
 /// The Writer's Open Stream Files and the Checkpoints Their Uncommitted Appends Roll Back To.
-#[derive(Default)]
 pub(super) struct Files {
     root: PathBuf,
     open: HashMap<i64, Writer>,
     touched: HashMap<i64, Checkpoint>,
+    previews: super::previews::Previews,
 }
 
 /* === Enums === */
@@ -61,11 +61,23 @@ impl Files {
         &self.root
     }
 
-    pub(super) fn new(database: &Path) -> Self {
+    pub(super) fn new(database: &Path, history: harmos_storage::StoreHistory, settings: super::BackendSettings) -> Self {
         Self {
             root: database.parent().map(|parent| parent.join(DIRECTORY)).unwrap_or_default(),
-            ..Default::default()
+            open: HashMap::new(),
+            touched: HashMap::new(),
+            previews: super::previews::Previews::new(history, settings.previews, settings.preview_interval, settings.chunk_rows.get()),
         }
+    }
+
+    /// Advance a Sample File's Previews by a Chunk of This Write.
+    pub(super) fn advance_previews(&mut self, connection: &Connection, file: i64, batch: &RecordBatch, last: u64) -> Result<()> {
+        self.previews.advance(connection, &self.root, file, batch, last)
+    }
+
+    /// The Stream File of a Source in This Scope, Created on First Use.
+    pub(super) fn file(&mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef) -> Result<i64> {
+        self.open(connection, source, scope, schema)
     }
 
     /// Append One Encoded Batch to Its Source's File in This Scope, Creating the File on First Use.
@@ -101,6 +113,7 @@ impl Files {
     /// Settle a Write's Appends: After a Commit They Join Each File's Committed Prefix; After a Failure Each File Is
     /// Truncated Back to It, So the Next Append Follows Committed Bytes.
     pub(super) fn settle(&mut self, committed: bool) {
+        self.previews.settle(committed);
         if committed {
             self.touched.clear();
             return;
@@ -115,6 +128,7 @@ impl Files {
 
     /// Delete the Files of Every Stream Whose Chunks Were All Reclaimed, After Their Catalog Rows Committed.
     pub(super) fn remove(&mut self, files: &[i64]) -> Result<()> {
+        self.previews.forget(files);
         for file in files {
             self.open.remove(file);
             let path = path(&self.root, *file);

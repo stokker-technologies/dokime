@@ -63,8 +63,9 @@ pub async fn handle(resources: &Resources, request: DocumentsAppendPartsRequest)
     if document.encoded_len() > resources.context.settings.message_bytes {
         return Err(Error::Bound("Append Document Parts: Keep the Document Within the Configured Message Bound".into()));
     }
-    let (_, receipt) =
-        resources.evidence_requested(ID, &request.request_id, &request.encode_to_vec(), "document:part", request.encode_to_vec(), None)?;
+    let (_, receipt) = resources
+        .evidence_requested(ID, &request.request_id, &request.encode_to_vec(), "document:part", request.encode_to_vec(), None)
+        .await?;
     Ok(DocumentsAppendPartsResponse { receipt: Some(receipt) })
 }
 

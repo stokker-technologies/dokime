@@ -34,11 +34,11 @@ use serde::{Deserialize, Serialize};
 use crate::scalar::{self, ScalarValue};
 use crate::stream_windows::{self, WindowBins};
 use crate::telemetry::aggregates::{NumericSummary, Ranked};
-use crate::telemetry::previews::Bucket;
-use crate::telemetry::summary::{Grid, Running};
+use crate::telemetry::previews;
 use crate::{Error, NumericBin, NumericWindow, Result, Store};
 use dokime_protocol::model::Downsample;
 use dokime_protocol::model::Value;
+use harmos_query::{Grid, Totals};
 
 use dokime_protocol::host::plots::NullableNumber;
 use dokime_protocol::host::plots::PlotBoxSummary;
@@ -147,7 +147,7 @@ impl Store {
         Ok((column, summary, count))
     }
     fn boolean_window(&self, window: NumericWindow<'_>) -> Result<bool> {
-        let field = FieldPath::from(format!("values.{}", window.field).as_str());
+        let field = FieldPath::from(format!("payload.{}", window.field).as_str());
         if !self.has_projection(window)? {
             let codec = self.codec(&*self.reader()?, window.execution, window.stream)?;
             return Ok(field.field(codec.schema.as_ref())?.data_type() == &DataType::Boolean);
@@ -203,25 +203,25 @@ impl Store {
     fn selected(&self, window: NumericWindow<'_>, bins: bool, histogram: bool) -> Result<Selected> {
         if let Some(mut envelope) = self.envelope(window)? {
             if bins {
-                envelope.fit(window.bins.get())?;
+                envelope.fit(window.bins.get(), &mut || Ok(()))?;
             }
             return Ok(Selected {
-                moments: envelope.summary.finish()?,
+                moments: NumericSummary::of(envelope.totals())?,
                 median: self.sealed_ranks(window)?.map(|ranks| ranks.median),
-                bins: if bins { envelope.buckets.values().map(Bucket::bin).collect() } else { Vec::new() },
-                grid: histogram.then_some(envelope.histogram),
+                bins: if bins { envelope.buckets().map(previews::bin).collect() } else { Vec::new() },
+                grid: if histogram { envelope.grid().cloned() } else { None },
             });
         }
         let settings = self.storage_settings();
-        let mut running = Running::default();
+        let (mut totals, mut next) = (Totals::default(), 0);
         let mut ranked = Ranked::new(settings.query_bytes.get());
         let mut display = bins.then(|| WindowBins::new(&window)).transpose()?;
         let mut grid = histogram.then(|| Grid::new(settings.previews.histogram_bins.get()));
         self.numeric_batches(window, |batch, column| {
-            running.extend(&column.values, |row| column.valid(row));
+            column.total(&mut totals, &mut next);
             ranked.extend(&column.values, |row| column.valid(row))?;
             if let Some(grid) = &mut grid {
-                grid.extend(&column.values, |row| column.valid(row));
+                column.each(|value| grid.push(value.float()));
             }
             match &mut display {
                 Some(display) => stream_windows::visit(batch, column, |position, time, value| display.push(position, time, value)),
@@ -229,7 +229,7 @@ impl Store {
             }
         })?;
         Ok(Selected {
-            moments: running.finish()?,
+            moments: NumericSummary::of(&totals)?,
             median: Some(ranked.finish(&[Aggregate::Median])?.remove(0)),
             bins: display.map_or_else(Vec::new, WindowBins::finish),
             grid,
@@ -252,10 +252,7 @@ impl Store {
             *ranked = self.reader()?.query_row("SELECT payload FROM administration WHERE id=?1", [&key], |row| row.get(0)).optional()?;
         }
         if ranked.is_none() {
-            // One Pass Over the Whole Field Gains Nothing From Retaining Its Source Blocks for Later Readers.
-            let mut reader = self.clone();
-            reader.sample_reads = None;
-            let (median, percentiles) = reader.numeric_order_statistics(window, &[5, 95, 99])?;
+            let (median, percentiles) = self.numeric_order_statistics(window, &[5, 95, 99])?;
             *ranked = Some(postcard::to_allocvec(&Ranks { median, percentiles })?);
         }
         Ok(Some(postcard::from_bytes(ranked.as_deref().unwrap_or_default())?))
@@ -291,7 +288,7 @@ impl Store {
         let envelope = self.envelope(*window)?;
         let sealed = if envelope.is_some() { self.sealed_ranks(*window)? } else { None };
         let estimate =
-            |percentile: u8| envelope.as_ref().and_then(|envelope| envelope.histogram.percentile(percentile)).map(ScalarValue::Float);
+            |percentile: u8| envelope.as_ref().and_then(|envelope| envelope.grid()?.percentile(percentile)).map(ScalarValue::Float);
         let (median, ranks) = match (sealed, estimate(50)) {
             (Some(ranks), _) => (ranks.median, ranks.percentiles),
             (None, Some(median)) => (
@@ -335,11 +332,11 @@ impl Store {
     /// Box Summary, From One Pass; Only a Window Beyond the Query Budget Is Read Again for Its Whiskers.
     pub fn box_window(&self, window: NumericWindow<'_>, maximum_outliers: usize) -> Result<PlotBoxSummary> {
         let budget = self.storage_settings().query_bytes.get() / 2;
-        let mut running = Running::default();
+        let (mut totals, mut next) = (Totals::default(), 0);
         let mut ranked = Ranked::new(budget);
         let mut kept = Some(Vec::new());
         self.numeric_batches(window, |batch, column| {
-            running.extend(&column.values, |row| column.valid(row));
+            column.total(&mut totals, &mut next);
             stream_windows::visit(batch, column, |_, _, value| {
                 if let Some(values) = &mut kept {
                     values.push(value);
@@ -350,7 +347,7 @@ impl Store {
                 ranked.push(&ScalarValue::Float(value))
             })
         })?;
-        let summary = running.finish()?;
+        let summary = NumericSummary::of(&totals)?;
         let quartiles = ranked.finish(&[Aggregate::Percentile(25), Aggregate::Median, Aggregate::Percentile(75)])?;
         let [ScalarValue::Float(q1), ScalarValue::Float(median), ScalarValue::Float(q3)] = quartiles[..] else {
             return Ok(Default::default());

@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod administration;
+mod attached;
 mod backend;
 mod client_reads;
 mod content;
@@ -31,6 +32,7 @@ mod plot_kinds;
 mod plot_selection;
 mod plot_windows;
 mod query;
+mod records;
 mod report;
 mod resource_values;
 mod scalar;
@@ -40,6 +42,7 @@ mod telemetry;
 
 /* === Re-Exports === */
 
+pub use attached::Attached;
 pub use backend::{Backend, BackendLease};
 pub use client_reads::EvidenceOwner;
 pub use content::{ArchivedContent, ArchivedNativeFile, CONTENT_CHUNK_BYTES, StoredArtifact};

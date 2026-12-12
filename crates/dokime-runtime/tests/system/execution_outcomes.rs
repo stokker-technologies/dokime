@@ -34,7 +34,6 @@ use dokime_runtime::Host;
 use dokime_runtime::PluginProcess;
 use dokime_storage::Execution;
 use dokime_storage::OutcomeCounts;
-use dokime_storage::Store;
 use std::error::Error;
 use tonic::transport::Endpoint;
 
@@ -110,7 +109,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
                     ..Default::default()
                 })),
             };
-            let store = Store::open(root.path())?;
+            let store = host.store();
             store.create(&Execution {
                 identifier: "declared".into(),
                 cycle: cycle_identifier.clone(),
@@ -122,7 +121,7 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
                 }),
                 ..Default::default()
             })?;
-            store.close("declared", Termination::Completed, declared.clone())?;
+            store.close("declared", Termination::Completed, declared.clone()).await?;
             store.seal("declared", Default::default())?;
             let mut outcomes = result.executions.iter().map(|snapshot| snapshot.execution.outcome.as_ref().unwrap()).collect::<Vec<_>>();
             outcomes.push(&declared);
@@ -144,7 +143,6 @@ fn execution_outcomes() -> Result<(), Box<dyn Error>> {
                     verdict: Some(ResultStatus::Passed)
                 }
             );
-            drop(store);
             assert_eq!(OutcomeCounts::from_outcomes([&declared]).verdict, None);
             assert_eq!(OutcomeCounts::from_outcomes([result.executions[1].execution.outcome.as_ref().unwrap()]).verdict, None);
             assert_eq!(OutcomeCounts::from_outcomes([]).verdict, None);

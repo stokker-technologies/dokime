@@ -104,7 +104,7 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
     super::support::run(Box::pin(async {
         // Admit a Frozen Import and Cycle Without Any Plugin Fixture.
         let root = super::support::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, attached) = Store::open_attached(root.path()).await?;
         store.create(&Execution {
             identifier: "evidence".into(),
             cycle: "cycle".into(),
@@ -113,6 +113,8 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             }),
             ..Default::default()
         })?;
+        drop(store);
+        attached.close().await?;
         let mut cycle = CycleSummary {
             cycle_id: "cycle".into(),
             ..Default::default()
@@ -125,6 +127,7 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
         )
         .await?;
         server.host().save_cycle(&cycle).await?;
+        let store = server.host().store();
         let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
         let client = Client::from_channel(channel, super::support::client_settings())?;
         let execution = AnnotationOwner {
@@ -207,7 +210,7 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
             .await?;
 
         // Closing the Execution Refuses New Writes and Preserves Original Admission Replay.
-        store.seal_unstarted("evidence", Default::default())?;
+        store.seal_unstarted("evidence", Default::default()).await?;
         let replay = client
             .evidence
             .notes
@@ -284,7 +287,6 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
         assert!(notes.iter().any(|saved| repaired.note.as_ref() == Some(saved)));
         drop(client);
         server.close().await?;
-        drop(store);
 
         // Reopen the Native History Without Any SQL Note Table.
         let server = dokime_runtime::services::serve(

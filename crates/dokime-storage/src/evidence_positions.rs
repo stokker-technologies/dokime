@@ -44,6 +44,15 @@ impl Store {
         resolve(&*self.reader()?, at)
     }
 
+    /// The Position Through an Execution's Last Saved Fact or Sample: a Settled Execution Reads at One Stable Cut,
+    /// However Far the Shared Sequence Moves On.
+    pub fn execution_evidence_position(&self, execution: &str) -> Result<Position> {
+        let connection = self.reader()?;
+        let mut position = resolve(&connection, None)?;
+        position.sequence = position.sequence.min(self.readable_position(&connection, execution)?);
+        Ok(position)
+    }
+
     /// The Current Evidence Position, Read Without Issuing It.
     pub fn current_evidence_position(&self) -> Result<Position> {
         resolve(&*self.reader()?, None)
@@ -54,13 +63,13 @@ impl Store {
 
 /* === Private Functions === */
 
+/// The Storage Position Every Execution's Facts Share, Saved Through the Backend's Last Commit.
 fn resolve(connection: &rusqlite::Connection, at: Option<&Position>) -> Result<Position> {
     let bytes: Vec<u8> =
         connection.query_row("SELECT payload FROM administration WHERE id='evidence-read-history'", [], |row| row.get(0))?;
     let history = History::decode(bytes.as_slice())?;
-    let frontier: i64 =
-        connection.query_row("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name='evidence'),0)", [], |row| row.get(0))?;
-    let sequence = u64::try_from(frontier).map_err(|_| Error::Invalid("Read Records: Restore Valid Evidence Sequencing".into()))?;
+    let saved: String = connection.query_row("SELECT value FROM storage_meta WHERE name='saved'", [], |row| row.get(0))?;
+    let sequence = saved.parse::<u64>().map_err(|_| Error::Invalid("Read Records: Restore Valid Storage Sequencing".into()))?;
     if let Some(at) = at {
         if at.history.as_ref() != Some(&history) || at.sequence > sequence {
             return Err(Error::Invalid("Read Records: Use a Returned Position; Resynchronize After History Deletion".into()));

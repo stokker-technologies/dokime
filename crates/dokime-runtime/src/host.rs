@@ -429,6 +429,10 @@ impl Host {
     pub fn now_ns(&self) -> i64 {
         self.settings.clock.now_ns()
     }
+    /// The Storage This Host Saves Through; Imports Write Through It Rather Than a Second Handle.
+    pub fn store(&self) -> &Store {
+        &self.store
+    }
     pub fn execution(&self, identifier: &str) -> Result<ExecutionSnapshot> {
         Ok(self.store.read(identifier)?)
     }
@@ -438,7 +442,8 @@ impl Host {
     /// Replace a Cycle's Saved Summary Through Native Storage.
     pub async fn save_cycle(&self, cycle: &dokime_protocol::host::CycleSummary) -> Result<()> {
         let context = self.executions.context("Save Cycle")?;
-        Ok(dokime_operations::host::cycles::stored::save(&context, cycle).await?)
+        dokime_operations::host::cycles::stored::save(&context, cycle).await?;
+        Ok(())
     }
     pub fn cycle_counts(&self, cycle: &str) -> Result<OutcomeCounts> {
         let outcomes = self.store.cycle_outcomes(cycle)?;
@@ -468,16 +473,15 @@ impl Host {
     pub fn signal_change(&self) {
         self.changed.send_modify(|revision| *revision += 1);
     }
-    pub fn record_answer(&self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse) -> Result<Receipt> {
-        self.prompts.record_answer(execution, request_id, fingerprint, answer)
+    pub async fn record_answer(
+        &self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse,
+    ) -> Result<Receipt> {
+        self.prompts.record_answer(execution, request_id, fingerprint, answer).await
     }
     pub async fn shutdown(&self) -> Result<()> {
         let mut result = self.executions.shutdown().await;
         if let Err(error) = self.prompts.shutdown() {
             result = Err(error);
-        }
-        if let Err(error) = self.store.shutdown_samples().await {
-            result = Err(error.into());
         }
         if let Some(assembly) = &self.assembly {
             if let Err(source) = assembly.runtime.stop_with_timeout(assembly.close_timeout).await {

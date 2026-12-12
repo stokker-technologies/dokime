@@ -160,16 +160,19 @@ impl Instance for ScopeProbe {
 
                 // Seed Exact Evidence for This Execution Before Testing Reads
                 probe.store.open_stream(&step.execution, "scope_fixture.probe.samples")?;
-                probe.store.sample(
-                    &step.execution,
-                    Sample {
-                        stream: "scope_fixture.probe.samples".into(),
-                        source_ns: 0,
-                        sequence: 1,
-                        row: Position { history: None, sequence: u64::MAX }.encode_to_vec(),
-                        ..Default::default()
-                    },
-                )?;
+                probe
+                    .store
+                    .append_samples(
+                        &step.execution,
+                        &[Sample {
+                            stream: "scope_fixture.probe.samples".into(),
+                            source_ns: 0,
+                            sequence: 1,
+                            row: Position { history: None, sequence: u64::MAX }.encode_to_vec(),
+                            ..Default::default()
+                        }],
+                    )
+                    .await?;
                 probe.store.close_streams(&step.execution)?;
                 let file = probe.file.lock().unwrap().clone().ok_or("Publish Scope Probe File Before Execution")?;
                 let mut cases = Vec::new();
@@ -406,9 +409,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Freeze the Plugin's Lifecycle Contracts and Product Contributions
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let store = Store::open(root.path())?;
+            let (store, attached) = Store::open_attached(root.path()).await?;
             store.create(&Execution {
                 identifier: "foreign-execution".into(),
                 cycle: "foreign-cycle".into(),
@@ -418,8 +419,10 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                 ..Default::default()
             })?;
             store.close_streams("foreign-execution")?;
-            store.close("foreign-execution", Termination::Completed, ExecutionOutcome::default())?;
+            store.close("foreign-execution", Termination::Completed, ExecutionOutcome::default()).await?;
             store.seal("foreign-execution", Default::default())?;
+            drop(store);
+            attached.close().await?;
             let types = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET)?;
             let mut operations = Vec::new();
             for (id, request, response) in [
@@ -461,8 +464,9 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                 }],
             };
             // Read Required Contracts from the Active Host Registration
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
-            let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
+            // The Probe Seeds Its Samples Through the Host's Own Storage Writer.
+            let server = services::serve("127.0.0.1:0".parse()?, root.path(), support::settings(), support::service_settings()).await?;
+            let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let mut host_contracts = Vec::new();
             let required_operations = [
@@ -525,7 +529,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
                     declarations: Some(catalog),
                     started_at: Some(Timestamp::default()),
                 },
-                store,
+                store: server.host().store().clone(),
                 file: file.clone(),
                 observations: observations.clone(),
             };
@@ -589,7 +593,7 @@ fn harmonized_plugin_calls_retain_trusted_execution_scope() -> Result<(), Box<dy
             for (operation, expected_refusal, refused) in results {
                 assert_eq!(refused, expected_refusal, "{operation}: Expected Refusal {expected_refusal}");
             }
-            process.close().await?;
+            server.close().await?;
             stop.send(()).map_err(|_| "Stop Scope Probe: Listener Already Closed")?;
             provider.await??;
             Ok::<(), Box<dyn Error>>(())

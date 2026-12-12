@@ -21,40 +21,34 @@ use std::io::{self, Write};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::atomic::AtomicU64;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
     result, slice,
-    sync::{Arc, Mutex, MutexGuard, TryLockError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, TryLockError},
 };
 
 // Third Party Imports
-use harmos_protocol::model::Declarations;
 use harmos_protocol::model::History;
 use harmos_protocol::model::Position;
 use harmos_protocol::model::Receipt;
+use harmos_storage::{StorageCursor, StorageManager};
 use prost::Message;
-use prost_reflect::DescriptorPool;
-use prost_reflect::DynamicMessage;
 use prost_types::Timestamp;
-use rusqlite::Transaction;
 use rusqlite::TransactionBehavior;
-use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, params_from_iter, types::ValueRef};
+use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, types::ValueRef};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch::{self, Receiver, Sender};
 use uuid::Uuid;
 
 // Local Imports
 use crate::telemetry::aggregates::SummaryReads;
-use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, Sample, StatisticsRead, storage_defaults};
-use crate::{StorageSettings, expressions, frozen, stream_windows, telemetry};
+use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
+use crate::{StorageSettings, expressions, frozen, records, telemetry};
 use dokime_protocol::host::ExecutionOutcome;
-use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::execution_outcome;
-use dokime_protocol::model::RecordContracts;
 use dokime_protocol::model::Termination;
 use dokime_protocol::model::origin;
 
@@ -66,11 +60,13 @@ pub(crate) const DATABASE: &str = "storage.sqlite3";
 const SPILL: &str = "spill";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 8;
+pub(crate) const FORMAT_VERSION: i32 = 9;
 /// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
+/// Bytes a WAL Keeps After a Checkpoint; Without It a Burst of Writes Leaves a WAL That Size Until Close Checkpoints It.
+pub(crate) const WAL_LIMIT: u64 = 64 << 20;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 /// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
@@ -89,26 +85,34 @@ pub(crate) type RankCache = HashMap<String, Arc<Mutex<Option<Vec<u8>>>>>;
 #[derive(Clone)]
 pub struct Store {
     connection: Arc<Mutex<Connection>>,
+    /// The Harmos Writer Every Fact and Sample Goes Through, Attached Once the Host Composes Storage.
+    storage: Arc<OnceLock<StorageManager>>,
+    /// The Runtime Storage Was Attached On; Synchronous Reads Outside Any Runtime Wait on It.
+    runtime: Arc<OnceLock<tokio::runtime::Handle>>,
+    /// Serializes Request Replay Checks and Resource Revisions With the Writes They Admit.
+    pub(crate) requests: Arc<tokio::sync::Mutex<()>>,
     /// Read-Only Connections, So Reads Never Queue Behind a Writer Waiting on the Shared Database; None in Read Sessions.
     readers: Option<Arc<[Mutex<Connection>]>>,
     pub(crate) database: Arc<PathBuf>,
     pub(crate) snapshot_pins: Arc<Mutex<BTreeMap<String, usize>>>,
     pub(crate) projection: Arc<Mutex<Option<expressions::Projection>>>,
-    pub(crate) telemetry: Arc<Mutex<telemetry::Telemetry>>,
-    pub(crate) intake: Arc<Mutex<telemetry::Intake>>,
     pub(crate) settings: StorageSettings,
     /// Stream Codecs by Execution and Stream; Their Short Lock Never Waits for a Flush.
     pub(crate) codecs: Arc<Mutex<telemetry::Codecs>>,
+    /// Where Each Open Execution Stream's Samples Go, Resolved on Its First Sample.
+    pub(crate) targets: Arc<Mutex<telemetry::samples::Targets>>,
+    /// Samples Admitted but Not Yet Saved, in Position Order.
+    pub(crate) admitted: Arc<Mutex<Vec<telemetry::samples::Admitted>>>,
+    /// The Last Saved Position Each Source of an Execution Published in This Process, Until the Execution Closes.
+    pub(crate) published: Arc<Mutex<BTreeMap<String, BTreeMap<String, u64>>>>,
+    /// Names This Process's Sample Appends, So a Mutation Never Repeats Another Process's.
+    pub(crate) session: Arc<str>,
+    pub(crate) mutations: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) identity: Arc<str>,
     pub(crate) cancelled: Option<Arc<AtomicBool>>,
 
     /// Numeric Results Belong to One Finite Read and Its Nested Readers, Never the Host Store.
     pub(crate) summaries: Option<Arc<Mutex<SummaryReads>>>,
-
-    pub(crate) sample_reads: Option<Arc<telemetry::SampleReads>>,
-    /// SQLite Steps Spent Reading Records, Shared With Read Sessions So Bounded Reads Can Be Proven.
-    pub(crate) evidence_steps: Arc<AtomicU64>,
-    pub(crate) live_samples: Option<Arc<telemetry::LiveSamples>>,
 
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
     /// Sealed Ranks Cover Immutable Values, So Unlike Summaries the Host Store Shares Them.
@@ -116,15 +120,11 @@ pub struct Store {
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
-    /// Every Change, Sample Admissions and Flushes Included.
+    /// Every Change, Saved Samples Included.
     pub(crate) changed: Sender<u64>,
     /// Evidence and Lifecycle Changes; Samples Never Signal It.
     pub(crate) evidence: Sender<u64>,
     pub(crate) tally: Sender<Tally>,
-
-    /// Parks This Store's Flush Syncs While a Story Holds It; Other Stores Never Pass It.
-    #[cfg(test)]
-    pub(crate) sync_gate: Arc<telemetry::SyncGate>,
 }
 
 /// Evidence Rows by Kind and Saved Samples, Kept as They Commit So Counting Them Never Reads the Store.
@@ -146,21 +146,20 @@ pub struct ReadCancellation {
 /* === Implementations === */
 
 impl Tally {
-    /// Count One Execution's Rows, or Every Row, Through the Kind Index and the Telemetry Catalog.
+    /// Count One Execution's Rows, or Every Row, Through the Kind Index and the Sample Chunk Catalog.
     pub(crate) fn read(connection: &Connection, execution: Option<&str>) -> Result<Self> {
-        let (kinds, samples) = match execution {
-            Some(_) => (
-                "SELECT kind,COUNT(*) FROM evidence WHERE execution=?1 GROUP BY kind",
-                "SELECT COALESCE(SUM(b.rows),0) FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1",
-            ),
-            None => ("SELECT kind,COUNT(*) FROM evidence GROUP BY kind", "SELECT COALESCE(SUM(rows),0) FROM telemetry_batches"),
-        };
-        let mut statement = connection.prepare(kinds)?;
-        let kinds = statement
-            .query_map(params_from_iter(execution), |row| Ok((row.get(0)?, row.get::<_, i64>(1)? as u64)))?
-            .collect::<result::Result<_, _>>()?;
-        let samples = connection.query_row(samples, params_from_iter(execution), |row| row.get::<_, i64>(0))? as u64;
-        Ok(Self { kinds, samples })
+        let samples = match execution {
+            Some(execution) => connection.query_row(
+                "SELECT COALESCE(SUM(c.rows),0) FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1",
+                [records::scope(execution)?.as_str()],
+                |row| row.get::<_, i64>(0),
+            )?,
+            None => connection.query_row("SELECT COALESCE(SUM(rows),0) FROM arrow_chunks", [], |row| row.get::<_, i64>(0))?,
+        } as u64;
+        Ok(Self {
+            kinds: records::counts(connection, execution)?,
+            samples,
+        })
     }
     pub(crate) fn remove(&mut self, removed: &Self) {
         for (kind, count) in &removed.kinds {
@@ -188,8 +187,9 @@ impl Store {
         Self::open_with(root, storage_defaults())
     }
     pub fn open_with(root: &Path, settings: StorageSettings) -> Result<Self> {
-        let telemetry = telemetry::Telemetry::new(&settings)?;
-        let intake = telemetry::Intake::new(settings);
+        if settings.previews.bucket_interval.is_zero() || settings.previews.bucket_interval.as_nanos() > i128::MAX as u128 {
+            return Err(Error::Data("set a positive representable preview bucket interval"));
+        }
         fs::create_dir_all(root)?;
         let database = root.join(DATABASE);
         let exists = database.exists();
@@ -212,26 +212,16 @@ impl Store {
             // One Transaction Creates the Schema and Stamps the Identity, So a Crash Never Leaves a Stamped, Partial Root.
             connection.execute_batch(&format!("BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
-                CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL, case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
+                CREATE TABLE executions(id TEXT PRIMARY KEY, cycle TEXT NOT NULL, state INTEGER NOT NULL, payload BLOB NOT NULL, seal BLOB NOT NULL, through INTEGER NOT NULL, case_id TEXT NOT NULL, label TEXT NOT NULL, archived INTEGER NOT NULL);
                 CREATE INDEX executions_cycle ON executions(cycle,id);
-                CREATE TABLE evidence(sequence INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT NOT NULL REFERENCES executions(id), cycle TEXT NOT NULL, position INTEGER NOT NULL, kind TEXT NOT NULL, ordinal INTEGER NOT NULL, payload BLOB NOT NULL, UNIQUE(execution,position));
-                CREATE INDEX evidence_kind_position ON evidence(execution,kind,position);
-                CREATE INDEX evidence_execution_records ON evidence(execution) WHERE kind GLOB 'record:*';
-                CREATE INDEX evidence_cycle_records ON evidence(cycle) WHERE kind GLOB 'record:*';
-                CREATE TABLE attempts(execution TEXT NOT NULL REFERENCES executions(id), step TEXT NOT NULL, operation TEXT NOT NULL, attempt INTEGER NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,step,operation,attempt,position));
-                {telemetry_schema}
                 CREATE TABLE streams(execution TEXT NOT NULL REFERENCES executions(id), stream TEXT NOT NULL, closed INTEGER NOT NULL, PRIMARY KEY(execution,stream));
-                CREATE TABLE record_fields(execution TEXT NOT NULL, record TEXT NOT NULL, field TEXT NOT NULL, position INTEGER NOT NULL, source_ns INTEGER NOT NULL, number REAL, label TEXT, PRIMARY KEY(execution,record,field,position));
-                CREATE INDEX record_fields_time ON record_fields(execution,record,field,source_ns,position);
-                CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);
-                CREATE TABLE resource_values(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, position INTEGER NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(execution,resource,position));
-                CREATE INDEX resource_values_position ON resource_values(execution,position);
-                CREATE TABLE resource_requests(execution TEXT NOT NULL REFERENCES executions(id), resource TEXT NOT NULL, request TEXT NOT NULL, fingerprint BLOB NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(execution,resource,request));
-                COMMIT;", telemetry_schema=format_args!("{}{}",telemetry::catalog::SCHEMA,telemetry::previews::SCHEMA)))?;
+                CREATE TABLE deletions(request TEXT PRIMARY KEY, execution TEXT NOT NULL, seal BLOB NOT NULL, response BLOB NOT NULL);"))?;
+            crate::backend::create_layout(&connection)?;
+            connection.execute_batch("COMMIT")?;
         }
-        connection.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;")?;
-        fs::create_dir_all(root.join("telemetry"))?;
-        telemetry::catalog::collect_garbage(root, &connection)?;
+        connection.execute_batch(&format!(
+            "PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL; PRAGMA journal_size_limit={WAL_LIMIT};"
+        ))?;
         // Empty the Folder Instead of Replacing It: Windows Keeps a Deleted Folder's Name Until Its Delete Completes.
         let spill = root.join(SPILL);
         fs::create_dir_all(&spill)?;
@@ -258,30 +248,18 @@ impl Store {
             identity
         };
         Uuid::parse_str(&identity).map_err(|_| Error::Incompatible(root.display().to_string()))?;
-        let evidence_history: Option<Vec<u8>> =
-            connection.query_row("SELECT payload FROM administration WHERE id='evidence-read-history'", [], |row| row.get(0)).optional()?;
-        if let Some(history) = evidence_history {
-            let history = History::decode(history.as_slice())?;
-            if history.store != identity || Uuid::parse_str(&history.epoch).is_err() {
-                return Err(Error::Incompatible(root.display().to_string()));
-            }
-        } else {
-            let populated: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM evidence)", [], |row| row.get(0))?;
-            if populated {
-                return Err(Error::Incompatible(root.display().to_string()));
-            }
-            let history = History {
-                store: identity.clone(),
-                epoch: Uuid::now_v7().to_string(),
-            };
-            connection.execute("INSERT INTO administration VALUES('evidence-read-history',?1)", [history.encode_to_vec()])?;
-        }
         if !exists {
             let history = History {
                 store: identity.clone(),
                 epoch: Uuid::now_v7().to_string(),
             };
             connection.execute("INSERT INTO administration VALUES('native-storage-history',?1)", [history.encode_to_vec()])?;
+            // Read Cuts Name Their Own History, Replaced Whenever a Sealed Execution Is Deleted.
+            let reads = History {
+                store: identity.clone(),
+                epoch: Uuid::now_v7().to_string(),
+            };
+            connection.execute("INSERT INTO administration VALUES('evidence-read-history',?1)", [reads.encode_to_vec()])?;
         }
         let native_history: Option<Vec<u8>> = connection
             .query_row("SELECT payload FROM administration WHERE id='native-storage-history'", [], |row| row.get(0))
@@ -301,20 +279,23 @@ impl Store {
             .collect::<Result<Arc<[_]>>>()?;
         let store = Self {
             connection: Arc::new(Mutex::new(connection)),
+            storage: Arc::default(),
+            runtime: Arc::default(),
+            requests: Arc::default(),
             readers: Some(readers),
             database: Arc::new(database),
             snapshot_pins: Arc::new(Mutex::new(BTreeMap::new())),
             projection: Arc::new(Mutex::new(None)),
-            telemetry: Arc::new(Mutex::new(telemetry)),
-            intake: Arc::new(Mutex::new(intake)),
             settings,
             codecs: Arc::default(),
+            targets: Arc::default(),
+            admitted: Arc::default(),
+            published: Arc::default(),
+            session: Uuid::now_v7().simple().to_string().into(),
+            mutations: Arc::default(),
             identity: identity.into(),
             cancelled: None,
             summaries: None,
-            sample_reads: None,
-            evidence_steps: Arc::default(),
-            live_samples: None,
             statistics: Arc::new(Mutex::new(HashMap::new())),
             ranks: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
@@ -322,10 +303,7 @@ impl Store {
             changed: watch::channel(0).0,
             evidence: watch::channel(0).0,
             tally: watch::channel(tally).0,
-            #[cfg(test)]
-            sync_gate: Arc::default(),
         };
-        store.restore_intake()?;
         Ok(store)
     }
     pub(crate) fn storage_history(&self) -> Result<History> {
@@ -356,25 +334,30 @@ impl Store {
     }
     pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
         let connection = Connection::open_with_flags(self.database.as_path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // A Deferred Transaction Takes Its Snapshot at the First Read, So Read Now to Pin the Session's Cut.
         connection.execute_batch("BEGIN")?;
+        connection.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |_| Ok(()))?;
         let interrupt = connection.get_interrupt_handle();
         let cancelled = Arc::new(AtomicBool::new(false));
         let session = Self {
             connection: Arc::new(Mutex::new(connection)),
+            storage: self.storage.clone(),
+            runtime: self.runtime.clone(),
+            requests: self.requests.clone(),
             readers: None,
             database: self.database.clone(),
             snapshot_pins: self.snapshot_pins.clone(),
             projection: Arc::new(Mutex::new(None)),
-            telemetry: self.telemetry.clone(),
-            intake: self.intake.clone(),
             settings: self.settings,
             codecs: self.codecs.clone(),
+            targets: self.targets.clone(),
+            admitted: self.admitted.clone(),
+            published: self.published.clone(),
+            session: self.session.clone(),
+            mutations: self.mutations.clone(),
             identity: self.identity.clone(),
             cancelled: Some(cancelled.clone()),
             summaries: Some(self.summaries.clone().unwrap_or_else(|| Arc::new(Mutex::new(BTreeMap::new())))),
-            sample_reads: self.sample_reads.clone(),
-            evidence_steps: self.evidence_steps.clone(),
-            live_samples: self.live_samples.clone(),
             statistics: self.statistics.clone(),
             ranks: self.ranks.clone(),
             verified: self.verified.clone(),
@@ -382,8 +365,6 @@ impl Store {
             changed: self.changed.clone(),
             evidence: self.evidence.clone(),
             tally: self.tally.clone(),
-            #[cfg(test)]
-            sync_gate: self.sync_gate.clone(),
         };
         Ok((session, ReadCancellation { cancelled, interrupt }))
     }
@@ -403,7 +384,7 @@ impl Store {
         let transaction = connection.transaction()?;
         for (execution, case, label) in executions {
             transaction.execute(
-                "INSERT INTO executions VALUES (?1,?2,0,?3,X'',?4,?5,0)",
+                "INSERT INTO executions VALUES (?1,?2,0,?3,X'',0,?4,?5,0)",
                 params![execution.identifier, execution.cycle, execution.encode_to_vec(), case, label],
             )?;
         }
@@ -479,50 +460,106 @@ impl Store {
         }
         Ok(())
     }
-    pub fn append(&self, execution: &str, mut evidence: Evidence) -> Result<u64> {
-        let mut connection = self.lock()?;
-        let reserved = self.barrier(&mut connection, execution)?;
-        evidence.position = reserved.take();
-        let transaction = connection.transaction()?;
-        insert_evidence(&transaction, execution, &evidence)?;
-        transaction.commit()?;
-        reserved.committed(&evidence.kind);
-        self.evidence_changed();
-        Ok(evidence.position)
+    /// Attach the Harmos Writer of This Store's Backend; Every Fact and Sample Is Admitted Through It.
+    pub async fn attach(&self, storage: &StorageManager) -> Result<()> {
+        let (key, schema) = records::schema();
+        if storage.lookup_schema(key).await.is_err() {
+            storage.write_schema(key.clone(), schema.clone()).await?;
+        }
+        self.storage.set(storage.clone()).map_err(|_| Error::Invalid("Attach Storage: Attach Each Store Once".into()))?;
+        let _ = self.runtime.set(tokio::runtime::Handle::current());
+        self.follow_saved(storage.clone());
+        Ok(())
     }
-    pub fn append_requested(
-        &self, execution: &str, operation: &str, request_id: &str, fingerprint: &[u8], mut evidence: Evidence,
+    /// Wait on a Storage Read From Synchronous Code: Off a Multi-Threaded Worker, or on the Attached Runtime Outside Any.
+    ///
+    /// A single-threaded runtime cannot run the read while its only thread waits for it, so reads there are refused.
+    pub(crate) fn block<T>(&self, future: impl std::future::Future<Output = T>) -> Result<T> {
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread => {
+                Err(Error::Invalid("Read Samples: Read From a Multi-Threaded Runtime or a Blocking Task".into()))
+            }
+            Ok(handle) => Ok(tokio::task::block_in_place(|| handle.block_on(future))),
+            Err(_) => Ok(self
+                .runtime
+                .get()
+                .ok_or_else(|| Error::Invalid("Read Samples: Start the Host's Storage First".into()))?
+                .block_on(future)),
+        }
+    }
+    /// An Execution's Last Position Reads See: Its Last Saved Row, Within the Cut Storage Reported Saved, Which
+    /// Trails the Backend's Commit Until Its Acknowledgement Lands.
+    pub(crate) fn readable_position(&self, connection: &Connection, execution: &str) -> Result<u64> {
+        let saved = saved_position(connection, execution)?;
+        Ok(self.storage.get().map_or(saved, |storage| saved.min(storage.get_saved_position().sequence)))
+    }
+    pub(crate) fn storage(&self) -> Result<&StorageManager> {
+        self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
+    }
+    /// Wait Until Storage Saved Everything Admitted Through `through`, Within One Flush Interval.
+    pub(crate) async fn saved(&self, through: &StorageCursor) -> Result<()> {
+        if through.sequence == 0 {
+            return Ok(());
+        }
+        let before = StorageCursor {
+            history: through.history.clone(),
+            sequence: through.sequence - 1,
+        };
+        // Storage Paces Its Flushes on the Host's Clock; a Held Clock Must Not Strand a Write, So Wall Time Bounds the Wait.
+        let storage = self.storage()?;
+        let bound = self.settings.write_flush_interval.saturating_mul(2);
+        if tokio::time::timeout(bound, storage.wait_saved_after(&before)).await.is_err() {
+            storage.flush_until(through).await?;
+        }
+        Ok(())
+    }
+    /// Save Everything Admitted So Far Now, Without Waiting for the Next Flush.
+    pub async fn flush(&self) -> Result<u64> {
+        Ok(self.storage()?.flush().await?.sequence)
+    }
+    /// Admit Facts to an Open Execution and Return Each One's Position Once Saved.
+    pub async fn append_all(&self, execution: &str, evidence: &[Evidence]) -> Result<Vec<u64>> {
+        if evidence.is_empty() {
+            return Ok(Vec::new());
+        }
+        require_open(&*self.reader()?, execution)?;
+        let inputs = evidence.iter().map(|evidence| records::input(execution, evidence, None, "")).collect::<Result<Vec<_>>>()?;
+        let through = self.storage()?.append_records(inputs).await?;
+        self.saved(&through).await?;
+        self.committed(evidence.iter().map(|evidence| evidence.kind.as_str()));
+        let first = through.sequence + 1 - evidence.len() as u64;
+        Ok((first..=through.sequence).collect())
+    }
+    pub async fn append(&self, execution: &str, evidence: Evidence) -> Result<u64> {
+        Ok(self.append_all(execution, slice::from_ref(&evidence)).await?[0])
+    }
+    /// Admit One Fact for a Request, or Return the Fact the Same Request Already Admitted.
+    pub async fn append_requested(
+        &self, execution: &str, operation: &str, request_id: &str, fingerprint: &[u8], evidence: Evidence,
     ) -> Result<(u64, Receipt)> {
         if request_id.is_empty() {
             return Err(Error::Invalid(format!("{operation}: Supply a Request ID")));
         }
-        let mut connection = self.lock()?;
-        let reserved = self.barrier(&mut connection, execution)?;
-        let transaction = connection.transaction()?;
-        let saved: Option<(Vec<u8>, i64)> = transaction
-            .query_row(
-                "SELECT fingerprint,position FROM resource_requests WHERE execution=?1 AND resource=?2 AND request=?3",
-                params![execution, operation, request_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        let position = if let Some((saved, position)) = saved {
-            if saved != fingerprint {
+        let request = records::request(operation, request_id);
+        let _serial = self.requests.lock().await;
+        let saved = records::requested(&*self.reader()?, execution, &request)?;
+        let position = if let Some(saved) = saved {
+            if saved.fingerprint != fingerprint {
                 return Err(Error::Conflict(format!("{operation}: Use a New Request ID for Changed Content")));
             }
-            position as u64
+            saved.evidence.position
         } else {
-            evidence.position = reserved.take();
-            insert_evidence(&transaction, execution, &evidence)?;
-            transaction.execute(
-                "INSERT INTO resource_requests VALUES(?1,?2,?3,?4,?5)",
-                params![execution, operation, request_id, fingerprint, evidence.position as i64],
-            )?;
-            evidence.position
+            require_open(&*self.reader()?, execution)?;
+            let input = records::input(execution, &evidence, Some((request, fingerprint)), "")?;
+            let through = self.storage()?.append_records(vec![input]).await?;
+            self.saved(&through).await?;
+            self.committed([evidence.kind.as_str()]);
+            through.sequence
         };
-        transaction.commit()?;
-        reserved.committed(&evidence.kind);
-        self.evidence_changed();
+        Ok((position, self.receipt(request_id, execution, position)))
+    }
+    /// A Completed Receipt for a Request Saved at a Position.
+    pub(crate) fn receipt(&self, request_id: &str, execution: &str, position: u64) -> Receipt {
         let durable = Position {
             history: Some(History {
                 store: self.identity.to_string(),
@@ -530,33 +567,25 @@ impl Store {
             }),
             sequence: position,
         };
-        Ok((
-            position,
-            Receipt {
-                request_id: request_id.into(),
-                accepted_at: Some(durable.clone()),
-                durable_at: Some(durable),
-                completed: true,
-            },
-        ))
+        Receipt {
+            request_id: request_id.into(),
+            accepted_at: Some(durable.clone()),
+            durable_at: Some(durable),
+            completed: true,
+        }
     }
-    pub fn open_stream(&self, execution: &str, stream: &str) -> Result<()> {
-        self.open_streams(execution, &[stream.to_owned()])
+    /// Count Saved Facts by Kind and Signal Their Readers.
+    pub(crate) fn committed<'a>(&self, kinds: impl IntoIterator<Item = &'a str>) {
+        self.tally.send_modify(|tally| {
+            for kind in kinds {
+                *tally.kinds.entry(kind.to_owned()).or_default() += 1;
+            }
+        });
+        self.evidence_changed();
     }
-    pub fn sample(&self, execution: &str, sample: Sample) -> Result<u64> {
-        Ok(self.sample_batch(execution, &[sample])?[0])
-    }
-    pub fn close_streams(&self, execution: &str) -> Result<()> {
-        let mut connection = self.lock()?;
-        self.finalize_samples(&mut connection, execution)
-    }
-    pub fn streams_closed(&self, execution: &str) -> Result<bool> {
-        let connection = self.reader()?;
-        let count: i64 =
-            connection.query_row("SELECT COUNT(*) FROM streams WHERE execution=?1 AND closed=0", [execution], |row| row.get(0))?;
-        Ok(count == 0)
-    }
-    pub fn close(&self, execution: &str, termination: Termination, outcome: ExecutionOutcome) -> Result<()> {
+    /// Close an Execution Through Every Fact Admitted Before the Call, Which Storage Saves First.
+    pub async fn close(&self, execution: &str, termination: Termination, outcome: ExecutionOutcome) -> Result<()> {
+        self.flush().await?;
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
         require_open(&transaction, execution)?;
@@ -576,9 +605,16 @@ impl Store {
         }
         value.termination = termination as i32;
         value.outcome = Some(outcome);
-        transaction.execute("UPDATE executions SET state=1,payload=?2 WHERE id=?1", params![execution, value.encode_to_vec()])?;
+        let through = saved_position(&transaction, execution)?;
+        transaction.execute(
+            "UPDATE executions SET state=1,payload=?2,through=?3 WHERE id=?1",
+            params![execution, value.encode_to_vec(), through as i64],
+        )?;
         transaction.commit()?;
-        self.retire_intake(execution)?;
+        self.published
+            .lock()
+            .map_err(|_| Error::Invalid("Close Execution: Restart After the Published Positions Failed".into()))?
+            .remove(execution);
         self.evidence_changed();
         self.statistics
             .lock()
@@ -616,14 +652,7 @@ impl Store {
         if (!seal.is_empty() && state != 2) || (state == 2 && digest(&connection, execution)? != seal) {
             return Err(Error::Invalid("Execution Seal Does Not Match Evidence; Restore a Valid Backup".into()));
         }
-        let mut evidence_query = connection.prepare("SELECT payload FROM evidence WHERE execution=?1 ORDER BY position")?;
-        let evidence_bytes =
-            evidence_query.query_map([execution], |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
-        let evidence = evidence_bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Error::from)).collect::<Result<_>>()?;
-        if state == 2 {
-            telemetry::catalog::verify_files(self.database.parent().unwrap(), &connection, execution)?;
-        }
-        drop(evidence_query);
+        let evidence = records::read(&connection, &records::Selection::all(execution, i64::MAX as u64))?;
         drop(connection);
         let samples = self.all_samples(execution, i64::MAX as u64)?;
         Ok(ExecutionSnapshot {
@@ -639,61 +668,6 @@ impl Store {
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-/// Insert Evidence at the Position Its Barrier Reserved, Counting It Among Its Execution's Evidence of Its Kind.
-pub(crate) fn insert_evidence(transaction: &Transaction<'_>, execution: &str, evidence: &Evidence) -> Result<()> {
-    require_open(transaction, execution)?;
-    transaction.execute(
-        "INSERT INTO evidence(execution,cycle,position,kind,ordinal,payload) VALUES (?1,(SELECT cycle FROM executions WHERE id=?1),?2,?3,
-            COALESCE((SELECT ordinal FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND kind=?3 ORDER BY position DESC LIMIT 1),0)+1,?4)",
-        params![execution, evidence.position as i64, evidence.kind, evidence.encode_to_vec()],
-    )?;
-    if evidence.kind == "attempt:start" {
-        transaction.execute(
-            "INSERT INTO attempts VALUES (?1,?2,?3,?4,?5)",
-            params![execution, evidence.step, evidence.operation, evidence.attempt, evidence.position as i64],
-        )?;
-    }
-    if let Some(kind) = evidence.kind.strip_prefix("record:") {
-        let payload: Vec<u8> = transaction.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
-        let definition = Execution::decode(payload.as_slice())?;
-        let catalog = Declarations::decode(definition.catalog.as_slice())?;
-        for section in &catalog.sections {
-            if section.r#type != "dokime.model.v1.RecordContracts" {
-                continue;
-            }
-            let contracts = RecordContracts::decode(section.payload.as_slice())?;
-            let Some(contract) =
-                contracts.records.iter().find(|contract| contract.metadata.as_ref().is_some_and(|metadata| metadata.identifier == kind))
-            else {
-                continue;
-            };
-            let Some(types) = catalog.types.clone() else {
-                continue;
-            };
-            let Ok(pool) = DescriptorPool::from_file_descriptor_set(types) else {
-                continue;
-            };
-            let Some(descriptor) = pool.get_message_by_name(&contract.message) else {
-                continue;
-            };
-            let Ok(record) = RecordsAppendRequest::decode(evidence.payload.as_slice()) else {
-                continue;
-            };
-            let Ok(row) = DynamicMessage::decode(descriptor, record.payload.as_slice()) else {
-                continue;
-            };
-            for (field, number, label) in stream_windows::indexed_fields(&row, "") {
-                transaction.execute(
-                    "INSERT INTO record_fields VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                    params![execution, kind, field, evidence.position as i64, evidence.source_ns, number, label],
-                )?;
-            }
-        }
-    }
-
-    Ok(())
-}
 
 fn validate_execution(execution: &Execution) -> Result<()> {
     if execution.identifier.trim().is_empty() || execution.cycle.trim().is_empty() {
@@ -717,50 +691,44 @@ pub(crate) fn require_open(connection: &Connection, execution: &str) -> Result<(
     }
     Ok(())
 }
-/// An Execution's Last Saved Position. A File's Batches Are Appended in Position Order, So Its Last Batch Holds Its Last
-/// Position; Seeking It Keeps This Constant-Time However Long the Run, Since Every Evidence Append Reads It.
+/// An Execution's Last Saved Position: Its Newest Fact or, Through the Seek on Each File's Last Chunk, Sample.
 pub(crate) fn saved_position(connection: &Connection, execution: &str) -> Result<u64> {
-    Ok(connection.query_row("SELECT MAX(COALESCE((SELECT MAX(position) FROM evidence WHERE execution=?1),0),COALESCE((SELECT MAX((SELECT b.last_position FROM telemetry_batches b WHERE b.file=f.id ORDER BY b.first_position DESC LIMIT 1)) FROM telemetry_files f WHERE f.execution=?1),0))",[execution],|row|row.get::<_,i64>(0))? as u64)
+    let samples = connection
+        .prepare_cached(
+            "SELECT COALESCE(MAX((SELECT c.last FROM arrow_chunks c WHERE c.file=f.id ORDER BY c.first DESC LIMIT 1)),0) FROM storage_stream_files f WHERE f.scope=?1",
+        )?
+        .query_row([records::scope(execution)?.as_str()], |row| row.get::<_, i64>(0))? as u64;
+    Ok(records::last(connection, execution)?.max(samples))
 }
 pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>> {
     let mut hash = Sha256::new();
     let payload: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
     hash.update((payload.len() as u64).to_le_bytes());
     hash.update(payload);
-    let mut statement = connection.prepare("SELECT position,kind,payload FROM evidence WHERE execution=?1 ORDER BY position")?;
-    for row in statement.query_map([execution], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Vec<u8>>(2)?)))? {
-        let (position, kind, bytes) = row?;
+    let through: i64 = connection.query_row("SELECT through FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+    // Each Fact's Position, Kind, Source Time and Stored Bytes, Through the Position Its Execution Closed At.
+    let mut statement = connection.prepare(
+        "SELECT position,item,time_ns,data FROM storage_rows INDEXED BY storage_scope_position WHERE kind=2 AND scope=?1 AND position<=?2 ORDER BY position",
+    )?;
+    let mut rows = statement.query(params![records::scope(execution)?.as_str(), through])?;
+    while let Some(row) = rows.next()? {
+        let (position, item, time, bytes) =
+            (row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<i64>>(2)?, row.get::<_, Vec<u8>>(3)?);
         hash.update(position.to_le_bytes());
-        hash.update((kind.len() as u64).to_le_bytes());
-        hash.update(kind.as_bytes());
+        hash.update((item.len() as u64).to_le_bytes());
+        hash.update(item.as_bytes());
+        hash.update(time.unwrap_or_default().to_le_bytes());
         hash.update((bytes.len() as u64).to_le_bytes());
         hash.update(bytes);
     }
-    let mut files =
-        connection.prepare("SELECT id,stream,schema_hash,length,sha256,finalized FROM telemetry_files WHERE execution=?1 ORDER BY id")?;
-    for row in files.query_map([execution], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, Vec<u8>>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, Vec<u8>>(4)?,
-            row.get::<_, i32>(5)?,
-        ))
-    })? {
-        let (id, stream, schema, length, digest, finalized) = row?;
-        for bytes in [id.as_bytes(), stream.as_bytes(), &schema, &length.to_le_bytes(), &digest, &finalized.to_le_bytes()] {
-            hash.update((bytes.len() as u64).to_le_bytes());
-            hash.update(bytes);
-        }
-    }
-    for sql in [
-        "SELECT b.file,b.offset,b.metadata_bytes,b.body_bytes,b.rows,b.sha256,b.start_ns,b.end_ns,b.first_position,b.last_position FROM telemetry_batches b JOIN telemetry_files f ON f.id=b.file WHERE f.execution=?1 ORDER BY b.file,b.offset",
-        "SELECT p.file,p.field,p.through,p.start_ns,p.end_ns,p.encoding,p.payload FROM telemetry_previews p JOIN telemetry_files f ON f.id=p.file WHERE f.execution=?1 ORDER BY p.file,p.field",
-    ] {
+    drop(rows);
+    drop(statement);
+    // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
+    {
+        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
         let mut query = connection.prepare(sql)?;
         let columns = query.column_count();
-        let mut rows = query.query([execution])?;
+        let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;
         while let Some(row) = rows.next()? {
             for column in 0..columns {
                 match row.get_ref(column)? {

@@ -151,7 +151,7 @@ async fn capture(burst: u64, window: usize) -> Result<(Vec<u64>, Option<String>)
     };
     catalog.digest = harmos_protocol::schema::declarations_digest(&catalog);
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&Execution {
         identifier: "execution".into(),
         cycle: "cycle".into(),
@@ -238,7 +238,7 @@ async fn capture(burst: u64, window: usize) -> Result<(Vec<u64>, Option<String>)
 
     // Verify the Consumer Preserved Every Accepted Row, Independently of the Publisher's Outcome.
     assert!(failures.lock().unwrap().is_empty());
-    store.flush_samples()?;
+    store.flush().await?;
     let through = store.cut("execution")?.frontier;
     let saved = store.sample_page("execution", "fixture.readings", 0, through, NonZeroUsize::new(100).unwrap())?;
     let values = saved.into_iter().map(|sample| Reading::decode(sample.row.as_slice()).map(|row| row.value)).collect::<Result<_, _>>()?;
@@ -247,7 +247,7 @@ async fn capture(burst: u64, window: usize) -> Result<(Vec<u64>, Option<String>)
 
 /* === Tests === */
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn collection_burst_larger_than_the_window_waits_for_ingest_and_keeps_every_row() -> Result<(), Box<dyn Error>> {
     let (rows, failure) = capture(3, 2).await?;
     assert_eq!(rows, [0, 1, 2, 3, 4, 5]);
@@ -255,7 +255,7 @@ async fn collection_burst_larger_than_the_window_waits_for_ingest_and_keeps_ever
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn execution_ingest_drains_every_row_of_successive_collection_bursts() -> Result<(), Box<dyn Error>> {
     let (rows, failure) = capture(3, 3).await?;
     assert_eq!(rows, [0, 1, 2, 3, 4, 5]);

@@ -46,7 +46,6 @@ use harmos_runtime::{
 
 // Local Imports
 use super::ClientSettings;
-use crate::clock::SchedulerSource;
 use crate::streams::{Samples, Timing};
 use crate::{Error, Host, Result, STOP_GRACE, plugin_settings};
 use dokime_operations::host::settings::get;
@@ -112,12 +111,11 @@ pub(super) async fn launch(
         .checked_sub(TransferFraming::Bytes as usize)
         .and_then(NonZeroUsize::new)
         .ok_or_else(|| Error::Invalid("Start Storage Transfers: Allow Transfer Framing Within the Message Capacity".into()))?;
-    let (_, controller) = source.execution_clock();
-    // Storage Paces Its Flushes on Wall Time, So a Held Scheduler Clock Never Strands a Queued Write.
+    // Storage Paces Its Flushes and Bounds Its Backend Calls on Wall Time, So a Held or Jumping Scheduler Clock Never
+    // Strands a Queued Write or Expires a Call in Flight.
     let paced = clock::Clock::real_at(crate::clock::date(source.now_ns()));
-    let clock = if controller.is_some() { paced.clone() } else { clock::Clock::with_clock(SchedulerSource::new(source)) };
     let catalog = manager::catalog().extend(persisted::catalog());
-    let (backends, lease) = Backend::open_with_execution(store, catalog.clone(), paced)?;
+    let (backends, lease) = Backend::open_with_execution(store, catalog.clone(), paced.clone())?;
     let storage = StorageManager::with_catalog(
         catalog,
         backends,
@@ -207,7 +205,7 @@ pub(super) async fn launch(
         };
         setup
             .settings()
-            .clock(clock)
+            .clock(paced)
             .storage(&storage)
             .managed_storage(recovery)
             .plugins(plugins.clone())
@@ -226,6 +224,8 @@ pub(super) async fn launch(
         let scopes = capturing_scopes.lock().expect("sample scope lock is healthy");
         scopes.iter().filter(|(_, scope)| scope.captures(stream)).map(|(execution, _)| execution.clone()).collect()
     });
+    // Facts and Samples Go Through the Started Storage Writer From Here On.
+    store.attach(&storage).await.map_err(|source| Error::ComposedStartup(Box::new(source)))?;
     let runtime = Arc::new(runtime);
     plugins.start(&runtime).await.map_err(|source| Error::ComposedStartup(Box::new(source)))?;
     Ok((runtime, lease, plugins))
