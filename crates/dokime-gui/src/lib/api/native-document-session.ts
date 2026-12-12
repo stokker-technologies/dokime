@@ -119,6 +119,7 @@ export async function updatePlotSettings(session: SessionIdentity, update: PlotS
           ? saved?.traces
           : update.traces.map((trace) => ({
               y: trace.y,
+              ...(trace.z ? { z: trace.z } : {}),
               axis: trace.axis === "right" ? TraceAxis.RIGHT : TraceAxis.LEFT,
               ...(trace.color ? { color: trace.color, colorScale: COLOR_SCALES[trace.color_scale ?? "thermal"] } : {}),
             })),

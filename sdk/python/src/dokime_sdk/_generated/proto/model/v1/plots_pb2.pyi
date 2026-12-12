@@ -55,6 +55,8 @@ class ContourRender(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CONTOUR_RENDER_UNSPECIFIED: _ClassVar[ContourRender]
     CONTOUR_RENDER_CELLS: _ClassVar[ContourRender]
     CONTOUR_RENDER_BANDS: _ClassVar[ContourRender]
+    CONTOUR_RENDER_SURFACE: _ClassVar[ContourRender]
+    CONTOUR_RENDER_WATERFALL: _ClassVar[ContourRender]
 
 class BarArrangement(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -142,6 +144,8 @@ REDUCTION_COUNT: Reduction
 CONTOUR_RENDER_UNSPECIFIED: ContourRender
 CONTOUR_RENDER_CELLS: ContourRender
 CONTOUR_RENDER_BANDS: ContourRender
+CONTOUR_RENDER_SURFACE: ContourRender
+CONTOUR_RENDER_WATERFALL: ContourRender
 BAR_ARRANGEMENT_UNSPECIFIED: BarArrangement
 BAR_ARRANGEMENT_GROUPED: BarArrangement
 BAR_ARRANGEMENT_STACKED: BarArrangement
