@@ -30,7 +30,6 @@ from .._generated.proto.model.v1.plots_pb2 import AxisScale as AxisScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangementMessage
 from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import ContourRender as ContourRenderMessage
-from .._generated.proto.model.v1.plots_pb2 import GridChart as GridChartMessage
 from .._generated.proto.model.v1.plots_pb2 import (
     GridAxisEntry,
     GridHighlight,
@@ -38,6 +37,7 @@ from .._generated.proto.model.v1.plots_pb2 import (
     ReferenceBand,
     ReferenceLine,
 )
+from .._generated.proto.model.v1.plots_pb2 import GridChart as GridChartMessage
 from .._generated.proto.model.v1.plots_pb2 import Plot as PlotMessage
 from .._generated.proto.model.v1.plots_pb2 import PlotStyle as PlotStyleMessage
 from .._generated.proto.model.v1.plots_pb2 import Reduction as ReductionMessage
