@@ -40,6 +40,8 @@ from . import archive, credentials, desktop_bench, execution, lanes, policy, rep
 # === Constants === #
 
 CRITERION = report.BENCHMARKS / "criterion"
+# Micro Benchmarks Count Instructions Under Callgrind, So A Pull Request Compares Exactly Against The `dev` Baseline.
+GUNGRAUN = report.BENCHMARKS / "gungraun"
 BASELINE = "dev"
 # System Benchmarks Live In The Root Benchmark Crate; The Desktop Bench Stays Beside The Frontend It Instruments.
 SYSTEM = Path("benches/Cargo.toml")
@@ -54,7 +56,7 @@ TIERS = ("micro", "system")
 
 
 def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str], binary: str | None = None) -> int:
-    """Measure One Tier; Micro Rows Compare With The `dev` Baseline, System Rows Are Published As A Trend."""
+    """Measure One Tier; Micro Instruction Counts Fail Past The `dev` Baseline Limit, System Rows Are A Published Trend."""
     rules = policy.load(directory)
     name = f"benchmarks-{tier}-{binary}.json" if binary else f"benchmarks-{tier}.json"
     # A Run That Cannot Start Must Not Leave an Older Report to Be Published.
@@ -73,14 +75,17 @@ def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str], binary:
     dokime_tools.policy.write_json(directory / report.BENCHMARKS / name, document)
     if not rows and "--test" not in extra:
         raise policy.TestError(f"Run Benchmark Tests: no {tier} benchmark produced results")
+    regressed = False
     for row in document["benchmarks"]:
         if row["baseline"] is None or row["threshold_percent"] is None:
             continue
         change = (row["value"] - row["baseline"]) / row["baseline"] * 100
         if math.isfinite(change) and change > row["threshold_percent"]:
-            print(f"benchmark regression: {row['bench']} {row['case']}: {change:.1f}%")
+            # A Refresh Records What dev Now Costs; Only A Comparison Against It Can Fail.
+            regressed = not refresh
+            print(f"benchmark regression: {row['bench']} {row['case']}: {change:.1f}% over {row['threshold_percent']}%")
     print(f"bench {tier}: {len(rows)} rows; see {report.BENCHMARKS}")
-    return 0 if status == 0 else 1
+    return 0 if status == 0 and not regressed else 1
 
 
 def rust(
@@ -107,9 +112,13 @@ def rust(
         owner = manifest.parent / name
         if manifest.is_absolute() or ".." in owner.parts:
             raise policy.TestError("Run Benchmark Tests: benchmark owner escapes the repository")
+        if tier == "micro":
+            counted, code = _instructions(directory, message, name, owner, compatibility, refresh, extra)
+            rows.extend(counted)
+            status = status or code
+            continue
         home = report.native_directory(directory, CRITERION / compatibility / owner)
         _refuse_links(home)
-        baselines = criterion_baselines(home) if tier == "micro" else {}
         output = home / "rows.jsonl"
         output.unlink(missing_ok=True)
         since = time.time()
@@ -121,18 +130,13 @@ def rust(
             # One Measurement per Selected Case, Printed Instead of Estimated.
             environment["DOKIME_BENCH_ONCE"] = "1"
         command = [str(directory / message["executable"]), "--bench"]
-        if tier == "micro":
-            command += ["--baseline-lenient", BASELINE]
         observations = home / "desktop"
         if name == DESKTOP:
             observations.mkdir(exist_ok=True)
             for diagnostic in ("observations.json", "completion.json", "host-shutdown.json"):
                 (observations / diagnostic).unlink(missing_ok=True)
             shutil.copyfile(paths.output(directory, "build", "bench") / "fixtures/stamp.json", observations / "fixture-stamp.json")
-        if tier == "micro":
-            code, peak = execution.measure([*command, *extra], directory / manifest.parent, environment, output=home / "run.log")
-        else:
-            code, peak = _system(directory, [*command, *extra], directory / manifest.parent, environment, home, desktop=name == DESKTOP)
+        code, peak = _system(directory, [*command, *extra], directory / manifest.parent, environment, home, desktop=name == DESKTOP)
         status = status or code
         _refuse_links(home)
         for path in sorted(home.rglob("new/estimates.json")):
@@ -140,26 +144,22 @@ def rust(
                 continue
             benchmark = json.loads(path.with_name("benchmark.json").read_text(encoding="utf-8"))
             median = json.loads(path.read_text(encoding="utf-8"))["median"]
-            key = path.parent.parent
             rows.append(
                 {
                     "bench": name,
-                    "case": benchmark.get("full_id", key.name),
+                    "case": benchmark.get("full_id", path.parent.parent.name),
                     "metric": "time",
                     "unit": "ns",
                     "value": median["point_estimate"],
                     "low": median["confidence_interval"]["lower_bound"],
                     "high": median["confidence_interval"]["upper_bound"],
-                    "baseline": baselines.get(key),
                 }
             )
-            if code == 0 and tier == "micro" and (refresh or key not in baselines):
-                shutil.copytree(path.parent, key / BASELINE, dirs_exist_ok=True)
         if output.is_file():
             rows.extend({"bench": name, **json.loads(entry)} for entry in output.read_text(encoding="utf-8").splitlines() if entry)
         if name == DESKTOP and (observations / "observations.json").is_file():
             rows.extend({"bench": name, **row} for row in desktop_bench.rows(observations / "observations.json"))
-        if tier == "system" and peak is not None:
+        if peak is not None:
             rows.append({"bench": name, "case": "process", "metric": "resident_peak", "unit": "bytes", "value": peak})
     if not executed:
         raise policy.TestError("Run Benchmark Tests: no native benchmark executable matched the selection")
@@ -171,18 +171,6 @@ def baseline_identity(identity: dict) -> str:
     compatible = {key: value for key, value in identity.items() if key not in {"runner", "platform"}}
     compatible["platform"] = identity.get("platform", [])[:2]
     return hashlib.sha256(json.dumps(compatible, sort_keys=True).encode()).hexdigest()
-
-
-def criterion_baselines(home: Path) -> dict[Path, float]:
-    medians = {}
-    for path in home.rglob(f"{BASELINE}/estimates.json") if home.is_dir() else []:
-        try:
-            median = json.loads(path.read_text(encoding="utf-8"))["median"]["point_estimate"]
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-        if not isinstance(median, bool) and isinstance(median, (int, float)) and math.isfinite(median) and median > 0:
-            medians[path.parent.parent] = median
-    return medians
 
 
 # === Private Functions === #
@@ -224,6 +212,45 @@ def _plugins(directory: Path) -> dict[str, str]:
         raise policy.TestError("Run Benchmark Tests: build the reference plugin with mise run build -- --artifact bench --binary plugins")
     archive.fixtures(directory, "bench", [executables["rust"].relative_to(directory).as_posix()])
     return {f"DOKIME_BENCH_{language.upper()}": str(path) for language, path in executables.items() if path is not None and path.is_file()}
+
+
+def _instructions(
+    directory: Path, message: dict, name: str, owner: Path, compatibility: str, refresh: bool, extra: Sequence[str]
+) -> tuple[list[dict], int]:
+    """Count One Micro Target Under Callgrind; A Refresh Saves The `dev` Baseline, Otherwise Rows Compare Against It."""
+    home = report.native_directory(directory, GUNGRAUN / compatibility / owner)
+    _refuse_links(home)
+    since = time.time()
+    environment = dict(os.environ, GUNGRAUN_HOME=str(home.resolve()))
+    environment.pop("TEST_REPORT_DIR", None)
+    environment.pop("DOKIME_TEST_TRACE_DIR", None)
+    command = [
+        str(directory / message["executable"]),
+        "--bench",
+        "--save-summary=json",
+        "--callgrind-args=--cache-sim=no",
+        f"--save-baseline={BASELINE}" if refresh else f"--baseline={BASELINE}",
+        *extra,
+    ]
+    code, _ = execution.measure(command, directory / Path(message["manifest_path"]).parent, environment, output=home / "run.log")
+    _refuse_links(home)
+    rows = []
+    for path in sorted(home.rglob("summary.json")):
+        if path.stat().st_mtime < since:
+            continue
+        summary = json.loads(path.read_text(encoding="utf-8"))
+        counted = summary["profiles"][0]["data"]["total"]["metrics"]["Ir"]["values"]
+        rows.append(
+            {
+                "bench": name,
+                "case": "/".join(filter(None, (summary["group"], summary["function_name"], summary.get("id")))),
+                "metric": "instructions",
+                "unit": "count",
+                "value": counted["new"],
+                "baseline": counted.get("old"),
+            }
+        )
+    return rows, code
 
 
 def _refuse_links(home: Path) -> None:

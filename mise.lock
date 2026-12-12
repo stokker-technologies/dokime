@@ -403,6 +403,11 @@ url = "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.1/cargo-
 url_api = "https://api.github.com/repos/taiki-e/cargo-llvm-cov/releases/assets/547404213"
 provenance = "github-attestations"
 
+[[tools."cargo:gungraun-runner"]]
+version = "0.20.1"
+backend = "cargo:gungraun-runner"
+specifiers = ["0.20.1"]
+
 [[tools."cargo:https://github.com/stokker-technologies/harmos"]]
 version = "rev:8c2564fdc157da7cdb46a8c449dd48fa4449590d"
 backend = "cargo:https://github.com/stokker-technologies/harmos"
