@@ -24,10 +24,11 @@ from queue import Queue
 # isort: split
 
 # Local Imports
-from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_READY, PluginEntry, PluginsCreateRequest, PluginsCreateResponse
+from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PluginsCreateRequest
 from dokime_sdk._generated.proto.host.v1.plugins_pb2_grpc import PluginsServicer, add_PluginsServicer_to_server
 from dokime_tools.process import spawn_flags
 from grpc import ServicerContext, server
+from harmos._generated.proto.host.v1.plugins_pb2 import PLUGIN_STATE_READY, PluginEntry, PluginsCreateResponse
 from harmos._generated.proto.plugin.v1.launches_pb2 import LaunchesAnnounceRequest, LaunchesAnnounceResponse
 from harmos._generated.proto.plugin.v1.launches_pb2_grpc import LaunchesServicer, add_LaunchesServicer_to_server
 
