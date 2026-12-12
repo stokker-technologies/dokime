@@ -405,6 +405,55 @@ class WorkflowTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
+    def test_nightly_freshness_moves_onto_the_open_release_review(self) -> None:
+        review = {"head": {"ref": "release/v0.2.0", "sha": "c" * 40}}
+        temporary_directory = tempfile.TemporaryDirectory()
+        try:
+            output = Path(temporary_directory.name) / "output"
+            for reference, published, dispatched, expected in (
+                ("refs/heads/dev", "b" * 40, True, False),
+                ("refs/heads/dev", "c" * 40, False, False),
+                ("refs/heads/release/v0.2.0", "b" * 40, False, True),
+                ("refs/heads/release/v0.2.0", "a" * 40, False, False),
+            ):
+                environment = {
+                    "GITHUB_REF": reference,
+                    "GITHUB_EVENT_NAME": "schedule",
+                    "GITHUB_SHA": "a" * 40,
+                    "GITHUB_RUN_ID": "7",
+                    "GITHUB_REPOSITORY": "example/dokime",
+                    "GITHUB_OUTPUT": str(output),
+                }
+                with (
+                    self.subTest(reference=reference, published=published),
+                    patch.dict(os.environ, environment, clear=True),
+                    patch.object(subprocess, "run", return_value=Mock(returncode=0, stdout="", stderr="")) as run,
+                    patch("dokime_tools.ci.review.request", return_value={"object": {"sha": published}}),
+                    patch("dokime_tools.ci.review.pages", side_effect=lambda path, _key: [review] if path.startswith("pulls") else []),
+                ):
+                    output.write_text("", encoding="utf-8")
+                    self.assertEqual(workflow.main(["nightly-freshness"]), 0)
+                    self.assertEqual(output.read_text(), f"build={str(expected).lower()}\nbase={published}\n")
+                    commands = [call.args[0] for call in run.call_args_list if "-X" in call.args[0]]
+                    self.assertEqual(
+                        commands,
+                        [
+                            [
+                                "gh",
+                                "api",
+                                "-X",
+                                "POST",
+                                "repos/example/dokime/actions/workflows/nightly.yml/dispatches",
+                                "-f",
+                                "ref=release/v0.2.0",
+                            ]
+                        ]
+                        if dispatched
+                        else [],
+                    )
+        finally:
+            temporary_directory.cleanup()
+
     def test_named_transport_rejects_missing_inputs_before_extracting(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name

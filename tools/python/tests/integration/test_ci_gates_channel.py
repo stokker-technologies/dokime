@@ -159,9 +159,13 @@ class ChannelTests(unittest.TestCase):
     def test_nightly_source(self) -> None:
         base = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_RUN_ID": "42", "GITHUB_SHA": "a" * 40, "GITHUB_SERVER_URL": "https://github.com"}
         expected = ("a" * 40, "42", "https://github.com/owner/repo/actions/runs/42")
-        for event in ("schedule", "workflow_dispatch"):
-            environment = {**base, "GITHUB_EVENT_NAME": event, "GITHUB_REF": "refs/heads/dev"}
-            with self.subTest(event=event), patch.dict(os.environ, environment, clear=True):
+        for event, ref in (
+            ("schedule", "refs/heads/dev"),
+            ("workflow_dispatch", "refs/heads/dev"),
+            ("workflow_dispatch", "refs/heads/release/v0.2.0"),
+        ):
+            environment = {**base, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}
+            with self.subTest(event=event, ref=ref), patch.dict(os.environ, environment, clear=True):
                 self.assertEqual(nightly._source(True), expected)
 
         for event, ref in (("workflow_dispatch", "refs/heads/feature"), ("push", "refs/heads/dev")):
