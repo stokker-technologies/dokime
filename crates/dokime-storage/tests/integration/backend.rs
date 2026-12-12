@@ -938,8 +938,11 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     assert!(storage.open_retained_snapshot(&retained.snapshot).await.is_err());
     let settings = storage.settings().clone();
     storage.close().await?;
-    let sample_ranges: i64 =
-        connection.query_row("SELECT count(*) FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.scope=?1", [sample_scope.as_str()], |row| row.get(0))?;
+    let sample_ranges: i64 = connection.query_row(
+        "SELECT count(*) FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.scope=?1",
+        [sample_scope.as_str()],
+        |row| row.get(0),
+    )?;
     assert_eq!(sample_ranges, 0);
     let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let storage = StorageManager::with_catalog(catalog.clone(), backends, settings)?;
