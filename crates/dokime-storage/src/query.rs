@@ -17,16 +17,14 @@
 
 // Standard Library Imports
 use std::num::NonZeroUsize;
-use std::result;
 
 // Third Party Imports
 use prost::Message;
-use rusqlite::{OptionalExtension, ToSql, params, params_from_iter};
+use rusqlite::OptionalExtension;
 
 // Local Imports
 use crate::execution::StepBoundary;
-use crate::telemetry::catalog;
-use crate::{Error, Evidence, Execution, ExecutionState, Result, Sample, SampleWindow, Store, store};
+use crate::{Error, Evidence, Execution, ExecutionState, Result, Sample, SampleWindow, Store, records, store};
 
 use dokime_protocol::host::EvidenceStatisticsRequest;
 use dokime_protocol::host::EvidenceStatisticsResponse;
@@ -119,11 +117,10 @@ impl Store {
                 if store::digest(&connection, execution)? != seal {
                     return Err(Error::Invalid("Inspect Execution: Seal Does Not Match Evidence; Restore a Valid Backup".into()));
                 }
-                catalog::verify_files(self.database.parent().unwrap(), &connection, execution)?;
                 verified.insert(execution.into(), seal.clone());
             }
         }
-        let frontier = store::saved_position(&connection, execution)?;
+        let frontier = self.readable_position(&connection, execution)?;
         Ok(ExecutionCut {
             execution: Execution::decode(payload.as_slice())?,
             state,
@@ -145,53 +142,38 @@ impl Store {
         })
     }
     pub fn evidence_page(&self, execution: &str, after: u64, through: u64, limit: NonZeroUsize) -> Result<Vec<Evidence>> {
-        let connection = self.reader()?;
-        let mut statement = connection
-            .prepare("SELECT payload FROM evidence WHERE execution=?1 AND position>?2 AND position<=?3 ORDER BY position LIMIT ?4")?;
-        let bytes = statement
-            .query_map(params![execution, position(after)?, position(through)?, position(limit.get() as u64)?], |row| {
-                row.get::<_, Vec<u8>>(0)
-            })?
-            .collect::<result::Result<Vec<_>, _>>()?;
-        bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
+        let selection = records::Selection {
+            limit: Some(limit.get()),
+            after,
+            ..records::Selection::all(execution, through)
+        };
+        records::read(&*self.reader()?, &selection)
     }
     /// The Execution's Distinct Evidence Kinds, Skipped Through the Kind Index Without Walking Its Evidence.
     pub fn evidence_kinds(&self, execution: &str) -> Result<Vec<String>> {
-        let connection = self.reader()?;
-        let mut statement = connection.prepare(
-            "WITH RECURSIVE kinds(kind) AS (SELECT MIN(kind) FROM evidence WHERE execution=?1
-                UNION ALL SELECT (SELECT MIN(kind) FROM evidence WHERE execution=?1 AND kind>kinds.kind) FROM kinds WHERE kind IS NOT NULL)
-            SELECT kind FROM kinds WHERE kind IS NOT NULL",
-        )?;
-        Ok(statement.query_map([execution], |row| row.get(0))?.collect::<result::Result<Vec<_>, _>>()?)
+        records::kinds(&*self.reader()?, execution)
     }
     /// One Page of the Execution's Evidence of One Kind After `after` Through `through`, Read Through the Kind Index.
     pub fn evidence_page_of_kind(
         &self, execution: &str, kind: &str, after: u64, through: u64, limit: NonZeroUsize,
     ) -> Result<Vec<Evidence>> {
-        let connection = self.reader()?;
-        let mut statement = connection.prepare_cached(
-            "SELECT payload FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND kind=?2 AND position>?3 AND position<=?4 ORDER BY position LIMIT ?5",
-        )?;
-        let bytes = statement
-            .query_map(params![execution, kind, position(after)?, position(through)?, position(limit.get() as u64)?], |row| {
-                row.get::<_, Vec<u8>>(0)
-            })?
-            .collect::<result::Result<Vec<_>, _>>()?;
-        bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
+        let selection = records::Selection {
+            execution,
+            kinds: &[kind],
+            after,
+            through,
+            limit: Some(limit.get()),
+            latest: false,
+        };
+        records::read(&*self.reader()?, &selection)
     }
     /// The Execution's Evidence of `kinds` Through `through` in Position Order, Read Through the Kind Index.
     pub fn evidence_of_kinds(&self, execution: &str, kinds: &[&str], through: u64) -> Result<Vec<Evidence>> {
-        let connection = self.reader()?;
-        let mut statement = connection.prepare(&format!(
-            "SELECT payload FROM evidence INDEXED BY evidence_kind_position WHERE execution=?1 AND position<=?2 AND kind IN ({}) ORDER BY position",
-            vec!["?"; kinds.len()].join(",")
-        ))?;
-        let through = position(through)?;
-        let selection = [&execution as &dyn ToSql, &through].into_iter().chain(kinds.iter().map(|kind| kind as &dyn ToSql));
-        let bytes =
-            statement.query_map(params_from_iter(selection), |row| row.get::<_, Vec<u8>>(0))?.collect::<result::Result<Vec<_>, _>>()?;
-        bytes.iter().map(|bytes| Evidence::decode(bytes.as_slice()).map_err(Into::into)).collect()
+        let selection = records::Selection {
+            kinds,
+            ..records::Selection::all(execution, through)
+        };
+        records::read(&*self.reader()?, &selection)
     }
     /// The Positions a Step Spans Through `frontier`, Found From the Step Marks Alone Through the Kind Index.
     pub fn step_range(&self, execution: &str, step: &str, frontier: u64) -> Result<(u64, u64)> {
@@ -211,10 +193,6 @@ impl Store {
 
 /* === Private Functions === */
 
-fn position(value: u64) -> Result<i64> {
-    i64::try_from(value).map_err(|_| Error::Invalid("Query Evidence: Choose Positions and a Page Size Within Range".into()))
-}
-
 /* === Tests === */
 
 #[cfg(test)]
@@ -223,10 +201,10 @@ mod tests {
     use dokime_protocol::model::{Import, Origin, origin};
 
     /// A Kind Read Returns One Execution's Selected Kinds, However Much Other Evidence the Store Holds.
-    #[test]
-    fn kind_reads_skip_other_kinds_and_executions() -> Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn kind_reads_skip_other_kinds_and_executions() -> Result<()> {
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         for execution in ["asked", "other"] {
             store.create(&Execution {
                 identifier: execution.into(),
@@ -237,7 +215,7 @@ mod tests {
                 ..Default::default()
             })?;
             for kind in ["log", "prompt", "log", "answer", "log"] {
-                store.append(execution, Evidence { kind: kind.into(), ..Default::default() })?;
+                store.append(execution, Evidence { kind: kind.into(), ..Default::default() }).await?;
             }
         }
         let read = store.evidence_of_kinds("asked", &["prompt", "answer"], store.cut("asked")?.frontier)?;

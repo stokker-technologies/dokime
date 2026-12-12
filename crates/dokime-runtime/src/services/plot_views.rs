@@ -192,7 +192,7 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         // Capture One Live Signal
         host.store.create(&execution())?;
         host.store.open_streams("execution", &["signal".into()])?;
-        host.store.sample_batch("execution", &samples(1..=10))?;
+        host.store.append_samples("execution", &samples(1..=10)).await?;
         let base = views(root.path())?;
 
         // Watch Pages That Fit One Page Retain No View, Opening or Refreshing
@@ -202,7 +202,7 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         };
         let mut frames = watch::handle(&context, request).await?;
         let opening = frames.next().await.unwrap()?;
-        host.store.sample_batch("execution", &samples(11..=20))?;
+        host.store.append_samples("execution", &samples(11..=20)).await?;
         let refreshed = frames.next().await.unwrap()?;
         drop(frames);
         assert!(opening.opening && !refreshed.opening);

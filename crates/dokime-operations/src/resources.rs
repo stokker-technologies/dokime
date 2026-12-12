@@ -89,56 +89,63 @@ impl Resources {
     /// Record That `scope` Failed as `<scope>:failure` Evidence Carrying Its Reason.
     ///
     /// Every failure entry names why it failed; a cause that renders empty still names what failed.
-    pub fn failure(&self, scope: &str, reason: &dyn std::fmt::Display) -> Result<u64> {
+    pub fn failure(&self, scope: &str, reason: &dyn std::fmt::Display) -> impl Future<Output = Result<u64>> + Send + '_ {
         let reason = reason.to_string();
         let reason = if reason.trim().is_empty() {
             format!("Run {scope}: It Failed Without a Reported Cause; Inspect the Host Log for This Execution")
         } else {
             reason
         };
-        self.evidence(&format!("{scope}:failure"), reason.into_bytes(), None)
+        let kind = format!("{scope}:failure");
+        async move { self.evidence(&kind, reason.into_bytes(), None).await }
     }
-    pub fn evidence(&self, kind: &str, payload: Vec<u8>, source_ns: Option<i64>) -> Result<u64> {
+    pub async fn evidence(&self, kind: &str, payload: Vec<u8>, source_ns: Option<i64>) -> Result<u64> {
         self.check_scope(&self.execution)?;
         let receipt_ns = self.clock.now_ns();
-        Ok(self.store.append(
-            &self.execution,
-            Evidence {
-                kind: kind.into(),
-                step: self.step.clone(),
-                payload,
-                source_ns: source_ns.unwrap_or(receipt_ns),
-                receipt_ns,
-                operation: self.operation.clone(),
-                attempt: self.attempt(),
-                ..Default::default()
-            },
-        )?)
+        Ok(self
+            .store
+            .append(
+                &self.execution,
+                Evidence {
+                    kind: kind.into(),
+                    step: self.step.clone(),
+                    payload,
+                    source_ns: source_ns.unwrap_or(receipt_ns),
+                    receipt_ns,
+                    operation: self.operation.clone(),
+                    attempt: self.attempt(),
+                    ..Default::default()
+                },
+            )
+            .await?)
     }
 }
 
 impl Resources {
-    pub fn evidence_requested(
+    pub async fn evidence_requested(
         &self, action: &str, request_id: &str, fingerprint: &[u8], kind: &str, payload: Vec<u8>, source_ns: Option<i64>,
     ) -> Result<(u64, harmos_protocol::model::Receipt)> {
         self.check_scope(&self.execution)?;
         let receipt_ns = self.clock.now_ns();
-        Ok(self.store.append_requested(
-            &self.execution,
-            action,
-            request_id,
-            fingerprint,
-            Evidence {
-                kind: kind.into(),
-                step: self.step.clone(),
-                operation: self.operation.clone(),
-                attempt: self.attempt(),
-                source_ns: source_ns.unwrap_or(receipt_ns),
-                receipt_ns,
-                payload,
-                ..Default::default()
-            },
-        )?)
+        Ok(self
+            .store
+            .append_requested(
+                &self.execution,
+                action,
+                request_id,
+                fingerprint,
+                Evidence {
+                    kind: kind.into(),
+                    step: self.step.clone(),
+                    operation: self.operation.clone(),
+                    attempt: self.attempt(),
+                    source_ns: source_ns.unwrap_or(receipt_ns),
+                    receipt_ns,
+                    payload,
+                    ..Default::default()
+                },
+            )
+            .await?)
     }
 }
 

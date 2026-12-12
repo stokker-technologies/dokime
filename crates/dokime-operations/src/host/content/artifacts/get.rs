@@ -42,6 +42,18 @@ pub const ID: &str = "dokime.host.v1.content.Artifacts/Get";
 
 /* === Public Functions === */
 
+/// An Artifact as It Is Now, Without Retaining a View; Internal Readers Like Report Capture Use It.
+pub(crate) async fn current(context: &Context, name: &str) -> Result<ArtifactsGetResponse> {
+    let stored = crate::host::content::artifact(context, name).await?;
+    let reply = ArtifactsGetResponse {
+        metadata: stored.artifact,
+        file: stored.request.and_then(|request| request.file),
+        upload: stored.upload,
+        ..Default::default()
+    };
+    Ok(live(context, reply).await)
+}
+
 pub async fn handle(context: &Context, request: ArtifactsGetRequest) -> Result<ArtifactsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let stored = crate::host::content::artifact(context, &request.name).await?;
@@ -62,21 +74,25 @@ pub async fn handle(context: &Context, request: ArtifactsGetRequest) -> Result<A
             })
             .await?;
         reply.resolved_at = Some(cut);
-        // A Growing Artifact Reports Its Upload as It Is Now, So Files.Watch Follows Its Live Bytes.
-        if let Some(upload) = reply.upload.as_mut()
-            && let Ok(live) = crate::host::content::growing::live(context, upload).await
-        {
-            if let Some(metadata) = reply.metadata.as_mut() {
-                metadata.size_bytes = live.accepted_length;
-            }
-            *upload = live;
-        }
-        Ok(reply)
+        Ok(live(context, reply).await)
     })
     .await
 }
 
 /* === Private Functions === */
+
+/// A Growing Artifact Reports Its Upload as It Is Now, So Files.Watch Follows Its Live Bytes.
+async fn live(context: &Context, mut reply: ArtifactsGetResponse) -> ArtifactsGetResponse {
+    if let Some(upload) = reply.upload.as_mut()
+        && let Ok(live) = crate::host::content::growing::live(context, upload).await
+    {
+        if let Some(metadata) = reply.metadata.as_mut() {
+            metadata.size_bytes = live.accepted_length;
+        }
+        *upload = live;
+    }
+    reply
+}
 
 /* === Tests === */
 

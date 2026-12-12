@@ -217,7 +217,7 @@ impl Capture {
             Ok(listing) => listing,
             Err(error) => {
                 if last {
-                    self.interrupted(self.files.keys().cloned().collect());
+                    self.interrupted(self.files.keys().cloned().collect()).await;
                 }
                 return Err(error);
             }
@@ -250,7 +250,7 @@ impl Capture {
             };
             if let Err(error) = taken {
                 if last {
-                    self.interrupted(vec![file.path.clone()]);
+                    self.interrupted(vec![file.path.clone()]).await;
                 }
                 failure.get_or_insert(error);
             }
@@ -266,7 +266,7 @@ impl Capture {
             let chunk = self.read(file, cursor.as_ref()).await?;
             match (chunk.change, &cursor) {
                 (Some(Change::Vanished), _) => return self.vanished(&file.path).await,
-                (Some(change), Some(cursor)) => self.gap(&name, cursor.offset, sources::reason(change)),
+                (Some(change), Some(cursor)) => self.gap(&name, cursor.offset, sources::reason(change)).await,
                 _ => {}
             }
             let read = chunk.data.len() as u64;
@@ -300,7 +300,7 @@ impl Capture {
                     if let Some(artifact) = artifact {
                         let offset = cursor.map_or(0, |cursor| cursor.offset);
                         self.close(artifact).await?;
-                        self.gap(&name, offset, CaptureGapReason::Interrupted);
+                        self.gap(&name, offset, CaptureGapReason::Interrupted).await;
                     }
                     return Err(error);
                 }
@@ -308,7 +308,7 @@ impl Capture {
             if let Some(change) = chunk.change {
                 // A File Gone Before Its First Byte Is Simply Not Selected.
                 if let Some(cursor) = &cursor {
-                    self.gap(&name, cursor.offset, sources::reason(change));
+                    self.gap(&name, cursor.offset, sources::reason(change)).await;
                 }
                 break false;
             }
@@ -350,7 +350,7 @@ impl Capture {
         let Some(tracked) = self.files.remove(path) else { return Ok(()) };
         if let Some(cursor) = tracked.cursor {
             let name = sources::artifact_name(self.action, &self.output, path)?;
-            self.gap(&name, cursor.offset, CaptureGapReason::Vanished);
+            self.gap(&name, cursor.offset, CaptureGapReason::Vanished).await;
         }
         match tracked.artifact {
             Some(artifact) => self.close(artifact).await,
@@ -358,25 +358,25 @@ impl Capture {
         }
     }
     // A Final Pass That Could Not Read a Stream File Leaves Its Bytes Past the Cursor Uncaptured.
-    fn interrupted(&mut self, paths: Vec<String>) {
+    async fn interrupted(&mut self, paths: Vec<String>) {
         for path in paths {
             let Some(offset) = self.files.get(&path).and_then(|tracked| tracked.cursor.as_ref()).map(|cursor| cursor.offset) else {
                 continue;
             };
             if let Ok(name) = sources::artifact_name(self.action, &self.output, &path) {
-                self.gap(&name, offset, CaptureGapReason::Interrupted);
+                self.gap(&name, offset, CaptureGapReason::Interrupted).await;
             }
         }
     }
     /// Records a Gap as `capture:gap` Evidence and in the Result.
-    fn gap(&mut self, path: &str, offset: u64, reason: CaptureGapReason) {
+    async fn gap(&mut self, path: &str, offset: u64, reason: CaptureGapReason) {
         let gap = CaptureGap {
             path: path.to_owned(),
             offset,
             reason: reason as i32,
         };
         if let Some(caller) = &self.context.caller
-            && let Err(error) = caller.evidence("capture:gap", gap.encode_to_vec(), None)
+            && let Err(error) = caller.evidence("capture:gap", gap.encode_to_vec(), None).await
         {
             tracing::warn!(execution = %self.execution, %error, "Record File Capture Gap");
         }

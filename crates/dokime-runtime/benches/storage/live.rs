@@ -42,7 +42,7 @@ use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest, SnapshotsWatchRequest};
 use dokime_protocol::model::{Document, EvidenceScope, FieldReference, Termination, card::Body};
 use dokime_runtime::services;
-use dokime_storage::{StorageSettings, Store, storage_defaults};
+use dokime_storage::{Attached, StorageSettings, Store, storage_defaults};
 
 /* === Constants === */
 
@@ -50,8 +50,6 @@ use dokime_storage::{StorageSettings, Store, storage_defaults};
 const MINUTES: [usize; 3] = [1, 10, 60];
 /// Seconds Between Flushes, as the Product's Flush Interval Saves Them.
 const FLUSH_SECONDS: usize = 5;
-/// Seconds of Accepted Rows Still Pending When a Refresh Reads.
-const PENDING_SECONDS: usize = 2;
 /// The Desktop's Default Live Plot Window.
 const WINDOW_S: f64 = 300.0;
 /// The Desktop's Default Point Budget.
@@ -78,9 +76,10 @@ const BASE_NS: i64 = 1_788_220_800_000_000_000;
 
 /* === Structs === */
 
-/// One Open Execution Growing in Five-Second Flushes With a Pending Tail.
+/// One Open Execution Growing in Five-Second Flushes.
 struct Live {
     store: Store,
+    attached: Attached,
     seconds: usize,
     root: TempDir,
 }
@@ -94,22 +93,15 @@ struct Live {
 impl Live {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
-        // Flushes Are Driven Explicitly, So a Slow Generator Never Saves the Pending Tail Early.
-        let settings = StorageSettings {
-            flush_interval: Duration::from_secs(86_400),
-            ..storage_defaults()
-        };
-        let store = Store::open_with(root.path(), settings).unwrap();
+        let (store, attached) = super::wait(Store::open_attached(root.path())).unwrap();
         reports::open(&store, reports::document());
-        Self { store, seconds: 0, root }
+        Self { store, attached, seconds: 0, root }
     }
 
-    /// Flush Everything Pending, Then Capture Five More Seconds Leaving the Last Two Pending.
+    /// Capture Five More Seconds and Save Them.
     fn advance(&mut self) {
-        let saved = self.seconds + FLUSH_SECONDS - PENDING_SECONDS;
-        reports::capture(&self.store, self.seconds..saved);
-        self.store.flush_samples().unwrap();
-        reports::capture(&self.store, saved..self.seconds + FLUSH_SECONDS);
+        super::wait(reports::capture(&self.store, self.seconds..self.seconds + FLUSH_SECONDS));
+        super::wait(self.store.flush()).unwrap();
         self.seconds += FLUSH_SECONDS;
     }
 
@@ -125,12 +117,12 @@ impl Live {
 
     /// Seal the Grown Execution, Restart, Then Freeze Its Report and Evidence Archive as the First Download Does.
     async fn freeze(self, times: &reports::Times) {
-        let Self { store, seconds, root } = self;
+        let Self { store, attached, seconds, root } = self;
         store.close_streams("execution").unwrap();
-        store.close("execution", Termination::Completed, ExecutionOutcome::default()).unwrap();
+        store.close("execution", Termination::Completed, ExecutionOutcome::default()).await.unwrap();
         store.seal("execution", Default::default()).unwrap();
-        store.shutdown_samples().await.unwrap();
         drop(store);
+        attached.close().await.unwrap();
         let mut delivery = reports::Delivery::serve(root, Vec::new()).await;
         times.0.lock().unwrap().clear();
         let started = Instant::now();
@@ -256,7 +248,7 @@ pub(super) fn benchmark(criterion: &mut Criterion, executor: &Runtime, times: &r
         for (case, requests) in [("window", requests(Some(WINDOW_S))), ("all", requests(None)), ("streams", streams_plot())] {
             boundary(
                 &format!("Live Plot Refresh, {minutes} min ({case})"),
-                "open execution: three 1 kHz telemetry streams, eight 10 Hz status streams, Wi-Fi scans and records saved every 5 s with 2 s pending; one Snapshots.List of the document's 15 plots at the desktop's point budget over a 300 s window or all samples, or of one time series drawing the three telemetry streams over a 300 s window; 5 s more capture before each refresh, excluded",
+                "open execution: three 1 kHz telemetry streams, eight 10 Hz status streams, Wi-Fi scans and records saved every 5 s; one Snapshots.List of the document's 15 plots at the desktop's point budget over a 300 s window or all samples, or of one time series drawing the three telemetry streams over a 300 s window; 5 s more capture before each refresh, excluded",
             );
             group.bench_function(format!("{case}/{minutes}min"), |b| {
                 let live = live.get_or_insert_with(Live::new);
@@ -295,7 +287,7 @@ pub(super) fn ingestion(criterion: &mut Criterion) {
     group.throughput(Throughput::Elements((STREAMS * 1000) as u64));
     boundary(
         "Flush 128 Streams at 1 kHz",
-        "one flush_samples of one second of 128 one-field streams at 1 kHz admitted without a flush; previews and statistics advanced; durable; admission excluded",
+        "one flush of one second of 128 one-field streams at 1 kHz admitted with the writer's cadence disabled; previews and statistics advanced; durable; admission excluded",
     );
     group.bench_function("128_streams_1khz", |b| {
         let root = tempfile::tempdir().unwrap();
@@ -303,7 +295,7 @@ pub(super) fn ingestion(criterion: &mut Criterion) {
             flush_interval: Duration::from_secs(86_400),
             ..storage_defaults()
         };
-        let store = Store::open_with(root.path(), settings).unwrap();
+        let (store, _attached) = super::wait(Store::open_attached_with(root.path(), settings)).unwrap();
         let streams = (0..STREAMS).map(|index| format!("telemetry.{index}")).collect::<Vec<_>>();
         store.create(&reports::execution(&streams, Document::default())).unwrap();
         store.open_streams("execution", &streams).unwrap();
@@ -320,11 +312,11 @@ pub(super) fn ingestion(criterion: &mut Criterion) {
                             reports::sample(stream, index, index as i64 * 1_000_000, value.encode_to_vec())
                         })
                         .collect::<Vec<_>>();
-                    store.sample_batch("execution", &batch).unwrap();
+                    super::wait(store.append_samples("execution", &batch)).unwrap();
                 }
                 second += 1;
                 let started = Instant::now();
-                store.flush_samples().unwrap();
+                super::wait(store.flush()).unwrap();
                 elapsed += started.elapsed();
             }
             report(elapsed, iterations)
@@ -337,7 +329,7 @@ pub(super) fn ingestion(criterion: &mut Criterion) {
 
 /// Write an Open Execution of 1-10 Hz Signals Into a Fresh Storage Root and Flush It.
 async fn signals(root: &Path) {
-    let store = Store::open(root).unwrap();
+    let (store, attached) = Store::open_attached(root).await.unwrap();
     let streams = (0..SIGNALS).map(|index| format!("signal.{index}")).collect::<Vec<_>>();
     store.create(&reports::execution(&streams, Document::default())).unwrap();
     store.open_streams("execution", &streams).unwrap();
@@ -349,10 +341,11 @@ async fn signals(root: &Path) {
                 reports::sample(stream, ordinal, BASE_NS + ordinal as i64 * 1_000_000_000 / rate as i64, value.encode_to_vec())
             })
             .collect::<Vec<_>>();
-        store.sample_batch("execution", &batch).unwrap();
+        store.append_samples("execution", &batch).await.unwrap();
     }
-    store.flush_samples().unwrap();
-    store.shutdown_samples().await.unwrap();
+    store.flush().await.unwrap();
+    drop(store);
+    attached.close().await.unwrap();
 }
 
 /// Live Time Series of the Selected Signals; a Distinct Point Budget per Refresh Gives Each Refresh Its Own Reply.

@@ -187,20 +187,33 @@ class OfflineSamples:
     def read(self, *, limit: int = 0) -> list[SampleRow[Any]]:
         if limit < 0:
             raise ValueError("Read Samples: Supply a Nonnegative Limit")
-        frame = self._scan(lambda samples: (samples.head(limit) if limit else samples).select("_storage", "values"))
+        import polars
+
+        storage = polars.col("_storage").struct
+
+        def columns(samples: polars.LazyFrame) -> polars.LazyFrame:
+            return (samples.head(limit) if limit else samples).select(
+                storage.field("position"),
+                storage.field("sequence"),
+                # Harmos Keeps One Source Time; a Saved Sample's Receipt Is Its Source Time.
+                storage.field("source_time").dt.epoch("ns").alias("source_ns"),
+                "payload",
+            )
+
+        frame = self._scan(columns)
         if frame is None:
             return []
         execution = self._execution
-        names = self._names(frame.schema["values"])
+        names = self._names(frame.schema["payload"])
         rows: list[SampleRow[Any]] = []
         for row in frame.iter_rows(named=True):
-            storage, value = row["_storage"], row["values"]
+            value = row["payload"]
             rows.append(
                 SampleRow(
-                    f"{execution.identifier}:{storage['position']}",
-                    storage["sequence"],
-                    storage["source_ns"],
-                    storage["receipt_ns"],
+                    f"{execution.identifier}:{row['position']}",
+                    row["sequence"],
+                    row["source_ns"],
+                    row["source_ns"],
                     self._stream,
                     execution._streams[self._stream],
                     execution._source,
@@ -217,10 +230,10 @@ class OfflineSamples:
         return 0 if frame is None else frame.item()
 
     def last(self) -> dict[str, Any]:
-        frame = self._scan(lambda samples: samples.select("values").tail(1))
+        frame = self._scan(lambda samples: samples.select("payload").tail(1))
         if frame is None or frame.is_empty():
             raise ValueError("Read Samples: Select a Stream This Execution Sampled")
-        return frame.item(0, "values")
+        return frame.item(0, "payload")
 
     def to_polars(self) -> "polars.DataFrame":
         import polars
@@ -228,11 +241,11 @@ class OfflineSamples:
         timestamp = polars.Datetime("ns", "UTC")
 
         def columns(samples: polars.LazyFrame) -> polars.LazyFrame:
-            names = self._names(samples.collect_schema()["values"])
+            names = self._names(samples.collect_schema()["payload"])
             return samples.select(
                 polars.col("_storage").struct.field("sequence"),
-                polars.col("_storage").struct.field("source_ns").cast(timestamp).alias("timestamp"),
-                *(polars.col("values").struct.field(name) for name in names),
+                polars.col("_storage").struct.field("source_time").cast(timestamp).alias("timestamp"),
+                *(polars.col("payload").struct.field(name) for name in names),
             )
 
         frame = self._scan(columns)

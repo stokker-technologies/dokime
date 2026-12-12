@@ -121,11 +121,11 @@ mod tests {
     use dokime_protocol::model::{Metadata, Origin, PluginRun, Step, TestCase, Value, origin, value};
     use dokime_storage::{Evidence, Execution};
 
-    #[test]
-    fn fixed_step_responses_exclude_later_step_evidence() -> Result<(), Box<dyn Error>> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fixed_step_responses_exclude_later_step_evidence() -> Result<(), Box<dyn Error>> {
         // Create an Execution with Frozen Steps and Parameters
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         let execution = Execution {
             identifier: "execution".into(),
             cycle: "cycle".into(),
@@ -154,34 +154,40 @@ mod tests {
         let pending = store.cut(&execution.identifier)?;
 
         // Capture a Running Step Before Its Failure and Completion
-        store.append(
-            &execution.identifier,
-            Evidence {
-                kind: "step:start".into(),
-                step: "measure".into(),
-                receipt_ns: 1_000_000_000,
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                &execution.identifier,
+                Evidence {
+                    kind: "step:start".into(),
+                    step: "measure".into(),
+                    receipt_ns: 1_000_000_000,
+                    ..Default::default()
+                },
+            )
+            .await?;
         let running = store.cut(&execution.identifier)?;
-        store.append(
-            &execution.identifier,
-            Evidence {
-                kind: "step:failure".into(),
-                step: "measure".into(),
-                receipt_ns: 2_000_000_000,
-                ..Default::default()
-            },
-        )?;
-        store.append(
-            &execution.identifier,
-            Evidence {
-                kind: "step:end".into(),
-                step: "measure".into(),
-                receipt_ns: 3_000_000_000,
-                ..Default::default()
-            },
-        )?;
+        store
+            .append(
+                &execution.identifier,
+                Evidence {
+                    kind: "step:failure".into(),
+                    step: "measure".into(),
+                    receipt_ns: 2_000_000_000,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        store
+            .append(
+                &execution.identifier,
+                Evidence {
+                    kind: "step:end".into(),
+                    step: "measure".into(),
+                    receipt_ns: 3_000_000_000,
+                    ..Default::default()
+                },
+            )
+            .await?;
         let failed = store.cut(&execution.identifier)?;
 
         // Read Every Response Through Its Selected Cut, Across Bounded Pages

@@ -209,6 +209,7 @@ pub(crate) fn read_page(context: &Context, request: TraceabilityGetRequest, afte
         let beginning = start.filter(|(start, _)| *start == index).map_or(floor, |(_, cursor)| cursor.max(floor));
         let events = reader.resource_events(
             id,
+            "traceability",
             beginning,
             position.sequence,
             NonZeroUsize::new(context.settings.page_items - examined + 1).unwrap(),

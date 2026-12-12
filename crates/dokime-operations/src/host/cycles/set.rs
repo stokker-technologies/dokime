@@ -20,6 +20,8 @@
 // Third Party Imports
 
 // Local Imports
+use harmos_protocol::model::Receipt;
+
 use crate::host::RunAction;
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::CycleStatus;
@@ -90,14 +92,17 @@ pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<Cycl
             }
         }
         cycle.status = if value.paused { CycleStatus::Paused } else { CycleStatus::Ready } as i32;
-        let response = CyclesSetResponse {
+        // The Receipt Covers the Write Itself; a Retry Answers With the Current Position, at or Past It.
+        let receipt = super::stored::save(context, &cycle).await?;
+        context.host.signal_change();
+        Ok(CyclesSetResponse {
             revision: crate::host::paging::bytes(&value),
             value: Some(value),
-            receipt: Some(crate::host::views::receipt(context, &request.request_id)?),
-        };
-        super::stored::save(context, &cycle).await?;
-        context.host.signal_change();
-        Ok(response)
+            receipt: Some(Receipt {
+                request_id: request.request_id,
+                ..receipt
+            }),
+        })
     })
     .await
 }

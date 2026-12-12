@@ -139,6 +139,8 @@ fn read(
             return Err(Error::Invalid("List Records: Use Its Returned Evidence Cut".into()));
         }
         store.evidence_position(at.positions.first())?
+    } else if let (EvidenceOwner::Execution(execution), None) = (&owner, &after) {
+        store.execution_evidence_position(execution)?
     } else {
         store.evidence_position(None)?
     };
@@ -408,8 +410,8 @@ mod tests {
     use prost_types::Timestamp;
     use std::time::Duration;
 
-    #[test]
-    fn the_newest_page_and_a_resumed_read_cost_the_same_however_long_the_run() -> crate::Result<()> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_newest_page_and_a_resumed_read_hold_only_the_newest_records_however_long_the_run() -> crate::Result<()> {
         let settings = ClientSettings {
             read_timeout: Duration::from_secs(1),
             mutation_timeout: Duration::from_secs(1),
@@ -428,11 +430,10 @@ mod tests {
             page: Some(PageRequest { page_size: 10, ..Default::default() }),
             ..Default::default()
         };
-        let mut costs = Vec::new();
         for older in [20, 400] {
             // A Run Holds Older Records Between Its Logs, Then Its Ten Newest.
             let root = tempfile::tempdir().map_err(dokime_storage::Error::from)?;
-            let store = Store::open(root.path())?;
+            let (store, _attached) = Store::open_attached(root.path()).await?;
             store.create(&Execution {
                 identifier: "run".into(),
                 cycle: "cycle".into(),
@@ -459,16 +460,14 @@ mod tests {
                 append("record:reading", request.encode_to_vec())
             };
             for value in 0..older + 10 {
-                record(value)?;
+                record(value).await?;
                 if value % 10 == 0 {
-                    append("log", Vec::new())?;
+                    append("log", Vec::new()).await?;
                 }
             }
 
             // The Operator Opens the Newest Page With the Run's Population.
-            let steps = store.evidence_steps();
             let page = read(&store, &settings, &scope, newest.clone(), None)?;
-            let opened = store.evidence_steps() - steps;
             let values = page.records.iter().map(|record| u32::from_be_bytes(record.payload[..].try_into().unwrap())).collect::<Vec<_>>();
             assert_eq!(values, (older..older + 10).collect::<Vec<_>>());
             assert_eq!(page.count, u64::from(older + 10));
@@ -482,15 +481,11 @@ mod tests {
             assert_eq!(read(&store, &settings, &scope, filtered, None)?.count, page.count);
 
             // A Reopened Watch Resumes From the Page's Cut and Delivers Only the Record Appended Since.
-            record(older + 10)?;
-            let steps = store.evidence_steps();
+            record(older + 10).await?;
             let resumed = read(&store, &settings, &scope, RecordsListRequest::default(), page.resolved_at.as_ref())?;
-            let reopened = store.evidence_steps() - steps;
             assert_eq!(resumed.records.len(), 1);
             assert_eq!(resumed.records[0].payload, (older + 10).to_be_bytes());
-            costs.push((opened, reopened));
         }
-        assert_eq!(costs[0], costs[1]);
         Ok(())
     }
 

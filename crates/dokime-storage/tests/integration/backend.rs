@@ -157,6 +157,7 @@ async fn snapshot_reads_stay_live_while_the_writer_waits_on_the_database() -> St
             schema: definition.schema()?,
         },
         columns: vec!["payload.value".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
@@ -188,6 +189,7 @@ async fn catalog_objects_can_be_scanned_before_their_first_write_and_after_reope
             schema: definition.schema()?,
         },
         columns: vec!["payload.value".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
@@ -274,6 +276,7 @@ async fn large_objects_shorten_pages_instead_of_exhausting_the_work_budget() -> 
             schema: schema.key.clone(),
         },
         columns: vec!["payload.key".into(), "payload.payload".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
@@ -364,6 +367,7 @@ async fn administration_prefix_matches_full_scan_at_a_retained_cut_without_rejec
             schema: schema.key.clone(),
         },
         columns: vec!["payload.key".into(), "_storage.scope".into(), "payload.payload".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
@@ -539,6 +543,7 @@ fn library_bucket_continuation_coarsens_a_stored_envelope() -> StoryResult {
         value: FieldPath::from("value"),
         width_ns: NonZeroU64::MIN,
         max_buckets: NonZeroUsize::new(4).unwrap(),
+        histogram: None,
         source_cut: StorageCursor {
             history: StoreHistory {
                 store: Identifier::new("preview-story")?,
@@ -553,6 +558,7 @@ fn library_bucket_continuation_coarsens_a_stored_envelope() -> StoryResult {
     assert!(!continuation.is_null(0));
     let coarsened = Transform::BucketSummary(BucketSummary {
         max_buckets: NonZeroUsize::new(2).unwrap(),
+        histogram: None,
         prior: Some(continuation.value(0).to_vec()),
         ..opening
     })
@@ -699,8 +705,8 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let connection = Connection::open(root.path().join("storage.sqlite3"))?;
     let deleted_chunks = {
         let mut query = connection.prepare(
-            "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r
-             WHERE r.scope=?1 AND r.first<=c.last AND r.last>=c.first)",
+            "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream
+             WHERE s.scope=?1 AND r.first<=c.last AND r.last>=c.first)",
         )?;
         query.query_map([scope.as_str()], |row| row.get::<_, i64>(0))?.collect::<result::Result<Vec<_>, _>>()?
     };
@@ -730,6 +736,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
             schema: ObjectDefinition::of::<Reading>().schema()?,
         },
         columns: vec!["payload.value".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
@@ -839,6 +846,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
             schema: sample_columns.schema.clone(),
         },
         columns: vec!["_storage.scope".into(), "payload.value".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,
@@ -930,8 +938,11 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     assert!(storage.open_retained_snapshot(&retained.snapshot).await.is_err());
     let settings = storage.settings().clone();
     storage.close().await?;
-    let sample_ranges: i64 =
-        connection.query_row("SELECT count(*) FROM storage_sample_ranges WHERE scope=?1", [sample_scope.as_str()], |row| row.get(0))?;
+    let sample_ranges: i64 = connection.query_row(
+        "SELECT count(*) FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.scope=?1",
+        [sample_scope.as_str()],
+        |row| row.get(0),
+    )?;
     assert_eq!(sample_ranges, 0);
     let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let storage = StorageManager::with_catalog(catalog.clone(), backends, settings)?;
@@ -1192,6 +1203,7 @@ async fn pinned_native_arrow_pages_keep_their_saved_cut() -> StoryResult {
             schema: schema.key.clone(),
         },
         columns: vec!["payload.value".into()],
+        scope: None,
         predicate: None,
         time: None,
         start: 0,

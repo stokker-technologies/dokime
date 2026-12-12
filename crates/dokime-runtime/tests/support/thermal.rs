@@ -96,6 +96,8 @@ pub fn equivalent(expected: &ExecutionSnapshot, actual: &ExecutionSnapshot) {
             .iter()
             .cloned()
             .map(|mut entry| {
+                // Positions Come From the Shared Storage Sequence, So Only Their Order Compares Across Runs.
+                entry.position = 0;
                 entry.receipt_ns = 0;
                 if entry.kind.starts_with("record:") {
                     let mut value = RecordsAppendRequest::decode(entry.payload.as_slice()).unwrap();
@@ -129,6 +131,7 @@ pub fn equivalent(expected: &ExecutionSnapshot, actual: &ExecutionSnapshot) {
                             assert!(!history.store.is_empty() && !history.epoch.is_empty());
                             history.store.clear();
                             history.epoch.clear();
+                            position.sequence = 0;
                         }
                     }
                     entry.payload = value.encode_to_vec();

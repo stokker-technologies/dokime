@@ -111,11 +111,11 @@ mod tests {
         }
     }
 
-    #[test]
-    fn seal_returns_the_stored_outcome_repeatedly_after_completion() -> Result<(), Box<dyn Error>> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn seal_returns_the_stored_outcome_repeatedly_after_completion() -> Result<(), Box<dyn Error>> {
         // Complete and Automatically Seal an Execution
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         store.create(&execution("execution"))?;
         let outcome = ExecutionOutcome {
             attribution: Some(Attribution::Evaluated(EvaluatedOutcome {
@@ -123,7 +123,7 @@ mod tests {
                 reason: String::new(),
             })),
         };
-        store.close("execution", Termination::Completed, outcome.clone())?;
+        store.close("execution", Termination::Completed, outcome.clone()).await?;
         store.seal("execution", Default::default())?;
 
         // Return the Immutable Outcome Without Mutating Evidence
@@ -134,11 +134,11 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn seal_refuses_an_admitted_run_without_changing_it() -> Result<(), Box<dyn Error>> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn seal_refuses_an_admitted_run_without_changing_it() -> Result<(), Box<dyn Error>> {
         // Admit an Execution Before Its First Evidence
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         store.create(&execution("running"))?;
         let cut = store.cut("running")?;
 
@@ -149,11 +149,11 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn seal_refuses_a_never_started_execution() -> Result<(), Box<dyn Error>> {
+    #[tokio::test(flavor = "multi_thread")]
+    async fn seal_refuses_a_never_started_execution() -> Result<(), Box<dyn Error>> {
         // Create Evidence Without Admitting a Run
         let root = tempfile::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
         store.create(&execution("unstarted"))?;
         let cut = store.cut("unstarted")?;
 

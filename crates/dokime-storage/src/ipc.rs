@@ -33,9 +33,8 @@ use std::mem;
 use arrow_array::RecordBatch;
 use arrow_buffer::Buffer;
 use arrow_ipc::{
-    Block, MessageHeader, MetadataVersion,
+    Block, MetadataVersion,
     convert::IpcSchemaEncoder,
-    reader::StreamReader,
     writer::{DictionaryTracker, IpcDataGenerator, IpcWriteContext, IpcWriteOptions, write_message},
 };
 use arrow_schema::Schema;
@@ -70,14 +69,6 @@ pub(crate) struct Writer {
 
     #[cfg(test)]
     fail_sync: bool,
-}
-
-/// A Duplicate of a Writer's File Handle; Syncing It Makes Every Batch Written Before Durable.
-pub(crate) struct SyncHandle {
-    file: File,
-
-    #[cfg(test)]
-    fail: bool,
 }
 
 struct HashedFile {
@@ -120,57 +111,7 @@ pub(crate) struct Checkpoint {
 
 /* === Implementations === */
 
-impl Checkpoint {
-    pub(crate) fn digest(&self) -> Result<[u8; 32]> {
-        Ok(hash_state(&self.hash)?.finalize().into())
-    }
-}
-
-impl SyncHandle {
-    pub(crate) fn sync(self) -> Result<()> {
-        #[cfg(test)]
-        if self.fail {
-            return Err(Error::Io(io::Error::other("injected batch sync failure")));
-        }
-        let _span = tracing::debug_span!("ingest.ipc.sync").entered();
-        self.file.sync_all()?;
-        Ok(())
-    }
-}
-
 impl Writer {
-    // A File Without A Catalog Entry Has No Saved Rows. Only Its Valid Header Is Retained.
-    pub(crate) fn recover_empty(path: &Path, schema: SchemaRef) -> Result<Self> {
-        let mut file = File::open(path)?;
-        let mut magic = [0; 8];
-        file.read_exact(&mut magic)?;
-        if &magic != b"ARROW1\0\0" {
-            return Err(Error::Corrupt("IPC file magic differs"));
-        }
-        let embedded = StreamReader::try_new(&mut file, None)?;
-        if embedded.schema() != schema {
-            return Err(Error::Corrupt("uncataloged IPC schema differs"));
-        }
-        drop(embedded);
-        let end = file.stream_position()?;
-        file.rewind()?;
-        let mut header = vec![0; usize::try_from(end).map_err(|_| Error::Corrupt("IPC header exceeds address space"))?];
-        file.read_exact(&mut header)?;
-        drop(file);
-        let mut hash = Sha256::new();
-        hash.update(&header);
-        Self::resume(
-            path,
-            schema,
-            &[],
-            &Checkpoint {
-                end,
-                hash: hash.serialize().to_vec(),
-                batches: 0,
-            },
-        )
-    }
-
     pub(crate) fn resume(path: &Path, schema: SchemaRef, indices: &[BatchIndex], checkpoint: &Checkpoint) -> Result<Self> {
         let file = OpenOptions::new().write(true).open(path)?;
         if file.metadata()?.len() < checkpoint.end {
@@ -267,15 +208,6 @@ impl Writer {
         Ok(())
     }
 
-    /// A Handle That Makes This File's Written Batches Durable Without Holding the Writer.
-    pub(crate) fn sync_handle(&mut self) -> Result<SyncHandle> {
-        Ok(SyncHandle {
-            file: self.file.file.try_clone()?,
-            #[cfg(test)]
-            fail: mem::take(&mut self.fail_sync),
-        })
-    }
-
     // Restore The Last Committed Prefix After A Failed Append Or Catalog Commit.
     pub fn rollback(&mut self, checkpoint: &Checkpoint) -> Result<()> {
         self.file.file.set_len(checkpoint.end)?;
@@ -332,6 +264,20 @@ impl Write for HashedFile {
     }
 }
 
+impl Encoded {
+    /// The Message Bytes and Their Index When They Are Kept Apart From Any File, Starting at Offset Zero.
+    pub(crate) fn inline(self) -> (BatchIndex, Vec<u8>) {
+        let index = BatchIndex {
+            offset: 0,
+            metadata_bytes: self.metadata_bytes,
+            body_bytes: self.body_bytes,
+            rows: self.rows,
+            sha256: self.sha256,
+        };
+        (index, self.bytes)
+    }
+}
+
 /* === Public Functions === */
 
 /// Encode One Batch of the Given Schema as a Compressed Record Batch Message.
@@ -367,13 +313,6 @@ pub(crate) fn read_batch(path: &Path, schema: SchemaRef, index: &BatchIndex) -> 
     Ok(batch)
 }
 
-pub(crate) fn read_query_batch(
-    file: &mut BufReader<File>, index: &BatchIndex, projection: &Projection, maximum: usize,
-) -> Result<RecordBatch> {
-    let buffer = read_query_buffer(file, index, maximum)?;
-    decode_query_buffer(&buffer, index, projection, maximum)
-}
-
 pub(crate) fn read_query_buffer(file: &mut BufReader<File>, index: &BatchIndex, maximum: usize) -> Result<Buffer> {
     let length = index.body_bytes.saturating_add(u64::from(index.metadata_bytes));
     if length > maximum as u64 {
@@ -385,61 +324,6 @@ pub(crate) fn read_query_buffer(file: &mut BufReader<File>, index: &BatchIndex, 
 pub(crate) fn decode_query_buffer(buffer: &Buffer, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {
     projection.check_budget(buffer, index, maximum)?;
     projection.decode(buffer, index)
-}
-
-// Inspect Only Committed Batch Headers. Serialized SHA State Avoids A Payload Hash Scan.
-pub(crate) fn recover(path: &Path, schema: SchemaRef, indices: &[BatchIndex], checkpoint: &Checkpoint) -> Result<(u64, [u8; 32])> {
-    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
-    let length = file.metadata()?.len();
-    if checkpoint.end > length || checkpoint.batches != indices.len() {
-        return Err(Error::Corrupt("IPC committed prefix is missing"));
-    }
-    let mut magic = [0; 8];
-    file.read_exact(&mut magic)?;
-    if &magic != b"ARROW1\0\0" {
-        return Err(Error::Corrupt("IPC file magic differs"));
-    }
-    let embedded = StreamReader::try_new(&mut file, None)?;
-    if embedded.schema() != schema {
-        return Err(Error::Corrupt("IPC header schema differs from catalog"));
-    }
-    drop(embedded);
-    let mut prior = file.stream_position()?;
-    for index in indices {
-        if index.offset != prior || index.end()? > checkpoint.end || index.metadata_bytes < 8 {
-            return Err(Error::Corrupt("IPC batch index is outside the committed prefix"));
-        }
-        file.seek(SeekFrom::Start(index.offset))?;
-        let mut prefix = [0; 8];
-        file.read_exact(&mut prefix)?;
-        if prefix[..4] != [255; 4] || u32::from_le_bytes(prefix[4..].try_into().unwrap()) != index.metadata_bytes - 8 {
-            return Err(Error::Corrupt("IPC batch metadata length differs"));
-        }
-        let mut header = vec![0; index.metadata_bytes as usize - 8];
-        file.read_exact(&mut header)?;
-        let message = arrow_ipc::root_as_message(&header).map_err(|_| Error::Corrupt("IPC batch header is invalid"))?;
-        if message.header_type() != MessageHeader::RecordBatch
-            || message.bodyLength() != index.body_bytes as i64
-            || message.header_as_record_batch().is_none_or(|batch| batch.length() != index.rows as i64)
-        {
-            return Err(Error::Corrupt("IPC batch header differs from catalog"));
-        }
-        prior = index.end()?;
-    }
-    if prior != checkpoint.end {
-        return Err(Error::Corrupt("IPC committed prefix differs from batch index"));
-    }
-    // Only An Uncommitted Suffix Can Be Removed; Saved Batches Are Never Rewritten.
-    file.set_len(checkpoint.end)?;
-    file.seek(SeekFrom::Start(checkpoint.end))?;
-    let mut file = HashedFile {
-        file,
-        hash: hash_state(&checkpoint.hash)?,
-        length: checkpoint.end,
-    };
-    let blocks = indices.iter().map(BatchIndex::block).collect::<Result<Vec<_>>>()?;
-    footer(&mut file, &schema, &blocks)?;
-    Ok((file.length, file.hash.finalize().into()))
 }
 
 /* === Private Functions === */
@@ -581,24 +465,6 @@ mod tests {
         assert_eq!(reader.num_batches(), 1);
     }
     #[test]
-    fn uncataloged_first_flush_can_resume_from_its_verified_header() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("samples.arrow");
-        let batch = batch();
-        let mut writer = Writer::create(&path, batch.schema()).unwrap();
-        let header = writer.checkpoint();
-        writer.append(&batch).unwrap();
-        drop(writer);
-        let mut writer = Writer::recover_empty(&path, batch.schema()).unwrap();
-        assert_eq!(writer.checkpoint().end, header.end);
-        writer.append(&batch).unwrap();
-        writer.finish().unwrap();
-        drop(writer);
-        let reader = FileReader::try_new(File::open(&path).unwrap(), None).unwrap();
-        assert_eq!(reader.num_batches(), 1);
-        assert_eq!(reader.collect::<result::Result<Vec<_>, _>>().unwrap(), [batch]);
-    }
-    #[test]
     fn zstd_file_round_trip_and_metadata_only_recovery() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("samples.arrow");
@@ -617,7 +483,7 @@ mod tests {
         file.write_all(b"uncommitted partial batch").unwrap();
         drop(file);
         let before = fs::read(&path).unwrap()[..checkpoint.end as usize].to_vec();
-        let (length, digest) = recover(&path, batch.schema(), &[first, second], &checkpoint).unwrap();
+        let (length, digest) = Writer::resume(&path, batch.schema(), &[first, second], &checkpoint).unwrap().finish().unwrap();
         let bytes = fs::read(&path).unwrap();
         assert_eq!(bytes.len() as u64, length);
         assert_eq!(Sha256::digest(&bytes).as_slice(), digest);

@@ -64,14 +64,14 @@ dokime-test-support = { path = "crates/dokime-test-support" }
 
 # Library
 # Pin Every Library Crate and harmos-sdk Exactly: Harmos 0.1.x Releases Break; Move Them, the harmos CLI Revision in mise.toml and the Notices to One Release Together.
-harmos = { version = "=0.1.27" }
-harmos-domain = { version = "=0.1.27" }
-harmos-operations = { version = "=0.1.27" }
-harmos-packaging = { version = "=0.1.27" }
-harmos-protocol = { version = "=0.1.27" }
-harmos-query = { version = "=0.1.27" }
-harmos-runtime = { version = "=0.1.27" }
-harmos-storage = { version = "=0.1.27" }
+harmos = { version = "=0.1.30" }
+harmos-domain = { version = "=0.1.30" }
+harmos-operations = { version = "=0.1.30" }
+harmos-packaging = { version = "=0.1.30" }
+harmos-protocol = { version = "=0.1.30" }
+harmos-query = { version = "=0.1.30" }
+harmos-runtime = { version = "=0.1.30" }
+harmos-storage = { version = "=0.1.30" }
 
 # Error Handling
 thiserror = { version = "2.0.21" }

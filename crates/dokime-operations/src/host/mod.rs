@@ -179,7 +179,7 @@ pub trait Host: Send + Sync {
     fn progress(&self, execution: &str) -> Result<watch::Receiver<Progress>>;
     fn pending(&self) -> Result<Vec<(String, PromptsCreateRequest)>>;
     fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()>;
-    fn record_answer(&self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse) -> Result<Receipt>;
+    async fn record_answer(&self, execution: &str, request_id: &str, fingerprint: &[u8], answer: PromptsCreateResponse) -> Result<Receipt>;
 }
 
 /* === Implementations === */

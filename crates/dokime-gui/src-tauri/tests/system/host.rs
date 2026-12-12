@@ -175,7 +175,7 @@ fn large_document_and_long_history_frequency_use_bounded_native_reads() -> Resul
     test_support::run(async {
         // Freeze a Large Authored Document and Three Days of Evidence.
         let root = test_support::tempdir()?;
-        let store = Store::open(root.path())?;
+        let (store, attached) = Store::open_attached(root.path()).await?;
         let plots = (0..65)
             .map(|index| Plot {
                 metadata: Some(Metadata {
@@ -258,11 +258,12 @@ fn large_document_and_long_history_frequency_use_bounded_native_reads() -> Resul
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        store.sample_batch("long", &samples)?;
+        store.append_samples("long", &samples).await?;
         store.close_streams("long")?;
-        store.close("long", Termination::Completed, ExecutionOutcome::default())?;
+        store.close("long", Termination::Completed, ExecutionOutcome::default()).await?;
         store.seal("long", Timestamp::default())?;
         drop(store);
+        attached.close().await?;
 
         // Assemble the Entire Document Without Rendering Invisible Plot Payloads.
         let mut owner = Connection::new(settings())?;

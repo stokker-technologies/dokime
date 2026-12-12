@@ -108,7 +108,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         };
         host.store.create(&execution)?;
         host.store.open_stream("execution", "levels")?;
-        let capture = |sequences: Range<u64>| {
+        let capture = async |sequences: Range<u64>| -> Result<u64, Box<dyn Error>> {
             let samples = sequences
                 .map(|sequence| Sample {
                     stream: "levels".into(),
@@ -118,10 +118,10 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
                     ..Default::default()
                 })
                 .collect::<Vec<_>>();
-            host.store.sample_batch("execution", &samples)?;
-            host.store.flush_samples()
+            host.store.append_samples("execution", &samples).await?;
+            Ok(host.store.flush().await?)
         };
-        capture(0..120)?;
+        capture(0..120).await?;
 
         // List Only the Selected Field; an Undeclared Field Is Refused.
         let scope = Some(EvidenceScope {
@@ -168,7 +168,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         assert_eq!(selected(frame.samples).iter().map(|sample| sample.sequence).collect::<Vec<_>>(), [118, 119]);
 
         // Later Frames Carry Only the Samples Captured After the Opening, in Order, Even Across Pages.
-        capture(120..180)?;
+        capture(120..180).await?;
         let mut followed = Vec::new();
         while followed.len() < 60 {
             let frame = every.next().await.unwrap()?;
@@ -184,7 +184,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         }
         assert!(tail.is_sorted() && tail.iter().all(|sequence| (120..180).contains(sequence)), "{tail:?}");
 
-        // Admitted Samples Neither Wake the Overview nor Write Views; the First Frame After Them Is the Prompt's, Which Saves Them.
+        // Saved Samples and the Prompt Reach the Overview Without Writing Views.
         let views = || -> rusqlite::Result<i64> {
             let database = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
             database.query_row("SELECT COUNT(*) FROM storage_rows WHERE item LIKE 'view:%'", [], |row| row.get(0))
@@ -199,24 +199,31 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         })?;
         host.store.open_stream("quiet", "levels")?;
         for sequence in 0..1000 {
-            host.store.sample_batch(
-                "quiet",
-                &[Sample {
-                    stream: "levels".into(),
-                    sequence,
-                    row: Level { value: sequence, limit: 0 }.encode_to_vec(),
-                    ..Default::default()
-                }],
-            )?;
+            host.store
+                .append_samples(
+                    "quiet",
+                    &[Sample {
+                        stream: "levels".into(),
+                        sequence,
+                        row: Level { value: sequence, limit: 0 }.encode_to_vec(),
+                        ..Default::default()
+                    }],
+                )
+                .await?;
         }
-        host.store.append(
-            "quiet",
-            Evidence {
-                kind: "prompt".into(),
-                ..Default::default()
-            },
-        )?;
-        let next = counts(overview.next().await.unwrap()?);
+        host.store
+            .append(
+                "quiet",
+                Evidence {
+                    kind: "prompt".into(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        let mut next = counts(overview.next().await.unwrap()?);
+        while next.prompts == opened.prompts {
+            next = counts(overview.next().await.unwrap()?);
+        }
         assert_eq!((next.prompts, next.telemetry), (opened.prompts + 1, opened.telemetry + 1000));
         assert_eq!(views()?, written);
         overview::get::handle(context, OverviewGetRequest::default()).await?;
@@ -225,7 +232,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
 
         // Closing the Execution Ends Both Watches Without Sending Any Sample Again.
         host.store.close_streams("execution")?;
-        host.store.close("execution", Termination::Completed, ExecutionOutcome::default())?;
+        host.store.close("execution", Termination::Completed, ExecutionOutcome::default()).await?;
         for frames in [&mut every, &mut newest] {
             while let Some(frame) = frames.next().await {
                 assert!(frame?.samples.is_empty());

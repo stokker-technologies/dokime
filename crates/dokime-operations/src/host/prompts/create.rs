@@ -45,9 +45,9 @@ pub const ID: &str = "dokime.host.v1.Prompts/Create";
 
 pub async fn handle(resources: &Resources, request: PromptsCreateRequest) -> Result<PromptsCreateResponse> {
     resources.check_action_scope(&resources.execution, ID)?;
-    resources.evidence("prompt", request.encode_to_vec(), None)?;
+    resources.evidence("prompt", request.encode_to_vec(), None).await?;
     let answer = resources.prompts.ask(&resources.execution, request).await?;
-    resources.evidence("answer", answer.encode_to_vec(), None)?;
+    resources.evidence("answer", answer.encode_to_vec(), None).await?;
     Ok(answer)
 }
 

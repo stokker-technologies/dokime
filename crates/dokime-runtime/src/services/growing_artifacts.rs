@@ -269,7 +269,7 @@ fn a_host_restart_closes_an_abandoned_artifact_with_an_interruption_gap() -> Pro
 
 #[test]
 fn an_idle_growing_artifact_renews_its_writer_and_still_closes() -> Proof {
-    credentials::run(Box::pin(async {
+    credentials::run_paused(Box::pin(async {
         // Open a Growing Artifact, Then Leave It Without Appends Past the File Session Timeout
         let root = credentials::tempdir()?;
         let host = Host::open(root.path(), settings(), operations()).await?;
@@ -299,7 +299,7 @@ fn an_idle_growing_artifact_renews_its_writer_and_still_closes() -> Proof {
 
 #[test]
 fn settling_closes_an_artifact_storage_abandoned() -> Proof {
-    credentials::run(Box::pin(async {
+    credentials::run_paused(Box::pin(async {
         // Let Storage Abandon an Idle Growing Artifact's Upload
         let root = credentials::tempdir()?;
         let host = Host::open(root.path(), settings(), operations()).await?;

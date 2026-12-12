@@ -130,7 +130,7 @@ impl PromptManager {
             .map_err(|_| Error::Invalid("Answer Prompt: The Execution Stopped; Inspect Its Evidence".into()))?;
         Ok(())
     }
-    pub fn record_answer(
+    pub async fn record_answer(
         &self, execution: &str, request_id: &str, fingerprint: &[u8], answer: dokime_protocol::host::PromptsCreateResponse,
     ) -> Result<harmos_protocol::model::Receipt> {
         if let Some((_, receipt)) =
@@ -138,24 +138,34 @@ impl PromptManager {
         {
             return Ok(receipt);
         }
-        let mut pending = lock(&self.pending)?;
-        let prompt = pending.get_mut(execution).ok_or_else(|| Error::Invalid("Answer Prompt: Wait for an Active Question".into()))?;
-        if prompt.question.prompt != answer.prompt || prompt.answer.as_ref().is_none_or(oneshot::Sender::is_closed) {
-            return Err(Error::Invalid("Answer Prompt: Inspect the Current Question Before Answering".into()));
+        let answering = || -> Result<()> {
+            let pending = lock(&self.pending)?;
+            let prompt = pending.get(execution).ok_or_else(|| Error::Invalid("Answer Prompt: Wait for an Active Question".into()))?;
+            if prompt.question.prompt != answer.prompt || prompt.answer.as_ref().is_none_or(oneshot::Sender::is_closed) {
+                return Err(Error::Invalid("Answer Prompt: Inspect the Current Question Before Answering".into()));
+            }
+            Ok(())
+        };
+        answering()?;
+        let (_, receipt) = self
+            .store
+            .append_requested(
+                execution,
+                "dokime.host.v1.prompts.Answers/Create",
+                request_id,
+                fingerprint,
+                dokime_storage::Evidence {
+                    kind: "client:answer".into(),
+                    receipt_ns: self.clock.now_ns(),
+                    payload: answer.encode_to_vec(),
+                    ..Default::default()
+                },
+            )
+            .await?;
+        // The Saved Answer Goes to the Question Still Waiting; One Answered Meanwhile Keeps Its First Answer.
+        if let Some(sender) = lock(&self.pending)?.get_mut(execution).and_then(|prompt| prompt.answer.take()) {
+            let _ = sender.send(answer);
         }
-        let (_, receipt) = self.store.append_requested(
-            execution,
-            "dokime.host.v1.prompts.Answers/Create",
-            request_id,
-            fingerprint,
-            dokime_storage::Evidence {
-                kind: "client:answer".into(),
-                receipt_ns: self.clock.now_ns(),
-                payload: answer.encode_to_vec(),
-                ..Default::default()
-            },
-        )?;
-        let _ = prompt.answer.take().unwrap().send(answer);
         Ok(receipt)
     }
 }

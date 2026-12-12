@@ -487,7 +487,7 @@ async fn observe_plugins(
 
 #[cfg(test)]
 mod tests {
-    use std::{env, env::consts::EXE_SUFFIX, error::Error, num::NonZeroUsize, sync::Arc, thread, time::Duration};
+    use std::{env, env::consts::EXE_SUFFIX, error::Error, num::NonZeroUsize, sync::Arc, time::Duration};
 
     use harmos_operations::storage::{
         AppendFileBytes, AppendFileBytesRequest, CompoundOutcome, CreateFileProduction, CreateFileProductionRequest, CreateFileWriter,
@@ -598,10 +598,9 @@ mod tests {
             .await?;
             assert_eq!(updates.next().await.unwrap()?.updates[0].envelope.as_ref().unwrap().revision, 0);
 
-            // Admit Outside a Tokio Runtime: No Flush Worker or Timer Can Make These Rows Durable.
-            let store = host.store.clone();
-            thread::spawn(move || {
-                store.sample_batch(
+            // Admitted Samples Reach the Live Plot Once the Storage Writer Saves Them.
+            host.store
+                .append_samples(
                     "execution",
                     &(0..128)
                         .map(|index| Sample {
@@ -612,14 +611,11 @@ mod tests {
                         })
                         .collect::<Vec<_>>(),
                 )
-            })
-            .join()
-            .unwrap()?;
+                .await?;
             let update = updates.next().await.unwrap()?;
             let envelope = update.updates[0].envelope.as_ref().unwrap();
-            assert_eq!(envelope.revision, 128);
+            assert_eq!(envelope.revision, host.store.metadata("execution")?.frontier);
             assert_eq!(envelope.payload.as_ref().unwrap().series[0].raw_points, 128);
-            assert_eq!(host.store.metadata("execution")?.frontier, 0);
             drop(updates);
             host.shutdown().await?;
             Ok(())
@@ -670,7 +666,7 @@ mod tests {
                 }),
                 ..Default::default()
             })?;
-            host.store.close("execution", Termination::Completed, ExecutionOutcome::default())?;
+            host.store.close("execution", Termination::Completed, ExecutionOutcome::default()).await?;
             host.store.seal("execution", Default::default())?;
 
             // Shut Down While Report Admission Holds the Seal's Freeze in Flight

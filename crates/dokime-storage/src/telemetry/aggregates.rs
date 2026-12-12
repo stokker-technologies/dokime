@@ -16,24 +16,22 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 // Third Party Imports
-use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
+use arrow_array::cast::AsArray;
+use arrow_array::types::{Float32Type, Int8Type, Int16Type, Int32Type, UInt8Type, UInt16Type, UInt32Type};
+use arrow_array::{Array, ArrowPrimitiveType, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
 use arrow_buffer::NullBuffer;
-use arrow_schema::{DataType, Fields};
 use harmos_query::config::QueryAccumulatorSettings;
 use harmos_query::scalar::Agg;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
-use harmos_query::{Accumulator, Aggregate};
-use rusqlite::Connection;
+use harmos_query::{Accumulator, Aggregate, Number, Totals};
 use tracing::info_span;
 
 // Local Imports
-use super::config::PreviewSettings;
-use super::previews::{self, Envelope};
-use super::summary::Running;
 use crate::scalar::ScalarValue;
 use crate::{Error, NumericWindow, Result, Store};
 
@@ -92,19 +90,13 @@ pub(crate) struct Ranked {
     capacity: usize,
 }
 
-/// Stored Envelopes Advanced During File Publication; One of an Earlier Layout Is Left As Saved.
-pub(super) struct Statistics {
-    settings: PreviewSettings,
-    previews: BTreeMap<String, Option<Envelope>>,
-    touched: BTreeMap<String, u64>,
-}
-
 /* === Enums === */
 
+/// A Numeric Column Widened to 64 Bits; Columns Stored at 64 Bits Are Borrowed.
 pub(crate) enum Values<'a> {
-    Signed(&'a [i64]),
-    Unsigned(&'a [u64]),
-    Float(&'a [f64]),
+    Signed(Cow<'a, [i64]>),
+    Unsigned(Cow<'a, [u64]>),
+    Float(Cow<'a, [f64]>),
 }
 
 /* === Traits === */
@@ -114,6 +106,55 @@ pub(crate) enum Values<'a> {
 impl Numeric<'_> {
     pub(crate) fn valid(&self, row: usize) -> bool {
         self.nulls.as_ref().is_none_or(|nulls| nulls.is_valid(row))
+    }
+
+    /// Visit Every Valid Value in Row Order.
+    pub(crate) fn each(&self, mut visit: impl FnMut(Number)) {
+        match &self.values {
+            Values::Signed(values) => (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Signed(values[row]))),
+            Values::Unsigned(values) => {
+                (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Unsigned(values[row])))
+            }
+            Values::Float(values) => (0..values.len()).filter(|row| self.valid(*row)).for_each(|row| visit(Number::Float(values[row]))),
+        }
+    }
+
+    /// Count Every Valid Value Into Totals, Numbering Values in Row Order From `next`.
+    pub(crate) fn total(&self, totals: &mut Totals, next: &mut u64) {
+        self.each(|value| {
+            *next += 1;
+            totals.push(*next, value);
+        });
+    }
+}
+
+impl NumericSummary {
+    /// The Summary Every Plot, Document and Statistics Read Reports for Totals.
+    pub(crate) fn of(totals: &Totals) -> Result<Self> {
+        let finite = |value: ScalarValue| match value {
+            ScalarValue::Float(number) if !number.is_finite() => {
+                Err(Error::Data("narrow the selection: its aggregate exceeds the finite range"))
+            }
+            value => Ok(value),
+        };
+        let (sum, average) = match totals.count() {
+            0 => (ScalarValue::Unsigned(0), ScalarValue::Missing),
+            _ => (
+                finite(totals.sum().ok_or(Error::Data("narrow the selection: its exact integer total overflows"))?)?,
+                finite(totals.mean().ok_or(Error::Data("narrow the selection: its exact mean overflows"))?)?,
+            ),
+        };
+        Ok(Self {
+            count: totals.count(),
+            min: totals.min().unwrap_or(ScalarValue::Missing),
+            max: totals.max().unwrap_or(ScalarValue::Missing),
+            first: totals.first().unwrap_or(ScalarValue::Missing),
+            last: totals.last().unwrap_or(ScalarValue::Missing),
+            sum,
+            average,
+            standard_deviation: totals.std().unwrap_or(0.0),
+            rms: totals.rms().unwrap_or(0.0),
+        })
     }
 }
 
@@ -214,44 +255,12 @@ impl From<NumericWindow<'_>> for SummarySelection {
     }
 }
 
-impl Statistics {
-    pub(super) fn load(connection: &Connection, id: &str, settings: PreviewSettings) -> Result<Self> {
-        Ok(Self {
-            settings,
-            previews: previews::load(connection, id)?,
-            touched: BTreeMap::new(),
-        })
-    }
-
-    pub(super) fn advance(&mut self, batch: &RecordBatch, last: u64) -> Result<()> {
-        for field in numeric_fields(batch)? {
-            let Some(envelope) = self.previews.entry(field.clone()).or_insert_with(|| Some(Envelope::empty(self.settings))) else {
-                continue;
-            };
-            previews::extend(envelope, batch, &field, self.settings.bucket_count.get())?;
-            if !envelope.buckets.is_empty() {
-                self.touched.insert(field, last);
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn save(&self, connection: &Connection, id: &str) -> Result<()> {
-        for (field, through) in &self.touched {
-            if let Some(envelope) = &self.previews[field] {
-                previews::save(connection, id, field, *through, envelope)?;
-            }
-        }
-        Ok(())
-    }
-}
-
 impl Store {
     /// A Selection's Summary: the Field's Incremental Statistics When It Selects Every Value, Otherwise One Pass.
     pub(crate) fn numeric_summary(&self, window: NumericWindow<'_>) -> Result<NumericSummary> {
         self.check_read()?;
         if let Some(envelope) = self.envelope(window)? {
-            return envelope.summary.finish();
+            return NumericSummary::of(envelope.totals());
         }
         // Only Finite Read Sessions Share Results; Live Tails and Projected Selections Are Recomputed.
         let summaries = if self.has_projection(window)? { None } else { self.summaries.as_ref() };
@@ -270,12 +279,12 @@ impl Store {
         if let Some(summary) = saved.as_ref().and_then(|saved| saved.as_ref()) {
             return Ok(summary.clone());
         }
-        let mut running = Running::default();
+        let (mut totals, mut next) = (Totals::default(), 0);
         self.numeric_batches(window, |_, column| {
-            running.extend(&column.values, |row| column.valid(row));
+            column.total(&mut totals, &mut next);
             Ok(())
         })?;
-        let summary = running.finish()?;
+        let summary = NumericSummary::of(&totals)?;
         if let Some(saved) = saved.as_mut() {
             **saved = Some(summary.clone());
         }
@@ -287,7 +296,7 @@ impl Store {
         let values = rank_values(
             |push| {
                 self.evaluated_batches(window, &[window.field.into()], |batch| {
-                    let field = FieldPath::from(format!("values.{}", window.field).as_str());
+                    let field = FieldPath::from(format!("payload.{}", window.field).as_str());
                     for row in 0..batch.num_rows() {
                         push(field.value(&batch, row)?)?;
                     }
@@ -320,44 +329,41 @@ pub(crate) fn rank_values(
     ranked.finish(statistics)
 }
 
-pub(super) fn numeric_fields(batch: &RecordBatch) -> Result<Vec<String>> {
-    let values = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("summary values differ"))?;
-    let mut fields = Vec::new();
-    scalar_fields(values.fields(), "", &mut fields);
-    Ok(fields)
-}
-
 /// Resolve a Numeric Value Column With the Validity of Every Enclosing Structure Folded In.
 pub(crate) fn numeric<'a>(batch: &'a RecordBatch, path: &str) -> Result<Numeric<'a>> {
-    let mut array = batch.column_by_name("values").ok_or(Error::Corrupt("values column missing"))?;
+    let mut array = batch.column_by_name("payload").ok_or(Error::Corrupt("payload column missing"))?;
     let mut nulls = array.nulls().cloned();
     for name in path.split('.') {
         let structure = array.as_any().downcast_ref::<StructArray>().ok_or(Error::Data("select a scalar field path"))?;
         array = structure.column_by_name(name).ok_or(Error::Data("declare the selected scalar column"))?;
         nulls = NullBuffer::union(nulls.as_ref(), array.nulls());
     }
+    fn widened<T: ArrowPrimitiveType, U: Clone>(array: &dyn Array, map: impl Fn(T::Native) -> U) -> Option<Cow<'static, [U]>> {
+        array.as_primitive_opt::<T>().map(|array| array.values().iter().map(|value| map(*value)).collect::<Vec<_>>().into())
+    }
     let any = array.as_any();
     let values = if let Some(array) = any.downcast_ref::<Int64Array>() {
-        Values::Signed(array.values())
+        Values::Signed(array.values().as_ref().into())
     } else if let Some(array) = any.downcast_ref::<UInt64Array>() {
-        Values::Unsigned(array.values())
+        Values::Unsigned(array.values().as_ref().into())
     } else if let Some(array) = any.downcast_ref::<Float64Array>() {
-        Values::Float(array.values())
+        Values::Float(array.values().as_ref().into())
+    } else if let Some(values) = widened::<Int32Type, _>(array.as_ref(), i64::from)
+        .or_else(|| widened::<Int16Type, _>(array.as_ref(), i64::from))
+        .or_else(|| widened::<Int8Type, _>(array.as_ref(), i64::from))
+    {
+        Values::Signed(values)
+    } else if let Some(values) = widened::<UInt32Type, _>(array.as_ref(), u64::from)
+        .or_else(|| widened::<UInt16Type, _>(array.as_ref(), u64::from))
+        .or_else(|| widened::<UInt8Type, _>(array.as_ref(), u64::from))
+    {
+        Values::Unsigned(values)
+    } else if let Some(values) = widened::<Float32Type, _>(array.as_ref(), f64::from) {
+        Values::Float(values)
     } else {
         return Err(Error::Data("select a numeric value column"));
     };
     Ok(Numeric { values, nulls })
-}
-
-fn scalar_fields(fields: &Fields, prefix: &str, output: &mut Vec<String>) {
-    for field in fields {
-        let name = if prefix.is_empty() { field.name().clone() } else { format!("{prefix}.{}", field.name()) };
-        match field.data_type() {
-            DataType::Struct(fields) => scalar_fields(fields, &name, output),
-            DataType::Int64 | DataType::UInt64 | DataType::Float64 => output.push(name),
-            _ => (),
-        }
-    }
 }
 
 /* === Tests === */

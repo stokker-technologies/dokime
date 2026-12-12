@@ -54,10 +54,10 @@ use dokime_protocol::model::value;
 
 /* === Tests === */
 
-#[test]
-fn report_seal_retains_stored_document_bytes() -> Result<()> {
+#[tokio::test(flavor = "multi_thread")]
+async fn report_seal_retains_stored_document_bytes() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let store = Store::open(root.path())?;
+    let (store, attached) = Store::open_attached(root.path()).await?;
     store.create(&dokime_storage::Execution {
         identifier: "report".into(),
         cycle: "report".into(),
@@ -66,7 +66,7 @@ fn report_seal_retains_stored_document_bytes() -> Result<()> {
         }),
         ..Default::default()
     })?;
-    store.close("report", Termination::Completed, ExecutionOutcome::default())?;
+    store.close("report", Termination::Completed, ExecutionOutcome::default()).await?;
     store.seal("report", Default::default())?;
     let seal = store.cut("report")?.seal;
     let document = Document {
@@ -84,7 +84,8 @@ fn report_seal_retains_stored_document_bytes() -> Result<()> {
     let report = store.seal_report("report", &seal, document, file)?;
     assert!(store.seal_report("report", &[0; 32], Document::default(), FileReference::default()).is_err());
     drop(store);
-    let store = Store::open(root.path())?;
+    attached.close().await?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
     store.verify_report("report", &report)?;
     // A Different File or Document Breaks the Report's Seal.
     let mut altered = report.clone();

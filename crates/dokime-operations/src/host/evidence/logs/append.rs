@@ -47,7 +47,7 @@ pub async fn handle(resources: &Resources, request: LogsAppendRequest) -> Result
     resources.check_action_scope(&request.execution, ID)?;
     let source = request.at.as_ref().map(crate::resources::timestamp_ns).transpose()?;
     let (_, receipt) =
-        resources.evidence_requested(ID, &request.request_id, &request.encode_to_vec(), "log", request.encode_to_vec(), source)?;
+        resources.evidence_requested(ID, &request.request_id, &request.encode_to_vec(), "log", request.encode_to_vec(), source).await?;
     Ok(LogsAppendResponse { receipt: Some(receipt) })
 }
 

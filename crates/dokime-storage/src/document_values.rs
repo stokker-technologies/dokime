@@ -21,7 +21,8 @@ use std::iter;
 use std::num::NonZeroUsize;
 
 // Third Party Imports
-use arrow_array::{Int64Array, StructArray, UInt64Array};
+use arrow_array::TimestampNanosecondArray;
+use arrow_array::{StructArray, UInt64Array};
 use arrow_schema::DataType;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
 
@@ -84,7 +85,7 @@ impl Store {
             let codec = self.source_codec(cut, &(false, reference.identifier.clone()))?;
             let empty = codec.batch(&[])?;
             matches!(
-                FieldPath::from(format!("values.{}", reference.field).as_str()).field(empty.schema().as_ref())?.data_type(),
+                FieldPath::from(format!("payload.{}", reference.field).as_str()).field(empty.schema().as_ref())?.data_type(),
                 DataType::Int64 | DataType::UInt64 | DataType::Float64
             )
         } else {
@@ -135,7 +136,7 @@ impl Store {
                         .then(|| reader.envelope(window))
                         .transpose()?
                         .flatten()
-                        .and_then(|envelope| envelope.histogram.percentile(percentile as u8));
+                        .and_then(|envelope| envelope.grid()?.percentile(percentile as u8));
                     match live {
                         Some(value) => Some(ScalarValue::Float(value)),
                         None => Some(reader.ranks(window, &[percentile as u8])?[&(percentile as u8)].clone()),
@@ -237,7 +238,7 @@ impl Store {
             |evaluation, batch| {
                 let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
                 let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
-                let times = metadata.column_by_name("source_ns").unwrap().as_any().downcast_ref::<Int64Array>().unwrap();
+                let times = metadata.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
                 for row in 0..batch.num_rows() {
                     let mut keep = true;
                     for filter in filters {

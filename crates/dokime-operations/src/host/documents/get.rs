@@ -152,13 +152,11 @@ pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<D
             };
             let (saved, cut) = views::read(context, owner, &key, request.at.as_ref(), async {
                 let (document, fixed) = context.host.current_document(scope, &request.document_id)?;
-                let (mut reader, _cancellation) = context.host.store().read_session()?;
-                reader.reuse_sample_reads()?;
+                let (reader, _cancellation) = context.host.store().read_session()?;
                 prepare_read(context, document, &fixed, &reader, scope.execution_id.is_empty()).await
             })
             .await?;
-            let (mut reader, _cancellation) = context.host.store().read_session()?;
-            reader.reuse_sample_reads()?;
+            let (reader, _cancellation) = context.host.store().read_session()?;
             let saved = response_prepared(&request, saved, &reader)?;
             let mut page_cut = cut.clone();
             let mut selection = request.clone();
@@ -214,8 +212,7 @@ pub async fn handle(context: &Context, request: DocumentsGetRequest) -> Result<D
 pub async fn response_at(
     context: &Context, request: &DocumentsGetRequest, document: Document, fixed: &ExecutionCut,
 ) -> Result<DocumentsGetResponse> {
-    let (mut reader, _cancellation) = context.host.store().read_session()?;
-    reader.reuse_sample_reads()?;
+    let (reader, _cancellation) = context.host.store().read_session()?;
     response_at_with_reader(context, request, document, fixed, &reader).await
 }
 
@@ -707,9 +704,9 @@ mod tests {
         value: u64,
     }
 
-    fn fixture() -> (tempfile::TempDir, Store, DocumentRead, DocumentsGetRequest) {
+    async fn fixture() -> ((tempfile::TempDir, dokime_storage::Attached), Store, DocumentRead, DocumentsGetRequest) {
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path()).unwrap();
+        let (store, attached) = Store::open_attached(root.path()).await.unwrap();
         store
             .create(&Execution {
                 identifier: "execution".into(),
@@ -758,17 +755,19 @@ mod tests {
                     ..Default::default()
                 },
             )
+            .await
             .unwrap();
         store
-            .sample(
+            .append_samples(
                 "execution",
-                Sample {
+                &[Sample {
                     stream: "readings".into(),
                     source_ns: 10,
                     row: Row { value: u64::MAX }.encode_to_vec(),
                     ..Default::default()
-                },
+                }],
             )
+            .await
             .unwrap();
         store
             .append(
@@ -779,6 +778,7 @@ mod tests {
                     ..Default::default()
                 },
             )
+            .await
             .unwrap();
         let expression = DataExpression {
             kind: Some(data_expression::Kind::Stream(FieldReference {
@@ -885,7 +885,7 @@ mod tests {
             document_id: "report".into(),
             ..Default::default()
         };
-        (root, store, saved, request)
+        ((root, attached), store, saved, request)
     }
 
     fn results(response: &DocumentsGetResponse, id: &str) -> Vec<DocumentFrame> {
@@ -904,9 +904,9 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn retained_card_results() {
-        let (_root, store, saved, request) = fixture();
+    #[tokio::test(flavor = "multi_thread")]
+    async fn retained_card_results() {
+        let (_root, store, saved, request) = fixture().await;
         let (reader, _cancellation) = store.read_session().unwrap();
         let full = response_prepared(&request, saved.clone(), &reader).unwrap();
         store
@@ -918,17 +918,19 @@ mod tests {
                     ..Default::default()
                 },
             )
+            .await
             .unwrap();
         store
-            .sample(
+            .append_samples(
                 "execution",
-                Sample {
+                &[Sample {
                     stream: "readings".into(),
                     source_ns: 20,
                     row: Row { value: 1 }.encode_to_vec(),
                     ..Default::default()
-                },
+                }],
             )
+            .await
             .unwrap();
         store
             .append(
@@ -939,6 +941,7 @@ mod tests {
                     ..Default::default()
                 },
             )
+            .await
             .unwrap();
         for id in ["table", "summary", "plot"] {
             let retained = DocumentRead::decode(saved.encode_to_vec().as_slice()).unwrap();
@@ -969,9 +972,9 @@ mod tests {
         assert!(full.frames.iter().any(|frame| matches!(frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()), Some(document_frame_frame::Kind::Binding(binding)) if matches!(binding.result.as_ref().and_then(|result| result.kind.as_ref()), Some(document_binding_result::Kind::Plot(_))))));
     }
 
-    #[test]
-    fn foreign_card_selectors() {
-        let (_root, store, saved, mut request) = fixture();
+    #[tokio::test(flavor = "multi_thread")]
+    async fn foreign_card_selectors() {
+        let (_root, store, saved, mut request) = fixture().await;
         request.card_ids = vec!["missing".into()];
         assert!(matches!(response_prepared(&request, saved.clone(), &store), Err(Error::Invalid(_))));
         request.card_ids.clear();
