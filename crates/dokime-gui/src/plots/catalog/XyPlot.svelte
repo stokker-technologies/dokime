@@ -44,6 +44,7 @@
   cartesian={frame}
   colors={plot.colors}
   currentPosition={timed}
+  pointColor={plot.pointColor}
   referenceBands={plot.referenceBands}
   referenceLines={plot.referenceLines}
   {actions}

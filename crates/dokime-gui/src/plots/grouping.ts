@@ -60,8 +60,13 @@ export function documentPlotSpec({
     .filter((trace) => trace.axis === "right")
     .map((trace) => traceField(trace.y))
     .filter((field) => field !== null);
+  const colored = plot.traces?.find((trace) => trace.color);
+  const colorField = colored?.color ? traceField(colored.color) : null;
   const spec: PlotCardSpec = {
     ...(rightSeries.length ? { rightSeries } : {}),
+    ...(colored
+      ? { pointColor: { scale: colored.color_scale ?? "thermal", label: colored.color?.label || columnLabel(colorField ?? "") } }
+      : {}),
     key: plot.plot_id,
     stream: plot.stream,
     title: plot.title,

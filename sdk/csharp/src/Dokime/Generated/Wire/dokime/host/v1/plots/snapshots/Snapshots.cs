@@ -89,160 +89,163 @@ namespace Dokime.Clients.PlotsResources;
             "c2tlchIaCghvdXRsaWVycxgKIAMoAVIIb3V0bGllcnMSFAoFbGFiZWwYCyAB",
             "KAlSBWxhYmVsImwKFlBsb3RCb3hTdW1tYXJ5QW5hbHlzaXMSPAoGc2VyaWVz",
             "GAEgAygLMiQuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdEJveFN1bW1hcnlS",
-            "BnNlcmllcxIUCgV0b3RhbBgCIAEoBFIFdG90YWwi5gEKClBsb3RDb2x1bW4S",
+            "BnNlcmllcxIUCgV0b3RhbBgCIAEoBFIFdG90YWwiogIKClBsb3RDb2x1bW4S",
             "GgoIaW5zdGFudHMYASADKAlSCGluc3RhbnRzEiQKAXgYAiADKAsyFi5kb2tp",
             "bWUubW9kZWwudjEuVmFsdWVSAXgSMgoBeRgDIAMoCzIkLmRva2ltZS5ob3N0",
             "LnYxLnBsb3RzLk51bGxhYmxlTnVtYmVyUgF5EjIKAXoYBCADKAsyJC5kb2tp",
             "bWUuaG9zdC52MS5wbG90cy5OdWxsYWJsZU51bWJlclIBehIuCgZ0b3RhbHMY",
-            "BiADKAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVSBnRvdGFscyIwCgpQbG90",
-            "RG9tYWluEhAKA21pbhgBIAEoAVIDbWluEhAKA21heBgCIAEoAVIDbWF4IqAC",
-            "CgxQbG90RW52ZWxvcGUSFwoHcGxvdF9pZBgBIAEoCVIGcGxvdElkEhoKCHJl",
-            "dmlzaW9uGAIgASgEUghyZXZpc2lvbhIUCgVlcG9jaBgDIAEoCVIFZXBvY2gS",
-            "HAoJc2VsZWN0aW9uGAQgASgJUglzZWxlY3Rpb24SOwoHcGF5bG9hZBgFIAEo",
-            "CzIhLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RQYXlsb2FkUgdwYXlsb2Fk",
-            "Ek4KC2RpYWdub3N0aWNzGAYgASgLMiwuZG9raW1lLmhvc3QudjEucGxvdHMu",
-            "UGxvdFBheWxvYWREaWFnbm9zdGljc1ILZGlhZ25vc3RpY3MSGgoId2Fybmlu",
-            "Z3MYByADKAlSCHdhcm5pbmdzIt0CCglQbG90RnJhbWUSQAoEbW9kZRgBIAEo",
-            "DjInLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RDYXJ0ZXNpYW5Nb2RlSABS",
-            "BG1vZGWIAQESEgoEdGltZRgCIAMoAVIEdGltZRI4CgZzZXJpZXMYAyADKAsy",
-            "IC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90Q29sdW1uUgZzZXJpZXMSOwoI",
-            "eF9kb21haW4YBCABKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90RG9t",
-            "YWluUgd4RG9tYWluEjsKCHlfZG9tYWluGAUgASgLMiAuZG9raW1lLmhvc3Qu",
-            "djEucGxvdHMuUGxvdERvbWFpblIHeURvbWFpbhIfCgtwb2ludF9jb3VudBgG",
-            "IAEoBFIKcG9pbnRDb3VudBIcCglzaWduYXR1cmUYByABKAlSCXNpZ25hdHVy",
-            "ZUIHCgVfbW9kZSJaChVQbG90SGlzdG9ncmFtQW5hbHlzaXMSQQoGc2VyaWVz",
-            "GAEgAygLMikuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdEhpc3RvZ3JhbVNl",
-            "cmllc1IGc2VyaWVzIlQKEFBsb3RIaXN0b2dyYW1CaW4SFAoFbG93ZXIYASAB",
-            "KAFSBWxvd2VyEhQKBXVwcGVyGAIgASgBUgV1cHBlchIUCgVjb3VudBgDIAEo",
-            "BFIFY291bnQiyAEKE1Bsb3RIaXN0b2dyYW1TZXJpZXMSEAoDa2V5GAEgASgJ",
-            "UgNrZXkSOgoEYmlucxgCIAMoCzImLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBs",
-            "b3RIaXN0b2dyYW1CaW5SBGJpbnMSFAoFY291bnQYAyABKARSBWNvdW50Ek0K",
-            "CnN0YXRpc3RpY3MYBCABKAsyLS5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90",
-            "SGlzdG9ncmFtU3RhdGlzdGljc1IKc3RhdGlzdGljcyLtAQoXUGxvdEhpc3Rv",
-            "Z3JhbVN0YXRpc3RpY3MSKgoEbWVhbhgBIAEoCzIWLmRva2ltZS5tb2RlbC52",
-            "MS5WYWx1ZVIEbWVhbhIuCgZtZWRpYW4YAiABKAsyFi5kb2tpbWUubW9kZWwu",
-            "djEuVmFsdWVSBm1lZGlhbhIQCgNzdGQYAyABKAFSA3N0ZBIQCgNybXMYBCAB",
-            "KAFSA3JtcxIoCgNtaW4YBSABKAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVS",
-            "A21pbhIoCgNtYXgYBiABKAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVSA21h",
-            "eCJ/CgpQbG90TWFya2VyEiQKAXgYASABKAsyFi5kb2tpbWUubW9kZWwudjEu",
-            "VmFsdWVSAXgSFAoFbGFiZWwYAiABKAlSBWxhYmVsEh8KC3JlY29yZF90eXBl",
-            "GAMgASgJUgpyZWNvcmRUeXBlEhQKBWNvbG9yGAQgASgJUgVjb2xvciKvBwoL",
-            "UGxvdFBheWxvYWQSFgoGc3RyZWFtGAEgASgJUgZzdHJlYW0SEwoFeF9rZXkY",
-            "AiABKAlSBHhLZXkSIAoJc2VyaWVzX2J5GAMgASgJSABSCHNlcmllc0J5iAEB",
-            "EjAKB2NvbnRleHQYBCABKAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVSB2Nv",
-            "bnRleHQSOAoGc2VyaWVzGAUgAygLMiAuZG9raW1lLmhvc3QudjEucGxvdHMu",
-            "UGxvdFNlcmllc1IGc2VyaWVzEjUKBWZyYW1lGAYgASgLMh8uZG9raW1lLmhv",
-            "c3QudjEucGxvdHMuUGxvdEZyYW1lUgVmcmFtZRI6CgdtYXJrZXJzGAcgAygL",
-            "MiAuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdE1hcmtlclIHbWFya2VycxId",
-            "CgptYXhfcG9pbnRzGAggASgEUgltYXhQb2ludHMSHgoId2luZG93X3MYCSAB",
-            "KAFIAVIHd2luZG93U4gBARIhCgxnZW5lcmF0ZWRfYXQYCiABKAlSC2dlbmVy",
-            "YXRlZEF0EjYKCHhfZm9ybWF0GAsgASgLMhsuZG9raW1lLmhvc3QudjEuVmFs",
-            "dWVGb3JtYXRSB3hGb3JtYXQSKQoOcnVuX3N0YXJ0ZWRfYXQYDCABKAlIAlIM",
-            "cnVuU3RhcnRlZEF0iAEBEi0KEGN5Y2xlX3N0YXJ0ZWRfYXQYDSABKAlIA1IO",
-            "Y3ljbGVTdGFydGVkQXSIAQESPgoIYW5hbHlzaXMYDiABKAsyIi5kb2tpbWUu",
-            "aG9zdC52MS5wbG90cy5QbG90QW5hbHlzaXNSCGFuYWx5c2lzEkUKCXN1bW1h",
-            "cmllcxgQIAMoCzInLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RTZXJpZXNT",
-            "dW1tYXJ5UglzdW1tYXJpZXMSKQoOYnVja2V0X3dpZHRoX3MYESABKAFIBFIM",
-            "YnVja2V0V2lkdGhTiAEBEkUKDWJ1Y2tldF93aW5kb3cYEiABKAsyIC5kb2tp",
-            "bWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93UgxidWNrZXRXaW5kb3cSKQoQ",
-            "cmVwbGFjZWRfYnVja2V0cxgTIAMoAVIPcmVwbGFjZWRCdWNrZXRzQgwKCl9z",
-            "ZXJpZXNfYnlCCwoJX3dpbmRvd19zQhEKD19ydW5fc3RhcnRlZF9hdEITChFf",
-            "Y3ljbGVfc3RhcnRlZF9hdEIRCg9fYnVja2V0X3dpZHRoX3NKBAgPEBAiwgIK",
-            "FlBsb3RQYXlsb2FkRGlhZ25vc3RpY3MSIwoNZXhhbWluZWRfcm93cxgHIAEo",
-            "BFIMZXhhbWluZWRSb3dzEikKEHJlc29sdXRpb25fbmFub3MYCCABKARSD3Jl",
-            "c29sdXRpb25OYW5vcxIhCgxzZXJpZXNfY291bnQYASABKARSC3Nlcmllc0Nv",
-            "dW50Eh8KC3BvaW50X2NvdW50GAIgASgEUgpwb2ludENvdW50EiYKD3Jhd19w",
-            "b2ludF9jb3VudBgDIAEoBFINcmF3UG9pbnRDb3VudBIgCgtkb3duc2FtcGxl",
-            "ZBgEIAEoCFILZG93bnNhbXBsZWQSHQoKbWF4X3BvaW50cxgFIAEoBFIJbWF4",
-            "UG9pbnRzEh4KCHdpbmRvd19zGAYgASgBSABSB3dpbmRvd1OIAQFCCwoJX3dp",
-            "bmRvd19zIswBCgpQbG90U2VyaWVzEhAKA2tleRgBIAEoCVIDa2V5EhQKBWxh",
-            "YmVsGAIgASgJUgVsYWJlbBIXCgR1bml0GAMgASgJSABSBHVuaXSIAQESHQoK",
-            "cmF3X3BvaW50cxgEIAEoBFIJcmF3UG9pbnRzEiAKC2Rvd25zYW1wbGVkGAUg",
-            "ASgIUgtkb3duc2FtcGxlZBIzCgZmb3JtYXQYBiABKAsyGy5kb2tpbWUuaG9z",
-            "dC52MS5WYWx1ZUZvcm1hdFIGZm9ybWF0QgcKBV91bml0Iu4CChFQbG90U2Vy",
-            "aWVzU3VtbWFyeRIbCglzZXJpZXNfaWQYASABKAlSCHNlcmllc0lkEhQKBWNv",
-            "dW50GAIgASgEUgVjb3VudBIoCgNtaW4YAyABKAsyFi5kb2tpbWUubW9kZWwu",
-            "djEuVmFsdWVSA21pbhIoCgNtYXgYBCABKAsyFi5kb2tpbWUubW9kZWwudjEu",
-            "VmFsdWVSA21heBIqCgRtZWFuGAUgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZh",
-            "bHVlUgRtZWFuEi4KBm1lZGlhbhgGIAEoCzIWLmRva2ltZS5tb2RlbC52MS5W",
-            "YWx1ZVIGbWVkaWFuEhUKA3N0ZBgHIAEoAUgAUgNzdGSIAQESFQoDcm1zGAgg",
-            "ASgBSAFSA3Jtc4gBARI4CgZ3aW5kb3cYCSABKAsyIC5kb2tpbWUuaG9zdC52",
-            "MS5wbG90cy5QbG90V2luZG93UgZ3aW5kb3dCBgoEX3N0ZEIGCgRfcm1zInIK",
-            "DFBsb3RTaWdtYUJpbhIMCgF4GAEgASgBUgF4EhQKBWNvdW50GAIgASgEUgVj",
-            "b3VudBISCgRtZWFuGAMgASgBUgRtZWFuEhQKBWxvd2VyGAQgASgBUgVsb3dl",
-            "chIUCgV1cHBlchgFIAEoAVIFdXBwZXIiWgoZUGxvdFNpZ21hSW50ZXJ2YWxB",
-            "bmFseXNpcxI9CgZzZXJpZXMYASADKAsyJS5kb2tpbWUuaG9zdC52MS5wbG90",
-            "cy5QbG90U2lnbWFTZXJpZXNSBnNlcmllcyJ6Cg9QbG90U2lnbWFTZXJpZXMS",
-            "EAoDa2V5GAEgASgJUgNrZXkSNgoEYmlucxgCIAMoCzIiLmRva2ltZS5ob3N0",
-            "LnYxLnBsb3RzLlBsb3RTaWdtYUJpblIEYmlucxIdCgpyYXdfcG9pbnRzGAMg",
-            "ASgEUglyYXdQb2ludHMijAEKEFBsb3RTdHJlYW1VcGRhdGUSOAoEa2luZBgB",
-            "IAEoDjIkLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RTdHJlYW1LaW5kUgRr",
-            "aW5kEj4KCGVudmVsb3BlGAIgASgLMiIuZG9raW1lLmhvc3QudjEucGxvdHMu",
-            "UGxvdEVudmVsb3BlUghlbnZlbG9wZSK9EQoLUGxvdFJlcXVlc3QSRgoLYXJy",
-            "YW5nZW1lbnQYASABKA4yHy5kb2tpbWUubW9kZWwudjEuQmFyQXJyYW5nZW1l",
-            "bnRIAFILYXJyYW5nZW1lbnSIAQESFgoGcGFyZXRvGAIgASgIUgZwYXJldG8S",
-            "FwoEaG9sZRgDIAEoAUgBUgRob2xliAEBEkEKC3h5X2ludGVydmFsGAQgASgO",
-            "MhsuZG9raW1lLm1vZGVsLnYxLlh5SW50ZXJ2YWxIAlIKeHlJbnRlcnZhbIgB",
-            "ARIuCgRncmlkGAUgASgLMhouZG9raW1lLm1vZGVsLnYxLkdyaWRDaGFydFIE",
-            "Z3JpZBI9CglyZWR1Y3Rpb24YBiABKA4yGi5kb2tpbWUubW9kZWwudjEuUmVk",
-            "dWN0aW9uSANSCXJlZHVjdGlvbogBARI2CgZyZW5kZXIYByABKA4yHi5kb2tp",
-            "bWUubW9kZWwudjEuQ29udG91clJlbmRlclIGcmVuZGVyEj8KCnlfdmlld3Bv",
-            "cnQYCCABKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93Ugl5",
-            "Vmlld3BvcnQSJgoMcGFuZWxfaGVpZ2h0GAkgASgNSARSC3BhbmVsSGVpZ2h0",
-            "iAEBEhwKB3Bsb3RfaWQYCiABKAlIBVIGcGxvdElkiAEBEjYKCXBsb3RfdHlw",
-            "ZRgLIAEoDjIZLmRva2ltZS5tb2RlbC52MS5QbG90S2luZFIIcGxvdFR5cGUS",
-            "MAoFc3R5bGUYDCABKA4yGi5kb2tpbWUubW9kZWwudjEuTGluZVN0eWxlUgVz",
-            "dHlsZRIzCgd4X3NjYWxlGA0gASgOMhouZG9raW1lLm1vZGVsLnYxLkF4aXNT",
-            "Y2FsZVIGeFNjYWxlEjMKB3lfc2NhbGUYDiABKA4yGi5kb2tpbWUubW9kZWwu",
-            "djEuQXhpc1NjYWxlUgZ5U2NhbGUSFgoGc3RyZWFtGA8gASgJUgZzdHJlYW0S",
-            "FQoGeV9rZXlzGBAgAygJUgV5S2V5cxIuChNtYXJrZXJfcmVjb3JkX3R5cGVz",
-            "GBEgAygJUhFtYXJrZXJSZWNvcmRUeXBlcxI1CgdmaWx0ZXJzGBIgAygLMhsu",
-            "ZG9raW1lLm1vZGVsLnYxLlBsb3RGaWx0ZXJSB2ZpbHRlcnMSGAoFeF9rZXkY",
-            "EyABKAlIBlIEeEtleYgBARIgCglzZXJpZXNfYnkYFCABKAlIB1IIc2VyaWVz",
-            "QnmIAQESQgoMeF9leHByZXNzaW9uGBUgASgLMh8uZG9raW1lLm1vZGVsLnYx",
-            "LkRhdGFFeHByZXNzaW9uUgt4RXhwcmVzc2lvbhJECg15X2V4cHJlc3Npb25z",
-            "GBYgAygLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgx5RXhw",
-            "cmVzc2lvbnMSUQoUc2VyaWVzX2J5X2V4cHJlc3Npb24YFyABKAsyHy5kb2tp",
-            "bWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SEnNlcmllc0J5RXhwcmVzc2lv",
-            "bhIeCgh6X3N0cmVhbRgYIAEoCUgIUgd6U3RyZWFtiAEBEhwKB3pfZmllbGQY",
-            "GSABKAlICVIGekZpZWxkiAEBEhcKBHVuaXQYGiABKAlIClIEdW5pdIgBARIi",
-            "CgptYXhfcG9pbnRzGBsgASgESAtSCW1heFBvaW50c4gBARIeCgh3aW5kb3df",
-            "cxgcIAEoAUgMUgd3aW5kb3dTiAEBEjQKBXNjb3BlGB0gASgLMh4uZG9raW1l",
-            "Lm1vZGVsLnYxLkV2aWRlbmNlU2NvcGVSBXNjb3BlEjkKCXRlY2huaXF1ZRge",
-            "IAEoDjIbLmRva2ltZS5tb2RlbC52MS5Eb3duc2FtcGxlUgl0ZWNobmlxdWUS",
-            "QgoMel9leHByZXNzaW9uGB8gASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFF",
-            "eHByZXNzaW9uUgt6RXhwcmVzc2lvbhIxCgNmZnQYICABKAsyHy5kb2tpbWUu",
-            "bW9kZWwudjEuUGxvdEZmdE9wdGlvbnNSA2ZmdBJACghpbnRlcnZhbBghIAEo",
-            "CzIkLmRva2ltZS5tb2RlbC52MS5QbG90SW50ZXJ2YWxPcHRpb25zUghpbnRl",
-            "cnZhbBJDCgloaXN0b2dyYW0YIiABKAsyJS5kb2tpbWUubW9kZWwudjEuUGxv",
-            "dEhpc3RvZ3JhbU9wdGlvbnNSCWhpc3RvZ3JhbRJHCg5zdW1tYXJ5X3dpbmRv",
-            "dxgkIAEoCzIgLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RXaW5kb3dSDXN1",
-            "bW1hcnlXaW5kb3cSPAoIdmlld3BvcnQYJSABKAsyIC5kb2tpbWUuaG9zdC52",
-            "MS5wbG90cy5QbG90V2luZG93Ugh2aWV3cG9ydBIkCgtwYW5lbF93aWR0aBgm",
-            "IAEoDUgNUgpwYW5lbFdpZHRoiAEBEi0KAmF0GCcgASgLMhguaGFybW9zLm1v",
-            "ZGVsLnYxLlJlYWRDdXRIDlICYXSIAQESSAoPY2VsbF9leHByZXNzaW9uGCgg",
-            "ASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUg5jZWxsRXhw",
-            "cmVzc2lvbhJKChBmYWNldF9leHByZXNzaW9uGCkgASgLMh8uZG9raW1lLm1v",
-            "ZGVsLnYxLkRhdGFFeHByZXNzaW9uUg9mYWNldEV4cHJlc3Npb25CDgoMX2Fy",
-            "cmFuZ2VtZW50QgcKBV9ob2xlQg4KDF94eV9pbnRlcnZhbEIMCgpfcmVkdWN0",
-            "aW9uQg8KDV9wYW5lbF9oZWlnaHRCCgoIX3Bsb3RfaWRCCAoGX3hfa2V5QgwK",
-            "Cl9zZXJpZXNfYnlCCwoJX3pfc3RyZWFtQgoKCF96X2ZpZWxkQgcKBV91bml0",
-            "Qg0KC19tYXhfcG9pbnRzQgsKCV93aW5kb3dfc0IOCgxfcGFuZWxfd2lkdGhC",
-            "BQoDX2F0SgQIIxAkIjAKClBsb3RXaW5kb3cSEgoEZnJvbRgBIAEoAVIEZnJv",
-            "bRIOCgJ0bxgCIAEoAVICdG8qegoRUGxvdENhcnRlc2lhbk1vZGUSIwofUExP",
-            "VF9DQVJURVNJQU5fTU9ERV9VTlNQRUNJRklFRBAAEh8KG1BMT1RfQ0FSVEVT",
-            "SUFOX01PREVfQUxJR05FRBABEh8KG1BMT1RfQ0FSVEVTSUFOX01PREVfRkFD",
-            "RVRFRBACKsgBCg5QbG90U3RyZWFtS2luZBIgChxQTE9UX1NUUkVBTV9LSU5E",
-            "X1VOU1BFQ0lGSUVEEAASHQoZUExPVF9TVFJFQU1fS0lORF9TTkFQU0hPVBAB",
-            "EhwKGFBMT1RfU1RSRUFNX0tJTkRfUkVQTEFDRRACEhoKFlBMT1RfU1RSRUFN",
-            "X0tJTkRfREVMVEEQAxIfChtQTE9UX1NUUkVBTV9LSU5EX1NUQVRJU1RJQ1MQ",
-            "BBIaChZQTE9UX1NUUkVBTV9LSU5EX0VSUk9SEAUy3gEKCVNuYXBzaG90cxJl",
-            "CgRMaXN0EiouZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNob3RzTGlzdFJl",
-            "cXVlc3QaKy5kb2tpbWUuaG9zdC52MS5wbG90cy5TbmFwc2hvdHNMaXN0UmVz",
-            "cG9uc2UiBMjzGAESagoFV2F0Y2gSKy5kb2tpbWUuaG9zdC52MS5wbG90cy5T",
-            "bmFwc2hvdHNXYXRjaFJlcXVlc3QaLC5kb2tpbWUuaG9zdC52MS5wbG90cy5T",
-            "bmFwc2hvdHNXYXRjaFJlc3BvbnNlIgTI8xgBMAFCIKoCHURva2ltZS5DbGll",
-            "bnRzLlBsb3RzUmVzb3VyY2VzYgZwcm90bzM="));
+            "BiADKAsyFi5kb2tpbWUubW9kZWwudjEuVmFsdWVSBnRvdGFscxI6CgVjb2xv",
+            "chgHIAMoCzIkLmRva2ltZS5ob3N0LnYxLnBsb3RzLk51bGxhYmxlTnVtYmVy",
+            "UgVjb2xvciIwCgpQbG90RG9tYWluEhAKA21pbhgBIAEoAVIDbWluEhAKA21h",
+            "eBgCIAEoAVIDbWF4IqACCgxQbG90RW52ZWxvcGUSFwoHcGxvdF9pZBgBIAEo",
+            "CVIGcGxvdElkEhoKCHJldmlzaW9uGAIgASgEUghyZXZpc2lvbhIUCgVlcG9j",
+            "aBgDIAEoCVIFZXBvY2gSHAoJc2VsZWN0aW9uGAQgASgJUglzZWxlY3Rpb24S",
+            "OwoHcGF5bG9hZBgFIAEoCzIhLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RQ",
+            "YXlsb2FkUgdwYXlsb2FkEk4KC2RpYWdub3N0aWNzGAYgASgLMiwuZG9raW1l",
+            "Lmhvc3QudjEucGxvdHMuUGxvdFBheWxvYWREaWFnbm9zdGljc1ILZGlhZ25v",
+            "c3RpY3MSGgoId2FybmluZ3MYByADKAlSCHdhcm5pbmdzIt0CCglQbG90RnJh",
+            "bWUSQAoEbW9kZRgBIAEoDjInLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RD",
+            "YXJ0ZXNpYW5Nb2RlSABSBG1vZGWIAQESEgoEdGltZRgCIAMoAVIEdGltZRI4",
+            "CgZzZXJpZXMYAyADKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90Q29s",
+            "dW1uUgZzZXJpZXMSOwoIeF9kb21haW4YBCABKAsyIC5kb2tpbWUuaG9zdC52",
+            "MS5wbG90cy5QbG90RG9tYWluUgd4RG9tYWluEjsKCHlfZG9tYWluGAUgASgL",
+            "MiAuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdERvbWFpblIHeURvbWFpbhIf",
+            "Cgtwb2ludF9jb3VudBgGIAEoBFIKcG9pbnRDb3VudBIcCglzaWduYXR1cmUY",
+            "ByABKAlSCXNpZ25hdHVyZUIHCgVfbW9kZSJaChVQbG90SGlzdG9ncmFtQW5h",
+            "bHlzaXMSQQoGc2VyaWVzGAEgAygLMikuZG9raW1lLmhvc3QudjEucGxvdHMu",
+            "UGxvdEhpc3RvZ3JhbVNlcmllc1IGc2VyaWVzIlQKEFBsb3RIaXN0b2dyYW1C",
+            "aW4SFAoFbG93ZXIYASABKAFSBWxvd2VyEhQKBXVwcGVyGAIgASgBUgV1cHBl",
+            "chIUCgVjb3VudBgDIAEoBFIFY291bnQiyAEKE1Bsb3RIaXN0b2dyYW1TZXJp",
+            "ZXMSEAoDa2V5GAEgASgJUgNrZXkSOgoEYmlucxgCIAMoCzImLmRva2ltZS5o",
+            "b3N0LnYxLnBsb3RzLlBsb3RIaXN0b2dyYW1CaW5SBGJpbnMSFAoFY291bnQY",
+            "AyABKARSBWNvdW50Ek0KCnN0YXRpc3RpY3MYBCABKAsyLS5kb2tpbWUuaG9z",
+            "dC52MS5wbG90cy5QbG90SGlzdG9ncmFtU3RhdGlzdGljc1IKc3RhdGlzdGlj",
+            "cyLtAQoXUGxvdEhpc3RvZ3JhbVN0YXRpc3RpY3MSKgoEbWVhbhgBIAEoCzIW",
+            "LmRva2ltZS5tb2RlbC52MS5WYWx1ZVIEbWVhbhIuCgZtZWRpYW4YAiABKAsy",
+            "Fi5kb2tpbWUubW9kZWwudjEuVmFsdWVSBm1lZGlhbhIQCgNzdGQYAyABKAFS",
+            "A3N0ZBIQCgNybXMYBCABKAFSA3JtcxIoCgNtaW4YBSABKAsyFi5kb2tpbWUu",
+            "bW9kZWwudjEuVmFsdWVSA21pbhIoCgNtYXgYBiABKAsyFi5kb2tpbWUubW9k",
+            "ZWwudjEuVmFsdWVSA21heCJ/CgpQbG90TWFya2VyEiQKAXgYASABKAsyFi5k",
+            "b2tpbWUubW9kZWwudjEuVmFsdWVSAXgSFAoFbGFiZWwYAiABKAlSBWxhYmVs",
+            "Eh8KC3JlY29yZF90eXBlGAMgASgJUgpyZWNvcmRUeXBlEhQKBWNvbG9yGAQg",
+            "ASgJUgVjb2xvciKvBwoLUGxvdFBheWxvYWQSFgoGc3RyZWFtGAEgASgJUgZz",
+            "dHJlYW0SEwoFeF9rZXkYAiABKAlSBHhLZXkSIAoJc2VyaWVzX2J5GAMgASgJ",
+            "SABSCHNlcmllc0J5iAEBEjAKB2NvbnRleHQYBCABKAsyFi5kb2tpbWUubW9k",
+            "ZWwudjEuVmFsdWVSB2NvbnRleHQSOAoGc2VyaWVzGAUgAygLMiAuZG9raW1l",
+            "Lmhvc3QudjEucGxvdHMuUGxvdFNlcmllc1IGc2VyaWVzEjUKBWZyYW1lGAYg",
+            "ASgLMh8uZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdEZyYW1lUgVmcmFtZRI6",
+            "CgdtYXJrZXJzGAcgAygLMiAuZG9raW1lLmhvc3QudjEucGxvdHMuUGxvdE1h",
+            "cmtlclIHbWFya2VycxIdCgptYXhfcG9pbnRzGAggASgEUgltYXhQb2ludHMS",
+            "HgoId2luZG93X3MYCSABKAFIAVIHd2luZG93U4gBARIhCgxnZW5lcmF0ZWRf",
+            "YXQYCiABKAlSC2dlbmVyYXRlZEF0EjYKCHhfZm9ybWF0GAsgASgLMhsuZG9r",
+            "aW1lLmhvc3QudjEuVmFsdWVGb3JtYXRSB3hGb3JtYXQSKQoOcnVuX3N0YXJ0",
+            "ZWRfYXQYDCABKAlIAlIMcnVuU3RhcnRlZEF0iAEBEi0KEGN5Y2xlX3N0YXJ0",
+            "ZWRfYXQYDSABKAlIA1IOY3ljbGVTdGFydGVkQXSIAQESPgoIYW5hbHlzaXMY",
+            "DiABKAsyIi5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90QW5hbHlzaXNSCGFu",
+            "YWx5c2lzEkUKCXN1bW1hcmllcxgQIAMoCzInLmRva2ltZS5ob3N0LnYxLnBs",
+            "b3RzLlBsb3RTZXJpZXNTdW1tYXJ5UglzdW1tYXJpZXMSKQoOYnVja2V0X3dp",
+            "ZHRoX3MYESABKAFIBFIMYnVja2V0V2lkdGhTiAEBEkUKDWJ1Y2tldF93aW5k",
+            "b3cYEiABKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93Ugxi",
+            "dWNrZXRXaW5kb3cSKQoQcmVwbGFjZWRfYnVja2V0cxgTIAMoAVIPcmVwbGFj",
+            "ZWRCdWNrZXRzQgwKCl9zZXJpZXNfYnlCCwoJX3dpbmRvd19zQhEKD19ydW5f",
+            "c3RhcnRlZF9hdEITChFfY3ljbGVfc3RhcnRlZF9hdEIRCg9fYnVja2V0X3dp",
+            "ZHRoX3NKBAgPEBAiwgIKFlBsb3RQYXlsb2FkRGlhZ25vc3RpY3MSIwoNZXhh",
+            "bWluZWRfcm93cxgHIAEoBFIMZXhhbWluZWRSb3dzEikKEHJlc29sdXRpb25f",
+            "bmFub3MYCCABKARSD3Jlc29sdXRpb25OYW5vcxIhCgxzZXJpZXNfY291bnQY",
+            "ASABKARSC3Nlcmllc0NvdW50Eh8KC3BvaW50X2NvdW50GAIgASgEUgpwb2lu",
+            "dENvdW50EiYKD3Jhd19wb2ludF9jb3VudBgDIAEoBFINcmF3UG9pbnRDb3Vu",
+            "dBIgCgtkb3duc2FtcGxlZBgEIAEoCFILZG93bnNhbXBsZWQSHQoKbWF4X3Bv",
+            "aW50cxgFIAEoBFIJbWF4UG9pbnRzEh4KCHdpbmRvd19zGAYgASgBSABSB3dp",
+            "bmRvd1OIAQFCCwoJX3dpbmRvd19zIswBCgpQbG90U2VyaWVzEhAKA2tleRgB",
+            "IAEoCVIDa2V5EhQKBWxhYmVsGAIgASgJUgVsYWJlbBIXCgR1bml0GAMgASgJ",
+            "SABSBHVuaXSIAQESHQoKcmF3X3BvaW50cxgEIAEoBFIJcmF3UG9pbnRzEiAK",
+            "C2Rvd25zYW1wbGVkGAUgASgIUgtkb3duc2FtcGxlZBIzCgZmb3JtYXQYBiAB",
+            "KAsyGy5kb2tpbWUuaG9zdC52MS5WYWx1ZUZvcm1hdFIGZm9ybWF0QgcKBV91",
+            "bml0Iu4CChFQbG90U2VyaWVzU3VtbWFyeRIbCglzZXJpZXNfaWQYASABKAlS",
+            "CHNlcmllc0lkEhQKBWNvdW50GAIgASgEUgVjb3VudBIoCgNtaW4YAyABKAsy",
+            "Fi5kb2tpbWUubW9kZWwudjEuVmFsdWVSA21pbhIoCgNtYXgYBCABKAsyFi5k",
+            "b2tpbWUubW9kZWwudjEuVmFsdWVSA21heBIqCgRtZWFuGAUgASgLMhYuZG9r",
+            "aW1lLm1vZGVsLnYxLlZhbHVlUgRtZWFuEi4KBm1lZGlhbhgGIAEoCzIWLmRv",
+            "a2ltZS5tb2RlbC52MS5WYWx1ZVIGbWVkaWFuEhUKA3N0ZBgHIAEoAUgAUgNz",
+            "dGSIAQESFQoDcm1zGAggASgBSAFSA3Jtc4gBARI4CgZ3aW5kb3cYCSABKAsy",
+            "IC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93UgZ3aW5kb3dCBgoE",
+            "X3N0ZEIGCgRfcm1zInIKDFBsb3RTaWdtYUJpbhIMCgF4GAEgASgBUgF4EhQK",
+            "BWNvdW50GAIgASgEUgVjb3VudBISCgRtZWFuGAMgASgBUgRtZWFuEhQKBWxv",
+            "d2VyGAQgASgBUgVsb3dlchIUCgV1cHBlchgFIAEoAVIFdXBwZXIiWgoZUGxv",
+            "dFNpZ21hSW50ZXJ2YWxBbmFseXNpcxI9CgZzZXJpZXMYASADKAsyJS5kb2tp",
+            "bWUuaG9zdC52MS5wbG90cy5QbG90U2lnbWFTZXJpZXNSBnNlcmllcyJ6Cg9Q",
+            "bG90U2lnbWFTZXJpZXMSEAoDa2V5GAEgASgJUgNrZXkSNgoEYmlucxgCIAMo",
+            "CzIiLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBsb3RTaWdtYUJpblIEYmlucxId",
+            "CgpyYXdfcG9pbnRzGAMgASgEUglyYXdQb2ludHMijAEKEFBsb3RTdHJlYW1V",
+            "cGRhdGUSOAoEa2luZBgBIAEoDjIkLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBs",
+            "b3RTdHJlYW1LaW5kUgRraW5kEj4KCGVudmVsb3BlGAIgASgLMiIuZG9raW1l",
+            "Lmhvc3QudjEucGxvdHMuUGxvdEVudmVsb3BlUghlbnZlbG9wZSKJEgoLUGxv",
+            "dFJlcXVlc3QSRgoLYXJyYW5nZW1lbnQYASABKA4yHy5kb2tpbWUubW9kZWwu",
+            "djEuQmFyQXJyYW5nZW1lbnRIAFILYXJyYW5nZW1lbnSIAQESFgoGcGFyZXRv",
+            "GAIgASgIUgZwYXJldG8SFwoEaG9sZRgDIAEoAUgBUgRob2xliAEBEkEKC3h5",
+            "X2ludGVydmFsGAQgASgOMhsuZG9raW1lLm1vZGVsLnYxLlh5SW50ZXJ2YWxI",
+            "AlIKeHlJbnRlcnZhbIgBARIuCgRncmlkGAUgASgLMhouZG9raW1lLm1vZGVs",
+            "LnYxLkdyaWRDaGFydFIEZ3JpZBI9CglyZWR1Y3Rpb24YBiABKA4yGi5kb2tp",
+            "bWUubW9kZWwudjEuUmVkdWN0aW9uSANSCXJlZHVjdGlvbogBARI2CgZyZW5k",
+            "ZXIYByABKA4yHi5kb2tpbWUubW9kZWwudjEuQ29udG91clJlbmRlclIGcmVu",
+            "ZGVyEj8KCnlfdmlld3BvcnQYCCABKAsyIC5kb2tpbWUuaG9zdC52MS5wbG90",
+            "cy5QbG90V2luZG93Ugl5Vmlld3BvcnQSJgoMcGFuZWxfaGVpZ2h0GAkgASgN",
+            "SARSC3BhbmVsSGVpZ2h0iAEBEhwKB3Bsb3RfaWQYCiABKAlIBVIGcGxvdElk",
+            "iAEBEjYKCXBsb3RfdHlwZRgLIAEoDjIZLmRva2ltZS5tb2RlbC52MS5QbG90",
+            "S2luZFIIcGxvdFR5cGUSMAoFc3R5bGUYDCABKA4yGi5kb2tpbWUubW9kZWwu",
+            "djEuTGluZVN0eWxlUgVzdHlsZRIzCgd4X3NjYWxlGA0gASgOMhouZG9raW1l",
+            "Lm1vZGVsLnYxLkF4aXNTY2FsZVIGeFNjYWxlEjMKB3lfc2NhbGUYDiABKA4y",
+            "Gi5kb2tpbWUubW9kZWwudjEuQXhpc1NjYWxlUgZ5U2NhbGUSFgoGc3RyZWFt",
+            "GA8gASgJUgZzdHJlYW0SFQoGeV9rZXlzGBAgAygJUgV5S2V5cxIuChNtYXJr",
+            "ZXJfcmVjb3JkX3R5cGVzGBEgAygJUhFtYXJrZXJSZWNvcmRUeXBlcxI1Cgdm",
+            "aWx0ZXJzGBIgAygLMhsuZG9raW1lLm1vZGVsLnYxLlBsb3RGaWx0ZXJSB2Zp",
+            "bHRlcnMSGAoFeF9rZXkYEyABKAlIBlIEeEtleYgBARIgCglzZXJpZXNfYnkY",
+            "FCABKAlIB1IIc2VyaWVzQnmIAQESQgoMeF9leHByZXNzaW9uGBUgASgLMh8u",
+            "ZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgt4RXhwcmVzc2lvbhJE",
+            "Cg15X2V4cHJlc3Npb25zGBYgAygLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFF",
+            "eHByZXNzaW9uUgx5RXhwcmVzc2lvbnMSUQoUc2VyaWVzX2J5X2V4cHJlc3Np",
+            "b24YFyABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SEnNl",
+            "cmllc0J5RXhwcmVzc2lvbhIeCgh6X3N0cmVhbRgYIAEoCUgIUgd6U3RyZWFt",
+            "iAEBEhwKB3pfZmllbGQYGSABKAlICVIGekZpZWxkiAEBEhcKBHVuaXQYGiAB",
+            "KAlIClIEdW5pdIgBARIiCgptYXhfcG9pbnRzGBsgASgESAtSCW1heFBvaW50",
+            "c4gBARIeCgh3aW5kb3dfcxgcIAEoAUgMUgd3aW5kb3dTiAEBEjQKBXNjb3Bl",
+            "GB0gASgLMh4uZG9raW1lLm1vZGVsLnYxLkV2aWRlbmNlU2NvcGVSBXNjb3Bl",
+            "EjkKCXRlY2huaXF1ZRgeIAEoDjIbLmRva2ltZS5tb2RlbC52MS5Eb3duc2Ft",
+            "cGxlUgl0ZWNobmlxdWUSQgoMel9leHByZXNzaW9uGB8gASgLMh8uZG9raW1l",
+            "Lm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgt6RXhwcmVzc2lvbhIxCgNmZnQY",
+            "ICABKAsyHy5kb2tpbWUubW9kZWwudjEuUGxvdEZmdE9wdGlvbnNSA2ZmdBJA",
+            "CghpbnRlcnZhbBghIAEoCzIkLmRva2ltZS5tb2RlbC52MS5QbG90SW50ZXJ2",
+            "YWxPcHRpb25zUghpbnRlcnZhbBJDCgloaXN0b2dyYW0YIiABKAsyJS5kb2tp",
+            "bWUubW9kZWwudjEuUGxvdEhpc3RvZ3JhbU9wdGlvbnNSCWhpc3RvZ3JhbRJH",
+            "Cg5zdW1tYXJ5X3dpbmRvdxgkIAEoCzIgLmRva2ltZS5ob3N0LnYxLnBsb3Rz",
+            "LlBsb3RXaW5kb3dSDXN1bW1hcnlXaW5kb3cSPAoIdmlld3BvcnQYJSABKAsy",
+            "IC5kb2tpbWUuaG9zdC52MS5wbG90cy5QbG90V2luZG93Ugh2aWV3cG9ydBIk",
+            "CgtwYW5lbF93aWR0aBgmIAEoDUgNUgpwYW5lbFdpZHRoiAEBEi0KAmF0GCcg",
+            "ASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRIDlICYXSIAQESSAoPY2Vs",
+            "bF9leHByZXNzaW9uGCggASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHBy",
+            "ZXNzaW9uUg5jZWxsRXhwcmVzc2lvbhJKChBmYWNldF9leHByZXNzaW9uGCkg",
+            "ASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUg9mYWNldEV4",
+            "cHJlc3Npb24SSgoQY29sb3JfZXhwcmVzc2lvbhgqIAEoCzIfLmRva2ltZS5t",
+            "b2RlbC52MS5EYXRhRXhwcmVzc2lvblIPY29sb3JFeHByZXNzaW9uQg4KDF9h",
+            "cnJhbmdlbWVudEIHCgVfaG9sZUIOCgxfeHlfaW50ZXJ2YWxCDAoKX3JlZHVj",
+            "dGlvbkIPCg1fcGFuZWxfaGVpZ2h0QgoKCF9wbG90X2lkQggKBl94X2tleUIM",
+            "Cgpfc2VyaWVzX2J5QgsKCV96X3N0cmVhbUIKCghfel9maWVsZEIHCgVfdW5p",
+            "dEINCgtfbWF4X3BvaW50c0ILCglfd2luZG93X3NCDgoMX3BhbmVsX3dpZHRo",
+            "QgUKA19hdEoECCMQJCIwCgpQbG90V2luZG93EhIKBGZyb20YASABKAFSBGZy",
+            "b20SDgoCdG8YAiABKAFSAnRvKnoKEVBsb3RDYXJ0ZXNpYW5Nb2RlEiMKH1BM",
+            "T1RfQ0FSVEVTSUFOX01PREVfVU5TUEVDSUZJRUQQABIfChtQTE9UX0NBUlRF",
+            "U0lBTl9NT0RFX0FMSUdORUQQARIfChtQTE9UX0NBUlRFU0lBTl9NT0RFX0ZB",
+            "Q0VURUQQAirIAQoOUGxvdFN0cmVhbUtpbmQSIAocUExPVF9TVFJFQU1fS0lO",
+            "RF9VTlNQRUNJRklFRBAAEh0KGVBMT1RfU1RSRUFNX0tJTkRfU05BUFNIT1QQ",
+            "ARIcChhQTE9UX1NUUkVBTV9LSU5EX1JFUExBQ0UQAhIaChZQTE9UX1NUUkVB",
+            "TV9LSU5EX0RFTFRBEAMSHwobUExPVF9TVFJFQU1fS0lORF9TVEFUSVNUSUNT",
+            "EAQSGgoWUExPVF9TVFJFQU1fS0lORF9FUlJPUhAFMt4BCglTbmFwc2hvdHMS",
+            "ZQoETGlzdBIqLmRva2ltZS5ob3N0LnYxLnBsb3RzLlNuYXBzaG90c0xpc3RS",
+            "ZXF1ZXN0GisuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNob3RzTGlzdFJl",
+            "c3BvbnNlIgTI8xgBEmoKBVdhdGNoEisuZG9raW1lLmhvc3QudjEucGxvdHMu",
+            "U25hcHNob3RzV2F0Y2hSZXF1ZXN0GiwuZG9raW1lLmhvc3QudjEucGxvdHMu",
+            "U25hcHNob3RzV2F0Y2hSZXNwb25zZSIEyPMYATABQiCqAh1Eb2tpbWUuQ2xp",
+            "ZW50cy5QbG90c1Jlc291cmNlc2IGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.Clients.RecordSchemasReflection.Descriptor, global::Dokime.EvidenceReflection.Descriptor, global::Dokime.ExpressionsReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.PageReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Clients.PlotsResources.PlotCartesianMode), typeof(global::Dokime.Clients.PlotsResources.PlotStreamKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -260,7 +263,7 @@ namespace Dokime.Clients.PlotsResources;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotAnalysisResult), global::Dokime.Clients.PlotsResources.PlotAnalysisResult.Parser, new[]{ "Contour", "GridChart", "Histogram", "BoxPlot", "SigmaInterval", "Error" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotBoxSummary), global::Dokime.Clients.PlotsResources.PlotBoxSummary.Parser, new[]{ "Key", "Count", "Min", "Q1", "Median", "Q3", "Max", "LowerWhisker", "UpperWhisker", "Outliers", "Label" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotBoxSummaryAnalysis), global::Dokime.Clients.PlotsResources.PlotBoxSummaryAnalysis.Parser, new[]{ "Series", "Total" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotColumn), global::Dokime.Clients.PlotsResources.PlotColumn.Parser, new[]{ "Instants", "X", "Y", "Z", "Totals" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotColumn), global::Dokime.Clients.PlotsResources.PlotColumn.Parser, new[]{ "Instants", "X", "Y", "Z", "Totals", "Color" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotDomain), global::Dokime.Clients.PlotsResources.PlotDomain.Parser, new[]{ "Min", "Max" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotEnvelope), global::Dokime.Clients.PlotsResources.PlotEnvelope.Parser, new[]{ "PlotId", "Revision", "Epoch", "Selection", "Payload", "Diagnostics", "Warnings" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotFrame), global::Dokime.Clients.PlotsResources.PlotFrame.Parser, new[]{ "Mode", "Time", "Series", "XDomain", "YDomain", "PointCount", "Signature" }, new[]{ "Mode" }, null, null, null),
@@ -277,7 +280,7 @@ namespace Dokime.Clients.PlotsResources;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaIntervalAnalysis), global::Dokime.Clients.PlotsResources.PlotSigmaIntervalAnalysis.Parser, new[]{ "Series" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaSeries), global::Dokime.Clients.PlotsResources.PlotSigmaSeries.Parser, new[]{ "Key", "Bins", "RawPoints" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotStreamUpdate), global::Dokime.Clients.PlotsResources.PlotStreamUpdate.Parser, new[]{ "Kind", "Envelope" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotRequest), global::Dokime.Clients.PlotsResources.PlotRequest.Parser, new[]{ "Arrangement", "Pareto", "Hole", "XyInterval", "Grid", "Reduction", "Render", "YViewport", "PanelHeight", "PlotId", "PlotType", "Style", "XScale", "YScale", "Stream", "YKeys", "MarkerRecordTypes", "Filters", "XKey", "SeriesBy", "XExpression", "YExpressions", "SeriesByExpression", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "Scope", "Technique", "ZExpression", "Fft", "Interval", "Histogram", "SummaryWindow", "Viewport", "PanelWidth", "At", "CellExpression", "FacetExpression" }, new[]{ "Arrangement", "Hole", "XyInterval", "Reduction", "PanelHeight", "PlotId", "XKey", "SeriesBy", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "PanelWidth", "At" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotRequest), global::Dokime.Clients.PlotsResources.PlotRequest.Parser, new[]{ "Arrangement", "Pareto", "Hole", "XyInterval", "Grid", "Reduction", "Render", "YViewport", "PanelHeight", "PlotId", "PlotType", "Style", "XScale", "YScale", "Stream", "YKeys", "MarkerRecordTypes", "Filters", "XKey", "SeriesBy", "XExpression", "YExpressions", "SeriesByExpression", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "Scope", "Technique", "ZExpression", "Fft", "Interval", "Histogram", "SummaryWindow", "Viewport", "PanelWidth", "At", "CellExpression", "FacetExpression", "ColorExpression" }, new[]{ "Arrangement", "Hole", "XyInterval", "Reduction", "PanelHeight", "PlotId", "XKey", "SeriesBy", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "PanelWidth", "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotWindow), global::Dokime.Clients.PlotsResources.PlotWindow.Parser, new[]{ "From", "To" }, null, null, null, null)
           }));
     }
@@ -4616,6 +4619,7 @@ namespace Dokime.Clients.PlotsResources;
       y_ = other.y_.Clone();
       z_ = other.z_.Clone();
       totals_ = other.totals_.Clone();
+      color_ = other.color_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -4680,6 +4684,17 @@ namespace Dokime.Clients.PlotsResources;
       get { return totals_; }
     }
 
+    /// <summary>Field number for the "color" field.</summary>
+    public const int ColorFieldNumber = 7;
+    private static readonly pb::FieldCodec<global::Dokime.Clients.PlotsResources.NullableNumber> _repeated_color_codec
+        = pb::FieldCodec.ForMessage(58, global::Dokime.Clients.PlotsResources.NullableNumber.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.Clients.PlotsResources.NullableNumber> color_ = new pbc::RepeatedField<global::Dokime.Clients.PlotsResources.NullableNumber>();
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public pbc::RepeatedField<global::Dokime.Clients.PlotsResources.NullableNumber> Color {
+      get { return color_; }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -4700,6 +4715,7 @@ namespace Dokime.Clients.PlotsResources;
       if(!y_.Equals(other.y_)) return false;
       if(!z_.Equals(other.z_)) return false;
       if(!totals_.Equals(other.totals_)) return false;
+      if(!color_.Equals(other.color_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -4712,6 +4728,7 @@ namespace Dokime.Clients.PlotsResources;
       hash ^= y_.GetHashCode();
       hash ^= z_.GetHashCode();
       hash ^= totals_.GetHashCode();
+      hash ^= color_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -4735,6 +4752,7 @@ namespace Dokime.Clients.PlotsResources;
       y_.WriteTo(output, _repeated_y_codec);
       z_.WriteTo(output, _repeated_z_codec);
       totals_.WriteTo(output, _repeated_totals_codec);
+      color_.WriteTo(output, _repeated_color_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -4750,6 +4768,7 @@ namespace Dokime.Clients.PlotsResources;
       y_.WriteTo(ref output, _repeated_y_codec);
       z_.WriteTo(ref output, _repeated_z_codec);
       totals_.WriteTo(ref output, _repeated_totals_codec);
+      color_.WriteTo(ref output, _repeated_color_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -4765,6 +4784,7 @@ namespace Dokime.Clients.PlotsResources;
       size += y_.CalculateSize(_repeated_y_codec);
       size += z_.CalculateSize(_repeated_z_codec);
       size += totals_.CalculateSize(_repeated_totals_codec);
+      size += color_.CalculateSize(_repeated_color_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -4782,6 +4802,7 @@ namespace Dokime.Clients.PlotsResources;
       y_.Add(other.y_);
       z_.Add(other.z_);
       totals_.Add(other.totals_);
+      color_.Add(other.color_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -4821,6 +4842,10 @@ namespace Dokime.Clients.PlotsResources;
             totals_.AddEntriesFrom(input, _repeated_totals_codec);
             break;
           }
+          case 58: {
+            color_.AddEntriesFrom(input, _repeated_color_codec);
+            break;
+          }
         }
       }
     #endif
@@ -4858,6 +4883,10 @@ namespace Dokime.Clients.PlotsResources;
           }
           case 50: {
             totals_.AddEntriesFrom(ref input, _repeated_totals_codec);
+            break;
+          }
+          case 58: {
+            color_.AddEntriesFrom(ref input, _repeated_color_codec);
             break;
           }
         }
@@ -10937,6 +10966,7 @@ namespace Dokime.Clients.PlotsResources;
       at_ = other.at_ != null ? other.at_.Clone() : null;
       cellExpression_ = other.cellExpression_ != null ? other.cellExpression_.Clone() : null;
       facetExpression_ = other.facetExpression_ != null ? other.facetExpression_.Clone() : null;
+      colorExpression_ = other.colorExpression_ != null ? other.colorExpression_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -11626,6 +11656,18 @@ namespace Dokime.Clients.PlotsResources;
       }
     }
 
+    /// <summary>Field number for the "color_expression" field.</summary>
+    public const int ColorExpressionFieldNumber = 42;
+    private global::Dokime.DataExpression colorExpression_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.DataExpression ColorExpression {
+      get { return colorExpression_; }
+      set {
+        colorExpression_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -11681,6 +11723,7 @@ namespace Dokime.Clients.PlotsResources;
       if (!object.Equals(At, other.At)) return false;
       if (!object.Equals(CellExpression, other.CellExpression)) return false;
       if (!object.Equals(FacetExpression, other.FacetExpression)) return false;
+      if (!object.Equals(ColorExpression, other.ColorExpression)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -11728,6 +11771,7 @@ namespace Dokime.Clients.PlotsResources;
       if (at_ != null) hash ^= At.GetHashCode();
       if (cellExpression_ != null) hash ^= CellExpression.GetHashCode();
       if (facetExpression_ != null) hash ^= FacetExpression.GetHashCode();
+      if (colorExpression_ != null) hash ^= ColorExpression.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -11894,6 +11938,10 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(202, 2);
         output.WriteMessage(FacetExpression);
       }
+      if (colorExpression_ != null) {
+        output.WriteRawTag(210, 2);
+        output.WriteMessage(ColorExpression);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -12052,6 +12100,10 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(202, 2);
         output.WriteMessage(FacetExpression);
       }
+      if (colorExpression_ != null) {
+        output.WriteRawTag(210, 2);
+        output.WriteMessage(ColorExpression);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -12173,6 +12225,9 @@ namespace Dokime.Clients.PlotsResources;
       }
       if (facetExpression_ != null) {
         size += 2 + pb::CodedOutputStream.ComputeMessageSize(FacetExpression);
+      }
+      if (colorExpression_ != null) {
+        size += 2 + pb::CodedOutputStream.ComputeMessageSize(ColorExpression);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -12339,6 +12394,12 @@ namespace Dokime.Clients.PlotsResources;
           FacetExpression = new global::Dokime.DataExpression();
         }
         FacetExpression.MergeFrom(other.FacetExpression);
+      }
+      if (other.colorExpression_ != null) {
+        if (colorExpression_ == null) {
+          ColorExpression = new global::Dokime.DataExpression();
+        }
+        ColorExpression.MergeFrom(other.ColorExpression);
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -12561,6 +12622,13 @@ namespace Dokime.Clients.PlotsResources;
             input.ReadMessage(FacetExpression);
             break;
           }
+          case 338: {
+            if (colorExpression_ == null) {
+              ColorExpression = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(ColorExpression);
+            break;
+          }
         }
       }
     #endif
@@ -12780,6 +12848,13 @@ namespace Dokime.Clients.PlotsResources;
               FacetExpression = new global::Dokime.DataExpression();
             }
             input.ReadMessage(FacetExpression);
+            break;
+          }
+          case 338: {
+            if (colorExpression_ == null) {
+              ColorExpression = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(ColorExpression);
             break;
           }
         }

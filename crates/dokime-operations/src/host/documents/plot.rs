@@ -71,6 +71,7 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
         x_expression: plot.x.clone(),
         y_expressions: plot.traces.iter().filter_map(|trace| trace.y.clone()).collect(),
         z_expression: plot.traces.iter().find_map(|trace| trace.z.clone()),
+        color_expression: plot.traces.iter().find_map(|trace| trace.color.clone()),
         series_by_expression: plot.series_by.clone(),
         filters: plot
             .filters

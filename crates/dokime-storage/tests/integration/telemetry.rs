@@ -200,10 +200,14 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
             },
             x: Some("value"),
             z: None,
+            color: Some("value"),
             group: None,
             limit,
         })?;
         assert_eq!(count, 41);
+        // Each Point Carries Its Colour Value Beside Its Coordinates.
+        assert_eq!(frame.series[0].color.len(), frame.series[0].y.len());
+        assert!(frame.series[0].color.iter().zip(&frame.series[0].y).all(|(color, y)| color.value == y.value));
         assert_eq!(groups, vec![(String::new(), 41)]);
         assert_eq!(frame.point_count, limit.min(41) as u64);
         assert_eq!(frame.series[0].y.len(), limit.min(41));
@@ -218,6 +222,7 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
         window: numeric(41),
         x: Some("value"),
         z: None,
+        color: None,
         group: Some("label"),
         limit: 2,
     };
@@ -227,6 +232,7 @@ async fn cartesian_display_budget_counts_vertices_without_time_bucket_reduction(
             window: numeric(41),
             x: Some("value"),
             z: None,
+            color: None,
             group: Some("label"),
             limit,
         };
@@ -459,6 +465,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
                 window: numeric_at(through),
                 x: None,
                 z: None,
+                color: None,
                 group: None,
                 limit: 32,
             },
@@ -493,6 +500,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
             window: numeric_at(fixed),
             x: Some("value"),
             z: Some("value"),
+            color: None,
             group: None,
             limit: 9 * frames,
         };
@@ -523,6 +531,7 @@ async fn frequency_selects_latest_source_samples_across_long_history_and_restart
             window: numeric_at(fixed),
             x: None,
             z: None,
+            color: None,
             group: None,
             limit: 8,
         },
@@ -1119,6 +1128,7 @@ async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() ->
                 window: numeric(101),
                 x: Some("label"),
                 z: None,
+                color: None,
                 group: None,
                 limit: 8,
             },
@@ -1816,6 +1826,7 @@ async fn heat_strips_keep_evenly_spaced_instants_within_their_budget() -> Result
         window,
         x: Some("cell"),
         z: None,
+        color: None,
         group: Some("facet"),
         limit: 40,
     };
@@ -1899,6 +1910,7 @@ async fn heat_strip_samples_reduce_only_tied_instants_and_keep_facet_categories(
         window: numeric_at(cut.frontier),
         x: Some("cell"),
         z: None,
+        color: None,
         group: Some("facet"),
         limit: 8,
     };
@@ -2000,6 +2012,7 @@ async fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() 
             window: NumericWindow { field: &value.field, ..numeric(5) },
             x: Some("value"),
             z: None,
+            color: None,
             group: Some("label"),
             limit: 9,
         },
@@ -2031,6 +2044,7 @@ async fn grouped_categories_preserve_durable_last_and_explicit_pie_totals() -> R
         window: numeric_at(cut.frontier),
         x: Some("label"),
         z: None,
+        color: None,
         group: None,
         limit: 8,
     };

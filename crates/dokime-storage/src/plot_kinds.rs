@@ -97,6 +97,8 @@ pub struct KindWindow<'a> {
     pub window: NumericWindow<'a>,
     pub x: Option<&'a str>,
     pub z: Option<&'a str>,
+    /// The column that colours each point, carried as each column's `color`.
+    pub color: Option<&'a str>,
     pub group: Option<&'a str>,
     pub limit: usize,
 }
@@ -219,7 +221,7 @@ impl Store {
         let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
         let mut points = 0;
         for row in rows {
-            let Input { time, x, y, z, g, .. } = row;
+            let Input { time, x, y, z, c, g, .. } = row;
             let z = scalar::number(&z);
             points += 1;
             if points > request.limit {
@@ -230,6 +232,9 @@ impl Store {
             column.x.push(value(x));
             column.y.push(NullableNumber { value: Some(y) });
             column.z.push(NullableNumber { value: z });
+            if request.color.is_some() {
+                column.color.push(NullableNumber { value: scalar::number(&c) });
+            }
         }
         let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).map_or(0, |group| group.count))).collect();
         Ok((
@@ -723,6 +728,7 @@ impl Store {
                 window: request.window,
                 x: Some(&row),
                 z: Some(&column),
+                color: None,
                 group: request.group,
                 limit: request.limit,
             };
@@ -906,6 +912,7 @@ struct Input {
     y: f64,
     scalar: ScalarValue,
     z: ScalarValue,
+    c: ScalarValue,
     g: ScalarValue,
 }
 impl Store {
@@ -943,8 +950,13 @@ impl Store {
         Ok(earliest(&instants))
     }
     fn kind_values(&self, request: &KindWindow<'_>, retain_absent: bool, mut read: impl FnMut(Input) -> Result<()>) -> Result<()> {
-        let fields =
-            iter::once(request.window.field).chain(request.x).chain(request.z).chain(request.group).map(str::to_owned).collect::<Vec<_>>();
+        let fields = iter::once(request.window.field)
+            .chain(request.x)
+            .chain(request.z)
+            .chain(request.color)
+            .chain(request.group)
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
         self.evaluated_batches(request.window, &fields, |batch| {
             let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
             let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
@@ -952,6 +964,7 @@ impl Store {
             let ys = FieldPath::from(format!("payload.{}", request.window.field).as_str());
             let xs = request.x.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
             let zs = request.z.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
+            let colors = request.color.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
             let groups = request.group.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
             for row in 0..batch.num_rows() {
                 let scalar = ys.value(&batch, row)?;
@@ -967,6 +980,7 @@ impl Store {
                     y,
                     scalar,
                     z: zs.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
+                    c: colors.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
                     g: groups.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Text(String::new())),
                 })?;
             }

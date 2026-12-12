@@ -27,13 +27,20 @@ import type { SessionIdentity } from "@/lib/rpc/transport";
 
 import type { DocumentDownsampleTechnique, DocumentTrace } from "@/lib/types";
 
-import { Downsample, TraceAxis } from "@generated/host/model";
+import { ColorScale, Downsample, TraceAxis } from "@generated/host/model";
 
 import { assembleDocument, sameFrontiers, type CompletedDocument } from "@/lib/api/native-documents";
 
 /* === Re-Exports === */
 
 /* === Constants === */
+
+const COLOR_SCALES = {
+  thermal: ColorScale.THERMAL,
+  viridis: ColorScale.VIRIDIS,
+  cividis: ColorScale.CIVIDIS,
+  inferno: ColorScale.INFERNO,
+} as const;
 
 const DOCUMENT_FRAME_PAGE_SIZE = 32;
 
@@ -110,7 +117,11 @@ export async function updatePlotSettings(session: SessionIdentity, update: PlotS
       traces:
         update.traces === undefined
           ? saved?.traces
-          : update.traces.map((trace) => ({ y: trace.y, axis: trace.axis === "right" ? TraceAxis.RIGHT : TraceAxis.LEFT })),
+          : update.traces.map((trace) => ({
+              y: trace.y,
+              axis: trace.axis === "right" ? TraceAxis.RIGHT : TraceAxis.LEFT,
+              ...(trace.color ? { color: trace.color, colorScale: COLOR_SCALES[trace.color_scale ?? "thermal"] } : {}),
+            })),
     },
   });
   if (!session.isCurrent()) throw new Error("The backend connection was replaced.");

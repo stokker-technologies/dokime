@@ -449,6 +449,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let x = field_reference(request.x_expression.as_ref(), request.x_key.as_deref())?;
     let group = field_reference(request.series_by_expression.as_ref(), request.series_by.as_deref())?;
     let z = field_reference(request.z_expression.as_ref(), request.z_field.as_deref())?;
+    let color = field_reference(request.color_expression.as_ref(), None)?;
     let cell = field_reference(request.cell_expression.as_ref(), None)?;
     let facet = field_reference(request.facet_expression.as_ref(), None)?;
     // An Unfiltered, Ungrouped Time Series Reads Each Other Stream's Line From That Stream's Own Rows and Previews,
@@ -649,6 +650,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 window,
                 x: Some(x),
                 z: z.as_deref(),
+                color: color.as_deref(),
                 group: group.as_deref(),
                 limit: if kind == PlotKind::Contour {
                     display.min(bins.get().saturating_mul(request.panel_height.unwrap_or(display as u32) as usize))
@@ -715,6 +717,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     window,
                     x: cell.as_deref(),
                     z: None,
+                    color: None,
                     group: facet.as_deref(),
                     limit: display,
                 },
@@ -739,6 +742,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     window,
                     x: row.as_deref(),
                     z: column.as_deref(),
+                    color: None,
                     group: instant.as_deref(),
                     limit: display,
                 },
@@ -758,6 +762,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     window,
                     x: None,
                     z: None,
+                    color: None,
                     group: None,
                     limit: maximum,
                 },
