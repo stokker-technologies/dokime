@@ -169,7 +169,7 @@ class ImpactTests(unittest.TestCase):
                     if "build-tests-" in archive:
                         self.assertTrue(result["build_tests"])
 
-    def test_unshipped_sdks_contribute_no_matrix_rows(self) -> None:
+    def test_native_sdk_changes_select_their_matrix_rows(self) -> None:
         for language, path in (("csharp", "sdk/csharp/src/Dokime/Client.cs"), ("cpp", "sdk/cpp/vcpkg.json")):
             for event in ("review", "nightly", "full"):
                 with self.subTest(language=language, event=event):

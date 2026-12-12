@@ -46,7 +46,7 @@ class NightlyReportTests(unittest.TestCase):
         try:
             root = Path(temporary.name)
             for platform, multiplier in (("linux-x86_64", 1), ("windows-x86_64", 10)):
-                for language, value in zip(SDK_LANGUAGES, (12, 24), strict=True):
+                for language, value in zip(SDK_LANGUAGES, (12, 24, 36, 48), strict=True):
                     rows = []
                     for measure, unit in (("round_trip/echo/p50", "ns"), ("throughput/ceiling", "samples/s")):
                         name = f"sdk/{language}/{measure}"

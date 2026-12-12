@@ -22,6 +22,8 @@
 #include "dokime/detail/client.hpp"
 #include "dokime/detail/transfers.hpp"
 
+using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
+using harmos::OperationError;
 using ::harmos::host::v1::PLUGIN_STATE_CONNECTING;
 using ::harmos::host::v1::PLUGIN_STATE_OFFLINE;
 using ::harmos::host::v1::PLUGIN_STATE_READY;
@@ -30,8 +32,6 @@ using ::harmos::host::v1::PLUGIN_STATE_STOPPING;
 using ::harmos::host::v1::PLUGIN_STATE_UNAVAILABLE;
 using ::harmos::host::v1::PluginPlacement;
 using ::harmos::host::v1::PluginValue;
-using grpc_event_engine::experimental::ShutdownDefaultEventEngine;
-using harmos::OperationError;
 using harmos::model::Failure;
 using std::invalid_argument;
 using std::lock_guard;

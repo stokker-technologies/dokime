@@ -7,20 +7,21 @@ serves itself without arguments.
 
 ## Install
 
-The C++ SDK is not published to a package registry yet. Clone the
-[repository](https://github.com/stokker-technologies/dokime#contributing) and create projects from that checkout, so
-they build against its SDK:
-
-```sh
-git clone https://github.com/stokker-technologies/dokime.git
-dokime new my-project --lang cpp --from dokime
-```
+Each [release](https://github.com/stokker-technologies/dokime/releases) attaches
+the SDK as a static, relocatable package per platform,
+`dokime-cpp-<version>-x86_64-unknown-linux-gnu.tar.gz` and
+`dokime-cpp-<version>-x86_64-pc-windows-msvc.tar.gz`, each with a `.sha256`. It
+holds the headers, static libraries, their gRPC, protobuf and OpenSSL closure and
+CMake packages, so a project builds without a package manager. See
+[Development](#development) for the toolchain each package requires.
 
 ## Quick Start
 
-With the [`dokime` command](https://github.com/stokker-technologies/dokime#install) installed:
+With the [`dokime` command](https://github.com/stokker-technologies/dokime#install)
+installed, create a starter that downloads and verifies the matching package:
 
 ```sh
+dokime new my-project --lang cpp
 cd my-project
 mise trust
 dokime dev --plugin .
