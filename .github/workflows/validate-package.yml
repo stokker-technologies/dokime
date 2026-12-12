@@ -37,6 +37,7 @@ jobs:
       with:
         platform: ${{ matrix.platform }}
         bootstrap: '[]'
+        prepare-arguments: --tools-only
     - id: cpp-cache
       uses: ./.github/actions/cpp-cache
     - name: Install C++ SDK Tools
