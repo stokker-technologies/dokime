@@ -13,12 +13,7 @@
 # Standard Library Imports
 import sys
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import temporary
 

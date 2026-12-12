@@ -19,12 +19,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..ci import summary
 from ..process import spawn_flags

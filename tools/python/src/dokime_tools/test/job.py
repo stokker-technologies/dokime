@@ -18,11 +18,7 @@ import subprocess
 import sys
 from ctypes import wintypes
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
 
 # Local Imports
 

@@ -18,12 +18,7 @@ import shutil
 from pathlib import Path
 from statistics import median
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 from ..build import paths

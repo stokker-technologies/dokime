@@ -26,12 +26,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import cargo
 from dokime_tools.package.staging import sync_output

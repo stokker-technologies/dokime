@@ -15,12 +15,7 @@ import json
 import os
 import subprocess
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from .. import policy
 from ..process import spawn_flags

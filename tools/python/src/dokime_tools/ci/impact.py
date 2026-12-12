@@ -21,11 +21,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-# isort: split
-
 # Third Party Imports
-# isort: split
-
 # Local Imports
 from ..process import spawn_flags
 from .matrices import CHECKS, SDK_LANGUAGES, TESTS

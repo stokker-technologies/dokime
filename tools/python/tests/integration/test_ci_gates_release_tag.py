@@ -29,12 +29,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, call, patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.build import wheel

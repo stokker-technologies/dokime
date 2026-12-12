@@ -23,11 +23,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-# isort: split
-
 # Local Imports
 import dokime_tools.test.policy
 

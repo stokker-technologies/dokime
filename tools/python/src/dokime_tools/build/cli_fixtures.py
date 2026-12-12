@@ -20,12 +20,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.test.policy
 from dokime_tools.build import cargo, configuration, paths

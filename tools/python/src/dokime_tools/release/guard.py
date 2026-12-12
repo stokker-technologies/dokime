@@ -14,12 +14,7 @@
 # Standard Library Imports
 import os
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..ci import green
 

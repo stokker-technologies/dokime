@@ -16,12 +16,7 @@ import json
 import os
 from pathlib import Path
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from ..build.paths import target
 from . import artifacts

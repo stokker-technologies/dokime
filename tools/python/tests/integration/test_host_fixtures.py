@@ -21,12 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 import dokime_tools.build.rust.tests
 from dokime_tools.build import cargo, cli_fixtures, desktop_fixtures, host_fixtures, lint, paths
@@ -60,7 +55,9 @@ class HostFixtureTests(unittest.TestCase):
                 (output / "bin" / f"dokime{extension}").write_bytes(b"product cli")
                 placements = []
 
-                def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+                def run(
+                    command: list[str], extension: str = extension, placements: list[str] = placements, **kwargs: object
+                ) -> subprocess.CompletedProcess[str]:
                     if command[1] == "new":
                         plugin = Path(command[2]) / "assets/plugin" / f"dokime-plugin{extension}"
                         plugin.parent.mkdir(parents=True)

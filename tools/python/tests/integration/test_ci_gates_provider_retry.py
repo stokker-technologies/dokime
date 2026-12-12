@@ -24,12 +24,7 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools import policy
 from dokime_tools.release import (

@@ -15,12 +15,7 @@
 import sys
 from collections.abc import Sequence
 
-# isort: split
-
 # Third Party Imports
-
-# isort: split
-
 # Local Imports
 from dokime_tools.build import cargo
 from dokime_tools.prepare import generated
