@@ -46,6 +46,7 @@ mod execution_capabilities;
 mod execution_isolation;
 mod execution_outcomes;
 mod failed_worker_settles_its_samples;
+mod hosts_sync_through_a_shared_store;
 mod initialization_cleanup;
 mod installation_plugins;
 mod manager_lifecycles;

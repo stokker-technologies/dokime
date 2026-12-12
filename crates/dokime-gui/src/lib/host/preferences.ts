@@ -27,6 +27,7 @@ import {
   ApplicationAppearanceSchema,
   ClientPreferencesSchema,
   ReportDefaultsSchema,
+  SyncSettingsSchema,
   TelemetryPreferencesSchema,
 } from "@generated/host/model";
 import { Downsample } from "@generated/host/model";
@@ -80,6 +81,7 @@ export async function savePreferences(scope: SettingsScope, update: PreferencesU
         valueDepth: settings.report.value_depth,
       }),
       telemetry: create(TelemetryPreferencesSchema, { intervalMs: BigInt(settings.telemetry.interval_ms) }),
+      sync: create(SyncSettingsSchema, { plugin: settings.sync.plugin, intervalMs: BigInt(settings.sync.interval_ms) }),
     }),
   });
   return snapshot(
@@ -92,7 +94,7 @@ export async function savePreferences(scope: SettingsScope, update: PreferencesU
 function snapshot(bytes: ArrayBuffer): PreferencesSnapshot {
   const reply = fromBinary(SettingsGetResponseSchema, new Uint8Array(bytes));
   const settings = reply.value;
-  if (!settings?.appearance || !settings.client || !settings.listener || !settings.report || !settings.telemetry)
+  if (!settings?.appearance || !settings.client || !settings.listener || !settings.report || !settings.telemetry || !settings.sync)
     throw new Error("Read Preferences: Host Omitted a Settings Section; Reconnect and Retry");
   const themeMode = Object.entries(themeModes).find(([, value]) => value === settings.appearance?.themeMode)?.[0] as
     | ApplicationSettings["appearance"]["theme_mode"]
@@ -128,6 +130,7 @@ function snapshot(bytes: ArrayBuffer): PreferencesSnapshot {
         value_depth: settings.report.valueDepth,
       },
       telemetry: { interval_ms: safeNumber(settings.telemetry.intervalMs, "Telemetry Interval") },
+      sync: { plugin: settings.sync.plugin, interval_ms: safeNumber(settings.sync.intervalMs, "Sync Interval") },
     },
   };
 }

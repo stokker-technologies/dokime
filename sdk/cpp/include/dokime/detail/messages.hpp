@@ -60,6 +60,7 @@
 #include "dokime/model/v1/scalar.pb.h"
 #include "dokime/model/v1/secrets.pb.h"
 #include "dokime/model/v1/suites.pb.h"
+#include "dokime/model/v1/sync.pb.h"
 #include "dokime/model/v1/traceability.pb.h"
 namespace dokime::detail {
 inline constexpr char stream_fingerprint_prefix[] = "harmos.protobuf.stream.v1\0";
@@ -399,6 +400,7 @@ using ::dokime::model::v1::RecordContracts;
 using ::dokime::model::v1::RecordListener;
 using ::dokime::model::v1::Suite;
 using ::dokime::model::v1::Suites;
+using ::dokime::model::v1::SyncTransport;
 using ::dokime::model::v1::TestCaseTemplate;
 namespace client {
 using ::dokime::host::v1::AggregateReply;
@@ -469,15 +471,23 @@ inline constexpr auto RESULT_STATUS_PASSED = static_cast<::dokime::host::v1::Res
 inline constexpr auto RESULT_STATUS_FAILED = static_cast<::dokime::host::v1::ResultStatus>(3);
 inline constexpr auto RESULT_STATUS_BLOCKED = static_cast<::dokime::host::v1::ResultStatus>(4);
 inline constexpr auto RESULT_STATUS_CANCELLED = static_cast<::dokime::host::v1::ResultStatus>(5);
+using ::dokime::host::v1::backend::EvidenceCounts;
+using ::dokime::host::v1::backend::OverviewGetResponse;
+using ::dokime::host::v1::backend::OverviewWatchResponse;
+using ::dokime::host::v1::backend::RuntimeShellSnapshot;
+using ::dokime::host::v1::backend::SyncState;
+using ::dokime::host::v1::backend::SyncStatus;
+using ::dokime::host::v1::backend::SyncStore;
+inline constexpr auto SYNC_STATE_UNSPECIFIED = static_cast<::dokime::host::v1::backend::SyncState>(0);
+inline constexpr auto SYNC_STATE_OFF = static_cast<::dokime::host::v1::backend::SyncState>(1);
+inline constexpr auto SYNC_STATE_IDLE = static_cast<::dokime::host::v1::backend::SyncState>(2);
+inline constexpr auto SYNC_STATE_SYNCING = static_cast<::dokime::host::v1::backend::SyncState>(3);
+inline constexpr auto SYNC_STATE_FAILED = static_cast<::dokime::host::v1::backend::SyncState>(4);
 using ::dokime::host::v1::AppearanceLogo;
 using ::dokime::host::v1::AppearanceSnapshot;
 using ::dokime::host::v1::BackendAppearanceResponse;
 using ::dokime::host::v1::LogoVariant;
 using ::dokime::host::v1::OrganizationIdentity;
-using ::dokime::host::v1::backend::EvidenceCounts;
-using ::dokime::host::v1::backend::OverviewGetResponse;
-using ::dokime::host::v1::backend::OverviewWatchResponse;
-using ::dokime::host::v1::backend::RuntimeShellSnapshot;
 inline constexpr auto LOGO_VARIANT_UNSPECIFIED = static_cast<::dokime::host::v1::LogoVariant>(0);
 inline constexpr auto LOGO_VARIANT_TRANSPARENT_ON_LIGHT = static_cast<::dokime::host::v1::LogoVariant>(1);
 inline constexpr auto LOGO_VARIANT_TRANSPARENT_ON_DARK = static_cast<::dokime::host::v1::LogoVariant>(2);
@@ -972,6 +982,7 @@ using ::dokime::host::v1::SettingsFrame;
 using ::dokime::host::v1::SettingsSchemaResponse;
 using ::dokime::host::v1::SettingsSection;
 using ::dokime::host::v1::SettingsSectionOwner;
+using ::dokime::host::v1::SyncSettings;
 using ::dokime::host::v1::TelemetryPreferences;
 using ::dokime::host::v1::ThemeMode;
 inline constexpr auto DENSITY_UNSPECIFIED = static_cast<::dokime::host::v1::Density>(0);

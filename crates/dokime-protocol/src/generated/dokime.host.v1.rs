@@ -13416,6 +13416,8 @@ pub struct ApplicationSettings {
     pub telemetry: ::core::option::Option<TelemetryPreferences>,
     #[prost(message, optional, tag = "5")]
     pub listener: ::core::option::Option<RemoteListenerSettings>,
+    #[prost(message, optional, tag = "7")]
+    pub sync: ::core::option::Option<SyncSettings>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -13641,6 +13643,14 @@ pub mod settings_section_owner {
         #[prost(string, tag = "2")]
         InstalledPluginId(::prost::alloc::string::String),
     }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SyncSettings {
+    #[prost(string, tag = "1")]
+    pub plugin: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub interval_ms: u64,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

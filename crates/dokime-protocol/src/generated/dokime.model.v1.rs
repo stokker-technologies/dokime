@@ -2238,3 +2238,19 @@ pub struct RecordListener {
     #[prost(string, tag = "2")]
     pub record: ::prost::alloc::string::String,
 }
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SyncTransport {
+    #[prost(message, optional, tag = "1")]
+    pub metadata: ::core::option::Option<Metadata>,
+    #[prost(string, tag = "2")]
+    pub write: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub read: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub list: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub rename: ::prost::alloc::string::String,
+    #[prost(string, tag = "6")]
+    pub delete: ::prost::alloc::string::String,
+}

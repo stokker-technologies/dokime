@@ -60,6 +60,7 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         )
         .await?;
         context.host.signal_change();
+        context.sync.wake();
         Ok(SettingsSetResponse {
             value: Some(ApplicationSettings::decode(snapshot.payload.as_slice())?),
             revision: snapshot.revision,

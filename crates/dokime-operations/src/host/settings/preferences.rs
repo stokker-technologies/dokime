@@ -29,6 +29,7 @@ use dokime_protocol::host::ClientPreferences;
 use dokime_protocol::host::Density;
 use dokime_protocol::host::ReportDefaults;
 use dokime_protocol::host::SettingsGetResponse;
+use dokime_protocol::host::SyncSettings;
 use dokime_protocol::host::TelemetryPreferences;
 use dokime_protocol::host::ThemeMode;
 use dokime_protocol::model::Downsample;
@@ -73,16 +74,23 @@ pub(crate) fn initial() -> SettingsGetResponse {
             }),
             telemetry: Some(TelemetryPreferences { interval_ms: 1000 }),
             listener: None,
+            sync: Some(SyncSettings {
+                plugin: String::new(),
+                interval_ms: 60_000,
+            }),
         }),
         resolved_at: None,
     }
 }
 
 pub(crate) async fn read(context: &Context, at: Option<ReadCut>) -> Result<SettingsGetResponse> {
-    let initial = initial().value.unwrap().encode_to_vec();
-    let snapshot = crate::host::storage::administration::read(context, "preferences", &initial, at).await?;
+    let initial = initial().value.unwrap();
+    let snapshot = crate::host::storage::administration::read(context, "preferences", &initial.encode_to_vec(), at).await?;
+    let mut value = ApplicationSettings::decode(snapshot.payload.as_slice())?;
+    // Settings Saved Before Sync Existed Start With Its Defaults.
+    value.sync = value.sync.or(initial.sync);
     Ok(SettingsGetResponse {
-        value: Some(ApplicationSettings::decode(snapshot.payload.as_slice())?),
+        value: Some(value),
         revision: snapshot.revision,
         resolved_at: snapshot.resolved_at,
     })
@@ -112,6 +120,8 @@ pub(crate) fn validate(settings: &ApplicationSettings) -> Result<()> {
     duration(client.request_timeout_ms)?;
     let telemetry = settings.telemetry.as_ref().ok_or_else(|| invalid("Supply Telemetry Preferences"))?;
     duration(telemetry.interval_ms)?;
+    let sync = settings.sync.as_ref().ok_or_else(|| invalid("Supply Sync Settings"))?;
+    duration(sync.interval_ms)?;
     if settings.listener.is_some() {
         return Err(invalid("Configure the Listener Through Access.Listener.Set"));
     }

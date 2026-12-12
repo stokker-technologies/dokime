@@ -74,6 +74,7 @@ function snapshot(): PreferencesSnapshot {
       report: { ...defaults.report, plot_points: 3210, plot_downsample: "lttb" },
       client: { connect_timeout_ms: 1234, request_timeout_ms: 5678 },
       telemetry: { interval_ms: 42 },
+      sync: { plugin: "", interval_ms: 60000 },
       listener: {
         enabled: true,
         address: "127.0.0.1:9876",

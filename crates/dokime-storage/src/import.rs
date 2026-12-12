@@ -141,6 +141,24 @@ impl Store {
         })
     }
 
+    /// Every Sealed Execution, Each Marked When It Is an Import.
+    pub fn sealed_executions(&self) -> Result<Vec<(String, bool)>> {
+        let connection = self.reader()?;
+        let mut statement = connection.prepare("SELECT id,payload FROM executions WHERE state=2 ORDER BY id")?;
+        let sealed = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?)))?;
+        let mut executions = Vec::new();
+        for row in sealed {
+            let (identifier, payload) = row?;
+            executions.push((identifier, Execution::decode(payload.as_slice())?.provenance.is_some()));
+        }
+        Ok(executions)
+    }
+
+    /// Whether This Host Deleted the Execution, So Sync Neither Brings It Back Nor Keeps Sharing It.
+    pub fn deleted(&self, execution: &str) -> Result<bool> {
+        Ok(self.reader()?.query_row("SELECT EXISTS(SELECT 1 FROM deletions WHERE execution=?1)", [execution], |row| row.get(0))?)
+    }
+
     /// Admit One Exported Batch, Each Run of Consecutive Sequences Under Its Original Numbers and Source Times.
     async fn import_batch(&self, execution: &str, stream: &str, batch: &RecordBatch) -> Result<()> {
         let metadata = batch
