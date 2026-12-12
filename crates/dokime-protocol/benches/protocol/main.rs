@@ -45,10 +45,10 @@ use dokime_protocol::{
 
 /// One Product Response Shaped Like a Live Page Read.
 enum Fixture {
-    Records(RecordsListResponse),
+    Records(Box<RecordsListResponse>),
     Samples(SamplesListResponse),
     Plot(PlotFrame),
-    Report(ReportsGetResponse),
+    Report(Box<ReportsGetResponse>),
 }
 
 /* === Traits === */
@@ -68,10 +68,10 @@ impl Fixture {
     /// Decode Bytes Into a Message of This Fixture's Type.
     fn decode(&self, bytes: &[u8]) -> Self {
         let decoded = match self {
-            Self::Records(_) => RecordsListResponse::decode(bytes).map(Self::Records),
+            Self::Records(_) => RecordsListResponse::decode(bytes).map(|message| Self::Records(Box::new(message))),
             Self::Samples(_) => SamplesListResponse::decode(bytes).map(Self::Samples),
             Self::Plot(_) => PlotFrame::decode(bytes).map(Self::Plot),
-            Self::Report(_) => ReportsGetResponse::decode(bytes).map(Self::Report),
+            Self::Report(_) => ReportsGetResponse::decode(bytes).map(|message| Self::Report(Box::new(message))),
         };
         decoded.expect("Decode the Encoded Protocol Fixture")
     }
@@ -120,7 +120,7 @@ fn scope() -> EvidenceScope {
 }
 
 fn records() -> Fixture {
-    Fixture::Records(RecordsListResponse {
+    Fixture::Records(Box::new(RecordsListResponse {
         records: (0..128)
             .map(|index| CapturedRecord {
                 record_id: format!("00000000-0000-7000-8000-{index:012x}"),
@@ -136,7 +136,7 @@ fn records() -> Fixture {
             .collect(),
         count: 128,
         ..Default::default()
-    })
+    }))
 }
 
 fn samples() -> Fixture {
@@ -176,7 +176,7 @@ fn plot() -> Fixture {
 }
 
 fn report() -> Fixture {
-    Fixture::Report(ReportsGetResponse {
+    Fixture::Report(Box::new(ReportsGetResponse {
         report: Some(ReportMetadata {
             test_cycle_id: "00000000-0000-7000-8000-000000000002".into(),
             test_execution_id: Some("00000000-0000-7000-8000-000000000001".into()),
@@ -191,7 +191,7 @@ fn report() -> Fixture {
             ..Default::default()
         }),
         ..Default::default()
-    })
+    }))
 }
 
 /* === Tests === */
