@@ -7,7 +7,7 @@
 # Standard Library Imports
 
 # Third Party Imports
-from dokime_sdk.templates import Document, FilterOperator, Section, field, histogram
+from dokime_sdk.templates import Document, Filter, FilterOperator, Histogram, Section, field
 
 # Local Imports
 
@@ -27,9 +27,10 @@ from dokime_sdk.templates import Document, FilterOperator, Section, field, histo
 def tracking_document(stream: str, distance: str, status_record: str) -> Document:
     sampled = field(stream, distance).at(status_record)
     event = sampled.detail("event")
-    disconnected = histogram(sampled, label="Distance at Disconnection").filter(event, FilterOperator.EQ, "disconnected")
-    connected = histogram(sampled, label="Distance at Connection").filter(event, FilterOperator.EQ, "connected")
-    return Document("Tracking").section(Section("Connection Events").plot(disconnected).plot(connected))
+    disconnected = Histogram("Distance at Disconnection", x=sampled, filters=[Filter(event, FilterOperator.EQ, "disconnected")])
+    connected = Histogram("Distance at Connection", x=sampled, filters=[Filter(event, FilterOperator.EQ, "connected")])
+    events = Section("Connection Events", cards=[disconnected, connected])
+    return Document("Tracking", sections=[events])
 
 
 # === Private Functions === #

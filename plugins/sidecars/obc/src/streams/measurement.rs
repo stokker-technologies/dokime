@@ -23,11 +23,11 @@
 use crate::device::Bench;
 use crate::device::Reading;
 use crate::{settings, suites};
-use dokime::builders::Plot;
+use dokime::Result;
+use dokime::documents::{Document, Section, TimeSeries, Trace, Xy};
 use dokime::operations::Context;
 use dokime::plugin::{Observer, Sampling};
 use dokime::templates::Template;
-use dokime::{Document, Result, model};
 
 /* === Constants === */
 
@@ -112,28 +112,48 @@ pub fn catalog(template: Template) -> Template {
 
 /// AC Waveforms Against Model Time and the Battery Charging Outputs.
 pub fn document(id: &str, title: &str) -> Document {
-    let mut waveforms = model::Section::new("AC Waveforms").id(format!("{id}.waveforms"));
-    for (name, label, unit) in [("voltage_v", "Voltage", "V"), ("current_a", "Current", "A")] {
-        let chart = Plot::xy(MeasurementObserver::field(name))
-            .id(format!("{id}.{name}"))
-            .label(label)
-            .unit(unit)
-            .x(MeasurementObserver::field("elapsed_s"));
-        waveforms = waveforms.plot(chart);
+    let charts = [("voltage_v", "Voltage", "V"), ("current_a", "Current", "A")].map(|(name, label, unit)| {
+        Xy {
+            label: label.into(),
+            id: format!("{id}.{name}"),
+            x: Some(MeasurementObserver::field("elapsed_s")),
+            traces: vec![Trace::new(MeasurementObserver::field(name))],
+            unit: unit.into(),
+            ..Default::default()
+        }
+        .into()
+    });
+    let waveforms = Section {
+        id: format!("{id}.waveforms"),
+        cards: charts.into(),
+        ..Section::new("AC Waveforms")
+    };
+    Document {
+        id: format!("{id}.report"),
+        sections: vec![waveforms, charging(id)],
+        ..Document::new(title)
     }
-    Document::new(title).id(format!("{id}.report")).section(waveforms).section(charging(id))
 }
 
 /// Battery Voltage, Charging Current and AC Input Power Over Time.
-pub fn charging(id: &str) -> model::Section {
-    let mut section = model::Section::new("Battery Charging").id(format!("{id}.charging"));
-    for (name, label, unit) in
-        [("dc_voltage_v", "Battery Voltage", "V"), ("dc_current_a", "Charging Current", "A"), ("input_power_w", "AC Input Power", "W")]
-    {
-        let chart = Plot::time_series(MeasurementObserver::field(name)).id(format!("{id}.{name}")).label(label).unit(unit);
-        section = section.plot(chart);
+pub fn charging(id: &str) -> Section {
+    let outputs =
+        [("dc_voltage_v", "Battery Voltage", "V"), ("dc_current_a", "Charging Current", "A"), ("input_power_w", "AC Input Power", "W")];
+    let charts = outputs.map(|(name, label, unit)| {
+        TimeSeries {
+            label: label.into(),
+            id: format!("{id}.{name}"),
+            traces: vec![Trace::new(MeasurementObserver::field(name))],
+            unit: unit.into(),
+            ..Default::default()
+        }
+        .into()
+    });
+    Section {
+        id: format!("{id}.charging"),
+        cards: charts.into(),
+        ..Section::new("Battery Charging")
     }
-    section
 }
 
 /* === Private Functions === */

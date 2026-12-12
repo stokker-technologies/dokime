@@ -22,12 +22,12 @@ use std::time::Duration;
 
 // Local Imports
 use dokime::RetryPolicy;
-use dokime::model::Section;
+use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{Card, Document, EvidenceCard, Metadata, Plot, PlotKind, Severity, card, value};
 use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Severity, value};
 
 /* === Constants === */
 
@@ -161,19 +161,26 @@ impl WindowObserver for Burst {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let plot = Plot {
-        metadata: Some(Metadata {
-            identifier: "thermal.temperature.plot".into(),
-            label: "Temperature".into(),
-            ..Default::default()
-        }),
-        kind: PlotKind::TimeSeries as i32,
-        traces: vec![dokime::Trace {
-            y: Some(TemperatureObserver::field("celsius")),
-            ..Default::default()
-        }],
+    let temperature = TimeSeries {
+        label: "Temperature".into(),
+        id: "thermal.temperature.plot".into(),
+        traces: vec![Trace::new(TemperatureObserver::field("celsius"))],
         unit: "°C".into(),
         ..Default::default()
+    };
+    let records = Records {
+        id: "thermal.records".into(),
+        ..Default::default()
+    };
+    let evidence = Section {
+        id: "thermal.evidence".into(),
+        cards: vec![temperature.into(), records.into()],
+        ..Section::new("Evidence")
+    };
+    let report = Document {
+        id: "thermal.report".into(),
+        sections: vec![evidence],
+        ..Document::new("Thermal Report")
     };
     let template = Template::of::<CycleTestTemplate>()
         .label("Thermal Cycle")
@@ -198,17 +205,7 @@ fn main() -> Result<()> {
         .cleanup(cleanup)
         .uses_observer::<TemperatureObserver>()
         .uses_observer::<CounterObserver>()
-        .document(Document::new("Thermal Report").id("thermal.report").section(
-            Section::new("Evidence").id("thermal.evidence").plot(plot).card(Card {
-                metadata: Some(Metadata {
-                    identifier: "thermal.records".into(),
-                    label: "Records".into(),
-                    ..Default::default()
-                }),
-                body: Some(card::Body::Evidence(EvidenceCard::Records as i32)),
-                ..Default::default()
-            }),
-        ));
+        .document(report);
     let mut load = Template::of::<LoadTestTemplate>()
         .label("Thermal Load")
         .parameters(LoadParameters { burst: false })

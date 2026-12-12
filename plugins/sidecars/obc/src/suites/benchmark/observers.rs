@@ -23,10 +23,11 @@
 use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
+use dokime::documents::Document;
 use dokime::operations;
 use dokime::plugin::{Criterion, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Document, Parameter, Result};
+use dokime::{Parameter, Result};
 
 /* === Constants === */
 
@@ -102,7 +103,10 @@ pub fn template() -> Template {
             .criterion(Criterion::new("Observer Output Captured", captured).identifier("captured"))
             .cleanup(cleanup)
             .uses_observer::<ComputationObserver>()
-            .document(Document::new("Heavy Observers").id(format!("{TEMPLATE}.report"))),
+            .document(Document {
+                id: format!("{TEMPLATE}.report"),
+                ..Document::new("Heavy Observers")
+            }),
     )
 }
 async fn initialize(ctx: &Context) -> Result<()> {

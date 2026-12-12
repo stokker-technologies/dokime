@@ -25,12 +25,11 @@ use std::{env, f64::consts::TAU};
 // Third Party Imports
 
 // Local Imports
-use dokime::model::Section;
+use dokime::documents::{BoxPlot, Document, Histogram, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::{Context, Source};
-use dokime::{Card, Document, EvidenceCard, FilterOperator, Metadata, Severity, card, value};
-use dokime_protocol::builders::Plot;
+use dokime::{FilterOperator, Severity, value};
 use dokime_protocol::model::{DocumentFilter, FieldReference, Value};
 
 /* === Constants === */
@@ -224,47 +223,78 @@ pub fn document(channels: &[String], stream: &dyn Fn(&str) -> String) -> Documen
     let distance = || FieldReference::new(stream("distance")).field("meters");
     let at = |event: &str, label: &str| {
         let sampled = distance().at(format!("{PLUGIN}.connection"));
-        let mut plot: dokime::Plot = Plot::histogram(sampled.clone()).id(format!("soak.{event}")).label(label).unit("m").into();
-        plot.filters.push(DocumentFilter {
-            expression: Some(sampled.detail("event")),
+        let connection = DocumentFilter {
+            expression: Some(sampled.clone().detail("event")),
             operator: FilterOperator::Eq as i32,
             value: Some(Value {
                 kind: Some(value::Kind::Text(event.into())),
             }),
-        });
-        plot
-    };
-    let records = Card {
-        metadata: Some(Metadata {
-            identifier: "soak.records".into(),
-            label: "Records".into(),
+        };
+        Histogram {
+            label: label.into(),
+            id: format!("soak.{event}"),
+            x: Some(sampled),
+            unit: "m".into(),
+            filters: vec![connection],
             ..Default::default()
-        }),
-        body: Some(card::Body::Evidence(EvidenceCard::Records as i32)),
+        }
+    };
+    // One Stream per Plot, as Plots Joining Streams Re-Read the Joined Stream's History on Every Refresh.
+    let telemetry = TimeSeries {
+        label: "Telemetry".into(),
+        id: "soak.telemetry".into(),
+        traces: vec![Trace::new(FieldReference::new(stream(&channels[0])).field("value"))],
         ..Default::default()
     };
-    Document::new("Soak Report")
-        .id("soak.report")
-        .section(
-            Section::new("Telemetry")
-                .id("soak.live")
-                // One Stream per Plot, as Plots Joining Streams Re-Read the Joined Stream's History on Every Refresh.
-                .plot(Plot::time_series(FieldReference::new(stream(&channels[0])).field("value")).id("soak.telemetry").label("Telemetry"))
-                .plot(Plot::time_series(distance()).id("soak.distance").label("Distance").unit("m")),
-        )
-        .section(
-            Section::new("Distribution")
-                .id("soak.distribution")
-                .plot(Plot::histogram(distance()).id("soak.histogram").label("Distance Histogram").unit("m"))
-                .plot(Plot::box_plot(distance()).id("soak.box").label("Distance Spread").unit("m")),
-        )
-        .section(
-            Section::new("Connection Events")
-                .id("soak.connection")
-                .plot(at("connected", "Distance at Connection"))
-                .plot(at("disconnected", "Distance at Disconnection"))
-                .card(records),
-        )
+    let distance_series = TimeSeries {
+        label: "Distance".into(),
+        id: "soak.distance".into(),
+        traces: vec![Trace::new(distance())],
+        unit: "m".into(),
+        ..Default::default()
+    };
+    let histogram = Histogram {
+        label: "Distance Histogram".into(),
+        id: "soak.histogram".into(),
+        x: Some(distance()),
+        unit: "m".into(),
+        ..Default::default()
+    };
+    let spread = BoxPlot {
+        label: "Distance Spread".into(),
+        id: "soak.box".into(),
+        traces: vec![Trace::new(distance())],
+        unit: "m".into(),
+        ..Default::default()
+    };
+    let records = Records {
+        id: "soak.records".into(),
+        ..Default::default()
+    };
+    let live = Section {
+        id: "soak.live".into(),
+        cards: vec![telemetry.into(), distance_series.into()],
+        ..Section::new("Telemetry")
+    };
+    let distribution = Section {
+        id: "soak.distribution".into(),
+        cards: vec![histogram.into(), spread.into()],
+        ..Section::new("Distribution")
+    };
+    let connection = Section {
+        id: "soak.connection".into(),
+        cards: vec![
+            at("connected", "Distance at Connection").into(),
+            at("disconnected", "Distance at Disconnection").into(),
+            records.into(),
+        ],
+        ..Section::new("Connection Events")
+    };
+    Document {
+        id: "soak.report".into(),
+        sections: vec![live, distribution, connection],
+        ..Document::new("Soak Report")
+    }
 }
 
 /// Write Device Logs and Status Files While Streaming and Mirroring Them, Recording Link Events, Until the Duration or a Stop.

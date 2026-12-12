@@ -27,10 +27,11 @@ use crate::suites::{self, parameters};
 use crate::device::Bench;
 use crate::device::{Charger, Power, Supply};
 use crate::settings;
+use dokime::documents::Document;
 use dokime::operations;
 use dokime::plugin::{Criterion, Plugin, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Document, Error, Parameter, Result, Severity};
+use dokime::{Error, Parameter, Result, Severity};
 
 /* === Constants === */
 
@@ -191,7 +192,10 @@ pub fn template() -> Template {
     for module in 0..MODULES {
         template = template.uses_stream(stream(module));
     }
-    template.document(Document::new("Stream Capture").id(format!("{TEMPLATE}.report")))
+    template.document(Document {
+        id: format!("{TEMPLATE}.report"),
+        ..Document::new("Stream Capture")
+    })
 }
 
 /* === Private Functions === */

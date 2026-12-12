@@ -1,0 +1,386 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+using System.Text.RegularExpressions;
+
+namespace Dokime.Documents;
+
+// Each Value Is Composed With Object Initializers And Converts Into Its Canonical Message, Copying Its Operands.
+
+/// <summary>A Card a Section Holds.</summary>
+public interface ICard
+{
+  Card ToCard();
+}
+
+/// <summary>One Plotted Value: Its Own Y, Optional Z and Colour, Drawn Against the Plot's Axes.</summary>
+public sealed record Trace(DataExpression? Y = null)
+{
+  public DataExpression? Z
+  {
+    get; init;
+  }
+  public DataExpression? Color
+  {
+    get; init;
+  }
+  public ColorScale ColorScale { get; init; } = ColorScale.Thermal;
+  public TraceAxis Axis { get; init; } = TraceAxis.Left;
+
+  public global::Dokime.Trace ToMessage() => new()
+  {
+    Y = Y?.Clone(),
+    Z = Z?.Clone(),
+    Color = Color?.Clone(),
+    ColorScale = Color is null ? ColorScale.Unspecified : ColorScale,
+    Axis = Axis,
+  };
+}
+
+/// <summary>Keeps the Rows Whose Expression Satisfies the Operator Against the Value.</summary>
+public sealed record Filter(DataExpression Expression, FilterOperator Operator, Value? Value = null)
+{
+  public DocumentFilter ToMessage() => new() { Expression = Expression.Clone(), Operator = Operator, Value = Value?.Clone() };
+}
+
+/// <summary>A Grid Chart's Row, Column and Frame Bindings With Their Entries and Highlights.</summary>
+public sealed record Grid(DataExpression Row, DataExpression Column, DataExpression Frame)
+{
+  public IReadOnlyList<GridAxisEntry> Rows { get; init; } = [];
+  public IReadOnlyList<GridAxisEntry> Columns { get; init; } = [];
+  public IReadOnlyList<GridHighlight> Highlights { get; init; } = [];
+  public string SummaryLabel { get; init; } = "";
+
+  public global::Dokime.GridChart ToMessage()
+  {
+    var grid = new global::Dokime.GridChart { Row = Row.Clone(), Column = Column.Clone(), Frame = Frame.Clone(), SummaryLabel = SummaryLabel };
+    grid.Rows.Add(Rows.Select(entry => entry.Clone()));
+    grid.Columns.Add(Columns.Select(entry => entry.Clone()));
+    grid.Highlights.Add(Highlights.Select(highlight => highlight.Clone()));
+    return grid;
+  }
+}
+
+/// <summary>A Plot of One Kind: It Owns X, Axes, Scales and Window; Each Trace Owns One Plotted Value.</summary>
+public abstract record Plot : ICard
+{
+  protected abstract PlotKind Kind
+  {
+    get;
+  }
+  /// <summary>The Plot's Title; Left Unset, the First Trace Names It.</summary>
+  public string? Label
+  {
+    get; init;
+  }
+  public string? Id
+  {
+    get; init;
+  }
+  public IReadOnlyList<Trace> Traces { get; init; } = [];
+  public DataExpression? X
+  {
+    get; init;
+  }
+  public string Unit { get; init; } = "";
+  /// <summary>The Card Width in a Twelve-Column Section Row.</summary>
+  public uint? Columns
+  {
+    get; init;
+  }
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+  public DataExpression? Cells
+  {
+    get; init;
+  }
+  public DataExpression? Facet
+  {
+    get; init;
+  }
+  public IReadOnlyList<Filter> Filters { get; init; } = [];
+  public PlotStyle Style
+  {
+    get; init;
+  }
+  public AxisScale XScale
+  {
+    get; init;
+  }
+  public AxisScale YScale
+  {
+    get; init;
+  }
+  public Reduction? Reduction
+  {
+    get; init;
+  }
+  public ContourRender Render
+  {
+    get; init;
+  }
+  public BarArrangement? Arrangement
+  {
+    get; init;
+  }
+  public XyInterval? Interval
+  {
+    get; init;
+  }
+  public bool Pareto
+  {
+    get; init;
+  }
+  public double? Hole
+  {
+    get; init;
+  }
+  public double? SampleRateHz
+  {
+    get; init;
+  }
+  public uint? InputSamples
+  {
+    get; init;
+  }
+  public uint? Bins
+  {
+    get; init;
+  }
+  public uint? DisplayPoints
+  {
+    get; init;
+  }
+  public Grid? Grid
+  {
+    get; init;
+  }
+  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
+  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
+  public IReadOnlyList<string> Markers { get; init; } = [];
+
+  public global::Dokime.Plot ToMessage()
+  {
+    var plot = new global::Dokime.Plot
+    {
+      Kind = Kind,
+      X = X?.Clone(),
+      SeriesBy = SeriesBy?.Clone(),
+      Cell = Cells?.Clone(),
+      Facet = Facet?.Clone(),
+      Unit = Unit,
+      Style = Style,
+      XScale = XScale,
+      YScale = YScale,
+      Render = Render,
+      Pareto = Pareto,
+      Grid = Grid?.ToMessage(),
+    };
+    plot.Traces.Add(Traces.Select(trace => trace.ToMessage()));
+    plot.Filters.Add(Filters.Select(filter => filter.ToMessage()));
+    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
+    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
+    plot.MarkerRecords.Add(Markers);
+    if (Reduction is { } reduction)
+      plot.Reduction = reduction;
+    if (Arrangement is { } arrangement)
+      plot.Arrangement = arrangement;
+    if (Interval is { } interval)
+      plot.Interval = interval;
+    if (Hole is { } hole)
+      plot.Hole = hole;
+    if (SampleRateHz is { } rate)
+      plot.SampleRateHz = rate;
+    if (InputSamples is { } samples)
+      plot.InputSamples = samples;
+    if (Bins is { } bins)
+      plot.HistogramBins = bins;
+    if (DisplayPoints is { } points)
+      plot.DisplayPoints = points;
+    var named = plot.Traces.FirstOrDefault() is { } first ? first.Z ?? first.Y : plot.X;
+    plot.Metadata = Labels.Metadata(Label ?? (named is null ? "Plot" : Labels.Of(named)), Id);
+    return plot;
+  }
+
+  public Card ToCard()
+  {
+    var plot = ToMessage();
+    return new Card { Metadata = plot.Metadata.Clone(), Plot = plot, Layout = Columns is { } columns ? new CardLayout { Columns = columns } : null };
+  }
+
+  public static implicit operator global::Dokime.Plot(Plot plot) => plot.ToMessage();
+}
+
+public sealed record TimeSeries : Plot
+{
+  protected override PlotKind Kind => PlotKind.TimeSeries;
+}
+public sealed record FrequencySeries : Plot
+{
+  protected override PlotKind Kind => PlotKind.FrequencySeries;
+}
+public sealed record Xy : Plot
+{
+  protected override PlotKind Kind => PlotKind.Xy;
+}
+public sealed record Trajectory : Plot
+{
+  protected override PlotKind Kind => PlotKind.Trajectory;
+}
+/// <summary>A Contour Reads Each Trace's Z Over the Plot's X and the Trace's Y.</summary>
+public sealed record Contour : Plot
+{
+  protected override PlotKind Kind => PlotKind.Contour;
+}
+/// <summary>A Heat Strip Shows Each Cell's Last Value Unless Another Reduction Is Chosen.</summary>
+public sealed record HeatStrip : Plot
+{
+  public HeatStrip() => Reduction = global::Dokime.Reduction.Last;
+  protected override PlotKind Kind => PlotKind.HeatStrip;
+}
+public sealed record GridChart : Plot
+{
+  protected override PlotKind Kind => PlotKind.GridChart;
+}
+public sealed record Bar : Plot
+{
+  protected override PlotKind Kind => PlotKind.Bar;
+}
+public sealed record Pie : Plot
+{
+  protected override PlotKind Kind => PlotKind.Pie;
+}
+/// <summary>A Histogram Bins the Plot's X.</summary>
+public sealed record Histogram : Plot
+{
+  protected override PlotKind Kind => PlotKind.Histogram;
+}
+public sealed record BoxPlot : Plot
+{
+  protected override PlotKind Kind => PlotKind.BoxPlot;
+}
+
+public sealed record Tile(string Label, DataExpression Value)
+{
+  public string Unit { get; init; } = "";
+}
+
+/// <summary>A Card of Headline Values.</summary>
+public sealed record Summary(string Label = "Summary") : ICard
+{
+  public IReadOnlyList<Tile> Tiles { get; init; } = [];
+
+  public Card ToCard()
+  {
+    var summary = new global::Dokime.Summary();
+    summary.Tiles.Add(Tiles.Select(tile => new SummaryTile { Metadata = Labels.Metadata(tile.Label), Value = tile.Value.Clone(), Unit = tile.Unit }));
+    return new Card { Metadata = Labels.Metadata(Label), Summary = summary };
+  }
+}
+
+/// <summary>A Markdown Card.</summary>
+public sealed record Text(string Label, string Markdown) : ICard
+{
+  public Card ToCard() => new() { Metadata = Labels.Metadata(Label), Markdown = Markdown };
+}
+
+/// <summary>The Execution's Records.</summary>
+public sealed record Records(string Label = "Records") : ICard
+{
+  public string? Id
+  {
+    get; init;
+  }
+  public Card ToCard() => new() { Metadata = Labels.Metadata(Label, Id), Evidence = EvidenceCard.Records };
+}
+
+/// <summary>The Execution's Traceability Evidence.</summary>
+public sealed record Traceability(string Label = "Traceability") : ICard
+{
+  public Card ToCard() => new() { Metadata = Labels.Metadata(Label), Evidence = EvidenceCard.Traceability };
+}
+
+/// <summary>Repeats a Section Once per Distinct Value, Labelled From the Template.</summary>
+public sealed record Repeat(DataExpression Value)
+{
+  public string LabelTemplate { get; init; } = "";
+  public DataExpression? OrderBy
+  {
+    get; init;
+  }
+}
+
+/// <summary>A Titled Group of Cards and Nested Sections.</summary>
+public sealed record Section(string Label)
+{
+  public string? Id
+  {
+    get; init;
+  }
+  public IReadOnlyList<ICard> Cards { get; init; } = [];
+  public IReadOnlyList<Section> Sections { get; init; } = [];
+  public Repeat? Repeat
+  {
+    get; init;
+  }
+
+  public global::Dokime.Section ToMessage()
+  {
+    var section = new global::Dokime.Section { Metadata = Labels.Metadata(Label, Id) };
+    section.Cards.Add(Cards.Select(card => card.ToCard()));
+    section.Sections.Add(Sections.Select(child => child.ToMessage()));
+    if (Repeat is { } repeat)
+      section.Repeat = new SectionRepeat { Value = repeat.Value.Clone(), LabelTemplate = repeat.LabelTemplate, OrderBy = repeat.OrderBy?.Clone() };
+    return section;
+  }
+
+  public static implicit operator global::Dokime.Section(Section section) => section.ToMessage();
+}
+
+public sealed record Document(string Label)
+{
+  public string? Id
+  {
+    get; init;
+  }
+  public IReadOnlyList<Section> Sections { get; init; } = [];
+
+  public global::Dokime.Document ToMessage()
+  {
+    var document = new global::Dokime.Document { Metadata = Labels.Metadata(Label, Id) };
+    document.Sections.Add(Sections.Select(section => section.ToMessage()));
+    return document;
+  }
+
+  public static implicit operator global::Dokime.Document(Document document) => document.ToMessage();
+}
+
+internal static partial class Labels
+{
+  public static Metadata Metadata(string label, string? id = null) => new()
+  {
+    Identifier = string.IsNullOrEmpty(id) ? string.Join('.', Words().Split(label).Where(word => word.Length > 0).Select(word => word.ToLowerInvariant())) : id,
+    Label = label,
+  };
+
+  public static string Of(DataExpression value) => value switch
+  {
+    { Label.Length: > 0 } => value.Label,
+    { KindCase: DataExpression.KindOneofCase.Stream } => value.Stream.Field,
+    { KindCase: DataExpression.KindOneofCase.Record } => value.Record.Field,
+    { KindCase: DataExpression.KindOneofCase.Transform } => Of(value.Transform.Input),
+    { KindCase: DataExpression.KindOneofCase.Aggregate } => Of(value.Aggregate.Input),
+    _ => "Value",
+  };
+
+  [GeneratedRegex(@"[^\p{L}\p{N}]+")]
+  private static partial Regex Words();
+}

@@ -11,8 +11,9 @@
 
 /* === Imports === */
 
+#include "dokime/documents.hpp"
+#include "dokime/expressions.hpp"
 #include "dokime/parameters.hpp"
-#include "dokime/plots.hpp"
 #include "dokime/plugin.hpp"
 /* === Macros === */
 

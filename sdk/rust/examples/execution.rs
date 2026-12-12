@@ -23,12 +23,12 @@ use std::time::Duration;
 
 // Local Imports
 use dokime::RetryPolicy;
-use dokime::model::Section;
+use dokime::documents::{Document, HeatStrip, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::templates::Context;
 use dokime::templates::StatisticsReadOptions;
-use dokime::{Classification, Plot, PlotKind, prelude::*};
-use dokime::{Document, Severity, value::Kind};
+use dokime::{Classification, prelude::*};
+use dokime::{Severity, value::Kind};
 
 /* === Constants === */
 
@@ -97,21 +97,28 @@ impl Observer for ReadingObserver {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let plot = Plot {
-        kind: PlotKind::TimeSeries as i32,
-        traces: vec![dokime::Trace {
-            y: Some(ReadingObserver::field("value")),
-            ..Default::default()
-        }],
+    let reading = TimeSeries {
+        traces: vec![Trace::new(ReadingObserver::field("value"))],
         ..Default::default()
     };
-    let heat = dokime::builders::Plot::heat_strip(ReadingObserver::field("value"))
-        .cells(dokime::DataExpression {
-            kind: Some(dokime::data_expression::Kind::Literal(dokime::Value { kind: Some(Kind::Text("Reading".into())) })),
-            ..Default::default()
-        })
-        .label("Latest Reading");
-    let document = Document::new("Execution Report").section(Section::new("Measurements").plot(plot).plot(heat));
+    let label = dokime::DataExpression {
+        kind: Some(dokime::data_expression::Kind::Literal(dokime::Value { kind: Some(Kind::Text("Reading".into())) })),
+        ..Default::default()
+    };
+    let latest = HeatStrip {
+        label: "Latest Reading".into(),
+        traces: vec![Trace::new(ReadingObserver::field("value"))],
+        cells: Some(label),
+        ..Default::default()
+    };
+    let measurements = Section {
+        cards: vec![reading.into(), latest.into()],
+        ..Section::new("Measurements")
+    };
+    let document = Document {
+        sections: vec![measurements],
+        ..Document::new("Execution Report")
+    };
     let revision = env::var("DOKIME_EXECUTION_REVISION").unwrap_or_else(|_| "1".into());
     let revised = revision != "1";
     let template = Template::of::<CaptureTestTemplate>()

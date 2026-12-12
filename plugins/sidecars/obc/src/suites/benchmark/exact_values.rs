@@ -23,10 +23,11 @@
 use crate::device::{Bench, Supply};
 use crate::records::charger;
 use crate::{settings, suites};
+use dokime::documents::{Document, Records, Section, Summary, Tile};
 use dokime::operations;
 use dokime::plugin::{Criterion, Prompt, Record, Sampling, Step, Template, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Aggregate, Document, Error, Parameter, PromptArchetype, Result, Summary, Value, model, value};
+use dokime::{Aggregate, Error, Parameter, PromptArchetype, Result, Value, value};
 
 /* === Constants === */
 
@@ -121,8 +122,7 @@ pub fn template() -> Template {
 }
 pub fn document() -> Document {
     let register = || MeterObserver::field("energy_register");
-    let mut summary = Summary::new();
-    for (name, kind, rank) in [
+    let statistics = [
         ("Count", Aggregate::Count, 0.0),
         ("Sum", Aggregate::Sum, 0.0),
         ("Mean", Aggregate::Mean, 0.0),
@@ -134,15 +134,30 @@ pub fn document() -> Document {
         ("P05", Aggregate::Percentile, 5.0),
         ("P95", Aggregate::Percentile, 95.0),
         ("P99", Aggregate::Percentile, 99.0),
-    ] {
-        let value = if kind == Aggregate::Percentile { register().percentile(rank) } else { register().aggregate(kind) };
-        summary = summary.tile(name, value);
+    ];
+    let tiles = statistics.map(|(name, kind, rank)| Tile {
+        label: name.into(),
+        value: Some(if kind == Aggregate::Percentile { register().percentile(rank) } else { register().aggregate(kind) }),
+        ..Default::default()
+    });
+    let summary = Summary {
+        label: "Exact Statistics".into(),
+        tiles: tiles.into(),
+    };
+    let records = Records {
+        id: "obc.benchmark.exact_values.records".into(),
+        ..Default::default()
+    };
+    let metering = Section {
+        id: "obc.benchmark.exact_values.metering".into(),
+        cards: vec![summary.into(), records.into()],
+        ..Section::new("Metering")
+    };
+    Document {
+        id: format!("{TEMPLATE}.report"),
+        sections: vec![metering],
+        ..Document::new("Exact Values")
     }
-    let metering = model::Section::new("Metering")
-        .id("obc.benchmark.exact_values.metering")
-        .summary("Exact Statistics", summary)
-        .card(dokime::Card::records("obc.benchmark.exact_values.records"));
-    Document::new("Exact Values").id(format!("{TEMPLATE}.report")).section(metering)
 }
 async fn initialize(ctx: &Context) -> Result<()> {
     suites::open(ctx, Supply::default(), None).await

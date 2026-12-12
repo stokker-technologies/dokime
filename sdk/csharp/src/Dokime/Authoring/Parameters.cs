@@ -85,15 +85,3 @@ public static class Parameters
     return parameter;
   }
 }
-
-public static class Cards
-{
-  public static Card Plot(Plot plot) => new() { Metadata = plot.Metadata?.Clone(), Plot = plot.Clone() };
-  public static Card Records(string identifier) => new() { Metadata = new Metadata { Identifier = identifier, Label = "Records" }, Evidence = EvidenceCard.Records };
-  public static Card Columns(this Card card, uint columns)
-  {
-    card.Layout ??= new CardLayout();
-    card.Layout.Columns = columns;
-    return card;
-  }
-}

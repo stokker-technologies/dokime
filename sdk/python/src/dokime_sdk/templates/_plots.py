@@ -6,33 +6,38 @@
 #
 # ***
 
-"""Plot Builders Over Canonical Model Values."""
+"""Plot and Trace Values Over Canonical Model Messages."""
 
 # === Imports === #
 
 # Standard Library Imports
 from collections.abc import Iterable
 from enum import IntEnum
-from typing import Self, cast
+from typing import ClassVar, Self, cast
 
 # Third Party Imports
 # Local Imports
 from .._generated.proto.model.v1.expressions_pb2 import Aggregate as AggregateMessage
-from .._generated.proto.model.v1.expressions_pb2 import AtExpression, DataExpression, FieldReference, TransformExpression
+from .._generated.proto.model.v1.expressions_pb2 import (
+    AtExpression,
+    DataExpression,
+    DocumentFilter,
+    FieldReference,
+    TransformExpression,
+)
 from .._generated.proto.model.v1.expressions_pb2 import FilterOperator as FilterOperatorMessage
-from .._generated.proto.model.v1.metadata_pb2 import Metadata
+from .._generated.proto.model.v1.plots_pb2 import AxisScale as AxisScaleMessage
+from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangementMessage
+from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
+from .._generated.proto.model.v1.plots_pb2 import ContourRender as ContourRenderMessage
+from .._generated.proto.model.v1.plots_pb2 import GridChart as GridChartMessage
 from .._generated.proto.model.v1.plots_pb2 import (
-    PLOT_KIND_TIME_SERIES,
     GridAxisEntry,
     GridHighlight,
     PlotKind,
     ReferenceBand,
     ReferenceLine,
 )
-from .._generated.proto.model.v1.plots_pb2 import AxisScale as AxisScaleMessage
-from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangementMessage
-from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
-from .._generated.proto.model.v1.plots_pb2 import ContourRender as ContourRenderMessage
 from .._generated.proto.model.v1.plots_pb2 import Plot as PlotMessage
 from .._generated.proto.model.v1.plots_pb2 import PlotStyle as PlotStyleMessage
 from .._generated.proto.model.v1.plots_pb2 import Reduction as ReductionMessage
@@ -201,189 +206,205 @@ class Expression:
 class Trace:
     """One Plotted Value: Its Own Y, Optional Z and Colour, Drawn Against the Plot's Axes."""
 
-    def __init__(self, y: Expression) -> None:
-        self.message = TraceMessage(y=_expression(y))
+    def __init__(
+        self,
+        y: Expression | None = None,
+        *,
+        z: Expression | None = None,
+        color: Expression | None = None,
+        color_scale: ColorScale = ColorScale.THERMAL,
+        axis: TraceAxis = TraceAxis.LEFT,
+    ) -> None:
+        self.message = TraceMessage(axis=cast(TraceAxisMessage, _enum(axis, TraceAxis)))
+        if y is not None:
+            self.message.y.CopyFrom(_expression(y))
+        if z is not None:
+            self.message.z.CopyFrom(_expression(z))
+        if color is not None:
+            self.message.color.CopyFrom(_expression(color))
+            self.message.color_scale = cast(ColorScaleMessage, _enum(color_scale, ColorScale))
 
-    def z(self, value: Expression) -> Self:
-        self.message.z.CopyFrom(_expression(value))
-        return self
 
-    def color(self, value: Expression, scale: ColorScale = ColorScale.THERMAL) -> Self:
-        self.message.color.CopyFrom(_expression(value))
-        self.message.color_scale = cast(ColorScaleMessage, _enum(scale, ColorScale))
-        return self
+class Filter:
+    """Keeps the Rows Whose Expression Satisfies the Operator Against the Value."""
 
-    def axis(self, axis: TraceAxis) -> Self:
-        self.message.axis = cast(TraceAxisMessage, _enum(axis, TraceAxis))
-        return self
-
-
-class Plot:
-    @classmethod
-    def line(cls, identifier: str, label: str) -> "Plot":
-        return cls(PlotMessage(metadata=Metadata(identifier=identifier, label=label), kind=PLOT_KIND_TIME_SERIES))
-
-    def __init__(self, value: PlotMessage) -> None:
-        if not isinstance(value, PlotMessage):
-            raise TypeError("Expected a Plot")
-        self.message = value
-
-    def x(self, value: Expression) -> Self:
-        self.message.x.CopyFrom(_expression(value))
-        return self
-
-    def filter(self, expression: Expression, operator: FilterOperator, value: Scalar = None) -> Self:
-        self.message.filters.add(
+    def __init__(self, expression: Expression, operator: FilterOperator, value: Scalar = None) -> None:
+        self.message = DocumentFilter(
             expression=_expression(expression),
             operator=cast(FilterOperatorMessage, _enum(operator, FilterOperator)),
             value=encode(value),
         )
-        return self
 
-    def y(self, value: Expression) -> Self:
-        # A Contour's Value Trace Takes Its Y Coordinate; Any Other Plot Gains a Trace.
-        traces = self.message.traces
-        if traces and traces[-1].HasField("z") and not traces[-1].HasField("y"):
-            traces[-1].y.CopyFrom(_expression(value))
-            return self
-        return self.trace(Trace(value))
 
-    def trace(self, trace: Trace) -> Self:
-        if not isinstance(trace, Trace):
-            raise TypeError("Expected a Trace")
-        self.message.traces.add().CopyFrom(trace.message)
-        return self
+class Grid:
+    """A Grid Chart's Row, Column and Frame Bindings With Their Entries and Highlights."""
 
-    def cells(self, value: Expression) -> Self:
-        self.message.cell.CopyFrom(_expression(value))
-        return self
+    def __init__(
+        self,
+        *,
+        row: Expression,
+        column: Expression,
+        frame: Expression,
+        rows: Iterable[GridAxisEntry] = (),
+        columns: Iterable[GridAxisEntry] = (),
+        highlights: Iterable[GridHighlight] = (),
+        summary_label: str = "",
+    ) -> None:
+        self.message = GridChartMessage(
+            row=_expression(row),
+            column=_expression(column),
+            frame=_expression(frame),
+            rows=rows,
+            columns=columns,
+            highlights=highlights,
+            summary_label=summary_label,
+        )
 
-    def facet(self, value: Expression) -> Self:
-        self.message.facet.CopyFrom(_expression(value))
-        return self
 
-    def series_by(self, value: Expression) -> Self:
-        self.message.series_by.CopyFrom(_expression(value))
-        return self
+class Plot:
+    """A Plot of One Kind: It Owns X, Axes, Scales and Window; Each Trace Owns One Plotted Value."""
 
-    def label(self, label: str) -> Self:
-        from ._documents import metadata
+    KIND: ClassVar[str] = "UNSPECIFIED"
+    REDUCTION: ClassVar[Reduction | None] = None
 
-        identifier = self.message.metadata.identifier
-        self.message.metadata.CopyFrom(metadata(label))
-        if identifier:
-            self.message.metadata.identifier = identifier
-        return self
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        traces: Iterable[Trace] = (),
+        x: Expression | None = None,
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        series_by: Expression | None = None,
+        cells: Expression | None = None,
+        facet: Expression | None = None,
+        filters: Iterable[Filter] = (),
+        style: PlotStyle | None = None,
+        x_scale: AxisScale | None = None,
+        y_scale: AxisScale | None = None,
+        reduction: Reduction | None = None,
+        render: ContourRender | None = None,
+        arrangement: BarArrangement | None = None,
+        interval: XyInterval | None = None,
+        pareto: bool = False,
+        hole: float | None = None,
+        sample_rate_hz: float | None = None,
+        input_samples: int | None = None,
+        bins: int | None = None,
+        display_points: int | None = None,
+        grid: Grid | None = None,
+        reference_lines: Iterable[ReferenceLine] = (),
+        reference_bands: Iterable[ReferenceBand] = (),
+        markers: Iterable[str] = (),
+    ) -> None:
+        from ._documents import expression_label, metadata
 
-    def id(self, identifier: str) -> Self:
-        self.message.metadata.identifier = identifier
-        return self
-
-    def unit(self, unit: str) -> Self:
-        self.message.unit = unit
-        return self
-
-    def reduce(self, reduction: Reduction) -> Self:
-        self.message.reduction = cast(ReductionMessage, _enum(reduction, Reduction))
-        return self
-
-    def render(self, render: ContourRender) -> Self:
-        self.message.render = cast(ContourRenderMessage, _enum(render, ContourRender))
-        return self
-
-    def arrangement(self, arrangement: BarArrangement) -> Self:
-        self.message.arrangement = cast(BarArrangementMessage, _enum(arrangement, BarArrangement))
-        return self
-
-    def interval(self, interval: XyInterval) -> Self:
-        self.message.interval = cast(XyIntervalMessage, _enum(interval, XyInterval))
-        return self
-
-    def style(self, style: PlotStyle) -> Self:
-        self.message.style = cast(PlotStyleMessage, _enum(style, PlotStyle))
-        return self
-
-    def x_scale(self, scale: AxisScale) -> Self:
-        self.message.x_scale = cast(AxisScaleMessage, _enum(scale, AxisScale))
-        return self
-
-    def y_scale(self, scale: AxisScale) -> Self:
-        self.message.y_scale = cast(AxisScaleMessage, _enum(scale, AxisScale))
-        return self
-
-    def pareto(self, enabled: bool) -> Self:
-        if type(enabled) is not bool:
+        if type(self) is Plot:
+            raise TypeError("Choose a Plot Kind, Such as TimeSeries or Xy")
+        if type(pareto) is not bool:
             raise TypeError("pareto requires a Boolean")
-        self.message.pareto = enabled
-        return self
+        message = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{self.KIND}")), unit=unit, pareto=pareto)
+        for trace in traces:
+            if not isinstance(trace, Trace):
+                raise TypeError("Plot traces require Trace values")
+            message.traces.add().CopyFrom(trace.message)
+        for name, value in (("x", x), ("series_by", series_by), ("cell", cells), ("facet", facet)):
+            if value is not None:
+                getattr(message, name).CopyFrom(_expression(value))
+        for item in filters:
+            if not isinstance(item, Filter):
+                raise TypeError("Plot filters require Filter values")
+            message.filters.add().CopyFrom(item.message)
+        for name, value, kind in (
+            ("style", style, PlotStyle),
+            ("x_scale", x_scale, AxisScale),
+            ("y_scale", y_scale, AxisScale),
+            ("reduction", self.REDUCTION if reduction is None else reduction, Reduction),
+            ("render", render, ContourRender),
+            ("arrangement", arrangement, BarArrangement),
+            ("interval", interval, XyInterval),
+        ):
+            if value is not None:
+                setattr(message, name, _enum(value, kind))
+        for name, number in (
+            ("hole", hole),
+            ("sample_rate_hz", sample_rate_hz),
+            ("input_samples", input_samples),
+            ("histogram_bins", bins),
+            ("display_points", display_points),
+        ):
+            if number is not None:
+                setattr(message, name, number)
+        if grid is not None:
+            if not isinstance(grid, Grid):
+                raise TypeError("Plot grid requires a Grid value")
+            message.grid.CopyFrom(grid.message)
+        for line in reference_lines:
+            if not isinstance(line, ReferenceLine):
+                raise TypeError("Expected a ReferenceLine message")
+            message.reference_lines.add().CopyFrom(line)
+        for band in reference_bands:
+            if not isinstance(band, ReferenceBand):
+                raise TypeError("Expected a ReferenceBand message")
+            message.reference_bands.add().CopyFrom(band)
+        message.marker_records.extend(markers)
+        if label is None:
+            trace = message.traces[0] if message.traces else None
+            expression = (trace.z if trace.HasField("z") else trace.y) if trace is not None else message.x
+            label = expression_label(expression)
+        message.metadata.CopyFrom(metadata(label))
+        if id is not None:
+            message.metadata.identifier = id
+        self.message = message
+        self.columns = columns
 
-    def hole(self, fraction: float) -> Self:
-        self.message.hole = fraction
-        return self
 
-    def sample_rate_hz(self, rate: float) -> Self:
-        self.message.sample_rate_hz = rate
-        return self
+class TimeSeries(Plot):
+    KIND = "TIME_SERIES"
 
-    def input_samples(self, count: int) -> Self:
-        self.message.input_samples = count
-        return self
 
-    def bins(self, count: int) -> Self:
-        self.message.histogram_bins = count
-        return self
+class FrequencySeries(Plot):
+    KIND = "FREQUENCY_SERIES"
 
-    def display_points(self, count: int) -> Self:
-        self.message.display_points = count
-        return self
 
-    def row(self, value: Expression) -> Self:
-        self.message.grid.row.CopyFrom(_expression(value))
-        return self
+class Xy(Plot):
+    KIND = "XY"
 
-    def column(self, value: Expression) -> Self:
-        self.message.grid.column.CopyFrom(_expression(value))
-        return self
 
-    def frame(self, value: Expression) -> Self:
-        self.message.grid.frame.CopyFrom(_expression(value))
-        return self
+class Trajectory(Plot):
+    KIND = "TRAJECTORY"
 
-    def rows(self, entries: Iterable[GridAxisEntry]) -> Self:
-        del self.message.grid.rows[:]
-        self.message.grid.rows.extend(entries)
-        return self
 
-    def columns(self, entries: Iterable[GridAxisEntry]) -> Self:
-        del self.message.grid.columns[:]
-        self.message.grid.columns.extend(entries)
-        return self
+class Contour(Plot):
+    KIND = "CONTOUR"
 
-    def highlight(self, highlight: GridHighlight) -> Self:
-        if not isinstance(highlight, GridHighlight):
-            raise TypeError("Expected a GridHighlight")
-        self.message.grid.highlights.add().CopyFrom(highlight)
-        return self
 
-    def summary_label(self, label: str) -> Self:
-        self.message.grid.summary_label = label
-        return self
+class HeatStrip(Plot):
+    """A Heat Strip Shows Each Cell's Last Value Unless Another Reduction Is Chosen."""
 
-    def reference_line(self, line: ReferenceLine) -> Self:
-        if not isinstance(line, ReferenceLine):
-            raise TypeError("Expected a ReferenceLine message")
-        self.message.reference_lines.add().CopyFrom(line)
-        return self
+    KIND = "HEAT_STRIP"
+    REDUCTION = Reduction.LAST
 
-    def markers(self, *records: str) -> Self:
-        self.message.marker_records.extend(records)
-        return self
 
-    def reference_band(self, band: ReferenceBand) -> Self:
-        if not isinstance(band, ReferenceBand):
-            raise TypeError("Expected a ReferenceBand message")
-        self.message.reference_bands.add().CopyFrom(band)
-        return self
+class GridChart(Plot):
+    KIND = "GRID_CHART"
+
+
+class Bar(Plot):
+    KIND = "BAR"
+
+
+class Pie(Plot):
+    KIND = "PIE"
+
+
+class Histogram(Plot):
+    KIND = "HISTOGRAM"
+
+
+class BoxPlot(Plot):
+    KIND = "BOX_PLOT"
 
 
 # === Public Functions === #
@@ -393,73 +414,7 @@ def field(stream: str, name: str) -> Expression:
     return Expression(DataExpression(stream=FieldReference(identifier=stream, field=name)))
 
 
-def time_series(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("TIME_SERIES", value)
-    return plot.label(label) if label is not None else plot
-
-
-def frequency_series(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("FREQUENCY_SERIES", value)
-    return plot.label(label) if label is not None else plot
-
-
-def xy(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("XY", value)
-    return plot.label(label) if label is not None else plot
-
-
-def trajectory(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("TRAJECTORY", value)
-    return plot.label(label) if label is not None else plot
-
-
-def contour(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("CONTOUR", value)
-    return plot.label(label) if label is not None else plot
-
-
-def heat_strip(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("HEAT_STRIP", value).reduce(Reduction.LAST)
-    return plot.label(label) if label is not None else plot
-
-
-def grid_chart(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("GRID_CHART", value)
-    return plot.label(label) if label is not None else plot
-
-
-def bar(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("BAR", value)
-    return plot.label(label) if label is not None else plot
-
-
-def pie(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("PIE", value)
-    return plot.label(label) if label is not None else plot
-
-
-def histogram(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("HISTOGRAM", value)
-    return plot.label(label) if label is not None else plot
-
-
-def box_plot(value: Expression, *, label: str | None = None) -> Plot:
-    plot = _new_plot("BOX_PLOT", value)
-    return plot.label(label) if label is not None else plot
-
-
 # === Private Functions === #
-
-
-def _new_plot(kind: str, value: Expression) -> Plot:
-    result = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{kind}")))
-    if kind == "CONTOUR":
-        result.traces.add(z=_expression(value))
-    elif kind == "HISTOGRAM":
-        result.x.CopyFrom(_expression(value))
-    else:
-        result.traces.add(y=_expression(value))
-    return Plot(result)
 
 
 def _expression(value: Expression) -> DataExpression:

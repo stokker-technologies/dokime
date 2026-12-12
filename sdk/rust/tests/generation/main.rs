@@ -55,13 +55,24 @@ pub async fn generated_surface(client: &Client, context: &Context) -> Result<(),
 
 #[test]
 fn heat_strip_document_builder_roundtrips_through_the_public_sdk() {
+    use dokime::documents;
     use prost::Message;
     let samples = dokime::FieldReference::new("samples");
-    let plot = dokime::builders::Plot::heat_strip(samples.field("value"))
-        .cells(samples.field("cell"))
-        .facet(samples.field("facet"))
-        .reduce(dokime::Reduction::Mean);
-    let document = dokime::Document::new("Heat Strip").section(dokime::model::Section::new("Values").plot(plot));
+    let plot = documents::HeatStrip {
+        traces: vec![documents::Trace::new(samples.field("value"))],
+        cells: Some(samples.field("cell")),
+        facet: Some(samples.field("facet")),
+        reduction: Some(dokime::Reduction::Mean),
+        ..Default::default()
+    };
+    let values = documents::Section {
+        cards: vec![plot.into()],
+        ..documents::Section::new("Values")
+    };
+    let document = dokime::Document::from(documents::Document {
+        sections: vec![values],
+        ..documents::Document::new("Heat Strip")
+    });
     assert_eq!(dokime::Document::decode(document.encode_to_vec().as_slice()).unwrap(), document);
     let dokime::card::Body::Plot(plot) = document.sections[0].cards[0].body.as_ref().unwrap() else { panic!("plot card") };
     assert_eq!(plot.kind, dokime::PlotKind::HeatStrip as i32);

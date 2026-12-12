@@ -16,7 +16,7 @@ from dokime_sdk import Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Document, Section, TestTemplate, record, time_series
+from dokime_sdk.templates import Document, Section, TestTemplate, TimeSeries, Trace, record
 
 # === Classes === #
 
@@ -51,7 +51,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
         elapsed = ended.time_since(began)
 
         class DurationTemplate(TestTemplate):
-            documents = (Document("Durations").section(Section("Events").plot(time_series(elapsed))),)
+            documents = (Document("Durations", sections=[Section("Events", cards=[TimeSeries(traces=[Trace(elapsed)])])]),)
 
         class DurationSuite(Suite):
             templates = (DurationTemplate,)

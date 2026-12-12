@@ -25,7 +25,7 @@ import harmos
 from dokime_sdk import Client, Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentScope
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Document, Section, Stream, TestTemplate, step, stream, time_series
+from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries, Trace, step, stream
 
 # Type Checking Imports
 
@@ -64,7 +64,7 @@ class PeerFixturePlugin(Plugin):
 
 class PeerCheck(TestTemplate):
     streams = (SYSTEM,)
-    documents = (Document("Evidence").section(Section("System").plot(time_series(SYSTEM.field()))),)
+    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(traces=[Trace(SYSTEM.field())])])]),)
 
     @step("Read Peer")
     async def read(self, ctx: Context) -> None:

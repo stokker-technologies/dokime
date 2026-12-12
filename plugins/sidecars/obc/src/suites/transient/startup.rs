@@ -28,9 +28,10 @@ use crate::records::charger::{self, Completed, Initialized, Started};
 use crate::settings;
 use crate::streams::measurement;
 use crate::suites::{self, attach, parameters, read_supply, sample_count, supply, timing};
+use dokime::documents::Document;
 use dokime::plugin::{Criterion, Record, Step, Template};
 use dokime::templates::Context;
-use dokime::{Document, Error, Parameter, Result, Severity};
+use dokime::{Error, Parameter, Result, Severity};
 
 /* === Constants === */
 
