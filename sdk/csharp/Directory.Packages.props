@@ -6,7 +6,8 @@
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="Grpc.AspNetCore" Version="2.76.0" />
     <PackageVersion Include="Grpc.Net.Client" Version="2.76.0" />
-    <PackageVersion Include="Dokime" Version="[0.1.0-dev]" />
+    <PackageVersion Include="Dokime" Version="[$(DokimeVersion)]" />
+    <PackageVersion Include="Harmos" Version="[$(HarmosVersion)]" />
     <PackageVersion Include="Grpc.Tools" Version="2.76.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
