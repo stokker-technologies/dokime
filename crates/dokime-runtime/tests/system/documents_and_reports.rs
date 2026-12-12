@@ -143,19 +143,20 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let preferences = PlotSettingsValue {
                 display_points: Some(3),
                 downsample: Downsample::MinMax as i32,
+                traces: Vec::new(),
             };
             let saved = settings
                 .set(SettingsSetRequest {
                     scope: Some(scope.clone()),
                     document_id: document_id.clone(),
                     plot_id: plot_id.clone(),
-                    value: Some(preferences),
+                    value: Some(preferences.clone()),
                     expected_revision: current.revision,
                     request_id: "report-plot-preferences".into(),
                 })
                 .await?
                 .into_inner();
-            assert_eq!(saved.value, Some(preferences));
+            assert_eq!(saved.value.as_ref(), Some(&preferences));
             let plot_request = |frame: &DocumentFrame| -> Option<PlotRequest> {
                 let document_frame_frame::Kind::Binding(binding) = frame.frame.as_ref()?.kind.as_ref()? else {
                     return None;

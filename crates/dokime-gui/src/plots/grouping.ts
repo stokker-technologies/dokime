@@ -15,6 +15,7 @@ import type { PlotReferenceBand, PlotReferenceLine, PlotReferenceValue, DataExpr
 import { formatTitleWord } from "../lib/format";
 import { scaleStatisticValue, type StatisticValue } from "../lib/statistics";
 import { numericValue } from "../lib/utils";
+import { traceField } from "./traces";
 import type { DocumentReferenceBand, DocumentReferenceLine, DocumentViewPlot, PlotPayload, TelemetryStream } from "../lib/types";
 import { elapsedColumnUnit } from "./axis";
 import { plotColor, referenceColor } from "@/plots/colors";
@@ -55,7 +56,12 @@ export function documentPlotSpec({
   // it waits for its first frame.
   const xFormat = payload?.x_format ?? plot.x_format ?? null;
 
+  const rightSeries = (plot.traces ?? [])
+    .filter((trace) => trace.axis === "right")
+    .map((trace) => traceField(trace.y))
+    .filter((field) => field !== null);
   const spec: PlotCardSpec = {
+    ...(rightSeries.length ? { rightSeries } : {}),
     key: plot.plot_id,
     stream: plot.stream,
     title: plot.title,
@@ -292,14 +298,12 @@ function labelSeries({ plot, series }: { plot: DocumentViewPlot; series: PlotPay
 }
 
 function fieldLabel(key: string, plot: DocumentViewPlot): string {
-  const explicit = FIELD_LABELS[key];
-  if (explicit) {
-    return explicit;
-  }
-  if (plot.y.length === 1 && key === plot.y[0]) {
-    return plot.title;
-  }
-  return titleCase(key);
+  return FIELD_LABELS[key] ?? (plot.y.length === 1 && key === plot.y[0] ? plot.title : columnLabel(key));
+}
+
+/** How a stream column reads to an operator. */
+export function columnLabel(key: string): string {
+  return FIELD_LABELS[key] ?? titleCase(key);
 }
 
 function plotState({

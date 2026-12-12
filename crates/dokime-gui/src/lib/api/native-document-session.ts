@@ -25,9 +25,9 @@ import { cutKey, required } from "@/lib/rpc/canonical";
 
 import type { SessionIdentity } from "@/lib/rpc/transport";
 
-import type { DocumentDownsampleTechnique } from "@/lib/types";
+import type { DocumentDownsampleTechnique, DocumentTrace } from "@/lib/types";
 
-import { Downsample } from "@generated/host/model";
+import { Downsample, TraceAxis } from "@generated/host/model";
 
 import { assembleDocument, sameFrontiers, type CompletedDocument } from "@/lib/api/native-documents";
 
@@ -65,9 +65,12 @@ export interface PlotSettingsUpdate {
   executionId: string;
   documentId: string;
   plotId: string;
-  /** `null` restores the host default; `0` keeps every sample. */
-  displayPoints: number | null;
-  downsample: DocumentDownsampleTechnique;
+  /** `null` restores the host default; `0` keeps every sample. Absent keeps the saved count. */
+  displayPoints?: number | null;
+  /** Absent keeps the saved technique. */
+  downsample?: DocumentDownsampleTechnique;
+  /** The viewer's traces; empty restores the document's. Absent keeps the saved traces. */
+  traces?: DocumentTrace[];
 }
 
 /* === Classes === */
@@ -75,8 +78,8 @@ export interface PlotSettingsUpdate {
 /* === Public Functions === */
 
 /**
- * Persist a plot's display settings into the execution's frozen document, so
- * the live view and the sealed report render the same reduction.
+ * Persist a plot's display settings and traces into the execution's frozen
+ * document, so the live view and the sealed report render the same plot.
  *
  */
 export async function updatePlotSettings(session: SessionIdentity, update: PlotSettingsUpdate): Promise<void> {
@@ -96,11 +99,19 @@ export async function updatePlotSettings(session: SessionIdentity, update: PlotS
     plotId: update.plotId,
   };
   const current = await plotsSettingsGet(session, identity);
+  const saved = current.value;
   await plotsSettingsSet(session, {
     ...identity,
     expectedRevision: current.revision,
     requestId: crypto.randomUUID(),
-    value: { displayPoints: update.displayPoints ?? undefined, downsample: variants[update.downsample] },
+    value: {
+      displayPoints: update.displayPoints === undefined ? saved?.displayPoints : (update.displayPoints ?? undefined),
+      downsample: update.downsample === undefined ? saved?.downsample : variants[update.downsample],
+      traces:
+        update.traces === undefined
+          ? saved?.traces
+          : update.traces.map((trace) => ({ y: trace.y, axis: trace.axis === "right" ? TraceAxis.RIGHT : TraceAxis.LEFT })),
+    },
   });
   if (!session.isCurrent()) throw new Error("The backend connection was replaced.");
 }

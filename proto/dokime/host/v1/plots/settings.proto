@@ -76,6 +76,8 @@ message SettingsSetResponse {
 message PlotSettingsValue {
   optional uint32 display_points = 1;
   .dokime.model.v1.Downsample downsample = 2;
+  // The viewer's traces; empty shows the document's traces.
+  repeated .dokime.model.v1.Trace traces = 3;
 }
 
 // === Enums === //
