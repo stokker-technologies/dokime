@@ -17,10 +17,8 @@
 
 // Standard Library Imports
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::num::NonZeroUsize;
-use std::path::Path;
 use std::result;
 
 // Third Party Imports
@@ -29,7 +27,6 @@ use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MapKey, ReflectMessage, Value};
 use prost_types::Timestamp;
 use sha2::{Digest, Sha256};
-use tempfile::TempPath;
 use zip::{CompressionMethod, DateTime, System, ZipWriter, write::FullFileOptions};
 
 // Local Imports
@@ -87,9 +84,10 @@ struct ArchivedExecution {
     notes: Vec<OperatorNote>,
 }
 
+/// A Native File the Archive Copies, Read From Its Source in Order and Checked Against Its Reference.
 pub struct ArchivedNativeFile {
     pub reference: FileReference,
-    pub path: TempPath,
+    pub source: Box<dyn Read + Send>,
 }
 
 /// A Sealed Execution's Lossless Native Form, Which `native/execution.binpb` Carries So Another Host Can Import It.
@@ -222,12 +220,12 @@ impl Store {
             options.clone(),
             &mut entries,
         )?;
-        if let Some(report) = content.report {
+        if let Some(mut report) = content.report {
             entries.push(write_file(
                 &mut archive,
                 "report.html",
                 options.clone(),
-                &report.path,
+                report.source.as_mut(),
                 report.reference.length,
                 &report.reference.sha256,
             )?);
@@ -296,12 +294,12 @@ impl Store {
             artifacts,
         };
         write_entry(archive, &format!("{prefix}{NATIVE}"), options.clone(), &native.encode_to_vec(), &mut entries)?;
-        if let Some(report) = content.report {
+        if let Some(mut report) = content.report {
             entries.push(write_file(
                 archive,
                 &format!("{prefix}report.html"),
                 options.clone(),
-                &report.path,
+                report.source.as_mut(),
                 report.reference.length,
                 &report.reference.sha256,
             )?);
@@ -345,40 +343,36 @@ impl Store {
 }
 
 impl Store {
-    /// Write One Stream's Samples as an Arrow File in Dokime's Sample Layout, Staged Beside the Database.
+    /// Write One Stream's Samples Straight Into Its Archive Member as an Arrow File in Dokime's Sample Layout.
     fn write_stream<W: Write + Seek>(
         &self, archive: &mut ZipWriter<W>, member: &str, options: FullFileOptions<'static, 'static>, execution: &str, stream: &str,
     ) -> Result<serde_json::Value> {
-        let root = self.database.parent().ok_or(Error::Data("select a valid storage root"))?;
-        let path = root.join(format!("export-{}.arrow", uuid::Uuid::now_v7().simple()));
-        let written = (|| {
-            let mut writer = None::<crate::ipc::Writer>;
-            let selection = crate::BatchSelection {
-                execution,
-                stream,
-                after: 0,
-                through: i64::MAX as u64,
-                start_ns: i64::MIN,
-                end_ns: i64::MAX,
+        // Batches Are Already zstd Compressed, So the Member Is Stored.
+        archive.start_file(member, options.compression_method(CompressionMethod::Stored))?;
+        let mut export = None::<crate::ipc::Export<&mut ZipWriter<W>>>;
+        let selection = crate::BatchSelection {
+            execution,
+            stream,
+            after: 0,
+            through: i64::MAX as u64,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+        };
+        let mut output = Some(archive);
+        self.read_batches(selection, &[], |batch| {
+            let export = match &mut export {
+                Some(export) => export,
+                None => export.insert(crate::ipc::Export::new(output.take().unwrap(), batch.schema())?),
             };
-            self.read_batches(selection, &[], |batch| {
-                let writer = match &mut writer {
-                    Some(writer) => writer,
-                    None => writer.insert(crate::ipc::Writer::create(&path, batch.schema())?),
-                };
-                let schema = batch.schema();
-                writer.write(&crate::ipc::encode(&schema, &batch)?)?;
-                Ok(true)
-            })?;
-            let mut writer = match writer {
-                Some(writer) => writer,
-                None => crate::ipc::Writer::create(&path, self.codec(&*self.reader()?, execution, stream)?.schema.clone())?,
-            };
-            writer.finish()
-        })();
-        let result = written.and_then(|(length, sha256)| write_file(archive, member, options, &path, length, &sha256));
-        let _ = std::fs::remove_file(&path);
-        result
+            export.write(&batch)?;
+            Ok(true)
+        })?;
+        let export = match export {
+            Some(export) => export,
+            None => crate::ipc::Export::new(output.take().unwrap(), self.codec(&*self.reader()?, execution, stream)?.schema.clone())?,
+        };
+        let (size, sha256) = export.finish()?;
+        Ok(serde_json::json!({"path":member,"size":size,"sha256":hex(&sha256)}))
     }
 }
 
@@ -398,7 +392,7 @@ fn write_native_files<W: Write + Seek>(
     let mut used = std::collections::HashSet::new();
     let mut listed = Vec::new();
     let mut native = Vec::new();
-    for file in files {
+    for mut file in files {
         let reference = &file.reference;
         let metadata = reference.metadata.as_ref().ok_or(Error::Data("Export Native File: Restore Its Metadata"))?;
         if metadata.scope.as_deref() != Some(owner) {
@@ -420,7 +414,7 @@ fn write_native_files<W: Write + Seek>(
         };
         let member = unique_member(&format!("{prefix}{directory}/{name}"), &mut used)
             .or_else(|_| unique_member(&format!("{prefix}{directory}/{}", hex(&Sha256::digest(reference.encode_to_vec()))), &mut used))?;
-        entries.push(write_file(archive, &member, options.clone(), &file.path, file.reference.length, &file.reference.sha256)?);
+        entries.push(write_file(archive, &member, options.clone(), file.source.as_mut(), file.reference.length, &file.reference.sha256)?);
         let relative = member.strip_prefix(prefix).unwrap_or(&member);
         if let Some(stored) = stored {
             native.push(NativeArtifact {
@@ -486,9 +480,8 @@ fn unique_member(path: &str, used: &mut std::collections::HashSet<String>) -> Re
 }
 
 fn write_file<W: Write + Seek>(
-    archive: &mut ZipWriter<W>, member: &str, options: FullFileOptions<'static, 'static>, path: &Path, length: u64, sha256: &[u8],
+    archive: &mut ZipWriter<W>, member: &str, options: FullFileOptions<'static, 'static>, input: &mut dyn Read, length: u64, sha256: &[u8],
 ) -> Result<serde_json::Value> {
-    let mut input = File::open(path)?;
     // Native Files Keep Their Own Encoding; Recompressing zstd Telemetry Only Costs Time.
     archive.start_file(member, options.compression_method(CompressionMethod::Stored))?;
     let mut hash = Sha256::new();
@@ -1072,10 +1065,8 @@ mod tests {
     }
 
     fn report(bytes: &[u8]) -> Result<ArchivedNativeFile> {
-        let mut file = tempfile::NamedTempFile::new()?;
-        file.write_all(bytes)?;
         Ok(ArchivedNativeFile {
-            path: file.into_temp_path(),
+            source: Box::new(Cursor::new(bytes.to_vec())),
             reference: FileReference {
                 length: bytes.len() as u64,
                 sha256: Sha256::digest(bytes).to_vec(),

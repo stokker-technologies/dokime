@@ -236,10 +236,10 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn cycle_seal_retries_temporary_report_failure_in_same_host() -> Result<(), Box<dyn Error>> {
+fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
     support::run(Box::pin(async {
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
-            // Start the Host with Its Own Temporary Report Directory.
+            // Start the Host with Its Own Temporary Directory.
             let root = support::tempdir()?;
             let credential_root = support::tempdir()?;
             let temporary = support::tempdir()?;
@@ -262,38 +262,20 @@ fn cycle_seal_retries_temporary_report_failure_in_same_host() -> Result<(), Box<
             let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
             let name = cycle.cycle_id;
 
-            // Obstruct Temporary Files: the Report Renders in Memory, but Its Archive Cannot Stage. Durable Storage Stays Writable.
+            // Obstruct Temporary Files: the Report Renders in Memory and the Archive Streams Into Storage, So the Seal Needs None.
             fs::remove_dir(&report_directory)?;
             fs::write(&report_directory, b"Obstruct Temporary Reports")?;
             client.cycles.seal(name.clone()).await?;
-            let failed = settlement(&client, &name).await?;
-            assert_eq!(failed.phase, CyclePhase::SealFailed as i32);
-            assert!(!failed.sealed);
-            assert!(failed.seal_failure.as_ref().is_some_and(|cause| !cause.is_empty()));
-            let execution = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions.remove(0);
-            assert_eq!(execution.summary.as_ref().unwrap().state, ExecutionState::Sealed as i32);
-            assert!(matches!(execution.outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
-            assert!(failed.report_file.is_none() && failed.evidence_file.is_none());
-            let database = Connection::open(root.path().join("storage.sqlite3"))?;
-            let count: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE (id LIKE 'prepared-report/cycle-seal/%' OR id LIKE 'temporary-evidence/%') AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
-            assert_eq!(count, 0);
-            let owner = AnnotationOwner { owner: Some(AnnotationOwnerOwner { kind: Some(annotation_owner_owner::Kind::CycleId(name.clone())) }) };
-            client.evidence.notes.create(owner, NoteWritable { message: "repair-reviewed".into() }).await?;
-
-            // Restore the Report Directory and Seal in the Same Host.
-            fs::remove_file(&report_directory)?;
-            fs::create_dir(&report_directory)?;
-            client.cycles.seal(name.clone()).await?;
             let sealed = settlement(&client, &name).await?;
-            assert!(sealed.sealed);
+            assert!(sealed.sealed, "{:?}", sealed.seal_failure);
             assert!(sealed.report_file.is_some() && sealed.evidence_file.is_some());
-            let after = client.executions.get(execution.summary.unwrap().execution_id).await?.execution.unwrap();
-            assert_eq!(after.outcome, execution.outcome);
-            let count: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE (id LIKE 'prepared-report/cycle-seal/%' OR id LIKE 'temporary-evidence/%') AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
-            assert_eq!(count, 2);
+            let execution = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions.remove(0);
+            assert!(matches!(execution.outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
+            let database = Connection::open(root.path().join("storage.sqlite3"))?;
             let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             assert_eq!((reports, archives), (1, 1));
+            assert_eq!(fs::read(&report_directory)?, b"Obstruct Temporary Reports");
             process.close().await?;
             plugin.close().await?;
             Ok(())

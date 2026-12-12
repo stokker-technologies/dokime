@@ -13,7 +13,6 @@
 
 pub mod artifacts;
 pub mod growing;
-pub mod transfer;
 
 /* === Re-Exports === */
 

@@ -17,8 +17,7 @@
 
 // Standard Library Imports
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, Write};
 
 // Third Party Imports
 use arrow_array::{Array, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array};
@@ -43,19 +42,27 @@ use dokime_protocol::model::{Provenance, Termination};
 /* === Structs === */
 
 /// The Execution an Archive Held, Whether This Import Stored It or Found It Already Stored, and the Artifacts the
-/// Host Restores Into Its Native Files.
-#[derive(Debug)]
-pub struct Imported {
+/// Host Republishes Into Its Native Files, Copied From the Same Archive.
+pub struct Imported<R> {
     pub execution: String,
     pub created: bool,
     pub artifacts: Vec<ImportedArtifact>,
+    archive: ZipArchive<R>,
 }
 
-/// An Imported Artifact's Stored Record and Its Checked File, Staged in an Anonymous Temporary File.
-#[derive(Debug)]
+/// An Imported Artifact's Stored Record and Its File's Member, With the Length and SHA-256 Its Manifest Lists.
+#[derive(Clone, Debug)]
 pub struct ImportedArtifact {
     pub stored: StoredArtifact,
-    pub file: File,
+    pub length: u64,
+    pub sha256: Vec<u8>,
+    member: String,
+}
+
+/// A Member's Size and SHA-256 as the Manifest Lists Them.
+struct Listed {
+    size: u64,
+    sha256: String,
 }
 
 /* === Enums === */
@@ -70,10 +77,10 @@ impl Store {
     /// Every member is checked against the archive's manifest first. The execution keeps its identity, origin,
     /// evidence, samples, outcome and seal time; this store seals its own copy and records the running host and its
     /// seal as provenance. Importing the same sealed execution again changes nothing.
-    pub async fn import_execution<R: Read + Seek>(&self, archive: R, imported_at: Timestamp) -> Result<Imported> {
+    pub async fn import_execution<R: Read + Seek>(&self, archive: R, imported_at: Timestamp) -> Result<Imported<R>> {
         let mut archive = ZipArchive::new(archive)?;
-        let digests = manifest(&mut archive)?;
-        let native = NativeExecution::decode(member(&mut archive, &digests, NATIVE)?.as_slice())?;
+        let manifest = manifest(&mut archive)?;
+        let native = NativeExecution::decode(member(&mut archive, &manifest, NATIVE)?.as_slice())?;
         let sealed = Execution::decode(native.execution.as_slice())?;
         let identifier = sealed.identifier.clone();
         let sealed_at = sealed.sealed_at.ok_or_else(|| refused("Select an Archive of a Sealed Execution"))?;
@@ -85,11 +92,12 @@ impl Store {
             Ok(cut) => {
                 let stored = cut.execution.provenance.as_ref().map_or(cut.seal.as_slice(), |provenance| provenance.seal.as_slice());
                 if cut.state == ExecutionState::Sealed && stored == native.seal.as_slice() {
-                    let artifacts = artifacts(&mut archive, &digests, &native)?;
+                    let artifacts = artifacts(&manifest, &native)?;
                     return Ok(Imported {
                         execution: identifier,
                         created: false,
                         artifacts,
+                        archive,
                     });
                 }
                 return Err(Error::Conflict(format!(
@@ -115,8 +123,7 @@ impl Store {
         self.open_streams(&identifier, &names)?;
         self.append_all(&identifier, &native.evidence).await?;
         for stream in &native.streams {
-            let digest = digests.get(&stream.member).ok_or_else(|| refused("Select an Archive Whose Manifest Lists Every Stream"))?.clone();
-            let bytes = member_bytes(&mut archive, &stream.member, &digest)?;
+            let bytes = member(&mut archive, &manifest, &stream.member)?;
             let reader = FileReader::try_new(std::io::Cursor::new(bytes), None)?;
             for batch in reader {
                 self.import_batch(&identifier, &stream.name, &batch?).await?;
@@ -125,11 +132,12 @@ impl Store {
         self.close_streams(&identifier)?;
         self.close(&identifier, termination, outcome).await?;
         self.seal(&identifier, sealed_at)?;
-        let artifacts = artifacts(&mut archive, &digests, &native)?;
+        let artifacts = artifacts(&manifest, &native)?;
         Ok(Imported {
             execution: identifier,
             created: true,
             artifacts,
+            archive,
         })
     }
 
@@ -162,6 +170,13 @@ impl Store {
     }
 }
 
+impl<R: Read + Seek> Imported<R> {
+    /// Copy an Artifact's File From the Archive; Whoever Stores It Checks the Bytes Against Its Listed Digest.
+    pub fn copy_artifact(&mut self, artifact: &ImportedArtifact, output: &mut impl Write) -> Result<u64> {
+        Ok(std::io::copy(&mut self.archive.by_name(&artifact.member)?, output)?)
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
@@ -170,69 +185,57 @@ fn refused(action: &str) -> Error {
     Error::Invalid(format!("Import Execution: {action}"))
 }
 
-/// Each Member's SHA-256, as the Archive's Manifest Lists It.
-fn manifest<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<HashMap<String, String>> {
+/// Each Member's Size and SHA-256, as the Archive's Manifest Lists Them.
+fn manifest<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<HashMap<String, Listed>> {
     let mut bytes = Vec::new();
     archive.by_name("manifest.json").map_err(|_| refused("Select an Evidence Archive With Its Manifest"))?.read_to_end(&mut bytes)?;
     let manifest: serde_json::Value = serde_json::from_slice(&bytes)?;
     let entries = manifest["entries"].as_array().ok_or_else(|| refused("Select an Evidence Archive With a Complete Manifest"))?;
     entries
         .iter()
-        .map(|entry| match (entry["path"].as_str(), entry["sha256"].as_str()) {
-            (Some(path), Some(sha256)) => Ok((path.to_owned(), sha256.to_owned())),
+        .map(|entry| match (entry["path"].as_str(), entry["size"].as_u64(), entry["sha256"].as_str()) {
+            (Some(path), Some(size), Some(sha256)) => Ok((path.to_owned(), Listed { size, sha256: sha256.to_owned() })),
             _ => Err(refused("Select an Evidence Archive With a Complete Manifest")),
         })
         .collect()
 }
 
-/// Each Artifact's Record With Its File Checked Against the Manifest and Staged Outside Memory.
-fn artifacts<R: Read + Seek>(
-    archive: &mut ZipArchive<R>, digests: &HashMap<String, String>, native: &NativeExecution,
-) -> Result<Vec<ImportedArtifact>> {
-    let mut artifacts = Vec::with_capacity(native.artifacts.len());
-    for artifact in &native.artifacts {
-        let digest = digests.get(&artifact.member).ok_or_else(|| refused("Select an Archive Whose Manifest Lists Every Artifact"))?;
-        let mut entry = archive.by_name(&artifact.member)?;
-        let mut file = tempfile::tempfile()?;
-        let mut hasher = Sha256::new();
-        let mut buffer = vec![0; 64 * 1024];
-        loop {
-            let read = entry.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-            file.write_all(&buffer[..read])?;
-        }
-        if hex(&hasher.finalize()) != *digest {
-            return Err(refused("Select an Undamaged Archive; a Member Differs From Its Manifest"));
-        }
-        file.seek(SeekFrom::Start(0))?;
-        artifacts.push(ImportedArtifact {
-            stored: StoredArtifact::decode(artifact.stored.as_slice())?,
-            file,
-        });
+/// Each Artifact's Record With Its File's Member as the Manifest Lists It.
+fn artifacts(manifest: &HashMap<String, Listed>, native: &NativeExecution) -> Result<Vec<ImportedArtifact>> {
+    native
+        .artifacts
+        .iter()
+        .map(|artifact| {
+            let listed = manifest.get(&artifact.member).ok_or_else(|| refused("Select an Archive Whose Manifest Lists Every Artifact"))?;
+            let sha256 = (0..listed.sha256.len())
+                .step_by(2)
+                .map(|at| listed.sha256.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
+                .collect::<Option<Vec<_>>>()
+                .filter(|digest| digest.len() == 32)
+                .ok_or_else(|| refused("Select an Evidence Archive With a Complete Manifest"))?;
+            Ok(ImportedArtifact {
+                stored: StoredArtifact::decode(artifact.stored.as_slice())?,
+                length: listed.size,
+                sha256,
+                member: artifact.member.clone(),
+            })
+        })
+        .collect()
+}
+
+/// A Member's Bytes, Refused Unless They Match the Manifest.
+fn member<R: Read + Seek>(archive: &mut ZipArchive<R>, manifest: &HashMap<String, Listed>, path: &str) -> Result<Vec<u8>> {
+    let listed = manifest.get(path).ok_or_else(|| refused("Select an Archive Exported by a Host That Supports Import"))?;
+    let mut bytes = Vec::new();
+    archive.by_name(path)?.read_to_end(&mut bytes)?;
+    if hex(&Sha256::digest(&bytes)) != listed.sha256 {
+        return Err(refused("Select an Undamaged Archive; a Member Differs From Its Manifest"));
     }
-    Ok(artifacts)
+    Ok(bytes)
 }
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn member<R: Read + Seek>(archive: &mut ZipArchive<R>, digests: &HashMap<String, String>, path: &str) -> Result<Vec<u8>> {
-    let digest = digests.get(path).ok_or_else(|| refused("Select an Archive Exported by a Host That Supports Import"))?;
-    member_bytes(archive, path, digest)
-}
-
-/// A Member's Bytes, Refused Unless They Match the Manifest.
-fn member_bytes<R: Read + Seek>(archive: &mut ZipArchive<R>, path: &str, digest: &str) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    archive.by_name(path)?.read_to_end(&mut bytes)?;
-    if hex(&Sha256::digest(&bytes)) != digest {
-        return Err(refused("Select an Undamaged Archive; a Member Differs From Its Manifest"));
-    }
-    Ok(bytes)
 }
 
 /* === Tests === */

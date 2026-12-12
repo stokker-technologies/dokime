@@ -16,17 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::fs::File;
 
 // Third Party Imports
 use harmos_protocol::model::{FileMetadata, FileReference};
 
 // Local Imports
-use crate::host::content::transfer::read_temporary;
+use crate::host::files::transfer::{NativeReader, Production};
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::ExecutionsImportRequest;
 use dokime_protocol::host::ExecutionsImportResponse;
-use dokime_storage::ImportedArtifact;
+use dokime_storage::{Imported, ImportedArtifact};
 
 /* === Constants === */
 
@@ -68,49 +67,43 @@ pub async fn handle(context: &Context, request: ExecutionsImportRequest) -> Resu
 
 /* === Private Functions === */
 
-/// Stage the Archive, Store Its Sealed Execution, Then Republish Its Artifacts; a Replay Finishes an Interrupted Import.
+/// Store the Archive's Sealed Execution, Read Straight From Its Native File, Then Republish Its Artifacts; a Replay
+/// Finishes an Interrupted Import.
 async fn import(context: &Context, archive: FileReference, request_id: &str) -> Result<String> {
-    let staged = crate::host::evidence::archive::native_file(context, archive, None).await?;
-    let file = File::open(&staged.path).map_err(|source| Error::Invalid(format!("Import Execution: Open Its Staged Archive: {source}")))?;
+    let reader = NativeReader::new(context, archive, None)?;
     let imported_at = crate::host::projection::timestamp(context.host.now_ns());
-    let imported = context.host.store().import_execution(file, imported_at).await?;
-    for artifact in imported.artifacts {
-        restore(context, artifact, request_id).await?;
+    let mut imported = context.host.store().import_execution(reader, imported_at).await?;
+    for artifact in imported.artifacts.clone() {
+        if crate::host::content::artifact_recorded(context, artifact.stored.artifact.as_ref().map_or("", |artifact| &artifact.artifact_id))
+            .await?
+        {
+            continue;
+        }
+        restore(context, &mut imported, artifact, request_id).await?;
     }
     Ok(imported.execution)
 }
 
 /// Republish One Artifact's File in Its Scope Under a Fresh Identity, Then Record the Artifact Over It.
-async fn restore(context: &Context, artifact: ImportedArtifact, request_id: &str) -> Result<()> {
-    let ImportedArtifact { stored, file } = artifact;
-    let artifact = stored.artifact.clone().ok_or_else(|| Error::Invalid("Import Execution: Restore Each Artifact's Metadata".into()))?;
-    if crate::host::content::artifact_recorded(context, &artifact.artifact_id).await? {
-        return Ok(());
-    }
-    let scope = artifact.scope.as_ref().ok_or_else(|| Error::Invalid("Import Execution: Restore Each Artifact's Scope".into()))?;
-    let (file, length, digest) = crate::host::content::transfer::temporary(file)?;
+async fn restore(context: &Context, imported: &mut Imported<NativeReader>, artifact: ImportedArtifact, request_id: &str) -> Result<()> {
+    let metadata =
+        artifact.stored.artifact.clone().ok_or_else(|| Error::Invalid("Import Execution: Restore Each Artifact's Metadata".into()))?;
+    let scope = metadata.scope.as_ref().ok_or_else(|| Error::Invalid("Import Execution: Restore Each Artifact's Scope".into()))?;
     // File Identities Are Host-Local and Never Reused, So the Import Request Names the Republished File.
-    let request_id = format!("{request_id}/{}", artifact.artifact_id);
-    let media_type = stored.request.as_ref().and_then(|request| request.file.as_ref()).and_then(|file| file.metadata.as_ref());
-    let metadata = FileMetadata {
+    let request_id = format!("{request_id}/{}", metadata.artifact_id);
+    let published = artifact.stored.request.as_ref().and_then(|request| request.file.as_ref()).and_then(|file| file.metadata.as_ref());
+    let file = FileMetadata {
         id: format!("imported/{request_id}"),
         scope: Some(crate::host::content::artifact_scope(scope)?.to_string()),
-        media_type: media_type.map(|metadata| metadata.media_type.clone()).or(artifact.content_type.clone()).unwrap_or_default(),
-        expected_length: Some(length),
-        expected_sha256: Some(
-            (0..digest.len()).step_by(2).map(|at| u8::from_str_radix(&digest[at..at + 2], 16).unwrap_or_default()).collect(),
-        ),
+        media_type: published.map(|file| file.media_type.clone()).or(metadata.content_type.clone()).unwrap_or_default(),
+        // Storage Refuses the File Unless Its Bytes Match the Archive's Manifest.
+        expected_length: Some(artifact.length),
+        expected_sha256: Some(artifact.sha256.clone()),
     };
-    let reference = crate::host::files::transfer::publication(
-        context,
-        "Import Execution",
-        &request_id,
-        metadata,
-        |offset, data| read_temporary(&file, offset, data),
-        || false,
-    )
-    .await?;
-    crate::host::content::restore_artifact(context, stored, reference, &request_id).await
+    let mut production = Production::create(context, "Import Execution", &request_id, file).await?;
+    let copied = imported.copy_artifact(&artifact, &mut production).map(|_| ()).map_err(Error::from);
+    let reference = production.finish(copied).await?;
+    crate::host::content::restore_artifact(context, artifact.stored, reference, &request_id).await
 }
 
 /* === Tests === */

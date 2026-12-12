@@ -210,6 +210,17 @@ pub async fn complete<T>(action: &str, timeout: Duration, work: impl Future<Outp
         Err(_) => Err(Error::Deadline(action.into())),
     }
 }
+/// Wait on Host Storage From Synchronous Code, Such as an Archive Writer or Reader, Off a Multi-Threaded Worker.
+///
+/// A single-threaded runtime cannot run the storage call while its only thread waits for it, so it is refused there.
+pub(crate) fn block<T>(future: impl Future<Output = T>) -> Result<T> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            Ok(tokio::task::block_in_place(|| handle.block_on(future)))
+        }
+        _ => Err(Error::Invalid("Stream Native File: Run on a Multi-Threaded Runtime".into())),
+    }
+}
 /// Admit Background Work the Host Settles on Shutdown, Dropping It Once Shutdown Begins So the Host Stops Promptly.
 pub(crate) fn stoppable_work<T: Send + 'static>(
     context: &Context, action: &'static str, work: impl Future<Output = Result<T>> + Send + 'static,

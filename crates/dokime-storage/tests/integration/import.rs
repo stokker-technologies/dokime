@@ -20,7 +20,6 @@ use std::num::NonZeroUsize;
 // Third Party Imports
 use prost::Message;
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
@@ -65,8 +64,6 @@ fn content() -> Result<ArchivedContent> {
         sha256: digest,
         ..Default::default()
     };
-    let mut file = NamedTempFile::new()?;
-    file.write_all(data)?;
     let artifact = StoredArtifact {
         artifact: Some(ArtifactMetadata {
             artifact_id: "trace".into(),
@@ -79,7 +76,10 @@ fn content() -> Result<ArchivedContent> {
     Ok(ArchivedContent {
         host: "host-a".into(),
         host_label: "Bench A".into(),
-        files: vec![ArchivedNativeFile { reference, path: file.into_temp_path() }],
+        files: vec![ArchivedNativeFile {
+            reference,
+            source: Box::new(Cursor::new(data.to_vec())),
+        }],
         artifacts: vec![artifact.encode_to_vec()],
         ..Default::default()
     })
@@ -142,13 +142,15 @@ async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
     let again = target.import_execution(Cursor::new(&archive), imported_at).await?;
     assert!(!again.created && again.execution == "execution");
 
-    // Its Artifact Comes Back With Its Record and Checked Bytes
-    for mut artifact in [imported.artifacts, again.artifacts].into_iter().flatten() {
+    // Its Artifact Comes Back With Its Record, Its Listed Digest and Its Bytes
+    for mut copy in [imported, again] {
+        let artifact = copy.artifacts.first().cloned().expect("the archive lists its artifact");
         let metadata = artifact.stored.artifact.clone().expect("imported artifacts keep metadata");
         assert_eq!((metadata.artifact_id.as_str(), metadata.filename.as_str()), ("trace", "trace.csv"));
         let mut bytes = Vec::new();
-        artifact.file.read_to_end(&mut bytes)?;
+        assert_eq!(copy.copy_artifact(&artifact, &mut bytes)?, artifact.length);
         assert_eq!(bytes, b"time,value\n0,1\n");
+        assert_eq!(artifact.sha256, Sha256::digest(&bytes).to_vec());
     }
 
     // The Copy Is Sealed Locally, Keeps Its Outcome and Records Where It Ran
@@ -211,7 +213,7 @@ async fn damaged_archives_are_refused() -> Result<()> {
     let second = tempfile::tempdir()?;
     let (target, _target_attached) = Store::open_attached(second.path()).await?;
     let result = target.import_execution(Cursor::new(&damaged), Default::default()).await;
-    assert!(matches!(result, Err(Error::Invalid(_))), "a damaged archive must not import: {result:?}");
+    assert!(matches!(result, Err(Error::Invalid(_))), "a damaged archive must not import");
     assert!(matches!(target.cut("execution"), Err(Error::NotFound(_))));
     Ok(())
 }

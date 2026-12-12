@@ -19,7 +19,7 @@
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Cursor, Read, Write},
+    io::{Cursor, Read},
     num::NonZeroUsize,
     result,
     time::Duration,
@@ -35,7 +35,6 @@ use prost_types::{
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
 
 use zip::ZipArchive;
 
@@ -641,9 +640,10 @@ async fn execution_archive_orders_native_content_deterministically() -> Result<(
                 sha256: digest,
                 ..Default::default()
             };
-            let mut file = NamedTempFile::new()?;
-            file.write_all(data)?;
-            content.files.push(ArchivedNativeFile { reference, path: file.into_temp_path() });
+            content.files.push(ArchivedNativeFile {
+                reference,
+                source: Box::new(Cursor::new(data.to_vec())),
+            });
             let artifact = StoredArtifact {
                 artifact: Some(ArtifactMetadata {
                     artifact_id: name.into(),
@@ -1724,12 +1724,10 @@ async fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<(
     };
     let mut exports = Vec::new();
     for _ in 0..2 {
-        let mut file = NamedTempFile::new()?;
-        file.write_all(report)?;
         let content = ArchivedContent {
             notes: vec![note.clone()],
             report: Some(ArchivedNativeFile {
-                path: file.into_temp_path(),
+                source: Box::new(Cursor::new(report.to_vec())),
                 reference: FileReference {
                     length: report.len() as u64,
                     sha256: Sha256::digest(report).to_vec(),

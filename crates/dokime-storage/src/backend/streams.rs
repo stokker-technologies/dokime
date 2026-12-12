@@ -151,8 +151,8 @@ impl Files {
         if let Some((file, end, hash)) = existing {
             if !self.open.contains_key(&file) {
                 // Resuming Truncates Any Bytes a Crash Left After the Committed End.
-                let checkpoint = Checkpoint { end, hash, batches: 0 };
-                let writer = Writer::resume(&path(&self.root, file), schema, &[], &checkpoint).map_err(product)?;
+                let checkpoint = Checkpoint { end, hash };
+                let writer = Writer::resume(&path(&self.root, file), &checkpoint).map_err(product)?;
                 self.open.insert(file, writer);
             }
             return Ok(file);
