@@ -400,7 +400,7 @@ pub fn serve() -> Result<()> {
         })),
         steps: vec![Step::new("Capture", publish)],
         streams: vec![TemplateStream::observer::<SamplesObserver>()],
-        documents: vec![document(30).into(), document(100).into()],
+        documents: vec![document(30), document(100)],
         ..Template::of::<()>()
     };
     let interval = SettingDeclaration {
