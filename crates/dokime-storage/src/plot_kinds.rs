@@ -24,12 +24,14 @@ use std::iter;
 // Third Party Imports
 use arrow_array::TimestampNanosecondArray;
 use arrow_array::{StructArray, UInt64Array};
-use harmos_query::Accumulator;
 use harmos_query::transform::{FieldPath, FieldPathExecution};
+use harmos_query::{Accumulator, Number, Totals};
 use prost_types::Timestamp;
 
 // Local Imports
+use crate::plot_windows::summary;
 use crate::scalar::{self, ScalarValue};
+use crate::telemetry::aggregates::{NumericSummary, Ranked};
 use crate::{BatchSelection, expressions};
 use crate::{Error, NumericWindow, Result, Store};
 use dokime_protocol::host::plots::PlotWindow;
@@ -53,6 +55,7 @@ use dokime_protocol::host::plots::NullableNumber;
 use dokime_protocol::host::plots::PlotCartesianMode;
 use dokime_protocol::host::plots::PlotColumn;
 use dokime_protocol::host::plots::PlotFrame;
+use dokime_protocol::host::plots::PlotSeriesSummary;
 use dokime_protocol::host::plots::PlotSigmaBin;
 use dokime_protocol::host::plots::PlotSigmaIntervalAnalysis;
 use dokime_protocol::host::plots::PlotSigmaSeries;
@@ -66,6 +69,8 @@ use dokime_protocol::model::data_expression;
 /* === Type Aliases === */
 
 pub type CartesianRead = (PlotFrame, u64, Vec<(String, u64)>);
+/// A cartesian read with each group's y statistics over every sample the window holds, by group.
+pub type SummarizedRead = (CartesianRead, BTreeMap<String, PlotSeriesSummary>);
 type GridReduction = BTreeMap<(String, String), (ScalarValue, ScalarValue, f64, u64)>;
 
 /* === Structs === */
@@ -172,11 +177,13 @@ impl ValueGroup {
 }
 
 impl Store {
-    pub fn cartesian_window(&self, request: KindWindow<'_>) -> Result<CartesianRead> {
+    pub fn cartesian_window(&self, request: KindWindow<'_>) -> Result<SummarizedRead> {
         if request.limit == 0 {
             return Err(Error::Invalid("Read Cartesian Plot: Select a Positive Display Resolution".into()));
         }
         let mut raw_counts = BTreeMap::<String, CartesianGroup>::new();
+        let mut statistics = BTreeMap::<String, (Totals, Ranked)>::new();
+        let budget = self.storage_settings().query_bytes.get();
         let mut count = 0u64;
         self.kind_values(&request, false, |row| {
             if missing(&row.x) {
@@ -187,9 +194,20 @@ impl Store {
                 return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
             }
             count += 1;
-            raw_counts.entry(group).or_default().count += 1;
+            let (totals, ranked) = statistics.entry(group.clone()).or_insert_with(|| (Totals::default(), Ranked::new(budget)));
+            let entry = raw_counts.entry(group).or_default();
+            entry.count += 1;
+            totals.push(entry.count, Number::Float(row.y));
+            ranked.push(&ScalarValue::Float(row.y))?;
             Ok(())
         })?;
+        let summaries = statistics
+            .into_iter()
+            .map(|(group, (totals, ranked))| {
+                let median = Some(ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
+                Ok((group, summary(&NumericSummary::of(&totals)?, &median, false)?))
+            })
+            .collect::<Result<BTreeMap<_, _>>>()?;
 
         let mut points = (request.limit as u64).min(count);
         let mut samples = count;
@@ -237,16 +255,13 @@ impl Store {
             }
         }
         let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).map_or(0, |group| group.count))).collect();
-        Ok((
-            PlotFrame {
-                mode: Some(PlotCartesianMode::Faceted as i32),
-                series: columns.into_values().collect(),
-                point_count: points as u64,
-                ..Default::default()
-            },
-            count,
-            keys,
-        ))
+        let frame = PlotFrame {
+            mode: Some(PlotCartesianMode::Faceted as i32),
+            series: columns.into_values().collect(),
+            point_count: points as u64,
+            ..Default::default()
+        };
+        Ok(((frame, count, keys), summaries))
     }
     pub fn heat_strip_window(&self, request: KindWindow<'_>, reduction: Reduction) -> Result<CartesianRead> {
         if request.x.is_none() || request.limit == 0 {

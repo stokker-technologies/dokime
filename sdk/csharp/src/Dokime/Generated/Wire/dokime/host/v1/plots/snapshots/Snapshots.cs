@@ -179,7 +179,7 @@ namespace Dokime.Clients.PlotsResources;
             "CgpyYXdfcG9pbnRzGAMgASgEUglyYXdQb2ludHMijAEKEFBsb3RTdHJlYW1V",
             "cGRhdGUSOAoEa2luZBgBIAEoDjIkLmRva2ltZS5ob3N0LnYxLnBsb3RzLlBs",
             "b3RTdHJlYW1LaW5kUgRraW5kEj4KCGVudmVsb3BlGAIgASgLMiIuZG9raW1l",
-            "Lmhvc3QudjEucGxvdHMuUGxvdEVudmVsb3BlUghlbnZlbG9wZSKJEgoLUGxv",
+            "Lmhvc3QudjEucGxvdHMuUGxvdEVudmVsb3BlUghlbnZlbG9wZSKREgoLUGxv",
             "dFJlcXVlc3QSRgoLYXJyYW5nZW1lbnQYASABKA4yHy5kb2tpbWUubW9kZWwu",
             "djEuQmFyQXJyYW5nZW1lbnRIAFILYXJyYW5nZW1lbnSIAQESFgoGcGFyZXRv",
             "GAIgASgIUgZwYXJldG8SFwoEaG9sZRgDIAEoAUgBUgRob2xliAEBEkEKC3h5",
@@ -225,27 +225,27 @@ namespace Dokime.Clients.PlotsResources;
             "bF9leHByZXNzaW9uGCggASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHBy",
             "ZXNzaW9uUg5jZWxsRXhwcmVzc2lvbhJKChBmYWNldF9leHByZXNzaW9uGCkg",
             "ASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUg9mYWNldEV4",
-            "cHJlc3Npb24SSgoQY29sb3JfZXhwcmVzc2lvbhgqIAEoCzIfLmRva2ltZS5t",
-            "b2RlbC52MS5EYXRhRXhwcmVzc2lvblIPY29sb3JFeHByZXNzaW9uQg4KDF9h",
-            "cnJhbmdlbWVudEIHCgVfaG9sZUIOCgxfeHlfaW50ZXJ2YWxCDAoKX3JlZHVj",
-            "dGlvbkIPCg1fcGFuZWxfaGVpZ2h0QgoKCF9wbG90X2lkQggKBl94X2tleUIM",
-            "Cgpfc2VyaWVzX2J5QgsKCV96X3N0cmVhbUIKCghfel9maWVsZEIHCgVfdW5p",
-            "dEINCgtfbWF4X3BvaW50c0ILCglfd2luZG93X3NCDgoMX3BhbmVsX3dpZHRo",
-            "QgUKA19hdEoECCMQJCIwCgpQbG90V2luZG93EhIKBGZyb20YASABKAFSBGZy",
-            "b20SDgoCdG8YAiABKAFSAnRvKnoKEVBsb3RDYXJ0ZXNpYW5Nb2RlEiMKH1BM",
-            "T1RfQ0FSVEVTSUFOX01PREVfVU5TUEVDSUZJRUQQABIfChtQTE9UX0NBUlRF",
-            "U0lBTl9NT0RFX0FMSUdORUQQARIfChtQTE9UX0NBUlRFU0lBTl9NT0RFX0ZB",
-            "Q0VURUQQAirIAQoOUGxvdFN0cmVhbUtpbmQSIAocUExPVF9TVFJFQU1fS0lO",
-            "RF9VTlNQRUNJRklFRBAAEh0KGVBMT1RfU1RSRUFNX0tJTkRfU05BUFNIT1QQ",
-            "ARIcChhQTE9UX1NUUkVBTV9LSU5EX1JFUExBQ0UQAhIaChZQTE9UX1NUUkVB",
-            "TV9LSU5EX0RFTFRBEAMSHwobUExPVF9TVFJFQU1fS0lORF9TVEFUSVNUSUNT",
-            "EAQSGgoWUExPVF9TVFJFQU1fS0lORF9FUlJPUhAFMt4BCglTbmFwc2hvdHMS",
-            "ZQoETGlzdBIqLmRva2ltZS5ob3N0LnYxLnBsb3RzLlNuYXBzaG90c0xpc3RS",
-            "ZXF1ZXN0GisuZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNob3RzTGlzdFJl",
-            "c3BvbnNlIgTI8xgBEmoKBVdhdGNoEisuZG9raW1lLmhvc3QudjEucGxvdHMu",
-            "U25hcHNob3RzV2F0Y2hSZXF1ZXN0GiwuZG9raW1lLmhvc3QudjEucGxvdHMu",
-            "U25hcHNob3RzV2F0Y2hSZXNwb25zZSIEyPMYATABQiCqAh1Eb2tpbWUuQ2xp",
-            "ZW50cy5QbG90c1Jlc291cmNlc2IGcHJvdG8z"));
+            "cHJlc3Npb24STAoRY29sb3JfZXhwcmVzc2lvbnMYKyADKAsyHy5kb2tpbWUu",
+            "bW9kZWwudjEuRGF0YUV4cHJlc3Npb25SEGNvbG9yRXhwcmVzc2lvbnNCDgoM",
+            "X2FycmFuZ2VtZW50QgcKBV9ob2xlQg4KDF94eV9pbnRlcnZhbEIMCgpfcmVk",
+            "dWN0aW9uQg8KDV9wYW5lbF9oZWlnaHRCCgoIX3Bsb3RfaWRCCAoGX3hfa2V5",
+            "QgwKCl9zZXJpZXNfYnlCCwoJX3pfc3RyZWFtQgoKCF96X2ZpZWxkQgcKBV91",
+            "bml0Qg0KC19tYXhfcG9pbnRzQgsKCV93aW5kb3dfc0IOCgxfcGFuZWxfd2lk",
+            "dGhCBQoDX2F0SgQIIxAkSgQIKhArIjAKClBsb3RXaW5kb3cSEgoEZnJvbRgB",
+            "IAEoAVIEZnJvbRIOCgJ0bxgCIAEoAVICdG8qegoRUGxvdENhcnRlc2lhbk1v",
+            "ZGUSIwofUExPVF9DQVJURVNJQU5fTU9ERV9VTlNQRUNJRklFRBAAEh8KG1BM",
+            "T1RfQ0FSVEVTSUFOX01PREVfQUxJR05FRBABEh8KG1BMT1RfQ0FSVEVTSUFO",
+            "X01PREVfRkFDRVRFRBACKsgBCg5QbG90U3RyZWFtS2luZBIgChxQTE9UX1NU",
+            "UkVBTV9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZUExPVF9TVFJFQU1fS0lORF9T",
+            "TkFQU0hPVBABEhwKGFBMT1RfU1RSRUFNX0tJTkRfUkVQTEFDRRACEhoKFlBM",
+            "T1RfU1RSRUFNX0tJTkRfREVMVEEQAxIfChtQTE9UX1NUUkVBTV9LSU5EX1NU",
+            "QVRJU1RJQ1MQBBIaChZQTE9UX1NUUkVBTV9LSU5EX0VSUk9SEAUy3gEKCVNu",
+            "YXBzaG90cxJlCgRMaXN0EiouZG9raW1lLmhvc3QudjEucGxvdHMuU25hcHNo",
+            "b3RzTGlzdFJlcXVlc3QaKy5kb2tpbWUuaG9zdC52MS5wbG90cy5TbmFwc2hv",
+            "dHNMaXN0UmVzcG9uc2UiBMjzGAESagoFV2F0Y2gSKy5kb2tpbWUuaG9zdC52",
+            "MS5wbG90cy5TbmFwc2hvdHNXYXRjaFJlcXVlc3QaLC5kb2tpbWUuaG9zdC52",
+            "MS5wbG90cy5TbmFwc2hvdHNXYXRjaFJlc3BvbnNlIgTI8xgBMAFCIKoCHURv",
+            "a2ltZS5DbGllbnRzLlBsb3RzUmVzb3VyY2VzYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.Clients.RecordSchemasReflection.Descriptor, global::Dokime.EvidenceReflection.Descriptor, global::Dokime.ExpressionsReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FailureReflection.Descriptor, global::Harmos.PageReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Clients.PlotsResources.PlotCartesianMode), typeof(global::Dokime.Clients.PlotsResources.PlotStreamKind), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -280,7 +280,7 @@ namespace Dokime.Clients.PlotsResources;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaIntervalAnalysis), global::Dokime.Clients.PlotsResources.PlotSigmaIntervalAnalysis.Parser, new[]{ "Series" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotSigmaSeries), global::Dokime.Clients.PlotsResources.PlotSigmaSeries.Parser, new[]{ "Key", "Bins", "RawPoints" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotStreamUpdate), global::Dokime.Clients.PlotsResources.PlotStreamUpdate.Parser, new[]{ "Kind", "Envelope" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotRequest), global::Dokime.Clients.PlotsResources.PlotRequest.Parser, new[]{ "Arrangement", "Pareto", "Hole", "XyInterval", "Grid", "Reduction", "Render", "YViewport", "PanelHeight", "PlotId", "PlotType", "Style", "XScale", "YScale", "Stream", "YKeys", "MarkerRecordTypes", "Filters", "XKey", "SeriesBy", "XExpression", "YExpressions", "SeriesByExpression", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "Scope", "Technique", "ZExpression", "Fft", "Interval", "Histogram", "SummaryWindow", "Viewport", "PanelWidth", "At", "CellExpression", "FacetExpression", "ColorExpression" }, new[]{ "Arrangement", "Hole", "XyInterval", "Reduction", "PanelHeight", "PlotId", "XKey", "SeriesBy", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "PanelWidth", "At" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotRequest), global::Dokime.Clients.PlotsResources.PlotRequest.Parser, new[]{ "Arrangement", "Pareto", "Hole", "XyInterval", "Grid", "Reduction", "Render", "YViewport", "PanelHeight", "PlotId", "PlotType", "Style", "XScale", "YScale", "Stream", "YKeys", "MarkerRecordTypes", "Filters", "XKey", "SeriesBy", "XExpression", "YExpressions", "SeriesByExpression", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "Scope", "Technique", "ZExpression", "Fft", "Interval", "Histogram", "SummaryWindow", "Viewport", "PanelWidth", "At", "CellExpression", "FacetExpression", "ColorExpressions" }, new[]{ "Arrangement", "Hole", "XyInterval", "Reduction", "PanelHeight", "PlotId", "XKey", "SeriesBy", "ZStream", "ZField", "Unit", "MaxPoints", "WindowS", "PanelWidth", "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PlotsResources.PlotWindow), global::Dokime.Clients.PlotsResources.PlotWindow.Parser, new[]{ "From", "To" }, null, null, null, null)
           }));
     }
@@ -10966,7 +10966,7 @@ namespace Dokime.Clients.PlotsResources;
       at_ = other.at_ != null ? other.at_.Clone() : null;
       cellExpression_ = other.cellExpression_ != null ? other.cellExpression_.Clone() : null;
       facetExpression_ = other.facetExpression_ != null ? other.facetExpression_.Clone() : null;
-      colorExpression_ = other.colorExpression_ != null ? other.colorExpression_.Clone() : null;
+      colorExpressions_ = other.colorExpressions_.Clone();
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -11656,16 +11656,15 @@ namespace Dokime.Clients.PlotsResources;
       }
     }
 
-    /// <summary>Field number for the "color_expression" field.</summary>
-    public const int ColorExpressionFieldNumber = 42;
-    private global::Dokime.DataExpression colorExpression_;
+    /// <summary>Field number for the "color_expressions" field.</summary>
+    public const int ColorExpressionsFieldNumber = 43;
+    private static readonly pb::FieldCodec<global::Dokime.DataExpression> _repeated_colorExpressions_codec
+        = pb::FieldCodec.ForMessage(346, global::Dokime.DataExpression.Parser);
+    private readonly pbc::RepeatedField<global::Dokime.DataExpression> colorExpressions_ = new pbc::RepeatedField<global::Dokime.DataExpression>();
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.DataExpression ColorExpression {
-      get { return colorExpression_; }
-      set {
-        colorExpression_ = value;
-      }
+    public pbc::RepeatedField<global::Dokime.DataExpression> ColorExpressions {
+      get { return colorExpressions_; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -11723,7 +11722,7 @@ namespace Dokime.Clients.PlotsResources;
       if (!object.Equals(At, other.At)) return false;
       if (!object.Equals(CellExpression, other.CellExpression)) return false;
       if (!object.Equals(FacetExpression, other.FacetExpression)) return false;
-      if (!object.Equals(ColorExpression, other.ColorExpression)) return false;
+      if(!colorExpressions_.Equals(other.colorExpressions_)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -11771,7 +11770,7 @@ namespace Dokime.Clients.PlotsResources;
       if (at_ != null) hash ^= At.GetHashCode();
       if (cellExpression_ != null) hash ^= CellExpression.GetHashCode();
       if (facetExpression_ != null) hash ^= FacetExpression.GetHashCode();
-      if (colorExpression_ != null) hash ^= ColorExpression.GetHashCode();
+      hash ^= colorExpressions_.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -11938,10 +11937,7 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(202, 2);
         output.WriteMessage(FacetExpression);
       }
-      if (colorExpression_ != null) {
-        output.WriteRawTag(210, 2);
-        output.WriteMessage(ColorExpression);
-      }
+      colorExpressions_.WriteTo(output, _repeated_colorExpressions_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -12100,10 +12096,7 @@ namespace Dokime.Clients.PlotsResources;
         output.WriteRawTag(202, 2);
         output.WriteMessage(FacetExpression);
       }
-      if (colorExpression_ != null) {
-        output.WriteRawTag(210, 2);
-        output.WriteMessage(ColorExpression);
-      }
+      colorExpressions_.WriteTo(ref output, _repeated_colorExpressions_codec);
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -12226,9 +12219,7 @@ namespace Dokime.Clients.PlotsResources;
       if (facetExpression_ != null) {
         size += 2 + pb::CodedOutputStream.ComputeMessageSize(FacetExpression);
       }
-      if (colorExpression_ != null) {
-        size += 2 + pb::CodedOutputStream.ComputeMessageSize(ColorExpression);
-      }
+      size += colorExpressions_.CalculateSize(_repeated_colorExpressions_codec);
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -12395,12 +12386,7 @@ namespace Dokime.Clients.PlotsResources;
         }
         FacetExpression.MergeFrom(other.FacetExpression);
       }
-      if (other.colorExpression_ != null) {
-        if (colorExpression_ == null) {
-          ColorExpression = new global::Dokime.DataExpression();
-        }
-        ColorExpression.MergeFrom(other.ColorExpression);
-      }
+      colorExpressions_.Add(other.colorExpressions_);
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -12622,11 +12608,8 @@ namespace Dokime.Clients.PlotsResources;
             input.ReadMessage(FacetExpression);
             break;
           }
-          case 338: {
-            if (colorExpression_ == null) {
-              ColorExpression = new global::Dokime.DataExpression();
-            }
-            input.ReadMessage(ColorExpression);
+          case 346: {
+            colorExpressions_.AddEntriesFrom(input, _repeated_colorExpressions_codec);
             break;
           }
         }
@@ -12850,11 +12833,8 @@ namespace Dokime.Clients.PlotsResources;
             input.ReadMessage(FacetExpression);
             break;
           }
-          case 338: {
-            if (colorExpression_ == null) {
-              ColorExpression = new global::Dokime.DataExpression();
-            }
-            input.ReadMessage(ColorExpression);
+          case 346: {
+            colorExpressions_.AddEntriesFrom(ref input, _repeated_colorExpressions_codec);
             break;
           }
         }

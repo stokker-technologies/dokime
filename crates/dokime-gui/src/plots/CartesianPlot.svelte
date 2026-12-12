@@ -17,7 +17,6 @@
   import { failureOf } from "../lib/notification-details";
   import type { Wire } from "../lib/rpc/canonical";
   import { nearestDrawnPoint, type SeriesSummary, seriesLegendColumns, seriesLegendRows, toggleTrace } from "../lib/statistics";
-  import type { DocumentColorScale } from "../lib/types";
   import type {
     DocumentAxisScale,
     DocumentPlotStyle,
@@ -50,7 +49,7 @@
   import { m4Indices } from "./reduce";
   import StatsSummaryTable from "./StatsSummaryTable.svelte";
   import type { TraceEditor } from "./traces";
-  import type { PlotViewportMode } from "./types";
+  import type { PlotViewportMode, PointColor } from "./types";
 
   /* === Constants === */
 
@@ -145,8 +144,8 @@
     legend?: { summaries: SeriesSummary[]; pending: boolean; editor?: TraceEditor | null } | null;
     /** Keys of the series drawn against a second y axis on the right. */
     rightSeries?: readonly string[];
-    /** Fills each faceted point by its frame colour value on this scale. */
-    pointColor?: { scale: DocumentColorScale; label: string } | null;
+    /** Fills each coloured trace's faceted points by their frame colour value, by the column the trace plots. */
+    pointColors?: Record<string, PointColor>;
   };
 
   /** Where the pointer sits on x, and what the visible window spans. */
@@ -671,7 +670,7 @@
     viewportMode = "fit",
     legend = null,
     rightSeries = NO_SERIES,
-    pointColor = null,
+    pointColors,
     currentPosition = false,
     localViewport = false,
   }: CartesianPlotProps = $props();
@@ -692,7 +691,8 @@
 
   /* Props resolve through the parent's per-revision spec, so effects read
      values derived from them: an equal value re-runs no effect. */
-  const summaryPlotId = $derived(!localViewport && !zoom && setSummaryWindow ? plotId : undefined);
+  // Summary windows bound source time, so only a time axis's zoom narrows the statistics.
+  const summaryPlotId = $derived(timeAxis && !localViewport && !zoom && setSummaryWindow ? plotId : undefined);
 
   /** Reports the x range a zoom holds, or `null` once the plot follows again. */
   function updateViewport(window: { from: number; to: number } | null) {
@@ -754,18 +754,33 @@
   const chartFrame = $derived(backendCartesian ? chartFrameFromCartesian(backendCartesian, xScale, yScale) : null);
 
   // Read at Draw Time, So a New Frame Recolours Its Points Without Rebuilding the Chart.
+  // Each Coloured Trace Has One Scale Across the Series It Splits Into.
   const pointColoring = $derived.by(() => {
-    if (!pointColor || cartesian?.mode !== "faceted") {
+    const frame = cartesian;
+    if (!pointColors || frame?.mode !== "faceted") {
       return null;
     }
-    const values = cartesian.series.map((column) => column.color ?? []);
-    const scale = sequentialColorScale(values.flat(), pointColor.scale);
-    return scale.present ? { ...scale, values } : null;
+    const fields = frame.series.map((_, index) => {
+      const key = renderedSeries[index]?.key ?? "";
+      return key in pointColors ? key : key.split("/")[0];
+    });
+    const legends = Object.entries(pointColors).flatMap(([field, color]) => {
+      const values = frame.series.flatMap((column, index) => (fields[index] === field ? (column.color ?? []) : []));
+      const scale = sequentialColorScale(values, color.scale);
+      return scale.present ? [{ ...scale, field, label: color.label }] : [];
+    });
+    const scales = new Map(legends.map((legend) => [legend.field, legend.color]));
+    const series = frame.series.map((column, index) => {
+      const color = scales.get(fields[index]);
+      return color ? { color, values: column.color ?? [] } : null;
+    });
+    return legends.length ? { legends, series } : null;
   });
 
   function pointFill(index: number, row: number): string | null {
-    const value = pointColoring?.values[index]?.[row];
-    return pointColoring && value != null && Number.isFinite(value) ? pointColoring.color(value) : null;
+    const coloring = pointColoring?.series[index];
+    const value = coloring?.values[row];
+    return coloring && value != null && Number.isFinite(value) ? coloring.color(value) : null;
   }
 
   const rightKeys = $derived(new Set(rightSeries));
@@ -1436,10 +1451,9 @@
     </div>
   {/if}
   {@render controls?.()}
-  {#if pointColoring && pointColor}
-    {@const scale = pointColoring}
-    <div class="flex items-center gap-2 text-xs text-muted-foreground" data-point-color-legend>
-      <span class="truncate">{pointColor.label}</span>
+  {#each pointColoring?.legends ?? [] as scale (scale.field)}
+    <div class="flex items-center gap-2 text-xs text-muted-foreground" data-point-color-legend={scale.field}>
+      <span class="truncate">{scale.label}</span>
       <span class="tabular-nums">{formatNumber(scale.min, null)}</span>
       <span
         aria-hidden="true"
@@ -1448,7 +1462,7 @@
       ></span>
       <span class="tabular-nums">{formatNumber(scale.max, null)}</span>
     </div>
-  {/if}
+  {/each}
   {#if description}
     <p class="text-xs text-muted-foreground">{description}</p>
   {/if}

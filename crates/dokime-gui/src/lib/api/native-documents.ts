@@ -459,7 +459,7 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
     cell_expression: mapNativeExpression(request.cellExpression),
     facet_expression: mapNativeExpression(request.facetExpression),
     z_expression: mapNativeExpression(definition.traces.find((trace) => trace.z)?.z ?? request.zExpression),
-    color_expression: mapNativeExpression(request.colorExpression),
+    color_expressions: request.colorExpressions.map((expression) => (expression.kind.case ? validatedExpression(expression) : null)),
     z_stream: request.zStream ?? null,
     z_field: request.zField ?? null,
     x: request.xKey,

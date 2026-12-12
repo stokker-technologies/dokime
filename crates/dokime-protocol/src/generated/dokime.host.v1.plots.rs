@@ -531,8 +531,8 @@ pub struct PlotRequest {
     pub facet_expression: ::core::option::Option<
         super::super::super::model::v1::DataExpression,
     >,
-    #[prost(message, optional, tag = "42")]
-    pub color_expression: ::core::option::Option<
+    #[prost(message, repeated, tag = "43")]
+    pub color_expressions: ::prost::alloc::vec::Vec<
         super::super::super::model::v1::DataExpression,
     >,
 }

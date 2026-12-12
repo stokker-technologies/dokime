@@ -33,6 +33,9 @@ import type { TraceEditor } from "./traces";
 
 /* === Types === */
 
+/** Colours a trace's points by its colour value on `scale`. */
+export type PointColor = { scale: DocumentColorScale; label: string };
+
 export type PlotCardSpec = {
   key: string;
   stream: string;
@@ -82,8 +85,8 @@ export type PlotCardSpec = {
   summaries?: SeriesSummary[] | null;
   /** A new window's statistics are in flight, so the shown ones are dimmed. */
   summaryPending?: boolean;
-  /** Colours each point by its trace's colour value on this scale. */
-  pointColor?: { scale: DocumentColorScale; label: string } | null;
+  /** How each coloured trace colours its points, by the column its trace plots. */
+  pointColors?: Record<string, PointColor>;
   /** Keys of the series drawn against the right y axis. */
   rightSeries?: string[];
   /** Lets the viewer choose the plotted values in the trace table. */
