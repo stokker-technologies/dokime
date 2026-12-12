@@ -145,12 +145,12 @@ jobs:
       runner: ${{ matrix.runner }}
       bootstrap: ${{ matrix.bootstrap }}
       work: Desktop / ${{ matrix.variant.name }}
-      command: bench -- --language rust --layer system --binary system-desktop --refresh-baseline --select "${{ matrix.variant.select }}"
+      command: bench -- --tier system --binary desktop --select "${{ matrix.variant.select }}"
       archives: '["target/ci/build-bench-{platform}.tar.zst"]'
       minutes: 120
       suite: ${{ matrix.variant.suite }}
-  bench_sdk:
-    name: Bench / SDK / ${{ matrix.language.name }} (${{ matrix.platform }})
+  bench_plugins:
+    name: Bench / Plugins / ${{ matrix.language.name }} (${{ matrix.platform }})
     uses: ./.github/workflows/validate-test.yml
     needs:
     - build_bench
@@ -173,13 +173,39 @@ jobs:
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
       bootstrap: ${{ matrix.platform == 'unix' && '["mise run ci:prerequisites -- --credential-store"]' || '[]' }}
-      work: SDK / ${{ matrix.language.name }}
-      command: bench -- --language rust --layer system --binary system-sdk --refresh-baseline --select "^sdk/${{ matrix.language.id }}/"
+      work: Plugins / ${{ matrix.language.name }}
+      command: bench -- --tier system --binary plugins --select ${{ matrix.language.id }}
       archives: '["target/ci/build-bench-{platform}.tar.zst","target/ci/build-product-python-{profile}-any.tar.zst"]'
       minutes: 120
-      suite: sdk-bench-${{ matrix.language.id }}
-  bench_protocol:
-    name: Bench / Protocol (${{ matrix.platform }})
+      suite: plugins-bench-${{ matrix.language.id }}
+  bench_storage:
+    name: Bench / Storage (${{ matrix.platform }})
+    uses: ./.github/workflows/validate-test.yml
+    needs:
+    - build_bench
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [unix, windows]
+        include:
+        - platform: unix
+          runner: ubuntu-latest
+        - platform: windows
+          runner: windows-latest
+    with:
+      channel: nightly
+      profile: release
+      platform: ${{ matrix.platform }}
+      runner: ${{ matrix.runner }}
+      bootstrap: ${{ matrix.platform == 'unix' && '["mise run ci:prerequisites -- --credential-store"]' || '[]' }}
+      work: Storage
+      # The Shared Harmos Workloads, Published Beside the Harmos Reference Adapter's Rows.
+      command: bench -- --tier system --binary storage --select "workload append"
+      archives: '["target/ci/build-bench-{platform}.tar.zst"]'
+      minutes: 120
+      suite: storage-bench
+  bench_micro:
+    name: Bench / Micro (${{ matrix.platform }})
     uses: ./.github/workflows/validate-test.yml
     needs:
     - build_bench
@@ -198,11 +224,11 @@ jobs:
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
       bootstrap: '[]'
-      work: Protocol
-      command: bench -- --language rust --layer system --binary protocol --refresh-baseline
+      work: Micro
+      command: bench -- --tier micro --refresh-baseline
       archives: '["target/ci/build-bench-{platform}.tar.zst"]'
       minutes: 120
-      suite: protocol-bench
+      suite: micro-bench
   build_python:
     if: needs.plan.outputs.product == 'true'
     name: Build / SDK / Python
@@ -490,8 +516,9 @@ jobs:
     - build_tests
     - build_bench
     - bench
-    - bench_sdk
-    - bench_protocol
+    - bench_plugins
+    - bench_storage
+    - bench_micro
     - build_python
     - build_docs
     - check_generated

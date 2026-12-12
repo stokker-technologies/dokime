@@ -60,7 +60,7 @@ class DesktopBench(unittest.TestCase):
                 self.assertEqual(template.read_bytes(), b"report template")
                 self.assertEqual(root, directory)
                 self.assertEqual(extra, ["--timings"])
-                self.assertEqual(selection, ("--package", "dokime-runtime", "--bench", "storage"))
+                self.assertEqual(selection, ("--package", "dokime-benches", "--bench", "storage"))
                 return directory / "compiler.json"
 
             with (
@@ -84,15 +84,15 @@ class DesktopBench(unittest.TestCase):
             patch.dict(os.environ, {"COMPILER_CACHE_BACKEND": ""}),
             patch.object(tasks.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as execute,
         ):
-            for binary, consumer in (("storage", "bench:rust:storage"), ("system-desktop", "bench:rust:system")):
-                self.assertEqual(tasks.main(["bench", "--binary", binary, "--layer", "system", "--once", "--select", "window"]), 7)
+            for binary, tier in (("protocol", "micro"), ("desktop", "system")):
+                self.assertEqual(tasks.main(["bench", "--binary", binary, "--tier", tier, "--once", "--select", "window"]), 7)
                 command = execute.call_args.args[0]
-                self.assertEqual(command[:4], ["mise", "run", consumer, "--"])
+                self.assertEqual(command[:4], ["mise", "run", f"bench:rust:{tier}", "--"])
                 self.assertIn("--once", command)
                 self.assertEqual(command[command.index("--select") + 1], "window")
                 self.assertNotIn("--refresh-baseline", command)
             execute.reset_mock()
-            self.assertRaises(SystemExit, tasks.main, ["bench", "--binary", "system-desktop", "--once", "--refresh-baseline"])
+            self.assertRaises(SystemExit, tasks.main, ["bench", "--binary", "desktop", "--once", "--refresh-baseline"])
             execute.assert_not_called()
 
     def test_desktop_build_embeds_its_surface_without_replacing_shipping_assets(self) -> None:
@@ -110,7 +110,7 @@ class DesktopBench(unittest.TestCase):
                 if command[:3] == ["mise", "run", "build:typescript"]:
                     self.assertEqual(command, ["mise", "run", "build:typescript", "--profile", "dev"])
                     return subprocess.CompletedProcess(command, 0)
-                self.assertEqual(command[:2], ["node", "benches/system/build.ts"])
+                self.assertEqual(command[:2], ["node", "benches/desktop/build.ts"])
                 self.assertEqual(Path(command[2]), web)
                 web.mkdir(parents=True)
                 (web / "index.html").write_bytes(b"benchmark")
@@ -122,9 +122,8 @@ class DesktopBench(unittest.TestCase):
                 self.assertFalse(frontend.is_absolute())
                 self.assertEqual((directory / "crates/dokime-gui/src-tauri" / frontend).resolve(), web)
                 self.assertEqual(config["bundle"], {"active": False})
-                self.assertIn("system-desktop", selection)
-                self.assertIn("system-sdk", selection)
-                self.assertIn("protocol", selection)
+                self.assertIn("desktop", selection)
+                self.assertIn("thermal", selection)
                 (output / "bin").mkdir()
                 (output / "bin" / ("thermal" + (".exe" if os.name == "nt" else ""))).write_bytes(b"fixture")
                 (output / "fixtures").mkdir()
@@ -133,7 +132,7 @@ class DesktopBench(unittest.TestCase):
 
             with (
                 patch.object(dokime_tools.build.bench.Path, "cwd", return_value=directory),
-                patch.object(dokime_tools.build.bench.sys, "argv", ["bench", "--binary", "system-desktop"]),
+                patch.object(dokime_tools.build.bench.sys, "argv", ["bench", "--binary", "desktop"]),
                 patch.dict(os.environ, {"TAURI_CONFIG": '{"bundle":{"active":false}}'}),
                 patch.object(dokime_tools.build.bench.subprocess, "run", side_effect=bundle),
                 patch.object(dokime_tools.build.bench, "build", side_effect=compile),
@@ -242,7 +241,7 @@ class DesktopBench(unittest.TestCase):
         temporary = temporary_directory.name
         try:
             root = Path(temporary)
-            previous = root / "target/benchmarks/benchmarks-rust-desktop.json"
+            previous = root / "target/benchmarks/benchmarks-system-desktop.json"
             previous.parent.mkdir(parents=True)
             previous.write_text(json.dumps({"benchmarks": [{"name": "previous"}]}))
             with (
@@ -250,31 +249,8 @@ class DesktopBench(unittest.TestCase):
                 patch.object(lanes, "preflight", side_effect=policy.TestError("missing")),
                 self.assertRaises(policy.TestError),
             ):
-                benchmark.run(root, "system", "rust", ".", False, [], binary="system-desktop")
+                benchmark.run(root, "system", False, [], binary="desktop")
             self.assertFalse(previous.exists())
-        finally:
-            temporary_directory.cleanup()
-
-    def test_failed_native_initialization_clears_old_results_without_promoting_baseline(self) -> None:
-        temporary_directory = tempfile.TemporaryDirectory()
-        temporary = temporary_directory.name
-        try:
-            root = Path(temporary)
-            home = root / "native"
-            home.mkdir()
-            previous = json.dumps({"benchmarks": [{"name": "previous", "unit": "ms", "value": 10}]}).encode()
-            (home / "dev.json").write_bytes(previous)
-            (home / "new.json").write_bytes(previous)
-            (home / "observations.json").write_text(json.dumps({"fixture": None, "results": [], "resources": []}))
-            (home / "completion.json").write_text(json.dumps({"failure": "WebDriver close failed", "measuring": "2073600/30/cold"}))
-            with patch.object(desktop_bench.policy, "execute", return_value="candidate"):
-                desktop_bench.collect(root, home, {}, 20, refresh=True, success=False)
-            rows = json.loads((home / "new.json").read_text())["benchmarks"]
-            self.assertTrue(rows)
-            self.assertTrue(all(row["status"] == "not_measured" and row["value"] is None and row["reason"] for row in rows))
-            self.assertEqual({row["reason"] for row in rows}, {"WebDriver close failed"})
-            self.assertEqual(json.loads((root / "target/benchmarks/benchmarks-rust-desktop.json").read_text())["benchmarks"], rows)
-            self.assertEqual((home / "dev.json").read_bytes(), previous)
         finally:
             temporary_directory.cleanup()
 
@@ -326,37 +302,24 @@ class DesktopBench(unittest.TestCase):
             samples.append({**samples[0], "condition": "live", "outcome": "partial", "errors": ["plot_unavailable"]})
             samples.append({**samples[0], "rows": 307200, "durationMs": 99})
             (home / "observations.json").write_text(json.dumps({"results": samples, "fixture": {"rows": 2_073_600}}))
-            with patch.object(desktop_bench.policy, "execute", return_value="candidate"):
-                desktop_bench.collect(root, home, {}, 10, refresh=True, success=True)
-            summary = json.loads((root / "target/benchmarks/benchmarks-rust-desktop.json").read_text())
-            rows = {row["name"]: row for row in summary["benchmarks"]}
-            self.assertEqual(rows["desktop/2073600/30/warm/canvas_draw/p50"]["value"], 20)
-            self.assertEqual(rows["desktop/307200/30/warm/durationMs/p50"]["value"], 99)
-            self.assertEqual(rows["desktop/2073600/30/warm/canvas_draw/p95"]["value"], 37)
-            self.assertEqual(rows["desktop/2073600/30/warm/queueDepth/p50"]["value"], 0)
-            self.assertNotIn("desktop/2073600/100/warm/firstVisibleMs/p50", rows)
-            self.assertEqual(rows["desktop/2073600/100/warm/refusals"]["value"], 1)
-            self.assertEqual(rows["desktop/2073600/100/warm/refusals"]["failures"], ["limit_exceeded"])
-            partial = rows["desktop/2073600/30/live/refusals"]
-            self.assertEqual((partial["value"], partial["partial_samples"], partial["failures"]), (0, 1, ["plot_unavailable"]))
-            self.assertNotIn("desktop/2073600/30/warm/cpuSeconds/p50", rows)
-            self.assertIn("cpuSeconds", rows["desktop/2073600/30/warm/refusals"]["missing_measurements"])
-            nightly = root / "target/nightly-reports/desktop"
-            nightly.mkdir(parents=True)
-            (nightly / "benchmarks-rust-desktop.json").write_text(json.dumps(summary))
-            published, _files = reports.collect(root)
-            painted = next(row for row in published["benchmarks"] if row["name"] == "desktop/2073600/30/warm/canvas_draw/p50")
-            self.assertEqual((painted["unit"], painted["value"]), ("ms", 20))
-            refusal = next(row for row in published["benchmarks"] if row["name"] == "desktop/2073600/100/warm/refusals")
-            self.assertIn("physical_display_presentation", refusal["unavailable"])
-            self.assertEqual((home / "dev.json").read_bytes(), (home / "new.json").read_bytes())
-            previous = (home / "dev.json").read_bytes()
-            with patch.object(desktop_bench.policy, "execute", return_value="candidate"):
-                desktop_bench.collect(root, home, {}, 10, refresh=True, success=False)
-            self.assertEqual((home / "dev.json").read_bytes(), previous)
-            newer = json.loads((home / "new.json").read_text())
-            measured = next(row for row in newer["benchmarks"] if row["name"] == "desktop/2073600/30/warm/canvas_draw/p50")
-            self.assertEqual(measured["baseline_value"], 20)
+            published = desktop_bench.rows(home / "observations.json")
+            rows = {(row["case"], row["metric"]): row for row in published}
+            self.assertEqual(rows["2073600/30/warm", "canvas_draw.p50"]["value"], 20)
+            self.assertEqual(rows["307200/30/warm", "duration.p50"]["value"], 99)
+            self.assertEqual(rows["2073600/30/warm", "canvas_draw.p95"]["value"], 37)
+            self.assertEqual(rows["2073600/30/warm", "queue_depth.p50"]["value"], 0)
+            self.assertEqual(rows["2073600/30/warm", "canvas_draw.p50"]["samples"], 20)
+            self.assertNotIn(("2073600/100/warm", "first_visible.p50"), rows)
+            self.assertEqual(rows["2073600/100/warm", "refusals"]["value"], 1)
+            self.assertEqual(rows["2073600/30/live", "refusals"]["value"], 0)
+            self.assertNotIn(("2073600/30/warm", "cpu.p50"), rows)
+            document = reports.measurements([{"bench": "desktop", **row} for row in published], "system", "a" * 40, 10)
+            nightly = root / "target/nightly-reports/desktop/benchmarks-system-desktop.json"
+            nightly.parent.mkdir(parents=True)
+            nightly.write_text(json.dumps(document))
+            collected, _files = reports.collect(root)
+            painted = next(row for row in collected["benchmarks"] if (row["case"], row["metric"]) == ("2073600/30/warm", "canvas_draw.p50"))
+            self.assertEqual((painted["unit"], painted["value"], painted["threshold_percent"]), ("ms", 20, None))
         finally:
             temporary_directory.cleanup()
 

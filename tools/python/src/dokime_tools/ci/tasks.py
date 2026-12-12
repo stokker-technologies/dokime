@@ -45,6 +45,7 @@ def main(arguments: list[str] | None = None) -> int:
     parser.add_argument("operation", choices=("format", "lint", "check", "build", "test", "bench", "package", "publish", "screenshots"))
     parser.add_argument("--language", choices=("rust", "python", "typescript", "toml"))
     parser.add_argument("--layer", choices=("unit", "integration", "acceptance", "system"))
+    parser.add_argument("--tier", choices=("micro", "system"), help="Benchmark Tier")
     parser.add_argument("--profile", choices=("dev", "release"), default="dev")
     parser.add_argument("--artifact", choices=("product", "tests", "bench"), default="product")
     parser.add_argument("--package")
@@ -134,7 +135,7 @@ def main(arguments: list[str] | None = None) -> int:
         "lint": {"rust", "python", "typescript"},
         "build": {"rust", "python", "typescript"},
         "test": {"rust", "python", "typescript"},
-        "bench": {"rust", "python"},
+        "bench": {"rust"},
         "package": {"rust", "python"},
     }
     if args.language and args.operation in supported and args.language not in supported[args.operation]:

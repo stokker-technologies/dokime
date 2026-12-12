@@ -72,7 +72,6 @@ tokio = { workspace = true, features = ["process"] }
 # === Dev Dependencies === #
 
 [dev-dependencies]
-criterion = { workspace = true }
 
 # === Target Dependencies === #
 
@@ -114,10 +113,6 @@ path = "tests/integration/main.rs"
 
 # === Bench Targets === #
 
-[[bench]]
-name = "cpu"
-path = "benches/cpu/main.rs"
-harness = false
 
 # === Example Targets === #
 

@@ -98,7 +98,7 @@ await build({
   ],
   build: {
     outDir: resolve(process.argv[2]),
-    rolldownOptions: { input: resolve(root, "benches/system/index.html") },
+    rolldownOptions: { input: resolve(root, "benches/desktop/index.html") },
   },
 });
-await copyFile(resolve(process.argv[2], "benches/system/index.html"), resolve(process.argv[2], "index.html"));
+await copyFile(resolve(process.argv[2], "benches/desktop/index.html"), resolve(process.argv[2], "index.html"));

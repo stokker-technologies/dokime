@@ -376,8 +376,8 @@ class TaskSelectionTests(unittest.TestCase):
             (["build", "--artifact", "tests", "--timings"], ["build:rust:tests", "--", "--profile", "dev", "--timings"]),
             (["check", "--repository"], ["check:repository", "--"]),
             (
-                ["bench", "--language", "rust", "--layer", "unit", "--binary", "example", "--select", "filter"],
-                ["bench:rust:unit", "--", "--binary", "example", "--select", "filter"],
+                ["bench", "--tier", "micro", "--binary", "example", "--select", "filter"],
+                ["bench:rust:micro", "--", "--binary", "example", "--select", "filter"],
             ),
         ]
         for arguments, command in cases:

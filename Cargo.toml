@@ -10,6 +10,7 @@
 
 [workspace]
 members = [
+  "benches",
   "crates/dokime-gui/src-tauri",
   "crates/dokime-cli",
   "crates/dokime-client-internal",
@@ -21,7 +22,6 @@ members = [
   "crates/dokime-packaging",
   "plugins/sidecars/host",
   "plugins/sidecars/obc",
-  "sdk/benches",
   "sdk/rust",
   "tools/protocol",
 ]

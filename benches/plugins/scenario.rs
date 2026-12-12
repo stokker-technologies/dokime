@@ -28,7 +28,6 @@ use dokime::{Declarations, Suites};
 
 /* === Constants === */
 
-pub const INTERVALS_NS: [u64; 5] = [1_000_000, 100_000, 10_000, 1_000, 100];
 pub const CALLS: usize = 256;
 pub const CONCURRENCY: usize = 8;
 pub const PAYLOAD: &[u8] = b"SDK Benchmark Echo";
@@ -42,14 +41,12 @@ pub const PAYLOAD: &[u8] = b"SDK Benchmark Echo";
 #[derive(Debug, PartialEq)]
 pub struct Scenario {
     pub channels: Vec<String>,
-    pub ceiling: String,
-    pub intervals_ns: Vec<u64>,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Measurement {
-    pub case: String,
-    pub label: &'static str,
+    pub language: String,
+    pub metric: &'static str,
     pub unit: &'static str,
     pub value: Option<f64>,
     pub reason: Option<String>,
@@ -65,17 +62,15 @@ impl Default for Scenario {
     fn default() -> Self {
         Self {
             channels: (0..128).map(|index| format!("thermal.channel_{index:03}")).collect(),
-            ceiling: "thermal.burst".into(),
-            intervals_ns: INTERVALS_NS.to_vec(),
         }
     }
 }
 
 impl Measurement {
-    pub fn new(language: &str, case: &str, label: &'static str, unit: &'static str, value: Option<f64>, reason: Option<String>) -> Self {
+    pub fn new(language: &str, metric: &'static str, unit: &'static str, value: Option<f64>, reason: Option<String>) -> Self {
         Self {
-            case: format!("sdk/{language}/{case}"),
-            label,
+            language: language.into(),
+            metric,
             unit,
             value,
             reason,

@@ -1980,6 +1980,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "dokime-benches"
+version = "0.1.17"
+dependencies = [
+ "criterion",
+ "dokime",
+ "dokime-client-internal",
+ "dokime-operations",
+ "dokime-protocol",
+ "dokime-runtime",
+ "dokime-storage",
+ "harmos-protocol",
+ "harmos-runtime",
+ "harmos-storage",
+ "prost",
+ "prost-reflect",
+ "prost-types",
+ "rusqlite",
+ "sha2 0.11.1",
+ "tempfile",
+ "tokio",
+ "tonic",
+ "tonic-prost",
+ "tracing",
+ "tracing-subscriber",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "dokime-cli"
 version = "0.1.17"
 dependencies = [
@@ -2150,6 +2178,7 @@ dependencies = [
 name = "dokime-protocol"
 version = "0.1.17"
 dependencies = [
+ "criterion",
  "dokime-protocol-generator",
  "harmos-protocol",
  "heck 0.5.0",
@@ -2179,7 +2208,6 @@ version = "0.1.17"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
- "criterion",
  "dokime",
  "dokime-client-internal",
  "dokime-operations",
@@ -2212,25 +2240,6 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeroize",
  "zip",
-]
-
-[[package]]
-name = "dokime-sdk-benches"
-version = "0.1.17"
-dependencies = [
- "criterion",
- "dokime",
- "dokime-protocol",
- "dokime-runtime",
- "harmos-protocol",
- "harmos-runtime",
- "prost",
- "prost-reflect",
- "prost-types",
- "tokio",
- "tonic",
- "tonic-prost",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5866,7 +5875,6 @@ dependencies = [
 name = "plugin-host"
 version = "0.1.17"
 dependencies = [
- "criterion",
  "dokime",
  "harmos",
  "libc",

@@ -131,7 +131,6 @@ rusqlite = { workspace = true }
 # UI
 
 # Testing
-criterion = { workspace = true }
 
 # === Target Dependencies === #
 
@@ -160,10 +159,6 @@ path = "tests/main.rs"
 
 # === Bench Targets === #
 
-[[bench]]
-name = "storage"
-path = "benches/storage/main.rs"
-harness = false
 
 # === Example Targets === #
 

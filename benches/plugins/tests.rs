@@ -25,7 +25,7 @@ use dokime::{Declarations, StreamDeclaration};
 use prost_types::Timestamp;
 
 // Local Imports
-use scenario::{Scenario, accepted, guard, percentile};
+use scenario::{accepted, guard, percentile};
 
 /* === Constants === */
 
@@ -60,14 +60,6 @@ fn accepted_count_uses_host_receipt_time_with_an_exclusive_end() {
     assert!(accepted(start, start, end));
     assert!(accepted(Timestamp { seconds: 5, nanos: 999_999_999 }, start, end));
     assert!(!accepted(end, start, end));
-}
-
-#[test]
-fn scenario_separates_channels_and_ceiling_and_increases_row_rate() {
-    let scenario = Scenario::default();
-    assert!(!scenario.channels.is_empty());
-    assert!(!scenario.channels.contains(&scenario.ceiling));
-    assert!(scenario.intervals_ns.windows(2).all(|pair| pair[0] > pair[1]));
 }
 
 #[test]

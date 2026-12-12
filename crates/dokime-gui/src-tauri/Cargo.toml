@@ -249,8 +249,8 @@ required-features = ["testing"]
 # === Bench Targets === #
 
 [[bench]]
-name = "system-desktop"
-path = "../benches/system/main.rs"
+name = "desktop"
+path = "../benches/desktop/main.rs"
 harness = false
 
 # === Example Targets === #

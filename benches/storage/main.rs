@@ -15,6 +15,7 @@ mod live;
 mod publication;
 mod reports;
 mod seal;
+mod shared;
 mod windows;
 
 /* === Re-Exports === */
@@ -80,6 +81,7 @@ use dokime_storage::NumericWindow;
 use dokime_storage::Sample;
 use dokime_storage::Store;
 use harmos_protocol::model::StreamDeclaration;
+use harmos_storage::bench_support::{TrackingAllocator, report};
 
 /* === Constants === */
 
@@ -424,6 +426,9 @@ fn aggregate(stream: &str, kind: Aggregate) -> DataExpression {
         ..Default::default()
     }
 }
+#[global_allocator]
+static ALLOCATOR: TrackingAllocator = TrackingAllocator;
+
 fn main() {
     if env::var_os("HARMOS_LAUNCH_TOKEN").is_some() {
         if windows::selected() {
@@ -438,6 +443,15 @@ fn main() {
     let _entered = executor.enter();
     let report_times = reports::Times::default();
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(report_times.clone())).unwrap();
+    report::adapter("dokime");
+    let filter = env::args().skip(1).find(|argument| !argument.starts_with('-'));
+    let shared = |group: &str| filter.as_deref().is_none_or(|filter| group.contains(filter) || filter.contains(group));
+    if shared("workload") {
+        shared::workload(&executor);
+    }
+    if shared("append") {
+        shared::append(&executor);
+    }
     if seal::selected() {
         seal::measure(&executor, &report_times);
         return;

@@ -49,15 +49,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
         "--prepared", action="store_true", help="Shared wheel installation already completed before concurrent readers started"
     )
     lane.add_argument("--archive-directory", type=Path, help="Read-Only Nextest Extraction Owned by the Concurrent Entry")
-    bench_lane = commands.add_parser("bench", help="run one benchmark layer")
-    bench_lane.add_argument("--category", choices=policy.BENCH_CATEGORIES, required=True)
-    bench_lane.add_argument("--language", choices=("rust", "python"), required=True)
+    bench_lane = commands.add_parser("bench", help="run one benchmark tier")
+    bench_lane.add_argument("--tier", choices=benchmark.TIERS, required=True)
     bench_lane.add_argument("--refresh-baseline", action="store_true")
-    bench_lane.add_argument("--archive-argument", action="append", default=[])
     bench_lane.add_argument("--binary", help="Measure One Native Benchmark Executable")
     measured = commands.add_parser("coverage", help="instrumented run of every layer")
     measured.add_argument("--language", choices=("rust", "python"), required=True)
-    for command in (lane, bench_lane, measured):
+    for command in (lane, measured):
         command.add_argument("--project", default=".")
     for command in (lane, measured):
         command.add_argument("--profile", choices=policy.PROFILES, default="dev")
@@ -95,16 +93,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
                 extra,
             )
         if options.command == "bench":
-            return benchmark.run(
-                directory,
-                options.category,
-                options.language,
-                options.project,
-                options.refresh_baseline,
-                extra,
-                options.archive_argument,
-                options.binary,
-            )
+            return benchmark.run(directory, options.tier, options.refresh_baseline, extra, options.binary)
         return 0
     except (policy.TestError, OSError, ValueError, KeyError) as error:
         print(f"test: {error}", file=sys.stderr)

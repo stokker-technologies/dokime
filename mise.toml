@@ -343,8 +343,8 @@ run = "{{vars.tools}} dokime_tools.build.typescript --profile {{usage.profile}}"
 [tasks."build:rust:bench"]
 hide = true
 description = "Build Native Benchmarks and Matching Hosts"
-usage = 'flag "--binary <binary>"; flag "--compiler-profile <profile>" { choices "dev" "bench" }'
-run = "{{vars.tools}} dokime_tools.build.bench{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.compiler_profile %} --compiler-profile {{usage.compiler_profile}}{% endif %}"
+usage = 'flag "--binary <binary>" { choices "protocol" "storage" "plugins" "desktop" }'
+run = "{{vars.tools}} dokime_tools.build.bench{% if usage.binary %} --binary {{usage.binary}}{% endif %}"
 
 [tasks."test:python"]
 hide = true
@@ -490,25 +490,29 @@ run = [
   '''{% if usage.prepared %}{{vars.tools}} dokime_tools.test.schedule --lane --profile {{usage.profile}} --category acceptance --language rust{% else %}{{vars.lane}} --profile {{usage.profile}} --category acceptance --language rust{% if usage.select %} -- -E "{{usage.select}}"{% endif %}{% endif %}''',
 ]
 
-[tasks."bench:rust:storage"]
+[tasks."bench:rust:micro"]
 hide = true
-description = "Measure Prepared Arrow Storage Benchmarks"
-usage = 'flag "--select <select>"; flag "--once"'
-run = '''{{vars.tools}} dokime_tools.test.storage_bench{% if usage.select %} --select "{{usage.select}}"{% endif %}{% if usage.once %} --once{% endif %}'''
+description = "Measure Prepared Micro Benchmarks Against the dev Baseline"
+usage = '''
+flag "--binary <binary>"
+flag "--select <select>"
+flag "--refresh-baseline"
+flag "--once"
+'''
+run = '''{{vars.tools}} dokime_tools.test.run bench --tier micro{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}'''
 
 [tasks."bench:rust:system"]
 hide = true
-description = "Measure Prepared Native Benchmarks"
+description = "Measure Prepared System Benchmarks: Storage, Plugins and Desktop"
 usage = '''
-flag "--profile <profile>" default="dev"
 flag "--binary <binary>"
 flag "--select <select>"
 flag "--refresh-baseline"
 flag "--once"
 '''
 run = [
-  "{% if not usage.binary or usage.binary == 'system-desktop' %}{{vars.tools}} dokime_tools.prepare.generated --profile bench{% endif %}",
-  '''{{vars.tools}} dokime_tools.test.run bench --category system --language rust{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}''',
+  "{% if not usage.binary or usage.binary == 'desktop' %}{{vars.tools}} dokime_tools.prepare.generated --profile bench{% endif %}",
+  '''{{vars.tools}} dokime_tools.test.run bench --tier system{% if usage.binary %} --binary {{usage.binary}}{% endif %}{% if usage.refresh_baseline %} --refresh-baseline{% endif %}{% if usage.select or usage.once %} --{% endif %}{% if usage.once %} --test{% endif %}{% if usage.select %} "{{usage.select}}"{% endif %}''',
 ]
 
 [tasks."bench:soak"]
