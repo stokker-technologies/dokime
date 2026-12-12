@@ -22,7 +22,7 @@ import { test } from "vitest";
 
 // Local Imports
 import type { DocumentDataExpression, DocumentTrace } from "@/lib/types";
-import { addedTrace, retargetedTrace, sameTraces, traceField, withTraces } from "@/plots/traces";
+import { addedTrace, recoloredTrace, retargetedTrace, sameTraces, traceField, withTraces } from "@/plots/traces";
 import { documentPlot } from "@/lib/document-presentation";
 
 /* === Constants === */
@@ -71,9 +71,20 @@ test("Shown traces drive the plotted columns and compare by column and axis", ()
   );
 });
 
-test("Shown traces carry the colour expression the request reads", () => {
+test("Shown traces carry each trace's colour expression the request reads", () => {
   const plot = documentPlot({ plot_id: "path", plot_type: "xy", y_expressions: [column("north")] });
-  const shown = withTraces(plot, [{ y: column("north"), axis: "left", color: column("temperature"), color_scale: "inferno" }]);
-  assert.deepEqual(shown.color_expression, column("temperature"));
-  assert.equal(withTraces(plot, [{ y: column("north"), axis: "left" }]).color_expression, null);
+  const north: DocumentTrace = { y: column("north"), axis: "left" };
+  const shown = withTraces(plot, [north, { y: column("east"), axis: "left", color: column("temperature"), color_scale: "inferno" }]);
+  assert.deepEqual(shown.color_expressions, [null, column("temperature")]);
+  assert.deepEqual(withTraces(plot, [north]).color_expressions, []);
+});
+
+test("Recolouring reads a column of the trace's own stream and counts as a change", () => {
+  const north: DocumentTrace = { y: column("north"), axis: "left" };
+  const colored = recoloredTrace(north, "temperature");
+  assert.deepEqual(colored.color, column("temperature"));
+  assert.equal(recoloredTrace(colored, null).color, null);
+  assert.ok(!sameTraces([north], [colored]));
+  assert.ok(!sameTraces([colored], [{ ...colored, color_scale: "viridis" }]));
+  assert.ok(sameTraces([colored], [{ ...colored, color_scale: "thermal" }]));
 });

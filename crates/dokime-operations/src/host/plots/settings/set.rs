@@ -74,7 +74,7 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         }
         let kind = found.ok_or_else(|| Error::Invalid("Set Plot Settings: Select a Plot ID from This Document".into()))?;
         if !value.traces.is_empty() && !TRACED.iter().any(|traced| *traced as i32 == kind) {
-            return Err(Error::Invalid("Set Plot Settings: Add Traces Only to Time Series Plots".into()));
+            return Err(Error::Invalid("Set Plot Settings: Add Traces Only to Time Series, XY and Trajectory Plots".into()));
         }
         if value.traces.len() > MAX_TRACES || value.traces.iter().any(|trace| trace.y.is_none() || trace.z.is_some()) {
             return Err(Error::Invalid(format!("Set Plot Settings: Supply At Most {MAX_TRACES} Traces, Each With One Y Value")));

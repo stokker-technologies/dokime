@@ -1455,10 +1455,11 @@ test("Plot Statistics", () => {
   for (const zoom of [false, true]) {
     const time = plotMarkup(TimeSeriesPlot, { plot }, zoom);
     assert.match(time, /<thead\b/);
+    // XY and Trajectory Plots List Their Traces with the Same Statistics Table.
     for (const Component of [XyPlot, TrajectoryPlot]) {
       const xy = plotMarkup(Component, { plot: { ...plot, timeAxis: false } }, zoom);
       assert.match(xy, /<button\b[^>]*(?=[^>]*data-slot="button")(?=[^>]*aria-pressed="true")/);
-      assert.doesNotMatch(xy, /<table\b/);
+      assert.match(xy, /aria-label="Trace Statistics"/);
     }
     const xy = plotMarkup(XyIntervalPlot, { plot: interval }, zoom);
     assert.match(xy, /<button\b[^>]*(?=[^>]*data-slot="button")(?=[^>]*aria-pressed="true")/);

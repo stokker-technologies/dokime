@@ -109,8 +109,8 @@ export type DocumentViewPlot = {
   cell_expression?: DocumentDataExpression | null;
   facet_expression?: DocumentDataExpression | null;
   z_expression?: DocumentDataExpression | null;
-  /** Colours each XY or trajectory point. */
-  color_expression?: DocumentDataExpression | null;
+  /** What colours each XY or trajectory point, by y expression; `null` leaves that trace uncoloured. */
+  color_expressions?: (DocumentDataExpression | null)[];
   z_stream?: string | null;
   z_field?: string | null;
   x?: string | null;
