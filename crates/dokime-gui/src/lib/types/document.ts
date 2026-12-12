@@ -73,8 +73,16 @@ export type DocumentViewMetricGroup = {
   metrics: DocumentViewMetric[];
 };
 
+export type DocumentColorScale = "thermal" | "viridis" | "cividis" | "inferno";
+
 /** One plotted value; the plot owns x, the axes and the window. */
-export type DocumentTrace = { y: DocumentDataExpression; axis: "left" | "right" };
+export type DocumentTrace = {
+  y: DocumentDataExpression;
+  axis: "left" | "right";
+  /** The value that colours each point, on `color_scale`. */
+  color?: DocumentDataExpression | null;
+  color_scale?: DocumentColorScale;
+};
 
 export type DocumentViewPlot = {
   arrangement?: "grouped" | "stacked" | null;
@@ -101,6 +109,8 @@ export type DocumentViewPlot = {
   cell_expression?: DocumentDataExpression | null;
   facet_expression?: DocumentDataExpression | null;
   z_expression?: DocumentDataExpression | null;
+  /** Colours each XY or trajectory point. */
+  color_expression?: DocumentDataExpression | null;
   z_stream?: string | null;
   z_field?: string | null;
   x?: string | null;

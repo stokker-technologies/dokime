@@ -49,7 +49,11 @@
   );
   const frame: PlotCartesianFrame = $derived({
     mode: "faceted",
-    series: series.map((item) => ({ x: item.points.map((point) => Number(point.x)), y: item.points.map((point) => point.y) })),
+    series: series.map((item) => ({
+      x: item.points.map((point) => Number(point.x)),
+      y: item.points.map((point) => point.y),
+      ...(item.points.some((point) => point.color !== undefined) ? { color: item.points.map((point) => point.color ?? null) } : {}),
+    })),
     point_count: series.reduce((count, item) => count + item.points.length, 0),
     signature: JSON.stringify(series),
   });
@@ -63,6 +67,7 @@
     currentPosition={true}
     localViewport={true}
     colors={plot.colors}
+    pointColor={plot.pointColor}
     referenceBands={plot.referenceBands}
     referenceLines={plot.referenceLines}
     {actions}

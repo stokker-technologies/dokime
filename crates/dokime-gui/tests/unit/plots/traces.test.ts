@@ -70,3 +70,10 @@ test("Shown traces drive the plotted columns and compare by column and axis", ()
     ]),
   );
 });
+
+test("Shown traces carry the colour expression the request reads", () => {
+  const plot = documentPlot({ plot_id: "path", plot_type: "xy", y_expressions: [column("north")] });
+  const shown = withTraces(plot, [{ y: column("north"), axis: "left", color: column("temperature"), color_scale: "inferno" }]);
+  assert.deepEqual(shown.color_expression, column("temperature"));
+  assert.equal(withTraces(plot, [{ y: column("north"), axis: "left" }]).color_expression, null);
+});

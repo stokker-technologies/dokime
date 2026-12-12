@@ -366,6 +366,13 @@ test("XY Playback Draws the Path up to the Selected Instant and Latest Follows L
   const unordered = xyTimeline({ ...cartesian, series: [{ ...cartesian.series[0], instants: [instant(1), instant(3), instant(2)] }] });
   assert.deepEqual(unordered.instants, [1, 2, 3].map(instant));
   assert.deepEqual(unordered.until(instant(2))?.series[0].x, [1000, 1000.5]);
+
+  // A Cut Keeps Each Point's Colour Value Beside Its Coordinates.
+  const colored = xyTimeline({
+    ...cartesian,
+    series: [{ ...cartesian.series[0], instants: [instant(1), instant(3), instant(2)], color: [10, 30, 20] }],
+  });
+  assert.deepEqual(colored.until(instant(2))?.series[0].color, [10, 20]);
 });
 
 test("Document Plot Titles Remain in Their Cards Through Loading, Empty and Failure States", () => {

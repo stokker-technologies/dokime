@@ -181,6 +181,8 @@ pub struct PlotColumn {
     pub z: ::prost::alloc::vec::Vec<NullableNumber>,
     #[prost(message, repeated, tag = "6")]
     pub totals: ::prost::alloc::vec::Vec<super::super::super::model::v1::Value>,
+    #[prost(message, repeated, tag = "7")]
+    pub color: ::prost::alloc::vec::Vec<NullableNumber>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -527,6 +529,10 @@ pub struct PlotRequest {
     >,
     #[prost(message, optional, tag = "41")]
     pub facet_expression: ::core::option::Option<
+        super::super::super::model::v1::DataExpression,
+    >,
+    #[prost(message, optional, tag = "42")]
+    pub color_expression: ::core::option::Option<
         super::super::super::model::v1::DataExpression,
     >,
 }

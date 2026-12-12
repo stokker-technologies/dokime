@@ -34,6 +34,8 @@ export type DocumentPlotAxisKind = { kind: "wall_time" } | { kind: "elapsed"; un
 export type PlotPoint = {
   y: number | null;
   z?: number | null;
+  /** The value that colours the point, when its trace colours by one. */
+  color?: number | null;
   x: unknown;
   instant?: string | null;
   exact_y?: StatisticValue;
@@ -58,7 +60,7 @@ export type PlotCartesianMode = "aligned" | "faceted";
 export type PlotCartesianFrame = Pick<Wire<model.PlotFrame>, "signature"> & {
   mode: PlotCartesianMode;
   /** A faceted column keeps each row's source instant when the host sends one per row. */
-  series: { x: number[]; y: (number | null)[]; instants?: string[] }[];
+  series: { x: number[]; y: (number | null)[]; instants?: string[]; color?: (number | null)[] }[];
   point_count: number;
   x_domain?: Wire<PlotDomain> | null;
   y_domain?: Wire<PlotDomain> | null;
