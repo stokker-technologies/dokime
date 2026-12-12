@@ -22,6 +22,7 @@ use std::{
     io::{Cursor, Read, Write},
     num::NonZeroUsize,
     result,
+    time::Duration,
 };
 
 // Third Party Imports
@@ -157,14 +158,11 @@ async fn read_sessions_keep_the_samples_saved_when_they_began() -> Result<()> {
     let (store, _attached) = Store::open_attached(root.path()).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    let mut changes = store.subscribe();
     store.append_samples("execution", &fixture::samples(128)).await?;
     store.flush().await?;
     let through = store.accepted_frontier("execution")?;
-    while !changes.has_changed().unwrap() {
-        changes.changed().await.unwrap();
-    }
-    assert_eq!(store.tally().borrow().samples, 128);
+    // The Tally Follows Saved Samples Asynchronously.
+    tokio::time::timeout(Duration::from_secs(10), store.tally().wait_for(|tally| tally.samples == 128)).await.unwrap().unwrap();
 
     // Saving More After a Session Began Leaves Its Rows Exactly as They Were.
     let (reader, cancellation) = store.read_session()?;
