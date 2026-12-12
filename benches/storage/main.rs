@@ -70,7 +70,7 @@ use dokime::model::Section;
 use dokime_client_internal::ExecutionOutcome;
 use dokime_operations::host::documents::{expansion, plot};
 use dokime_operations::host::plots::snapshots::list;
-use dokime_protocol::builders::Plot;
+use dokime_protocol::documents::{TimeSeries, Trace};
 use dokime_protocol::model::card::Body;
 use dokime_protocol::model::data_expression;
 use dokime_protocol::model::origin;
@@ -247,7 +247,13 @@ impl DocumentFixture {
         wait(fixture.store.flush()).unwrap();
         let mut cards = (0..plots)
             .map(|i| Card {
-                body: Some(Body::Plot(Plot::time_series(FieldReference::new(format!("signal.{i}")).field("value")).message)),
+                body: Some(Body::Plot(
+                    TimeSeries {
+                        traces: vec![Trace::new(FieldReference::new(format!("signal.{i}")).field("value"))],
+                        ..Default::default()
+                    }
+                    .into(),
+                )),
                 ..Default::default()
             })
             .collect::<Vec<_>>();

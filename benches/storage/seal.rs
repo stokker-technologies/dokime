@@ -29,7 +29,7 @@ use tonic::transport::Channel;
 // Local Imports
 use super::{aggregate, boundary, publication, reports};
 use dokime_client_internal::ExecutionOutcome;
-use dokime_protocol::builders::Plot;
+use dokime_protocol::documents::{HeatStrip, Histogram, TimeSeries, Trace, Xy};
 use dokime_protocol::host::cycles_client::CyclesClient;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence_client::EvidenceClient;
@@ -318,8 +318,20 @@ fn document() -> Document {
     let value = |stream: &str| FieldReference::new(stream).field("value");
     let monitored = |stream: String| {
         vec![
-            reports::plot(format!("{stream}.series"), Plot::time_series(value(&stream))),
-            reports::plot(format!("{stream}.events"), Plot::histogram(value(&stream).at("event"))),
+            reports::plot(
+                format!("{stream}.series"),
+                TimeSeries {
+                    traces: vec![Trace::new(value(&stream))],
+                    ..Default::default()
+                },
+            ),
+            reports::plot(
+                format!("{stream}.events"),
+                Histogram {
+                    x: Some(value(&stream).at("event")),
+                    ..Default::default()
+                },
+            ),
         ]
     };
     let tiles = [Aggregate::Count, Aggregate::Min, Aggregate::Max, Aggregate::Mean, Aggregate::Rms]
@@ -329,7 +341,15 @@ fn document() -> Document {
             ..Default::default()
         })
         .collect();
-    let histogram = |index: usize| reports::plot(format!("signal.{index}.histogram"), Plot::histogram(value(&format!("signal.{index}"))));
+    let histogram = |index: usize| {
+        reports::plot(
+            format!("signal.{index}.histogram"),
+            Histogram {
+                x: Some(value(&format!("signal.{index}"))),
+                ..Default::default()
+            },
+        )
+    };
     let position = FieldReference::new("position");
     let spectrum = FieldReference::new("spectrum");
     Document {
@@ -352,17 +372,57 @@ fn document() -> Document {
             reports::section(
                 "position",
                 vec![
-                    reports::plot("position.path".into(), Plot::xy(position.field("y")).x(position.field("x"))),
-                    reports::plot("position.speed".into(), Plot::xy(position.field("speed")).x(position.field("heading"))),
-                    reports::plot("position.events".into(), Plot::xy(position.field("y").at("event")).x(position.field("x").at("event"))),
+                    reports::plot(
+                        "position.path".into(),
+                        Xy {
+                            x: Some(position.field("x")),
+                            traces: vec![Trace::new(position.field("y"))],
+                            ..Default::default()
+                        },
+                    ),
+                    reports::plot(
+                        "position.speed".into(),
+                        Xy {
+                            x: Some(position.field("heading")),
+                            traces: vec![Trace::new(position.field("speed"))],
+                            ..Default::default()
+                        },
+                    ),
+                    reports::plot(
+                        "position.events".into(),
+                        Xy {
+                            x: Some(position.field("x").at("event")),
+                            traces: vec![Trace::new(position.field("y").at("event"))],
+                            ..Default::default()
+                        },
+                    ),
                 ],
             ),
             reports::section(
                 "spectrum",
                 vec![
-                    reports::plot("spectrum.bands".into(), Plot::heat_strip(spectrum.field("level")).cells(spectrum.field("channel"))),
-                    reports::plot("spectrum.histogram".into(), Plot::histogram(spectrum.field("level"))),
-                    reports::plot("spectrum.series".into(), Plot::time_series(spectrum.field("level"))),
+                    reports::plot(
+                        "spectrum.bands".into(),
+                        HeatStrip {
+                            cells: Some(spectrum.field("channel")),
+                            traces: vec![Trace::new(spectrum.field("level"))],
+                            ..Default::default()
+                        },
+                    ),
+                    reports::plot(
+                        "spectrum.histogram".into(),
+                        Histogram {
+                            x: Some(spectrum.field("level")),
+                            ..Default::default()
+                        },
+                    ),
+                    reports::plot(
+                        "spectrum.series".into(),
+                        TimeSeries {
+                            traces: vec![Trace::new(spectrum.field("level"))],
+                            ..Default::default()
+                        },
+                    ),
                 ],
             ),
             reports::section("levels", (0..LEVELS).flat_map(|index| monitored(format!("level.{index}"))).collect()),

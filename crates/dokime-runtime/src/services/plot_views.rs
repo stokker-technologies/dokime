@@ -40,7 +40,7 @@ use dokime_operations::host::ClientSettings;
 use dokime_operations::host::documents::plot;
 use dokime_operations::host::plots::snapshots::{list, watch};
 use dokime_operations::host::views::RETAINED_VIEWS;
-use dokime_protocol::builders::Plot;
+use dokime_protocol::documents::{TimeSeries, Trace};
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest, SnapshotsWatchRequest};
 use dokime_protocol::model::{EvidenceScope, FieldReference, Import, Origin, origin};
 use dokime_storage::{Execution, Sample, storage_defaults};
@@ -135,7 +135,11 @@ fn plots(prefix: &str, count: usize) -> Vec<PlotRequest> {
         execution_id: Some("execution".into()),
         ..Default::default()
     };
-    let request = plot::request(&Plot::time_series(FieldReference::new("signal").field("value")).message, scope).unwrap();
+    let signal = TimeSeries {
+        traces: vec![Trace::new(FieldReference::new("signal").field("value"))],
+        ..Default::default()
+    };
+    let request = plot::request(&signal.into(), scope).unwrap();
     (0..count)
         .map(|index| PlotRequest {
             plot_id: Some(format!("{prefix}.{index}")),

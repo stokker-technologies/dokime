@@ -26,13 +26,15 @@ use crate::records::charger;
 use crate::settings;
 use crate::streams::measurement::{self, MeasurementObserver, SAMPLES, charging};
 use crate::suites::{self, parameters, read_supply, supply, timing};
-use dokime::builders::Plot;
+use dokime::documents::{
+    Bar, BoxPlot, Contour, Document, FrequencySeries, Grid, GridChart, Histogram, Pie, Records, Section, TimeSeries, Trace, Trajectory, Xy,
+};
 use dokime::operations;
 use dokime::plugin::{Criterion, Observer, Prompt, Record, Sampling, Step, Template};
 use dokime::templates::Context;
 use dokime::{
-    Card, ContourRender, DataExpression, Document, GridAxisEntry, GridChart, PlotStyle, PromptArchetype, Reduction, ReferenceBand,
-    ReferenceLine, Result, Value, XyInterval, data_expression, model, value,
+    ContourRender, DataExpression, GridAxisEntry, PlotStyle, PromptArchetype, Reduction, ReferenceBand, ReferenceLine, Result, Value,
+    XyInterval, data_expression, value,
 };
 
 /* === Constants === */
@@ -174,15 +176,8 @@ async fn cleanup(ctx: &Context) -> Result<()> {
 }
 /// All Ten Plot Families and One Hundred Independent Time Series.
 pub fn document() -> Document {
-    let mut voltage = Plot::time_series(MeasurementObserver::field("voltage_v"))
-        .y(MeasurementObserver::field("voltage_rms_v"))
-        .id("obc.benchmark.plots.signals")
-        .label("AC Voltage")
-        .unit("V")
-        .style(PlotStyle::LinePoints)
-        .message;
-    voltage.marker_records = vec![STARTED.into(), COMPLETED.into()];
-    voltage.reference_bands.push(ReferenceBand {
+    let field = MeasurementObserver::field;
+    let nominal = ReferenceBand {
         center: Some(parameter("ac_voltage_v")),
         tolerance: Some(DataExpression {
             kind: Some(data_expression::Kind::Literal(Value { kind: Some(value::Kind::Number(23.0)) })),
@@ -190,32 +185,48 @@ pub fn document() -> Document {
         }),
         label: "Nominal RMS ±23 V".into(),
         ..Default::default()
-    });
-    let timeline = model::Section::new("Signal Timeline").id("obc.benchmark.plots.timeline").plot(voltage);
+    };
+    let voltage = TimeSeries {
+        label: "AC Voltage".into(),
+        id: "obc.benchmark.plots.signals".into(),
+        traces: vec![Trace::new(field("voltage_v")), Trace::new(field("voltage_rms_v"))],
+        unit: "V".into(),
+        style: PlotStyle::LinePoints,
+        markers: vec![STARTED.into(), COMPLETED.into()],
+        reference_bands: vec![nominal],
+        ..Default::default()
+    };
+    let timeline = Section {
+        id: "obc.benchmark.plots.timeline".into(),
+        cards: vec![voltage.into()],
+        ..Section::new("Signal Timeline")
+    };
 
     // Scattered Electrical Samples and the Independent Thermal Survey
-    let surface = Plot::contour(MeasurementObserver::field("input_power_w"))
-        .id("obc.benchmark.plots.power_map")
-        .label("Input Power Map")
-        .unit("W")
-        .x(MeasurementObserver::field("voltage_v"))
-        .y(MeasurementObserver::field("current_a"))
-        .reduce(Reduction::Mean)
-        .render(ContourRender::Bands)
-        .message;
-    let trajectory = Plot::trajectory(MeasurementObserver::field("current_a"))
-        .x(MeasurementObserver::field("voltage_v"))
-        .id("obc.benchmark.plots.trajectory")
-        .label("Electrical Trajectory")
-        .unit("A")
-        .message;
-    let mut grid = Plot::grid_chart(SurveyObserver::field("rise_k"))
-        .id("obc.benchmark.plots.channel_survey")
-        .label("Channel Survey")
-        .unit("K")
-        .message;
-    grid.reduction = Some(Reduction::Mean as i32);
-    grid.grid = Some(GridChart {
+    let surface = Contour {
+        label: "Input Power Map".into(),
+        id: "obc.benchmark.plots.power_map".into(),
+        x: Some(field("voltage_v")),
+        traces: vec![Trace {
+            z: Some(field("input_power_w")),
+            ..Trace::new(field("current_a"))
+        }],
+        unit: "W".into(),
+        columns: Some(6),
+        reduction: Some(Reduction::Mean),
+        render: ContourRender::Bands,
+        ..Default::default()
+    };
+    let trajectory = Trajectory {
+        label: "Electrical Trajectory".into(),
+        id: "obc.benchmark.plots.trajectory".into(),
+        x: Some(field("voltage_v")),
+        traces: vec![Trace::new(field("current_a"))],
+        unit: "A".into(),
+        columns: Some(6),
+        ..Default::default()
+    };
+    let survey = Grid {
         row: Some(SurveyObserver::field("module")),
         column: Some(SurveyObserver::field("sensor")),
         frame: Some(SurveyObserver::field("sweep")),
@@ -223,116 +234,160 @@ pub fn document() -> Document {
         columns: (0..8).map(|index| axis(index, format!("Sensor {}", index + 1))).collect(),
         summary_label: "Total Rise".into(),
         ..Default::default()
-    });
-    let maps = model::Section::new("Signal Maps")
-        .id("obc.benchmark.plots.maps")
-        .card(Card::plot(surface).columns(6))
-        .card(Card::plot(trajectory).columns(6))
-        .card(Card::plot(grid).columns(12));
+    };
+    let grid = GridChart {
+        label: "Channel Survey".into(),
+        id: "obc.benchmark.plots.channel_survey".into(),
+        traces: vec![Trace::new(SurveyObserver::field("rise_k"))],
+        unit: "K".into(),
+        columns: Some(12),
+        reduction: Some(Reduction::Mean),
+        grid: Some(survey),
+        ..Default::default()
+    };
+    let maps = Section {
+        id: "obc.benchmark.plots.maps".into(),
+        cards: vec![surface.into(), trajectory.into(), grid.into()],
+        ..Section::new("Signal Maps")
+    };
 
-    let voltages = Plot::histogram(MeasurementObserver::field("voltage_v"))
-        .y(MeasurementObserver::field("voltage_v"))
-        .id("obc.benchmark.plots.voltage_distribution")
-        .label("Voltage Distribution")
-        .unit("V")
-        .message;
-    let currents = Plot::histogram(MeasurementObserver::field("current_a"))
-        .y(MeasurementObserver::field("current_a"))
-        .id("obc.benchmark.plots.current_distribution")
-        .label("Current Distribution")
-        .unit("A")
-        .message;
-    let mut by_phase = Plot::box_plot(MeasurementObserver::field("voltage_v"))
-        .id("obc.benchmark.plots.voltage_by_phase")
-        .label("Voltage by Phase")
-        .unit("V")
-        .message;
-    by_phase.series_by = Some(MeasurementObserver::field("phase"));
-    let mut spectrum = Plot::frequency_series(MeasurementObserver::field("voltage_v"))
-        .id("obc.benchmark.plots.spectrum")
-        .label("Voltage Spectrum")
-        .unit("V")
-        .message;
-    spectrum.sample_rate_hz = Some(1000.0);
-    let distributions = model::Section::new("Signal Distributions")
-        .id("obc.benchmark.plots.distributions")
-        .plot(voltages)
-        .plot(currents)
-        .plot(by_phase)
-        .plot(spectrum);
+    let voltages = Histogram {
+        label: "Voltage Distribution".into(),
+        id: "obc.benchmark.plots.voltage_distribution".into(),
+        x: Some(field("voltage_v")),
+        traces: vec![Trace::new(field("voltage_v"))],
+        unit: "V".into(),
+        ..Default::default()
+    };
+    let currents = Histogram {
+        label: "Current Distribution".into(),
+        id: "obc.benchmark.plots.current_distribution".into(),
+        x: Some(field("current_a")),
+        traces: vec![Trace::new(field("current_a"))],
+        unit: "A".into(),
+        ..Default::default()
+    };
+    let by_phase = BoxPlot {
+        label: "Voltage by Phase".into(),
+        id: "obc.benchmark.plots.voltage_by_phase".into(),
+        traces: vec![Trace::new(field("voltage_v"))],
+        unit: "V".into(),
+        series_by: Some(field("phase")),
+        ..Default::default()
+    };
+    let spectrum = FrequencySeries {
+        label: "Voltage Spectrum".into(),
+        id: "obc.benchmark.plots.spectrum".into(),
+        traces: vec![Trace::new(field("voltage_v"))],
+        unit: "V".into(),
+        sample_rate_hz: Some(1000.0),
+        ..Default::default()
+    };
+    let distributions = Section {
+        id: "obc.benchmark.plots.distributions".into(),
+        cards: vec![voltages.into(), currents.into(), by_phase.into(), spectrum.into()],
+        ..Section::new("Signal Distributions")
+    };
 
-    let means = Plot::bar(MeasurementObserver::field("voltage_v").mean())
-        .y(MeasurementObserver::field("voltage_rms_v").mean())
-        .x(MeasurementObserver::field("phase"))
-        .id("obc.benchmark.plots.mean_signal_by_phase")
-        .label("Mean Signal by Phase")
-        .unit("V");
-    let counts = Plot::bar(MeasurementObserver::field("sample_index").count())
-        .x(MeasurementObserver::field("phase"))
-        .id("obc.benchmark.plots.sample_count_by_phase")
-        .label("Sample Count by Phase")
-        .unit("samples");
-    let share = Plot::pie(MeasurementObserver::field("sample_index").count())
-        .x(MeasurementObserver::field("phase"))
-        .hole(0.5)
-        .id("obc.benchmark.plots.phase_share")
-        .label("Samples by Phase")
-        .unit("samples");
-    let totals = Plot::bar(MeasurementObserver::field("sample_index").count())
-        .x(MeasurementObserver::field("phase"))
-        .pareto(true)
-        .id("obc.benchmark.plots.phase_totals")
-        .label("Phase Sample Totals")
-        .unit("samples");
-    let mut correlation = Plot::xy(MeasurementObserver::field("current_a"))
-        .id("obc.benchmark.plots.signal_correlation")
-        .label("Signal Correlation")
-        .unit("A")
-        .message;
-    correlation.style = PlotStyle::Points as i32;
-    correlation.x = Some(MeasurementObserver::field("voltage_v"));
-    correlation.series_by = Some(MeasurementObserver::field("phase"));
-    correlation.interval = Some(XyInterval::Sigma as i32);
-    let breakdown = model::Section::new("Phase Breakdown")
-        .id("obc.benchmark.plots.breakdown")
-        .plot(means)
-        .plot(counts)
-        .plot(share)
-        .plot(totals)
-        .plot(correlation);
+    let means = Bar {
+        label: "Mean Signal by Phase".into(),
+        id: "obc.benchmark.plots.mean_signal_by_phase".into(),
+        x: Some(field("phase")),
+        traces: vec![Trace::new(field("voltage_v").mean()), Trace::new(field("voltage_rms_v").mean())],
+        unit: "V".into(),
+        ..Default::default()
+    };
+    let counts = Bar {
+        label: "Sample Count by Phase".into(),
+        id: "obc.benchmark.plots.sample_count_by_phase".into(),
+        x: Some(field("phase")),
+        traces: vec![Trace::new(field("sample_index").count())],
+        unit: "samples".into(),
+        ..Default::default()
+    };
+    let share = Pie {
+        label: "Samples by Phase".into(),
+        id: "obc.benchmark.plots.phase_share".into(),
+        x: Some(field("phase")),
+        traces: vec![Trace::new(field("sample_index").count())],
+        unit: "samples".into(),
+        hole: Some(0.5),
+        ..Default::default()
+    };
+    let totals = Bar {
+        label: "Phase Sample Totals".into(),
+        id: "obc.benchmark.plots.phase_totals".into(),
+        x: Some(field("phase")),
+        traces: vec![Trace::new(field("sample_index").count())],
+        unit: "samples".into(),
+        pareto: true,
+        ..Default::default()
+    };
+    let correlation = Xy {
+        label: "Signal Correlation".into(),
+        id: "obc.benchmark.plots.signal_correlation".into(),
+        x: Some(field("voltage_v")),
+        traces: vec![Trace::new(field("current_a"))],
+        unit: "A".into(),
+        style: PlotStyle::Points,
+        series_by: Some(field("phase")),
+        interval: Some(XyInterval::Sigma),
+        ..Default::default()
+    };
+    let breakdown = Section {
+        id: "obc.benchmark.plots.breakdown".into(),
+        cards: vec![means.into(), counts.into(), share.into(), totals.into(), correlation.into()],
+        ..Section::new("Phase Breakdown")
+    };
 
-    let mut current = Plot::time_series(MeasurementObserver::field("current_a"))
-        .y(MeasurementObserver::field("current_rms_a"))
-        .id("obc.benchmark.plots.current")
-        .label("AC Current")
-        .unit("A")
-        .message;
-    current.reference_lines.push(ReferenceLine {
+    let limit = ReferenceLine {
         value: Some(parameter("current_limit_a")),
         label: "RMS Current Limit".into(),
         ..Default::default()
-    });
-    let ac_current = model::Section::new("AC Current").id("obc.benchmark.plots.ac_current").plot(current);
-    let evidence = model::Section::new("Evidence").id("obc.benchmark.plots.evidence").card(Card::records("obc.benchmark.plots.records"));
+    };
+    let current = TimeSeries {
+        label: "AC Current".into(),
+        id: "obc.benchmark.plots.current".into(),
+        traces: vec![Trace::new(field("current_a")), Trace::new(field("current_rms_a"))],
+        unit: "A".into(),
+        reference_lines: vec![limit],
+        ..Default::default()
+    };
+    let ac_current = Section {
+        id: "obc.benchmark.plots.ac_current".into(),
+        cards: vec![current.into()],
+        ..Section::new("AC Current")
+    };
+    let records = Records {
+        id: "obc.benchmark.plots.records".into(),
+        ..Default::default()
+    };
+    let evidence = Section {
+        id: "obc.benchmark.plots.evidence".into(),
+        cards: vec![records.into()],
+        ..Section::new("Evidence")
+    };
 
-    let mut load = model::Section::new("Plot Load").id(format!("{TEMPLATE}.load"));
-    for index in 0..100 {
-        let plot = Plot::time_series(MeasurementObserver::field("voltage_v"))
-            .id(format!("{TEMPLATE}.signal_{index}"))
-            .label(format!("Signal {}", index + 1))
-            .unit("V");
-        load = load.plot(plot);
+    let signals = (0..100).map(|index| {
+        TimeSeries {
+            label: format!("Signal {}", index + 1),
+            id: format!("{TEMPLATE}.signal_{index}"),
+            traces: vec![Trace::new(field("voltage_v"))],
+            unit: "V".into(),
+            ..Default::default()
+        }
+        .into()
+    });
+    let load = Section {
+        id: format!("{TEMPLATE}.load"),
+        cards: signals.collect(),
+        ..Section::new("Plot Load")
+    };
+    Document {
+        id: "obc.benchmark.plots.report".into(),
+        sections: vec![timeline, maps, distributions, breakdown, ac_current, charging(TEMPLATE), evidence, load],
+        ..Document::new("Plot Families")
     }
-    Document::new("Plot Families")
-        .id("obc.benchmark.plots.report")
-        .section(timeline)
-        .section(maps)
-        .section(distributions)
-        .section(breakdown)
-        .section(ac_current)
-        .section(charging(TEMPLATE))
-        .section(evidence)
-        .section(load)
 }
 
 fn parameter(name: &str) -> DataExpression {

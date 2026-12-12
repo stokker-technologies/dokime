@@ -79,8 +79,12 @@ class ConnectionTestTemplate(TestTemplate):
         await ctx.record(READING, 1)
 
 
-Section("Readings").repeat(READING.field(), order_by=READING.field().max()).traceability()
-time_series(field("measurement.samples", "value")).markers("reading")
+samples = TimeSeries(traces=[Trace(field("measurement.samples", "value"))], markers=["reading"])
+readings = Section(
+    "Readings",
+    cards=[samples, Traceability()],
+    repeat=Repeat(READING.field(), order_by=READING.field().max()),
+)
 ```
 
 Import these authoring values from `dokime_sdk.templates`. Document record fields

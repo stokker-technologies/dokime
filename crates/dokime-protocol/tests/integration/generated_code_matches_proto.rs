@@ -32,15 +32,15 @@ use prost_reflect::{DynamicMessage, ReflectMessage};
 use prost_types::{Duration, Timestamp};
 
 // Local Imports
-use dokime_protocol::builders;
+use dokime_protocol::documents;
 use dokime_protocol::host::{
     CasesCreateRequest, CasesCreateResponse, EvaluatedOutcome, ExecutionDetail, ExecutionOutcome, ExecutionsGetResponse, PlannedCase,
     PluginsCreateRequest, RegisteredSelection, RegisteredSelectionParametersEntry, ResultStatus, SelectionPlan, SelectionValues,
     execution_outcome,
 };
 use dokime_protocol::model::{
-    BarArrangement, ContourRender, Document, FieldReference, GridAxisEntry, Origin, PlotKind, PluginRun, Reduction, Section, Step,
-    TestCase, Value, XyInterval, data_expression, origin, transform_expression, value,
+    self, BarArrangement, ContourRender, FieldReference, GridAxisEntry, Origin, PlotKind, PluginRun, Reduction, Step, TestCase, Value,
+    XyInterval, card, data_expression, origin, transform_expression, value,
 };
 use dokime_protocol::plugin::{StepsExecuteRequest, StepsExecuteResponse};
 use dokime_protocol_generator::protocol;
@@ -163,67 +163,106 @@ fn generated_code_matches_proto() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn typed_plot_builders_produce_canonical_document_messages() {
+fn composed_plot_values_produce_canonical_document_messages() {
     let scan = FieldReference::new("scan");
-    let surface = builders::Plot::contour(scan.field("temperature").scale(1.0))
-        .x(scan.field("position_x"))
-        .y(scan.field("position_y"))
-        .label("Temperature Map")
-        .unit("°C")
-        .reduce(Reduction::Mean)
-        .render(ContourRender::Bands);
-    assert_eq!(surface.message.kind, PlotKind::Contour as i32);
-    let [trace] = surface.message.traces.as_slice() else { panic!("one contour trace") };
+    let surface = documents::Contour {
+        label: "Temperature Map".into(),
+        x: Some(scan.field("position_x")),
+        traces: vec![documents::Trace {
+            z: Some(scan.field("temperature").scale(1.0)),
+            ..documents::Trace::new(scan.field("position_y"))
+        }],
+        unit: "°C".into(),
+        reduction: Some(Reduction::Mean),
+        render: ContourRender::Bands,
+        ..Default::default()
+    };
+    let message = model::Plot::from(surface.clone());
+    assert_eq!(message.kind, PlotKind::Contour as i32);
+    let [trace] = message.traces.as_slice() else { panic!("one contour trace") };
     assert_eq!(trace.y, Some(scan.field("position_y")));
     let data_expression::Kind::Transform(transform) = trace.z.as_ref().unwrap().kind.as_ref().unwrap() else { panic!("typed scale") };
     assert_eq!(transform.kind, Some(transform_expression::Kind::Scale(1.0)));
-    let grid = builders::Plot::grid_chart(scan.field("value"))
-        .row(scan.field("row_key"))
-        .column(scan.field("column_key"))
-        .frame(scan.field("timestamp"))
-        .rows([GridAxisEntry {
-            key: "sensor".into(),
-            label: "Sensor".into(),
-            order: 0,
-            group: None,
-        }])
-        .columns([GridAxisEntry {
-            key: "site".into(),
-            label: "Site".into(),
-            order: 0,
-            group: None,
-        }])
-        .reduce(Reduction::Max)
-        .label("Sensor Grid");
-    assert!(grid.message.grid.as_ref().unwrap().frame.is_some());
-    let document = Document::new("Scan").section(Section::new("Map").plot(surface).plot(grid));
-    assert_eq!(Document::decode(document.encode_to_vec().as_slice()).unwrap(), document);
-    let variants = [
-        builders::Plot::bar(scan.field("value"))
-            .x(scan.field("category"))
-            .series_by(scan.field("group"))
-            .arrangement(BarArrangement::Grouped),
-        builders::Plot::bar(scan.field("value"))
-            .x(scan.field("category"))
-            .series_by(scan.field("group"))
-            .arrangement(BarArrangement::Stacked),
-        builders::Plot::bar(scan.field("value")).x(scan.field("category")).pareto(true),
-        builders::Plot::pie(scan.field("value")).x(scan.field("category")).hole(0.5),
-        builders::Plot::xy(scan.field("value")).x(scan.field("position")).interval(XyInterval::Sigma),
-    ];
-    assert_eq!(variants[0].message.arrangement, Some(BarArrangement::Grouped as i32));
-    assert_eq!(variants[1].message.arrangement, Some(BarArrangement::Stacked as i32));
-    assert!(variants[2].message.pareto);
-    assert_eq!(variants[3].message.hole, Some(0.5));
-    assert_eq!(variants[4].message.interval, Some(XyInterval::Sigma as i32));
-    assert_eq!(
-        builders::Plot::contour(scan.field("value")).id("stable").label("Temperature Map").message.metadata.as_ref().unwrap().identifier,
-        "stable"
+    let entry = |key: &str, label: &str| GridAxisEntry {
+        key: key.into(),
+        label: label.into(),
+        order: 0,
+        group: None,
+    };
+    let grid = documents::GridChart {
+        label: "Sensor Grid".into(),
+        traces: vec![documents::Trace::new(scan.field("value"))],
+        reduction: Some(Reduction::Max),
+        grid: Some(documents::Grid {
+            row: Some(scan.field("row_key")),
+            column: Some(scan.field("column_key")),
+            frame: Some(scan.field("timestamp")),
+            rows: vec![entry("sensor", "Sensor")],
+            columns: vec![entry("site", "Site")],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let map = documents::Section {
+        cards: vec![surface.into(), grid.into()],
+        ..documents::Section::new("Map")
+    };
+    let document = model::Document::from(documents::Document {
+        sections: vec![map],
+        ..documents::Document::new("Scan")
+    });
+    assert!(
+        document.sections[0].cards[1]
+            .body
+            .as_ref()
+            .is_some_and(|body| matches!(body, card::Body::Plot(plot) if plot.grid.as_ref().unwrap().frame.is_some()))
     );
-    let section = Section::default().plot(builders::Plot::contour(scan.field("temperature").scale(2.0)).id("stable"));
-    let metadata = section.cards[0].metadata.as_ref().unwrap();
-    assert_eq!(metadata.identifier, "stable");
-    assert_eq!(metadata.label, "temperature");
+    assert_eq!(model::Document::decode(document.encode_to_vec().as_slice()).unwrap(), document);
+    let categories = || documents::Bar {
+        x: Some(scan.field("category")),
+        traces: vec![documents::Trace::new(scan.field("value"))],
+        ..Default::default()
+    };
+    let grouped = documents::Bar {
+        series_by: Some(scan.field("group")),
+        arrangement: Some(BarArrangement::Grouped),
+        ..categories()
+    };
+    let stacked = documents::Bar {
+        arrangement: Some(BarArrangement::Stacked),
+        ..grouped.clone()
+    };
+    let pareto = documents::Bar { pareto: true, ..categories() };
+    let pie = documents::Pie {
+        x: Some(scan.field("category")),
+        traces: vec![documents::Trace::new(scan.field("value"))],
+        hole: Some(0.5),
+        ..Default::default()
+    };
+    let sigma = documents::Xy {
+        x: Some(scan.field("position")),
+        traces: vec![documents::Trace::new(scan.field("value"))],
+        interval: Some(XyInterval::Sigma),
+        ..Default::default()
+    };
+    assert_eq!(model::Plot::from(grouped).arrangement, Some(BarArrangement::Grouped as i32));
+    assert_eq!(model::Plot::from(stacked).arrangement, Some(BarArrangement::Stacked as i32));
+    assert!(model::Plot::from(pareto).pareto);
+    assert_eq!(model::Plot::from(pie).hole, Some(0.5));
+    assert_eq!(model::Plot::from(sigma).interval, Some(XyInterval::Sigma as i32));
+    let stable = documents::Contour {
+        id: "stable".into(),
+        traces: vec![documents::Trace {
+            z: Some(scan.field("temperature").scale(2.0)),
+            ..Default::default()
+        }],
+        columns: Some(6),
+        ..Default::default()
+    };
+    let card = model::Card::from(stable);
+    let metadata = card.metadata.as_ref().unwrap();
+    assert_eq!((metadata.identifier.as_str(), metadata.label.as_str()), ("stable", "temperature"));
+    assert_eq!(card.layout.unwrap().columns, 6);
 }
 
 #[test]
@@ -422,9 +461,13 @@ fn lifecycle_bindings_share_payloads_without_sharing_identity_or_policy() {
 fn heat_strip_builder_roundtrips_and_request_shape_refuses_invalid_options() {
     let source = FieldReference::new("scan");
     for reduction in [Reduction::Last, Reduction::Max, Reduction::Mean, Reduction::Count] {
-        let plot =
-            builders::Plot::heat_strip(source.field("value")).cells(source.field("cell")).facet(source.field("facet")).reduce(reduction);
-        let model = plot.message;
+        let model = model::Plot::from(documents::HeatStrip {
+            traces: vec![documents::Trace::new(source.field("value"))],
+            cells: Some(source.field("cell")),
+            facet: Some(source.field("facet")),
+            reduction: Some(reduction),
+            ..Default::default()
+        });
         assert_eq!(dokime_protocol::model::Plot::decode(model.encode_to_vec().as_slice()).unwrap(), model);
         let mut request = dokime_protocol::host::plots::PlotRequest {
             plot_type: model.kind,
@@ -443,5 +486,5 @@ fn heat_strip_builder_roundtrips_and_request_shape_refuses_invalid_options() {
         request.cell_expression = None;
         assert!(request.validate_heat_strip().is_err());
     }
-    assert_eq!(builders::Plot::heat_strip(source.field("value")).message.reduction, Some(Reduction::Last as i32));
+    assert_eq!(model::Plot::from(documents::HeatStrip::default()).reduction, Some(Reduction::Last as i32));
 }

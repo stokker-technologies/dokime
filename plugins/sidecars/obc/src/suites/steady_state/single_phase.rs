@@ -26,9 +26,10 @@ use crate::prompts::inspection::{CHECK, inspect};
 use crate::records::charger::{self, Completed, Started};
 use crate::streams::measurement;
 use crate::suites::{self, parameters, read_supply, supply, timing};
+use dokime::documents::Document;
 use dokime::plugin::{Criterion, Step, Template};
 use dokime::templates::Context;
-use dokime::{Document, Error, Parameter, Result, Value, value};
+use dokime::{Error, Parameter, Result, Value, value};
 
 /* === Constants === */
 

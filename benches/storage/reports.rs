@@ -48,7 +48,7 @@ use tracing_subscriber::{Layer, layer::Context, registry::LookupSpan};
 // Local Imports
 use super::{aggregate, boundary, publication, report};
 use dokime_client_internal::ExecutionOutcome;
-use dokime_protocol::builders::Plot;
+use dokime_protocol::documents::{HeatStrip, Histogram, TimeSeries, Trace};
 use dokime_protocol::host::documents_client::DocumentsClient;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence_client::EvidenceClient;
@@ -552,7 +552,15 @@ pub(super) async fn capture(store: &Store, seconds: Range<usize>) -> usize {
 
 /// The Typical Execution's Document: Summary, Records, Telemetry Series and Histogram, Wi-Fi and Status Plots.
 pub(super) fn document() -> Document {
-    let series = |stream: &str| plot(format!("{stream}.series"), Plot::time_series(FieldReference::new(stream).field("value")));
+    let series = |stream: &str| {
+        plot(
+            format!("{stream}.series"),
+            TimeSeries {
+                traces: vec![Trace::new(FieldReference::new(stream).field("value"))],
+                ..Default::default()
+            },
+        )
+    };
     let tiles = [Aggregate::Count, Aggregate::Min, Aggregate::Max, Aggregate::Mean, Aggregate::Rms]
         .into_iter()
         .map(|kind| SummaryTile {
@@ -577,7 +585,13 @@ pub(super) fn document() -> Document {
                 "telemetry",
                 (0..TELEMETRY)
                     .map(|index| series(&format!("telemetry.{index}")))
-                    .chain([plot("telemetry.histogram".into(), Plot::histogram(FieldReference::new("telemetry.0").field("value")))])
+                    .chain([plot(
+                        "telemetry.histogram".into(),
+                        Histogram {
+                            x: Some(FieldReference::new("telemetry.0").field("value")),
+                            ..Default::default()
+                        },
+                    )])
                     .collect(),
             ),
             section(
@@ -585,10 +599,26 @@ pub(super) fn document() -> Document {
                 vec![
                     plot(
                         "wifi.channels".into(),
-                        Plot::heat_strip(FieldReference::new("wifi").field("rssi_dbm")).cells(FieldReference::new("wifi").field("channel")),
+                        HeatStrip {
+                            cells: Some(FieldReference::new("wifi").field("channel")),
+                            traces: vec![Trace::new(FieldReference::new("wifi").field("rssi_dbm"))],
+                            ..Default::default()
+                        },
                     ),
-                    plot("wifi.histogram".into(), Plot::histogram(FieldReference::new("wifi").field("rssi_dbm"))),
-                    plot("wifi.series".into(), Plot::time_series(FieldReference::new("wifi").field("rssi_dbm"))),
+                    plot(
+                        "wifi.histogram".into(),
+                        Histogram {
+                            x: Some(FieldReference::new("wifi").field("rssi_dbm")),
+                            ..Default::default()
+                        },
+                    ),
+                    plot(
+                        "wifi.series".into(),
+                        TimeSeries {
+                            traces: vec![Trace::new(FieldReference::new("wifi").field("rssi_dbm"))],
+                            ..Default::default()
+                        },
+                    ),
                 ],
             ),
             section("status", (0..STATUS).map(|index| series(&format!("status.{index}"))).collect()),
@@ -755,8 +785,8 @@ pub(super) fn section(identifier: &str, cards: Vec<Card>) -> Section {
     }
 }
 
-pub(super) fn plot(identifier: String, plot: Plot) -> Card {
-    card(identifier, Body::Plot(plot.message))
+pub(super) fn plot(identifier: String, plot: impl Into<dokime_protocol::model::Plot>) -> Card {
+    card(identifier, Body::Plot(plot.into()))
 }
 
 /* === Tests === */

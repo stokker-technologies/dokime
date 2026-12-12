@@ -16,8 +16,32 @@ The [Rust SDK](../../../docs/sdks/rust.md), [Python SDK](../../../sdk/python/REA
 [C# SDK](../../../docs/sdks/csharp.md) and [C++ SDK](../../../docs/sdks/cpp.md) own
 language examples. Generate projects with `dokime new <path> --lang <language>`.
 Use explicit invocation scope and operation visibility, pure materialization,
-execution-local resources and required cleanup. Query/document builders retain
+execution-local resources and required cleanup. Query and document values retain
 protocol values; supported variants are documented in the execution-host guide.
+
+## API Style
+
+Riccardo's blanket rule for every SDK and public API: composition, never nesting.
+
+- Define each value (trace, plot, card, section, document) as a standalone variable
+  with a constructor or initializer that takes named fields, then pass it into the
+  value that holds it. Collections are passed in as lists.
+- Never write fluent setter chains or builders nested inside one another.
+- Offer exactly one way to write each thing; never add a chained form beside the
+  composed one.
+- Methods that derive a new value from an existing one, such as expression
+  transforms (`.mean()`, `.scale(2)`, `.at("status")`), are fine. Methods that fill
+  in a value under construction are not.
+
+```python
+# Avoid: nested, chained builders
+Section("Supply").plot(time_series(voltage).trace(Trace(current).axis(TraceAxis.RIGHT)).label("Supply Rails"))
+
+# Prefer: standalone values, then compose them
+current = Trace(PSU.field("output_current"), axis=TraceAxis.RIGHT)
+rails = TimeSeries("Supply Rails", traces=[Trace(voltage), current])
+supply = Section("Supply", cards=[rails])
+```
 
 ## Rust
 
@@ -73,7 +97,7 @@ state, model clock and locks private behind top-level device interfaces; cleanup
 powers down and the execution's resource store releases the instance. A manual
 charger used by public operations may be plugin-lived and uses plugin stop cleanup.
 
-Compose builder values by value, with no authoring macros or plugin-local catalog
+Compose values by value, with no authoring macros or plugin-local catalog
 shorthands. The SDK's protocol-backed values preserve typed lists, Cartesian
 sweeps and exact unsigned integers:
 
@@ -83,9 +107,23 @@ let voltage = Parameter::number("ac_voltage_v", "AC RMS Voltage")
 let samples = Parameter::count("samples", "Samples").default(100_u64);
 let loads = Parameter::sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
 let ladder = Parameter::numbers("steps", "Steps", [100.0, 50.0]).items(1..=16);
-let plot = Plot::line("voltage", "AC Voltage").unit("V");
-let card = Card::plot(plot).columns(6);
-let records = Card::records("records");
+```
+
+Documents are plain structs in `dokime::documents`, composed with struct literals:
+
+```rust
+use dokime::documents::{Document, Records, Section, TimeSeries, Trace, TraceAxis};
+
+let current = Trace { axis: TraceAxis::Right, ..Trace::new(current) };
+let rails = TimeSeries {
+    label: "Supply Rails".into(),
+    unit: "V".into(),
+    columns: Some(6),
+    traces: vec![Trace::new(voltage), current],
+    ..Default::default()
+};
+let supply = Section { cards: vec![rails.into(), Records::default().into()], ..Section::new("Supply") };
+let document = Document { sections: vec![supply], ..Document::new("Load Test") };
 ```
 
 Pass a parameter builder directly to `Template::parameter`, or use `.build()` for
@@ -132,7 +170,9 @@ class LoadTestTemplate(TestTemplate):
 cases. A custom `@materialize` handler receives the same `Parameters` instance. List
 every template record in the plugin's `records` too. Plugin start refuses a
 `Parameter`, `Record`, `Stream` or observer class declared on the template body.
-Documents use `time_series`, `plot_card` and `records_card` from the same module.
+Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),
+`Summary`, `Records`, `Section` and `Document` from the same module, as in the
+API Style example above; `Section(cards=[...])` takes plots and cards directly.
 Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
 `Request[Reply]` names its reply model and `Request[None]` replies with nothing. A
 handler annotates its `Request` class and returns that reply. Call the plugin's own
@@ -144,17 +184,18 @@ Do not redirect Python environments or require context managers.
 
 ## C#
 
-Use `Dokime.Plugins.Parameters`, `Dokime.Plugins.Plots` and `Cards`. Qualify names
-when they collide with generated service names. Builders return canonical messages
-accepted by templates; no generated protocol source is hand-edited.
+Use `Dokime.Plugins.Parameters` and `Dokime.Documents`. Qualify names when they
+collide with generated service names. Document values are records with init
+properties that convert to canonical messages accepted by templates; no generated
+protocol source is hand-edited.
 
 ```csharp
 var voltage = Parameters.Number("ac_voltage_v", "AC RMS Voltage")
     .WithUnit("V").WithDefault(230.0).Range(0.0, 300.0);
 var loads = Parameters.Sweep("load_ohm", "Load Resistance", new[] { 80.0, 100.0 });
-var plot = Dokime.Plugins.Plots.Line("voltage", "AC Voltage").WithUnit("V");
-var card = Cards.Plot(plot).Columns(6);
-var records = Cards.Records("records");
+var current = new Trace(supplyCurrent) { Axis = TraceAxis.Right };
+var rails = new TimeSeries("Supply Rails") { Unit = "V", Columns = 6, Traces = [new Trace(supplyVoltage), current] };
+var supply = new Section("Supply") { Cards = [rails, new Records()] };
 ```
 
 `Count`, `Flag`, `Numbers` and `Items` preserve their Rust meanings. Use `ulong`
@@ -163,17 +204,20 @@ plugin operations own only plugin-lived resources.
 
 ## C++
 
-Include `dokime/dokime.hpp`; compose values in `dokime::authoring`. Pass built
-parameter messages to the template definition and plot/card values to documents.
+Include `dokime/dokime.hpp`. Parameters live in `dokime::authoring`; document
+values are aggregates in `dokime::documents`, written with designated initializers
+and converted to canonical messages. Pass built parameter messages to the template
+definition and `dokime::documents::Document` values to its documents.
 Keep execution benches behind their device interface and explicit cleanup.
 
 ```cpp
 auto voltage = dokime::authoring::Parameter::number("ac_voltage_v", "AC RMS Voltage")
     .unit("V").default_value(230.0).range(0.0, 300.0).build();
 auto loads = dokime::authoring::Parameter::sweep("load_ohm", "Load Resistance", {80.0, 100.0}).build();
-auto plot = dokime::authoring::Plot::line("voltage", "AC Voltage").unit("V");
-auto card = dokime::authoring::plot_card(plot, 6);
-auto records = dokime::authoring::records_card("records");
+using namespace dokime::documents;
+const auto current = Trace{.y = supply_current, .axis = dokime::TRACE_AXIS_RIGHT};
+const TimeSeries rails{.label = "Supply Rails", .traces = {Trace{.y = supply_voltage}, current}, .unit = "V", .columns = 6};
+const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 
 `count`, `flag`, `numbers` and `items` mirror the other SDKs. Use `std::uint64_t`
