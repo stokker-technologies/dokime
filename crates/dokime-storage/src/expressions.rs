@@ -210,7 +210,7 @@ impl Store {
         for ((other, field), fields) in sources {
             let fields = fields.into_iter().collect::<Vec<_>>();
             let right = match field.as_deref() {
-                // A Stream Sampled at Records Is Sought at Each Base Instant, Never Read Through Its History.
+                // A Stream Sampled at Records Is Read Only From the First Base Instant's Row Through the Last.
                 Some(present) => self.sampled_table(cut, &other, &base, selection.through, &fields, present)?,
                 None => self.windowed_table(cut, &other, selection, &fields)?,
             };
@@ -366,38 +366,20 @@ impl Store {
         while let Some(batch) = reader.next(&mut || Ok(()))? {
             instants.extend(storage_column::<TimestampNanosecondArray>(&batch, "source_time")?.values().iter().copied());
         }
+        let instants = instants.into_iter().collect::<Vec<_>>();
+        let selection = BatchSelection {
+            execution: &cut.execution.identifier,
+            stream: &source.1,
+            after: 0,
+            through,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+        };
+        let rows = self.rows_at(selection, fields, &instants, &|batch, row| {
+            Ok(!matches!(present.value(batch, row)?, ScalarValue::Missing | ScalarValue::Null))
+        })?;
         let mut writer = None;
-        let mut previous = None;
-        for instant in instants {
-            let mut found = None::<(i64, u64, RecordBatch)>;
-            let selection = BatchSelection {
-                execution: &cut.execution.identifier,
-                stream: &source.1,
-                after: 0,
-                through,
-                start_ns: i64::MIN,
-                end_ns: instant,
-            };
-            self.ordered_batches(selection, fields, true, |batch| {
-                let times = storage_column::<TimestampNanosecondArray>(&batch, "source_time")?;
-                let positions = storage_column::<UInt64Array>(&batch, "position")?;
-                for row in 0..batch.num_rows() {
-                    let key = (times.value(row), positions.value(row));
-                    if found.as_ref().is_some_and(|(time, position, _)| key <= (*time, *position))
-                        || matches!(present.value(&batch, row)?, ScalarValue::Missing | ScalarValue::Null)
-                    {
-                        continue;
-                    }
-                    found = Some((key.0, key.1, batch.slice(row, 1)));
-                }
-                // Only a Chunk Reaching the Row Found Can Hold a Later One.
-                Ok(found.as_ref().map_or(i64::MIN, |(time, ..)| *time))
-            })?;
-            // Later Instants Sampling the Same Row Share It.
-            let Some((time, position, row)) = found else { continue };
-            if previous.replace((time, position)) == Some((time, position)) {
-                continue;
-            }
+        for row in rows {
             if writer.is_none() {
                 writer = Some(TableWriter::new(row.schema())?);
             }

@@ -154,14 +154,18 @@ impl Previews {
             ),
         };
         let mut query =
-            connection.prepare_cached("SELECT id,last FROM arrow_chunks WHERE file=?1 AND first>?2 ORDER BY first").map_err(db)?;
+            connection.prepare_cached("SELECT id,last FROM arrow_chunks WHERE file=?1 AND last>?2 ORDER BY first").map_err(db)?;
         let chunks = query
             .query_map(params![file, integer(through)?], |row| Ok((row.get::<_, i64>(0)?, unsigned(row, 1)?)))
             .map_err(db)?
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(db)?;
         for (chunk, end) in chunks {
+            // A Merged Chunk Can Begin Before the Saved Previews End; Only Its Later Rows Extend Them.
             let batch = super::columns::read_samples(connection, root, chunk)?;
+            let positions = super::columns::sample_positions(&batch)?;
+            let skip = positions.values().iter().take_while(|position| **position <= through).count();
+            let batch = batch.slice(skip, batch.num_rows() - skip);
             running.extend(&self.history, self.settings, &batch, end)?;
             running.unsaved += batch.num_rows();
         }

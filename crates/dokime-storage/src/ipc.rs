@@ -264,6 +264,20 @@ impl Write for HashedFile {
     }
 }
 
+impl Encoded {
+    /// The Message Bytes and Their Index When They Are Kept Apart From Any File, Starting at Offset Zero.
+    pub(crate) fn inline(self) -> (BatchIndex, Vec<u8>) {
+        let index = BatchIndex {
+            offset: 0,
+            metadata_bytes: self.metadata_bytes,
+            body_bytes: self.body_bytes,
+            rows: self.rows,
+            sha256: self.sha256,
+        };
+        (index, self.bytes)
+    }
+}
+
 /* === Public Functions === */
 
 /// Encode One Batch of the Given Schema as a Compressed Record Batch Message.

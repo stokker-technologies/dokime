@@ -25,7 +25,7 @@ use std::{
 };
 
 // Third Party Imports
-use arrow_array::{Array, RecordBatch, StructArray, UInt64Array};
+use arrow_array::{Array, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array};
 use arrow_schema::{DataType, SchemaRef};
 use harmos_domain::model::storage::query::scalar::ScalarValue;
 use harmos_domain::model::storage::query::transform::filter::{Clause, Compare, Condition, Filter, Term};
@@ -53,6 +53,9 @@ const TICK: i128 = 100;
 
 /// Source Time a Latest-First Read Before an End Covers in Its First Window; Each Earlier Window Doubles It.
 const LATEST_SECONDS: i64 = 1_000_000_000;
+
+/// Rows per Instant a Forward Pass May Read Before Instants Are Sought One by One Instead.
+const SAMPLED_ROWS: usize = 1024;
 
 /* === Macros === */
 
@@ -188,6 +191,78 @@ impl Store {
             }
             (end, width) = (start - 1, width.saturating_mul(2));
         }
+    }
+    /// The Latest Present Row at or Before Each Ascending Instant, as One-Row Batches With Repeats Dropped.
+    ///
+    /// One Snapshot Serves Every Instant: the First Is Sought Back From It, Then One Forward Pass Through the Last
+    /// Answers the Rest Unless It Outgrows a Seek per Instant.
+    pub(crate) fn rows_at(
+        &self, selection: BatchSelection<'_>, columns: &[String], instants: &[i64], present: &dyn Fn(&RecordBatch, usize) -> Result<bool>,
+    ) -> Result<Vec<RecordBatch>> {
+        type Found = Option<(i64, u64, RecordBatch)>;
+        let (Some(&first), Some(&last)) = (instants.first(), instants.last()) else { return Ok(Vec::new()) };
+        let Some(stream) = self.stream_read(BatchSelection { end_ns: last, ..selection }, columns)? else { return Ok(Vec::new()) };
+        let mut offer = |found: &mut Found, batch: &RecordBatch, row: usize, times: &TimestampNanosecondArray| -> Result<()> {
+            let key = (times.value(row), positions(batch)?.value(row));
+            if found.as_ref().is_none_or(|(time, position, _)| key > (*time, *position)) && present(batch, row)? {
+                *found = Some((key.0, key.1, batch.slice(row, 1)));
+            }
+            Ok(())
+        };
+        let seek = |instant: i64, offer: &mut dyn FnMut(&mut Found, &RecordBatch, usize, &TimestampNanosecondArray) -> Result<()>| {
+            let mut found = None;
+            let (mut end, mut width) = (instant, LATEST_SECONDS);
+            loop {
+                let start = end.saturating_sub(width).max(stream.start_ns);
+                self.window(&stream, selection.after, stream.through, (start, end), &mut |batch| {
+                    let times = source_times(&batch)?;
+                    for row in 0..batch.num_rows() {
+                        offer(&mut found, &batch, row, times)?;
+                    }
+                    Ok(true)
+                })?;
+                // A Row Found in This Window Is Later Than Any Earlier Window Holds.
+                if found.is_some() || start == stream.start_ns {
+                    return Ok::<_, Error>(found);
+                }
+                (end, width) = (start - 1, width.saturating_mul(2));
+            }
+        };
+        let mut found = vec![None; instants.len()];
+        found[0] = seek(first, &mut offer)?;
+        let floor = found[0].as_ref().map_or(stream.start_ns, |(time, ..)| *time);
+        let (mut rows, budget) = (0usize, instants.len().saturating_mul(SAMPLED_ROWS));
+        self.window(&stream, selection.after, stream.through, (floor, last), &mut |batch| {
+            rows += batch.num_rows();
+            if rows > budget {
+                return Ok(false);
+            }
+            let times = source_times(&batch)?;
+            for row in 0..batch.num_rows() {
+                // Each Row Answers the First Instant at or After It, and Through It Every Later One.
+                let index = instants.partition_point(|instant| *instant < times.value(row));
+                offer(&mut found[index], &batch, row, times)?;
+            }
+            Ok(true)
+        })?;
+        if rows > budget {
+            for (index, instant) in instants.iter().enumerate().skip(1) {
+                found[index] = seek(*instant, &mut offer)?;
+            }
+        }
+        let mut sampled = Vec::<RecordBatch>::new();
+        let mut previous: Option<(i64, u64)> = None;
+        for index in 0..found.len() {
+            if index > 0 && found[index - 1].as_ref().map(|(t, p, _)| (*t, *p)) > found[index].as_ref().map(|(t, p, _)| (*t, *p)) {
+                found[index] = found[index - 1].clone();
+            }
+            // Later Instants Sampling the Same Row Share It.
+            let Some((time, position, row)) = &found[index] else { continue };
+            if previous.replace((*time, *position)) != Some((*time, *position)) {
+                sampled.push(row.clone());
+            }
+        }
+        Ok(sampled)
     }
     pub(crate) fn check_read(&self) -> Result<()> {
         if self.cancelled.as_ref().is_some_and(|flag| flag.load(Ordering::Acquire)) {
@@ -355,6 +430,15 @@ impl Store {
 
 /* === Private Functions === */
 
+fn source_times(batch: &RecordBatch) -> Result<&TimestampNanosecondArray> {
+    batch
+        .column(0)
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .and_then(|storage| storage.column_by_name("source_time"))
+        .and_then(|times| times.as_any().downcast_ref::<TimestampNanosecondArray>())
+        .ok_or(Error::Corrupt("sample metadata layout differs"))
+}
 fn positions(batch: &RecordBatch) -> Result<&UInt64Array> {
     batch
         .column(0)

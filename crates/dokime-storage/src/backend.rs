@@ -158,6 +158,8 @@ struct State {
     catalog: ObjectCatalog,
     clock: Execution,
     recovery_closed: bool,
+    /// The Floor Below Which Projection Cuts Were Last Pruned.
+    pruned: u64,
     shared: Arc<Shared>,
     /// Stream Chunk Files; Only the Writer Appends, Readers Use Their Location.
     streams: streams::Files,
@@ -250,6 +252,7 @@ impl Backend {
                     catalog: ObjectCatalog::new(),
                     clock: writer.clock.clone(),
                     recovery_closed: false,
+                    pruned: 0,
                     shared: writer.shared.clone(),
                     streams: streams::Files::new(path, writer.history.clone(), writer.settings),
                 }))
@@ -296,6 +299,7 @@ impl Backend {
                 catalog: ObjectCatalog::new(),
                 clock,
                 recovery_closed: false,
+                pruned: 0,
                 shared: Arc::default(),
             })),
             readers: Arc::new([]),
@@ -892,6 +896,7 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS storage_sample_appends(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,digest BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_sample_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS storage_sample_source ON storage_sample_ranges(schema_key,first,last);
+            CREATE INDEX IF NOT EXISTS storage_sample_scope ON storage_sample_ranges(scope,last);
             CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
             CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
             CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
@@ -901,7 +906,7 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS storage_stream_files(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, scope TEXT, end INTEGER NOT NULL, hash BLOB NOT NULL, UNIQUE(source,scope));
             CREATE INDEX IF NOT EXISTS storage_stream_scope ON storage_stream_files(scope);
-            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id), start_ns INTEGER, end_ns INTEGER);
+            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id), start_ns INTEGER, end_ns INTEGER, data BLOB, level INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
             CREATE INDEX IF NOT EXISTS arrow_file ON arrow_chunks(file,first);
             CREATE INDEX IF NOT EXISTS arrow_file_end ON arrow_chunks(file,end_ns,first);

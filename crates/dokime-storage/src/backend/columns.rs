@@ -19,14 +19,19 @@ use std::{collections::BTreeSet, io::Cursor, result};
 // Third Party Imports
 use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StringArray, TimestampNanosecondArray, UInt64Array};
 use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
+use arrow_schema::SchemaRef;
 use harmos_query::columnar::{self, ColumnKind, ColumnSource, ScanEvidence};
 use rusqlite::{Connection, params};
+use sha2::{Digest, Sha256};
 
 // Local Imports
 use super::*;
 use crate::ipc::{BatchIndex, Projection};
 
 /* === Constants === */
+
+/// How Many Waiting Chunks of One Level Merge Into One.
+const TIER: usize = 8;
 
 /* === Macros === */
 
@@ -80,7 +85,19 @@ pub(super) fn store(
         }
     }
     pending.push(first..batch.num_rows());
-    pending.reverse();
+    for range in pending {
+        for part in split(&batch.slice(range.start, range.len()), settings)? {
+            store_chunk(connection, files, source, &part, settings)?;
+        }
+    }
+    Ok(())
+}
+
+/// Split One Scope's Rows Into Parts Within the Chunk Row and Byte Limits.
+fn split(batch: &RecordBatch, settings: BackendSettings) -> Result<Vec<RecordBatch>> {
+    let mut parts = Vec::new();
+    let mut pending = Vec::new();
+    pending.push(0..batch.num_rows());
     while let Some(range) = pending.pop() {
         let mut part = batch.slice(range.start, range.len());
         if part.get_array_memory_size() > settings.chunk_bytes.get() {
@@ -96,45 +113,111 @@ pub(super) fn store(
             pending.push(range.start..middle);
             continue;
         }
-        store_chunk(connection, files, source, &part)?;
+        parts.push(part);
     }
-    Ok(())
+    Ok(parts)
 }
 
-fn store_chunk(connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
+/// Store One Part: a Full Part Goes to Its Stream File, and a Smaller One Waits in the Catalog, Where Equal Small Parts
+/// Merge Into Larger Ones Until a Merge Fills a Chunk, Which Then Goes to the File. Each Write Then Leaves Few Chunks.
+fn store_chunk(
+    connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, batch: &RecordBatch, settings: BackendSettings,
+) -> Result<()> {
     let flat = columnar::flatten(batch)?;
-    let positions = positions(&flat)?;
-    // The Catalog Keeps Each Distinct Arrow Schema Once; Chunk Bytes Go to the Stream's File in This Scope.
-    let schema = ipc(&RecordBatch::new_empty(batch.schema()))?;
-    connection.execute("INSERT OR IGNORE INTO arrow_schemas(data) VALUES(?1)", [&schema]).map_err(db)?;
-    let schema: i64 = connection.query_row("SELECT id FROM arrow_schemas WHERE data=?1", [&schema], |row| row.get(0)).map_err(db)?;
+    let last = positions(&flat)?.value(batch.num_rows() - 1);
     let scope = flat
         .column_by_name("_storage.scope")
         .and_then(|column| column.as_any().downcast_ref::<StringArray>())
         .and_then(|scopes| (!scopes.is_null(0)).then(|| scopes.value(0).to_owned()));
-    let (file, block) = files.append(connection, &text(source)?, scope.as_deref(), batch.schema(), batch)?;
-    let last = positions.value(batch.num_rows() - 1);
-    // Sample Chunks Advance Their File's Previews Before They Join the Catalog.
+    let file = files.file(connection, &text(source)?, scope.as_deref(), batch.schema())?;
+    // Sample Writes Advance Their File's Previews Before They Join the Catalog.
     if source.schema.id.as_str().starts_with(crate::telemetry::layout::PREFIX) {
         files.advance_previews(connection, file, batch, last)?;
     }
+    super::index::maintain(connection, source, &flat)?;
+    if batch.num_rows() >= settings.chunk_rows.get() {
+        return insert(connection, files, source, file, scope.as_deref(), batch, None);
+    }
+    insert(connection, files, source, file, scope.as_deref(), batch, Some(0))?;
+    merge(connection, files, source, file, scope.as_deref(), settings)
+}
+
+/// Merge the File's Last [`TIER`] Waiting Chunks While They Share a Schema and a Level: Writes Wait at Level 0, and a
+/// Merge of One Level Waits at the Next, So Each Row Is Rewritten Once per Level.
+fn merge(
+    connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, file: i64, scope: Option<&str>,
+    settings: BackendSettings,
+) -> Result<()> {
+    loop {
+        let tail = connection
+            .prepare_cached("SELECT id,level,schema,data IS NOT NULL FROM arrow_chunks WHERE file=?1 ORDER BY first DESC LIMIT ?2")
+            .map_err(db)?
+            .query_map(params![file, TIER as i64], |row| {
+                Ok((row.get::<_, i64>(0)?, unsigned(row, 1)?, row.get::<_, i64>(2)?, row.get::<_, bool>(3)?))
+            })
+            .map_err(db)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        if tail.len() < TIER || tail.iter().any(|(_, level, schema, inline)| !inline || *schema != tail[0].2 || *level != tail[0].1) {
+            return Ok(());
+        }
+        let batches =
+            tail.iter().rev().map(|(chunk, ..)| load(connection, files.root(), *chunk, whole, usize::MAX)).collect::<Result<Vec<_>>>()?;
+        let merged = arrow_select::concat::concat_batches(&batches[0].schema(), &batches)
+            .map_err(|source| Error::backend("Merge Arrow Chunks", BackendFailure::Corrupt, source))?;
+        for (chunk, ..) in &tail {
+            connection.execute("DELETE FROM arrow_columns WHERE chunk=?1", [chunk]).map_err(db)?;
+            connection.execute("DELETE FROM arrow_chunks WHERE id=?1", [chunk]).map_err(db)?;
+        }
+        if merged.num_rows() < settings.chunk_rows.get() && merged.get_array_memory_size() <= settings.chunk_bytes.get() {
+            insert(connection, files, source, file, scope, &merged, Some(tail[0].1 + 1))?;
+            continue;
+        }
+        for part in split(&merged, settings)? {
+            insert(connection, files, source, file, scope, &part, None)?;
+        }
+        return Ok(());
+    }
+}
+
+/// Catalog One Chunk, Kept in Its Stream File or, While It Waits to Merge at a Level, in the Catalog Row Itself.
+fn insert(
+    connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, file: i64, scope: Option<&str>, batch: &RecordBatch,
+    level: Option<u64>,
+) -> Result<()> {
+    let flat = columnar::flatten(batch)?;
+    let positions = positions(&flat)?;
+    // The Catalog Keeps Each Distinct Arrow Schema Once.
+    let schema = ipc(&RecordBatch::new_empty(batch.schema()))?;
+    connection.execute("INSERT OR IGNORE INTO arrow_schemas(data) VALUES(?1)", [&schema]).map_err(db)?;
+    let schema: i64 = connection.query_row("SELECT id FROM arrow_schemas WHERE data=?1", [&schema], |row| row.get(0)).map_err(db)?;
+    let (block, data) = if level.is_some() {
+        let (block, data) = crate::ipc::encode(&batch.schema(), batch).map_err(product)?.inline();
+        (block, Some(data))
+    } else {
+        let (stored, block) = files.append(connection, &text(source)?, scope, batch.schema(), batch)?;
+        debug_assert_eq!(stored, file);
+        (block, None)
+    };
     let times = flat
         .column_by_name("_storage.source_time")
         .and_then(|column| column.as_any().downcast_ref::<TimestampNanosecondArray>())
         .map_or((None, None), |times| (times.iter().flatten().min(), times.iter().flatten().max()));
     connection
         .execute(
-            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,file,start_ns,end_ns) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            "INSERT INTO arrow_chunks(source,first,last,rows,schema,block,file,start_ns,end_ns,data,level) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
                 text(source)?,
                 integer(positions.value(0))?,
-                integer(last)?,
+                integer(positions.value(batch.num_rows() - 1))?,
                 batch.num_rows() as i64,
                 schema,
                 encode(&block)?,
                 file,
                 times.0,
-                times.1
+                times.1,
+                data,
+                integer(level.unwrap_or_default())?
             ],
         )
         .map_err(db)?;
@@ -162,35 +245,59 @@ fn store_chunk(connection: &Connection, files: &mut super::streams::Files, sourc
             )
             .map_err(db)?;
     }
-    super::index::maintain(connection, source, &flat)?;
     Ok(())
 }
 
-pub(super) fn read_chunk(state: &State, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
-    let (schema, block, file): (Vec<u8>, Vec<u8>, i64) = state
-        .connection
-        .query_row("SELECT s.data,c.block,c.file FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1", [chunk], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
+/// Every Column of a Stored Chunk.
+fn whole(schema: SchemaRef) -> Result<Projection> {
+    let names = |name: &str| match schema.field_with_name(name).map(|field| field.data_type()) {
+        Ok(arrow_schema::DataType::Struct(fields)) => Ok(fields.iter().map(|field| field.name().clone()).collect::<Vec<_>>()),
+        _ => Err(incompatible()),
+    };
+    let (metadata, values) = (names("_storage")?, names("payload")?);
+    Projection::new(schema.clone(), &metadata.iter().map(String::as_str).collect::<Vec<_>>(), &values).map_err(product)
+}
+
+/// Read One Chunk's Projected Columns, From Its Stream File or Its Catalog Row.
+fn load(
+    connection: &Connection, root: &std::path::Path, chunk: i64, select: impl FnOnce(SchemaRef) -> Result<Projection>, maximum: usize,
+) -> Result<RecordBatch> {
+    let (schema, block, file, data): (Vec<u8>, Vec<u8>, i64, Option<Vec<u8>>) = connection
+        .query_row(
+            "SELECT s.data,c.block,c.file,c.data FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1",
+            [chunk],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
         .map_err(db)?;
-    let projection = Projection::new(from_ipc(&schema)?.schema(), metadata, values).map_err(product)?;
-    super::streams::read(state.streams.root(), file, &decode::<BatchIndex>(&block)?, &projection, maximum)
+    let projection = select(from_ipc(&schema)?.schema())?;
+    let index = decode::<BatchIndex>(&block)?;
+    let Some(data) = data else {
+        return super::streams::read(root, file, &index, &projection, maximum);
+    };
+    if Sha256::digest(&data).as_slice() != index.sha256 {
+        return Err(Error::backend(
+            "Read Arrow Chunk",
+            BackendFailure::Corrupt,
+            std::io::Error::other("chunk digest differs from catalog"),
+        ));
+    }
+    crate::ipc::decode_query_buffer(&arrow_buffer::Buffer::from_vec(data), &index, &projection, maximum).map_err(product)
+}
+
+pub(super) fn read_chunk(state: &State, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
+    load(&state.connection, state.streams.root(), chunk, |schema| Projection::new(schema, metadata, values).map_err(product), maximum)
 }
 
 /// Every Metadata Column a Sample Read Needs and Every Payload Field of One Stored Sample Chunk.
 pub(super) fn read_samples(connection: &Connection, root: &std::path::Path, chunk: i64) -> Result<RecordBatch> {
-    let (schema, block, file): (Vec<u8>, Vec<u8>, i64) = connection
-        .query_row("SELECT s.data,c.block,c.file FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1", [chunk], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })
-        .map_err(db)?;
-    let schema = from_ipc(&schema)?.schema();
-    let values = match schema.field_with_name("payload").map(|field| field.data_type()) {
-        Ok(arrow_schema::DataType::Struct(fields)) => fields.iter().map(|field| field.name().clone()).collect::<Vec<_>>(),
-        _ => return Err(incompatible()),
+    let select = |schema: SchemaRef| {
+        let values = match schema.field_with_name("payload").map(|field| field.data_type()) {
+            Ok(arrow_schema::DataType::Struct(fields)) => fields.iter().map(|field| field.name().clone()).collect::<Vec<_>>(),
+            _ => return Err(incompatible()),
+        };
+        Projection::new(schema, &crate::telemetry::layout::METADATA, &values).map_err(product)
     };
-    let projection = Projection::new(schema, &crate::telemetry::layout::METADATA, &values).map_err(product)?;
-    super::streams::read(root, file, &decode::<BatchIndex>(&block)?, &projection, usize::MAX)
+    load(connection, root, chunk, select, usize::MAX)
 }
 
 fn product(source: crate::Error) -> Error {
@@ -341,7 +448,9 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
     let mut indices = Vec::new();
     let visible = compound::visible_positions(&state.connection, &read.source, first, last, snapshot.at.sequence)?;
     for (index, position) in positions(&batch)?.values().iter().enumerate() {
-        if visible.contains(position)
+        // A Merged Chunk Can Hold Rows a Page Before This One Already Returned.
+        if *position > after
+            && visible.contains(position)
             && scope.as_ref().is_none_or(|scope| scopes.is_some_and(|scopes| !scopes.is_null(index) && scopes.value(index) == scope))
         {
             indices.push(index as u64);
@@ -548,6 +657,16 @@ fn successor(prefix: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The Positions of a Nested Sample Chunk.
+pub(super) fn sample_positions(batch: &RecordBatch) -> Result<&UInt64Array> {
+    batch
+        .column_by_name("_storage")
+        .and_then(|array| array.as_any().downcast_ref::<arrow_array::StructArray>())
+        .and_then(|storage| storage.column_by_name("position"))
+        .and_then(|array| array.as_any().downcast_ref::<UInt64Array>())
+        .ok_or_else(|| invalid("native source has no positions"))
 }
 
 fn positions(batch: &RecordBatch) -> Result<&UInt64Array> {

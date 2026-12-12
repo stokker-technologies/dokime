@@ -456,7 +456,8 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
     let tx = state.connection.transaction().map_err(db)?;
     tx.execute(
         "DELETE FROM storage_file_chunks WHERE id IN(SELECT d.id FROM deleted_files d JOIN storage_files f USING(id)
-         WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.generation<d.generation
+         WHERE EXISTS(SELECT 1 FROM storage_file_chunks k WHERE k.id=d.id)
+         AND NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.generation<d.generation
          AND c.position>=json_extract(f.finished,'$.position.sequence') AND (c.scope IS NULL OR c.scope=f.scope)))",
         [],
     )

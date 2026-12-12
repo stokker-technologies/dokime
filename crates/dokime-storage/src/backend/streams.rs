@@ -75,6 +75,11 @@ impl Files {
         self.previews.advance(connection, &self.root, file, batch, last)
     }
 
+    /// The Stream File of a Source in This Scope, Created on First Use.
+    pub(super) fn file(&mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef) -> Result<i64> {
+        self.open(connection, source, scope, schema)
+    }
+
     /// Append One Encoded Batch to Its Source's File in This Scope, Creating the File on First Use.
     ///
     /// The bytes are durable only after [`Files::sync`], which the same transaction runs before it commits.

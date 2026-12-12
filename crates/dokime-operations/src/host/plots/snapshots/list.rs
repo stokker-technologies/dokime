@@ -1084,6 +1084,9 @@ mod tests {
     use dokime_storage::{Evidence, Execution, Sample, StorageSettings, Store, storage_defaults};
     use std::time::Duration;
 
+    /// Stored Chunks One Windowed Read May Decode Whatever the Run Age: Its Window Plus the Unmerged Tail.
+    const DECODE_LIMIT: u64 = 32;
+
     async fn readings(fields: &[(&str, Type)]) -> ((TempDir, dokime_storage::Attached), Store) {
         streams(fields, &["readings"]).await
     }
@@ -1687,9 +1690,8 @@ mod tests {
             work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
-        // Ten Times the History Decodes the Same Stored Chunks: Each Record's Own, Once per Read Pass.
-        assert_eq!(work[0], work[1]);
-        assert_eq!(work[0], 2 * 3, "{work:?}");
+        // Ten Times the History Decodes No More Stored Chunks: Merged Small Chunks Bound Them Whatever the Run Age.
+        assert!(work.iter().all(|work| *work <= DECODE_LIMIT), "{work:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1737,10 +1739,8 @@ mod tests {
             work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
-        // Ten Times the History Decodes Only the Seven Stored Chunks the Window Overlaps, Once per Read
-        // Pass.
-        assert_eq!(work[0], work[1]);
-        assert_eq!(work[0], 2 * 7, "{work:?}");
+        // Ten Times the History Decodes Only the Stored Chunks the Window Overlaps.
+        assert!(work.iter().all(|work| *work <= DECODE_LIMIT), "{work:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1779,7 +1779,7 @@ mod tests {
         }
 
         // Ten Times the History Decodes Only the Stored Chunks Each Window Overlaps.
-        assert_eq!(work[0], work[1]);
+        assert!(work.iter().all(|work| *work <= DECODE_LIMIT), "{work:?}");
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1821,8 +1821,8 @@ mod tests {
             work.push(root.1.work().await.unwrap().decoded_chunks - before);
         }
 
-        // Ten Times the History Reads the Same Blocks: the Join Never Walks the Other Stream's Earlier History.
-        assert_eq!(work[0], work[1]);
+        // Ten Times the History Reads No More Blocks: the Join Never Walks the Other Stream's Earlier History.
+        assert!(work.iter().all(|work| *work <= DECODE_LIMIT), "{work:?}");
     }
 
     #[test]
