@@ -42,6 +42,8 @@ jobs:
       uses: ./.github/actions/cpp-cache
     - name: Install C++ SDK Tools
       run: mise -C sdk/cpp install cmake ninja
+    - name: Stage Protocol Inputs
+      run: uv run --no-sync --project tools/python python -m dokime_tools.build.protocol --inputs-only
     - name: Build the C++ SDK
       run: mise -C sdk/cpp run build -- --preset release
     - name: Package the C++ SDK
