@@ -10,7 +10,8 @@
 /* === Imports === */
 
 import { scaleSequential } from "d3-scale";
-import { interpolateYlOrRd } from "d3-scale-chromatic";
+import { interpolateCividis, interpolateInferno, interpolateViridis, interpolateYlOrRd } from "d3-scale-chromatic";
+import type { DocumentColorScale } from "../lib/types";
 
 /* === Types === */
 
@@ -39,7 +40,15 @@ const DEFAULT_REFERENCE_COLOR = "#60706a";
 /* === Public Functions === */
 
 /** One Finite Colour Domain for Every Cell in a Plot. */
-export function sequentialColorScale(values: Iterable<number | null | undefined>) {
+/** The interpolator of each colour scale a trace can colour by. */
+const SCALES: Record<DocumentColorScale, (value: number) => string> = {
+  thermal: interpolateYlOrRd,
+  viridis: interpolateViridis,
+  cividis: interpolateCividis,
+  inferno: interpolateInferno,
+};
+
+export function sequentialColorScale(values: Iterable<number | null | undefined>, scale: DocumentColorScale = "thermal") {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
   for (const value of values) {
@@ -53,7 +62,7 @@ export function sequentialColorScale(values: Iterable<number | null | undefined>
     max = 1;
   }
   const domain: [number, number] = min === max ? [min - 1, max + 1] : [min, max];
-  return { min, max, present, color: scaleSequential(interpolateYlOrRd).domain(domain) };
+  return { min, max, present, color: scaleSequential(SCALES[scale]).domain(domain) };
 }
 
 /** The plot palette entry of series `index`: every plot starts at the first entry. */

@@ -12,6 +12,7 @@
 import type { ValueFormat } from "@generated/host/model";
 import type { Wire } from "../lib/rpc/canonical";
 import type { NotificationFailure } from "../lib/notification-details";
+import type { DocumentColorScale } from "../lib/types";
 import type { SeriesSummary } from "../lib/statistics";
 import type {
   DocumentAxisScale,
@@ -81,6 +82,8 @@ export type PlotCardSpec = {
   summaries?: SeriesSummary[] | null;
   /** A new window's statistics are in flight, so the shown ones are dimmed. */
   summaryPending?: boolean;
+  /** Colours each point by its trace's colour value on this scale. */
+  pointColor?: { scale: DocumentColorScale; label: string } | null;
   /** Keys of the series drawn against the right y axis. */
   rightSeries?: string[];
   /** Lets the viewer choose the plotted values in the trace table. */

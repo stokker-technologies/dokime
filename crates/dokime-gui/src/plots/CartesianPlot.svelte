@@ -8,7 +8,7 @@
   /* === Local Imports === */
 
   import type { ValueFormat } from "@generated/host/model";
-  import { markerColor, plotColor, resolvePlotCssColor, resolvePlotThemeColors } from "@/plots/colors";
+  import { markerColor, plotColor, resolvePlotCssColor, resolvePlotThemeColors, sequentialColorScale } from "@/plots/colors";
   import { attachPan, type HeldViewport, heldViewport, PLOT_DRAG_OPTIONS } from "@/plots/viewport";
   import ErrorCard from "../components/ErrorCard.svelte";
   import Button from "../components/ui/Button.svelte";
@@ -17,6 +17,7 @@
   import { failureOf } from "../lib/notification-details";
   import type { Wire } from "../lib/rpc/canonical";
   import { nearestDrawnPoint, type SeriesSummary, seriesLegendColumns, seriesLegendRows, toggleTrace } from "../lib/statistics";
+  import type { DocumentColorScale } from "../lib/types";
   import type {
     DocumentAxisScale,
     DocumentPlotStyle,
@@ -144,6 +145,8 @@
     legend?: { summaries: SeriesSummary[]; pending: boolean; editor?: TraceEditor | null } | null;
     /** Keys of the series drawn against a second y axis on the right. */
     rightSeries?: readonly string[];
+    /** Fills each faceted point by its frame colour value on this scale. */
+    pointColor?: { scale: DocumentColorScale; label: string } | null;
   };
 
   /** Where the pointer sits on x, and what the visible window spans. */
@@ -425,6 +428,7 @@
     marks: PointMarks,
     color: string,
     currentPosition = false,
+    fill?: (row: number) => string | null,
   ): uPlot.Series.PathBuilder {
     return (plot, seriesIdx) => {
       const data = facetedSeriesData(plot, seriesIdx);
@@ -442,6 +446,7 @@
       let lineStarted = false;
       let previousTop: number | null = null;
       let position: [number, number] | null = null;
+      const colored: [number, number, string][] = [];
 
       ctx.save();
       ctx.beginPath();
@@ -476,6 +481,12 @@
           }
           previousTop = top;
         }
+        const filled = fill?.(index);
+        if (filled) {
+          // A Coloured Point Is Its Own Fill, Drawn Over the Line.
+          colored.push([left, top, filled]);
+          continue;
+        }
         const previous = isNumber(xValues[index - 1]) && isNumber(yValues[index - 1]);
         const next = isNumber(xValues[index + 1]) && isNumber(yValues[index + 1]);
         if (marks.show || (!previous && !next)) {
@@ -494,6 +505,13 @@
       ctx.strokeStyle = marks.stroke;
       ctx.lineWidth = marks.width * pixelRatio;
       ctx.stroke(points);
+      const colorRadius = Math.max(radius, 2.5 * pixelRatio);
+      for (const [left, top, filled] of colored) {
+        ctx.beginPath();
+        ctx.arc(left, top, colorRadius, 0, Math.PI * 2);
+        ctx.fillStyle = filled;
+        ctx.fill();
+      }
       if (currentPosition && position) {
         ctx.beginPath();
         ctx.arc(position[0], position[1], radius * 1.8, 0, Math.PI * 2);
@@ -653,6 +671,7 @@
     viewportMode = "fit",
     legend = null,
     rightSeries = NO_SERIES,
+    pointColor = null,
     currentPosition = false,
     localViewport = false,
   }: CartesianPlotProps = $props();
@@ -733,6 +752,21 @@
   const backendCartesian = $derived(usableCartesianFrame(cartesian, renderedSeries, series));
 
   const chartFrame = $derived(backendCartesian ? chartFrameFromCartesian(backendCartesian, xScale, yScale) : null);
+
+  // Read at Draw Time, So a New Frame Recolours Its Points Without Rebuilding the Chart.
+  const pointColoring = $derived.by(() => {
+    if (!pointColor || cartesian?.mode !== "faceted") {
+      return null;
+    }
+    const values = cartesian.series.map((column) => column.color ?? []);
+    const scale = sequentialColorScale(values.flat(), pointColor.scale);
+    return scale.present ? { ...scale, values } : null;
+  });
+
+  function pointFill(index: number, row: number): string | null {
+    const value = pointColoring?.values[index]?.[row];
+    return pointColoring && value != null && Number.isFinite(value) ? pointColoring.color(value) : null;
+  }
 
   const rightKeys = $derived(new Set(rightSeries));
 
@@ -1153,7 +1187,7 @@
             // uPlot copies point options once; visibility reads the marks each revision restyles.
             points: faceted ? { show: false } : { ...marks[index], show: () => marks[index].show },
             paths: faceted
-              ? facetedSeriesPaths(style, marks[index], seriesColor(index), currentPosition)
+              ? facetedSeriesPaths(style, marks[index], seriesColor(index), currentPosition, (row) => pointFill(index, row))
               : style === "step"
                 ? CartesianChart.paths.stepped?.({ align: 1 })
                 : undefined,
@@ -1402,6 +1436,19 @@
     </div>
   {/if}
   {@render controls?.()}
+  {#if pointColoring && pointColor}
+    {@const scale = pointColoring}
+    <div class="flex items-center gap-2 text-xs text-muted-foreground" data-point-color-legend>
+      <span class="truncate">{pointColor.label}</span>
+      <span class="tabular-nums">{formatNumber(scale.min, null)}</span>
+      <span
+        aria-hidden="true"
+        class="h-2 w-24 shrink-0 rounded-full"
+        style:background-image={`linear-gradient(to right, ${[0, 0.25, 0.5, 0.75, 1].map((step) => scale.color(scale.min + step * (scale.max - scale.min))).join(", ")})`}
+      ></span>
+      <span class="tabular-nums">{formatNumber(scale.max, null)}</span>
+    </div>
+  {/if}
   {#if description}
     <p class="text-xs text-muted-foreground">{description}</p>
   {/if}

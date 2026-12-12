@@ -34,7 +34,12 @@ export function xyTimeline(frame: Frame): XyTimeline {
           return column;
         }
         const shown = rows[index].filter((row) => row.time <= limit);
-        return { x: shown.map(({ row }) => column.x[row]), y: shown.map(({ row }) => column.y[row]) };
+        const color = column.color;
+        return {
+          x: shown.map(({ row }) => column.x[row]),
+          y: shown.map(({ row }) => column.y[row]),
+          ...(color ? { color: shown.map(({ row }) => color[row]) } : {}),
+        };
       });
       return {
         ...frame,
