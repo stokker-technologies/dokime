@@ -497,12 +497,17 @@ fn scan_rows(
         .filter(|predicate| objects && predicate.column == "_storage.item")
         .and_then(|predicate| predicate.prefix.clone());
     let upper = prefix.as_deref().and_then(successor);
+    // Planned by Position, a Prefix Read Walks Every Object of the Schema; It Seeks the Item Index Instead.
     let mut query = state
         .connection
-        .prepare_cached(
+        .prepare_cached(if prefix.is_some() {
+            "SELECT position,scope,item,stream,time_ns,data FROM storage_rows INDEXED BY storage_object_item WHERE kind=1 AND ?1=1
+             AND schema_key=?2 AND position>?3 AND position<=?4 AND (?5 IS NULL OR scope=?5) AND item>=?6 AND (?7 IS NULL OR item<?7)
+             ORDER BY position LIMIT ?8"
+        } else {
             "SELECT position,scope,item,stream,time_ns,data FROM storage_rows WHERE kind=?1 AND schema_key=?2 AND position>?3 AND position<=?4
-             AND (?5 IS NULL OR scope=?5) AND (?6 IS NULL OR item>=?6) AND (?7 IS NULL OR item<?7) ORDER BY position LIMIT ?8",
-        )
+             AND (?5 IS NULL OR scope=?5) AND (?6 IS NULL OR item>=?6) AND (?7 IS NULL OR item<?7) ORDER BY position LIMIT ?8"
+        })
         .map_err(db)?;
     let mut current = state
         .connection
