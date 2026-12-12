@@ -1,0 +1,358 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+#pragma once
+
+// Document, Section, Card, Plot and Trace Values
+//
+// Each value is an aggregate with named fields. Build standalone values with designated initializers, then
+// pass them into the value that holds them; every value converts into its canonical message.
+
+// Standard Library Imports
+#include <cctype>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+// Third Party Imports
+
+// Local Imports
+#include "dokime/expressions.hpp"
+#include "dokime/messages.hpp"
+
+/* === Macros === */
+
+/* === Constants === */
+
+/* === Types === */
+
+namespace dokime::documents {
+
+using authoring::Expression;
+
+/* === Private Declarations === */
+
+namespace detail {
+
+inline Metadata metadata(const std::string &label, const std::string &id = {}) {
+  Metadata value;
+  value.set_label(label);
+  if (!id.empty()) {
+    value.set_identifier(id);
+    return value;
+  }
+  std::string identifier;
+  std::string word;
+  const auto flush = [&] {
+    if (word.empty())
+      return;
+    if (!identifier.empty())
+      identifier.push_back('.');
+    identifier += word;
+    word.clear();
+  };
+  for (const unsigned char character : label) {
+    if (std::isalnum(character))
+      word.push_back(static_cast<char>(std::tolower(character)));
+    else
+      flush();
+  }
+  flush();
+  value.set_identifier(std::move(identifier));
+  return value;
+}
+
+inline std::string label(const DataExpression &value) {
+  if (!value.label().empty())
+    return value.label();
+  if (value.has_stream())
+    return value.stream().field();
+  if (value.has_record())
+    return value.record().field();
+  if (value.has_transform() && value.transform().has_input())
+    return label(value.transform().input());
+  if (value.has_aggregate() && value.aggregate().has_input())
+    return label(value.aggregate().input());
+  return "Value";
+}
+
+template <class Message> void assign(Message &message, DataExpression *(Message::*field)(), const std::optional<Expression> &value) {
+  if (value)
+    *(message.*field)() = value->message;
+}
+
+} // namespace detail
+
+/* === Classes === */
+
+/// One plotted value: its own y, optional z and colour, drawn against the plot's axes.
+struct Trace {
+  std::optional<Expression> y;
+  std::optional<Expression> z;
+  std::optional<Expression> color;
+  ColorScale color_scale = COLOR_SCALE_THERMAL;
+  TraceAxis axis = TRACE_AXIS_LEFT;
+
+  operator dokime::Trace() const {
+    dokime::Trace message;
+    detail::assign(message, &dokime::Trace::mutable_y, y);
+    detail::assign(message, &dokime::Trace::mutable_z, z);
+    detail::assign(message, &dokime::Trace::mutable_color, color);
+    if (color)
+      message.set_color_scale(color_scale);
+    message.set_axis(axis);
+    return message;
+  }
+};
+
+/// A grid chart's row, column and frame bindings with their entries and highlights.
+struct Grid {
+  Expression row;
+  Expression column;
+  Expression frame;
+  std::vector<GridAxisEntry> rows;
+  std::vector<GridAxisEntry> columns;
+  std::vector<GridHighlight> highlights;
+  std::string summary_label;
+
+  operator dokime::GridChart() const {
+    dokime::GridChart message;
+    *message.mutable_row() = row.message;
+    *message.mutable_column() = column.message;
+    *message.mutable_frame() = frame.message;
+    message.mutable_rows()->Assign(rows.begin(), rows.end());
+    message.mutable_columns()->Assign(columns.begin(), columns.end());
+    message.mutable_highlights()->Assign(highlights.begin(), highlights.end());
+    message.set_summary_label(summary_label);
+    return message;
+  }
+};
+
+/// One plot of the given kind; every kind carries every plot option.
+template <PlotKind Kind> struct PlotOf {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  std::vector<Trace> traces;
+  std::optional<Expression> x;
+  std::string unit;
+  /// The card width in a twelve-column section row.
+  std::optional<std::uint32_t> columns;
+  std::optional<Expression> series_by;
+  std::optional<Expression> cells;
+  std::optional<Expression> facet;
+  std::vector<DocumentFilter> filters;
+  PlotStyle style = PLOT_STYLE_UNSPECIFIED;
+  AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
+  AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
+  std::optional<Reduction> reduction = Kind == PLOT_KIND_HEAT_STRIP ? std::optional<Reduction>(REDUCTION_LAST) : std::nullopt;
+  ContourRender render = CONTOUR_RENDER_UNSPECIFIED;
+  std::optional<BarArrangement> arrangement;
+  std::optional<XyInterval> interval;
+  bool pareto = false;
+  std::optional<double> hole;
+  std::optional<double> sample_rate_hz;
+  std::optional<std::uint32_t> input_samples;
+  std::optional<std::uint32_t> bins;
+  std::optional<std::uint32_t> display_points;
+  std::optional<Grid> grid;
+  std::vector<ReferenceLine> reference_lines;
+  std::vector<ReferenceBand> reference_bands;
+  std::vector<std::string> markers;
+
+  operator dokime::Plot() const {
+    dokime::Plot message;
+    message.set_kind(Kind);
+    std::string title = label;
+    if (title.empty()) {
+      if (!traces.empty() && (traces.front().z || traces.front().y))
+        title = detail::label((traces.front().z ? *traces.front().z : *traces.front().y).message);
+      else if (x)
+        title = detail::label(x->message);
+      else
+        title = "Plot";
+    }
+    *message.mutable_metadata() = detail::metadata(title, id);
+    for (const auto &trace : traces)
+      *message.add_traces() = trace;
+    detail::assign(message, &dokime::Plot::mutable_x, x);
+    detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
+    detail::assign(message, &dokime::Plot::mutable_cell, cells);
+    detail::assign(message, &dokime::Plot::mutable_facet, facet);
+    message.mutable_filters()->Assign(filters.begin(), filters.end());
+    message.set_unit(unit);
+    message.set_style(style);
+    message.set_x_scale(x_scale);
+    message.set_y_scale(y_scale);
+    if (reduction)
+      message.set_reduction(*reduction);
+    message.set_render(render);
+    if (arrangement)
+      message.set_arrangement(*arrangement);
+    if (interval)
+      message.set_interval(*interval);
+    message.set_pareto(pareto);
+    if (hole)
+      message.set_hole(*hole);
+    if (sample_rate_hz)
+      message.set_sample_rate_hz(*sample_rate_hz);
+    if (input_samples)
+      message.set_input_samples(*input_samples);
+    if (bins)
+      message.set_histogram_bins(*bins);
+    if (display_points)
+      message.set_display_points(*display_points);
+    if (grid)
+      *message.mutable_grid() = *grid;
+    message.mutable_reference_lines()->Assign(reference_lines.begin(), reference_lines.end());
+    message.mutable_reference_bands()->Assign(reference_bands.begin(), reference_bands.end());
+    message.mutable_marker_records()->Assign(markers.begin(), markers.end());
+    return message;
+  }
+
+  operator Card() const {
+    Card card;
+    *card.mutable_plot() = *this;
+    *card.mutable_metadata() = card.plot().metadata();
+    if (columns)
+      card.mutable_layout()->set_columns(*columns);
+    return card;
+  }
+};
+
+using TimeSeries = PlotOf<PLOT_KIND_TIME_SERIES>;
+using FrequencySeries = PlotOf<PLOT_KIND_FREQUENCY_SERIES>;
+using Xy = PlotOf<PLOT_KIND_XY>;
+using Trajectory = PlotOf<PLOT_KIND_TRAJECTORY>;
+/// A contour reads each trace's z over the plot's x and the trace's y.
+using Contour = PlotOf<PLOT_KIND_CONTOUR>;
+/// A heat strip shows each cell's last value unless another reduction is chosen.
+using HeatStrip = PlotOf<PLOT_KIND_HEAT_STRIP>;
+using GridChart = PlotOf<PLOT_KIND_GRID_CHART>;
+using Bar = PlotOf<PLOT_KIND_BAR>;
+using Pie = PlotOf<PLOT_KIND_PIE>;
+/// A histogram bins the plot's x.
+using Histogram = PlotOf<PLOT_KIND_HISTOGRAM>;
+using BoxPlot = PlotOf<PLOT_KIND_BOX_PLOT>;
+
+struct Tile {
+  std::string label;
+  Expression value;
+  std::string unit;
+};
+
+/// A card of headline values.
+struct Summary {
+  std::string label = "Summary";
+  std::vector<Tile> tiles;
+
+  operator Card() const {
+    Card card;
+    *card.mutable_metadata() = detail::metadata(label);
+    auto *summary = card.mutable_summary();
+    for (const auto &tile : tiles) {
+      auto *message = summary->add_tiles();
+      *message->mutable_metadata() = detail::metadata(tile.label);
+      *message->mutable_value() = tile.value.message;
+      message->set_unit(tile.unit);
+    }
+    return card;
+  }
+};
+
+/// A Markdown card.
+struct Text {
+  std::string label;
+  std::string markdown;
+
+  operator Card() const {
+    Card card;
+    *card.mutable_metadata() = detail::metadata(label);
+    card.set_markdown(markdown);
+    return card;
+  }
+};
+
+/// The execution's records.
+struct Records {
+  std::string label = "Records";
+  std::string id;
+
+  operator Card() const {
+    Card card;
+    *card.mutable_metadata() = detail::metadata(label, id);
+    card.set_evidence(EVIDENCE_CARD_RECORDS);
+    return card;
+  }
+};
+
+/// The execution's traceability evidence.
+struct Traceability {
+  std::string label = "Traceability";
+
+  operator Card() const {
+    Card card;
+    *card.mutable_metadata() = detail::metadata(label);
+    card.set_evidence(EVIDENCE_CARD_TRACEABILITY);
+    return card;
+  }
+};
+
+/// Repeats a section once per distinct value, labelled from the template.
+struct Repeat {
+  Expression value;
+  std::string label_template;
+  std::optional<Expression> order_by;
+};
+
+/// A titled group of cards and nested sections, optionally repeated once per distinct value.
+struct Section {
+  std::string label;
+  std::string id;
+  std::vector<Card> cards;
+  std::vector<Section> sections;
+  std::optional<Repeat> repeat;
+
+  operator model::Section() const {
+    model::Section message;
+    *message.mutable_metadata() = detail::metadata(label, id);
+    message.mutable_cards()->Assign(cards.begin(), cards.end());
+    for (const auto &section : sections)
+      *message.add_sections() = section;
+    if (repeat) {
+      auto *target = message.mutable_repeat();
+      *target->mutable_value() = repeat->value.message;
+      target->set_label_template(repeat->label_template);
+      detail::assign(*target, &SectionRepeat::mutable_order_by, repeat->order_by);
+    }
+    return message;
+  }
+};
+
+struct Document {
+  std::string label;
+  std::string id;
+  std::vector<Section> sections;
+
+  operator dokime::Document() const {
+    dokime::Document message;
+    *message.mutable_metadata() = detail::metadata(label, id);
+    for (const auto &section : sections)
+      *message.add_sections() = section;
+    return message;
+  }
+};
+
+/* === Templates === */
+
+/* === Public Declarations === */
+
+} // namespace dokime::documents

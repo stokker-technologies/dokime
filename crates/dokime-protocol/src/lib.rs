@@ -12,6 +12,7 @@
 /* === Modules === */
 
 pub mod builders;
+pub mod documents;
 pub mod host;
 pub mod model;
 pub mod plugin;

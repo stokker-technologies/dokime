@@ -27,9 +27,10 @@ use crate::device::Bench;
 use crate::device::{Fault, Power};
 use crate::records::charger::{self, Faulted, Initialized, Started, Stopped};
 use crate::streams::measurement;
+use dokime::documents::Document;
 use dokime::plugin::{Criterion, Step, Template};
 use dokime::templates::Context;
-use dokime::{Document, Parameter, Result, Severity};
+use dokime::{Parameter, Result, Severity};
 
 /* === Constants === */
 

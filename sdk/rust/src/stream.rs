@@ -341,7 +341,7 @@ mod tests {
     use crate::plugin::Window;
     use crate::templates::{Context, Step, Template};
     use crate::testing::Harness;
-    use crate::{Document, Plugin, Result, Suite, card, data_expression, model};
+    use crate::{Plugin, Result, Suite, card, data_expression, documents};
 
     #[derive(crate::Row)]
     struct Reading {
@@ -439,14 +439,20 @@ mod tests {
     fn observer_types_take_python_identifiers_and_qualify_their_document_fields() -> Result<()> {
         // Python's build_identifier("HTTPProbeObserver", class_name=True) Splits the Acronym Before the Next Word.
         assert_eq!(HTTPProbeObserver::identifier(), "http_probe_observer");
-        let plot = crate::Plot {
-            traces: vec![crate::Trace {
-                y: Some(HTTPProbeObserver::field("value")),
-                ..Default::default()
-            }],
+        let plot = documents::TimeSeries {
+            traces: vec![documents::Trace::new(HTTPProbeObserver::field("value"))],
             ..Default::default()
         };
-        let document = Document::new("Probe").id("probe.report").section(model::Section::new("Probe").id("probe.section").plot(plot));
+        let probe = documents::Section {
+            id: "probe.section".into(),
+            cards: vec![plot.into()],
+            ..documents::Section::new("Probe")
+        };
+        let document = documents::Document {
+            id: "probe.report".into(),
+            sections: vec![probe],
+            ..documents::Document::new("Probe")
+        };
         let template = Template::of::<()>().identifier("probe").uses_observer::<HTTPProbeObserver>().document(document);
         let declarations = Plugin::of::<()>("1.0.0")
             .identifier("probe")

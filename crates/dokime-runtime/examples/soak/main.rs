@@ -260,8 +260,8 @@ async fn soak(options: Options) -> Result<()> {
         streams.iter().find(|stream| stream.ends_with(&suffix) || *stream == local).cloned().unwrap_or_else(|| local.to_owned())
     };
     let channels = plugin::channels(options.channels);
-    let live = requests(&execution, &plugin::document(&channels, &qualified), Some(WINDOW_S));
-    let all = requests(&execution, &plugin::document(&channels, &qualified), None);
+    let live = requests(&execution, &plugin::document(&channels, &qualified).into(), Some(WINDOW_S));
+    let all = requests(&execution, &plugin::document(&channels, &qualified).into(), None);
     let telemetry = qualified(&channels[0]);
     let distance = qualified("distance");
     println!("Soak | Execution {execution} | Streams {streams:?}");

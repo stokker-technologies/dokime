@@ -36,7 +36,7 @@ use super::{boundary, publication, report, reports};
 use dokime_client_internal::ExecutionOutcome;
 use dokime_operations::host::documents::plot;
 use dokime_operations::host::plots::snapshots::list;
-use dokime_protocol::builders::Plot;
+use dokime_protocol::documents::{TimeSeries, Trace};
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest, SnapshotsWatchRequest};
@@ -357,7 +357,11 @@ fn signal_plots(signals: Range<usize>, refresh: usize) -> Vec<PlotRequest> {
     };
     signals
         .map(|index| {
-            let declared = Plot::time_series(FieldReference::new(format!("signal.{index}")).field("value")).message;
+            let declared = TimeSeries {
+                traces: vec![Trace::new(FieldReference::new(format!("signal.{index}")).field("value"))],
+                ..Default::default()
+            }
+            .into();
             PlotRequest {
                 plot_id: Some(format!("signal.{index}")),
                 max_points: Some(POINTS + refresh as u64),
@@ -381,11 +385,11 @@ fn streams_plot() -> Vec<PlotRequest> {
         cycle_id: Some("cycle".into()),
         ..Default::default()
     };
-    let declared = (1..reports::TELEMETRY)
-        .fold(Plot::time_series(FieldReference::new("telemetry.0").field("value")), |plot, index| {
-            plot.y(FieldReference::new(format!("telemetry.{index}")).field("value"))
-        })
-        .message;
+    let declared = TimeSeries {
+        traces: (0..reports::TELEMETRY).map(|index| Trace::new(FieldReference::new(format!("telemetry.{index}")).field("value"))).collect(),
+        ..Default::default()
+    }
+    .into();
     vec![PlotRequest {
         plot_id: Some("telemetry.streams".into()),
         max_points: Some(POINTS),

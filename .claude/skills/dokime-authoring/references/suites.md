@@ -6,6 +6,6 @@ policy retries/cancellation and runs required cleanup. Samples, records and prom
 retain scoped evidence; evaluated and declared outcomes stay distinct.
 
 Use the [Rust SDK Guide](../../../../docs/sdks/rust.md) or the other SDK's own guide
-for current builders and signatures. The [Execution Host Guide](../../../../docs/guides/execution-host.md)
+for current values and signatures. The [Execution Host Guide](../../../../docs/guides/execution-host.md)
 owns current serving behavior; [Architecture](../../../../docs/project/architecture.md)
 and the locked operation grammar own invariants and remaining proof obligations.

@@ -18,7 +18,24 @@ import dokime_sdk.templates
 
 # Third Party Imports
 # Local Imports
-from dokime_sdk.templates import Document, GridAxisEntry, Section, Stream, Summary, plot_card, records_card
+from dokime_sdk.templates import (
+    Contour,
+    Document,
+    Filter,
+    Grid,
+    GridAxisEntry,
+    GridChart,
+    HeatStrip,
+    Histogram,
+    Records,
+    Section,
+    Stream,
+    Summary,
+    Tile,
+    TimeSeries,
+    Trace,
+    Xy,
+)
 
 # Type Checking Imports
 
@@ -34,11 +51,11 @@ from dokime_sdk.templates import Document, GridAxisEntry, Section, Stream, Summa
 class DocumentStory(unittest.TestCase):
     def test_telemetry_at_record_histograms_roundtrip(self) -> None:
         sampled = dokime_sdk.templates.field("readings", "value").at("status")
-        section = Section("Connection Events")
-        for event in ("disconnected", "connected"):
-            plot = dokime_sdk.templates.histogram(sampled).filter(sampled.detail("event"), dokime_sdk.templates.FilterOperator.EQ, event)
-            section.plot(plot)
-        document = Document("Tracking").section(section).message
+        plots = [
+            Histogram(x=sampled, filters=[Filter(sampled.detail("event"), dokime_sdk.templates.FilterOperator.EQ, event)])
+            for event in ("disconnected", "connected")
+        ]
+        document = Document("Tracking", sections=[Section("Connection Events", cards=plots)]).message
         reopened = type(document).FromString(document.SerializeToString())
         for card, event in zip(reopened.sections[0].cards, ("disconnected", "connected"), strict=True):
             self.assertEqual(card.plot.x.transform.at.record_type, "status")
@@ -55,9 +72,14 @@ class DocumentStory(unittest.TestCase):
             dokime_sdk.templates.Reduction.MEAN,
             dokime_sdk.templates.Reduction.COUNT,
         ):
-            plot = dokime_sdk.templates.heat_strip(samples.field("value"), label="Heat Strip").cells(samples.field("cell"))
-            plot.facet(samples.field("facet")).reduce(reduction)
-            document = Document("Report").section(Section("Values").plot(plot)).message
+            plot = HeatStrip(
+                "Heat Strip",
+                traces=[Trace(samples.field("value"))],
+                cells=samples.field("cell"),
+                facet=samples.field("facet"),
+                reduction=reduction,
+            )
+            document = Document("Report", sections=[Section("Values", cards=[plot])]).message
             decoded = type(document).FromString(document.SerializeToString())
             self.assertEqual(decoded, document)
             captured = decoded.sections[0].cards[0].plot
@@ -69,25 +91,23 @@ class DocumentStory(unittest.TestCase):
         # Build A Contour And Playback Grid From A Declared Stream.
         samples = Stream("example.samples")
         reading = samples.field("temperature").scale(2.0)
-        contour = (
-            dokime_sdk.templates.contour(reading)
-            .x(samples.field("x"))
-            .y(samples.field("y"))
-            .reduce(dokime_sdk.templates.Reduction.MEAN)
-            .render(dokime_sdk.templates.ContourRender.BANDS)
-            .label("Temperature")
+        contour = Contour(
+            "Temperature",
+            x=samples.field("x"),
+            traces=[Trace(samples.field("y"), z=reading)],
+            reduction=dokime_sdk.templates.Reduction.MEAN,
+            render=dokime_sdk.templates.ContourRender.BANDS,
         )
-        grid = (
-            dokime_sdk.templates.grid_chart(samples.field("value"))
-            .row(samples.field("row"))
-            .column(samples.field("column"))
-            .frame(samples.field("frame"))
-            .rows([GridAxisEntry(key="sensor", label="Sensor")])
-            .columns([GridAxisEntry(key="site", label="Site")])
+        playback = Grid(
+            row=samples.field("row"),
+            column=samples.field("column"),
+            frame=samples.field("frame"),
+            rows=[GridAxisEntry(key="sensor", label="Sensor")],
+            columns=[GridAxisEntry(key="site", label="Site")],
         )
-        document = Document("Evidence").section(
-            Section("Measurements").plot(contour).plot(grid).summary(Summary().tile("Maximum", reading.max()))
-        )
+        grid = GridChart(traces=[Trace(samples.field("value"))], grid=playback)
+        summary = Summary(tiles=[Tile("Maximum", reading.max())])
+        document = Document("Evidence", sections=[Section("Measurements", cards=[contour, grid, summary])])
 
         # Reopen The Same Wire Format The Host Consumes.
         reopened = type(document.message).FromString(document.message.SerializeToString())
@@ -100,15 +120,16 @@ class DocumentStory(unittest.TestCase):
         self.assertEqual(summary.summary.tiles[0].value.aggregate.input, reading.message)
         self.assertFalse(reading.message.HasField("aggregate"))
 
-        self.assertRaises(TypeError, dokime_sdk.templates.xy(reading).reduce, cast(Any, "mean"))
+        self.assertRaises(TypeError, Xy, traces=[Trace(reading)], reduction=cast(Any, "mean"))
+        self.assertRaises(TypeError, Xy, traces=[reading])
 
     def test_plot_cards_roundtrip(self) -> None:
-        line = dokime_sdk.templates.Plot.line("voltage", "Voltage").unit("V").y(dokime_sdk.templates.field("samples", "voltage"))
-        card = plot_card(line, columns=6)
+        line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, traces=[Trace(dokime_sdk.templates.field("samples", "voltage"))])
+        section = Section("Values", cards=[line, Records(id="records")])
         line.message.traces.clear()
-        self.assertEqual(len(card.plot.traces), 1)
-        self.assertEqual(card.layout.columns, 6)
-        self.assertEqual(records_card("records").WhichOneof("body"), "evidence")
+        card, records = section.message.cards
+        self.assertEqual((card.metadata.identifier, len(card.plot.traces), card.layout.columns), ("voltage", 1, 6))
+        self.assertEqual((records.metadata.identifier, records.WhichOneof("body")), ("records", "evidence"))
 
 
 # === Public Functions === #

@@ -636,14 +636,18 @@ mod tests {
             })),
             ..Default::default()
         };
-        let plot = dokime_protocol::builders::Plot::heat_strip(input)
-            .cells(DataExpression {
-                kind: Some(data_expression::Kind::Literal(Value {
-                    kind: Some(value::Kind::UnsignedInteger(6)),
-                })),
-                ..Default::default()
-            })
-            .message;
+        let cells = DataExpression {
+            kind: Some(data_expression::Kind::Literal(Value {
+                kind: Some(value::Kind::UnsignedInteger(6)),
+            })),
+            ..Default::default()
+        };
+        let plot = dokime_protocol::documents::HeatStrip {
+            traces: vec![dokime_protocol::documents::Trace::new(input)],
+            cells: Some(cells),
+            ..Default::default()
+        }
+        .into();
         let binding = request(
             &plot,
             EvidenceScope {

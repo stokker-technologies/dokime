@@ -12,11 +12,18 @@
 
 # Standard Library Imports
 import re
-from typing import Self
+from collections.abc import Iterable
 
 # Third Party Imports
 # Local Imports
-from .._generated.proto.model.v1.documents_pb2 import EVIDENCE_CARD_RECORDS, EVIDENCE_CARD_TRACEABILITY, Card, CardLayout
+from .._generated.proto.model.v1.documents_pb2 import (
+    EVIDENCE_CARD_RECORDS,
+    EVIDENCE_CARD_TRACEABILITY,
+    Card,
+    CardLayout,
+    SectionRepeat,
+    SummaryTile,
+)
 from .._generated.proto.model.v1.documents_pb2 import Document as DocumentMessage
 from .._generated.proto.model.v1.documents_pb2 import Section as SectionMessage
 from .._generated.proto.model.v1.documents_pb2 import Summary as SummaryMessage
@@ -37,101 +44,90 @@ from ._plots import Expression, Plot, _expression
 
 
 class Document:
-    def __init__(self, label: str) -> None:
+    def __init__(self, label: str, *, sections: Iterable["Section"] = (), id: str | None = None) -> None:
         self.message = DocumentMessage(metadata=metadata(label))
+        if id is not None:
+            self.message.metadata.identifier = id
+        for section in sections:
+            if not isinstance(section, Section):
+                raise TypeError("Document sections require Section values")
+            self.message.sections.add().CopyFrom(section.message)
 
     @property
     def label(self) -> str:
         return self.message.metadata.label
 
-    def id(self, identifier: str) -> Self:
-        self.message.metadata.identifier = identifier
-        return self
 
-    def section(self, section: "Section") -> Self:
-        if not isinstance(section, Section):
-            raise TypeError("Document.section requires a Section value")
-        self.message.sections.add().CopyFrom(section.message)
-        return self
+class Repeat:
+    """Repeats a Section Once per Distinct Value, Labelled From the Template."""
 
-
-class Section:
-    def __init__(self, label: str) -> None:
-        self.message = SectionMessage(metadata=metadata(label))
-
-    def id(self, identifier: str) -> Self:
-        self.message.metadata.identifier = identifier
-        return self
-
-    def plot(self, plot: Plot) -> Self:
-        if not isinstance(plot, Plot):
-            raise TypeError("Section.plot requires a Plot value")
-        value = type(plot.message)()
-        value.CopyFrom(plot.message)
-        if not value.metadata.label:
-            trace = value.traces[0] if value.traces else None
-            expression = (trace.z if trace.HasField("z") else trace.y) if trace is not None else value.x
-            label = expression_label(expression)
-            identifier = value.metadata.identifier
-            value.metadata.CopyFrom(metadata(label))
-            if identifier:
-                value.metadata.identifier = identifier
-        self.message.cards.add(metadata=value.metadata, plot=value)
-        return self
-
-    def section(self, section: "Section") -> Self:
-        if not isinstance(section, Section):
-            raise TypeError("Section.section requires a Section value")
-        self.message.sections.add().CopyFrom(section.message)
-        return self
-
-    def summary(self, summary: "Summary", *, label: str = "Summary") -> Self:
-        if not isinstance(summary, Summary):
-            raise TypeError("Section.summary requires a Summary value")
-        self.message.cards.add(metadata=metadata(label), summary=summary.message)
-        return self
-
-    def text(self, label: str, markdown: str) -> Self:
-        self.message.cards.add(metadata=metadata(label), markdown=markdown)
-        return self
-
-    def card(self, card: Card) -> Self:
-        if not isinstance(card, Card):
-            raise TypeError("Section.card requires a Card value")
-        self.message.cards.add().CopyFrom(card)
-        return self
-
-    def traceability(self, *, label: str = "Traceability") -> Self:
-        self.message.cards.add(metadata=metadata(label), evidence=EVIDENCE_CARD_TRACEABILITY)
-        return self
-
-    def repeat(self, value: Expression, *, label_template: str = "", order_by: Expression | None = None) -> Self:
-        self.message.repeat.value.CopyFrom(_expression(value))
-        self.message.repeat.label_template = label_template
-        self.message.repeat.ClearField("order_by")
+    def __init__(self, value: Expression, *, label_template: str = "", order_by: Expression | None = None) -> None:
+        self.message = SectionRepeat(value=_expression(value), label_template=label_template)
         if order_by is not None:
-            self.message.repeat.order_by.CopyFrom(_expression(order_by))
-        return self
+            self.message.order_by.CopyFrom(_expression(order_by))
+
+
+class Tile:
+    def __init__(self, label: str, value: Expression, *, unit: str = "") -> None:
+        self.message = SummaryTile(metadata=metadata(label), value=_expression(value), unit=unit)
 
 
 class Summary:
-    def __init__(self) -> None:
+    def __init__(self, label: str = "Summary", *, tiles: Iterable[Tile] = ()) -> None:
+        self.label = label
         self.message = SummaryMessage()
+        for tile in tiles:
+            if not isinstance(tile, Tile):
+                raise TypeError("Summary tiles require Tile values")
+            self.message.tiles.add().CopyFrom(tile.message)
 
-    def tile(self, label: str, value: Expression, *, unit: str = "") -> Self:
-        self.message.tiles.add(metadata=metadata(label), value=_expression(value), unit=unit)
-        return self
+
+class Text:
+    def __init__(self, label: str, markdown: str) -> None:
+        self.card = Card(metadata=metadata(label), markdown=markdown)
+
+
+class Records:
+    def __init__(self, label: str = "Records", *, id: str | None = None) -> None:
+        self.card = Card(metadata=metadata(label), evidence=EVIDENCE_CARD_RECORDS)
+        if id is not None:
+            self.card.metadata.identifier = id
+
+
+class Traceability:
+    def __init__(self, label: str = "Traceability") -> None:
+        self.card = Card(metadata=metadata(label), evidence=EVIDENCE_CARD_TRACEABILITY)
+
+
+type SectionCard = Plot | Summary | Text | Records | Traceability | Card
+
+
+class Section:
+    def __init__(
+        self,
+        label: str,
+        *,
+        cards: Iterable[SectionCard] = (),
+        sections: Iterable["Section"] = (),
+        id: str | None = None,
+        repeat: Repeat | None = None,
+    ) -> None:
+        self.message = SectionMessage(metadata=metadata(label))
+        if id is not None:
+            self.message.metadata.identifier = id
+        for item in cards:
+            self.message.cards.add().CopyFrom(_card(item))
+        for section in sections:
+            if not isinstance(section, Section):
+                raise TypeError("Section sections require Section values")
+            self.message.sections.add().CopyFrom(section.message)
+        if repeat is not None:
+            if not isinstance(repeat, Repeat):
+                raise TypeError("Section repeat requires a Repeat value")
+            self.message.repeat.CopyFrom(repeat.message)
 
 
 # === Public Functions === #
-
-
-def plot_card(plot: Plot, columns: int = 12) -> Card:
-    return Card(metadata=plot.message.metadata, plot=plot.message, layout=CardLayout(columns=columns))
-
-
-def records_card(identifier: str) -> Card:
-    return Card(metadata=Metadata(identifier=identifier, label="Records"), evidence=EVIDENCE_CARD_RECORDS)
 
 
 def metadata(label: str) -> Metadata:
@@ -139,6 +135,21 @@ def metadata(label: str) -> Metadata:
 
 
 # === Private Functions === #
+
+
+def _card(item: SectionCard) -> Card:
+    if isinstance(item, Plot):
+        card = Card(metadata=item.message.metadata, plot=item.message)
+        if item.columns is not None:
+            card.layout.CopyFrom(CardLayout(columns=item.columns))
+        return card
+    if isinstance(item, Summary):
+        return Card(metadata=metadata(item.label), summary=item.message)
+    if isinstance(item, (Text, Records, Traceability)):
+        return item.card
+    if isinstance(item, Card):
+        return item
+    raise TypeError("Section cards require Plot, Summary, Text, Records, Traceability or Card values")
 
 
 def expression_label(value: DataExpression) -> str:

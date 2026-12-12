@@ -106,8 +106,10 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(bounded.message.transform.at.within_s, 0.5)
         self.assertEqual(bounded.message.label, "Distance")
         self.assertRaises(ValueError, templates.field("readings", "value").within_s, 0.5)
-        plot = templates.histogram(sampled).filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")
-        document = Document("Tracking").section(Section("Events").plot(plot))
+        plot = templates.Histogram(
+            x=sampled, filters=[templates.Filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")]
+        )
+        document = Document("Tracking", sections=[Section("Events", cards=[plot])])
         reading = record(str, identifier="reading")
 
         class ReadingsTestTemplate(TestTemplate):
@@ -150,7 +152,7 @@ class AuthoringStory(unittest.TestCase):
             records = (reading,)
             identifier = "example.layout.tracking"
             question = prompt("Continue?", identifier="example.question")
-            documents = (Document("Report").id("example.report"),)
+            documents = (Document("Report", id="example.report"),)
 
             @step("Read", identifier="example.take")
             async def take(self, ctx: dokime_sdk.templates.Context) -> None:
@@ -415,7 +417,7 @@ class AuthoringStory(unittest.TestCase):
 
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
         class ReportTestTemplate(TestTemplate):
-            report = Document("Report").section(Section("Measurements"))
+            report = Document("Report", sections=[Section("Measurements")])
             documents: ClassVar[list[Document]] = [report]
 
         class FirstSuite(Suite):
@@ -445,14 +447,17 @@ class AuthoringStory(unittest.TestCase):
 class HeatStripTests(unittest.TestCase):
     def test_heat_strip_authoring_preserves_defaults_and_operands(self) -> None:
         samples = dokime_sdk.templates.Stream("example.samples")
-        plot = dokime_sdk.templates.heat_strip(samples.field("value")).cells(samples.field("cell")).facet(samples.field("facet"))
+        templates = dokime_sdk.templates
+        value = templates.Trace(samples.field("value"))
+        plot = templates.HeatStrip(traces=[value], cells=samples.field("cell"), facet=samples.field("facet"))
         self.assertEqual(plot.message.kind, PLOT_KIND_HEAT_STRIP)
         self.assertEqual(plot.message.reduction, REDUCTION_LAST)
         self.assertEqual(plot.message.cell.stream.field, "cell")
         self.assertEqual(plot.message.facet.stream.field, "facet")
-        self.assertRaises(TypeError, plot.cells, "cell")
-        self.assertRaises(TypeError, plot.reduce, "mean")
-        self.assertRaises(TypeError, plot.reduce, 4)
+        self.assertRaises(TypeError, templates.HeatStrip, traces=[value], cells="cell")
+        self.assertRaises(TypeError, templates.HeatStrip, traces=[value], reduction="mean")
+        self.assertRaises(TypeError, templates.HeatStrip, traces=[value], reduction=4)
+        self.assertRaises(TypeError, templates.Plot, traces=[value])
 
 
 # === Public Functions === #

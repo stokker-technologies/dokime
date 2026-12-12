@@ -375,8 +375,8 @@ impl Template {
         self.definition.files.push(file);
         self
     }
-    pub fn document(mut self, document: Document) -> Self {
-        self.definition.documents.push(document);
+    pub fn document(mut self, document: impl Into<Document>) -> Self {
+        self.definition.documents.push(document.into());
         self
     }
     pub fn tag(mut self, tag: impl Into<String>) -> Self {
