@@ -16,7 +16,11 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::BTreeMap, mem, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    mem,
+    sync::{Arc, Mutex},
+};
 
 // Third Party Imports
 use arrow_array::{Float64Array, Int64Array, RecordBatch};
@@ -54,9 +58,14 @@ use dokime_protocol::model::value;
 
 /* === Constants === */
 
+/// Sealed Fields Whose Ranks Stay in Memory; Each Holds a Few Encoded Values.
+const RANKED_FIELDS: usize = 1024;
+
 /* === Macros === */
 
 /* === Type Aliases === */
+
+type SharedRanks = Arc<Mutex<Option<Vec<u8>>>>;
 
 /* === Structs === */
 
@@ -245,7 +254,7 @@ impl Store {
         let key =
             format!("{}{}:{}/{}:{}", ranks_prefix(window.execution), window.stream.len(), window.stream, window.field.len(), window.field);
         let failed = || Error::Data("restart after the field rank cache failed");
-        let shared = self.ranks.lock().map_err(|_| failed())?.entry(key.clone()).or_default().clone();
+        let shared = self.ranks.lock().map_err(|_| failed())?.shared(&key);
         // A Field Ranked by Another Reader Is Awaited, Never Ranked Twice; the Store Lock Is Not Held Meanwhile.
         let mut ranked = shared.lock().map_err(|_| failed())?;
         if ranked.is_none() {
@@ -261,10 +270,10 @@ impl Store {
     pub fn retain_ranks(&self, execution: &str) -> Result<()> {
         let prefix = ranks_prefix(execution);
         let failed = || Error::Data("restart after the field rank cache failed");
-        let ranks = self.ranks.lock().map_err(|_| failed())?.clone();
+        let ranks = self.ranks.lock().map_err(|_| failed())?.prefixed(&prefix);
         let mut connection = self.lock()?;
         let transaction = connection.transaction()?;
-        for (key, ranked) in ranks.iter().filter(|(key, _)| key.starts_with(&prefix)) {
+        for (key, ranked) in &ranks {
             if let Some(payload) = ranked.lock().map_err(|_| failed())?.as_ref() {
                 transaction.execute(
                     "INSERT INTO administration VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
@@ -415,6 +424,38 @@ impl Whiskers {
     }
 }
 
+/// Sealed Fields' Exact Full-Range Ranks by Execution, Stream and Field; a Field's Readers Share One Ranking.
+/// The Least Recently Read Field Goes First Past `RANKED_FIELDS`; a Retained Field Is Read Back From the Database.
+#[derive(Default)]
+pub(crate) struct RankCache {
+    fields: HashMap<String, (u64, SharedRanks)>,
+    reads: u64,
+}
+
+impl RankCache {
+    fn shared(&mut self, key: &str) -> SharedRanks {
+        self.reads += 1;
+        if let Some((read, shared)) = self.fields.get_mut(key) {
+            *read = self.reads;
+            return shared.clone();
+        }
+        if self.fields.len() >= RANKED_FIELDS
+            && let Some(oldest) = self.fields.iter().min_by_key(|(_, (read, _))| *read).map(|(key, _)| key.clone())
+        {
+            self.fields.remove(&oldest);
+        }
+        let shared = SharedRanks::default();
+        self.fields.insert(key.into(), (self.reads, shared.clone()));
+        shared
+    }
+    fn prefixed(&self, prefix: &str) -> Vec<(String, SharedRanks)> {
+        self.fields.iter().filter(|(key, _)| key.starts_with(prefix)).map(|(key, (_, shared))| (key.clone(), shared.clone())).collect()
+    }
+    pub(crate) fn forget(&mut self, prefix: &str) {
+        self.fields.retain(|key, _| !key.starts_with(prefix));
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
@@ -511,3 +552,24 @@ fn instant(at_ns: i64) -> String {
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rank_cache_drops_the_least_recently_read_field() {
+        let mut cache = RankCache::default();
+        let first = cache.shared("first");
+        for index in 1..RANKED_FIELDS {
+            cache.shared(&format!("field-{index}"));
+        }
+        assert!(Arc::ptr_eq(&first, &cache.shared("first")));
+        cache.shared("newest");
+        assert_eq!(cache.fields.len(), RANKED_FIELDS);
+        assert!(cache.fields.contains_key("first"));
+        assert!(!cache.fields.contains_key("field-1"));
+        cache.forget("field-");
+        assert_eq!(cache.prefixed("").len(), 2);
+    }
+}

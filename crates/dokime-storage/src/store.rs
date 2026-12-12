@@ -77,8 +77,6 @@ const BUSY_BACKOFF_MS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100
 /* === Type Aliases === */
 
 type StatisticsCache = HashMap<(String, String, String, u64), (u64, StatisticsRead)>;
-/// Sealed Fields' Exact Full-Range Ranks by Execution, Stream and Field; a Field's Readers Share One Ranking.
-pub(crate) type RankCache = HashMap<String, Arc<Mutex<Option<Vec<u8>>>>>;
 
 /* === Structs === */
 
@@ -116,7 +114,7 @@ pub struct Store {
 
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
     /// Sealed Ranks Cover Immutable Values, So Unlike Summaries the Host Store Shares Them.
-    pub(crate) ranks: Arc<Mutex<RankCache>>,
+    pub(crate) ranks: Arc<Mutex<crate::plot_windows::RankCache>>,
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
