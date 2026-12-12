@@ -18,9 +18,7 @@ dotnet = "10.0.403"
 [tasks."prepare:protocol"]
 hide = true
 description = "Restore the Pinned Protocol Compiler"
-run = [
-  '"{{tools.dotnet.path}}/dotnet" restore tools/Protocol.csproj --locked-mode',
-]
+run = ['"{{tools.dotnet.path}}/dotnet" restore tools/Protocol.csproj --locked-mode']
 
 [tasks."prepare:library"]
 hide = true
