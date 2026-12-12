@@ -319,6 +319,8 @@ class StageTests(unittest.TestCase):
                         self.assertTrue(declared)
                         self.assertFalse(unshipped & {asset["path"] for asset in declared})
                         names = {asset["name"] for asset in declared}
+                        triple = "x86_64-pc-windows-msvc" if target == "windows-x86_64" else "x86_64-unknown-linux-gnu"
+                        self.assertLessEqual({f"dokime-cpp-1.2.3-{triple}.tar.gz", f"dokime-cpp-1.2.3-{triple}.tar.gz.sha256"}, names)
                         self.assertEqual("release.json" in names, signed and target == "windows-x86_64")
         finally:
             directory_directory.cleanup()

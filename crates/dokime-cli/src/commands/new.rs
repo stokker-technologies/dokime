@@ -94,8 +94,10 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
     let mut presets = None;
     if matches!(args.lang, Language::Cpp) && checkout.is_none() {
         let url = args.sdk_url.unwrap_or_else(|| {
+            // Each Release Attaches One Static SDK per Native Target, Named Like the C++ Package Task Writes It.
+            let target = if cfg!(windows) { "x86_64-pc-windows-msvc" } else { "x86_64-unknown-linux-gnu" };
             format!(
-                "https://github.com/stokker-technologies/dokime/releases/download/v{0}/dokime-cpp-{0}.tar.gz",
+                "https://github.com/stokker-technologies/dokime/releases/download/v{0}/dokime-cpp-{0}-{target}.tar.gz",
                 env!("CARGO_PKG_VERSION")
             )
         });
