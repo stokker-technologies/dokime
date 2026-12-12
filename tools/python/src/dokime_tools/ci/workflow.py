@@ -105,10 +105,12 @@ def main(arguments: list[str] | None = None) -> int:
             )
             return result.returncode
         commands = ["check"] if operation == "sdk-check" else ["build", "test"]
-        if options.language == "csharp" and operation == "sdk-check":
-            commands = ["restore", "check"]
+        if options.language == "csharp":
+            # The Check Job Verifies Frozen Generation, so Tests Restore and Build Without Regenerating.
+            commands = ["restore", "check"] if operation == "sdk-check" else ["restore", "build", "test"]
         for command in commands:
-            invocation = ["mise", "-C", f"sdk/{options.language}", "run", "--output", "interleave", command]
+            skip = ["--skip-deps"] if options.language == "csharp" and command == "build" else []
+            invocation = ["mise", "-C", f"sdk/{options.language}", "run", "--output", "interleave", *skip, command]
             if options.language == "cpp":
                 preset = "release" if options.profile == "release" else "tests"
                 invocation += ["--", "--preset", preset]

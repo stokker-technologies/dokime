@@ -110,7 +110,7 @@ class WorkflowTests(unittest.TestCase):
         for language, operation, expected in (
             ("csharp", "sdk-check", ["install", "restore", "check"]),
             ("cpp", "sdk-check", ["install", "check"]),
-            ("csharp", "sdk-test", ["install", "build", "test"]),
+            ("csharp", "sdk-test", ["install", "restore", "build", "test"]),
             ("cpp", "sdk-test", ["install", "build", "test"]),
         ):
             with (
@@ -118,8 +118,13 @@ class WorkflowTests(unittest.TestCase):
                 patch.object(Path, "glob", side_effect=lambda _: iter([Path("target/sdk-cpp/dokime-cpp-fixture.tar.gz")])),
             ):
                 self.assertEqual(workflow.main([operation, "--language", language]), 0)
-            observed = [call.args[0][3] if call.args[0][3] == "install" else call.args[0][6] for call in command.call_args_list]
+            observed = [
+                call.args[0][3] if call.args[0][3] == "install" else next(part for part in call.args[0][6:] if not part.startswith("--"))
+                for call in command.call_args_list
+            ]
             self.assertEqual(observed, expected)
+            if language == "csharp" and operation == "sdk-test":
+                self.assertIn("--skip-deps", command.call_args_list[2].args[0])
             for call in command.call_args_list:
                 self.assertIs(call.kwargs["stdout"], workflow.sys.stdout)
                 self.assertIs(call.kwargs["stderr"], workflow.sys.stderr)
