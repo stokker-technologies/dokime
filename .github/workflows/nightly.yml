@@ -237,7 +237,8 @@ jobs:
     needs:
     - plan
     - build_docs
-    if: needs.plan.outputs.build_docs == 'true'
+    - report
+    if: always() && needs.plan.outputs.build_docs == 'true' && needs.build_docs.result == 'success'
     permissions:
       contents: read
       packages: write
