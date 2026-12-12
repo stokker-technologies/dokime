@@ -10,6 +10,10 @@ name: Release / Publish
         description: Build Profile
         type: string
         default: release
+      nightly-run:
+        description: Nightly Run of the Review Branch Whose Results a Stable Release Ships
+        type: string
+        default: ''
       build-run:
         description: Run Containing Unsigned Packages
         type: string
@@ -171,6 +175,14 @@ jobs:
       with:
         pattern: results-*
         path: target/nightly-reports
+    - name: Download Nightly Results Of The Review Branch
+      if: '!inputs.report && inputs.channel == ''stable'' && inputs.nightly-run != '''''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+      with:
+        pattern: results-*
+        path: target/nightly-reports
+        run-id: ${{ inputs.nightly-run }}
+        github-token: ${{ github.token }}
     - run: mise run release:publish -- --channel ${{ inputs.channel }}
       if: '!inputs.report && !inputs.rehearse'
     - run: mise run release:rehearse -- --channel ${{ inputs.channel }} --profile release --target all

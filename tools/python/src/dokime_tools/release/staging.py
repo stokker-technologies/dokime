@@ -230,9 +230,8 @@ def stage(
     documentation = _documentation(directory, root, tag, channel, required=channel == "stable" and signed)
     if documentation is not None:
         files.append(describe(root, documentation))
-    if channel == "nightly":
-        for destination in reports.stage(directory, shared, tag[1:]):
-            files.append(describe(root, destination))
+    for destination in reports.stage(directory, shared, tag[1:]):
+        files.append(describe(root, destination))
     executables = {}
     for executables_item in policy.config(directory).get("package", {}).get("executables", []):
         executables[executables_item["name"]] = "cli" if executables_item["command"] == settings["product"] else executables_item["command"]
