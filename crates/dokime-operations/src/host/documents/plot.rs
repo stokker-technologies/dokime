@@ -63,8 +63,8 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
         y_scale: plot.y_scale,
         scope: Some(scope),
         x_expression: plot.x.clone(),
-        y_expressions: plot.y.clone(),
-        z_expression: plot.z.clone(),
+        y_expressions: plot.traces.iter().filter_map(|trace| trace.y.clone()).collect(),
+        z_expression: plot.traces.iter().find_map(|trace| trace.z.clone()),
         series_by_expression: plot.series_by.clone(),
         filters: plot
             .filters
@@ -397,7 +397,10 @@ mod tests {
                 assert_eq!(sum.kind, Some(value::Kind::UnsignedInteger(distances.iter().sum::<f64>() as u64)));
                 let plot = Plot {
                     kind: PlotKind::TimeSeries as i32,
-                    y: vec![sampled.clone().per_case()],
+                    traces: vec![dokime_protocol::model::Trace {
+                        y: Some(sampled.clone().per_case()),
+                        ..Default::default()
+                    }],
                     filters: plot.filters,
                     ..Default::default()
                 };
@@ -430,12 +433,18 @@ mod tests {
         };
         let temporal = Plot {
             kind: PlotKind::TimeSeries as i32,
-            y: vec![expression.clone()],
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(expression.clone()),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let boxes = Plot {
             kind: PlotKind::BoxPlot as i32,
-            y: vec![expression.clone()],
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(expression.clone()),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let categories = Plot {
@@ -447,12 +456,15 @@ mod tests {
                 })),
                 ..Default::default()
             }),
-            y: vec![DataExpression {
-                kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
-                    input: Some(Box::new(expression)),
-                    kind: Aggregate::Sum as i32,
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(DataExpression {
+                    kind: Some(data_expression::Kind::Aggregate(Box::new(AggregateExpression {
+                        input: Some(Box::new(expression)),
+                        kind: Aggregate::Sum as i32,
+                        ..Default::default()
+                    }))),
                     ..Default::default()
-                }))),
+                }),
                 ..Default::default()
             }],
             ..Default::default()
@@ -509,7 +521,10 @@ mod tests {
         let cut = store.cut("stream-execution").unwrap();
         let plot = Plot {
             kind: PlotKind::TimeSeries as i32,
-            y: vec![FieldReference::new("readings").field("value")],
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(FieldReference::new("readings").field("value")),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let request = request(
@@ -536,8 +551,11 @@ mod tests {
         let (_root, store, _) = fixture().await;
         let cut = store.cut("execution").unwrap();
         let plot = Plot {
-            y: vec![DataExpression {
-                kind: Some(data_expression::Kind::Literal(Value { kind: Some(value::Kind::Number(2.0)) })),
+            traces: vec![dokime_protocol::model::Trace {
+                y: Some(DataExpression {
+                    kind: Some(data_expression::Kind::Literal(Value { kind: Some(value::Kind::Number(2.0)) })),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }],
             ..Default::default()

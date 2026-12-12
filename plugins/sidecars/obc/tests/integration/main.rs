@@ -134,7 +134,8 @@ fn catalog_binds_every_document_to_declared_rows() {
         for document in &template.documents {
             for (_, plot) in plots(document) {
                 let mut fields = Vec::new();
-                for expression in plot.x.iter().chain(&plot.y).chain(&plot.z).chain(&plot.series_by) {
+                let traces = plot.traces.iter().flat_map(|trace| trace.y.iter().chain(&trace.z).chain(&trace.color));
+                for expression in plot.x.iter().chain(traces).chain(&plot.series_by) {
                     stream_fields(expression, &mut fields);
                 }
                 if let Some(grid) = &plot.grid {

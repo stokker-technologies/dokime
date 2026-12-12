@@ -69,7 +69,8 @@ class Section:
         value = type(plot.message)()
         value.CopyFrom(plot.message)
         if not value.metadata.label:
-            expression = value.z if value.HasField("z") else value.y[0] if value.y else value.x
+            trace = value.traces[0] if value.traces else None
+            expression = (trace.z if trace.HasField("z") else trace.y) if trace is not None else value.x
             label = expression_label(expression)
             identifier = value.metadata.identifier
             value.metadata.CopyFrom(metadata(label))

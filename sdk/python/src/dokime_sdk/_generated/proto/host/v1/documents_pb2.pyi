@@ -473,12 +473,12 @@ class DocumentPlotDefinition(_message.Message, metaclass=GeneratedProtocolMessag
     METADATA_FIELD_NUMBER: _ClassVar[int]
     REQUEST_FIELD_NUMBER: _ClassVar[int]
     PRESENTATION_FIELD_NUMBER: _ClassVar[int]
-    Z_EXPRESSION_FIELD_NUMBER: _ClassVar[int]
+    TRACES_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     request: _snapshots_pb2.PlotRequest
     presentation: PlotPresentation
-    z_expression: _expressions_pb2.DataExpression
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., request: _Optional[_Union[_snapshots_pb2.PlotRequest, _Mapping]] = ..., presentation: _Optional[_Union[PlotPresentation, _Mapping]] = ..., z_expression: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ...) -> None: ...
+    traces: _containers.RepeatedCompositeFieldContainer[_plots_pb2.Trace]
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., request: _Optional[_Union[_snapshots_pb2.PlotRequest, _Mapping]] = ..., presentation: _Optional[_Union[PlotPresentation, _Mapping]] = ..., traces: _Optional[_Iterable[_Union[_plots_pb2.Trace, _Mapping]]] = ...) -> None: ...
 
 @final
 class DocumentRepeat(_message.Message, metaclass=GeneratedProtocolMessageType):

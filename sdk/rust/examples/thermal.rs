@@ -168,7 +168,10 @@ fn main() -> Result<()> {
             ..Default::default()
         }),
         kind: PlotKind::TimeSeries as i32,
-        y: vec![TemperatureObserver::field("celsius")],
+        traces: vec![dokime::Trace {
+            y: Some(TemperatureObserver::field("celsius")),
+            ..Default::default()
+        }],
         unit: "°C".into(),
         ..Default::default()
     };

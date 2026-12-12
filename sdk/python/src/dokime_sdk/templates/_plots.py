@@ -31,10 +31,13 @@ from .._generated.proto.model.v1.plots_pb2 import (
 )
 from .._generated.proto.model.v1.plots_pb2 import AxisScale as AxisScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangementMessage
+from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import ContourRender as ContourRenderMessage
 from .._generated.proto.model.v1.plots_pb2 import Plot as PlotMessage
 from .._generated.proto.model.v1.plots_pb2 import PlotStyle as PlotStyleMessage
 from .._generated.proto.model.v1.plots_pb2 import Reduction as ReductionMessage
+from .._generated.proto.model.v1.plots_pb2 import Trace as TraceMessage
+from .._generated.proto.model.v1.plots_pb2 import TraceAxis as TraceAxisMessage
 from .._generated.proto.model.v1.plots_pb2 import XyInterval as XyIntervalMessage
 from .._values import Scalar, encode
 
@@ -82,6 +85,18 @@ class PlotStyle(IntEnum):
 class AxisScale(IntEnum):
     LINEAR = AxisScaleMessage.Value("AXIS_SCALE_LINEAR")
     LOG = AxisScaleMessage.Value("AXIS_SCALE_LOG")
+
+
+class ColorScale(IntEnum):
+    THERMAL = ColorScaleMessage.Value("COLOR_SCALE_THERMAL")
+    VIRIDIS = ColorScaleMessage.Value("COLOR_SCALE_VIRIDIS")
+    CIVIDIS = ColorScaleMessage.Value("COLOR_SCALE_CIVIDIS")
+    INFERNO = ColorScaleMessage.Value("COLOR_SCALE_INFERNO")
+
+
+class TraceAxis(IntEnum):
+    LEFT = TraceAxisMessage.Value("TRACE_AXIS_LEFT")
+    RIGHT = TraceAxisMessage.Value("TRACE_AXIS_RIGHT")
 
 
 class Aggregate(IntEnum):
@@ -183,6 +198,26 @@ class Expression:
         return self.aggregate(Aggregate.RMS)
 
 
+class Trace:
+    """One Plotted Value: Its Own Y, Optional Z and Colour, Drawn Against the Plot's Axes."""
+
+    def __init__(self, y: Expression) -> None:
+        self.message = TraceMessage(y=_expression(y))
+
+    def z(self, value: Expression) -> Self:
+        self.message.z.CopyFrom(_expression(value))
+        return self
+
+    def color(self, value: Expression, scale: ColorScale = ColorScale.THERMAL) -> Self:
+        self.message.color.CopyFrom(_expression(value))
+        self.message.color_scale = cast(ColorScaleMessage, _enum(scale, ColorScale))
+        return self
+
+    def axis(self, axis: TraceAxis) -> Self:
+        self.message.axis = cast(TraceAxisMessage, _enum(axis, TraceAxis))
+        return self
+
+
 class Plot:
     @classmethod
     def line(cls, identifier: str, label: str) -> "Plot":
@@ -206,7 +241,17 @@ class Plot:
         return self
 
     def y(self, value: Expression) -> Self:
-        self.message.y.add().CopyFrom(_expression(value))
+        # A Contour's Value Trace Takes Its Y Coordinate; Any Other Plot Gains a Trace.
+        traces = self.message.traces
+        if traces and traces[-1].HasField("z") and not traces[-1].HasField("y"):
+            traces[-1].y.CopyFrom(_expression(value))
+            return self
+        return self.trace(Trace(value))
+
+    def trace(self, trace: Trace) -> Self:
+        if not isinstance(trace, Trace):
+            raise TypeError("Expected a Trace")
+        self.message.traces.add().CopyFrom(trace.message)
         return self
 
     def cells(self, value: Expression) -> Self:
@@ -409,11 +454,11 @@ def box_plot(value: Expression, *, label: str | None = None) -> Plot:
 def _new_plot(kind: str, value: Expression) -> Plot:
     result = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{kind}")))
     if kind == "CONTOUR":
-        result.z.CopyFrom(_expression(value))
+        result.traces.add(z=_expression(value))
     elif kind == "HISTOGRAM":
         result.x.CopyFrom(_expression(value))
     else:
-        result.y.add().CopyFrom(_expression(value))
+        result.traces.add(y=_expression(value))
     return Plot(result)
 
 

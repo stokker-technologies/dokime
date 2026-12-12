@@ -21,6 +21,20 @@ class PlotStyle(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     PLOT_STYLE_LINE_POINTS: _ClassVar[PlotStyle]
     PLOT_STYLE_STEP: _ClassVar[PlotStyle]
 
+class ColorScale(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    COLOR_SCALE_UNSPECIFIED: _ClassVar[ColorScale]
+    COLOR_SCALE_THERMAL: _ClassVar[ColorScale]
+    COLOR_SCALE_VIRIDIS: _ClassVar[ColorScale]
+    COLOR_SCALE_CIVIDIS: _ClassVar[ColorScale]
+    COLOR_SCALE_INFERNO: _ClassVar[ColorScale]
+
+class TraceAxis(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    TRACE_AXIS_UNSPECIFIED: _ClassVar[TraceAxis]
+    TRACE_AXIS_LEFT: _ClassVar[TraceAxis]
+    TRACE_AXIS_RIGHT: _ClassVar[TraceAxis]
+
 class AxisScale(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     AXIS_SCALE_UNSPECIFIED: _ClassVar[AxisScale]
@@ -108,6 +122,14 @@ PLOT_STYLE_LINE: PlotStyle
 PLOT_STYLE_POINTS: PlotStyle
 PLOT_STYLE_LINE_POINTS: PlotStyle
 PLOT_STYLE_STEP: PlotStyle
+COLOR_SCALE_UNSPECIFIED: ColorScale
+COLOR_SCALE_THERMAL: ColorScale
+COLOR_SCALE_VIRIDIS: ColorScale
+COLOR_SCALE_CIVIDIS: ColorScale
+COLOR_SCALE_INFERNO: ColorScale
+TRACE_AXIS_UNSPECIFIED: TraceAxis
+TRACE_AXIS_LEFT: TraceAxis
+TRACE_AXIS_RIGHT: TraceAxis
 AXIS_SCALE_UNSPECIFIED: AxisScale
 AXIS_SCALE_LINEAR: AxisScale
 AXIS_SCALE_LOG: AxisScale
@@ -165,8 +187,6 @@ class Plot(_message.Message, metaclass=GeneratedProtocolMessageType):
     METADATA_FIELD_NUMBER: _ClassVar[int]
     KIND_FIELD_NUMBER: _ClassVar[int]
     X_FIELD_NUMBER: _ClassVar[int]
-    Y_FIELD_NUMBER: _ClassVar[int]
-    Z_FIELD_NUMBER: _ClassVar[int]
     SERIES_BY_FIELD_NUMBER: _ClassVar[int]
     FILTERS_FIELD_NUMBER: _ClassVar[int]
     UNIT_FIELD_NUMBER: _ClassVar[int]
@@ -189,11 +209,10 @@ class Plot(_message.Message, metaclass=GeneratedProtocolMessageType):
     INPUT_SAMPLES_FIELD_NUMBER: _ClassVar[int]
     CELL_FIELD_NUMBER: _ClassVar[int]
     FACET_FIELD_NUMBER: _ClassVar[int]
+    TRACES_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     kind: PlotKind
     x: _expressions_pb2.DataExpression
-    y: _containers.RepeatedCompositeFieldContainer[_expressions_pb2.DataExpression]
-    z: _expressions_pb2.DataExpression
     series_by: _expressions_pb2.DataExpression
     filters: _containers.RepeatedCompositeFieldContainer[_expressions_pb2.DocumentFilter]
     unit: str
@@ -216,7 +235,23 @@ class Plot(_message.Message, metaclass=GeneratedProtocolMessageType):
     input_samples: int
     cell: _expressions_pb2.DataExpression
     facet: _expressions_pb2.DataExpression
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., kind: _Optional[_Union[PlotKind, str]] = ..., x: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., y: _Optional[_Iterable[_Union[_expressions_pb2.DataExpression, _Mapping]]] = ..., z: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., series_by: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., filters: _Optional[_Iterable[_Union[_expressions_pb2.DocumentFilter, _Mapping]]] = ..., unit: _Optional[str] = ..., marker_records: _Optional[_Iterable[str]] = ..., histogram_bins: _Optional[int] = ..., sample_rate_hz: _Optional[float] = ..., display_points: _Optional[int] = ..., reference_lines: _Optional[_Iterable[_Union[ReferenceLine, _Mapping]]] = ..., reference_bands: _Optional[_Iterable[_Union[ReferenceBand, _Mapping]]] = ..., arrangement: _Optional[_Union[BarArrangement, str]] = ..., pareto: _Optional[bool] = ..., hole: _Optional[float] = ..., interval: _Optional[_Union[XyInterval, str]] = ..., reduction: _Optional[_Union[Reduction, str]] = ..., render: _Optional[_Union[ContourRender, str]] = ..., grid: _Optional[_Union[GridChart, _Mapping]] = ..., style: _Optional[_Union[PlotStyle, str]] = ..., x_scale: _Optional[_Union[AxisScale, str]] = ..., y_scale: _Optional[_Union[AxisScale, str]] = ..., input_samples: _Optional[int] = ..., cell: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., facet: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ...) -> None: ...
+    traces: _containers.RepeatedCompositeFieldContainer[Trace]
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., kind: _Optional[_Union[PlotKind, str]] = ..., x: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., series_by: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., filters: _Optional[_Iterable[_Union[_expressions_pb2.DocumentFilter, _Mapping]]] = ..., unit: _Optional[str] = ..., marker_records: _Optional[_Iterable[str]] = ..., histogram_bins: _Optional[int] = ..., sample_rate_hz: _Optional[float] = ..., display_points: _Optional[int] = ..., reference_lines: _Optional[_Iterable[_Union[ReferenceLine, _Mapping]]] = ..., reference_bands: _Optional[_Iterable[_Union[ReferenceBand, _Mapping]]] = ..., arrangement: _Optional[_Union[BarArrangement, str]] = ..., pareto: _Optional[bool] = ..., hole: _Optional[float] = ..., interval: _Optional[_Union[XyInterval, str]] = ..., reduction: _Optional[_Union[Reduction, str]] = ..., render: _Optional[_Union[ContourRender, str]] = ..., grid: _Optional[_Union[GridChart, _Mapping]] = ..., style: _Optional[_Union[PlotStyle, str]] = ..., x_scale: _Optional[_Union[AxisScale, str]] = ..., y_scale: _Optional[_Union[AxisScale, str]] = ..., input_samples: _Optional[int] = ..., cell: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., facet: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., traces: _Optional[_Iterable[_Union[Trace, _Mapping]]] = ...) -> None: ...
+
+@final
+class Trace(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    Y_FIELD_NUMBER: _ClassVar[int]
+    Z_FIELD_NUMBER: _ClassVar[int]
+    COLOR_FIELD_NUMBER: _ClassVar[int]
+    COLOR_SCALE_FIELD_NUMBER: _ClassVar[int]
+    AXIS_FIELD_NUMBER: _ClassVar[int]
+    y: _expressions_pb2.DataExpression
+    z: _expressions_pb2.DataExpression
+    color: _expressions_pb2.DataExpression
+    color_scale: ColorScale
+    axis: TraceAxis
+    def __init__(self, y: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., z: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., color: _Optional[_Union[_expressions_pb2.DataExpression, _Mapping]] = ..., color_scale: _Optional[_Union[ColorScale, str]] = ..., axis: _Optional[_Union[TraceAxis, str]] = ...) -> None: ...
 
 @final
 class GridAxisEntry(_message.Message, metaclass=GeneratedProtocolMessageType):

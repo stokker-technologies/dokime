@@ -560,7 +560,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                             request: Some(selected),
                             presentation: Some(plot::presentation(reader, &fixed, &plot)?),
                             metadata: plot.metadata.clone(),
-                            z_expression: plot.z.clone(),
+                            traces: plot.traces.clone(),
                         })
                     })();
                     binding = match prepared {
@@ -850,7 +850,10 @@ mod tests {
                                 ..Default::default()
                             }),
                             kind: PlotKind::TimeSeries as i32,
-                            y: vec![expression],
+                            traces: vec![dokime_protocol::model::Trace {
+                                y: Some(expression),
+                                ..Default::default()
+                            }],
                             ..Default::default()
                         })),
                         ..Default::default()
