@@ -54,6 +54,10 @@ use dokime_storage::Store;
 
 #[test]
 fn window_lag_recovers() -> Result<(), Box<dyn Error>> {
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::new("harmos=debug,harmos_runtime=debug,harmos_storage=debug,dokime_runtime=debug"))
+        .with_test_writer()
+        .try_init();
     support::run(Box::pin(async {
         // Let the Fixture Advance Virtual Time Beyond a Window, Then Resume on the Next Timely Wake.
         let root = support::tempdir()?;
