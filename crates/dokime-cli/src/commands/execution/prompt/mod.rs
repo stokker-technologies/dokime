@@ -37,8 +37,11 @@ mod show;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Wait for an Execution's Next Prompt.
     Next(next::Args),
+    /// Answer a Pending Prompt.
     Answer(answer::Args),
+    /// Show a Prompt.
     Show(show::Args),
 }
 

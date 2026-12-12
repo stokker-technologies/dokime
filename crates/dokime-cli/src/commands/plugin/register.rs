@@ -35,9 +35,10 @@ use dokime_client_internal::{PluginPlacement, PluginRemote, PluginValue};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Address of the Running Remote Plugin")]
     url: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

@@ -34,9 +34,10 @@ use dokime_client_internal::{ReportSubject, ReportsCreateOptions};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Execution Identifier")]
     execution: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Write the HTML Report to This Path")]
     out: PathBuf,
 }
 

@@ -32,9 +32,10 @@ use dokime_client_internal::{PluginsDeleteOptions, PluginsGetOptions};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Plugin Entry Name")]
     entry: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

@@ -32,9 +32,10 @@ use dokime_client_internal::PromptsGetOptions;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Prompt Identifier")]
     prompt: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

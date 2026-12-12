@@ -36,7 +36,9 @@ mod show;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// List Available Suites.
     List(list::Args),
+    /// Show a Suite and Its Templates.
     Show(show::Args),
 }
 

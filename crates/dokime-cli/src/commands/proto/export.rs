@@ -33,7 +33,7 @@ use dokime_protocol::{EXPORT_FILES, SOURCES};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long)]
+    #[arg(long, help = "Folder to Write the Contracts To")]
     out: PathBuf,
 }
 

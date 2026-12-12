@@ -39,13 +39,13 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Registered Cases File Written by plan register")]
     cases: PathBuf,
 
-    #[arg(long, default_value = "Cycle")]
+    #[arg(long, default_value = "Cycle", help = "Cycle Label")]
     label: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 
     #[command(flatten)]

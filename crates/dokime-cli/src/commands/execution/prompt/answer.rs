@@ -36,18 +36,19 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
+    #[arg(help = "Execution Identifier")]
     execution: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Prompt Identifier; Defaults to the Execution's Pending Prompt")]
     prompt: Option<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Identifier of the Chosen Action")]
     action: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Mark the Answer Accepted and Validate Its Field Values")]
     accepted: bool,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

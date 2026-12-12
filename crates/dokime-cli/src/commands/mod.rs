@@ -53,35 +53,47 @@ use crate::{Result, settings::Settings};
 pub(crate) enum Command {
     New(new::Args),
     Installer(installer::Args),
+    /// Run a Dokime Host.
     Server(server::Args),
+    /// Run a Plugin Against a Disposable Development Host.
     Dev(dev::Args),
 
+    /// Bundle, Install and Manage Plugins.
     #[command(subcommand)]
     Plugin(plugin::Command),
 
+    /// Export the Dokime Protocol Contracts.
     #[command(subcommand)]
     Proto(proto::Command),
 
+    /// Browse the Suites That Installed Plugins Provide.
     #[command(subcommand)]
     Catalog(catalog::Command),
 
+    /// Select and Materialize Test Cases.
     #[command(subcommand)]
     Plan(plan::Command),
 
+    /// Create, Run and Seal Test Cycles.
     #[command(subcommand)]
     Cycle(cycle::Command),
 
+    /// Run, Watch and Report Executions.
     #[command(subcommand)]
     Execution(execution::Command),
 
+    /// Diagnose Local Host Problems.
     #[command(subcommand)]
     Doctor(doctor::Command),
 
+    /// Grant Operators and Clients Access to a Host.
     #[command(subcommand)]
     Access(pairing::Command),
 
+    /// Show Host Status.
     Status(status::Args),
 
+    /// Discover and Call Host Operations.
     #[command(subcommand)]
     Operation(operation::Command),
 }

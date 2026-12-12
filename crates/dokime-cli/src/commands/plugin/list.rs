@@ -35,7 +35,7 @@ use dokime_client_internal::{PluginEntry, PluginState};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

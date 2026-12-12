@@ -34,13 +34,13 @@ use dokime_client_internal::ExecutionsListOptions;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long)]
+    #[arg(long, help = "Executions per Host Page")]
     page_size: Option<NonZeroU32>,
 
-    #[arg(long)]
+    #[arg(long, help = "List Only This Cycle's Executions")]
     cycle: Option<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

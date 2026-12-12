@@ -40,13 +40,18 @@ mod seal;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Download a Cycle's HTML Report.
     Report(report::Args),
 
     #[command(about = "Download a Self-Contained Evidence ZIP")]
     Export(export::Args),
+    /// Create a Cycle From Registered Cases.
     Create(create::Args),
+    /// Append Executions to a Cycle.
     Append(append::Args),
+    /// Seal a Cycle and Freeze Its Evidence.
     Seal(seal::Args),
+    /// Create a New Cycle That Reruns a Cycle's Cases.
     Rerun(rerun::Args),
 }
 

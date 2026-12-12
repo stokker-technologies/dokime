@@ -12,6 +12,10 @@
 cmake = "4.2.8"
 ninja = "1.13.2"
 
+[tools."github:stokker-technologies/dokime"]
+version = "latest"
+matching = "dokime-cli"
+
 # === Entry Points === #
 
 [tasks.build]

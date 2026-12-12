@@ -42,9 +42,10 @@ include!(concat!(env!("OUT_DIR"), "/examples.rs"));
 #[derive(clap::Args)]
 #[command(about = "Create an SDK Project")]
 pub(crate) struct Args {
+    #[arg(help = "Project Folder to Create; Its Name Becomes the Project Name")]
     path: PathBuf,
 
-    #[arg(long, value_enum)]
+    #[arg(long, value_enum, help = "SDK Language")]
     lang: Language,
 
     #[arg(long, help = "Use Starter Sources and the Local SDK From This Checkout (DOKIME_NEW_FROM)")]
@@ -256,6 +257,13 @@ fn local_dependency(language: Language, relative: &str, text: String, checkout: 
         _ => text,
     };
     let Some(checkout) = checkout else {
+        // Created Projects Pin the Command-Line Tool That Created Them.
+        if relative == "mise.toml" || relative.ends_with("/mise.toml") {
+            return Ok(text.replace(
+                "[tools.\"github:stokker-technologies/dokime\"]\nversion = \"latest\"",
+                &format!("[tools.\"github:stokker-technologies/dokime\"]\nversion = \"{}\"", env!("CARGO_PKG_VERSION")),
+            ));
+        }
         return Ok(text);
     };
     let directory = checkout.join("sdk").join(match language {
@@ -782,6 +790,8 @@ mod tests {
         assert!(manifest.contains("module-name = \"my_project\""));
         assert!(manifest.contains("\"dokime-sdk~="), "{manifest}");
         assert!(!manifest.contains("[tool.uv.sources]") && !manifest.contains("git+"), "{manifest}");
+        let tools = fs::read_to_string(project.join("mise.toml"))?;
+        assert!(tools.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))), "{tools}");
         let launch = fs::read_to_string(project.join("dokime.toml"))?;
         assert!(launch.contains("my_project.plugin"));
         assert!(launch.contains("label = \"My Project\""));

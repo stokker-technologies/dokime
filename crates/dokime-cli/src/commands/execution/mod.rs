@@ -42,18 +42,25 @@ mod wait;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Show an Execution.
     Show(show::Args),
+    /// List Executions.
     List(list::Args),
+    /// Start an Execution.
     Start(start::Args),
+    /// Stop a Running Execution.
     Stop(stop::Args),
 
+    /// Follow an Execution's Progress Until It Ends.
     Wait(wait::Args),
 
+    /// Download an Execution's HTML Report.
     Report(report::Args),
 
     #[command(about = "Download a Self-Contained Evidence ZIP")]
     Export(export::Args),
 
+    /// Read and Answer Operator Prompts.
     #[command(subcommand)]
     Prompt(prompt::Command),
 }

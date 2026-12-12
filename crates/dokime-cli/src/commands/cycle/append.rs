@@ -38,7 +38,7 @@ pub(crate) struct Args {
     #[arg(long, help = "Encoded ExecutionsCreateRequest")]
     request: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 
     #[command(flatten)]

@@ -36,6 +36,7 @@ const ACTION: &str = "Export Cycle Evidence";
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Cycle Identifier")]
     cycle: String,
 
     #[arg(long, help = "New ZIP Path; an Existing File Is Refused")]

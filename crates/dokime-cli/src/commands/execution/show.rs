@@ -37,13 +37,13 @@ use dokime_client_internal::{ExecutionsGetOptions, ExecutionsSchemasGetOptions};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(required = true)]
+    #[arg(required = true, help = "Execution Identifiers")]
     execution: Vec<String>,
 
     #[arg(long, help = "Fetch Frozen Descriptors Once per Digest")]
     schemas: bool,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

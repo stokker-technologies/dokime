@@ -12,9 +12,8 @@
 uv = "latest"
 
 [tools."github:stokker-technologies/dokime"]
-version = "nightly"
-platforms.windows-x64 = { asset_pattern = "dokime-cli-*-x86_64-pc-windows-msvc.zip" }
-platforms.linux-x64 = { asset_pattern = "dokime-cli-*-x86_64-unknown-linux-gnu.tar.gz" }
+version = "latest"
+matching = "dokime-cli"
 
 # === Prepare === #
 
