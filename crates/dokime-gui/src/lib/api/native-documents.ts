@@ -451,7 +451,7 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
     series_by_expression: seriesByExpression,
     cell_expression: mapNativeExpression(request.cellExpression),
     facet_expression: mapNativeExpression(request.facetExpression),
-    z_expression: mapNativeExpression(definition.zExpression ?? request.zExpression),
+    z_expression: mapNativeExpression(definition.traces.find((trace) => trace.z)?.z ?? request.zExpression),
     z_stream: request.zStream ?? null,
     z_field: request.zField ?? null,
     x: request.xKey,

@@ -117,7 +117,7 @@ impl Section {
     pub fn plot(self, plot: impl Into<model::Plot>) -> Self {
         let mut plot = plot.into();
         if plot.metadata.as_ref().is_none_or(|metadata| metadata.label.is_empty()) {
-            let expression = plot.z.as_ref().or_else(|| plot.y.first()).or(plot.x.as_ref());
+            let expression = plot.traces.first().and_then(|trace| trace.z.as_ref().or(trace.y.as_ref())).or(plot.x.as_ref());
             let label = expression.map(expression_label).unwrap_or_else(|| "Plot".into());
             let identifier = plot.metadata.as_ref().map(|metadata| metadata.identifier.clone()).filter(|identifier| !identifier.is_empty());
             let mut metadata = metadata::from_label(label);

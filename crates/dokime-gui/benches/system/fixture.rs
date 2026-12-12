@@ -469,8 +469,11 @@ fn document(count: usize) -> Document {
                 x_scale: AxisScale::Linear as i32,
                 y_scale: AxisScale::Linear as i32,
                 x: Some(field(if index <= count - 9 { "timestamp" } else { "y0" })),
-                y: vec![if kind == PlotKind::Pie { field("y1").mean() } else { field("y1") }],
-                z: Some(field("y2")),
+                traces: vec![dokime_protocol::model::Trace {
+                    y: Some(if kind == PlotKind::Pie { field("y1").mean() } else { field("y1") }),
+                    z: Some(field("y2")),
+                    ..Default::default()
+                }],
                 reduction: Some(Reduction::Mean as i32),
                 render: ContourRender::Cells as i32,
                 input_samples: (kind == PlotKind::FrequencySeries).then_some(512),

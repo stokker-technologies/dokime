@@ -16,17 +16,17 @@ public static class Plots
 {
   public static Plot Line(string identifier, string label) => new() { Metadata = new Metadata { Identifier = identifier, Label = label }, Kind = PlotKind.TimeSeries };
 
-  public static Plot TimeSeries(DataExpression value) => new() { Kind = PlotKind.TimeSeries, Y = { value.Clone() } };
-  public static Plot FrequencySeries(DataExpression value) => new() { Kind = PlotKind.FrequencySeries, Y = { value.Clone() } };
-  public static Plot Xy(DataExpression value) => new() { Kind = PlotKind.Xy, Y = { value.Clone() } };
-  public static Plot Trajectory(DataExpression value) => new() { Kind = PlotKind.Trajectory, Y = { value.Clone() } };
-  public static Plot Contour(DataExpression value) => new() { Kind = PlotKind.Contour, Z = value.Clone() };
-  public static Plot HeatStrip(DataExpression value) => new() { Kind = PlotKind.HeatStrip, Y = { value.Clone() }, Reduction = Reduction.Last };
-  public static Plot GridChart(DataExpression value) => new() { Kind = PlotKind.GridChart, Y = { value.Clone() } };
-  public static Plot Bar(DataExpression value) => new() { Kind = PlotKind.Bar, Y = { value.Clone() } };
-  public static Plot Pie(DataExpression value) => new() { Kind = PlotKind.Pie, Y = { value.Clone() } };
+  public static Plot TimeSeries(DataExpression value) => new() { Kind = PlotKind.TimeSeries, Traces = { new Trace { Y = value.Clone() } } };
+  public static Plot FrequencySeries(DataExpression value) => new() { Kind = PlotKind.FrequencySeries, Traces = { new Trace { Y = value.Clone() } } };
+  public static Plot Xy(DataExpression value) => new() { Kind = PlotKind.Xy, Traces = { new Trace { Y = value.Clone() } } };
+  public static Plot Trajectory(DataExpression value) => new() { Kind = PlotKind.Trajectory, Traces = { new Trace { Y = value.Clone() } } };
+  public static Plot Contour(DataExpression value) => new() { Kind = PlotKind.Contour, Traces = { new Trace { Z = value.Clone() } } };
+  public static Plot HeatStrip(DataExpression value) => new() { Kind = PlotKind.HeatStrip, Traces = { new Trace { Y = value.Clone() } }, Reduction = Reduction.Last };
+  public static Plot GridChart(DataExpression value) => new() { Kind = PlotKind.GridChart, Traces = { new Trace { Y = value.Clone() } } };
+  public static Plot Bar(DataExpression value) => new() { Kind = PlotKind.Bar, Traces = { new Trace { Y = value.Clone() } } };
+  public static Plot Pie(DataExpression value) => new() { Kind = PlotKind.Pie, Traces = { new Trace { Y = value.Clone() } } };
   public static Plot Histogram(DataExpression value) => new() { Kind = PlotKind.Histogram, X = value.Clone() };
-  public static Plot BoxPlot(DataExpression value) => new() { Kind = PlotKind.BoxPlot, Y = { value.Clone() } };
+  public static Plot BoxPlot(DataExpression value) => new() { Kind = PlotKind.BoxPlot, Traces = { new Trace { Y = value.Clone() } } };
 }
 
 public static class Expressions
@@ -56,9 +56,19 @@ public static class PlotOptions
     plot.X = value.Clone();
     return plot;
   }
+  // A Contour's Value Trace Takes Its Y Coordinate; Any Other Plot Gains a Trace.
   public static Plot WithY(this Plot plot, DataExpression value)
   {
-    plot.Y.Add(value.Clone());
+    var last = plot.Traces.Count > 0 ? plot.Traces[^1] : null;
+    if (last is { Z: not null, Y: null })
+      last.Y = value.Clone();
+    else
+      plot.Traces.Add(new Trace { Y = value.Clone() });
+    return plot;
+  }
+  public static Plot WithTrace(this Plot plot, Trace trace)
+  {
+    plot.Traces.Add(trace.Clone());
     return plot;
   }
   public static Plot Cells(this Plot plot, DataExpression value)

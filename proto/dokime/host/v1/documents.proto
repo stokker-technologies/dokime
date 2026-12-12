@@ -270,10 +270,13 @@ message DocumentPlacement {
 
 // DocumentPlotDefinition value owned by this resource.
 message DocumentPlotDefinition {
+  reserved 4;
+  reserved "z_expression";
   .dokime.model.v1.Metadata metadata = 1;
   .dokime.host.v1.plots.PlotRequest request = 2;
   .dokime.host.v1.PlotPresentation presentation = 3;
-  .dokime.model.v1.DataExpression z_expression = 4;
+  // The authored traces, before the request's selection rewrites their expressions.
+  repeated .dokime.model.v1.Trace traces = 5;
 }
 
 // DocumentRepeat value owned by this resource.

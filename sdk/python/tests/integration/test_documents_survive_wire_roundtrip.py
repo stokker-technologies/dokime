@@ -92,8 +92,10 @@ class DocumentStory(unittest.TestCase):
         # Reopen The Same Wire Format The Host Consumes.
         reopened = type(document.message).FromString(document.message.SerializeToString())
         surface, playback, summary = reopened.sections[0].cards
-        self.assertEqual(surface.plot.z.transform.input.stream.identifier, "example.samples")
-        self.assertEqual(surface.plot.z.transform.scale, 2.0)
+        (trace,) = surface.plot.traces
+        self.assertEqual(trace.z.transform.input.stream.identifier, "example.samples")
+        self.assertEqual(trace.z.transform.scale, 2.0)
+        self.assertEqual(trace.y.stream.field, "y")
         self.assertEqual(playback.plot.grid.frame.stream.field, "frame")
         self.assertEqual(summary.summary.tiles[0].value.aggregate.input, reading.message)
         self.assertFalse(reading.message.HasField("aggregate"))
@@ -103,8 +105,8 @@ class DocumentStory(unittest.TestCase):
     def test_plot_cards_roundtrip(self) -> None:
         line = dokime_sdk.templates.Plot.line("voltage", "Voltage").unit("V").y(dokime_sdk.templates.field("samples", "voltage"))
         card = plot_card(line, columns=6)
-        line.message.y.clear()
-        self.assertEqual(len(card.plot.y), 1)
+        line.message.traces.clear()
+        self.assertEqual(len(card.plot.traces), 1)
         self.assertEqual(card.layout.columns, 6)
         self.assertEqual(records_card("records").WhichOneof("body"), "evidence")
 

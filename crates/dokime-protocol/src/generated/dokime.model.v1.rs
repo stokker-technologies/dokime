@@ -723,10 +723,6 @@ pub struct Plot {
     pub kind: i32,
     #[prost(message, optional, tag = "3")]
     pub x: ::core::option::Option<DataExpression>,
-    #[prost(message, repeated, tag = "4")]
-    pub y: ::prost::alloc::vec::Vec<DataExpression>,
-    #[prost(message, optional, tag = "5")]
-    pub z: ::core::option::Option<DataExpression>,
     #[prost(message, optional, tag = "6")]
     pub series_by: ::core::option::Option<DataExpression>,
     #[prost(message, repeated, tag = "7")]
@@ -771,6 +767,22 @@ pub struct Plot {
     pub cell: ::core::option::Option<DataExpression>,
     #[prost(message, optional, tag = "27")]
     pub facet: ::core::option::Option<DataExpression>,
+    #[prost(message, repeated, tag = "28")]
+    pub traces: ::prost::alloc::vec::Vec<Trace>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Trace {
+    #[prost(message, optional, tag = "1")]
+    pub y: ::core::option::Option<DataExpression>,
+    #[prost(message, optional, tag = "2")]
+    pub z: ::core::option::Option<DataExpression>,
+    #[prost(message, optional, tag = "3")]
+    pub color: ::core::option::Option<DataExpression>,
+    #[prost(enumeration = "ColorScale", tag = "4")]
+    pub color_scale: i32,
+    #[prost(enumeration = "TraceAxis", tag = "5")]
+    pub axis: i32,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -918,6 +930,72 @@ impl PlotStyle {
             "PLOT_STYLE_POINTS" => Some(Self::Points),
             "PLOT_STYLE_LINE_POINTS" => Some(Self::LinePoints),
             "PLOT_STYLE_STEP" => Some(Self::Step),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ColorScale {
+    Unspecified = 0,
+    Thermal = 1,
+    Viridis = 2,
+    Cividis = 3,
+    Inferno = 4,
+}
+impl ColorScale {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "COLOR_SCALE_UNSPECIFIED",
+            Self::Thermal => "COLOR_SCALE_THERMAL",
+            Self::Viridis => "COLOR_SCALE_VIRIDIS",
+            Self::Cividis => "COLOR_SCALE_CIVIDIS",
+            Self::Inferno => "COLOR_SCALE_INFERNO",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "COLOR_SCALE_UNSPECIFIED" => Some(Self::Unspecified),
+            "COLOR_SCALE_THERMAL" => Some(Self::Thermal),
+            "COLOR_SCALE_VIRIDIS" => Some(Self::Viridis),
+            "COLOR_SCALE_CIVIDIS" => Some(Self::Cividis),
+            "COLOR_SCALE_INFERNO" => Some(Self::Inferno),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TraceAxis {
+    Unspecified = 0,
+    Left = 1,
+    Right = 2,
+}
+impl TraceAxis {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "TRACE_AXIS_UNSPECIFIED",
+            Self::Left => "TRACE_AXIS_LEFT",
+            Self::Right => "TRACE_AXIS_RIGHT",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TRACE_AXIS_UNSPECIFIED" => Some(Self::Unspecified),
+            "TRACE_AXIS_LEFT" => Some(Self::Left),
+            "TRACE_AXIS_RIGHT" => Some(Self::Right),
             _ => None,
         }
     }

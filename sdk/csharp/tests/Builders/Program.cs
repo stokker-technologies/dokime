@@ -31,10 +31,11 @@ var surface = Dokime.Templates.Plots.Contour(input.Scale(2).Offset(-1))
 var section = new Section { Metadata = new Metadata { Identifier = "map", Label = "Map" } }.Plot(surface);
 var document = new Document { Metadata = new Metadata { Identifier = "scan", Label = "Scan" } }.Section(section);
 input.Stream.Field = "changed";
-surface.Y.Clear();
+surface.Traces.Clear();
 var decoded = Document.Parser.ParseFrom(document.ToByteArray());
-if (decoded.Sections[0].Cards[0].Plot.Y.Count != 1 ||
-    decoded.Sections[0].Cards[0].Plot.Z.Transform.Input.Transform.Input.Stream.Field != "temperature" ||
+if (decoded.Sections[0].Cards[0].Plot.Traces.Count != 1 ||
+    decoded.Sections[0].Cards[0].Plot.Traces[0].Y.Stream.Field != "position_y" ||
+    decoded.Sections[0].Cards[0].Plot.Traces[0].Z.Transform.Input.Transform.Input.Stream.Field != "temperature" ||
     decoded.Sections[0].Cards[0].Plot.Render != ContourRender.Bands ||
     decoded.Sections[0].Cards[0].Plot.ReferenceBands[0].Tolerance.Parameter != "tolerance")
   throw new InvalidOperationException("canonical contour operands were not copied");
@@ -59,8 +60,8 @@ if (decodedParameter.Min != 0.0 || decodedParameter.Max != 300.0 || decodedParam
   throw new InvalidOperationException("Parameter Builders: Restore Types, Expansion and Bounds");
 var line = Dokime.Templates.Plots.Line("voltage", "Voltage").WithUnit("V").WithY(Expressions.Field("samples", "voltage"));
 var card = Cards.Plot(line).Columns(6);
-line.Y.Clear();
-if (card.Plot.Y.Count != 1 || card.Layout.Columns != 6 || Cards.Records("records").Evidence != EvidenceCard.Records)
+line.Traces.Clear();
+if (card.Plot.Traces.Count != 1 || card.Layout.Columns != 6 || Cards.Records("records").Evidence != EvidenceCard.Records)
   throw new InvalidOperationException("Card Builders: Preserve Their Owned Plot and Evidence Kind");
 voltage.Range();
 ladder.Items();
@@ -76,7 +77,7 @@ foreach (var reduction in new[] { Reduction.Last, Reduction.Max, Reduction.Mean,
   heat.Reduce(reduction);
   var roundtrip = Plot.Parser.ParseFrom(heat.ToByteArray());
   if (roundtrip.Kind != PlotKind.HeatStrip || roundtrip.Cell.Stream.Field != "cell" ||
-      roundtrip.Facet.Stream.Field != "facet" || roundtrip.Reduction != reduction || roundtrip.Y.Count != 1)
+      roundtrip.Facet.Stream.Field != "facet" || roundtrip.Reduction != reduction || roundtrip.Traces.Count != 1)
     throw new InvalidOperationException("Heat Strip: Preserve the Serialized Bindings and Reducer");
 }
 

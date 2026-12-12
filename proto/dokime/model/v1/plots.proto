@@ -24,11 +24,11 @@ option csharp_namespace = "Dokime";
 
 // Plot value owned by this resource.
 message Plot {
+  reserved 4, 5;
+  reserved "y", "z";
   .dokime.model.v1.Metadata metadata = 1;
   .dokime.model.v1.PlotKind kind = 2;
   .dokime.model.v1.DataExpression x = 3;
-  repeated .dokime.model.v1.DataExpression y = 4;
-  .dokime.model.v1.DataExpression z = 5;
   .dokime.model.v1.DataExpression series_by = 6;
   repeated .dokime.model.v1.DocumentFilter filters = 7;
   string unit = 8;
@@ -52,6 +52,17 @@ message Plot {
   optional uint32 input_samples = 25;
   .dokime.model.v1.DataExpression cell = 26;
   .dokime.model.v1.DataExpression facet = 27;
+  // One trace per plotted value; the plot owns x, axes, scales and window.
+  repeated .dokime.model.v1.Trace traces = 28;
+}
+
+// Trace value owned by this resource.
+message Trace {
+  .dokime.model.v1.DataExpression y = 1;
+  .dokime.model.v1.DataExpression z = 2;
+  .dokime.model.v1.DataExpression color = 3;
+  .dokime.model.v1.ColorScale color_scale = 4;
+  .dokime.model.v1.TraceAxis axis = 5;
 }
 
 // GridAxisEntry value owned by this resource.
@@ -139,6 +150,22 @@ enum PlotStyle {
   PLOT_STYLE_POINTS = 2;
   PLOT_STYLE_LINE_POINTS = 3;
   PLOT_STYLE_STEP = 4;
+}
+
+// ColorScale choices.
+enum ColorScale {
+  COLOR_SCALE_UNSPECIFIED = 0;
+  COLOR_SCALE_THERMAL = 1;
+  COLOR_SCALE_VIRIDIS = 2;
+  COLOR_SCALE_CIVIDIS = 3;
+  COLOR_SCALE_INFERNO = 4;
+}
+
+// TraceAxis choices.
+enum TraceAxis {
+  TRACE_AXIS_UNSPECIFIED = 0;
+  TRACE_AXIS_LEFT = 1;
+  TRACE_AXIS_RIGHT = 2;
 }
 
 // AxisScale choices.

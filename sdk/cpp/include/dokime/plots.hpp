@@ -97,8 +97,18 @@ struct Plot {
     *message.mutable_x() = value.message;
     return *this;
   }
+  // A contour's value trace takes its y coordinate; any other plot gains a trace.
   Plot &y(const Expression &value) {
-    *message.add_y() = value.message;
+    const int count = message.traces_size();
+    if (count > 0 && message.traces(count - 1).has_z() && !message.traces(count - 1).has_y()) {
+      *message.mutable_traces(count - 1)->mutable_y() = value.message;
+      return *this;
+    }
+    *message.add_traces()->mutable_y() = value.message;
+    return *this;
+  }
+  Plot &trace(const dokime::Trace &value) {
+    *message.add_traces() = value;
     return *this;
   }
   Plot &cells(const Expression &value) {
@@ -216,35 +226,35 @@ inline Expression field(std::string stream, std::string name) {
 inline Plot time_series(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_TIME_SERIES);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot frequency_series(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_FREQUENCY_SERIES);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot xy(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_XY);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot trajectory(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_TRAJECTORY);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot contour(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_CONTOUR);
-  *plot.message.mutable_z() = value.message;
+  *plot.message.add_traces()->mutable_z() = value.message;
   return plot;
 }
 
@@ -252,28 +262,28 @@ inline Plot heat_strip(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_HEAT_STRIP);
   plot.message.set_reduction(REDUCTION_LAST);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot grid_chart(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_GRID_CHART);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot bar(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_BAR);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
 inline Plot pie(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_PIE);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
@@ -287,7 +297,7 @@ inline Plot histogram(const Expression &value) {
 inline Plot box_plot(const Expression &value) {
   Plot plot;
   plot.message.set_kind(PLOT_KIND_BOX_PLOT);
-  *plot.message.add_y() = value.message;
+  *plot.message.add_traces()->mutable_y() = value.message;
   return plot;
 }
 
