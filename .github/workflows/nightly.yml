@@ -46,14 +46,15 @@ jobs:
       build_docs: ${{ steps.impact.outputs.build_docs }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       test_matrix: ${{ steps.impact.outputs.test_matrix }}
-    if: github.ref == 'refs/heads/dev' && needs.freshness.outputs.build == 'true'
+    if: needs.freshness.outputs.build == 'true'
   freshness:
     name: Check / Nightly / Freshness
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
+      actions: write
+      pull-requests: read
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -73,7 +74,8 @@ jobs:
     outputs:
       base: ${{ steps.freshness.outputs.base }}
       build: ${{ steps.freshness.outputs.build }}
-    if: github.ref == 'refs/heads/dev'
+    # The Schedule Fires On dev, Which Dispatches Nightly Onto An Open release/v* Review Branch.
+    if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
   check:
     if: needs.plan.outputs.product == 'true'
     name: Check / Product
@@ -254,7 +256,7 @@ jobs:
     needs:
     - plan
     - build_docs
-    if: github.ref == 'refs/heads/dev' && needs.plan.outputs.build_docs == 'true'
+    if: needs.plan.outputs.build_docs == 'true'
     permissions:
       contents: read
       packages: write
@@ -489,14 +491,14 @@ jobs:
       contents: read
     needs:
     - freshness
-    if: github.ref == 'refs/heads/dev' && needs.freshness.outputs.build == 'true'
+    if: needs.freshness.outputs.build == 'true'
   publish:
     name: Release / Publish / GitHub
     uses: ./.github/workflows/publish.yml
     needs:
     - package
     - freshness
-    if: github.ref == 'refs/heads/dev' && needs.freshness.outputs.build == 'true'
+    if: needs.freshness.outputs.build == 'true'
     permissions:
       contents: write
       actions: read
