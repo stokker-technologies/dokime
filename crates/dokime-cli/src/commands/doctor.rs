@@ -37,10 +37,10 @@ use crate::settings::Settings;
 
 #[derive(clap::Args)]
 pub(crate) struct StorageArgs {
-    #[arg(long)]
+    #[arg(long, help = "Storage Root to Check; Defaults to the Configured Root")]
     storage: Option<PathBuf>,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 
@@ -48,6 +48,7 @@ pub(crate) struct StorageArgs {
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Check That a Storage Root Opens and Is Writable.
     Storage(StorageArgs),
 }
 

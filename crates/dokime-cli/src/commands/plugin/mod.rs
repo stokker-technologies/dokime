@@ -44,10 +44,15 @@ use dokime_client_internal::{Client, PluginEntry, PluginsGetOptions, PluginsWatc
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Remove an Installed or Registered Plugin.
     Remove(remove::Args),
+    /// Inspect the Secrets a Plugin Declares.
     Secrets(secrets::Args),
+    /// List Installed and Registered Plugins.
     List(list::Args),
+    /// Bundle a Plugin Folder Into a .dokime File.
     Bundle(bundle::Args),
+    /// Read a Plugin's Declarations Without Installing It.
     Inspect(inspect::Args),
 
     /// Register a Remote gRPC Plugin by Address.

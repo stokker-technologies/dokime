@@ -37,8 +37,11 @@ mod register;
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Materialize Cases From a Template and Parameters.
     Materialize(materialize::Args),
+    /// Validate a Case Selection Without Registering It.
     Preview(preview::Args),
+    /// Register a Case Selection for Cycle Creation.
     Register(register::Args),
 }
 

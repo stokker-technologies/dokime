@@ -48,25 +48,30 @@ struct Recording<'a, B> {
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Call an Operation With a JSON Request.
     Call {
+        #[arg(help = "Operation Identifier")]
         operation: String,
 
         #[arg(long, required_unless_present = "input_file", conflicts_with = "input_file", help = "Typed Request as Protobuf JSON")]
         json: Option<String>,
 
-        #[arg(long, required_unless_present = "json")]
+        #[arg(long, required_unless_present = "json", help = "Read the Typed Request From This Protobuf JSON File")]
         input_file: Option<PathBuf>,
     },
 
+    /// Show an Operation's Declaration.
     Show {
+        #[arg(help = "Operation Identifier")]
         operation: String,
 
-        #[arg(long)]
+        #[arg(long, help = "Print the Result as JSON")]
         json: bool,
     },
 
+    /// List the Operations Clients Can Call.
     List {
-        #[arg(long)]
+        #[arg(long, help = "Print the Result as JSON")]
         json: bool,
     },
 }

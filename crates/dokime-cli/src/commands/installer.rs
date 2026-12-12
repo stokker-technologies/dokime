@@ -39,28 +39,28 @@ pub struct Args {
 
 #[derive(clap::Args)]
 pub struct PackageArgs {
-    #[arg(long, default_value = "installer.toml")]
+    #[arg(long, default_value = "installer.toml", help = "Installer Manifest")]
     manifest: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Use This Local Distribution Folder Instead of Downloading the Release")]
     artifacts: Option<PathBuf>,
 
     #[arg(long = "plugin", value_name = "PATH", help = "Include an External Plugin Bundle or Plugin Archive; Repeat for Each Path")]
     plugins: Vec<PathBuf>,
 
-    #[arg(long, default_value = "dist")]
+    #[arg(long, default_value = "dist", help = "Output Folder")]
     output: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Sign With the Manifest's Signing Configuration")]
     sign: bool,
 
-    #[arg(long="format",value_delimiter=',',value_parser=["nsis","deb","rpm"])]
+    #[arg(long="format",value_delimiter=',',value_parser=["nsis","deb","rpm"], help = "Installer Formats to Build; Defaults to the Target's Formats")]
     formats: Vec<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Target Triple Overriding the Manifest")]
     target: Option<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 
@@ -68,6 +68,7 @@ pub struct PackageArgs {
 
 #[derive(clap::Subcommand)]
 enum Command {
+    /// Package an Installer From a Manifest.
     Package(PackageArgs),
 }
 

@@ -41,9 +41,10 @@ use dokime_runtime::PluginProcess;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Plugin Folder Containing dokime.toml")]
     folder: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Bundle File to Write")]
     out: PathBuf,
 }
 

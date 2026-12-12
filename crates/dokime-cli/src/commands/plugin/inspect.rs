@@ -32,13 +32,13 @@ use std::path::PathBuf;
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long, required_unless_present = "url", conflicts_with = "url")]
+    #[arg(long, required_unless_present = "url", conflicts_with = "url", help = "Plugin Bundle File")]
     bundle: Option<PathBuf>,
 
-    #[arg(long, required_unless_present = "bundle")]
+    #[arg(long, required_unless_present = "bundle", help = "Address of a Running Remote Plugin")]
     url: Option<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

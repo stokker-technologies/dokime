@@ -40,7 +40,7 @@ use dokime_runtime::services::{self, Server};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long)]
+    #[arg(long, help = "Storage Root; Defaults to the Configured Root")]
     storage: Option<PathBuf>,
 
     #[arg(long, help = "Use the Controlled Execution Clock for Deterministic Stories")]

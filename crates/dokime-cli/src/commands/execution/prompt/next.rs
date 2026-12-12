@@ -32,9 +32,10 @@ use dokime_client_internal::{ExecutionsProgressWatchOptions, PromptView, Prompts
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Execution Identifier")]
     execution: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 
     #[command(flatten)]

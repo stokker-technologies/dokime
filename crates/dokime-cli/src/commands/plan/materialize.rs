@@ -40,19 +40,19 @@ pub(crate) struct Args {
     #[arg(long, help = "Reuse This Identity When Retrying the Same Mutation")]
     request_id: Option<String>,
 
-    #[arg(long)]
+    #[arg(long, help = "Suite Identifier")]
     suite: String,
 
-    #[arg(long)]
+    #[arg(long, help = "Template Identifier")]
     template: String,
 
     #[arg(long, help = "JSON Object Mapping Parameters to Arrays of Dokime Values")]
     parameters: Option<PathBuf>,
 
-    #[arg(long)]
+    #[arg(long, help = "Write the Registered Cases File for cycle create")]
     out: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 

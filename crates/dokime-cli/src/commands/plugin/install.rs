@@ -41,9 +41,10 @@ use dokime_client_internal::{PluginManaged, PluginPlacement, PluginValue};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
+    #[arg(help = "Plugin Bundle File")]
     bundle: PathBuf,
 
-    #[arg(long)]
+    #[arg(long, help = "Print the Result as JSON")]
     json: bool,
 }
 
