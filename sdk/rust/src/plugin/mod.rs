@@ -580,7 +580,10 @@ impl Plugin {
             assembled = assembled.suite(suite);
         }
         if let Some(store) = self.store {
-            assembled.assembly.registrations.push(Box::new(move |inner, _, identifier| store.register(identifier, inner)));
+            assembled
+                .assembly
+                .registrations
+                .push(Box::new(move |inner, executions, identifier| store.register(identifier, executions, inner)));
         }
         assembled
     }

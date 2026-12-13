@@ -68,7 +68,7 @@ impl FolderFiles {
 }
 
 impl SyncFiles for FolderFiles {
-    fn write<'a>(&'a self, path: &'a str, offset: u64, data: Vec<u8>, _finish: bool) -> SyncFuture<'a, ()> {
+    fn write<'a>(&'a self, _context: &'a Context, path: &'a str, offset: u64, data: Vec<u8>, _finish: bool) -> SyncFuture<'a, ()> {
         Box::pin(async move {
             let path = self.path(path)?;
             fs::create_dir_all(path.parent().expect("a stored file has a folder")).map_err(failure)?;
@@ -77,7 +77,7 @@ impl SyncFiles for FolderFiles {
             file.write_all(&data).map_err(failure)
         })
     }
-    fn read<'a>(&'a self, path: &'a str, offset: u64, max_bytes: u32) -> SyncFuture<'a, Vec<u8>> {
+    fn read<'a>(&'a self, _context: &'a Context, path: &'a str, offset: u64, max_bytes: u32) -> SyncFuture<'a, Vec<u8>> {
         Box::pin(async move {
             let mut file = fs::File::open(self.path(path)?).map_err(failure)?;
             file.seek(SeekFrom::Start(offset)).map_err(failure)?;
@@ -86,7 +86,7 @@ impl SyncFiles for FolderFiles {
             Ok(data)
         })
     }
-    fn list<'a>(&'a self, prefix: &'a str, _page_token: &'a str) -> SyncFuture<'a, SyncPage> {
+    fn list<'a>(&'a self, _context: &'a Context, prefix: &'a str, _page_token: &'a str) -> SyncFuture<'a, SyncPage> {
         Box::pin(async move {
             let mut files = Vec::new();
             let mut folders = vec![self.root.clone()];
@@ -115,10 +115,10 @@ impl SyncFiles for FolderFiles {
             Ok(SyncPage { files, next_page_token: String::new() })
         })
     }
-    fn rename<'a>(&'a self, from: &'a str, to: &'a str) -> SyncFuture<'a, ()> {
+    fn rename<'a>(&'a self, _context: &'a Context, from: &'a str, to: &'a str) -> SyncFuture<'a, ()> {
         Box::pin(async move { fs::rename(self.path(from)?, self.path(to)?).map_err(failure) })
     }
-    fn delete<'a>(&'a self, path: &'a str) -> SyncFuture<'a, ()> {
+    fn delete<'a>(&'a self, _context: &'a Context, path: &'a str) -> SyncFuture<'a, ()> {
         Box::pin(async move {
             match fs::remove_file(self.path(path)?) {
                 Err(error) if error.kind() != ErrorKind::NotFound => Err(failure(error)),
