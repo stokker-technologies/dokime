@@ -31,6 +31,7 @@ use zip::ZipArchive;
 use crate::StoredArtifact;
 use crate::content::{NATIVE, NativeExecution};
 use crate::{Error, Execution, ExecutionState, Result, Store};
+use dokime_protocol::host::evidence::OperatorNote;
 use dokime_protocol::model::{Provenance, Termination};
 
 /* === Constants === */
@@ -47,6 +48,7 @@ pub struct Imported<R> {
     pub execution: String,
     pub created: bool,
     pub artifacts: Vec<ImportedArtifact>,
+    pub notes: Vec<OperatorNote>,
     archive: ZipArchive<R>,
 }
 
@@ -97,6 +99,7 @@ impl Store {
                         execution: identifier,
                         created: false,
                         artifacts,
+                        notes: native.notes,
                         archive,
                     });
                 }
@@ -137,6 +140,7 @@ impl Store {
             execution: identifier,
             created: true,
             artifacts,
+            notes: native.notes,
             archive,
         })
     }

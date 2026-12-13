@@ -137,6 +137,15 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
                 .await?;
             assert_eq!(std::fs::read_dir(shared.path())?.count(), 2, "the desk now shares the edit it made");
 
+            // A Note on the Cycle Reaches the Other Host, and Sealing It on One Seals It on Both
+            let note = desk.note_cycle(&cycle_id, "Fixture reseated between runs").await?;
+            eventually(|| async {
+                Ok(bench.note(&note.note_id).await.is_ok_and(|read| read.note.is_some_and(|read| read.message == note.message)))
+            })
+            .await?;
+            bench.seal_cycle(&cycle_id).await?;
+            eventually(|| async { Ok(desk.cycle(&cycle_id).await?.cycle.is_some_and(|cycle| cycle.sealed)) }).await?;
+
             desk.shutdown().await?;
             bench.shutdown().await?;
             for (mut store, _) in stores {

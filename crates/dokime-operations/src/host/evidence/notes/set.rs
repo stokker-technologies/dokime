@@ -74,6 +74,9 @@ pub async fn handle(context: &Context, request: NotesSetRequest) -> Result<Notes
             administration::replace(context, &key, storage_scope, request.expected_revision, &request.request_id, note.encode_to_vec())
                 .await?;
         let note = OperatorNote::decode(saved.payload.as_slice())?;
+        if note.scope.as_ref().is_some_and(|scope| scope.execution_id.is_none()) {
+            crate::host::sync::ledger::record(context, [crate::host::sync::ledger::Change::note(&note)]).await?;
+        }
         Ok(NotesSetResponse {
             value: Some(NoteWritable { message: note.message }),
             revision: saved.revision,

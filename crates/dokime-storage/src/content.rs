@@ -114,6 +114,9 @@ pub(crate) struct NativeExecution {
     pub host_label: String,
     #[prost(message, repeated, tag = "9")]
     pub artifacts: Vec<NativeArtifact>,
+    /// The Operators' Notes on the Execution, Restored Under Their Original Identities.
+    #[prost(message, repeated, tag = "10")]
+    pub notes: Vec<OperatorNote>,
 }
 
 /// One Artifact's Stored Record and the Archive Member, Relative to the Execution, Holding Its File.
@@ -292,6 +295,7 @@ impl Store {
             host,
             host_label,
             artifacts,
+            notes: content.notes.clone(),
         };
         write_entry(archive, &format!("{prefix}{NATIVE}"), options.clone(), &native.encode_to_vec(), &mut entries)?;
         if let Some(mut report) = content.report {

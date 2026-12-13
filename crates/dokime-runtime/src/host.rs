@@ -47,6 +47,7 @@ use crate::{CaptureSettings, Cycle, Error, ExecutionCapabilities, PlacementSetti
 use dokime_operations::host::content;
 use dokime_operations::host::credentials::CredentialNamespace;
 use dokime_operations::host::evidence::archive;
+use dokime_operations::host::evidence::notes;
 use dokime_operations::host::executions::import;
 use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
@@ -54,9 +55,11 @@ use dokime_operations::host::settings;
 use dokime_operations::host::{cycles, executions};
 use dokime_packaging::bundle;
 use dokime_protocol::host::backend::SyncStatus;
+use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, NoteWritable, NotesCreateRequest, OperatorNote};
+use dokime_protocol::host::evidence::{NotesGetRequest, NotesGetResponse, annotation_owner_owner};
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
-use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSetRequest};
+use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
 use dokime_protocol::host::{
     EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
     PromptsCreateRequest, PromptsCreateResponse, evidence_subject,
@@ -487,6 +490,34 @@ impl Host {
         };
         cycles::set::handle(&*self.context("Edit Cycle")?, request).await?;
         Ok(())
+    }
+    /// Seal a Cycle as a Tester Would; Its Sealed State Arrives Through Cycle Reads.
+    pub async fn seal_cycle(&self, name: &str) -> Result<()> {
+        let request = CyclesSealRequest {
+            name: name.into(),
+            request_id: Uuid::now_v7().to_string(),
+        };
+        cycles::seal::handle(&*self.context("Seal Cycle")?, request).await?;
+        Ok(())
+    }
+    /// Write a Note on a Cycle as a Tester Would.
+    pub async fn note_cycle(&self, cycle: &str, message: &str) -> Result<OperatorNote> {
+        let request = NotesCreateRequest {
+            owner: Some(AnnotationOwner {
+                owner: Some(AnnotationOwnerOwner {
+                    kind: Some(annotation_owner_owner::Kind::CycleId(cycle.into())),
+                }),
+            }),
+            value: Some(NoteWritable { message: message.into() }),
+            request_id: Uuid::now_v7().to_string(),
+        };
+        let created = notes::create::handle(&*self.context("Write Note")?, request).await?;
+        created.note.ok_or_else(|| Error::Invalid("Write Note: Return the Stored Note".into()))
+    }
+    /// A Note as Its Get Endpoint Reports It.
+    pub async fn note(&self, name: &str) -> Result<NotesGetResponse> {
+        let request = NotesGetRequest { name: name.into(), at: None };
+        Ok(notes::get::handle(&*self.context("Read Note")?, request).await?)
     }
     /// An Execution and Its Writable Fields, as Its Get Endpoint Reports Them.
     pub async fn execution_detail(&self, name: &str) -> Result<ExecutionsGetResponse> {

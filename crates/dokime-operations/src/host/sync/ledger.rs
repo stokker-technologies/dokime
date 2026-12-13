@@ -32,7 +32,8 @@ use super::transport::Transport;
 use crate::host::Context;
 use crate::host::storage::administration;
 use crate::{Error, Result};
-use dokime_protocol::host::{CycleSummary, PlannedCase};
+use dokime_protocol::host::evidence::OperatorNote;
+use dokime_protocol::host::{CycleSummary, CyclesSealRequest, PlannedCase};
 use dokime_protocol::plugin::SyncFile;
 use dokime_storage::persisted::Scope;
 
@@ -148,6 +149,21 @@ impl Change {
         }
     }
 
+    pub fn cycle_sealed(cycle: &str) -> Self {
+        Self {
+            key: format!("cycle/{cycle}/sealed"),
+            value: vec![1],
+        }
+    }
+
+    /// A Note on a Cycle; Notes on an Execution Travel in Its Archive.
+    pub fn note(note: &OperatorNote) -> Self {
+        Self {
+            key: format!("note/{}", note.note_id),
+            value: note.encode_to_vec(),
+        }
+    }
+
     pub fn case(cycle: &str, case: &PlannedCase) -> Self {
         let shared = SharedCase {
             cycle: cycle.into(),
@@ -218,6 +234,9 @@ async fn adopt(context: &Context) -> Result<()> {
             changes.push(Change::case(&cycle.cycle_id, &case));
         }
         changes.push(Change::cycle(&cycle));
+        if cycle.sealed {
+            changes.push(Change::cycle_sealed(&cycle.cycle_id));
+        }
     }
     record(context, changes).await
 }
@@ -327,10 +346,33 @@ async fn fetch(transport: &Transport, path: &str, length: u64) -> Result<Vec<u8>
 
 /// Write Another Host's Newer Version Into the Local Record It Names.
 async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
+    let parts = entry.key.split('/').collect::<Vec<_>>();
+    if let ["cycle", cycle, "sealed"] = parts.as_slice() {
+        // Sealing Here Freezes This Host's Own View of the Cycle Once None of Its Executions Still Runs.
+        let request = CyclesSealRequest {
+            name: (*cycle).into(),
+            request_id: format!("sync/seal/{cycle}"),
+        };
+        return match crate::host::cycles::seal::handle(context, request).await {
+            Ok(_) => Ok(Applied::Done),
+            Err(Error::Precondition(_) | Error::NotFound(_)) => Ok(Applied::Waiting),
+            Err(error) => Err(error),
+        };
+    }
     // Serialized With Testers' Own Edits, So Neither Overwrites the Other's Whole Record.
     let _guard = context.administration.lock().await;
-    let parts = entry.key.split('/').collect::<Vec<_>>();
     match parts.as_slice() {
+        ["note", _] => {
+            let note = OperatorNote::decode(entry.value.as_slice())?;
+            let Some(cycle) = note.scope.as_ref().and_then(|scope| scope.cycle_id.as_deref()) else {
+                return Ok(Applied::Done);
+            };
+            if crate::host::cycles::stored::get(context, cycle).await?.is_none() {
+                return Ok(Applied::Waiting);
+            }
+            crate::host::evidence::notes::restore(context, &note).await?;
+            Ok(Applied::Done)
+        }
         ["cycle", cycle] => {
             if crate::host::cycles::stored::get(context, cycle).await?.is_none() && !entry.value.is_empty() {
                 let shared = CycleSummary::decode(entry.value.as_slice())?;
