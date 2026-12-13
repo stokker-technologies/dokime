@@ -5964,12 +5964,14 @@ dependencies = [
 name = "plugin-fabric"
 version = "0.1.17"
 dependencies = [
+ "base64 0.23.1",
  "dokime",
  "prost-types",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "time",
  "tokio",
 ]

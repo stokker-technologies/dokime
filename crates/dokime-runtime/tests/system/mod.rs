@@ -54,6 +54,7 @@ mod manager_lifecycles;
 mod owned_processes;
 mod peer_stream_capture;
 mod plugin_captures_device_files;
+mod plugin_composes_its_own_settings_page;
 mod plugin_reads_only_declared_secrets;
 mod process_interruption;
 mod publication_boundaries;

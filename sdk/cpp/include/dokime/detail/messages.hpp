@@ -31,6 +31,7 @@
 #include "dokime/host/v1/plots/settings.pb.h"
 #include "dokime/host/v1/plots/snapshots.pb.h"
 #include "dokime/host/v1/plugins.pb.h"
+#include "dokime/host/v1/plugins/pages.pb.h"
 #include "dokime/host/v1/plugins/secrets.pb.h"
 #include "dokime/host/v1/plugins/settings.pb.h"
 #include "dokime/host/v1/prompt_definitions.pb.h"
@@ -53,6 +54,7 @@
 #include "dokime/model/v1/expressions.pb.h"
 #include "dokime/model/v1/files.pb.h"
 #include "dokime/model/v1/metadata.pb.h"
+#include "dokime/model/v1/pages.pb.h"
 #include "dokime/model/v1/parameters.pb.h"
 #include "dokime/model/v1/plots.pb.h"
 #include "dokime/model/v1/prompts.pb.h"
@@ -332,6 +334,13 @@ using ::dokime::model::v1::AnswerBinaryPredicate;
 using ::dokime::model::v1::AnswerOperator;
 using ::dokime::model::v1::AnswerPredicate;
 using ::dokime::model::v1::AnswerRule;
+using ::dokime::model::v1::PluginAction;
+using ::dokime::model::v1::PluginActionReply;
+using ::dokime::model::v1::PluginActionRequest;
+using ::dokime::model::v1::PluginPage;
+using ::dokime::model::v1::PluginPageSection;
+using ::dokime::model::v1::PluginStatus;
+using ::dokime::model::v1::PluginStatusRequest;
 using ::dokime::model::v1::Prompt;
 using ::dokime::model::v1::PromptAction;
 using ::dokime::model::v1::PromptActionEmphasis;
@@ -394,7 +403,9 @@ inline constexpr auto PARAMETER_BINARY_OPERATOR_ADD = static_cast<::dokime::mode
 inline constexpr auto PARAMETER_BINARY_OPERATOR_SUBTRACT = static_cast<::dokime::model::v1::ParameterBinaryOperator>(2);
 inline constexpr auto PARAMETER_BINARY_OPERATOR_MULTIPLY = static_cast<::dokime::model::v1::ParameterBinaryOperator>(3);
 inline constexpr auto PARAMETER_BINARY_OPERATOR_DIVIDE = static_cast<::dokime::model::v1::ParameterBinaryOperator>(4);
+using ::dokime::host::v1::SecretsDeleteResponse;
 using ::dokime::host::v1::SecretsGetResponse;
+using ::dokime::host::v1::SecretsSetResponse;
 using ::dokime::host::v1::SecretWritable;
 using ::dokime::model::v1::Listeners;
 using ::dokime::model::v1::RecordContract;
@@ -898,6 +909,8 @@ namespace host::plots {
 using ::dokime::host::v1::plots::SettingsSetResponse;
 }
 using ::dokime::host::v1::plots::PlotSettingsValue;
+using ::dokime::host::v1::plugins::PagesActResponse;
+using ::dokime::host::v1::plugins::PagesGetResponse;
 namespace host::plugins {
 using ::dokime::host::v1::plugins::SecretsListResponse;
 }
@@ -933,7 +946,6 @@ using ::dokime::host::v1::prompts::AnswersCreateResponse;
 inline constexpr auto REPORT_ORIGIN_UNSPECIFIED = static_cast<::dokime::host::v1::ReportOrigin>(0);
 inline constexpr auto REPORT_ORIGIN_SEALED = static_cast<::dokime::host::v1::ReportOrigin>(1);
 inline constexpr auto REPORT_ORIGIN_CURRENT = static_cast<::dokime::host::v1::ReportOrigin>(2);
-using ::dokime::host::v1::SecretsSetResponse;
 namespace host {
 using ::dokime::host::v1::SecretsListResponse;
 }
@@ -942,7 +954,6 @@ using ::dokime::host::v1::SecretImportAction;
 using ::dokime::host::v1::SecretImportChoice;
 using ::dokime::host::v1::SecretImportEntry;
 using ::dokime::host::v1::SecretImportPreview;
-using ::dokime::host::v1::SecretsDeleteResponse;
 using ::dokime::host::v1::SecretsExportResponse;
 using ::dokime::host::v1::SecretsImportResponse;
 using ::dokime::host::v1::SecretSnapshot;

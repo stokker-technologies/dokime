@@ -42,10 +42,11 @@ pub const ID: &str = "dokime.host.v1.Secrets/Get";
 
 /* === Public Functions === */
 
-pub async fn handle(context: &Context, request: SecretsGetRequest) -> Result<SecretsGetResponse> {
+/// A Plugin Reads Only the Secrets It Declares, Inside or Outside an Execution; Clients Read Any.
+pub async fn handle(context: &Context, plugin: Option<&str>, request: SecretsGetRequest) -> Result<SecretsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        if let Some(caller) = &context.caller {
-            let (secret, generation) = declared(context, &caller.plugin.name, &request.name, ID).await?;
+        if let Some(plugin) = plugin {
+            let (secret, generation) = declared(context, plugin, &request.name, ID).await?;
             let cut = crate::host::secrets::list::cut(context, &request.name, generation, request.at.as_ref())?;
             return Ok(SecretsGetResponse {
                 secret: secret.into_bytes(),
@@ -91,4 +92,4 @@ pub(crate) async fn declared(context: &Context, plugin: &str, name: &str, action
 
 /* === Tests === */
 
-crate::native::unary!(SecretsGetRequest, SecretsGetResponse, context, "dokime.host.v1", "Secrets", "Get");
+crate::native::unary!(SecretsGetRequest, SecretsGetResponse, caller, "dokime.host.v1", "Secrets", "Get");

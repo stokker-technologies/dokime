@@ -6,13 +6,17 @@
   let {
     schema,
     values,
+    only,
     onSubmit,
   }: {
     schema: Settings;
     values: SettingValues;
+    /** Show only these settings, in this order, such as the ones a plugin page's section names. */
+    only?: string[];
     onSubmit: (values: SettingValues) => Promise<void>;
   } = $props();
-  const fields = $derived((schema.contributions ?? []).filter((entry) => entry.kind === "setting"));
+  const declared = $derived((schema.contributions ?? []).filter((entry) => entry.kind === "setting"));
+  const fields = $derived(only ? only.flatMap((name) => declared.filter((entry) => entry.declaration.name === name)) : declared);
   let writing = Promise.resolve();
 
   function submit(name: string, value: SettingValues[string]) {

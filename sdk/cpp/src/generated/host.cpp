@@ -26,6 +26,7 @@ using ::dokime::CapturedRecordSelection;
 using ::dokime::ExecutionProgressValue;
 using ::dokime::NoteWritable;
 using ::dokime::Output;
+using ::dokime::SecretWritable;
 using ::dokime::Severity;
 using ::dokime::TraceabilityEntry;
 using ::dokime::Value;
@@ -45,8 +46,12 @@ using ::dokime::host::v1::FilesWatchRequest;
 using ::dokime::host::v1::FilesWatchResponse;
 using ::dokime::host::v1::PromptsCreateRequest;
 using ::dokime::host::v1::PromptsCreateResponse;
+using ::dokime::host::v1::SecretsDeleteRequest;
+using ::dokime::host::v1::SecretsDeleteResponse;
 using ::dokime::host::v1::SecretsGetRequest;
 using ::dokime::host::v1::SecretsGetResponse;
+using ::dokime::host::v1::SecretsSetRequest;
+using ::dokime::host::v1::SecretsSetResponse;
 using ::dokime::host::v1::content::ArtifactsCreateRequest;
 using ::dokime::host::v1::content::ArtifactsCreateResponse;
 using ::dokime::host::v1::evidence::LogsAppendRequest;
@@ -142,6 +147,27 @@ using ::harmos::plugin::Watching;
     *request.mutable_at() = *options.at;
   }
   auto operation = Operation<SecretsGetRequest, SecretsGetResponse>("dokime.host.v1.Secrets/Get", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response;
+}
+::dokime::SecretsSetResponse HostSecretsResource::set(const string &name, const SecretWritable &value, const string &expected_revision,
+                                                      HostSecretsSetOptions options) {
+  SecretsSetRequest request;
+  request.set_name(name);
+  *request.mutable_value() = value;
+  request.set_expected_revision(expected_revision);
+  request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+  auto operation = Operation<SecretsSetRequest, SecretsSetResponse>("dokime.host.v1.Secrets/Set", VISIBILITY_PUBLIC);
+  auto response = context.operation(operation, request, options.policy).get();
+  return response;
+}
+::dokime::SecretsDeleteResponse HostSecretsResource::delete_(const vector<string> &names, const string &expected_revision,
+                                                             HostSecretsDeleteOptions options) {
+  SecretsDeleteRequest request;
+  request.mutable_names()->Assign(names.begin(), names.end());
+  request.set_expected_revision(expected_revision);
+  request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
+  auto operation = Operation<SecretsDeleteRequest, SecretsDeleteResponse>("dokime.host.v1.Secrets/Delete", VISIBILITY_PUBLIC);
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
@@ -697,6 +723,10 @@ Registrar &Registrar::add(templates::HostOperation operation) {
     return add(Dependency{Operation<PromptsCreateRequest, PromptsCreateResponse>("dokime.host.v1.Prompts/Create", VISIBILITY_PUBLIC)});
   case HostOperation::SecretsGet:
     return add(Dependency{Operation<SecretsGetRequest, SecretsGetResponse>("dokime.host.v1.Secrets/Get", VISIBILITY_PUBLIC)});
+  case HostOperation::SecretsSet:
+    return add(Dependency{Operation<SecretsSetRequest, SecretsSetResponse>("dokime.host.v1.Secrets/Set", VISIBILITY_PUBLIC)});
+  case HostOperation::SecretsDelete:
+    return add(Dependency{Operation<SecretsDeleteRequest, SecretsDeleteResponse>("dokime.host.v1.Secrets/Delete", VISIBILITY_PUBLIC)});
   case HostOperation::InvocationsGet:
     return add(Dependency{Operation<InvocationsGetRequest, InvocationsGetResponse>("harmos.plugin.v1.Invocations/Get", VISIBILITY_PUBLIC)});
   case HostOperation::InvocationsCancel:

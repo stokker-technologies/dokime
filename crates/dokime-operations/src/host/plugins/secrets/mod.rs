@@ -48,18 +48,16 @@ use dokime_protocol::model::{Metadata, SecretDeclaration, SecretsDeclarations};
 
 /* === Public Functions === */
 
-/// Refuses an Identifier the Calling Plugin Did Not Declare; a Declared One Names Its Host-Wide Secret Directly.
-pub async fn require_declared(context: &Context, plugin: &str, identifier: &str, action: &str) -> Result<()> {
+/// The Metadata of Secret `identifier` as the Calling Plugin Declares It; Refused When It Declares No Such Secret.
+pub async fn require_declared(context: &Context, plugin: &str, identifier: &str, action: &str) -> Result<Metadata> {
     let refused = || Error::Permission(format!("{action}: Declare the Secret {identifier:?} in the Calling Plugin"));
     let plugins = context.host.plugins().await?;
     let plugin = plugins.iter().find(|entry| entry.name == plugin).ok_or_else(refused)?;
-    let declared = declarations(plugin)?
-        .iter()
-        .any(|declaration| declaration.metadata.as_ref().is_some_and(|metadata| metadata.identifier == identifier));
-    if !declared {
-        return Err(refused());
-    }
-    Ok(())
+    declarations(plugin)?
+        .into_iter()
+        .filter_map(|declaration| declaration.metadata)
+        .find(|metadata| metadata.identifier == identifier)
+        .ok_or_else(refused)
 }
 pub(crate) fn declarations(plugin: &PluginEntry) -> Result<Vec<SecretDeclaration>> {
     let mut declarations = BTreeMap::new();

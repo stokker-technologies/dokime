@@ -28,6 +28,7 @@
 #include "dokime/host/v1/plots/settings.grpc.pb.h"
 #include "dokime/host/v1/plots/snapshots.grpc.pb.h"
 #include "dokime/host/v1/plugins.grpc.pb.h"
+#include "dokime/host/v1/plugins/pages.grpc.pb.h"
 #include "dokime/host/v1/plugins/secrets.grpc.pb.h"
 #include "dokime/host/v1/plugins/settings.grpc.pb.h"
 #include "dokime/host/v1/prompt_definitions.grpc.pb.h"
@@ -800,6 +801,24 @@ using ::dokime::host::v1::plots::SettingsSetResponse;
 }
 namespace dokime::host::plots {
 using ::dokime::host::v1::plots::Settings;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::PagesGetRequest;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::PagesGetResponse;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::Pages;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::PagesActRequest;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::PagesActResponse;
+}
+namespace dokime::host::plugins {
+using ::dokime::host::v1::plugins::Pages;
 }
 namespace dokime::host::plugins {
 using ::dokime::host::v1::plugins::SecretsListRequest;

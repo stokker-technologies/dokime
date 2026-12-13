@@ -2646,11 +2646,13 @@ internal sealed class PlotsSnapshotsResource
 internal sealed class PluginsResource
 {
   private readonly CallInvoker invoker;
+  public PluginsPagesResource Pages { get; }
   public PluginsSecretsResource Secrets { get; }
   public PluginsSettingsResource Settings { get; }
   public PluginsResource(CallInvoker invoker)
   {
     this.invoker = invoker;
+    Pages = new PluginsPagesResource(invoker);
     Secrets = new PluginsSecretsResource(invoker);
     Settings = new PluginsSettingsResource(invoker);
   }
@@ -2862,6 +2864,57 @@ internal sealed class PluginsResource
       throw new RpcException(new Status(error.StatusCode, "Call plugins.replace: " + error.Status.Detail), error.Trailers);
     }
     return response;
+  }
+}
+internal sealed class PluginsPagesResource
+{
+  private readonly CallInvoker invoker;
+  public PluginsPagesResource(CallInvoker invoker)
+  {
+    this.invoker = invoker;
+  }
+  public async Task<global::Dokime.Clients.PluginsResources.PagesGetResponse> Get(string name, CallOptions context = default)
+  {
+    var request = new global::Dokime.Clients.PluginsResources.PagesGetRequest
+    {
+      Name = name,
+    };
+    var method = new Method<global::Dokime.Clients.PluginsResources.PagesGetRequest, global::Dokime.Clients.PluginsResources.PagesGetResponse>(MethodType.Unary, "dokime.host.v1.plugins.Pages", "Get",
+        Marshallers.Create<global::Dokime.Clients.PluginsResources.PagesGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.PagesGetRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Dokime.Clients.PluginsResources.PagesGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.PagesGetResponse.Parser.ParseFrom(bytes)));
+    using var call = invoker.AsyncUnaryCall(method, null, context, request);
+    global::Dokime.Clients.PluginsResources.PagesGetResponse response;
+    try
+    {
+      response = await call.ResponseAsync;
+    }
+    catch (RpcException error)
+    {
+      throw new RpcException(new Status(error.StatusCode, "Call plugins.pages.get: " + error.Status.Detail), error.Trailers);
+    }
+    return response;
+  }
+  public async Task<global::Dokime.PluginActionReply> Act(string name, string action, CallOptions context = default)
+  {
+    var request = new global::Dokime.Clients.PluginsResources.PagesActRequest
+    {
+      Name = name,
+      Action = action,
+    };
+    var method = new Method<global::Dokime.Clients.PluginsResources.PagesActRequest, global::Dokime.Clients.PluginsResources.PagesActResponse>(MethodType.Unary, "dokime.host.v1.plugins.Pages", "Act",
+        Marshallers.Create<global::Dokime.Clients.PluginsResources.PagesActRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.PagesActRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Dokime.Clients.PluginsResources.PagesActResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.PluginsResources.PagesActResponse.Parser.ParseFrom(bytes)));
+    using var call = invoker.AsyncUnaryCall(method, null, context, request);
+    global::Dokime.Clients.PluginsResources.PagesActResponse response;
+    try
+    {
+      response = await call.ResponseAsync;
+    }
+    catch (RpcException error)
+    {
+      throw new RpcException(new Status(error.StatusCode, "Call plugins.pages.act: " + error.Status.Detail), error.Trailers);
+    }
+    return response.Reply ?? throw new InvalidOperationException("Read Pages.Act: Missing Payload");
   }
 }
 internal sealed class PluginsSecretsResource

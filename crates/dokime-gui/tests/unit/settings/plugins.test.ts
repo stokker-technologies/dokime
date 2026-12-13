@@ -50,6 +50,8 @@ const fixture = vi.hoisted(() => ({
   installations: vi.fn(),
   readSecrets: vi.fn(),
   reload: vi.fn(),
+  page: vi.fn(),
+  act: vi.fn(),
 }));
 const session = { generation: "1", isCurrent: () => true };
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -90,6 +92,11 @@ vi.mock("@/features/settings/installed-plugins/installed-plugin-queries", async 
     },
   }),
   installedPluginSettingsOptions: () => ({ mutationFn: (input: unknown) => fixture.save(input) }),
+  pluginPageOptions: (_session: ConnectedSession, pluginId: string) => ({
+    queryKey: ["settings", "installed-plugins", "detail", session.generation, pluginId, "page"],
+    queryFn: async () => fixture.page(pluginId) ?? { page: undefined, statuses: [] },
+  }),
+  actOnPluginPage: (_session: ConnectedSession, pluginId: string, action: string) => fixture.act(pluginId, action),
 }));
 vi.mock("@/features/settings/settings-queries", async (original) => ({
   ...(await original<typeof import("@/features/settings/settings-queries")>()),
@@ -274,7 +281,7 @@ test("Declared Secret Add", async () => {
   };
   const view = render(InstalledPluginDetailView, { detail, session: connected, onSaveSettings: async () => {} });
   onTestFinished(() => view.unmount());
-  assert.ok(view.getByText("api_token", { exact: true }));
+  assert.ok(await view.findByText("api_token", { exact: true }));
   assert.equal(view.container.querySelector('input[type="password"]'), null);
   const add = view.getAllByRole("button", { name: "Add in Secret Storage" });
   assert.equal(add.length, 1);
@@ -284,6 +291,75 @@ test("Declared Secret Add", async () => {
   assert.ok(identifier instanceof HTMLInputElement);
   assert.equal(identifier.value, "api_token");
   assert.equal(dialog.getByLabelText("Value").getAttribute("type"), "password");
+});
+
+test("Plugin Page Shows Its Sections and Runs Its Actions", async () => {
+  const detail: InstalledPluginDetail = {
+    plugin_id: "fabric",
+    owner: null,
+    label: "Fabric",
+    version: "1.0.0",
+    enabled: true,
+    runtime: "code",
+    status: "registered",
+    error: null,
+    values: { tenant: "contoso.com", hidden: "kept" },
+    settings: {
+      contributions: [
+        {
+          kind: "setting",
+          declaration: create(SettingDeclarationSchema, {
+            name: "tenant",
+            title: "Tenant",
+            default: { value: { case: "text", value: "" } },
+          }),
+        },
+        {
+          kind: "setting",
+          declaration: create(SettingDeclarationSchema, {
+            name: "hidden",
+            title: "Hidden",
+            default: { value: { case: "text", value: "" } },
+          }),
+        },
+        { kind: "secret", id: "fabric.client_secret", title: "App Secret", description: null, required: false },
+        { kind: "secret", id: "fabric.refresh_token", title: "Sign-In", description: null, required: false },
+      ],
+    },
+    secrets: [
+      { identifier: "fabric.client_secret", available: false },
+      { identifier: "fabric.refresh_token", available: true },
+    ],
+  };
+  fixture.page.mockReturnValue({
+    page: {
+      sections: [
+        {
+          metadata: { identifier: "fabric.page.0", label: "Microsoft Account", description: "Sign in." },
+          settings: ["tenant"],
+          secrets: ["fabric.client_secret"],
+          actions: [{ metadata: { identifier: "fabric.page.0.action.0", label: "Sign Out", description: "" }, operation: "x" }],
+          status: "fabric.page.0.status",
+        },
+      ],
+    },
+    statuses: [{ summary: "Signed in as tester@contoso.com", attention: false }],
+  });
+  fixture.act.mockResolvedValue({ openUrl: "", message: "" });
+  const view = render(InstalledPluginDetailView, { detail, session: connected, onSaveSettings: async () => {} });
+  onTestFinished(() => {
+    view.unmount();
+    fixture.page.mockReset();
+  });
+  assert.ok(await view.findByText("Signed in as tester@contoso.com"));
+  assert.ok(view.getByText("Microsoft Account"));
+  assert.ok(view.getByText("Tenant"));
+  assert.equal(view.queryByText("Hidden"), null);
+  assert.ok(view.getByText("App Secret"));
+  assert.equal(view.queryByText("Sign-In"), null);
+  assert.equal(view.queryByText("fabric", { exact: true }), null);
+  await fireEvent.click(view.getByRole("button", { name: "Sign Out" }));
+  assert.deepEqual(fixture.act.mock.calls, [["fabric", "fabric.page.0.action.0"]]);
 });
 
 test("Missing Secret Action", async () => {

@@ -317,6 +317,27 @@ impl Context {
         }
         Ok(self.host().secrets.get(identifier.into()).await?.secret)
     }
+    /// Save one of the plugin's declared secrets, such as a token a sign-in returned.
+    pub async fn save_secret(&self, identifier: &str, value: &str) -> Result<()> {
+        if !self.secrets.contains(identifier) {
+            return Err(Error::Invalid(format!("Save Secret: Declare {identifier} on the Plugin")));
+        }
+        let value = crate::wire::host::SecretWritable {
+            metadata: Some(crate::Metadata {
+                identifier: identifier.into(),
+                ..Default::default()
+            }),
+            value: Some(value.into()),
+        };
+        self.host().secrets.set(identifier.into(), value, Vec::new()).await.map(|_| ())
+    }
+    /// Remove one of the plugin's declared secrets, such as on sign-out.
+    pub async fn delete_secret(&self, identifier: &str) -> Result<()> {
+        if !self.secrets.contains(identifier) {
+            return Err(Error::Invalid(format!("Delete Secret: Declare {identifier} on the Plugin")));
+        }
+        self.host().secrets.delete(vec![identifier.into()], Vec::new()).await.map(|_| ())
+    }
     pub fn execution_id(&self) -> &str {
         match &self.transport {
             Transport::Harmos(transport) => transport.scope().unwrap_or_default(),

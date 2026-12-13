@@ -55,6 +55,7 @@ use crate::context::{self, Executions};
 use crate::message::Wire;
 use crate::operation::{self, Operation};
 use crate::operations;
+use crate::pages::Page;
 use crate::requests::Request;
 use crate::resource::{Resource, Resources};
 use crate::stream::{self, Sampler};
@@ -98,6 +99,8 @@ pub struct Plugin {
     pub secrets: Vec<SecretDeclaration>,
     /// The shared store this plugin offers, through which hosts sync sealed executions.
     pub store: Option<SyncStore>,
+    /// The settings page this plugin composes for itself, in place of the generic settings list.
+    pub page: Option<Page>,
 }
 
 /// Plugin-lived state shared with every operation.
@@ -548,6 +551,7 @@ impl Plugin {
             settings: Vec::new(),
             secrets: Vec::new(),
             store: None,
+            page: None,
         }
     }
 
@@ -584,6 +588,12 @@ impl Plugin {
                 .assembly
                 .registrations
                 .push(Box::new(move |inner, executions, identifier| store.register(identifier, executions, inner)));
+        }
+        if let Some(page) = self.page {
+            assembled
+                .assembly
+                .registrations
+                .push(Box::new(move |inner, executions, identifier| page.register(identifier, executions, inner)));
         }
         assembled
     }

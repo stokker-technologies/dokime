@@ -35,6 +35,8 @@ test = false
 dokime = { path = "../../../sdk/rust" }
 
 # Utilities
+base64 = { workspace = true }
+sha2 = { workspace = true }
 time = { workspace = true }
 
 # Serialization

@@ -14,6 +14,6 @@ pub(crate) use self::host::{
     HostFilesWatchOptions, HostInvocationsCancelOptions, HostInvocationsGetOptions, HostInvocationsResource, HostInvocationsWatch,
     HostInvocationsWatchOptions, HostOperation, HostOperationsGetOptions, HostOperationsListOptions, HostOperationsResource,
     HostPluginsResource, HostPluginsSettingsListOptions, HostPluginsSettingsResource, HostPluginsStateGetOptions,
-    HostPluginsStatePutOptions, HostPluginsStateResource, HostPromptsCreateOptions, HostPromptsResource, HostRoot, HostSecretsGetOptions,
-    HostSecretsResource,
+    HostPluginsStatePutOptions, HostPluginsStateResource, HostPromptsCreateOptions, HostPromptsResource, HostRoot,
+    HostSecretsDeleteOptions, HostSecretsGetOptions, HostSecretsResource, HostSecretsSetOptions,
 };

@@ -33,6 +33,7 @@ pub mod templates;
 mod requests;
 mod message;
 mod operation;
+pub mod pages;
 pub mod plugin;
 pub mod prelude;
 mod prompt;

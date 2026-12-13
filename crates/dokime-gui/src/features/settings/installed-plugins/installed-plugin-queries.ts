@@ -19,6 +19,7 @@ import { settingsQueryKeys } from "@/features/settings/settings-queries";
 import { admittedPluginRecords } from "@/lib/api/native-plugins";
 import { pluginsListQueryOptions } from "../plugins/plugin-queries";
 import { getNativePluginSettings, updateNativePluginSettings } from "@/lib/api/native-settings";
+import { pluginsPagesAct, pluginsPagesGet } from "@/lib/host/client";
 
 /* === Query Keys === */
 
@@ -46,6 +47,22 @@ export function installedPluginDetailsOptions(session: ConnectedSession, pluginI
     },
     queryKey: [...pluginQueryKeys.detail(pluginId, session.identity.generation), ownerKey],
   };
+}
+
+/** The page a plugin composes for itself, with each section's status line; no page means the generic settings list. */
+export function pluginPageOptions(session: ConnectedSession, pluginId: string) {
+  return {
+    queryFn: async () => {
+      const response = await pluginsPagesGet(session.identity, { name: pluginId });
+      return { page: response.page, statuses: response.statuses };
+    },
+    queryKey: [...pluginQueryKeys.detail(pluginId, session.identity.generation), "page"],
+  };
+}
+
+/** Run a button on a plugin's page; its reply may name a link to open or a message to show. */
+export async function actOnPluginPage(session: ConnectedSession, pluginId: string, action: string) {
+  return pluginsPagesAct(session.identity, { name: pluginId, action });
 }
 
 export function installedPluginSettingsOptions(session: ConnectedSession) {

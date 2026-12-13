@@ -97,7 +97,7 @@ class SecretsServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Set(self, request, context):
-        """Replace the complete writable value of the Secrets resource; admission and policy are owned by the executor.
+        """Replace the complete writable value of the Secrets resource; a plugin may only save the secrets it declares.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -118,7 +118,7 @@ class SecretsServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Delete(self, request, context):
-        """Delete the Secrets resource; admission and policy are owned by the executor.
+        """Delete the Secrets resource; a plugin may only delete the secrets it declares.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

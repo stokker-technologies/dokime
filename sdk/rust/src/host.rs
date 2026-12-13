@@ -166,6 +166,16 @@ impl Request for dokime_protocol::host::SecretsGetRequest {
     const ID: &'static str = "dokime.host.v1.Secrets/Get";
     const WATCH: bool = false;
 }
+impl Request for dokime_protocol::host::SecretsSetRequest {
+    type Response = dokime_protocol::host::SecretsSetResponse;
+    const ID: &'static str = "dokime.host.v1.Secrets/Set";
+    const WATCH: bool = false;
+}
+impl Request for dokime_protocol::host::SecretsDeleteRequest {
+    type Response = dokime_protocol::host::SecretsDeleteResponse;
+    const ID: &'static str = "dokime.host.v1.Secrets/Delete";
+    const WATCH: bool = false;
+}
 impl Request for harmos_protocol::host::InvocationsGetRequest {
     type Response = harmos_protocol::host::InvocationsGetResponse;
     const ID: &'static str = "harmos.plugin.v1.Invocations/Get";
