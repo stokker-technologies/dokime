@@ -141,12 +141,14 @@ class ApplicationSettings(_message.Message, metaclass=GeneratedProtocolMessageTy
     CLIENT_FIELD_NUMBER: _ClassVar[int]
     TELEMETRY_FIELD_NUMBER: _ClassVar[int]
     LISTENER_FIELD_NUMBER: _ClassVar[int]
+    SYNC_FIELD_NUMBER: _ClassVar[int]
     appearance: ApplicationAppearance
     report: ReportDefaults
     client: ClientPreferences
     telemetry: TelemetryPreferences
     listener: RemoteListenerSettings
-    def __init__(self, appearance: _Optional[_Union[ApplicationAppearance, _Mapping]] = ..., report: _Optional[_Union[ReportDefaults, _Mapping]] = ..., client: _Optional[_Union[ClientPreferences, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryPreferences, _Mapping]] = ..., listener: _Optional[_Union[RemoteListenerSettings, _Mapping]] = ...) -> None: ...
+    sync: SyncSettings
+    def __init__(self, appearance: _Optional[_Union[ApplicationAppearance, _Mapping]] = ..., report: _Optional[_Union[ReportDefaults, _Mapping]] = ..., client: _Optional[_Union[ClientPreferences, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryPreferences, _Mapping]] = ..., listener: _Optional[_Union[RemoteListenerSettings, _Mapping]] = ..., sync: _Optional[_Union[SyncSettings, _Mapping]] = ...) -> None: ...
 
 @final
 class BootstrapPaths(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -368,6 +370,15 @@ class SettingsSectionOwner(_message.Message, metaclass=GeneratedProtocolMessageT
     app: bool
     installed_plugin_id: str
     def __init__(self, app: _Optional[bool] = ..., installed_plugin_id: _Optional[str] = ...) -> None: ...
+
+@final
+class SyncSettings(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    PLUGIN_FIELD_NUMBER: _ClassVar[int]
+    INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
+    plugin: str
+    interval_ms: int
+    def __init__(self, plugin: _Optional[str] = ..., interval_ms: _Optional[int] = ...) -> None: ...
 
 @final
 class TelemetryPreferences(_message.Message, metaclass=GeneratedProtocolMessageType):

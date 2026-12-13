@@ -10,6 +10,7 @@ package dokime.host.v1.backend;
 
 import "dokime/host/v1/cycles.proto";
 import "dokime/model/v1/metadata.proto";
+import "google/protobuf/timestamp.proto";
 import "harmos/model/v1/callers.proto";
 import "harmos/model/v1/failure.proto";
 import "harmos/model/v1/position.proto";
@@ -86,6 +87,33 @@ message RuntimeShellSnapshot {
   .dokime.host.v1.backend.EvidenceCounts evidence_counts = 7;
   .harmos.model.v1.ReadCut observed_cursor = 8;
   optional string next_after_cycle_id = 9;
+  .dokime.host.v1.backend.SyncStatus sync = 10;
+}
+
+// SyncStatus value owned by this resource.
+message SyncStatus {
+  .dokime.host.v1.backend.SyncState state = 1;
+  // The shared stores ready plugins offer, any of which the sync settings can select.
+  repeated .dokime.host.v1.backend.SyncStore stores = 2;
+  .google.protobuf.Timestamp synced_at = 3;
+  uint64 pushed = 4;
+  uint64 pulled = 5;
+  optional string failure = 6;
+}
+
+// SyncStore value owned by this resource.
+message SyncStore {
+  string plugin = 1;
+  string label = 2;
 }
 
 // === Enums === //
+
+// SyncState value owned by this resource.
+enum SyncState {
+  SYNC_STATE_UNSPECIFIED = 0;
+  SYNC_STATE_OFF = 1;
+  SYNC_STATE_IDLE = 2;
+  SYNC_STATE_SYNCING = 3;
+  SYNC_STATE_FAILED = 4;
+}

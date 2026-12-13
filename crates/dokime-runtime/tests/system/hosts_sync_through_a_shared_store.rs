@@ -1,0 +1,121 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Shared Store Sync Story
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::error::Error;
+use std::future::Future;
+use std::time::Duration;
+
+// Third Party Imports
+
+// Local Imports
+use dokime_protocol::host::SyncSettings;
+use dokime_protocol::host::backend::SyncState;
+use dokime_runtime::{Host, PluginProcess};
+use dokime_storage::ExecutionState;
+
+/* === Constants === */
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+/// Wait Until `ready` Holds, Checking Again Each Tenth of a Second.
+async fn eventually<F: Future<Output = Result<bool, Box<dyn Error>>>>(mut ready: impl FnMut() -> F) -> Result<(), Box<dyn Error>> {
+    while !ready().await? {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(())
+}
+
+/* === Tests === */
+
+#[test]
+fn hosts_sync_sealed_executions_through_a_shared_store() -> Result<(), Box<dyn Error>> {
+    super::support::run(Box::pin(async {
+        tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
+            // Two Testers Each Reach the Same Folder Store Through Their Own Plugin
+            let shared = super::support::tempdir()?;
+            let environment = [("DOKIME_SYNC_FIXTURE_ROOT".to_owned(), shared.path().display().to_string())];
+            let settings = super::support::settings();
+            let (first, second) = (super::support::tempdir()?, super::support::tempdir()?);
+            let bench = Host::open(first.path(), settings.clone(), super::support::service_settings()).await?;
+            let desk = Host::open(second.path(), settings.clone(), super::support::service_settings()).await?;
+            let mut stores = Vec::new();
+            for host in [&bench, &desk] {
+                let store =
+                    PluginProcess::start_with_environment(&super::support::ping_fixture()?, true, &settings.placement, &environment)
+                        .await?;
+                let entry = host.add_remote("store", store.endpoint()).await?;
+                eventually(|| async {
+                    Ok(host.sync_status()?.stores.iter().any(|store| store.plugin == entry && store.label == "Shared Folder"))
+                })
+                .await?;
+                stores.push((store, entry));
+            }
+
+            // The Bench Seals an Execution
+            let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
+            let origin = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
+            let cycle = bench.start_cycle(vec![origin]).await?;
+            let execution = cycle.executions[0].clone();
+            let prompt = bench.next_prompt(&execution).await?;
+            super::support::answer(&bench, &execution, prompt)?;
+            cycle.wait().await?;
+            let sealed = bench.execution(&execution)?;
+
+            // Turning Sync On at Both Shares It Through the Store and the Desk Imports It
+            for (host, (_, entry)) in [&bench, &desk].into_iter().zip(&stores) {
+                host.configure_sync(SyncSettings { plugin: entry.clone(), interval_ms: 1000 }).await?;
+            }
+            eventually(|| async { Ok(desk.executions()?.contains(&execution)) }).await?;
+            eventually(|| async { Ok(desk.execution(&execution)?.state == ExecutionState::Sealed) }).await?;
+            let copy = desk.execution(&execution)?;
+            assert_eq!(copy.execution.outcome, sealed.execution.outcome);
+            assert_eq!(copy.execution.provenance.expect("synced executions record where they ran").seal, sealed.seal);
+            eventually(|| async { Ok(desk.sync_status()?.pulled == 1 && bench.sync_status()?.pushed == 1) }).await?;
+
+            // An Import Is Never Shared Again, and Each Host Writes Only Its Own Folder
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            assert_eq!(desk.sync_status()?.pushed, 0);
+            assert_eq!(desk.sync_status()?.state, SyncState::Idle as i32);
+            let folders = std::fs::read_dir(shared.path())?.collect::<Result<Vec<_>, _>>()?;
+            assert_eq!(folders.len(), 1, "only the bench shared an execution");
+            assert!(folders[0].path().join("executions").join(format!("{execution}.zip")).is_file());
+
+            desk.shutdown().await?;
+            bench.shutdown().await?;
+            for (mut store, _) in stores {
+                store.close().await?;
+            }
+            Ok::<(), Box<dyn Error>>(())
+        })
+        .await?
+    }))
+}

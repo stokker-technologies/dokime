@@ -40,6 +40,7 @@ pub mod settings;
 pub mod storage;
 pub mod stream_schemas;
 pub mod suites;
+pub mod sync;
 pub mod views;
 
 /* === Re-Exports === */
@@ -112,6 +113,7 @@ pub struct Context {
     pub archives: Arc<Mutex<()>>,
     /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
     pub imports: Arc<Mutex<()>>,
+    pub sync: Arc<sync::Shared>,
     pub host: Arc<dyn Host>,
     pub settings: ClientSettings,
     pub operations: OperationManager,

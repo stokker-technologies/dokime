@@ -83,6 +83,7 @@ pub(crate) async fn shell(context: &Context) -> Result<RuntimeShellSnapshot> {
         cycle_summaries,
         evidence_counts: Some(evidence_counts),
         observed_cursor: Some(observed_cursor),
+        sync: Some(context.sync.status()),
         ..Default::default()
     };
     if reply.encoded_len() > context.settings.message_bytes {

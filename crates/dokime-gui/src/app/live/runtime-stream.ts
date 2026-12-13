@@ -159,7 +159,7 @@ function handleRuntimeFrame(
   sessionGeneration: string,
   isActive: () => boolean,
 ): string | null {
-  setHubState({ error: null, operations: EMPTY_OPERATIONS });
+  setHubState({ error: null, operations: EMPTY_OPERATIONS, sync: frame.overview?.sync ?? null });
   if (frame.overview?.shuttingDown) {
     setHubState({ connection: "reconnecting" });
   }

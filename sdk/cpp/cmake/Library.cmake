@@ -35,10 +35,12 @@ set(plugin_protocols
   "${DOKIME_PROTO_ROOT}/dokime/model/v1/scalar.proto"
   "${DOKIME_PROTO_ROOT}/dokime/model/v1/secrets.proto"
   "${DOKIME_PROTO_ROOT}/dokime/model/v1/suites.proto"
+  "${DOKIME_PROTO_ROOT}/dokime/model/v1/sync.proto"
   "${DOKIME_PROTO_ROOT}/dokime/model/v1/traceability.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/criteria.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/executions.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/steps.proto"
+  "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/sync.proto"
   "${DOKIME_PROTO_ROOT}/dokime/plugin/v1/test_cases.proto")
 # Client-Only Messages; the Shared Generated Barrel Still Declares Them for Plugin Headers.
 set(client_protocols

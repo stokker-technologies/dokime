@@ -70,6 +70,68 @@ pub struct RuntimeShellSnapshot {
     pub observed_cursor: ::core::option::Option<::harmos_protocol::model::ReadCut>,
     #[prost(string, optional, tag = "9")]
     pub next_after_cycle_id: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(message, optional, tag = "10")]
+    pub sync: ::core::option::Option<SyncStatus>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SyncStatus {
+    #[prost(enumeration = "SyncState", tag = "1")]
+    pub state: i32,
+    #[prost(message, repeated, tag = "2")]
+    pub stores: ::prost::alloc::vec::Vec<SyncStore>,
+    #[prost(message, optional, tag = "3")]
+    pub synced_at: ::core::option::Option<::prost_types::Timestamp>,
+    #[prost(uint64, tag = "4")]
+    pub pushed: u64,
+    #[prost(uint64, tag = "5")]
+    pub pulled: u64,
+    #[prost(string, optional, tag = "6")]
+    pub failure: ::core::option::Option<::prost::alloc::string::String>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SyncStore {
+    #[prost(string, tag = "1")]
+    pub plugin: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub label: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum SyncState {
+    Unspecified = 0,
+    Off = 1,
+    Idle = 2,
+    Syncing = 3,
+    Failed = 4,
+}
+impl SyncState {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "SYNC_STATE_UNSPECIFIED",
+            Self::Off => "SYNC_STATE_OFF",
+            Self::Idle => "SYNC_STATE_IDLE",
+            Self::Syncing => "SYNC_STATE_SYNCING",
+            Self::Failed => "SYNC_STATE_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SYNC_STATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "SYNC_STATE_OFF" => Some(Self::Off),
+            "SYNC_STATE_IDLE" => Some(Self::Idle),
+            "SYNC_STATE_SYNCING" => Some(Self::Syncing),
+            "SYNC_STATE_FAILED" => Some(Self::Failed),
+            _ => None,
+        }
+    }
 }
 /// Generated client implementations.
 pub mod overview_client {

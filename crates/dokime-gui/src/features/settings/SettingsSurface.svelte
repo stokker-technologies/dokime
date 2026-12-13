@@ -15,6 +15,7 @@
   import PluginsSection from "./sections/PluginsSection.svelte";
   import RemoteSection from "./sections/RemoteSection.svelte";
   import SecretsSection from "./sections/SecretsSection.svelte";
+  import SyncSection from "./sections/SyncSection.svelte";
   import SettingsAdvancedSwitch from "./SettingsAdvancedSwitch.svelte";
   import SettingsCard from "./SettingsCard.svelte";
   import { DEFAULT_SETTINGS_SECTION, SETTINGS_SECTIONS, type SettingsSectionId } from "./settings-sections";
@@ -81,6 +82,8 @@
           <ApplicationPreferences queryClient={session.queryClient} {session} advanced={advanced()} />
         {:else if section === "remote"}
           <RemoteSection queryClient={session.queryClient} {session} advanced={advanced()} {label} />
+        {:else if section === "sync"}
+          <SyncSection queryClient={session.queryClient} {session} advanced={advanced()} />
         {:else if section === "secrets"}
           {#key session.identity.generation}
             <SecretsSection {session} {hash} {clearHash} />
