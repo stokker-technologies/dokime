@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [171, 121, 120, 180, 174, 32, 32, 205, 188, 188, 198, 53, 225, 18, 173, 71, 116, 25, 237, 190, 20, 104, 3, 242, 217, 248, 133, 213, 43, 47, 239, 173];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [219, 124, 240, 110, 80, 70, 113, 6, 179, 126, 203, 219, 83, 61, 247, 32, 69, 85, 164, 88, 48, 92, 17, 78, 213, 107, 249, 199, 48, 75, 233, 77];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -25,6 +25,7 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.Executions/Create" => Box::pin(session.call::<host::ExecutionsCreateRequest, host::ExecutionsCreateResponse>("/dokime.host.v1.Executions/Create", payload)).await,
         "/dokime.host.v1.Executions/Delete" => Box::pin(session.call::<host::ExecutionsDeleteRequest, host::ExecutionsDeleteResponse>("/dokime.host.v1.Executions/Delete", payload)).await,
         "/dokime.host.v1.Executions/Get" => Box::pin(session.call::<host::ExecutionsGetRequest, host::ExecutionsGetResponse>("/dokime.host.v1.Executions/Get", payload)).await,
+        "/dokime.host.v1.Executions/Import" => Box::pin(session.call::<host::ExecutionsImportRequest, host::ExecutionsImportResponse>("/dokime.host.v1.Executions/Import", payload)).await,
         "/dokime.host.v1.Executions/List" => Box::pin(session.call::<host::ExecutionsListRequest, host::ExecutionsListResponse>("/dokime.host.v1.Executions/List", payload)).await,
         "/dokime.host.v1.Executions/Parameters" => Box::pin(session.call::<host::ExecutionsParametersRequest, host::ExecutionsParametersResponse>("/dokime.host.v1.Executions/Parameters", payload)).await,
         "/dokime.host.v1.Executions/Seal" => Box::pin(session.call::<host::ExecutionsSealRequest, host::ExecutionsSealResponse>("/dokime.host.v1.Executions/Seal", payload)).await,

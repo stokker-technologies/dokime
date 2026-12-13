@@ -298,6 +298,15 @@ namespace dokime::host {
 using ::dokime::host::v1::Executions;
 }
 namespace dokime::host {
+using ::dokime::host::v1::ExecutionsImportRequest;
+}
+namespace dokime::host {
+using ::dokime::host::v1::ExecutionsImportResponse;
+}
+namespace dokime::host {
+using ::dokime::host::v1::Executions;
+}
+namespace dokime::host {
 using ::dokime::host::v1::ExecutionsParametersRequest;
 }
 namespace dokime::host {

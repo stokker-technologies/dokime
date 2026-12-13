@@ -217,6 +217,8 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import (
     ExecutionSelection,
     ExecutionsGetRequest,
     ExecutionsGetResponse,
+    ExecutionsImportRequest,
+    ExecutionsImportResponse,
     ExecutionsListRequest,
     ExecutionsListResponse,
     ExecutionsParametersRequest,
@@ -2697,6 +2699,28 @@ class ExecutionsResource:
             timeout=timeout,
             credentials=credentials,
             action="executions.delete",
+        )
+        return response
+
+    async def import_(
+        self,
+        archive: FileReference,
+        *,
+        request_id: str | None = None,
+        call_metadata: Metadata | None = None,
+        timeout: float | None = None,
+        credentials: CallCredentials | None = None,
+    ) -> ExecutionsImportResponse:
+        request = ExecutionsImportRequest(archive=archive, request_id=request_id if request_id is not None else str(uuid4()))
+        response = await unary(
+            self._channel,
+            "/dokime.host.v1.Executions/Import",
+            request,
+            ExecutionsImportResponse,
+            metadata=call_metadata,
+            timeout=timeout,
+            credentials=credentials,
+            action="executions.import",
         )
         return response
 

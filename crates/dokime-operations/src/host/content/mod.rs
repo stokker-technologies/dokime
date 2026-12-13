@@ -13,7 +13,6 @@
 
 pub mod artifacts;
 pub mod growing;
-pub mod transfer;
 
 /* === Re-Exports === */
 
@@ -338,6 +337,34 @@ pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequ
         artifact: stored.artifact,
         receipt: Some(receipt),
     })
+}
+
+/// Whether an Artifact Already Has Its First Record, as an Earlier Import of Its Execution Leaves It.
+pub(crate) async fn artifact_recorded(context: &Context, identifier: &str) -> Result<bool> {
+    let (_, revision) = administration::message::<ArtifactCommit>(context, &record_key(identifier, 0)).await?;
+    Ok(!revision.is_empty())
+}
+
+/// Records an Imported Execution's Artifact Over Its Republished File.
+pub(crate) async fn restore_artifact(context: &Context, mut stored: StoredArtifact, file: FileReference, request_id: &str) -> Result<()> {
+    let artifact = stored.artifact.clone().ok_or_else(|| Error::Invalid("Import Artifact: Restore Its Metadata".into()))?;
+    let key = record_key(&artifact.artifact_id, 0);
+    let scope = artifact.scope.clone().ok_or_else(|| Error::Invalid("Import Artifact: Restore Its Scope".into()))?;
+    let request = stored.request.get_or_insert_with(|| ArtifactsCreateRequest {
+        scope: Some(scope.clone()),
+        filename: artifact.filename.clone(),
+        content_type: artifact.content_type.clone().unwrap_or_default(),
+        request_id: request_id.to_owned(),
+        ..Default::default()
+    });
+    let upload = file.metadata.as_ref().map(|metadata| metadata.id.clone()).unwrap_or_default();
+    request.file = Some(file);
+    stored.upload = None;
+    if let Some(metadata) = stored.artifact.as_mut() {
+        metadata.upload_id = upload;
+        metadata.state = ArtifactState::Complete as i32;
+    }
+    commit(context, &key, artifact_scope(&scope)?, None, &stored, request_id).await.map(|_| ())
 }
 
 /* === Private Functions === */
