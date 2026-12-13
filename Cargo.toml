@@ -21,6 +21,7 @@ members = [
   "crates/dokime-runtime",
   "crates/dokime-packaging",
   "plugins/sidecars/fabric",
+  "plugins/sidecars/fabric/standin",
   "plugins/sidecars/host",
   "plugins/sidecars/obc",
   "sdk/rust",

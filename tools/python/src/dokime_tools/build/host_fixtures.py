@@ -145,7 +145,7 @@ def build(profile: str, language: str = "auto", fixture: str | None = None) -> N
 
         # Stage the Matching Product Host and Plugin Without Recompiling Them.
         product = paths.output(root, "build", profile) / "bin"
-        for name in ("dokime-host", "plugin-obc"):
+        for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
             source = product / f"{name}{extension}"
             if not source.is_file():
                 raise ValueError(f"Stage Host Fixtures: Run build:product --profile {profile} or Download Its build-cli Artifact: {source}")

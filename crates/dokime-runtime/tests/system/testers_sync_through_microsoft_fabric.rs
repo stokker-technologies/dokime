@@ -1,0 +1,232 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Microsoft Fabric Sync Story
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::HashMap;
+use std::error::Error;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+// Third Party Imports
+use harmos_protocol::model::{SettingValue, setting_value};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+// Local Imports
+use dokime_protocol::host::{CycleWritable, SyncSettings};
+use dokime_runtime::{Host, PluginProcess};
+use dokime_storage::ExecutionState;
+use plugin_fabric_standin::Lake;
+
+/* === Constants === */
+
+/// The Lakehouse Folder Both Testers Sync Through, Below the Stand-In's Origin.
+const FOLDER: &str = "Testing/Results.Lakehouse/Files/dokime";
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/// An HTTP Answer: Its Status Code and Where It Redirects.
+struct Answer {
+    status: u16,
+    location: Option<String>,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+/// Wait Until `ready` Holds, Checking Again Each Tenth of a Second.
+async fn eventually<F: Future<Output = Result<bool, Box<dyn Error>>>>(mut ready: impl FnMut() -> F) -> Result<(), Box<dyn Error>> {
+    while !ready().await? {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Ok(())
+}
+
+/// Open `url` as the Tester's Browser Would, Without Following a Redirect.
+async fn open(url: &str) -> Result<Answer, Box<dyn Error>> {
+    let rest = url.strip_prefix("http://").ok_or("Open Link: Expect a Loopback http Link")?;
+    let (authority, target) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    let target = if target.starts_with('?') { format!("/{target}") } else { target.to_owned() };
+    let mut stream = TcpStream::connect(authority).await?;
+    let request =
+        format!("GET {} HTTP/1.1\r\nhost: {authority}\r\nconnection: close\r\n\r\n", if target.is_empty() { "/" } else { &target });
+    stream.write_all(request.as_bytes()).await?;
+    let mut reply = Vec::new();
+    stream.read_to_end(&mut reply).await?;
+    let reply = String::from_utf8_lossy(&reply);
+    let status = reply.split_whitespace().nth(1).and_then(|status| status.parse().ok()).ok_or("Open Link: Read the Status")?;
+    let location = reply.lines().take_while(|line| !line.is_empty()).find_map(|line| {
+        line.split_once(':').filter(|(name, _)| name.eq_ignore_ascii_case("location")).map(|(_, value)| value.trim().to_owned())
+    });
+    Ok(Answer { status, location })
+}
+
+/// Press a Button on the Fabric Page by Its Label.
+async fn press(host: &Host, plugin: &str, label: &str) -> Result<dokime_protocol::model::PluginActionReply, Box<dyn Error>> {
+    let page = host.plugin_page(plugin).await?.page.ok_or("Read Fabric Page: Compose the Page")?;
+    let action = page
+        .sections
+        .iter()
+        .flat_map(|section| &section.actions)
+        .map(|action| action.metadata.clone().unwrap_or_default())
+        .find(|metadata| metadata.label == label)
+        .ok_or_else(|| format!("Read Fabric Page: Offer {label}"))?;
+    Ok(host.act_on_plugin_page(plugin, &action.identifier).await?.reply.unwrap_or_default())
+}
+
+/// The Account Section's Status Line.
+async fn account(host: &Host, plugin: &str) -> Result<(String, bool), Box<dyn Error>> {
+    let page = host.plugin_page(plugin).await?;
+    let status = page.statuses.into_iter().find(|status| !status.summary.is_empty()).ok_or("Read Fabric Page: Report the Sign-In")?;
+    Ok((status.summary, status.attention))
+}
+
+fn text(value: &str) -> SettingValue {
+    SettingValue {
+        value: Some(setting_value::Value::Text(value.into())),
+    }
+}
+
+/* === Tests === */
+
+#[test]
+fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Result<(), Box<dyn Error>> {
+    super::support::run(Box::pin(async {
+        tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
+            // OneLake and Microsoft Sign-In Played by the Stand-In
+            let lake = Arc::new(Mutex::new(Lake::default()));
+            let origin = plugin_fabric_standin::serve(lake.clone(), TcpListener::bind("127.0.0.1:0").await?)?;
+
+            // Two Testers Each Run Dokime With the Fabric Plugin, Pointed at the Same Lakehouse Folder
+            let settings = super::support::settings();
+            let (first, second) = (super::support::tempdir()?, super::support::tempdir()?);
+            let bench = Host::open(first.path(), settings.clone(), super::support::service_settings()).await?;
+            let desk = Host::open(second.path(), settings.clone(), super::support::service_settings()).await?;
+            let mut plugins = Vec::new();
+            for host in [&bench, &desk] {
+                let process =
+                    PluginProcess::start_with_environment(&super::support::fabric_fixture()?, true, &settings.placement, &[]).await?;
+                let entry = host.add_remote("fabric", process.endpoint()).await?;
+                let values = HashMap::from([
+                    ("store_url".to_owned(), text(&format!("{origin}/{FOLDER}"))),
+                    ("tenant".to_owned(), text("contoso.com")),
+                    ("client_id".to_owned(), text("dokime")),
+                    ("authority".to_owned(), text(&origin)),
+                ]);
+                host.set_plugin_settings(&entry, values).await?;
+                let (summary, attention) = account(host, &entry).await?;
+                assert!(attention && summary.contains("Sign In"), "a tester who has not signed in is asked to: {summary}");
+                plugins.push((process, entry));
+            }
+            let (bench_plugin, desk_plugin) = (plugins[0].1.clone(), plugins[1].1.clone());
+
+            // The Bench Tester Signs In in the Browser: Approving Redirects Back to the Plugin
+            let reply = press(&bench, &bench_plugin, "Sign In").await?;
+            let approve = reply.open_url.replacen("/authorize?", "/authorize/approve?", 1) + "&account=bench%40contoso.com";
+            let approved = open(&approve).await?;
+            assert_eq!(approved.status, 302);
+            let returned = open(&approved.location.ok_or("Approve Sign-In: Redirect to the Plugin")?).await?;
+            assert_eq!(returned.status, 200, "the plugin's loopback page finishes the sign-in");
+            eventually(|| async { Ok(account(&bench, &bench_plugin).await?.0 == "Signed in as bench@contoso.com") }).await?;
+
+            // The Desk Tester Signs In With a Code Shown on the Page
+            let reply = press(&desk, &desk_plugin, "Sign In With a Code").await?;
+            let code = reply.message.split_whitespace().nth(3).ok_or("Sign In With a Code: Show the Code")?.to_owned();
+            let entered = open(&format!("{}/approve?user_code={code}&account=desk%40contoso.com", reply.open_url)).await?;
+            assert_eq!(entered.status, 200);
+            eventually(|| async { Ok(account(&desk, &desk_plugin).await?.0 == "Signed in as desk@contoso.com") }).await?;
+
+            // Both Hosts Offer the Lakehouse as Their Shared Store
+            for (host, plugin) in [(&bench, &bench_plugin), (&desk, &desk_plugin)] {
+                eventually(|| async {
+                    Ok(host.sync_status()?.stores.iter().any(|store| &store.plugin == plugin && store.label == "Microsoft Fabric"))
+                })
+                .await?;
+            }
+
+            // The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake
+            let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
+            let origin_value = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
+            let cycle = bench.start_cycle(vec![origin_value]).await?;
+            let cycle_id = cycle.identifier.clone();
+            let execution = cycle.executions[0].clone();
+            let prompt = bench.next_prompt(&execution).await?;
+            super::support::answer(&bench, &execution, prompt)?;
+            cycle.wait().await?;
+            let sealed = bench.execution(&execution)?;
+            for (host, plugin) in [(&bench, &bench_plugin), (&desk, &desk_plugin)] {
+                host.configure_sync(SyncSettings {
+                    plugin: plugin.clone(),
+                    interval_ms: 1000,
+                })
+                .await?;
+            }
+            eventually(|| async { Ok(desk.executions()?.contains(&execution)) }).await?;
+            eventually(|| async { Ok(desk.execution(&execution)?.state == ExecutionState::Sealed) }).await?;
+            let copy = desk.execution(&execution)?;
+            assert_eq!(copy.execution.outcome, sealed.execution.outcome);
+            assert_eq!(copy.execution.provenance.expect("synced executions record where they ran").seal, sealed.seal);
+
+            // The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File
+            {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                let names = lake.files.keys().filter(|name| name.starts_with(FOLDER)).cloned().collect::<Vec<_>>();
+                assert!(names.iter().any(|name| name.ends_with(&format!("/executions/{execution}.zip"))), "{names:?}");
+                assert!(names.iter().any(|name| name.ends_with("/ledger.binpb")), "{names:?}");
+                assert!(!names.iter().any(|name| name.ends_with(".partial")), "{names:?}");
+            }
+
+            // An Edit at the Desk Reaches the Bench Through the Lakehouse
+            let created = bench.cycle(&cycle_id).await?.cycle.and_then(|cycle| cycle.created_at);
+            eventually(|| async {
+                Ok(desk.cycle(&cycle_id).await.is_ok_and(|read| read.cycle.and_then(|cycle| cycle.created_at) == created))
+            })
+            .await?;
+            let renamed = CycleWritable {
+                label: "Checked at the Desk".into(),
+                ..desk.cycle(&cycle_id).await?.value.unwrap_or_default()
+            };
+            desk.edit_cycle(&cycle_id, renamed.clone()).await?;
+            eventually(|| async { Ok(bench.cycle(&cycle_id).await?.value.unwrap_or_default().label == renamed.label) }).await?;
+
+            // Signing Out Stops the Desk Reaching the Lakehouse and Says So
+            press(&desk, &desk_plugin, "Sign Out").await?;
+            let (summary, attention) = account(&desk, &desk_plugin).await?;
+            assert!(attention && summary.contains("Sign In"), "{summary}");
+
+            desk.shutdown().await?;
+            bench.shutdown().await?;
+            for (mut process, _) in plugins {
+                process.close().await?;
+            }
+            Ok::<(), Box<dyn Error>>(())
+        })
+        .await?
+    }))
+}

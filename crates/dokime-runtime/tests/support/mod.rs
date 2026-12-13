@@ -221,6 +221,13 @@ pub fn ping_fixture() -> Result<PathBuf, Box<dyn Error>> {
     }
     Ok(path)
 }
+pub fn fabric_fixture() -> Result<PathBuf, Box<dyn Error>> {
+    let path = fixture_root().join(format!("plugin-fabric{EXE_SUFFIX}"));
+    if !path.is_file() {
+        return Err("Stage the Fabric Plugin Through mise run build:host-fixtures".into());
+    }
+    Ok(path)
+}
 pub fn secrets_fixture() -> Result<PathBuf, Box<dyn Error>> {
     let path = fixture_root().join(format!("dokime-rust-secrets{}", EXE_SUFFIX));
     if !path.is_file() {
