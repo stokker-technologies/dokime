@@ -156,6 +156,18 @@ class ChannelTests(unittest.TestCase):
             finally:
                 temporary_directory.cleanup()
 
+    def test_superseded_nightly_has_nothing_to_verify(self) -> None:
+        with (
+            patch.object(context, "revision", return_value=NEW),
+            patch.object(registry.provider, "remote_tag", return_value="b" * 40),
+            patch.object(registry.provider, "document") as document,
+            patch.object(context, "release_tag", return_value="v0.1.5"),
+        ):
+            verify.verify(Path("."), {"provider": "github"}, channel="nightly")
+            document.assert_not_called()
+            with self.assertRaises(policy.ToolError):
+                verify.verify(Path("."), {"provider": "github"}, channel="stable")
+
     def test_nightly_source(self) -> None:
         base = {"GITHUB_REPOSITORY": "owner/repo", "GITHUB_RUN_ID": "42", "GITHUB_SHA": "a" * 40, "GITHUB_SERVER_URL": "https://github.com"}
         expected = ("a" * 40, "42", "https://github.com/owner/repo/actions/runs/42")
