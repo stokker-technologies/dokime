@@ -1102,6 +1102,21 @@ pub struct SyncDeleteRequest {
 pub struct SyncDeleteResponse {}
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SyncPublishRequest {
+    #[prost(string, tag = "1")]
+    pub table: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "2")]
+    pub keys: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(bytes = "vec", tag = "3")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "4")]
+    pub name: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SyncPublishResponse {}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SyncFile {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
@@ -1321,6 +1336,30 @@ pub mod sync_client {
                 .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "Delete"));
             self.inner.unary(req, path, codec).await
         }
+        pub async fn publish(
+            &mut self,
+            request: impl tonic::IntoRequest<super::SyncPublishRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SyncPublishResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/dokime.plugin.v1.Sync/Publish",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "Publish"));
+            self.inner.unary(req, path, codec).await
+        }
     }
 }
 /// Generated server implementations.
@@ -1369,6 +1408,13 @@ pub mod sync_server {
             request: tonic::Request<super::SyncDeleteRequest>,
         ) -> std::result::Result<
             tonic::Response<super::SyncDeleteResponse>,
+            tonic::Status,
+        >;
+        async fn publish(
+            &self,
+            request: tonic::Request<super::SyncPublishRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::SyncPublishResponse>,
             tonic::Status,
         >;
     }
@@ -1648,6 +1694,49 @@ pub mod sync_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = DeleteSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/dokime.plugin.v1.Sync/Publish" => {
+                    #[allow(non_camel_case_types)]
+                    struct PublishSvc<T: Sync>(pub Arc<T>);
+                    impl<T: Sync> tonic::server::UnaryService<super::SyncPublishRequest>
+                    for PublishSvc<T> {
+                        type Response = super::SyncPublishResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::SyncPublishRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Sync>::publish(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = PublishSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

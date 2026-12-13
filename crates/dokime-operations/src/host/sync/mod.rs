@@ -12,6 +12,7 @@
 /* === Modules === */
 
 pub mod ledger;
+mod tables;
 pub mod transport;
 
 /* === Re-Exports === */
@@ -294,6 +295,8 @@ async fn push(context: &Context, transport: &Transport, own: &str, execution: &s
             break;
         }
     }
+    // Tables Before the Archive Appears, So a Failed Publication Is Retried With the Push Next Round.
+    tables::publish(context, transport, execution).await?;
     transport.rename(&partial, &format!("{own}{EXECUTIONS}{execution}.zip")).await
 }
 

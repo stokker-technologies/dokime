@@ -29,6 +29,7 @@ async fn main() -> io::Result<()> {
     println!("Fabric stand-in listening on port {port}, keeping files in {}", root.display());
     println!("In Dokime, Settings > Plugins > Microsoft Fabric:");
     println!("  Shared Store      http://localhost:{port}/Testing/Results.Lakehouse/Files/dokime");
+    println!("  Power BI Tables   http://localhost:{port}/Testing/Results.MountedRelationalDatabase/Files/LandingZone");
     println!("  Tenant            contoso.com");
     println!("  App ID            dokime");
     println!("  Sign-In Endpoint  http://localhost:{port}");

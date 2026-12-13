@@ -30,6 +30,8 @@ service Sync {
   rpc Rename(.dokime.plugin.v1.SyncRenameRequest) returns (.dokime.plugin.v1.SyncRenameResponse) {}
   // Delete a file; a missing file is already deleted.
   rpc Delete(.dokime.plugin.v1.SyncDeleteRequest) returns (.dokime.plugin.v1.SyncDeleteResponse) {}
+  // Upsert rows into a reporting table such as Power BI reads; `data` is one Arrow IPC stream, and `name` is unique per publication.
+  rpc Publish(.dokime.plugin.v1.SyncPublishRequest) returns (.dokime.plugin.v1.SyncPublishResponse) {}
 }
 
 // === Requests and Responses === //
@@ -85,6 +87,18 @@ message SyncDeleteRequest {
 
 // SyncDeleteResponse for Sync.Delete.
 message SyncDeleteResponse {}
+
+// SyncPublishRequest for Sync.Publish.
+// Rows replace any row with the same values in the `keys` columns.
+message SyncPublishRequest {
+  string table = 1;
+  repeated string keys = 2;
+  bytes data = 3;
+  string name = 4;
+}
+
+// SyncPublishResponse for Sync.Publish.
+message SyncPublishResponse {}
 
 // === Resources === //
 

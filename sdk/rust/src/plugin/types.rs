@@ -20,6 +20,7 @@ pub use crate::wire::plugin::StepsExecuteResponse;
 pub use crate::wire::plugin::SyncDeleteResponse;
 pub use crate::wire::plugin::SyncFile;
 pub use crate::wire::plugin::SyncListResponse;
+pub use crate::wire::plugin::SyncPublishResponse;
 pub use crate::wire::plugin::SyncReadResponse;
 pub use crate::wire::plugin::SyncRenameResponse;
 pub use crate::wire::plugin::SyncWriteResponse;

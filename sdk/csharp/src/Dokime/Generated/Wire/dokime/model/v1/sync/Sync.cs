@@ -25,16 +25,16 @@ namespace Dokime;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "Chpkb2tpbWUvbW9kZWwvdjEvc3luYy5wcm90bxIPZG9raW1lLm1vZGVsLnYx",
-            "Gh5kb2tpbWUvbW9kZWwvdjEvbWV0YWRhdGEucHJvdG8itAEKDVN5bmNUcmFu",
+            "Gh5kb2tpbWUvbW9kZWwvdjEvbWV0YWRhdGEucHJvdG8izgEKDVN5bmNUcmFu",
             "c3BvcnQSNQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUubW9kZWwudjEuTWV0",
             "YWRhdGFSCG1ldGFkYXRhEhQKBXdyaXRlGAIgASgJUgV3cml0ZRISCgRyZWFk",
             "GAMgASgJUgRyZWFkEhIKBGxpc3QYBCABKAlSBGxpc3QSFgoGcmVuYW1lGAUg",
-            "ASgJUgZyZW5hbWUSFgoGZGVsZXRlGAYgASgJUgZkZWxldGVCCaoCBkRva2lt",
-            "ZWIGcHJvdG8z"));
+            "ASgJUgZyZW5hbWUSFgoGZGVsZXRlGAYgASgJUgZkZWxldGUSGAoHcHVibGlz",
+            "aBgHIAEoCVIHcHVibGlzaEIJqgIGRG9raW1lYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.MetadataReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SyncTransport), global::Dokime.SyncTransport.Parser, new[]{ "Metadata", "Write", "Read", "List", "Rename", "Delete" }, null, null, null, null)
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SyncTransport), global::Dokime.SyncTransport.Parser, new[]{ "Metadata", "Write", "Read", "List", "Rename", "Delete", "Publish" }, null, null, null, null)
           }));
     }
     #endregion
@@ -82,6 +82,7 @@ namespace Dokime;
       list_ = other.list_;
       rename_ = other.rename_;
       delete_ = other.delete_;
+      publish_ = other.publish_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -163,6 +164,18 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "publish" field.</summary>
+    public const int PublishFieldNumber = 7;
+    private string publish_ = "";
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public string Publish {
+      get { return publish_; }
+      set {
+        publish_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -184,6 +197,7 @@ namespace Dokime;
       if (List != other.List) return false;
       if (Rename != other.Rename) return false;
       if (Delete != other.Delete) return false;
+      if (Publish != other.Publish) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -197,6 +211,7 @@ namespace Dokime;
       if (List.Length != 0) hash ^= List.GetHashCode();
       if (Rename.Length != 0) hash ^= Rename.GetHashCode();
       if (Delete.Length != 0) hash ^= Delete.GetHashCode();
+      if (Publish.Length != 0) hash ^= Publish.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -239,6 +254,10 @@ namespace Dokime;
         output.WriteRawTag(50);
         output.WriteString(Delete);
       }
+      if (Publish.Length != 0) {
+        output.WriteRawTag(58);
+        output.WriteString(Publish);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -273,6 +292,10 @@ namespace Dokime;
         output.WriteRawTag(50);
         output.WriteString(Delete);
       }
+      if (Publish.Length != 0) {
+        output.WriteRawTag(58);
+        output.WriteString(Publish);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -300,6 +323,9 @@ namespace Dokime;
       }
       if (Delete.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Delete);
+      }
+      if (Publish.Length != 0) {
+        size += 1 + pb::CodedOutputStream.ComputeStringSize(Publish);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -333,6 +359,9 @@ namespace Dokime;
       }
       if (other.Delete.Length != 0) {
         Delete = other.Delete;
+      }
+      if (other.Publish.Length != 0) {
+        Publish = other.Publish;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -380,6 +409,10 @@ namespace Dokime;
             Delete = input.ReadString();
             break;
           }
+          case 58: {
+            Publish = input.ReadString();
+            break;
+          }
         }
       }
     #endif
@@ -424,6 +457,10 @@ namespace Dokime;
           }
           case 50: {
             Delete = input.ReadString();
+            break;
+          }
+          case 58: {
+            Publish = input.ReadString();
             break;
           }
         }

@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import timestamp_pb2 as google_dot_protobuf_dot_timestamp__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1b\x64okime/plugin/v1/sync.proto\x12\x10\x64okime.plugin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"N\n\x10SyncWriteRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\x12\x0e\n\x06\x66inish\x18\x04 \x01(\x08\"\x13\n\x11SyncWriteResponse\"B\n\x0fSyncReadRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x11\n\tmax_bytes\x18\x03 \x01(\r\" \n\x10SyncReadResponse\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\"5\n\x0fSyncListRequest\x12\x0e\n\x06prefix\x18\x01 \x01(\t\x12\x12\n\npage_token\x18\x02 \x01(\t\"V\n\x10SyncListResponse\x12)\n\x05\x66iles\x18\x01 \x03(\x0b\x32\x1a.dokime.plugin.v1.SyncFile\x12\x17\n\x0fnext_page_token\x18\x02 \x01(\t\"-\n\x11SyncRenameRequest\x12\x0c\n\x04\x66rom\x18\x01 \x01(\t\x12\n\n\x02to\x18\x02 \x01(\t\"\x14\n\x12SyncRenameResponse\"!\n\x11SyncDeleteRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\"\x14\n\x12SyncDeleteResponse\"V\n\x08SyncFile\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06length\x18\x02 \x01(\x04\x12,\n\x08modified\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.Timestamp2\xaa\x03\n\x04Sync\x12R\n\x05Write\x12\".dokime.plugin.v1.SyncWriteRequest\x1a#.dokime.plugin.v1.SyncWriteResponse\"\x00\x12O\n\x04Read\x12!.dokime.plugin.v1.SyncReadRequest\x1a\".dokime.plugin.v1.SyncReadResponse\"\x00\x12O\n\x04List\x12!.dokime.plugin.v1.SyncListRequest\x1a\".dokime.plugin.v1.SyncListResponse\"\x00\x12U\n\x06Rename\x12#.dokime.plugin.v1.SyncRenameRequest\x1a$.dokime.plugin.v1.SyncRenameResponse\"\x00\x12U\n\x06\x44\x65lete\x12#.dokime.plugin.v1.SyncDeleteRequest\x1a$.dokime.plugin.v1.SyncDeleteResponse\"\x00\x42\x11\xaa\x02\x0e\x44okime.Pluginsb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1b\x64okime/plugin/v1/sync.proto\x12\x10\x64okime.plugin.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"N\n\x10SyncWriteRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\x12\x0e\n\x06\x66inish\x18\x04 \x01(\x08\"\x13\n\x11SyncWriteResponse\"B\n\x0fSyncReadRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06offset\x18\x02 \x01(\x04\x12\x11\n\tmax_bytes\x18\x03 \x01(\r\" \n\x10SyncReadResponse\x12\x0c\n\x04\x64\x61ta\x18\x01 \x01(\x0c\"5\n\x0fSyncListRequest\x12\x0e\n\x06prefix\x18\x01 \x01(\t\x12\x12\n\npage_token\x18\x02 \x01(\t\"V\n\x10SyncListResponse\x12)\n\x05\x66iles\x18\x01 \x03(\x0b\x32\x1a.dokime.plugin.v1.SyncFile\x12\x17\n\x0fnext_page_token\x18\x02 \x01(\t\"-\n\x11SyncRenameRequest\x12\x0c\n\x04\x66rom\x18\x01 \x01(\t\x12\n\n\x02to\x18\x02 \x01(\t\"\x14\n\x12SyncRenameResponse\"!\n\x11SyncDeleteRequest\x12\x0c\n\x04path\x18\x01 \x01(\t\"\x14\n\x12SyncDeleteResponse\"M\n\x12SyncPublishRequest\x12\r\n\x05table\x18\x01 \x01(\t\x12\x0c\n\x04keys\x18\x02 \x03(\t\x12\x0c\n\x04\x64\x61ta\x18\x03 \x01(\x0c\x12\x0c\n\x04name\x18\x04 \x01(\t\"\x15\n\x13SyncPublishResponse\"V\n\x08SyncFile\x12\x0c\n\x04path\x18\x01 \x01(\t\x12\x0e\n\x06length\x18\x02 \x01(\x04\x12,\n\x08modified\x18\x03 \x01(\x0b\x32\x1a.google.protobuf.Timestamp2\x84\x04\n\x04Sync\x12R\n\x05Write\x12\".dokime.plugin.v1.SyncWriteRequest\x1a#.dokime.plugin.v1.SyncWriteResponse\"\x00\x12O\n\x04Read\x12!.dokime.plugin.v1.SyncReadRequest\x1a\".dokime.plugin.v1.SyncReadResponse\"\x00\x12O\n\x04List\x12!.dokime.plugin.v1.SyncListRequest\x1a\".dokime.plugin.v1.SyncListResponse\"\x00\x12U\n\x06Rename\x12#.dokime.plugin.v1.SyncRenameRequest\x1a$.dokime.plugin.v1.SyncRenameResponse\"\x00\x12U\n\x06\x44\x65lete\x12#.dokime.plugin.v1.SyncDeleteRequest\x1a$.dokime.plugin.v1.SyncDeleteResponse\"\x00\x12X\n\x07Publish\x12$.dokime.plugin.v1.SyncPublishRequest\x1a%.dokime.plugin.v1.SyncPublishResponse\"\x00\x42\x11\xaa\x02\x0e\x44okime.Pluginsb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -53,8 +53,12 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_SYNCDELETEREQUEST']._serialized_end=530
   _globals['_SYNCDELETERESPONSE']._serialized_start=532
   _globals['_SYNCDELETERESPONSE']._serialized_end=552
-  _globals['_SYNCFILE']._serialized_start=554
-  _globals['_SYNCFILE']._serialized_end=640
-  _globals['_SYNC']._serialized_start=643
-  _globals['_SYNC']._serialized_end=1069
+  _globals['_SYNCPUBLISHREQUEST']._serialized_start=554
+  _globals['_SYNCPUBLISHREQUEST']._serialized_end=631
+  _globals['_SYNCPUBLISHRESPONSE']._serialized_start=633
+  _globals['_SYNCPUBLISHRESPONSE']._serialized_end=654
+  _globals['_SYNCFILE']._serialized_start=656
+  _globals['_SYNCFILE']._serialized_end=742
+  _globals['_SYNC']._serialized_start=745
+  _globals['_SYNC']._serialized_end=1261
 # @@protoc_insertion_point(module_scope)

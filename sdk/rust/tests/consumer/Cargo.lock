@@ -791,6 +791,8 @@ name = "dokime-operations"
 version = "0.1.18"
 dependencies = [
  "arrow-array",
+ "arrow-ipc",
+ "arrow-schema",
  "async-trait",
  "base64 0.23.1",
  "dokime-protocol",
