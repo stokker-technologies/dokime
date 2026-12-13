@@ -7,7 +7,7 @@
  * ***
  */
 
-// A Tracking-Shaped Plugin That Runs for Hours: High-Rate Telemetry, Status Records and Growing Device Logs
+// A Tracking-Shaped Run That Lasts Hours: High-Rate Telemetry, Status Records and Growing Device Logs
 
 /* === Modules === */
 
@@ -25,23 +25,27 @@ use std::{env, f64::consts::TAU};
 // Third Party Imports
 
 // Local Imports
+use crate::IDENTIFIER;
 use dokime::documents::{BoxPlot, Document, Histogram, Records, Section, TimeSeries, Trace};
 use dokime::operations;
-use dokime::prelude::*;
+use dokime::plugin::{
+    Criterion, Handler, Observer, PluginRecord, PluginStream, Record, Sampling, Step, Suite, Template, TemplateParameters, TemplateStream,
+    TextObserver, Window, WindowObserver,
+};
 use dokime::templates::{Context, Source};
-use dokime::{FilterOperator, Severity, value};
-use dokime_protocol::model::{DocumentFilter, FieldReference, Value};
+use dokime::{DocumentFilter, Error, FieldReference, FilterOperator, Result, Severity, Value, value};
 
 /* === Constants === */
 
-/// The Plugin Identifier Qualifying Every Stream and Record.
-pub const PLUGIN: &str = "soak";
-pub const TEMPLATE: &str = "soak.soak.run";
-/// The Device Log Directory the Driver Hands to the Plugin.
-pub const LOGS: &str = "DOKIME_SOAK_LOGS";
-/// High-Rate Channels at 1 kHz.
-pub const CHANNELS: &str = "DOKIME_SOAK_CHANNELS";
+pub const SUITE: &str = "obc.soak";
+pub const TEMPLATE: &str = "run";
+/// Telemetry Channels at 1 kHz Each.
+pub const CHANNELS: usize = 4;
+pub const DISTANCE: &str = "obc.soak_distance";
+pub const CONNECTION: &str = "obc.soak_connection";
+pub const LOG_MATCHES: &str = "obc.soak_device_log.match";
 const LINE_INTERVAL: Duration = Duration::from_millis(100);
+const LOG_INTERVAL: Duration = Duration::from_secs(1);
 const STATUS_INTERVAL: Duration = Duration::from_secs(1);
 const MIRROR_INTERVAL: Duration = Duration::from_secs(10);
 const CONNECTION_INTERVAL: Duration = Duration::from_secs(15);
@@ -52,45 +56,41 @@ const CONNECTION_INTERVAL: Duration = Duration::from_secs(15);
 
 /* === Structs === */
 
-struct SoakPlugin;
-struct SoakSuite;
-struct RunTemplate;
-
 #[derive(dokime::Parameters)]
-#[dokime(package = "soak")]
-struct Run {
+#[dokime(package = "obc")]
+struct SoakRun {
     duration_s: f64,
     rotate_s: f64,
 }
 
 #[derive(dokime::Row)]
-#[dokime(package = "soak")]
-struct Reading {
+#[dokime(package = "obc")]
+struct SoakReading {
     value: f64,
 }
 
 #[derive(dokime::Message)]
-#[dokime(package = "soak")]
-struct ReadingColumns {
+#[dokime(package = "obc")]
+struct SoakReadingColumns {
     value: Vec<f64>,
 }
 
 #[derive(dokime::Row)]
-#[dokime(package = "soak")]
-struct Distance {
+#[dokime(package = "obc")]
+struct SoakDistance {
     meters: f64,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "soak")]
-struct Connection {
+#[dokime(package = "obc")]
+struct SoakConnection {
     event: String,
     sequence: u64,
 }
 
 #[derive(dokime::Record)]
-#[dokime(package = "soak")]
-struct Status {
+#[dokime(package = "obc")]
+struct SoakStatus {
     state: String,
     lines: u64,
     files: u64,
@@ -102,17 +102,15 @@ struct Telemetry {
     sample: u64,
 }
 
-/// A 10 Hz Random-Walk Distance Read One Sample per Call, Like a Tracking Link.
+/// A 10 Hz Deterministic Walk Read One Sample per Call, Like a Tracking Link.
 #[derive(Default)]
 struct DistanceObserver {
-    meters: f64,
     step: u64,
 }
 
 /// Follows the Growing Device Logs for Error Lines.
-struct DeviceLog {
-    root: String,
-}
+#[derive(Default)]
+struct DeviceLog;
 
 /* === Enums === */
 
@@ -121,46 +119,42 @@ struct DeviceLog {
 /* === Implementations === */
 
 impl Sampling for Telemetry {
-    type Row = Reading;
+    type Row = SoakReading;
     const LABEL: Option<&'static str> = Some("Telemetry");
     const INTERVAL: Duration = Duration::from_millis(1);
 }
 
 impl WindowObserver for Telemetry {
-    type Columns = ReadingColumns;
+    type Columns = SoakReadingColumns;
 
-    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<ReadingColumns> {
+    async fn sample(&mut self, _: &operations::Context, window: &Window) -> Result<SoakReadingColumns> {
         let value = (0..window.count).map(|offset| (TAU * (self.sample + offset) as f64 / 10_000.0).sin()).collect();
         self.sample += window.count;
-        Ok(ReadingColumns { value })
+        Ok(SoakReadingColumns { value })
     }
 }
 
 impl Sampling for DistanceObserver {
-    type Row = Distance;
-    const IDENTIFIER: Option<&'static str> = Some("distance");
+    type Row = SoakDistance;
+    const IDENTIFIER: Option<&'static str> = Some("soak_distance");
     const LABEL: Option<&'static str> = Some("Distance [m]");
     const INTERVAL: Duration = Duration::from_millis(100);
 }
 
 impl Observer for DistanceObserver {
-    async fn sample(&mut self, _: &operations::Context) -> Result<Distance> {
-        // A Deterministic Walk Between 0 and 100 m, So Repeated Runs Compare.
+    async fn sample(&mut self, _: &operations::Context) -> Result<SoakDistance> {
+        // Between 0 and 100 m, So Repeated Runs Compare.
         self.step += 1;
-        self.meters = 50.0 + 40.0 * (self.step as f64 / 600.0).sin() + 5.0 * (self.step as f64 * 0.37).sin();
-        Ok(Distance { meters: self.meters })
-    }
-}
-
-impl Default for DeviceLog {
-    fn default() -> Self {
-        Self { root: env::var(LOGS).unwrap_or_default() }
+        let step = self.step as f64;
+        Ok(SoakDistance {
+            meters: 50.0 + 40.0 * (step / 600.0).sin() + 5.0 * (step * 0.37).sin(),
+        })
     }
 }
 
 impl Sampling for DeviceLog {
     type Row = i64;
-    const IDENTIFIER: Option<&'static str> = Some("device_log");
+    const IDENTIFIER: Option<&'static str> = Some("soak_device_log");
     const LABEL: Option<&'static str> = Some("Device Log");
     const INTERVAL: Duration = Duration::from_secs(1);
 }
@@ -169,24 +163,42 @@ impl TextObserver for DeviceLog {
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
 
     fn source(&self) -> Source {
-        Source::plugin(&self.root).include("*.log")
+        Source::plugin(logs().to_string_lossy()).include("*.log")
     }
 }
 
 /* === Public Functions === */
 
-/// Telemetry Channel Identifiers; Templates Select Each by Its Plugin-Qualified Name.
-pub fn channels(count: usize) -> Vec<String> {
-    (0..count).map(|index| format!("{PLUGIN}.telemetry_{index}")).collect()
+/// Where the Run Writes Its Device Logs on the Plugin's Machine.
+pub fn logs() -> PathBuf {
+    env::temp_dir().join("obc-soak")
 }
 
-pub fn run() -> Result<()> {
-    let count = env::var(CHANNELS).ok().and_then(|value| value.parse().ok()).unwrap_or(4);
-    let channels = channels(count);
+/// Qualified Telemetry Stream Identifiers.
+pub fn channels() -> Vec<String> {
+    (0..CHANNELS).map(|index| format!("{IDENTIFIER}.soak_telemetry_{index}")).collect()
+}
+
+/// The Soak Observers the Plugin Serves.
+pub fn observers() -> impl Iterator<Item = PluginStream> {
+    let telemetry = channels()
+        .into_iter()
+        .enumerate()
+        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Soak Telemetry {index}"), Telemetry::default));
+    [PluginStream::observer::<DistanceObserver>(), PluginStream::text_observer::<DeviceLog>()].into_iter().chain(telemetry)
+}
+
+/// The Soak Records the Plugin Declares.
+pub fn records() -> [PluginRecord; 2] {
+    [connection().into(), status().into()]
+}
+
+pub fn suite() -> Suite {
     let template = Template {
-        id: "run".into(),
+        id: TEMPLATE.into(),
         label: "Soak Run".into(),
-        parameters: TemplateParameters::of(Run { duration_s: 14_400.0, rotate_s: 180.0 }),
+        description: "Track a link for hours with high-rate telemetry, status records and growing device logs.".into(),
+        parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 180.0 }),
         initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
         steps: vec![Step {
             id: "track".into(),
@@ -198,50 +210,24 @@ pub fn run() -> Result<()> {
         }],
         streams: [TemplateStream::observer::<DistanceObserver>(), TemplateStream::observer::<DeviceLog>()]
             .into_iter()
-            .chain(channels.iter().map(TemplateStream::external))
+            .chain(channels().iter().map(TemplateStream::external))
             .collect(),
-        documents: vec![document(&channels, &str::to_owned).into()],
-        ..Template::of::<RunTemplate>()
+        documents: vec![document().into()],
+        ..Template::of::<()>()
     };
-    let telemetry = channels
-        .iter()
-        .enumerate()
-        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Telemetry {index}"), Telemetry::default));
-    Plugin {
-        id: PLUGIN.into(),
-        streams: [PluginStream::observer::<DistanceObserver>(), PluginStream::text_observer::<DeviceLog>()]
-            .into_iter()
-            .chain(telemetry)
-            .collect(),
-        records: vec![connection().into(), status().into()],
-        suites: vec![Suite {
-            id: "soak.soak".into(),
-            label: "Soak".into(),
-            templates: vec![template],
-            ..Suite::of::<SoakSuite>()
-        }],
-        ..Plugin::of::<SoakPlugin>("1.0.0")
+    Suite {
+        id: SUITE.into(),
+        label: "OBC / Soak".into(),
+        templates: vec![template],
+        ..Suite::of::<()>()
     }
-    .run()
 }
 
-/* === Private Functions === */
-
-fn connection() -> Record<Connection> {
-    Record::new("connection", "Connection")
-}
-
-fn status() -> Record<Status> {
-    Record::new("status", "Link Status")
-}
-
-/// Live Plots Shaped Like the Tracking Document: Raw Series, Whole-Run Distributions and Distance at Each Connection Event.
-///
-/// `stream` Maps a Plugin-Local Stream to the Identifier the Document Names: Itself When Declared, Qualified When Read Live.
-pub fn document(channels: &[String], stream: &dyn Fn(&str) -> String) -> Document {
-    let distance = || FieldReference::new(stream("distance")).field("meters");
+/// Live Plots Shaped Like a Tracking Document: Raw Series, Whole-Run Distributions and Distance at Each Connection Event.
+pub fn document() -> Document {
+    let distance = || FieldReference::new(DISTANCE).field("meters");
     let at = |event: &str, label: &str| {
-        let sampled = distance().at(format!("{PLUGIN}.connection"));
+        let sampled = distance().at(CONNECTION);
         let connection = DocumentFilter {
             expression: Some(sampled.clone().detail("event")),
             operator: FilterOperator::Eq as i32,
@@ -262,7 +248,7 @@ pub fn document(channels: &[String], stream: &dyn Fn(&str) -> String) -> Documen
     let telemetry = TimeSeries {
         label: "Telemetry".into(),
         id: "soak.telemetry".into(),
-        traces: vec![Trace::new(FieldReference::new(stream(&channels[0])).field("value"))],
+        traces: vec![Trace::new(FieldReference::new(channels().swap_remove(0)).field("value"))],
         ..Default::default()
     };
     let distance_series = TimeSeries {
@@ -316,13 +302,26 @@ pub fn document(channels: &[String], stream: &dyn Fn(&str) -> String) -> Documen
     }
 }
 
+/* === Private Functions === */
+
+fn connection() -> Record<SoakConnection> {
+    Record::new("soak_connection", "Connection")
+}
+
+fn status() -> Record<SoakStatus> {
+    Record::new("soak_status", "Link Status")
+}
+
 /// Write Device Logs and Status Files While Streaming and Mirroring Them, Recording Link Events, Until the Duration or a Stop.
 async fn track(ctx: &Context) -> Result<()> {
-    let run = ctx.parameters::<Run>()?;
-    let root = PathBuf::from(env::var(LOGS).map_err(|_| Error::Invalid(format!("Track: Set {LOGS}")))?);
+    let run = ctx.parameters::<SoakRun>()?;
+    let root = logs();
+    if root.exists() {
+        fs::remove_dir_all(&root).map_err(|error| Error::Invalid(format!("Track: Clear {}: {error}", root.display())))?;
+    }
     let status_root = root.join("status");
     fs::create_dir_all(&status_root)?;
-    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs", Duration::from_secs(1)).await?;
+    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs", LOG_INTERVAL).await?;
     ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status", MIRROR_INTERVAL).await?;
     let duration = Duration::from_secs_f64(run.duration_s);
     let rotate = Duration::from_secs_f64(run.rotate_s.max(1.0));
@@ -346,7 +345,7 @@ async fn track(ctx: &Context) -> Result<()> {
         if statused.elapsed() >= STATUS_INTERVAL {
             statused = Instant::now();
             let state = if sequence.is_multiple_of(2) { "tracking" } else { "searching" };
-            ctx.record(&status(), Status { state: state.into(), lines, files }).await?;
+            ctx.record(&status(), SoakStatus { state: state.into(), lines, files }).await?;
         }
         if mirrored.elapsed() >= MIRROR_INTERVAL {
             mirrored = Instant::now();
@@ -358,7 +357,7 @@ async fn track(ctx: &Context) -> Result<()> {
             connected = Instant::now();
             sequence += 1;
             let event = if sequence.is_multiple_of(2) { "connected" } else { "disconnected" };
-            ctx.record(&connection(), Connection { event: event.into(), sequence }).await?;
+            ctx.record(&connection(), SoakConnection { event: event.into(), sequence }).await?;
         }
         ctx.sleep(LINE_INTERVAL).await?;
     }
@@ -366,7 +365,7 @@ async fn track(ctx: &Context) -> Result<()> {
 }
 
 async fn recorded(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics("distance", "meters", "track").await?;
+    let statistics = ctx.statistics("soak_distance", "meters", "track").await?;
     Ok(statistics.is_some_and(|statistics| statistics.count > 0))
 }
 

@@ -7,15 +7,14 @@
  * ***
  */
 
-// Soak a Real Host and Plugin for Hours, Sampling Footprints and Read Latency, Then Time the Stop, Seal and Restart
+// Soak a Real Host and the OBC Plugin's Soak Run for Hours, Sampling Footprints and Read Latency, Then Time the Stop, Seal and Restart
 //
-// cargo run --profile bench -p dokime-runtime --example soak -- --duration 4h
+// cargo run --profile bench -p dokime-benches --bin soak -- --duration 4h
 //
 // Writes samples.csv as it runs, then summary.json and report.html, under target/soak/<start> unless --output is given.
 
 /* === Modules === */
 
-mod plugin;
 mod probe;
 mod report;
 
@@ -60,12 +59,11 @@ use dokime_test_support::credentials::CredentialStore;
 use harmos_protocol::host::PluginState;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 use harmos_protocol::model::{PageRequest, StorageTransferSettings};
+use plugin_obc::suites::soak;
 use probe::Footprint;
 
 /* === Constants === */
 
-/// Running the Example With This Variable Set Serves the Soak Plugin Instead of Driving It.
-const ROLE: &str = "DOKIME_SOAK_ROLE";
 /// The Desktop's Live Plot Window and Point Budget.
 const WINDOW_S: f64 = 300.0;
 const POINTS: u64 = 2000;
@@ -84,11 +82,11 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 struct Options {
     duration: Duration,
     interval: Duration,
-    channels: usize,
     rotate_s: f64,
     freeze_wait: Duration,
     output: PathBuf,
     host: PathBuf,
+    plugin: PathBuf,
 }
 
 struct Host {
@@ -135,18 +133,15 @@ struct Sample {
 impl Options {
     fn parse() -> Result<Self> {
         let started = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let binaries = env::current_exe()?.parent().ok_or("Locate Binaries: Run the Soak From Its Target Directory")?.to_owned();
         let mut options = Self {
             duration: Duration::from_secs(4 * 3600),
             interval: Duration::from_secs(30),
-            channels: 4,
             rotate_s: 180.0,
             freeze_wait: Duration::from_secs(600),
-            output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/soak/{started}")),
-            host: env::current_exe()?
-                .parent()
-                .and_then(Path::parent)
-                .ok_or("Locate Host: Run the Example From Its Target Directory")?
-                .join(format!("dokime-host{EXE_SUFFIX}")),
+            output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/soak/{started}")),
+            host: binaries.join(format!("dokime-host{EXE_SUFFIX}")),
+            plugin: binaries.join(format!("plugin-obc{EXE_SUFFIX}")),
         };
         let mut arguments = env::args().skip(1);
         while let Some(argument) = arguments.next() {
@@ -154,18 +149,18 @@ impl Options {
             match argument.as_str() {
                 "--duration" => options.duration = duration(&value()?)?,
                 "--interval" => options.interval = duration(&value()?)?,
-                "--channels" => options.channels = value()?.parse()?,
                 "--rotate" => options.rotate_s = duration(&value()?)?.as_secs_f64(),
                 "--freeze-wait" => options.freeze_wait = duration(&value()?)?,
                 "--output" => options.output = PathBuf::from(value()?),
                 "--host" => options.host = PathBuf::from(value()?),
-                // Cargo's Bench Runner Passes --bench; Nothing Else Is Known.
-                "--bench" => {}
+                "--plugin" => options.plugin = PathBuf::from(value()?),
                 _ => return Err(format!("Soak: Unknown Argument {argument}").into()),
             }
         }
-        if !options.host.is_file() {
-            return Err(format!("Soak: Build the Host First: {}", options.host.display()).into());
+        for binary in [&options.host, &options.plugin] {
+            if !binary.is_file() {
+                return Err(format!("Soak: Build It First: {}", binary.display()).into());
+            }
         }
         Ok(options)
     }
@@ -209,38 +204,29 @@ impl Host {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    if env::var_os(ROLE).is_some() {
-        return Ok(plugin::run()?);
-    }
     let options = Options::parse()?;
     tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(soak(options))
 }
 
 async fn soak(options: Options) -> Result<()> {
     let storage = options.output.join("storage");
-    let device = options.output.join("device");
+    let device = soak::logs();
     fs::create_dir_all(&storage)?;
-    fs::create_dir_all(&device)?;
     let output = fs::canonicalize(&options.output)?;
     println!("Soak | {} for {:?}, Sampling Every {:?}", output.display(), options.duration, options.interval);
     let credentials = CredentialStore::start(&output).await?;
     let namespace = CredentialNamespace::new(format!("dokime-soak-{}", std::process::id()))?;
     let placement = placement();
 
-    // Serve the Soak Plugin From This Executable and Admit It to a Real Host Process
-    let plugin_environment = [
-        (ROLE.to_owned(), "plugin".to_owned()),
-        (plugin::LOGS.to_owned(), device.to_string_lossy().into_owned()),
-        (plugin::CHANNELS.to_owned(), options.channels.to_string()),
-    ];
-    let mut plugin = PluginProcess::start_with_environment(&env::current_exe()?, true, &placement, &plugin_environment).await?;
+    // Serve the OBC Plugin and Admit It to a Real Host Process
+    let mut plugin = PluginProcess::start(&options.plugin, true, &placement).await?;
     let host = Host::start(&options.host, &storage, &namespace, &credentials.environment).await?;
     let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
     let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
     let entry = client
         .plugins
         .create(
-            plugin::PLUGIN,
+            plugin_obc::IDENTIFIER,
             PluginPlacement {
                 kind: Some(plot_placement(plugin.endpoint())),
             },
@@ -255,15 +241,10 @@ async fn soak(options: Options) -> Result<()> {
         cycle_id: cycle,
         execution_id: execution.clone(),
     };
-    let qualified = |local: &str| {
-        let suffix = format!(".{local}");
-        streams.iter().find(|stream| stream.ends_with(&suffix) || *stream == local).cloned().unwrap_or_else(|| local.to_owned())
-    };
-    let channels = plugin::channels(options.channels);
-    let live = requests(&execution, &plugin::document(&channels, &qualified).into(), Some(WINDOW_S));
-    let all = requests(&execution, &plugin::document(&channels, &qualified).into(), None);
-    let telemetry = qualified(&channels[0]);
-    let distance = qualified("distance");
+    let live = requests(&execution, &soak::document().into(), Some(WINDOW_S));
+    let all = requests(&execution, &soak::document().into(), None);
+    let telemetry = soak::channels().swap_remove(0);
+    let distance = soak::DISTANCE;
     println!("Soak | Execution {execution} | Streams {streams:?}");
 
     // Probe Until the Duration Passes, Writing Each Row Before the Next So a Cut-Short Run Still Reports
@@ -285,7 +266,7 @@ async fn soak(options: Options) -> Result<()> {
             wal_bytes: probe::size(&storage.join("storage.sqlite3-wal")),
             retained_views: probe::views(&storage),
             device_files: probe::tree(&device).1,
-            ..read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await?
+            ..read(&client, &mut snapshots, &scope, &live, &all, &telemetry, distance).await?
         };
         let row = report::row(&sample);
         writeln!(csv, "{}", row.iter().map(|value| format!("{value}")).collect::<Vec<_>>().join(","))?;
@@ -384,7 +365,7 @@ async fn soak(options: Options) -> Result<()> {
     };
     fs::write(output.join("host-logs.txt"), logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n")))?;
     println!("Soak | Reading the Sealed Run");
-    let sealed = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await?;
+    let sealed = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, distance).await?;
     let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
     drop(snapshots);
     drop(client);
@@ -404,7 +385,7 @@ async fn soak(options: Options) -> Result<()> {
         let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
         let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
         let mut snapshots = SnapshotsClient::new(channel).max_decoding_message_size(placement.message_bytes.get());
-        let reopened = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, &distance).await;
+        let reopened = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, distance).await;
         drop((snapshots, client));
         host.close().await?;
         let reopened = reopened?;
@@ -438,7 +419,7 @@ async fn soak(options: Options) -> Result<()> {
     let summary = json!({
         "duration_s": started.elapsed().as_secs_f64() - stopping.elapsed().as_secs_f64(),
         "interval_s": options.interval.as_secs_f64(),
-        "channels": options.channels,
+        "channels": soak::CHANNELS,
         "platform": format!("{}-{}", env::consts::OS, env::consts::ARCH),
         "finalize": {
             "stop_s": stop_s,
@@ -526,8 +507,8 @@ async fn read(
     let refresh_all_ms = plots.iter().sum();
     let (statistics_distance_ms, distance_rows) = timed("Read Distance Statistics", statistics(distance.into(), "meters")).await;
     let (statistics_telemetry_ms, telemetry_rows) = timed("Read Telemetry Statistics", statistics(telemetry.into(), "value")).await;
-    let (records_ms, connection_records) = timed("List Connection Records", records(format!("{}.connection", plugin::PLUGIN))).await;
-    let log_matches = records(format!("{}.device_log.match", plugin::PLUGIN)).await.unwrap_or_default();
+    let (records_ms, connection_records) = timed("List Connection Records", records(soak::CONNECTION.into())).await;
+    let log_matches = records(soak::LOG_MATCHES.into()).await.unwrap_or_default();
     let (execution_ms, _) = timed("Read Execution", async { Ok(client.executions.get(execution.to_owned()).await?) }).await;
     let (document_ms, document_frames) = timed("Read Document", async {
         let (mut frames, mut options) = (0, DocumentsGetOptions::default());
@@ -668,12 +649,12 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
         .list(String::new())
         .await?
         .values
-        .first()
-        .and_then(|suite| suite.metadata.clone())
-        .ok_or("Plan Soak: List the Suite")?;
+        .into_iter()
+        .find_map(|suite| suite.metadata.filter(|metadata| metadata.identifier == soak::SUITE))
+        .ok_or("Plan Soak: List the OBC Soak Suite")?;
     let selection = RegisteredSelection {
         suite_id: suite.identifier,
-        template_id: plugin::TEMPLATE.into(),
+        template_id: format!("{}.{}", soak::SUITE, soak::TEMPLATE),
         parameters: parameters
             .into_iter()
             .map(|(key, value)| RegisteredSelectionParametersEntry { key: key.into(), value: Some(value) })

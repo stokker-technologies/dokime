@@ -12,6 +12,7 @@
 /* === Modules === */
 
 pub mod benchmark;
+pub mod soak;
 pub mod steady_state;
 pub mod transient;
 
@@ -55,8 +56,8 @@ const COARSEST_STEP_S: f64 = 1.0;
 
 /* === Public Functions === */
 
-pub fn catalog() -> [Suite; 3] {
-    [steady_state::suite(), transient::suite(), benchmark::suite()]
+pub fn catalog() -> [Suite; 4] {
+    [steady_state::suite(), transient::suite(), benchmark::suite(), soak::suite()]
 }
 
 /// Publish the Execution Bench Before Reading Settings Because Sampling Can Start During the Read.
