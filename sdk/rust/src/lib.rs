@@ -40,6 +40,7 @@ mod record;
 mod resource;
 mod stream;
 mod suite;
+pub mod sync;
 mod template;
 pub mod testing;
 mod transfers;

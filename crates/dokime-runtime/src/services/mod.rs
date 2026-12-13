@@ -351,6 +351,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         reports: Arc::default(),
         archives: Arc::default(),
         imports: Arc::default(),
+        sync: Arc::default(),
         host: Arc::new(state),
         settings: settings.clone(),
         operations: runtime.operations.clone(),
@@ -379,6 +380,11 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
     )
     .await?;
     binding.bind(&context)?;
+    runtime
+        .services()
+        .register::<host::sync::Service>(host::sync::ID, harmos_runtime::services::POLICY)
+        .await
+        .map_err(|source| Error::Invalid(format!("Start Sync: {source}")))?;
     content::validate_root(&context).await?;
     context.host.refresh_plugin_states().await?;
     host::register_redactions(&context)?;
@@ -472,6 +478,8 @@ async fn observe_plugins(
                 tracing::warn!(%error, "Seed Plugin Secret Defaults: Kept Secret Storage Unchanged");
             }
             context.host.signal_change();
+            // A Store Appearing or Going Away Changes What Sync Can Select.
+            context.sync.wake();
             if matches!(event.event, Some(Event::ResyncRequired(_))) {
                 watch.request_cancel();
                 match watch.join().await {

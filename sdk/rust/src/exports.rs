@@ -137,6 +137,7 @@ pub use crate::wire::model::Suite;
 pub use crate::wire::model::Suites;
 pub use crate::wire::model::Summary;
 pub use crate::wire::model::SummaryTile;
+pub use crate::wire::model::SyncTransport;
 pub use crate::wire::model::Table;
 pub use crate::wire::model::TableRow;
 pub use crate::wire::model::Termination;

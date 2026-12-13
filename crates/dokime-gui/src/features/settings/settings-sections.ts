@@ -5,6 +5,7 @@ export const DEFAULT_SETTINGS_SECTION: SettingsSectionId = "backends";
 export const SETTINGS_SECTIONS = [
   { id: "backends", label: "Backends" },
   { id: "remote", label: "Remote Access" },
+  { id: "sync", label: "Sync" },
   { id: "appearance", label: "Appearance" },
   { id: "plugins", label: "Plugins" },
   { id: "secrets", label: "Secret Storage" },

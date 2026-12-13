@@ -50,13 +50,16 @@ use dokime_operations::host::evidence::archive;
 use dokime_operations::host::executions::import;
 use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
+use dokime_operations::host::settings;
 use dokime_packaging::bundle;
+use dokime_protocol::host::backend::SyncStatus;
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::{
     EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
     PromptsCreateRequest, PromptsCreateResponse, evidence_subject,
 };
+use dokime_protocol::host::{SettingsGetRequest, SettingsSetRequest, SyncSettings};
 use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
 
@@ -451,6 +454,27 @@ impl Host {
         };
         let detail = import::handle(&context, request).await?.execution;
         Ok(detail.and_then(|detail| detail.summary).map(|summary| summary.execution_id).unwrap_or_default())
+    }
+    /// Sync Through the Shared Store `sync.plugin` Offers, or Stop Syncing When It Is Empty.
+    pub async fn configure_sync(&self, sync: SyncSettings) -> Result<()> {
+        let context = self.context("Configure Sync")?;
+        let current = settings::get::handle(&context, SettingsGetRequest { at: None }).await?;
+        let mut value = current.value.ok_or_else(|| Error::Invalid("Configure Sync: Restore the Saved Settings".into()))?;
+        value.sync = Some(sync);
+        let request = SettingsSetRequest {
+            value: Some(value),
+            expected_revision: current.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        settings::set::handle(&context, request).await?;
+        Ok(())
+    }
+    /// Whether and How This Host Syncs, as Its Runtime Overview Reports It.
+    pub fn sync_status(&self) -> Result<SyncStatus> {
+        Ok(self.context("Read Sync Status")?.sync.status())
+    }
+    fn context(&self, action: &str) -> Result<Arc<dokime_operations::host::Context>> {
+        self.executions.inner.context.get().and_then(Weak::upgrade).ok_or_else(|| Error::Invalid(format!("{action}: Open the Host First")))
     }
     pub fn now_ns(&self) -> i64 {
         self.settings.clock.now_ns()

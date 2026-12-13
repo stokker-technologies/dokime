@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::io::{Read, Seek};
 
 // Third Party Imports
 use harmos_protocol::model::{FileMetadata, FileReference};
@@ -71,7 +72,11 @@ pub async fn handle(context: &Context, request: ExecutionsImportRequest) -> Resu
 /// Store the Archive's Sealed Execution, Read Straight From Its Native File, Then Republish Its Artifacts; a Replay
 /// Finishes an Interrupted Import.
 async fn import(context: &Context, archive: FileReference, request_id: &str) -> Result<String> {
-    let reader = NativeReader::new(context, archive, None)?;
+    import_from(context, NativeReader::new(context, archive, None)?, request_id).await
+}
+
+/// Store the Sealed Execution an Archive Holds, Read Straight From `reader`, Then Republish Its Artifacts.
+pub(crate) async fn import_from<R: Read + Seek + Send>(context: &Context, reader: R, request_id: &str) -> Result<String> {
     let imported_at = crate::host::projection::timestamp(context.host.now_ns());
     let _admitted = context.imports.lock().await;
     let mut imported = match context.host.store().import_execution(reader, imported_at).await {
@@ -105,7 +110,9 @@ pub async fn discard_interrupted(context: &Context) -> Result<()> {
 }
 
 /// Republish One Artifact's File in Its Scope Under a Fresh Identity, Then Record the Artifact Over It.
-async fn restore(context: &Context, imported: &mut Imported<NativeReader>, artifact: ImportedArtifact, request_id: &str) -> Result<()> {
+async fn restore<R: Read + Seek>(
+    context: &Context, imported: &mut Imported<R>, artifact: ImportedArtifact, request_id: &str,
+) -> Result<()> {
     let metadata =
         artifact.stored.artifact.clone().ok_or_else(|| Error::Invalid("Import Execution: Restore Each Artifact's Metadata".into()))?;
     let scope = metadata.scope.as_ref().ok_or_else(|| Error::Invalid("Import Execution: Restore Each Artifact's Scope".into()))?;

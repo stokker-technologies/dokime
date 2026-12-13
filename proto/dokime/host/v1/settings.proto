@@ -98,6 +98,7 @@ message ApplicationSettings {
   // Plugin startup is bounded by the deadline of the Harmos operation that loads the plugin.
   reserved 6;
   reserved "plugins";
+  .dokime.host.v1.SyncSettings sync = 7;
 }
 
 // BootstrapPaths value owned by this resource.
@@ -244,6 +245,13 @@ message SettingsSectionOwner {
     bool app = 1;
     string installed_plugin_id = 2;
   }
+}
+
+// SyncSettings value owned by this resource.
+// The plugin whose shared store this host syncs through; empty turns sync off.
+message SyncSettings {
+  string plugin = 1;
+  uint64 interval_ms = 2;
 }
 
 // TelemetryPreferences value owned by this resource.

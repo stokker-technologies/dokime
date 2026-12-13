@@ -58,6 +58,7 @@ use crate::operations;
 use crate::requests::Request;
 use crate::resource::{Resource, Resources};
 use crate::stream::{self, Sampler};
+use crate::sync::SyncStore;
 use crate::template::validate_names;
 use crate::testing::Selected;
 use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
@@ -95,6 +96,8 @@ pub struct Plugin {
     pub resources: Vec<PluginResource>,
     pub settings: Vec<SettingDeclaration>,
     pub secrets: Vec<SecretDeclaration>,
+    /// The shared store this plugin offers, through which hosts sync sealed executions.
+    pub store: Option<SyncStore>,
 }
 
 /// Plugin-lived state shared with every operation.
@@ -544,6 +547,7 @@ impl Plugin {
             resources: Vec::new(),
             settings: Vec::new(),
             secrets: Vec::new(),
+            store: None,
         }
     }
 
@@ -574,6 +578,9 @@ impl Plugin {
         }
         for suite in self.suites {
             assembled = assembled.suite(suite);
+        }
+        if let Some(store) = self.store {
+            assembled.assembly.registrations.push(Box::new(move |inner, _, identifier| store.register(identifier, inner)));
         }
         assembled
     }
