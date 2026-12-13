@@ -22,16 +22,17 @@ use std::f64::consts::TAU;
 
 // Local Imports
 use crate::records::charger;
-use crate::suites::{self, parameters};
+use crate::suites;
 
 use crate::device::Bench;
 use crate::device::{Charger, Power, Supply};
 use crate::settings;
 use dokime::documents::Document;
 use dokime::operations;
-use dokime::plugin::{Criterion, Plugin, Sampling, Step, Template, Window, WindowObserver};
+use dokime::parameters::Number;
+use dokime::plugin::{Criterion, Handler, PluginStream, Sampling, Step, Template, TemplateStream, Window, WindowObserver};
 use dokime::templates::Context;
-use dokime::{Error, Parameter, Result, Severity};
+use dokime::{Error, Result, Severity};
 
 /* === Constants === */
 
@@ -164,38 +165,54 @@ impl ModuleTelemetryColumns {
 /* === Public Functions === */
 
 /// Register One Window Observer per Module Stream.
-pub fn observers(mut plugin: Plugin) -> Plugin {
-    for module in 0..MODULES {
-        plugin = plugin.window_observer_as(stream(module), format!("Module {} Telemetry", module + 1), move || ModuleObserver { module });
-    }
-    plugin
+pub fn observers() -> impl Iterator<Item = PluginStream> {
+    (0..MODULES).map(|module| {
+        PluginStream::window_observer_as(stream(module), format!("Module {} Telemetry", module + 1), move || ModuleObserver { module })
+    })
 }
 
 pub fn template() -> Template {
-    let template = Template::of::<()>()
-        .identifier("streams")
-        .label("Module Array Capture")
-        .description("Capture sixty-four independent module streams at full sample rate.")
-        .tag("bench");
-    let template = charger::catalog(template);
-    let mut template =
-        parameters(template, [Parameter::number("duration_s", "Capture Duration").unit("s").default(0.25).range(0.001..=3600.0).build()])
-            .initialize(initialize)
-            .step(Step::new("Energize Module Array", energize).identifier("energize"))
-            .step(Step::new("Capture Module Telemetry", capture).identifier("capture"))
-            .criterion(
-                Criterion::new("Module Streams Captured", captured)
-                    .identifier("captured")
-                    .description("Passed once every declared module stream contains captured telemetry."),
-            )
-            .cleanup(cleanup);
-    for module in 0..MODULES {
-        template = template.uses_stream(stream(module));
+    let duration = Number {
+        unit: "s".into(),
+        default: Some(0.25),
+        min: Some(0.001),
+        max: Some(3600.0),
+        ..Number::new("duration_s", "Capture Duration")
+    };
+    Template {
+        id: "streams".into(),
+        label: "Module Array Capture".into(),
+        description: "Capture sixty-four independent module streams at full sample rate.".into(),
+        tags: vec!["bench".into()],
+        parameters: [duration].into_iter().collect(),
+        records: charger::catalog(),
+        streams: (0..MODULES).map(|module| TemplateStream::external(stream(module))).collect(),
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "energize".into(),
+                ..Step::new("Energize Module Array", energize)
+            },
+            Step {
+                id: "capture".into(),
+                ..Step::new("Capture Module Telemetry", capture)
+            },
+        ],
+        criteria: vec![Criterion {
+            id: "captured".into(),
+            description: "Passed once every declared module stream contains captured telemetry.".into(),
+            ..Criterion::new("Module Streams Captured", captured)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![
+            Document {
+                id: format!("{TEMPLATE}.report"),
+                ..Document::new("Stream Capture")
+            }
+            .into(),
+        ],
+        ..Template::of::<()>()
     }
-    template.document(Document {
-        id: format!("{TEMPLATE}.report"),
-        ..Document::new("Stream Capture")
-    })
 }
 
 /* === Private Functions === */

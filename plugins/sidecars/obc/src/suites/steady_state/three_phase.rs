@@ -25,11 +25,12 @@ use crate::device::Bench;
 use crate::prompts::inspection::{CHECK, inspect};
 use crate::records::charger::{self, Completed, Started};
 use crate::streams::measurement;
-use crate::suites::{self, parameters, read_supply, supply, timing};
+use crate::suites::{self, read_supply, supply, timing};
 use dokime::documents::Document;
-use dokime::plugin::{Criterion, Step, Template};
+use dokime::parameters::Number;
+use dokime::plugin::{Criterion, Handler, Step, Template};
 use dokime::templates::Context;
-use dokime::{Error, Parameter, Result, Value, value};
+use dokime::{Error, Result, Value, value};
 
 /* === Constants === */
 
@@ -54,22 +55,56 @@ struct Decision {
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    let template = parameters(Template::of::<()>().identifier("three_phase").label("Three Phase"), supply());
-    let template = charger::catalog(template).prompt(crate::prompts::catalog().into_iter().next().expect("Inspection Prompt"));
-    let template = parameters(template, timing("Observation Duration", 0.05));
-    measurement::catalog(
-        template
-            .parameter(Parameter::number("minimum_efficiency", "Minimum Efficiency").default(0.9).range(0.0..=1.0))
-            .parameter(Parameter::number("minimum_power_factor", "Minimum Power Factor").default(0.9).range(0.0..=1.0))
-            .initialize(initialize)
-            .step(Step::new("Energize Charger", start).identifier("start"))
-            .step(Step::new("Measure Steady Operation", measure).identifier("measure"))
-            .step(Step::new("Inspect Steady Operation", inspection).identifier("inspection"))
-            .criterion(Criterion::new("Conversion Efficiency", efficiency).identifier("efficiency"))
-            .criterion(Criterion::new("Input Power Factor", power_factor).identifier("power_factor"))
-            .cleanup(cleanup)
-            .document(document()),
-    )
+    let limits = [
+        Number {
+            default: Some(0.9),
+            min: Some(0.0),
+            max: Some(1.0),
+            ..Number::new("minimum_efficiency", "Minimum Efficiency")
+        },
+        Number {
+            default: Some(0.9),
+            min: Some(0.0),
+            max: Some(1.0),
+            ..Number::new("minimum_power_factor", "Minimum Power Factor")
+        },
+    ];
+    Template {
+        id: "three_phase".into(),
+        label: "Three Phase".into(),
+        parameters: supply().into_iter().chain(timing("Observation Duration", 0.05)).chain(limits.map(Into::into)).collect(),
+        records: charger::catalog(),
+        prompts: crate::prompts::catalog().into(),
+        streams: vec![measurement::catalog()],
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "start".into(),
+                ..Step::new("Energize Charger", start)
+            },
+            Step {
+                id: "measure".into(),
+                ..Step::new("Measure Steady Operation", measure)
+            },
+            Step {
+                id: "inspection".into(),
+                ..Step::new("Inspect Steady Operation", inspection)
+            },
+        ],
+        criteria: vec![
+            Criterion {
+                id: "efficiency".into(),
+                ..Criterion::new("Conversion Efficiency", efficiency)
+            },
+            Criterion {
+                id: "power_factor".into(),
+                ..Criterion::new("Input Power Factor", power_factor)
+            },
+        ],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![document().into()],
+        ..Template::of::<()>()
+    }
 }
 pub fn document() -> Document {
     measurement::document(TEMPLATE, "Three Phase")

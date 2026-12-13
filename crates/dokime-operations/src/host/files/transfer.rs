@@ -18,13 +18,14 @@
 // Standard Library Imports
 use std::error;
 use std::future::Future;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 // Third Party Imports
-use harmos_operations::storage::{Info, InfoRequest};
-use harmos_protocol::model::{FileMetadata, FileReference, History, Upload, UploadState};
+use harmos_operations::storage::{GetFileBytes, GetFileBytesRequest, Info, InfoRequest};
+use harmos_protocol::model::{FileMetadata, FileReference, History, ReadCut, Upload, UploadState};
 use harmos_runtime::BackendFailure;
 use harmos_runtime::Identifier;
-use harmos_runtime::storage::{FilePhase, FileProducer, FileProgress, FileSession, MutationId, StagedFile, StoreHistory};
+use harmos_runtime::storage::{self, FilePhase, FileProducer, FileProgress, FileSession, MutationId, StagedFile, StoreHistory};
 use sha2::{Digest, Sha256};
 
 // Local Imports
@@ -42,11 +43,212 @@ use dokime_storage::persisted::Scope;
 
 /* === Structs === */
 
+/// A Native File Produced in Order: Bytes Append in Bounded Chunks, and Publishing Seals the Length and Digest It Saw.
+///
+/// It is also a synchronous [`Write`], so an archive writer can stream into it without a staged copy.
+pub(crate) struct Production<'a> {
+    context: &'a Context,
+    action: String,
+    request_id: String,
+    upload: Upload,
+    chunk_bytes: usize,
+    pending: Vec<u8>,
+    offset: u64,
+    hash: Sha256,
+}
+
+/// A Published Native File Read in Order or by Seeking, One Bounded Chunk per Storage Read.
+pub(crate) struct NativeReader {
+    context: Context,
+    file: storage::FileReference,
+    length: u64,
+    at: Option<ReadCut>,
+    offset: u64,
+    chunk: Vec<u8>,
+    start: usize,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl<'a> Production<'a> {
+    /// Start a File Under Its Metadata; Its Expected Length and Digest, When Given, Are Checked When It Publishes.
+    pub(crate) async fn create(context: &'a Context, action: &str, request_id: &str, metadata: FileMetadata) -> Result<Self> {
+        let created = create::derived(
+            context,
+            UploadsCreateRequest {
+                metadata: Some(metadata),
+                request_id: format!("{request_id}/create"),
+            },
+        )
+        .await?;
+        let upload = created.upload.ok_or_else(|| Error::Precondition(format!("{action}: Create Its Native Upload")))?;
+        Ok(Self {
+            context,
+            action: action.to_owned(),
+            request_id: request_id.to_owned(),
+            upload,
+            chunk_bytes: created.chunk_bytes as usize,
+            pending: Vec::with_capacity(created.chunk_bytes as usize),
+            offset: 0,
+            hash: Sha256::new(),
+        })
+    }
+
+    pub(crate) async fn append(&mut self, mut bytes: &[u8]) -> Result<()> {
+        while !bytes.is_empty() {
+            let taken = bytes.len().min(self.chunk_bytes - self.pending.len());
+            self.pending.extend_from_slice(&bytes[..taken]);
+            bytes = &bytes[taken..];
+            if self.pending.len() == self.chunk_bytes {
+                self.send().await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Publish the File When `produced` Succeeded, Otherwise Remove Its Upload and Return the Failure.
+    pub(crate) async fn finish(mut self, produced: Result<()>) -> Result<FileReference> {
+        let published = match produced {
+            Ok(()) => self.publish().await,
+            Err(source) => Err(source),
+        };
+        match published {
+            Ok(file) => Ok(file),
+            Err(source) => {
+                let request = UploadsDeleteRequest {
+                    upload: Some(self.upload),
+                    request_id: format!("{}/delete", self.request_id),
+                };
+                match delete::handle(self.context, request).await {
+                    Ok(_) => Err(source),
+                    Err(cleanup) => Err(Error::Invalid(format!("{}: {source}; Remove Its Failed Upload: {cleanup}", self.action))),
+                }
+            }
+        }
+    }
+
+    async fn publish(&mut self) -> Result<FileReference> {
+        if !self.pending.is_empty() {
+            self.send().await?;
+        }
+        let published = publish::handle(
+            self.context,
+            UploadsPublishRequest {
+                upload: Some(self.upload.clone()),
+                length: self.offset,
+                sha256: self.hash.clone().finalize().to_vec(),
+                request_id: format!("{}/publish", self.request_id),
+            },
+        )
+        .await?;
+        published.upload.ok_or_else(|| Error::Precondition(format!("{}: Publish Its Native File", self.action)))
+    }
+
+    async fn send(&mut self) -> Result<()> {
+        let data = std::mem::replace(&mut self.pending, Vec::with_capacity(self.chunk_bytes));
+        self.hash.update(&data);
+        let length = data.len() as u64;
+        append::handle(
+            self.context,
+            UploadsAppendRequest {
+                upload: Some(self.upload.clone()),
+                offset: self.offset,
+                data,
+                request_id: format!("{}/{}", self.request_id, self.offset),
+            },
+        )
+        .await?;
+        self.offset += length;
+        Ok(())
+    }
+}
+
+impl Write for Production<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        crate::host::block(self.append(bytes)).and_then(|appended| appended).map_err(io::Error::other)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl NativeReader {
+    /// Read a Published File, at One Retained Cut When Given.
+    pub(crate) fn new(context: &Context, file: FileReference, at: Option<ReadCut>) -> Result<Self> {
+        let length = file.length;
+        let file = storage::FileReference::try_from(file).map_err(|source| Error::Invalid(format!("Read Native File: {source}")))?;
+        Ok(Self {
+            context: context.clone(),
+            file,
+            length,
+            at,
+            offset: 0,
+            chunk: Vec::new(),
+            start: 0,
+        })
+    }
+
+    async fn fetch(&self) -> Result<Vec<u8>> {
+        let max_bytes = chunk_bytes(&self.context).await? as u64;
+        let response = self
+            .context
+            .storage::<GetFileBytes>(GetFileBytesRequest {
+                file: Some(self.file.clone()),
+                offset: self.offset,
+                max_bytes,
+                at: self.at.clone(),
+            })
+            .await?;
+        if response.data.is_empty() || response.data.len() as u64 > self.length - self.offset {
+            return Err(Error::Precondition("Read Native File: Restore Its Complete Bounded Bytes".into()));
+        }
+        Ok(response.data)
+    }
+}
+
+impl Read for NativeReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.start == self.chunk.len() {
+            if self.offset >= self.length {
+                return Ok(0);
+            }
+            self.chunk = crate::host::block(self.fetch()).and_then(|chunk| chunk).map_err(io::Error::other)?;
+            self.start = 0;
+        }
+        let count = buffer.len().min(self.chunk.len() - self.start);
+        buffer[..count].copy_from_slice(&self.chunk[self.start..self.start + count]);
+        self.start += count;
+        self.offset += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for NativeReader {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let target = match position {
+            SeekFrom::Start(offset) => Some(offset),
+            SeekFrom::End(delta) => self.length.checked_add_signed(delta),
+            SeekFrom::Current(delta) => self.offset.checked_add_signed(delta),
+        }
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Read Native File: Seek Within the File"))?;
+        // A Seek Inside the Buffered Chunk Keeps It; Any Other Drops It.
+        let buffered = self.offset - (self.start as u64);
+        if (buffered..buffered + self.chunk.len() as u64).contains(&target) {
+            self.start = (target - buffered) as usize;
+        } else {
+            self.chunk.clear();
+            self.start = 0;
+        }
+        self.offset = target;
+        Ok(target)
+    }
+}
 
 /* === Public Functions === */
 
@@ -93,70 +295,27 @@ pub(crate) async fn publication(
     cancelled: impl Fn() -> bool,
 ) -> Result<FileReference> {
     let length = metadata.expected_length.ok_or_else(|| Error::Invalid(format!("{action}: Supply the File Length")))?;
-    let digest = metadata.expected_sha256.clone().ok_or_else(|| Error::Invalid(format!("{action}: Supply the File Digest")))?;
-    let created = create::derived(
-        context,
-        UploadsCreateRequest {
-            metadata: Some(metadata),
-            request_id: format!("{request_id}/create"),
-        },
-    )
-    .await?;
-    let upload = created.upload.ok_or_else(|| Error::Precondition(format!("{action}: Create Its Native Upload")))?;
-    let result = async {
+    metadata.expected_sha256.as_ref().ok_or_else(|| Error::Invalid(format!("{action}: Supply the File Digest")))?;
+    let mut production = Production::create(context, action, request_id, metadata).await?;
+    let produced = async {
         let mut offset = 0;
+        let mut data = vec![0; production.chunk_bytes];
         while offset < length {
             if cancelled() {
                 return Err(Error::Cancelled(format!("{action}: Read Ended Before Publication")));
             }
-            let count = (length - offset).min(created.chunk_bytes) as usize;
-            let mut data = vec![0; count];
-            read(offset, &mut data)?;
-            append::handle(
-                context,
-                UploadsAppendRequest {
-                    upload: Some(upload.clone()),
-                    offset,
-                    data,
-                    request_id: format!("{request_id}/{offset}"),
-                },
-            )
-            .await?;
+            let count = (length - offset).min(data.len() as u64) as usize;
+            read(offset, &mut data[..count])?;
+            production.append(&data[..count]).await?;
             offset += count as u64;
         }
         if cancelled() {
             return Err(Error::Cancelled(format!("{action}: Read Ended Before Publication")));
         }
-        let published = publish::handle(
-            context,
-            UploadsPublishRequest {
-                upload: Some(upload.clone()),
-                length,
-                sha256: digest,
-                request_id: format!("{request_id}/publish"),
-            },
-        )
-        .await?;
-        published.upload.ok_or_else(|| Error::Precondition(format!("{action}: Publish Its Native File")))
+        Ok(())
     }
     .await;
-    match result {
-        Ok(file) => Ok(file),
-        Err(source) => {
-            if let Err(cleanup) = delete::handle(
-                context,
-                UploadsDeleteRequest {
-                    upload: Some(upload),
-                    request_id: format!("{request_id}/delete"),
-                },
-            )
-            .await
-            {
-                return Err(Error::Invalid(format!("{action}: {source}; Remove Its Failed Upload: {cleanup}")));
-            }
-            Err(source)
-        }
-    }
+    production.finish(produced).await
 }
 
 pub(crate) fn expired(source: &Error) -> bool {

@@ -28,7 +28,10 @@ use std::{env, f64::consts::TAU};
 use crate::IDENTIFIER;
 use dokime::documents::{BoxPlot, Document, Histogram, Records, Section, TimeSeries, Trace};
 use dokime::operations;
-use dokime::plugin::{Criterion, Observer, Plugin, Record, Sampling, Step, Suite, Template, TextObserver, Window, WindowObserver};
+use dokime::plugin::{
+    Criterion, Handler, Observer, PluginRecord, PluginStream, Record, Sampling, Step, Suite, Template, TemplateParameters, TemplateStream,
+    TextObserver, Window, WindowObserver,
+};
 use dokime::templates::{Context, Source};
 use dokime::{DocumentFilter, Error, FieldReference, FilterOperator, Result, Severity, Value, value};
 
@@ -42,6 +45,7 @@ pub const DISTANCE: &str = "obc.soak_distance";
 pub const CONNECTION: &str = "obc.soak_connection";
 pub const LOG_MATCHES: &str = "obc.soak_device_log.match";
 const LINE_INTERVAL: Duration = Duration::from_millis(100);
+const LOG_INTERVAL: Duration = Duration::from_secs(1);
 const STATUS_INTERVAL: Duration = Duration::from_secs(1);
 const MIRROR_INTERVAL: Duration = Duration::from_secs(10);
 const CONNECTION_INTERVAL: Duration = Duration::from_secs(15);
@@ -175,30 +179,48 @@ pub fn channels() -> Vec<String> {
     (0..CHANNELS).map(|index| format!("{IDENTIFIER}.soak_telemetry_{index}")).collect()
 }
 
-/// Register the Soak Observers and Records on the Plugin.
-pub fn observers(mut plugin: Plugin) -> Plugin {
-    for (index, channel) in channels().into_iter().enumerate() {
-        plugin = plugin.window_observer_as(channel, format!("Soak Telemetry {index}"), Telemetry::default);
-    }
-    plugin.observer::<DistanceObserver>().text_observer::<DeviceLog>().record(connection()).record(status())
+/// The Soak Observers the Plugin Serves.
+pub fn observers() -> impl Iterator<Item = PluginStream> {
+    let telemetry = channels()
+        .into_iter()
+        .enumerate()
+        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Soak Telemetry {index}"), Telemetry::default));
+    [PluginStream::observer::<DistanceObserver>(), PluginStream::text_observer::<DeviceLog>()].into_iter().chain(telemetry)
+}
+
+/// The Soak Records the Plugin Declares.
+pub fn records() -> [PluginRecord; 2] {
+    [connection().into(), status().into()]
 }
 
 pub fn suite() -> Suite {
-    let mut template = Template::of::<()>()
-        .identifier(TEMPLATE)
-        .label("Soak Run")
-        .description("Track a link for hours with high-rate telemetry, status records and growing device logs.")
-        .parameters(SoakRun { duration_s: 14_400.0, rotate_s: 180.0 })
-        .initialize(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)
-        .step(Step::new("Track", track).identifier("track"))
-        .criterion(Criterion::new("Distance Recorded", recorded).identifier("recorded"))
-        .uses_observer::<DistanceObserver>()
-        .uses_observer::<DeviceLog>()
-        .document(document());
-    for channel in channels() {
-        template = template.uses_stream(&channel);
+    let template = Template {
+        id: TEMPLATE.into(),
+        label: "Soak Run".into(),
+        description: "Track a link for hours with high-rate telemetry, status records and growing device logs.".into(),
+        parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 180.0 }),
+        initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
+        steps: vec![Step {
+            id: "track".into(),
+            ..Step::new("Track", track)
+        }],
+        criteria: vec![Criterion {
+            id: "recorded".into(),
+            ..Criterion::new("Distance Recorded", recorded)
+        }],
+        streams: [TemplateStream::observer::<DistanceObserver>(), TemplateStream::observer::<DeviceLog>()]
+            .into_iter()
+            .chain(channels().iter().map(TemplateStream::external))
+            .collect(),
+        documents: vec![document().into()],
+        ..Template::of::<()>()
+    };
+    Suite {
+        id: SUITE.into(),
+        label: "OBC / Soak".into(),
+        templates: vec![template],
+        ..Suite::of::<()>()
     }
-    Suite::of::<()>().identifier(SUITE).label("OBC / Soak").template(template)
 }
 
 /// Live Plots Shaped Like a Tracking Document: Raw Series, Whole-Run Distributions and Distance at Each Connection Event.
@@ -299,8 +321,8 @@ async fn track(ctx: &Context) -> Result<()> {
     }
     let status_root = root.join("status");
     fs::create_dir_all(&status_root)?;
-    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs").await?;
-    ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status").interval(MIRROR_INTERVAL).await?;
+    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs", LOG_INTERVAL).await?;
+    ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status", MIRROR_INTERVAL).await?;
     let duration = Duration::from_secs_f64(run.duration_s);
     let rotate = Duration::from_secs_f64(run.rotate_s.max(1.0));
     let started = Instant::now();

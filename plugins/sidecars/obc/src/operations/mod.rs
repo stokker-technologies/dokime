@@ -23,7 +23,8 @@ pub mod power;
 
 // Local Imports
 use dokime::Result;
-use dokime::plugin::Plugin;
+use dokime::operations::Operation;
+use dokime::plugin::State;
 
 /* === Constants === */
 
@@ -41,12 +42,10 @@ use dokime::plugin::Plugin;
 
 /* === Public Functions === */
 
-pub fn catalog(mut plugin: Plugin) -> Result<Plugin> {
+/// The Manual Charger's Operations and the Plugin-Lived State Behind Them.
+pub fn catalog() -> Result<([Operation; 2], State)> {
     let manual = power::Manual::new()?;
-    for operation in manual.operations() {
-        plugin = plugin.operation(operation);
-    }
-    Ok(plugin.state(manual))
+    Ok((manual.operations(), State::new(manual)))
 }
 
 /* === Private Functions === */

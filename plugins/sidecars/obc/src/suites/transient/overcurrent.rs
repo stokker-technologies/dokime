@@ -21,16 +21,17 @@ use std::sync::{Arc, Mutex, PoisonError};
 // Third Party Imports
 
 // Local Imports
-use crate::suites::{self, parameters, read_supply, supply, timing};
+use crate::suites::{self, read_supply, supply, timing};
 
 use crate::device::Bench;
 use crate::device::{Fault, Power};
 use crate::records::charger::{self, Faulted, Initialized, Started, Stopped};
 use crate::streams::measurement;
 use dokime::documents::Document;
-use dokime::plugin::{Criterion, Step, Template};
+use dokime::parameters::Numbers;
+use dokime::plugin::{Criterion, Handler, Step, Template};
 use dokime::templates::Context;
-use dokime::{Parameter, Result, Severity};
+use dokime::{Result, Severity};
 
 /* === Constants === */
 
@@ -59,30 +60,45 @@ struct Outcome {
 /* === Public Functions === */
 
 pub fn template() -> Template {
-    let template = Template::of::<()>()
-        .identifier("overcurrent")
-        .label("Overcurrent Protection")
-        .description("Step the load until the overcurrent latch opens the supply, then probe a restart.")
-        .tag("device")
-        .tag("protection");
-    let template = charger::catalog(template);
-    let template = parameters(template, supply());
-    let template =
-        parameters(template, [Parameter::numbers("load_steps_ohm", "Load Steps", [100.0, 50.0, 10.0]).unit("ohm").items(1..=16).build()]);
-    measurement::catalog(
-        parameters(template, timing("Observation Duration per Load Step", 0.02))
-            .initialize(initialize)
-            .step(Step::new("Initialize and Start Charger", setup).identifier("setup"))
-            .step(Step::new("Walk the Load Ladder", overload).identifier("overload"))
-            .step(Step::new("Leave Charger Safely Disconnected", disconnect).identifier("disconnect"))
-            .criterion(
-                Criterion::new("Overcurrent Disconnects and Prevents Restart", protected)
-                    .identifier("latch")
-                    .description("Passed once protection tripped on a load step and the latched charger refused to restart."),
-            )
-            .cleanup(cleanup)
-            .document(document()),
-    )
+    let steps = Numbers {
+        unit: "ohm".into(),
+        values: vec![100.0, 50.0, 10.0],
+        min_items: Some(1),
+        max_items: Some(16),
+        ..Numbers::new("load_steps_ohm", "Load Steps")
+    };
+    Template {
+        id: "overcurrent".into(),
+        label: "Overcurrent Protection".into(),
+        description: "Step the load until the overcurrent latch opens the supply, then probe a restart.".into(),
+        tags: vec!["device".into(), "protection".into()],
+        parameters: supply().into_iter().chain([steps.into()]).chain(timing("Observation Duration per Load Step", 0.02)).collect(),
+        records: charger::catalog(),
+        streams: vec![measurement::catalog()],
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "setup".into(),
+                ..Step::new("Initialize and Start Charger", setup)
+            },
+            Step {
+                id: "overload".into(),
+                ..Step::new("Walk the Load Ladder", overload)
+            },
+            Step {
+                id: "disconnect".into(),
+                ..Step::new("Leave Charger Safely Disconnected", disconnect)
+            },
+        ],
+        criteria: vec![Criterion {
+            id: "latch".into(),
+            description: "Passed once protection tripped on a load step and the latched charger refused to restart.".into(),
+            ..Criterion::new("Overcurrent Disconnects and Prevents Restart", protected)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![document().into()],
+        ..Template::of::<()>()
+    }
 }
 
 pub fn document() -> Document {

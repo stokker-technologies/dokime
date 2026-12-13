@@ -15,7 +15,8 @@
 #include "plugin/suites/capture/confirmation.hpp"
 
 using dokime::Plugin;
-using dokime::operations::Visibility;
+using dokime::PluginSettings;
+using dokime::operations::OperationValue;
 using std::string;
 
 /* === Macros === */
@@ -26,12 +27,12 @@ using std::string;
 /* === Public Functions === */
 
 namespace starter_project {
-ExamplePlugin::ExamplePlugin() : Plugin(Plugin::from<ExamplePlugin>("0.1.0")) {
-  record(ConfirmationTestTemplate::confirmation);
-  suite(CaptureSuite::definition());
-  settings<ConnectionSettings>();
-  operation(dokime::operations::operation<string, string>("example.echo", Visibility::Public, echo));
-}
+ExamplePlugin::ExamplePlugin()
+    : Plugin(Plugin::from<ExamplePlugin>("0.1.0",
+                                         {.suites = {CaptureSuite::definition()},
+                                          .records = {ConfirmationTestTemplate::confirmation},
+                                          .operations = {OperationValue<string, string>{.identifier = "example.echo", .handler = echo}},
+                                          .settings = {PluginSettings::of<ConnectionSettings>()}})) {}
 } // namespace starter_project
 
 /* === Private Functions === */

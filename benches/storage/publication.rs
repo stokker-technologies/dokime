@@ -36,6 +36,7 @@ use criterion::{Criterion, SamplingMode};
 use tokio::runtime::Runtime;
 
 // Local Imports
+use dokime::PromptAction;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
@@ -226,40 +227,56 @@ impl Fixture {
 /* === Public Functions === */
 
 pub fn serve() -> Result<()> {
-    let template = Template::of::<()>()
-        .identifier("capture")
-        .label("Capture")
-        .record(Record::<Produced>::new("produced", "Produced"))
-        .prompt(Prompt::new("ready", "Ready", "Continue the Measurement?").action("0", "Continue"))
-        .prompt(Prompt::new("captured", "Captured", "Continue the Measurement?").action("0", "Continue"))
-        .parameters(Capture { rows: 1024 })
-        .initialize(async |context: &Context| {
+    let prompts = || {
+        ["ready", "captured"].map(|id| Prompt {
+            actions: vec![PromptAction::new("0", "Continue")],
+            ..Prompt::new(id, if id == "ready" { "Ready" } else { "Captured" }, "Continue the Measurement?")
+        })
+    };
+    let initialize = || {
+        Some(Handler::new(async |context: &Context| {
             context.set(Observed::default());
             Ok(())
-        })
-        .step(Step::new("Capture", capture))
-        .uses_observer::<ReadingsObserver>();
-    let export = Template::of::<()>()
-        .identifier("export")
-        .label("Export")
-        .record(Record::<Produced>::new("produced", "Produced"))
-        .prompt(Prompt::new("ready", "Ready", "Continue the Measurement?").action("0", "Continue"))
-        .prompt(Prompt::new("captured", "Captured", "Continue the Measurement?").action("0", "Continue"))
-        .parameters(Capture { rows: 16384 })
-        .initialize(async |context: &Context| {
-            context.set(Observed::default());
-            Ok(())
-        })
-        .step(Step::new("Capture", capture))
-        .uses_observer::<PulseObserver>()
-        .uses_observer::<SpectrumObserver>();
-    Plugin::of::<()>("1.0.0")
-        .identifier("storage.benchmark")
-        .observer::<ReadingsObserver>()
-        .observer::<PulseObserver>()
-        .observer::<SpectrumObserver>()
-        .suite(Suite::of::<()>().identifier("storage.benchmark").label("Storage Benchmark").template(template).template(export))
-        .run()
+        }))
+    };
+    let template = Template {
+        id: "capture".into(),
+        label: "Capture".into(),
+        records: vec![Record::<Produced>::new("produced", "Produced").into()],
+        prompts: prompts().into(),
+        parameters: TemplateParameters::of(Capture { rows: 1024 }),
+        initialize: initialize(),
+        steps: vec![Step::new("Capture", capture)],
+        streams: vec![TemplateStream::observer::<ReadingsObserver>()],
+        ..Template::of::<()>()
+    };
+    let export = Template {
+        id: "export".into(),
+        label: "Export".into(),
+        records: vec![Record::<Produced>::new("produced", "Produced").into()],
+        prompts: prompts().into(),
+        parameters: TemplateParameters::of(Capture { rows: 16384 }),
+        initialize: initialize(),
+        steps: vec![Step::new("Capture", capture)],
+        streams: vec![TemplateStream::observer::<PulseObserver>(), TemplateStream::observer::<SpectrumObserver>()],
+        ..Template::of::<()>()
+    };
+    Plugin {
+        id: "storage.benchmark".into(),
+        streams: vec![
+            PluginStream::observer::<ReadingsObserver>(),
+            PluginStream::observer::<PulseObserver>(),
+            PluginStream::observer::<SpectrumObserver>(),
+        ],
+        suites: vec![Suite {
+            id: "storage.benchmark".into(),
+            label: "Storage Benchmark".into(),
+            templates: vec![template, export],
+            ..Suite::of::<()>()
+        }],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .run()
 }
 
 pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
@@ -456,14 +473,30 @@ pub(super) fn settings() -> HostSettings {
 }
 
 async fn capture(context: &Context) -> Result<()> {
-    context.prompt(Prompt::new("ready", "Ready", "Continue the Measurement?").action("0", "Continue"), &[]).await?;
+    context
+        .prompt(
+            Prompt {
+                actions: vec![PromptAction::new("0", "Continue")],
+                ..Prompt::new("ready", "Ready", "Continue the Measurement?")
+            },
+            &[],
+        )
+        .await?;
     let rows = context.parameters::<Capture>()?.rows;
     let observed = context.get::<Observed>()?;
     // A Controlled Sleep Settles After Every Window Due by Its End.
     context.sleep(Duration::from_millis(rows.saturating_sub(observed.count.load(Ordering::SeqCst)))).await?;
     assert_eq!(observed.count.load(Ordering::SeqCst), rows, "Publish Runtime Samples: Retain the Requested Row Count");
     context.record(&Record::<Produced>::new("produced", "Produced"), Produced { rows }).await?;
-    context.prompt(Prompt::new("captured", "Captured", "Continue the Measurement?").action("0", "Continue"), &[]).await?;
+    context
+        .prompt(
+            Prompt {
+                actions: vec![PromptAction::new("0", "Continue")],
+                ..Prompt::new("captured", "Captured", "Continue the Measurement?")
+            },
+            &[],
+        )
+        .await?;
     Ok(())
 }
 

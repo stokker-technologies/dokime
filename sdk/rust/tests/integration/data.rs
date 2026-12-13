@@ -78,28 +78,36 @@ fn telemetry_at_records_preserves_owned_operands_and_optional_tolerance() -> Res
 #[test]
 fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()> {
     // Define Parameters from Data and Compose a Suite by Value.
-    let template = Template::of::<()>().identifier("case").label("Data Case").parameters(Inputs {
-        limit: 70.0,
-        channels: vec![1, 3],
-        serial: None,
-    });
+    let template = Template {
+        id: "case".into(),
+        label: "Data Case".into(),
+        parameters: TemplateParameters::of(Inputs {
+            limit: 70.0,
+            channels: vec![1, 3],
+            serial: None,
+        }),
+        ..Template::of::<()>()
+    };
     let echo = Operation::new("data.echo", Visibility::Public, async |_: &operations::Context, request: Payload| Ok(request));
-    let declarations = Plugin::of::<()>("1.0.0")
-        .identifier("data")
-        .operation(echo)
-        .setting(SettingDeclaration {
-            name: "enabled".into(),
-            title: "Enabled".into(),
-            description: String::new(),
-            default: Some(SettingValue {
-                value: Some(setting_value::Value::Flag(true)),
-            }),
-            minimum: None,
-            maximum: None,
-            ..Default::default()
-        })
-        .suite(Suite::of::<()>().identifier("data.data").label("Data").template(template))
-        .declarations()?;
+    let enabled = SettingDeclaration {
+        name: "enabled".into(),
+        title: "Enabled".into(),
+        description: String::new(),
+        default: Some(SettingValue {
+            value: Some(setting_value::Value::Flag(true)),
+        }),
+        minimum: None,
+        maximum: None,
+        ..Default::default()
+    };
+    let declarations = Plugin {
+        id: "data".into(),
+        operations: vec![echo],
+        settings: vec![enabled],
+        suites: vec![suite("data.data", "Data", vec![template])],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .declarations()?;
     let section = declarations.sections.iter().find(|section| section.r#type == "dokime.model.v1.Suites").expect("Suites Section");
     let suites = <Suites as encoding::Message>::decode(section.payload.as_slice()).map_err(|error| Error::Invalid(error.to_string()))?;
     let parameters = &suites.suites[0].templates[0].parameters;
@@ -127,36 +135,53 @@ fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()>
     assert!(<f64 as FromValue>::from_value(&value).is_err());
 
     // Reject Duplicate Step Identifiers Before Serving Any Request.
-    let template = Template::of::<()>()
-        .identifier("duplicate")
-        .label("Duplicate")
-        .step(Step::new("Same", async |_: &Context| Ok(())).identifier("same"))
-        .step(Step::new("Same", async |_: &Context| Ok(())).identifier("same"));
-    assert!(
-        Plugin::of::<()>("1.0.0")
-            .identifier("data")
-            .suite(Suite::of::<()>().identifier("data.data").label("Data").template(template))
-            .declarations()
-            .is_err()
-    );
+    let same = || Step {
+        id: "same".into(),
+        ..Step::new("Same", async |_: &Context| Ok(()))
+    };
+    let template = Template {
+        id: "duplicate".into(),
+        label: "Duplicate".into(),
+        steps: vec![same(), same()],
+        ..Template::of::<()>()
+    };
+    assert!(plugin(vec![suite("data.data", "Data", vec![template])]).declarations().is_err());
 
     // Reject Duplicate Templates Across Suites and Nonfinite Defaults.
-    let plugin = Plugin::of::<()>("1.0.0")
-        .identifier("data")
-        .suite(Suite::of::<()>().identifier("data.first").label("First").template(Template::of::<()>().identifier("case").label("Case")))
-        .suite(Suite::of::<()>().identifier("data.first").label("First").template(Template::of::<()>().identifier("case").label("Case")));
-    assert!(plugin.declarations().is_err());
-    let template = Template::of::<()>().identifier("invalid").label("Invalid").parameters(Inputs {
-        limit: f64::NAN,
-        channels: Vec::new(),
-        serial: None,
-    });
-    assert!(
-        Plugin::of::<()>("1.0.0")
-            .identifier("data")
-            .suite(Suite::of::<()>().identifier("data.data").label("Data").template(template))
-            .declarations()
-            .is_err()
-    );
+    let case = || Template {
+        id: "case".into(),
+        label: "Case".into(),
+        ..Template::of::<()>()
+    };
+    let first = || suite("data.first", "First", vec![case()]);
+    assert!(plugin(vec![first(), first()]).declarations().is_err());
+    let template = Template {
+        id: "invalid".into(),
+        label: "Invalid".into(),
+        parameters: TemplateParameters::of(Inputs {
+            limit: f64::NAN,
+            channels: Vec::new(),
+            serial: None,
+        }),
+        ..Template::of::<()>()
+    };
+    assert!(plugin(vec![suite("data.data", "Data", vec![template])]).declarations().is_err());
     Ok(())
+}
+
+fn suite(id: &str, label: &str, templates: Vec<Template>) -> Suite {
+    Suite {
+        id: id.into(),
+        label: label.into(),
+        templates,
+        ..Suite::of::<()>()
+    }
+}
+
+fn plugin(suites: Vec<Suite>) -> Plugin {
+    Plugin {
+        id: "data".into(),
+        suites,
+        ..Plugin::of::<()>("1.0.0")
+    }
 }

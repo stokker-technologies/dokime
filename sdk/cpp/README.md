@@ -37,7 +37,7 @@ CMake preset keeps Debug outputs in the build directory.
 
 ## Author a Plugin
 
-Declare activation resources with `plugin.resource<RemoteApi>()`, where `RemoteApi`
+Declare activation resources with `.resources = {dokime::PluginResource::of<RemoteApi>()}` in the plugin's contents, where `RemoteApi`
 derives from `dokime::operations::Resource` and overrides `open(Context &)` and
 `close()`. Handlers call `auto api = ctx.resource<RemoteApi>();` without naming the
 plugin class. The SDK opens each type lazily under a lock once per activation,
@@ -56,7 +56,7 @@ public:
 };
 ```
 
-Register with `plugin.settings<ConnectionSettings>()` and read
+List it with `.settings = {dokime::PluginSettings::of<ConnectionSettings>()}` and read
 `ctx.settings<ConnectionSettings>().dll_timeout`. The inherited constructor loads
 saved values before plugin initialization; Retry or restart refreshes the snapshot.
 Settings use the library's defaults and inclusive bounds. Supported field types are
@@ -80,9 +80,9 @@ public:
   }
   static dokime::templates::Template definition() {
     auto value = dokime::templates::Template::from<ConfirmationTestTemplate>();
-    value.record(confirmation);
-    value.step(dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm"));
-    value.criterion(dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed"));
+    value.records = {confirmation};
+    value.steps = {dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm")};
+    value.criteria = {dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed")};
     return value;
   }
 };
@@ -91,16 +91,14 @@ class CaptureSuite : public dokime::Suite {
 public:
   static dokime::Suite definition() {
     auto value = dokime::Suite::from<CaptureSuite>();
-    value.template_value(ConfirmationTestTemplate::definition());
+    value.templates = {ConfirmationTestTemplate::definition()};
     return value;
   }
 };
 
 class ExamplePlugin : public dokime::Plugin {
 public:
-  ExamplePlugin() : dokime::Plugin(dokime::Plugin::from<ExamplePlugin>("0.1.0")) {
-    suite(CaptureSuite::definition());
-  }
+  ExamplePlugin() : dokime::Plugin(dokime::Plugin::from<ExamplePlugin>("0.1.0", {.suites = {CaptureSuite::definition()}})) {}
 };
 
 int main() {
@@ -155,8 +153,8 @@ std::string echo(dokime::operations::Context &, std::string request) {
   return request;
 }
 
-plugin.operation(dokime::operations::operation<std::string, std::string>(
-    "example.echo", dokime::operations::Visibility::Public, echo));
+const dokime::operations::OperationValue<std::string, std::string> echo_operation{.identifier = "example.echo", .handler = echo};
+const dokime::Plugin plugin("example", "0.1.0", {.operations = {echo_operation}});
 ```
 
 `ctx.operation(echo_operation)(request)` returns the typed response. Retry
@@ -169,16 +167,16 @@ returning a `google::protobuf::Struct`. The library owns JSON conversion, valida
 
 ## Operation Lanes
 
-`dokime::Lane` re-exports the library declaration. Create `auto instrument = Lane::serial("instrument");`, assign it with `operation.lane(instrument)`, and register it with `plugin.lane(instrument)`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Plugin descriptions retain lane declarations and operation references; the library rejects undeclared references.
+`dokime::Lane` re-exports the library declaration. Create `auto instrument = Lane::serial("instrument");`, assign it with `OperationValue{..., .lane = instrument}`, and list it in the plugin's `.lanes = {instrument}`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Plugin descriptions retain lane declarations and operation references; the library rejects undeclared references.
 
 ## Operation Failures and Shared Records
 
 Operation calls throw the library's `harmos::OperationError`, retaining kind, code,
-message, action, operation and retry evidence. `plugin.failure(mapper)` accepts an
+message, action, operation and retry evidence. The plugin's `.failure = mapper` accepts an
 exception mapper returning `std::optional<harmos::OperationError>`; unmapped exceptions
 become Permanent with their text and handler identity.
 
-Declare shared records with `plugin.record(record)`. Template and operation contexts
+Declare shared records in the plugin's `.records = {record}`. Template and operation contexts
 write them with `ctx.record(record, value)`. Observer writes reach every execution
 in the host call's capture set and no other execution.
 

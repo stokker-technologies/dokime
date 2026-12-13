@@ -89,15 +89,22 @@ TEST_CASE("Traces Carry Their Own Axis and Colour") {
   REQUIRE(card.plot().traces(1).axis() == dokime::TRACE_AXIS_RIGHT);
 }
 
-TEST_CASE("Parameter Builders Preserve Types Expansion and Bounds") {
-  const auto voltage = dokime::authoring::Parameter::number("voltage", "Voltage").unit("V").default_value(230.0).range(0.0, 300.0).build();
-  const auto count = dokime::authoring::Parameter::count("samples", "Samples").default_value(UINT64_MAX).build();
-  const auto flag = dokime::authoring::Parameter::flag("enabled", "Enabled").default_value(true).build();
-  const auto sweep = dokime::authoring::Parameter::sweep("load", "Load", {80.0, 100.0}).build();
-  const auto ladder = dokime::authoring::Parameter::numbers("steps", "Steps", {10.0, 20.0}).items(1, 8).build();
+TEST_CASE("Parameters Preserve Types Expansion and Bounds") {
+  using namespace dokime::authoring;
+  const dokime::Parameter voltage =
+      Number{.id = "voltage", .label = "Voltage", .unit = "V", .default_value = 230.0, .min = 0.0, .max = 300.0};
+  const dokime::Parameter count = Count{.id = "samples", .label = "Samples", .default_value = UINT64_MAX};
+  const dokime::Parameter flag = Flag{.id = "enabled", .label = "Enabled", .default_value = true};
+  const dokime::Parameter sweep = Sweep{.id = "load", .label = "Load", .values = {80.0, 100.0}};
+  const dokime::Parameter ladder = Numbers{.id = "steps", .label = "Steps", .values = {10.0, 20.0}, .min_items = 1, .max_items = 8};
+  const dokime::Parameter open = Number{.id = "open", .label = "Open"};
+  REQUIRE_FALSE(open.has_min());
+  REQUIRE_FALSE(open.has_max());
+  REQUIRE_FALSE(open.has_expression());
   dokime::Parameter decoded;
   REQUIRE(decoded.ParseFromString(voltage.SerializeAsString()));
   REQUIRE(decoded.expression().literal().number() == 230.0);
+  REQUIRE(decoded.unit() == "V");
   REQUIRE(decoded.min() == 0.0);
   REQUIRE(decoded.max() == 300.0);
   REQUIRE(count.expression().literal().unsigned_integer() == UINT64_MAX);
@@ -111,13 +118,13 @@ TEST_CASE("Parameter Builders Preserve Types Expansion and Bounds") {
 
 TEST_CASE("Lanes Preserve Declarations and Operation Assignments", "[builders]") {
   const auto instrument = dokime::Lane::serial("instrument");
-  auto operation = dokime::operations::operation<double, double>("example.measure", dokime::operations::Visibility::Public,
-                                                                 [](dokime::operations::Context &, double value) {
-                                                                   return value;
-                                                                 });
-  operation.lane(instrument);
-  dokime::Plugin plugin("example", "1.0.0");
-  plugin.lane(instrument).operation(operation);
+  const dokime::operations::OperationValue<double, double> operation{.identifier = "example.measure",
+                                                                     .handler =
+                                                                         [](dokime::operations::Context &, double value) {
+                                                                           return value;
+                                                                         },
+                                                                     .lane = instrument};
+  const dokime::Plugin plugin("example", "1.0.0", {.lanes = {instrument}, .operations = {operation}});
   const auto description = plugin.describe();
   REQUIRE(description.lanes.size() == 1);
   REQUIRE(description.lanes[0].name() == "instrument");
@@ -128,8 +135,7 @@ TEST_CASE("Lanes Preserve Declarations and Operation Assignments", "[builders]")
   REQUIRE(selected != description.operations.end());
   REQUIRE(selected->lane == "instrument");
 
-  dokime::Plugin missing("missing", "1.0.0");
-  missing.operation(operation);
+  const dokime::Plugin missing("missing", "1.0.0", {.operations = {operation}});
   REQUIRE_THROWS_AS(missing.describe(), invalid_argument);
 }
 

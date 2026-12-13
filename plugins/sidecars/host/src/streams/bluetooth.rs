@@ -33,7 +33,7 @@ use crate::settings;
 use crate::streams;
 use dokime::Result;
 use dokime::operations::Context;
-use dokime::plugin::{Collection, CollectionOutput, Plugin};
+use dokime::plugin::{Collection, CollectionOutput, PluginStream};
 use harmos::plugin::Stream;
 
 /* === Constants === */
@@ -53,7 +53,7 @@ use harmos::plugin::Stream;
 /* === Public Functions === */
 
 /// Declare the Link and Inventory Collections and Every Stream They Feed; Each Collection's State Lives From Its Start to Its Stop.
-pub fn catalog(plugin: Plugin, host: Arc<Host>) -> Result<Plugin> {
+pub fn catalog(host: Arc<Host>) -> Result<Vec<PluginStream>> {
     let link = Collection::operation({
         let host = host.clone();
         async move |transport, rows: CollectionOutput| {
@@ -96,7 +96,7 @@ pub fn catalog(plugin: Plugin, host: Arc<Host>) -> Result<Plugin> {
             Ok(())
         }
     });
-    Ok(plugin.collection(link).collection(inventory))
+    Ok(vec![link.into(), inventory.into()])
 }
 
 /// Publish the Link Groups Whose Fields Were All Read and One RSSI Row per Device Heard; the Outcome Row Always.

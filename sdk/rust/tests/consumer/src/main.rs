@@ -47,7 +47,12 @@ struct Reading {
 fn main() -> dokime::Result<()> {
     use dokime::prelude::*;
     let stream = Stream::<Reading>::new("consumer.temperature", "Temperature [°C]");
-    Plugin::of::<()>("1.0.0").identifier("consumer").stream(stream).declarations()?;
+    Plugin {
+        id: "consumer".into(),
+        streams: vec![stream.into()],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .declarations()?;
     Ok(())
 }
 

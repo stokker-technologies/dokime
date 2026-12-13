@@ -30,7 +30,8 @@ use crate::device::Supply;
 use crate::settings;
 use dokime::Error;
 use dokime::operations;
-use dokime::plugin::{Suite, Template};
+use dokime::parameters::Number;
+use dokime::plugin::Suite;
 use dokime::templates::Context;
 use dokime::{Parameter, Result, Value};
 
@@ -86,34 +87,66 @@ pub fn captures(ctx: &operations::Context) -> bool {
     !ctx.execution_id().is_empty()
 }
 
-/// Declare Parameters in Order on a Template.
-pub fn parameters(mut template: Template, parameters: impl IntoIterator<Item = Parameter>) -> Template {
-    for parameter in parameters {
-        template = template.parameter(parameter);
-    }
-    template
-}
-
 /// The AC Supply Every Charger Procedure Applies, With Nominal Defaults.
 pub fn supply() -> Vec<Parameter> {
     vec![
-        Parameter::number("ac_voltage_v", "AC RMS Voltage").unit("V").default(230.0).range(0.0..=300.0).build(),
-        Parameter::number("load_ohm", "Load Resistance").unit("ohm").default(100.0).range(0.1..).build(),
-        Parameter::number("reactance_ohm", "Load Reactance").unit("ohm").default(0.0).build(),
-        Parameter::number("frequency_hz", "Supply Frequency").unit("Hz").default(50.0).range(1.0..=1000.0).build(),
-        Parameter::number("current_limit_a", "RMS Current Limit").unit("A").default(5.0).range(0.001..).build(),
+        Number {
+            unit: "V".into(),
+            default: Some(230.0),
+            min: Some(0.0),
+            max: Some(300.0),
+            ..Number::new("ac_voltage_v", "AC RMS Voltage")
+        }
+        .into(),
+        Number {
+            unit: "ohm".into(),
+            default: Some(100.0),
+            min: Some(0.1),
+            ..Number::new("load_ohm", "Load Resistance")
+        }
+        .into(),
+        Number {
+            unit: "ohm".into(),
+            default: Some(0.0),
+            ..Number::new("reactance_ohm", "Load Reactance")
+        }
+        .into(),
+        Number {
+            unit: "Hz".into(),
+            default: Some(50.0),
+            min: Some(1.0),
+            max: Some(1000.0),
+            ..Number::new("frequency_hz", "Supply Frequency")
+        }
+        .into(),
+        Number {
+            unit: "A".into(),
+            default: Some(5.0),
+            min: Some(0.001),
+            ..Number::new("current_limit_a", "RMS Current Limit")
+        }
+        .into(),
     ]
 }
 
 /// The Observation Window and Model Sample Interval of a Charger Procedure.
 pub fn timing(duration_label: &str, duration_s: f64) -> [Parameter; 2] {
     [
-        Parameter::number("duration_s", duration_label).unit("s").default(duration_s).range(SHORTEST_S..).build(),
-        Parameter::number("sample_interval_s", "Simulation Sample Interval")
-            .unit("s")
-            .default(0.001)
-            .range(FINEST_STEP_S..=COARSEST_STEP_S)
-            .build(),
+        Number {
+            unit: "s".into(),
+            default: Some(duration_s),
+            min: Some(SHORTEST_S),
+            ..Number::new("duration_s", duration_label)
+        }
+        .into(),
+        Number {
+            unit: "s".into(),
+            default: Some(0.001),
+            min: Some(FINEST_STEP_S),
+            max: Some(COARSEST_STEP_S),
+            ..Number::new("sample_interval_s", "Simulation Sample Interval")
+        }
+        .into(),
     ]
 }
 

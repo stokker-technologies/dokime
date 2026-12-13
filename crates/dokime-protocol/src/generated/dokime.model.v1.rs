@@ -645,6 +645,18 @@ pub struct ImportSource {
     pub attached: bool,
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Provenance {
+    #[prost(string, tag = "1")]
+    pub host: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub host_label: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "3")]
+    pub seal: ::prost::alloc::vec::Vec<u8>,
+    #[prost(message, optional, tag = "4")]
+    pub imported_at: ::core::option::Option<::prost_types::Timestamp>,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Step {
     #[prost(message, optional, tag = "1")]

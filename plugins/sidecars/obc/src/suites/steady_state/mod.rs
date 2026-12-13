@@ -44,7 +44,12 @@ pub const SUITE: &str = "obc.steady_state";
 /* === Public Functions === */
 
 pub fn suite() -> Suite {
-    Suite::of::<()>().identifier(SUITE).label("OBC / Steady State").template(single_phase::template()).template(three_phase::template())
+    Suite {
+        id: SUITE.into(),
+        label: "OBC / Steady State".into(),
+        templates: vec![single_phase::template(), three_phase::template()],
+        ..Suite::of::<()>()
+    }
 }
 
 /* === Private Functions === */

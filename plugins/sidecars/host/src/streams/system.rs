@@ -31,7 +31,7 @@ use crate::settings;
 use crate::streams;
 use dokime::Result;
 use dokime::operations::Context;
-use dokime::plugin::{Collection, CollectionOutput, Plugin};
+use dokime::plugin::{Collection, CollectionOutput, PluginStream};
 use harmos::plugin::Stream;
 
 /* === Constants === */
@@ -51,7 +51,7 @@ use harmos::plugin::Stream;
 /* === Public Functions === */
 
 /// Declare the System Collection and Every Stream It Feeds.
-pub fn catalog(plugin: Plugin, host: Arc<Host>) -> Result<Plugin> {
+pub fn catalog(host: Arc<Host>) -> Result<Vec<PluginStream>> {
     let collection = Collection::operation({
         let host = host.clone();
         async move |transport, rows: CollectionOutput| {
@@ -84,7 +84,7 @@ pub fn catalog(plugin: Plugin, host: Arc<Host>) -> Result<Plugin> {
             Ok(())
         }
     });
-    Ok(plugin.collection(collection))
+    Ok(vec![collection.into()])
 }
 
 /// Publish Each Group of a Reading Whose Fields Were All Read; the Outcome Row Always.

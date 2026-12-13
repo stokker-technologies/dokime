@@ -32,6 +32,7 @@ use tokio::sync::Notify;
 
 // Local Imports
 use crate::{CaptureSettings, ControlledClock, Host, HostSettings, PlacementSettings, services};
+use dokime::plugin::State;
 use dokime::templates::{Context as StepContext, Step, Template};
 use dokime::{Plugin, Suite};
 use dokime_operations::host::content::artifacts;
@@ -537,11 +538,23 @@ fn sealing_stops_a_running_stream_after_its_final_pass() -> Proof {
         })
         .await?;
         let gate = Arc::new(Gate::default());
-        let template = Template::of::<()>().identifier("hold").label("Hold").step(Step::new("Hold", hold));
-        let plugin = Plugin::of::<()>("1.0.0")
-            .identifier("capture_fixture")
-            .state(gate.clone())
-            .suite(Suite::of::<()>().identifier("capture_fixture.suite").label("Capture").template(template));
+        let template = Template {
+            id: "hold".into(),
+            label: "Hold".into(),
+            steps: vec![Step::new("Hold", hold)],
+            ..Template::of::<()>()
+        };
+        let plugin = Plugin {
+            id: "capture_fixture".into(),
+            state: State::new(gate.clone()),
+            suites: vec![Suite {
+                id: "capture_fixture.suite".into(),
+                label: "Capture".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        };
         let registered = client.plugins().register(plugin).await?;
         let host = &server.host;
         let cases = client.cases().materialize::<()>().await?;

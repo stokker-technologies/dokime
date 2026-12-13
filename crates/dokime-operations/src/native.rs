@@ -276,6 +276,7 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::executions::commands::get::Operation>, settings.read_timeout),
         (factory::<host::executions::create::Operation>, settings.mutation_timeout),
         (factory::<host::executions::delete::Operation>, settings.mutation_timeout),
+        (factory::<host::executions::import::Operation>, settings.mutation_timeout),
         (factory::<host::executions::get::Operation>, settings.read_timeout),
         (factory::<host::executions::list::Operation>, settings.read_timeout),
         (factory::<host::executions::parameters::Operation>, settings.read_timeout),

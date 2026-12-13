@@ -90,6 +90,7 @@ export function mapNativeExecution(
     case_id: item.caseId,
     template_id: templateId,
     attempt_index: safeNumber(item.ordinal, "execution ordinal"),
+    ran_on: detail.provenance ? detail.provenance.hostLabel || "Another Host" : null,
     invalidation: null,
     status: projectExecutionStatus(item.state, detail.outcome ?? item.outcome, detail.controls, detail.liveState),
     started_at: startedAt,

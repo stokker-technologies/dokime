@@ -92,6 +92,11 @@ class ExecutionsStub:
                 request_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsDeleteRequest.SerializeToString,
                 response_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsDeleteResponse.FromString,
                 _registered_method=True)
+        self.Import = channel.unary_unary(
+                '/dokime.host.v1.Executions/Import',
+                request_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsImportRequest.SerializeToString,
+                response_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsImportResponse.FromString,
+                _registered_method=True)
         self.Parameters = channel.unary_unary(
                 '/dokime.host.v1.Executions/Parameters',
                 request_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsParametersRequest.SerializeToString,
@@ -185,6 +190,13 @@ class ExecutionsServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Import(self, request, context):
+        """Import a sealed execution from an evidence archive another host exported; repetition returns the same execution.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def Parameters(self, request, context):
         """Read resolved parameters for the Executions resource; admission and policy are owned by the executor.
         """
@@ -251,6 +263,11 @@ def add_ExecutionsServicer_to_server(servicer, server):
                     servicer.Delete,
                     request_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsDeleteRequest.FromString,
                     response_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsDeleteResponse.SerializeToString,
+            ),
+            'Import': grpc.unary_unary_rpc_method_handler(
+                    servicer.Import,
+                    request_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsImportRequest.FromString,
+                    response_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsImportResponse.SerializeToString,
             ),
             'Parameters': grpc.unary_unary_rpc_method_handler(
                     servicer.Parameters,
@@ -540,6 +557,33 @@ class Executions:
             '/dokime.host.v1.Executions/Delete',
             dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsDeleteRequest.SerializeToString,
             dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsDeleteResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Import(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.host.v1.Executions/Import',
+            dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsImportRequest.SerializeToString,
+            dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsImportResponse.FromString,
             options,
             channel_credentials,
             insecure,

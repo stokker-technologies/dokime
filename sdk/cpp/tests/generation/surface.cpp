@@ -35,7 +35,7 @@ void generated_surface(dokime::detail::Transport &client) {
   (void)plugins;
 }
 void bound_surface(dokime::Client &client, dokime::Execution &execution) {
-  const auto operation = dokime::operations::operation<std::string, std::string>("example.echo", dokime::operations::Visibility::Public);
+  const dokime::operations::OperationValue<std::string, std::string> operation{.identifier = "example.echo"};
   auto echo = client.operation(operation);
   const auto response = echo("request");
   const auto records = execution.records<bool>("example.capture.confirmation.confirmation").read();

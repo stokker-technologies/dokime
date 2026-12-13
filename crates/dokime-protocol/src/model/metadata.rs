@@ -20,7 +20,7 @@
 // Third Party Imports
 
 // Local Imports
-use crate::model::Metadata;
+use crate::model::{Metadata, PromptAction};
 
 /* === Constants === */
 
@@ -37,6 +37,16 @@ use crate::model::Metadata;
 /* === Implementations === */
 
 impl Metadata {
+    pub fn new(identifier: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            identifier: identifier.into(),
+            label: label.into(),
+            ..Default::default()
+        }
+    }
+}
+
+impl PromptAction {
     pub fn new(identifier: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             identifier: identifier.into(),

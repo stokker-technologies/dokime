@@ -68,9 +68,26 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             assert!(!sealed.start && !sealed.cancel);
             assert!(host.start_execution(&execution).await.is_err());
             assert!(host.cancel(&execution).unwrap_err().to_string().to_lowercase().contains("cancel"));
-            let mut archive = zip::ZipArchive::new(Cursor::new(host.export_execution(&execution).await?))?;
+            let bytes = host.export_execution(&execution).await?;
+            let mut archive = zip::ZipArchive::new(Cursor::new(&bytes))?;
             let exported: serde_json::Value = serde_json::from_reader(archive.by_name("data/execution.json")?)?;
             assert_eq!(exported[0]["identifier"], execution);
+
+            // Another Tester's Host Imports the Sealed Execution, Once, and Can Export It Again
+            let other = super::support::tempdir()?;
+            let tester = Host::open(other.path(), super::support::settings(), super::support::service_settings()).await?;
+            assert_eq!(tester.import_execution(&bytes).await?, execution);
+            assert_eq!(tester.import_execution(&bytes).await?, execution);
+            let imported = tester.execution(&execution)?;
+            assert_eq!(imported.state, dokime_storage::ExecutionState::Sealed);
+            assert_eq!(imported.execution.outcome, host.execution(&execution)?.execution.outcome);
+            let provenance = imported.execution.provenance.clone().expect("imported executions record where they ran");
+            assert_eq!(provenance.seal, host.execution(&execution)?.seal);
+            assert!(tester.capabilities(&execution)?.export);
+            let mut again = zip::ZipArchive::new(Cursor::new(tester.export_execution(&execution).await?))?;
+            let reexported: serde_json::Value = serde_json::from_reader(again.by_name("data/execution.json")?)?;
+            assert_eq!(reexported[0]["identifier"], execution);
+            tester.shutdown().await?;
 
             // Rerun Creates New Evidence and Preserves the Earlier Execution
             let before = host.execution(&execution)?;

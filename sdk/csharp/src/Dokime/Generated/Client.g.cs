@@ -1764,6 +1764,28 @@ internal sealed class ExecutionsResource
     }
     return response;
   }
+  public async Task<global::Dokime.Clients.ExecutionsImportResponse> Import(global::Harmos.FileReference archive, string? requestId = null, CallOptions context = default)
+  {
+    var request = new global::Dokime.Clients.ExecutionsImportRequest
+    {
+      Archive = archive,
+      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
+    };
+    var method = new Method<global::Dokime.Clients.ExecutionsImportRequest, global::Dokime.Clients.ExecutionsImportResponse>(MethodType.Unary, "dokime.host.v1.Executions", "Import",
+        Marshallers.Create<global::Dokime.Clients.ExecutionsImportRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsImportRequest.Parser.ParseFrom(bytes)),
+        Marshallers.Create<global::Dokime.Clients.ExecutionsImportResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsImportResponse.Parser.ParseFrom(bytes)));
+    using var call = invoker.AsyncUnaryCall(method, null, context, request);
+    global::Dokime.Clients.ExecutionsImportResponse response;
+    try
+    {
+      response = await call.ResponseAsync;
+    }
+    catch (RpcException error)
+    {
+      throw new RpcException(new Status(error.StatusCode, "Call executions.import: " + error.Status.Detail), error.Trailers);
+    }
+    return response;
+  }
   public async Task<global::Dokime.Clients.ExecutionsParametersResponse> Parameters(string name, global::Dokime.Clients.ExecutionParameterSet set, global::Harmos.Position? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ExecutionsParametersRequest

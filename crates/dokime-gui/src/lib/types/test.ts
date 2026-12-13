@@ -306,6 +306,8 @@ export type TestExecution = {
   case_id: string;
   template_id: string;
   attempt_index: number;
+  /** The host that ran an execution imported from another tester, by its display name. */
+  ran_on?: string | null;
   invalidation?: ExecutionInvalidation | null;
   status:
     | "planned"

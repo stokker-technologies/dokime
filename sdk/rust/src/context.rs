@@ -39,7 +39,7 @@ use crate::client::{ArtifactCreateOptions, NoteCreateOptions, mutations, queries
 use crate::operation::FutureResult;
 use crate::plugin::{
     HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
-    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Prompt, Step,
+    HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, Step,
 };
 use crate::resource;
 use crate::templates::{
@@ -48,7 +48,7 @@ use crate::templates::{
 };
 use crate::wire::host::EvidenceStatisticsRequest;
 use crate::wire::host::evidence::{LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
-use crate::{AnnotationOwner, NoteWritable, OperatorNote};
+use crate::{AnnotationOwner, NoteWritable, OperatorNote, PromptAction};
 use crate::{
     ArtifactMetadata,
     transfers::{self, Uploads},
@@ -466,7 +466,7 @@ impl Context {
         }
     }
 
-    pub async fn prompt_answer(&self, prompt: impl Into<Prompt>, values: HashMap<String, Value>) -> Result<PromptAnswer> {
+    pub async fn prompt_answer(&self, prompt: impl Into<Question>, values: HashMap<String, Value>) -> Result<PromptAnswer> {
         let prompt = prompt.into();
         let mut definition = prompt.definition;
         let metadata = definition.metadata.as_mut().expect("Prompt Metadata");
@@ -520,7 +520,7 @@ impl Context {
         }
     }
 
-    pub async fn prompt(&self, question: impl Into<Prompt>, choices: &[&str]) -> Result<String> {
+    pub async fn prompt(&self, question: impl Into<Question>, choices: &[&str]) -> Result<String> {
         let mut prompt = question.into();
         if choices.iter().collect::<HashSet<_>>().len() != choices.len() {
             return Err(Error::Invalid("Create Prompt: Supply Distinct Operator Choice Labels".into()));
@@ -528,7 +528,7 @@ impl Context {
         if !choices.is_empty() {
             prompt.definition.actions.clear();
             for (index, label) in choices.iter().enumerate() {
-                prompt = prompt.action(index.to_string(), *label);
+                prompt.definition.actions.push(PromptAction::new(index.to_string(), *label));
             }
         }
         let mut definition = prompt.definition.clone();
@@ -767,7 +767,7 @@ impl Context {
 
 impl<T: Payload> RecordsQuery<'_, T> {
     pub fn step(mut self, step: impl Into<Step>) -> Self {
-        self.step = step.into().metadata.identifier;
+        self.step = step.into().id;
         self
     }
 

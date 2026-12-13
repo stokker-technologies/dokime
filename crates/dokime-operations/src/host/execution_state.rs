@@ -333,6 +333,7 @@ pub(crate) async fn detail(context: &Context, name: &str) -> Result<ExecutionDet
         origin: snapshot.execution.origin.clone(),
         outcome: snapshot.execution.outcome.clone(),
         seal: snapshot.seal.clone(),
+        provenance: snapshot.execution.provenance.clone(),
         schemas: Some(schemas),
         ..Default::default()
     })

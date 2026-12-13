@@ -61,20 +61,28 @@ const ZSTD_LEVEL: i32 = 1;
 
 /* === Structs === */
 
+/// A Durable, Footer-Less Arrow File That Grows by Synced Batches and Rolls Back to Its Last Committed Prefix.
 pub(crate) struct Writer {
     file: HashedFile,
-    schema: SchemaRef,
-    blocks: Vec<Block>,
-    finished: bool,
 
     #[cfg(test)]
     fail_sync: bool,
 }
 
-struct HashedFile {
-    file: File,
+/// A Write That Counts and Hashes Every Byte Written Through It.
+struct Hashed<W> {
+    file: W,
     hash: Sha256,
     length: u64,
+}
+
+type HashedFile = Hashed<File>;
+
+/// An Arrow File Written Once, in Order, to Any Output, Such as an Archive Member.
+pub(crate) struct Export<W: Write> {
+    output: Hashed<W>,
+    schema: SchemaRef,
+    blocks: Vec<Block>,
 }
 
 /// One Record Batch Message, Encoded and Hashed Apart From Any File So It Can Be Built in Parallel.
@@ -102,7 +110,6 @@ pub(crate) struct BatchIndex {
 pub(crate) struct Checkpoint {
     pub end: u64,
     pub hash: Vec<u8>,
-    pub batches: usize,
 }
 
 /* === Enums === */
@@ -112,7 +119,7 @@ pub(crate) struct Checkpoint {
 /* === Implementations === */
 
 impl Writer {
-    pub(crate) fn resume(path: &Path, schema: SchemaRef, indices: &[BatchIndex], checkpoint: &Checkpoint) -> Result<Self> {
+    pub(crate) fn resume(path: &Path, checkpoint: &Checkpoint) -> Result<Self> {
         let file = OpenOptions::new().write(true).open(path)?;
         if file.metadata()?.len() < checkpoint.end {
             return Err(Error::Corrupt("IPC committed prefix is missing"));
@@ -123,9 +130,6 @@ impl Writer {
                 hash: hash_state(&checkpoint.hash)?,
                 length: checkpoint.end,
             },
-            schema,
-            blocks: indices.iter().map(BatchIndex::block).collect::<Result<Vec<_>>>()?,
-            finished: false,
             #[cfg(test)]
             fail_sync: false,
         };
@@ -136,12 +140,7 @@ impl Writer {
     pub fn create(path: &Path, schema: SchemaRef) -> Result<Self> {
         let file = OpenOptions::new().create_new(true).write(true).open(path)?;
         let mut file = HashedFile { file, hash: Sha256::new(), length: 0 };
-        let options = options()?;
-        // IPC V5 Uses Eight-Byte Alignment And A Continuation Prefix.
-        file.write_all(b"ARROW1\0\0")?;
-        let message =
-            IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(&schema, &mut DictionaryTracker::new(true), &options);
-        write_message(&mut file, message, &options)?;
+        header(&mut file, &schema)?;
         {
             let _span = tracing::debug_span!("ingest.ipc.sync").entered();
             file.file.sync_all()?;
@@ -149,9 +148,6 @@ impl Writer {
         sync_parent(path)?;
         Ok(Self {
             file,
-            schema,
-            blocks: Vec::new(),
-            finished: false,
             #[cfg(test)]
             fail_sync: false,
         })
@@ -166,14 +162,13 @@ impl Writer {
         Checkpoint {
             end: self.file.length,
             hash: self.file.hash.serialize().to_vec(),
-            batches: self.blocks.len(),
         }
     }
 
     /// Encode, Write and Sync One Batch.
     #[cfg(test)]
     pub fn append(&mut self, batch: &RecordBatch) -> Result<BatchIndex> {
-        let encoded = encode(&self.schema, batch)?;
+        let encoded = encode(&batch.schema(), batch)?;
         let index = self.write(&encoded)?;
         self.sync()?;
         Ok(index)
@@ -181,9 +176,6 @@ impl Writer {
 
     /// Write One Encoded Batch After the Current End; It Is Durable Only After [`Writer::sync`].
     pub(crate) fn write(&mut self, encoded: &Encoded) -> Result<BatchIndex> {
-        if self.finished {
-            return Err(Error::Data("open a new Arrow writer; this one is finished"));
-        }
         let index = BatchIndex {
             offset: self.file.length,
             metadata_bytes: encoded.metadata_bytes,
@@ -191,9 +183,7 @@ impl Writer {
             rows: encoded.rows,
             sha256: encoded.sha256,
         };
-        let block = index.block()?;
         self.file.write_all(&encoded.bytes)?;
-        self.blocks.push(block);
         Ok(index)
     }
 
@@ -214,21 +204,7 @@ impl Writer {
         self.file.file.seek(SeekFrom::Start(checkpoint.end))?;
         self.file.hash = hash_state(&checkpoint.hash)?;
         self.file.length = checkpoint.end;
-        self.blocks.truncate(checkpoint.batches);
         Ok(())
-    }
-
-    pub fn finish(&mut self) -> Result<(u64, [u8; 32])> {
-        if !self.finished {
-            let checkpoint = self.checkpoint();
-            let result = footer(&mut self.file, &self.schema, &self.blocks);
-            if let Err(error) = result {
-                self.rollback(&checkpoint)?;
-                return Err(error);
-            }
-            self.finished = true;
-        }
-        Ok((self.file.length, self.file.hash.clone().finalize().into()))
     }
 }
 
@@ -248,7 +224,39 @@ impl BatchIndex {
     }
 }
 
-impl Write for HashedFile {
+impl<W: Write> Export<W> {
+    pub(crate) fn new(output: W, schema: SchemaRef) -> Result<Self> {
+        let mut output = Hashed {
+            file: output,
+            hash: Sha256::new(),
+            length: 0,
+        };
+        header(&mut output, &schema)?;
+        Ok(Self { output, schema, blocks: Vec::new() })
+    }
+
+    pub(crate) fn write(&mut self, batch: &RecordBatch) -> Result<()> {
+        let encoded = encode(&self.schema, batch)?;
+        let index = BatchIndex {
+            offset: self.output.length,
+            metadata_bytes: encoded.metadata_bytes,
+            body_bytes: encoded.body_bytes,
+            rows: encoded.rows,
+            sha256: encoded.sha256,
+        };
+        self.blocks.push(index.block()?);
+        self.output.write_all(&encoded.bytes)?;
+        Ok(())
+    }
+
+    /// Write the Footer, Returning the File's Length and SHA-256.
+    pub(crate) fn finish(mut self) -> Result<(u64, [u8; 32])> {
+        write_footer(&mut self.output, &self.schema, &self.blocks)?;
+        Ok((self.output.length, self.output.hash.finalize().into()))
+    }
+}
+
+impl<W: Write> Write for Hashed<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let write_span = tracing::debug_span!("ingest.ipc.write").entered();
         let written = self.file.write(bytes)?;
@@ -352,7 +360,16 @@ fn hash_state(bytes: &[u8]) -> Result<Sha256> {
     Sha256::deserialize(&state).map_err(|_| Error::Corrupt("IPC hash checkpoint is invalid"))
 }
 
-fn footer(file: &mut HashedFile, schema: &Schema, blocks: &[Block]) -> Result<()> {
+/// The Arrow File Prefix and Schema Message; IPC V5 Uses Eight-Byte Alignment and a Continuation Prefix.
+fn header<W: Write>(file: &mut Hashed<W>, schema: &SchemaRef) -> Result<()> {
+    let options = options()?;
+    file.write_all(b"ARROW1\0\0")?;
+    let message = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(schema, &mut DictionaryTracker::new(true), &options);
+    write_message(file, message, &options)?;
+    Ok(())
+}
+
+fn write_footer<W: Write>(file: &mut Hashed<W>, schema: &Schema, blocks: &[Block]) -> Result<()> {
     file.write_all(&[255, 255, 255, 255, 0, 0, 0, 0])?;
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let batches = builder.create_vector(blocks);
@@ -374,10 +391,6 @@ fn footer(file: &mut HashedFile, schema: &Schema, blocks: &[Block]) -> Result<()
     file.write_all(bytes)?;
     file.write_all(&length.to_le_bytes())?;
     file.write_all(b"ARROW1")?;
-    {
-        let _span = tracing::debug_span!("ingest.ipc.sync").entered();
-        file.file.sync_all()?;
-    }
     Ok(())
 }
 
@@ -432,22 +445,19 @@ mod tests {
         assert_eq!(ours, reference[..ours.len()]);
     }
     #[test]
-    fn finalize_appends_only_metadata_and_is_idempotent() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("samples.arrow");
+    fn export_writes_a_readable_arrow_file_with_its_length_and_digest() {
         let batch = batch();
-        let mut writer = Writer::create(&path, batch.schema()).unwrap();
-        writer.append(&batch).unwrap();
-        let before = fs::read(&path).unwrap();
-        let result = writer.finish().unwrap();
-        assert_eq!(writer.finish().unwrap(), result);
-        let after = fs::read(&path).unwrap();
-        assert_eq!(&after[..before.len()], before);
-        assert_eq!(Sha256::digest(&after).as_slice(), result.1);
-        assert!(writer.append(&batch).is_err());
+        let mut ours = Vec::new();
+        let mut export = Export::new(&mut ours, batch.schema()).unwrap();
+        export.write(&batch).unwrap();
+        export.write(&batch).unwrap();
+        let (length, digest) = export.finish().unwrap();
+        assert_eq!((length, digest), (ours.len() as u64, <[u8; 32]>::from(Sha256::digest(&ours))));
+        let read = FileReader::try_new(std::io::Cursor::new(ours), None).unwrap().collect::<result::Result<Vec<_>, _>>().unwrap();
+        assert_eq!(read, vec![batch.clone(), batch]);
     }
     #[test]
-    fn rollback_restores_hash_and_block_list() {
+    fn rollback_restores_hash_and_length() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("samples.arrow");
         let batch = batch();
@@ -456,16 +466,15 @@ mod tests {
         writer.fail_next_sync();
         assert!(writer.append(&batch).is_err());
         writer.rollback(&checkpoint).unwrap();
-        writer.append(&batch).unwrap();
-        let (length, hash) = writer.finish().unwrap();
+        let index = writer.append(&batch).unwrap();
         let bytes = fs::read(&path).unwrap();
-        assert_eq!(length, bytes.len() as u64);
-        assert_eq!(hash, <[u8; 32]>::from(Sha256::digest(&bytes)));
-        let reader = FileReader::try_new(File::open(&path).unwrap(), None).unwrap();
-        assert_eq!(reader.num_batches(), 1);
+        let committed = writer.checkpoint();
+        assert_eq!(committed.end, bytes.len() as u64);
+        assert_eq!(<[u8; 32]>::from(hash_state(&committed.hash).unwrap().finalize()), <[u8; 32]>::from(Sha256::digest(&bytes)));
+        assert_eq!(read_batch(&path, batch.schema(), &index).unwrap(), batch);
     }
     #[test]
-    fn zstd_file_round_trip_and_metadata_only_recovery() {
+    fn zstd_batches_round_trip_and_resume_drops_uncommitted_bytes() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("samples.arrow");
         let batch = batch();
@@ -477,19 +486,17 @@ mod tests {
         corrupt.sha256[0] ^= 1;
         assert!(read_batch(&path, batch.schema(), &corrupt).is_err());
         assert_eq!(read_batch(&path, batch.schema(), &second).unwrap(), batch);
-        // Simulate A Crash During The Next Write, Before A Footer Exists.
+        // Simulate A Crash During The Next Write.
         drop(writer);
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
         file.write_all(b"uncommitted partial batch").unwrap();
         drop(file);
         let before = fs::read(&path).unwrap()[..checkpoint.end as usize].to_vec();
-        let (length, digest) = Writer::resume(&path, batch.schema(), &[first, second], &checkpoint).unwrap().finish().unwrap();
-        let bytes = fs::read(&path).unwrap();
-        assert_eq!(bytes.len() as u64, length);
-        assert_eq!(Sha256::digest(&bytes).as_slice(), digest);
-        assert_eq!(&bytes[..before.len()], before);
-        let reader = FileReader::try_new(File::open(&path).unwrap(), None).unwrap();
-        let batches = reader.collect::<result::Result<Vec<_>, _>>().unwrap();
-        assert_eq!(batches, vec![batch.clone(), batch]);
+        let mut writer = Writer::resume(&path, &checkpoint).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+        let third = writer.append(&batch).unwrap();
+        for index in [first, second, third] {
+            assert_eq!(read_batch(&path, batch.schema(), &index).unwrap(), batch);
+        }
     }
 }

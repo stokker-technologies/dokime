@@ -33,76 +33,96 @@ namespace dokime::authoring {
 
 /* === Classes === */
 
-struct Parameter {
-  dokime::Parameter message;
-  static Parameter create(std::string identifier, std::string label, ValueType kind) {
-    Parameter result;
-    result.message.mutable_metadata()->set_identifier(std::move(identifier));
-    result.message.mutable_metadata()->set_label(std::move(label));
-    result.message.set_type(kind);
+// Each parameter is an aggregate with named fields that converts to the canonical message.
+namespace detail {
+inline dokime::Parameter parameter(const std::string &identifier, const std::string &label, ValueType kind, const std::string &unit,
+                                   std::optional<double> minimum, std::optional<double> maximum) {
+  dokime::Parameter result;
+  result.mutable_metadata()->set_identifier(identifier);
+  result.mutable_metadata()->set_label(label);
+  result.set_type(kind);
+  result.set_unit(unit);
+  if (minimum)
+    result.set_min(*minimum);
+  if (maximum)
+    result.set_max(*maximum);
+  return result;
+}
+} // namespace detail
+
+struct Number {
+  std::string id;
+  std::string label;
+  std::string unit;
+  std::optional<double> default_value;
+  std::optional<double> min;
+  std::optional<double> max;
+  operator dokime::Parameter() const {
+    auto result = detail::parameter(id, label, VALUE_TYPE_NUMBER, unit, min, max);
+    if (default_value)
+      result.mutable_expression()->mutable_literal()->set_number(*default_value);
     return result;
   }
-  static Parameter number(std::string identifier, std::string label) {
-    return create(std::move(identifier), std::move(label), VALUE_TYPE_NUMBER);
+};
+struct Count {
+  std::string id;
+  std::string label;
+  std::string unit;
+  std::optional<std::uint64_t> default_value;
+  std::optional<double> min;
+  std::optional<double> max;
+  operator dokime::Parameter() const {
+    auto result = detail::parameter(id, label, VALUE_TYPE_UNSIGNED_INTEGER, unit, min, max);
+    if (default_value)
+      result.mutable_expression()->mutable_literal()->set_unsigned_integer(*default_value);
+    return result;
   }
-  static Parameter count(std::string identifier, std::string label) {
-    return create(std::move(identifier), std::move(label), VALUE_TYPE_UNSIGNED_INTEGER);
+};
+struct Flag {
+  std::string id;
+  std::string label;
+  std::optional<bool> default_value;
+  operator dokime::Parameter() const {
+    auto result = detail::parameter(id, label, VALUE_TYPE_BOOLEAN, {}, {}, {});
+    if (default_value)
+      result.mutable_expression()->mutable_literal()->set_boolean(*default_value);
+    return result;
   }
-  static Parameter flag(std::string identifier, std::string label) {
-    return create(std::move(identifier), std::move(label), VALUE_TYPE_BOOLEAN);
-  }
-  static Parameter sweep(std::string identifier, std::string label, const std::vector<double> &values) {
-    auto result = number(std::move(identifier), std::move(label));
-    result.message.mutable_expression()->mutable_array();
+};
+// Expands Into One Case per Value.
+struct Sweep {
+  std::string id;
+  std::string label;
+  std::vector<double> values;
+  std::string unit;
+  operator dokime::Parameter() const {
+    auto result = detail::parameter(id, label, VALUE_TYPE_NUMBER, unit, {}, {});
+    auto *array = result.mutable_expression()->mutable_array();
     for (double value : values)
-      result.message.mutable_expression()->mutable_array()->add_values()->mutable_literal()->set_number(value);
-    result.message.mutable_expansion()->set_cartesian(true);
+      array->add_values()->mutable_literal()->set_number(value);
+    result.mutable_expansion()->set_cartesian(true);
     return result;
   }
-  static Parameter numbers(std::string identifier, std::string label, const std::vector<double> &values) {
-    auto result = create(std::move(identifier), std::move(label), VALUE_TYPE_LIST);
-    result.message.set_element_type(VALUE_TYPE_NUMBER);
-    result.message.mutable_expression()->mutable_literal()->mutable_list();
+};
+// One List of Numbers Given to a Single Case.
+struct Numbers {
+  std::string id;
+  std::string label;
+  std::vector<double> values;
+  std::string unit;
+  std::optional<std::uint32_t> min_items;
+  std::optional<std::uint32_t> max_items;
+  operator dokime::Parameter() const {
+    auto result = detail::parameter(id, label, VALUE_TYPE_LIST, unit, {}, {});
+    result.set_element_type(VALUE_TYPE_NUMBER);
+    auto *list = result.mutable_expression()->mutable_literal()->mutable_list();
     for (double value : values)
-      result.message.mutable_expression()->mutable_literal()->mutable_list()->add_values()->set_number(value);
+      list->add_values()->set_number(value);
+    if (min_items)
+      result.set_min_items(*min_items);
+    if (max_items)
+      result.set_max_items(*max_items);
     return result;
-  }
-  Parameter &unit(std::string value) {
-    message.set_unit(std::move(value));
-    return *this;
-  }
-  Parameter &default_value(double value) {
-    message.mutable_expression()->mutable_literal()->set_number(value);
-    return *this;
-  }
-  Parameter &default_value(std::uint64_t value) {
-    message.mutable_expression()->mutable_literal()->set_unsigned_integer(value);
-    return *this;
-  }
-  Parameter &default_value(bool value) {
-    message.mutable_expression()->mutable_literal()->set_boolean(value);
-    return *this;
-  }
-  Parameter &range(std::optional<double> minimum = {}, std::optional<double> maximum = {}) {
-    message.clear_min();
-    message.clear_max();
-    if (minimum)
-      message.set_min(*minimum);
-    if (maximum)
-      message.set_max(*maximum);
-    return *this;
-  }
-  Parameter &items(std::optional<std::uint32_t> minimum = {}, std::optional<std::uint32_t> maximum = {}) {
-    message.clear_min_items();
-    message.clear_max_items();
-    if (minimum)
-      message.set_min_items(*minimum);
-    if (maximum)
-      message.set_max_items(*maximum);
-    return *this;
-  }
-  dokime::Parameter build() const {
-    return message;
   }
 };
 

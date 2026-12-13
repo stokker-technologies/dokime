@@ -110,6 +110,8 @@ pub struct Context {
     pub reports: Arc<Mutex<()>>,
     /// Admits One Evidence Archive Build at a Time, So an Export Joins the Seal's.
     pub archives: Arc<Mutex<()>>,
+    /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
+    pub imports: Arc<Mutex<()>>,
     pub host: Arc<dyn Host>,
     pub settings: ClientSettings,
     pub operations: OperationManager,
@@ -208,6 +210,17 @@ pub async fn complete<T>(action: &str, timeout: Duration, work: impl Future<Outp
         Ok(Err(Error::Invalid(message))) => Err(Error::Invalid(format!("{action}: {message}"))),
         Ok(Err(error)) => Err(error),
         Err(_) => Err(Error::Deadline(action.into())),
+    }
+}
+/// Wait on Host Storage From Synchronous Code, Such as an Archive Writer or Reader, Off a Multi-Threaded Worker.
+///
+/// A single-threaded runtime cannot run the storage call while its only thread waits for it, so it is refused there.
+pub(crate) fn block<T>(future: impl Future<Output = T>) -> Result<T> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            Ok(tokio::task::block_in_place(|| handle.block_on(future)))
+        }
+        _ => Err(Error::Invalid("Stream Native File: Run on a Multi-Threaded Runtime".into())),
     }
 }
 /// Admit Background Work the Host Settles on Shutdown, Dropping It Once Shutdown Begins So the Host Stops Promptly.

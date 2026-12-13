@@ -11,77 +11,123 @@ using Dokime;
 
 namespace Dokime.Templates;
 
-public static class Parameters
+/// <summary>A number parameter; list it in a template's parameters to declare it.</summary>
+public sealed record Number(string Identifier, string Label)
 {
-  private static Parameter Create(string identifier, string label, Dokime.ValueType type) => new()
+  public string Unit { get; init; } = "";
+  public double? Default
   {
-    Metadata = new Metadata { Identifier = identifier, Label = label },
-    Type = type
-  };
-  public static Parameter Number(string identifier, string label) => Create(identifier, label, Dokime.ValueType.Number);
-  public static Parameter Count(string identifier, string label) => Create(identifier, label, Dokime.ValueType.UnsignedInteger);
-  public static Parameter Flag(string identifier, string label) => Create(identifier, label, Dokime.ValueType.Boolean);
-  public static Parameter Sweep(string identifier, string label, IEnumerable<double> values)
+    get; init;
+  }
+  public double? Minimum
   {
-    var result = Number(identifier, label);
+    get; init;
+  }
+  public double? Maximum
+  {
+    get; init;
+  }
+
+  public static implicit operator Parameter(Number value) =>
+    ParameterValues.Create(value.Identifier, value.Label, Dokime.ValueType.Number, value.Unit, value.Minimum, value.Maximum,
+      value.Default is { } literal ? new Value { Number = literal } : null);
+}
+
+/// <summary>An unsigned integer parameter.</summary>
+public sealed record Count(string Identifier, string Label)
+{
+  public string Unit { get; init; } = "";
+  public ulong? Default
+  {
+    get; init;
+  }
+  public double? Minimum
+  {
+    get; init;
+  }
+  public double? Maximum
+  {
+    get; init;
+  }
+
+  public static implicit operator Parameter(Count value) =>
+    ParameterValues.Create(value.Identifier, value.Label, Dokime.ValueType.UnsignedInteger, value.Unit, value.Minimum, value.Maximum,
+      value.Default is { } literal ? new Value { UnsignedInteger = literal } : null);
+}
+
+/// <summary>A boolean parameter.</summary>
+public sealed record Flag(string Identifier, string Label)
+{
+  public bool? Default
+  {
+    get; init;
+  }
+
+  public static implicit operator Parameter(Flag value) =>
+    ParameterValues.Create(value.Identifier, value.Label, Dokime.ValueType.Boolean, "", null, null,
+      value.Default is { } literal ? new Value { Boolean = literal } : null);
+}
+
+/// <summary>A number parameter that expands into one case per value.</summary>
+public sealed record Sweep(string Identifier, string Label, IReadOnlyList<double> Values)
+{
+  public string Unit { get; init; } = "";
+
+  public static implicit operator Parameter(Sweep value)
+  {
+    var result = ParameterValues.Create(value.Identifier, value.Label, Dokime.ValueType.Number, value.Unit, null, null, null);
     result.Expression = new ParameterExpression { Array = new ParameterExpressions() };
-    foreach (var value in values)
-      result.Expression.Array.Values.Add(new ParameterExpression { Literal = new Value { Number = value } });
+    foreach (var item in value.Values)
+      result.Expression.Array.Values.Add(new ParameterExpression { Literal = new Value { Number = item } });
     result.Expansion = new ParameterExpansion { Cartesian = true };
     return result;
   }
-  public static Parameter Numbers(string identifier, string label, IEnumerable<double> values)
+}
+
+/// <summary>A list of numbers given to one case.</summary>
+public sealed record Numbers(string Identifier, string Label, IReadOnlyList<double> Values)
+{
+  public string Unit { get; init; } = "";
+  public uint? MinimumItems
   {
-    var result = Create(identifier, label, Dokime.ValueType.List);
-    result.ElementType = Dokime.ValueType.Number;
+    get; init;
+  }
+  public uint? MaximumItems
+  {
+    get; init;
+  }
+
+  public static implicit operator Parameter(Numbers value)
+  {
     var list = new ValueList();
-    foreach (var value in values)
-      list.Values.Add(new Value { Number = value });
-    result.Expression = new ParameterExpression { Literal = new Value { List = list } };
+    foreach (var item in value.Values)
+      list.Values.Add(new Value { Number = item });
+    var result = ParameterValues.Create(value.Identifier, value.Label, Dokime.ValueType.List, value.Unit, null, null, new Value { List = list });
+    result.ElementType = Dokime.ValueType.Number;
+    if (value.MinimumItems is { } minimum)
+      result.MinItems = minimum;
+    if (value.MaximumItems is { } maximum)
+      result.MaxItems = maximum;
     return result;
   }
-  public static Parameter WithUnit(this Parameter parameter, string unit)
+}
+
+internal static class ParameterValues
+{
+  internal static Parameter Create(string identifier, string label, Dokime.ValueType type, string unit, double? minimum, double? maximum, Value? literal)
   {
-    parameter.Unit = unit;
-    return parameter;
-  }
-  public static Parameter WithDefault(this Parameter parameter, double value)
-  {
-    parameter.Expression = new ParameterExpression { Literal = new Value { Number = value } };
-    return parameter;
-  }
-  public static Parameter WithDefault(this Parameter parameter, ulong value)
-  {
-    parameter.Expression = new ParameterExpression { Literal = new Value { UnsignedInteger = value } };
-    return parameter;
-  }
-  public static Parameter WithDefault(this Parameter parameter, bool value)
-  {
-    parameter.Expression = new ParameterExpression { Literal = new Value { Boolean = value } };
-    return parameter;
-  }
-  public static Parameter Range(this Parameter parameter, double? minimum = null, double? maximum = null)
-  {
-    if (minimum.HasValue)
-      parameter.Min = minimum.Value;
-    else
-      parameter.ClearMin();
-    if (maximum.HasValue)
-      parameter.Max = maximum.Value;
-    else
-      parameter.ClearMax();
-    return parameter;
-  }
-  public static Parameter Items(this Parameter parameter, uint? minimum = null, uint? maximum = null)
-  {
-    if (minimum.HasValue)
-      parameter.MinItems = minimum.Value;
-    else
-      parameter.ClearMinItems();
-    if (maximum.HasValue)
-      parameter.MaxItems = maximum.Value;
-    else
-      parameter.ClearMaxItems();
-    return parameter;
+    var result = new Parameter
+    {
+      Metadata = new Metadata { Identifier = identifier, Label = label },
+      Type = type,
+      Unit = unit
+    };
+    if (minimum is { } min)
+      result.Min = min;
+    if (maximum is { } max)
+      result.Max = max;
+    if (literal is not null)
+      result.Expression = new ParameterExpression { Literal = literal };
+    return result;
   }
 }

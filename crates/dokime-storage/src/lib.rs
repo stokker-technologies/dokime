@@ -25,6 +25,7 @@ mod execution;
 mod expressions;
 mod frozen;
 mod history;
+mod import;
 mod ipc;
 mod outcome;
 pub mod persisted;
@@ -49,6 +50,7 @@ pub use content::{ArchivedContent, ArchivedNativeFile, CONTENT_CHUNK_BYTES, Stor
 pub use error::Error;
 pub use execution::{Evidence, Execution, ExecutionSnapshot, ExecutionState, Sample};
 pub use frozen::{FrozenCatalog, frozen_schemas};
+pub use import::{Imported, ImportedArtifact};
 pub use outcome::OutcomeCounts;
 pub use plot_kinds::{CartesianRead, KindWindow, SummarizedRead};
 pub use plot_selection::{PlotGroup, PlotSelection};

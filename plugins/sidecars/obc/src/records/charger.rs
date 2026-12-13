@@ -20,7 +20,7 @@
 // Third Party Imports
 
 // Local Imports
-use dokime::plugin::{Record, Template};
+use dokime::plugin::{Record, TemplateRecord};
 use dokime::templates::Context;
 use dokime::{Message, Result};
 
@@ -87,8 +87,8 @@ pub struct HoldEvent {
 /* === Public Functions === */
 
 /// Shared Charger Events Used by Several Templates.
-pub fn catalog(template: Template) -> Template {
-    template.record(initialized()).record(started()).record(completed()).record(faulted()).record(stopped()).record(hold())
+pub fn catalog() -> Vec<TemplateRecord> {
+    vec![initialized().into(), started().into(), completed().into(), faulted().into(), stopped().into(), hold().into()]
 }
 pub fn initialized() -> Record<Initialized> {
     Record::new("initialized", "Charger Initialized")

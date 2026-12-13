@@ -21,6 +21,7 @@
 
 // Local Imports
 use crate::plugin::Template;
+use crate::template::Composed;
 use crate::{Metadata, exports};
 
 /* === Constants === */
@@ -31,9 +32,20 @@ use crate::{Metadata, exports};
 
 /* === Structs === */
 
+/// A named group of templates; compose it with `..Suite::of::<T>()`.
 pub struct Suite {
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub parameter_groups: Vec<Metadata>,
+    pub templates: Vec<Template>,
+}
+
+// A Suite Whose Templates Carry Their Qualified Identifiers.
+pub(crate) struct Bound {
     pub(crate) definition: exports::Suite,
-    pub(crate) templates: Vec<Template>,
+    pub(crate) templates: Vec<Composed>,
 }
 
 /* === Enums === */
@@ -44,45 +56,32 @@ pub struct Suite {
 
 impl Suite {
     pub fn of<T>() -> Self {
-        let identifier = crate::authoring::code_name::<T>(true);
-        let label = crate::authoring::type_label::<T>();
         Self {
-            definition: exports::Suite {
-                metadata: Some(Metadata { identifier, label, ..Default::default() }),
-                ..Default::default()
-            },
+            id: crate::authoring::code_name::<T>(true),
+            label: crate::authoring::type_label::<T>(),
+            description: String::new(),
+            tags: Vec::new(),
+            parameter_groups: Vec::new(),
             templates: Vec::new(),
         }
     }
-    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Suite Metadata").identifier = identifier.into();
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Suite Metadata").label = label.into();
-        self
-    }
 
-    pub fn template(mut self, template: Template) -> Self {
-        self.templates.push(template);
-        self
-    }
-    pub(crate) fn bind(mut self) -> Self {
-        let identifier = &self.definition.metadata.as_ref().expect("Suite Metadata").identifier;
-        self.templates = self.templates.into_iter().map(|template| template.bind(identifier)).collect();
-        self
-    }
-    pub fn tag(mut self, tag: impl Into<String>) -> Self {
-        self.definition.tags.push(tag.into());
-        self
-    }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Suite Metadata").description = description.into();
-        self
-    }
-    pub fn parameter_group(mut self, group: Metadata) -> Self {
-        self.definition.parameter_groups.push(group);
-        self
+    pub(crate) fn bind(self) -> Bound {
+        let templates = self.templates.into_iter().map(|template| template.compose().bind(&self.id)).collect();
+        Bound {
+            definition: exports::Suite {
+                metadata: Some(Metadata {
+                    identifier: self.id,
+                    label: self.label,
+                    description: self.description,
+                    ..Default::default()
+                }),
+                tags: self.tags,
+                parameter_groups: self.parameter_groups,
+                ..Default::default()
+            },
+            templates,
+        }
     }
 }
 

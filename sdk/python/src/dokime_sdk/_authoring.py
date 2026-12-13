@@ -366,17 +366,13 @@ class Materialization:
         )
         self.bindings: dict[tuple[str, str], tuple[Callable[..., object], dict[str, object]]] = {}
 
-    def step(self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object) -> "Materialization":
-        return self._add("step", label, handler, identifier, arguments)
+    def step(self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object) -> None:
+        self._add("step", label, handler, identifier, arguments)
 
-    def criterion(
-        self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object
-    ) -> "Materialization":
-        return self._add("criterion", label, handler, identifier, arguments)
+    def criterion(self, label: str, handler: Callable[..., object], *, identifier: str | None = None, **arguments: object) -> None:
+        self._add("criterion", label, handler, identifier, arguments)
 
-    def _add(
-        self, kind: str, label: str, handler: Callable[..., object], identifier: str | None, arguments: dict[str, object]
-    ) -> "Materialization":
+    def _add(self, kind: str, label: str, handler: Callable[..., object], identifier: str | None, arguments: dict[str, object]) -> None:
         handler = getattr(handler, "__func__", handler)
         definitions = self.template.steps if kind == "step" else self.template.criteria
         definition = next((item for item in definitions if item.handler is handler), None)
@@ -395,7 +391,6 @@ class Materialization:
         if isinstance(definition, Step) and isinstance(value, StepMessage):
             value.repeatable = definition.repeatable
         self.bindings[kind, identity] = (handler, arguments)
-        return self
 
 
 # === Public Functions === #
