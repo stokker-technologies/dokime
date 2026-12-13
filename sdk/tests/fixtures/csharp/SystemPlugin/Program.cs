@@ -49,7 +49,7 @@ public sealed class CycleTestTemplate : TestTemplate
     columns.Value.AddRange(Enumerable.Repeat(1_152_921_504_606_847_975UL, checked((int)window.Count)));
     return Task.FromResult(columns);
   });
-  public override IReadOnlyList<Parameter> Parameters => [Dokime.Templates.Parameters.Number("limit", "Limit").WithDefault(85.0)];
+  public override IReadOnlyList<Parameter> Parameters => [new Dokime.Templates.Number("limit", "Limit") { Default = 85.0 }];
 
   public override Task InitializeAsync(Context context, CancellationToken cancellationToken = default) => context.LogAsync("Initialized", cancellationToken: cancellationToken);
 
@@ -86,7 +86,7 @@ public sealed class LoadTestTemplate : TestTemplate
 {
   public override string Label => "Thermal Load";
   public override IReadOnlyList<Parameter> Parameters =>
-      [Dokime.Templates.Parameters.Flag("burst", "Burst").WithDefault(false)];
+      [new Dokime.Templates.Flag("burst", "Burst") { Default = false }];
   public static readonly Dokime.Templates.Stream<Counter> Channel000 = Channel("channel_000");
   public static readonly Dokime.Templates.Stream<Counter> Channel001 = Channel("channel_001");
   public static readonly Dokime.Templates.Stream<Counter> Channel002 = Channel("channel_002");

@@ -62,10 +62,6 @@ struct Suite : templates::Declaration {
   std::vector<templates::Template> templates;
   Suite(std::string name, std::vector<templates::Template> templates, std::string label = {}, std::optional<std::string> identifier = {})
       : templates::Declaration(std::move(name), std::move(label), std::move(identifier)), templates(std::move(templates)) {}
-  Suite &template_value(templates::Template value) {
-    templates.push_back(std::move(value));
-    return *this;
-  }
   template <class T> static Suite from(std::string label = {}, std::optional<std::string> identifier = {}) {
     static_assert(std::is_base_of_v<Suite, T>, "Declare Suite: Derive the Author Class From dokime::Suite");
     Suite suite(templates::detail::type_name<T>(), {}, std::move(label), std::move(identifier));
@@ -73,27 +69,89 @@ struct Suite : templates::Declaration {
   }
 };
 
+class Plugin;
+using FailureMapper = std::function<std::optional<harmos::OperationError>(std::exception_ptr)>;
+// A Record Type the Plugin Writes Outside Any Template.
+struct PluginRecord {
+  template <class T> PluginRecord(templates::Record<T> record);
+
+private:
+  friend class Plugin;
+  std::function<void(Plugin &)> apply;
+};
+// An Operation the Plugin Serves.
+struct PluginOperation {
+  template <class Q, class R> PluginOperation(operations::OperationValue<Q, R> operation);
+
+private:
+  friend class Plugin;
+  std::function<void(Plugin &)> apply;
+};
+// A Settings Class the Plugin Reads; Name It With PluginSettings::of<T>().
+struct PluginSettings {
+  template <class T> static PluginSettings of();
+
+private:
+  friend class Plugin;
+  std::function<void(Plugin &)> apply;
+};
+// A Resource Class the Plugin Opens Once per Activation; Name It With PluginResource::of<T>().
+struct PluginResource {
+  template <class T> static PluginResource of();
+
+private:
+  friend class Plugin;
+  std::function<void(Plugin &)> apply;
+};
+// Everything a Plugin Declares Besides Its Identity.
+struct PluginContents {
+  std::vector<Suite> suites;
+  std::vector<Lane> lanes;
+  std::vector<PluginRecord> records;
+  std::vector<PluginOperation> operations;
+  std::vector<PluginSettings> settings;
+  std::vector<PluginResource> resources;
+  SecretsDeclarations secrets;
+  FailureMapper failure;
+};
+
 class Plugin {
 public:
-  Plugin(std::string identifier, std::string version, std::vector<Suite> suites = {});
-  Plugin &suite(Suite suite);
-  Plugin &lane(const Lane &lane) {
-    native_.lane(lane);
-    return *this;
-  }
-  Plugin &failure(std::function<std::optional<harmos::OperationError>(std::exception_ptr)> mapper) {
-    native_.failure_mapper(std::move(mapper));
-    return *this;
-  }
+  Plugin(std::string identifier, std::string version, PluginContents contents = {});
   virtual void initialize(operations::Context &) {}
   virtual void finalize(operations::Context &) {}
-  template <class T> Plugin &resource() {
+  PluginDescription describe() const;
+  virtual ~Plugin() {
+    if (plugin_ && plugin_->plugin == this)
+      plugin_->plugin = nullptr;
+  }
+  Plugin(Plugin &&other) noexcept;
+  Plugin(const Plugin &) = delete;
+  Plugin &operator=(const Plugin &) = delete;
+  template <class T> static Plugin from(std::string version, PluginContents contents = {}, std::optional<std::string> identifier = {}) {
+    static_assert(std::is_base_of_v<Plugin, T>, "Declare Plugin: Derive the Author Class From dokime::Plugin");
+    return Plugin(templates::build_identifier(templates::detail::type_name<T>(), std::move(identifier), {}, true), std::move(version),
+                  std::move(contents));
+  }
+  const std::string &identifier() const {
+    return identifier_;
+  }
+  void serve();
+
+private:
+  friend struct PluginRecord;
+  friend struct PluginOperation;
+  friend struct PluginSettings;
+  friend struct PluginResource;
+  friend class operations::Context;
+  harmos::Declarations declarations() const;
+  void suite(Suite suite);
+  template <class T> void resource() {
     static_assert(std::is_base_of_v<operations::Resource, T>, "Declare Resource: Derive From Resource");
     if (!plugin_->resources.emplace(typeid(T), std::make_shared<detail::ResourceEntry>()).second)
       throw std::invalid_argument("Declare Resources: List Each Class Once");
-    return *this;
   }
-  template <class T> Plugin &settings() {
+  template <class T> void settings() {
     static_assert(std::is_base_of_v<operations::Settings, T>, "Declare Settings: Derive From Settings");
     if (!plugin_->settings
              .emplace(typeid(T),
@@ -107,14 +165,12 @@ public:
       for (const auto &declaration : declarations)
         registrar.add(declaration);
     });
-    return *this;
   }
-  template <class Q, class R> Plugin &operation(const operations::OperationValue<Q, R> &operation) {
+  template <class Q, class R> void operation(const operations::OperationValue<Q, R> &operation) {
     Registrar registrar(native_);
     registrar.add(operation.native(plugin_));
-    return *this;
   }
-  template <class T> Plugin &record(templates::Record<T> record) {
+  template <class T> void record(templates::Record<T> record) {
     const auto identity = templates::build_identifier(record.name, record.identifier, identifier_);
     if (!plugin_->records.emplace(record.key, identity).second)
       throw std::invalid_argument("Declare Plugin Records: List Each Record Once");
@@ -125,29 +181,7 @@ public:
     native_.add([](harmos::plugin::Registrar &registrar) {
       registrar.add(harmos::plugin::Descriptor<decltype(templates::detail::payload_message<T>())>{});
     });
-    return *this;
   }
-  Plugin &secrets(SecretsDeclarations secrets);
-  PluginDescription describe() const;
-  virtual ~Plugin() {
-    if (plugin_ && plugin_->plugin == this)
-      plugin_->plugin = nullptr;
-  }
-  Plugin(Plugin &&other) noexcept;
-  Plugin(const Plugin &) = delete;
-  Plugin &operator=(const Plugin &) = delete;
-  template <class T> static Plugin from(std::string version, std::optional<std::string> identifier = {}) {
-    static_assert(std::is_base_of_v<Plugin, T>, "Declare Plugin: Derive the Author Class From dokime::Plugin");
-    return Plugin(templates::build_identifier(templates::detail::type_name<T>(), std::move(identifier), {}, true), std::move(version));
-  }
-  const std::string &identifier() const {
-    return identifier_;
-  }
-  void serve();
-
-private:
-  friend class operations::Context;
-  harmos::Declarations declarations() const;
   friend class Plugins;
   friend class Client;
   friend class RegisteredPlugin;
@@ -170,4 +204,28 @@ private:
   SecretsDeclarations secrets_;
   std::shared_ptr<templates::detail::Executions> executions_;
 };
+template <class T> PluginRecord::PluginRecord(templates::Record<T> record) {
+  apply = [record = std::move(record)](Plugin &plugin) {
+    plugin.record(record);
+  };
+}
+template <class Q, class R> PluginOperation::PluginOperation(operations::OperationValue<Q, R> operation) {
+  apply = [operation = std::move(operation)](Plugin &plugin) {
+    plugin.operation(operation);
+  };
+}
+template <class T> PluginSettings PluginSettings::of() {
+  PluginSettings value;
+  value.apply = [](Plugin &plugin) {
+    plugin.settings<T>();
+  };
+  return value;
+}
+template <class T> PluginResource PluginResource::of() {
+  PluginResource value;
+  value.apply = [](Plugin &plugin) {
+    plugin.resource<T>();
+  };
+  return value;
+}
 } // namespace dokime

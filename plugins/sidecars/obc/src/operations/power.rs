@@ -77,21 +77,25 @@ impl Manual {
 
     pub fn operations(&self) -> [Operation; 2] {
         let charger = self.charger.clone();
-        let read = Operation::new(READ, Visibility::Public, async move |_: &Context, _: DeviceRead| Ok(state(&charger)))
-            .description("Report Whether the Demonstration Charger Is Energized, Its RMS Voltage and Any Latched Fault.");
+        let read = Operation {
+            description: "Report Whether the Demonstration Charger Is Energized, Its RMS Voltage and Any Latched Fault.".into(),
+            ..Operation::new(READ, Visibility::Public, async move |_: &Context, _: DeviceRead| Ok(state(&charger)))
+        };
         let charger = self.charger.clone();
-        let set_power = Operation::new(SET_POWER, Visibility::Public, async move |_: &Context, request: DeviceSetPower| {
-            {
-                let mut device = charger.lock().unwrap_or_else(PoisonError::into_inner);
-                if request.enabled {
-                    device.start(0.0)?;
-                } else {
-                    device.stop();
+        let set_power = Operation {
+            description: "Energize or De-Energize the Demonstration Charger and Report Its Observed State.".into(),
+            ..Operation::new(SET_POWER, Visibility::Public, async move |_: &Context, request: DeviceSetPower| {
+                {
+                    let mut device = charger.lock().unwrap_or_else(PoisonError::into_inner);
+                    if request.enabled {
+                        device.start(0.0)?;
+                    } else {
+                        device.stop();
+                    }
                 }
-            }
-            Ok(state(&charger))
-        })
-        .description("Energize or De-Energize the Demonstration Charger and Report Its Observed State.");
+                Ok(state(&charger))
+            })
+        };
         [read, set_power]
     }
 }

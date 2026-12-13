@@ -13,14 +13,15 @@
 
 /* === Re-Exports === */
 
-pub use crate::capture::{Capture, CaptureStart};
+pub use crate::capture::{Capture, Interval};
 pub use crate::client::queries::{RecordRow, SampleRow};
 pub use crate::context::{Context, RecordsQuery};
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
-pub use crate::prompt::Prompt;
+pub use crate::operation::Handler;
+pub use crate::prompt::{Prompt, Question};
 pub use crate::record::Record;
-pub use crate::stream::{Observer, Sampling, Stream, WindowObserver};
-pub use crate::template::{Criterion, Step, Template};
+pub use crate::stream::{Observer, Producer, Sampling, Stream, WindowObserver};
+pub use crate::template::{Criterion, Materializer, Step, Template, TemplateParameters, TemplateRecord, TemplateStream};
 pub use crate::{CaptureGapReason, Source};
 
 /* === Imports === */

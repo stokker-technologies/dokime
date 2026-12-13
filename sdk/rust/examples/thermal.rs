@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::sync::Arc;
 use std::time::Duration;
 
 // Third Party Imports
@@ -182,63 +183,86 @@ fn main() -> Result<()> {
         sections: vec![evidence],
         ..Document::new("Thermal Report")
     };
-    let template = Template::of::<CycleTestTemplate>()
-        .label("Thermal Cycle")
-        .parameters(Parameters { limit: 85.0 })
-        .initialize(initialize)
-        .step(
-            Step::new("Ramp to Target", ramp)
-                .identifier("ramp")
-                .policy(OperationPolicy {
-                    retries: Some(RetryPolicy {
-                        total_attempts: 3,
-                        initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
-                        maximum: None,
-                        deterministic_jitter: false,
-                    }),
-                    ..Default::default()
-                })
-                .replay_safe(),
-        )
-        .step(Step::new("Hold", hold).identifier("hold"))
-        .criterion(Criterion::new("Temperature Within Limit", within_limit).identifier("within_limit"))
-        .cleanup(cleanup)
-        .uses_observer::<TemperatureObserver>()
-        .uses_observer::<CounterObserver>()
-        .document(report);
-    let mut load = Template::of::<LoadTestTemplate>()
-        .label("Thermal Load")
-        .parameters(LoadParameters { burst: false })
-        .initialize(async |ctx: &Context| ctx.progress(0, 1, "Hold").await)
-        .step(Step::new("Hold", load_hold).identifier("hold"))
-        .materialize(|mut case, parameters| {
+    let ramp = Step {
+        id: "ramp".into(),
+        policy: OperationPolicy {
+            retries: Some(RetryPolicy {
+                total_attempts: 3,
+                initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
+                maximum: None,
+                deterministic_jitter: false,
+            }),
+            ..Default::default()
+        },
+        replay_safe: true,
+        ..Step::new("Ramp to Target", ramp)
+    };
+    let template = Template {
+        label: "Thermal Cycle".into(),
+        parameters: TemplateParameters::of(Parameters { limit: 85.0 }),
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            ramp,
+            Step {
+                id: "hold".into(),
+                ..Step::new("Hold", hold)
+            },
+        ],
+        criteria: vec![Criterion {
+            id: "within_limit".into(),
+            ..Criterion::new("Temperature Within Limit", within_limit)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        streams: vec![TemplateStream::observer::<TemperatureObserver>(), TemplateStream::observer::<CounterObserver>()],
+        documents: vec![report.into()],
+        ..Template::of::<CycleTestTemplate>()
+    };
+    let channels: Vec<String> = (0..128).map(|index| format!("thermal.channel_{index:03}")).collect();
+    let load = Template {
+        label: "Thermal Load".into(),
+        parameters: TemplateParameters::of(LoadParameters { burst: false }),
+        initialize: Some(Handler::new(async |ctx: &Context| ctx.progress(0, 1, "Hold").await)),
+        steps: vec![Step {
+            id: "hold".into(),
+            ..Step::new("Hold", load_hold)
+        }],
+        materialize: Some(Arc::new(|mut case, parameters| {
             let burst = matches!(parameters.get("burst").and_then(|value| value.kind.as_ref()), Some(value::Kind::Boolean(true)));
             case.streams.retain(|stream| stream.ends_with(".burst") == burst);
             Ok(case)
-        });
-    let mut plugin = Plugin::of::<ThermalPlugin>("1.0.0").observer::<TemperatureObserver>().window_observer::<CounterObserver>();
-    for index in 0..128 {
-        let channel = format!("thermal.channel_{index:03}");
-        plugin = plugin.window_observer_as(&channel, format!("Channel {index:03}"), CounterObserver::default);
-        load = load.uses_stream(channel);
-    }
-    load = load.uses_observer::<Burst>();
-    let plugin = plugin
-        .window_observer::<Burst>()
-        .record(Record::<Door>::new("door", "Door Check"))
-        .operation(Operation::new("thermal.echo", Visibility::Public, echo))
-        .setting(SettingDeclaration {
-            minimum: None,
-            maximum: None,
-            name: "load_interval".into(),
-            title: "Load Interval".into(),
-            description: String::new(),
-            default: Some(SettingValue {
-                value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 0, nanos: 1_000_000 })),
-            }),
-            ..Default::default()
-        })
-        .suite(Suite::of::<ThermalSuite>().identifier("thermal.thermal").template(template).template(load));
+        })),
+        streams: channels.iter().map(TemplateStream::external).chain([TemplateStream::observer::<Burst>()]).collect(),
+        ..Template::of::<LoadTestTemplate>()
+    };
+    let observers = [PluginStream::observer::<TemperatureObserver>(), PluginStream::window_observer::<CounterObserver>()];
+    let channel_observers = channels
+        .iter()
+        .enumerate()
+        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Channel {index:03}"), CounterObserver::default));
+    let load_interval = SettingDeclaration {
+        minimum: None,
+        maximum: None,
+        name: "load_interval".into(),
+        title: "Load Interval".into(),
+        description: String::new(),
+        default: Some(SettingValue {
+            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 0, nanos: 1_000_000 })),
+        }),
+        ..Default::default()
+    };
+    let suite = Suite {
+        id: "thermal.thermal".into(),
+        templates: vec![template, load],
+        ..Suite::of::<ThermalSuite>()
+    };
+    let plugin = Plugin {
+        streams: observers.into_iter().chain(channel_observers).chain([PluginStream::window_observer::<Burst>()]).collect(),
+        records: vec![Record::<Door>::new("door", "Door Check").into()],
+        operations: vec![Operation::new("thermal.echo", Visibility::Public, echo)],
+        settings: vec![load_interval],
+        suites: vec![suite],
+        ..Plugin::of::<ThermalPlugin>("1.0.0")
+    };
     plugin.run()
 }
 

@@ -116,8 +116,12 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
                     ..Default::default()
                 }],
             };
-            let catalog =
-                Plugin::of::<()>("0.1.0").identifier("settings_fixture").setting(declarations.values[0].clone()).declarations()?;
+            let catalog = Plugin {
+                id: "settings_fixture".into(),
+                settings: vec![declarations.values[0].clone()],
+                ..Plugin::of::<()>("0.1.0")
+            }
+            .declarations()?;
             let provider = SettingsPlugin(InstanceGetResponse {
                 id: "settings_fixture".into(),
                 version: "0.1.0".into(),

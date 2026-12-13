@@ -43,7 +43,7 @@ use tonic::{Request, Response, Status, Streaming, transport::Server};
 
 // Local Imports
 use super::support;
-use dokime::templates::{Step, Stream, Template};
+use dokime::templates::{Step, Stream, Template, TemplateStream};
 use dokime::{Plugin, Suite, Termination, TestCase};
 use dokime_protocol::{
     model::origin,
@@ -188,17 +188,33 @@ async fn wait(_: &dokime::templates::Context) -> dokime::Result<()> {
 fn peer_stream_rows_decode_after_seal_and_bindings_release_after_cancellation() -> Result<(), Box<dyn Error>> {
     support::run(Box::pin(async {
         // Declare Two Independent Fixture Plugins.
-        let template =
-            Template::of::<()>().identifier("check").label("Check").uses_stream("peer_fixture.system").step(Step::new("Wait", wait));
-        let caller = Plugin::of::<()>("1.0.0")
-            .identifier("capture_fixture")
-            .suite(Suite::of::<()>().identifier("capture_fixture.capture").label("Capture").template(template))
-            .declarations()?;
-        let peer = Plugin::of::<()>("1.0.0")
-            .identifier("peer_fixture")
-            .stream(Stream::<Reading>::new("peer_fixture.system", "System"))
-            .stream(Stream::<Reading>::new("peer_fixture.unused", "Unused"))
-            .declarations()?;
+        let template = Template {
+            id: "check".into(),
+            label: "Check".into(),
+            streams: vec![TemplateStream::external("peer_fixture.system")],
+            steps: vec![Step::new("Wait", wait)],
+            ..Template::of::<()>()
+        };
+        let caller = Plugin {
+            id: "capture_fixture".into(),
+            suites: vec![Suite {
+                id: "capture_fixture.capture".into(),
+                label: "Capture".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
+        let peer = Plugin {
+            id: "peer_fixture".into(),
+            streams: vec![
+                Stream::<Reading>::new("peer_fixture.system", "System").into(),
+                Stream::<Reading>::new("peer_fixture.unused", "Unused").into(),
+            ],
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         let sampled = Arc::new(Notify::new());
         let entered = Arc::new(Notify::new());
         let proceed = Arc::new(Notify::new());

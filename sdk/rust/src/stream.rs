@@ -18,7 +18,7 @@
 // Standard Library Imports
 use std::future::Future;
 use std::sync::Arc;
-use std::{marker::PhantomData, time::Duration};
+use std::time::Duration;
 
 // Third Party Imports
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor};
@@ -40,18 +40,20 @@ use ::harmos::plugin::Publisher;
 
 /* === Type Aliases === */
 
-type Producer<T> = Box<dyn FnOnce(plugin::Stream<T>, Executions) -> plugin::Stream<T> + Send>;
 pub(crate) type Registration = Box<dyn FnOnce(plugin::Plugin, Executions, &str) -> Result<plugin::Plugin> + Send>;
 
 /* === Structs === */
 
 // An execution or plugin-wide stream with one protobuf message per sample.
+/// A typed plugin stream; compose it with `..Stream::new(identifier, label)`.
 pub struct Stream<T: Message> {
-    pub(crate) identifier: String,
-    description: String,
-    marker: PhantomData<fn() -> T>,
-    producer: Option<Producer<T>>,
+    pub identifier: String,
+    pub description: String,
+    pub producer: Option<Producer<T>>,
 }
+
+/// Publishes a stream's rows while it has a listener.
+pub struct Producer<T: Message>(Box<dyn FnOnce(plugin::Stream<T>, Executions) -> plugin::Stream<T> + Send>);
 
 // The Same Observer Instance, Retained for In-Process Sampling Without a Host.
 #[derive(Clone)]
@@ -141,7 +143,6 @@ impl<T: Message> Stream<T> {
         let identifier = identifier.into();
         Self {
             description: label.into(),
-            marker: PhantomData,
             identifier,
             producer: None,
         }
@@ -149,32 +150,30 @@ impl<T: Message> Stream<T> {
     pub fn identifier(&self) -> &str {
         &self.identifier
     }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.description = description.into();
-        self
-    }
-    pub fn publish_on<H>(mut self, handler: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context, Publisher<T>) -> Result<()> + Send + Sync + 'static,
-    {
-        self.producer = Some(Box::new(move |stream, executions| {
-            stream.publish_on(async move |transport: &plugin::Context, publisher| {
-                let context = Context::publication(transport, &executions)?;
-                handler(&context, publisher).await
-            })
-        }));
-        self
-    }
     pub(crate) fn registration(self) -> Registration {
         Box::new(move |plugin, executions, prefix| {
             let identifier = authoring::plugin_member(prefix, &self.identifier);
             let stream = plugin::Stream::new(identifier).description(self.description);
             let stream = match self.producer {
-                Some(producer) => producer(stream, executions),
+                Some(producer) => (producer.0)(stream, executions),
                 None => stream,
             };
             plugin.register(|registrar| registrar.register(stream))
         })
+    }
+}
+
+impl<T: Message> Producer<T> {
+    pub fn new<H>(handler: H) -> Self
+    where
+        H: for<'a> AsyncFn(&'a Context, Publisher<T>) -> Result<()> + Send + Sync + 'static,
+    {
+        Self(Box::new(move |stream, executions| {
+            stream.publish_on(async move |transport: &plugin::Context, publisher| {
+                let context = Context::publication(transport, &executions)?;
+                handler(&context, publisher).await
+            })
+        }))
     }
 }
 
@@ -338,8 +337,8 @@ mod tests {
 
     use super::{Observer, Sampling, WindowObserver};
     use crate::operations;
-    use crate::plugin::Window;
-    use crate::templates::{Context, Step, Template};
+    use crate::plugin::{PluginStream, Window};
+    use crate::templates::{Context, Step, Template, TemplateStream};
     use crate::testing::Harness;
     use crate::{Plugin, Result, Suite, card, data_expression, documents};
 
@@ -420,13 +419,28 @@ mod tests {
             let unused = ::harmos::plugin::Collection::operation(async |_, _| panic!("An Unobserved Collection Must Stay Idle"))
                 .stream(::harmos::plugin::Stream::<Reading>::new("observer.unused"))
                 .every(prost_types::Duration { seconds: 0, nanos: 1_000_000 });
-            let template = Template::of::<()>()
-                .identifier("sample")
-                .uses_observer::<SharedReading>()
-                .step(Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(3)).await).identifier("sample"));
-            let plugin = Plugin::of::<()>("1.0.0").identifier("observer").state(State { value: 23 }).collection(unused);
-            let plugin = if windowed { plugin.window_observer::<SharedWindow>() } else { plugin.observer::<SharedReading>() }
-                .suite(Suite::of::<()>().identifier("observer.capture").template(template));
+            let template = Template {
+                id: "sample".into(),
+                streams: vec![TemplateStream::observer::<SharedReading>()],
+                steps: vec![Step {
+                    id: "sample".into(),
+                    ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(3)).await)
+                }],
+                ..Template::of::<()>()
+            };
+            let observer =
+                if windowed { PluginStream::window_observer::<SharedWindow>() } else { PluginStream::observer::<SharedReading>() };
+            let plugin = Plugin {
+                id: "observer".into(),
+                state: crate::plugin::State::new(State { value: 23 }),
+                streams: vec![unused.into(), observer],
+                suites: vec![Suite {
+                    id: "observer.capture".into(),
+                    templates: vec![template],
+                    ..Suite::of::<()>()
+                }],
+                ..Plugin::of::<()>("1.0.0")
+            };
             let report = Harness::new(plugin, "observer.capture.sample").run().await?;
             assert!(report.failure().is_none(), "{report:?}");
             let samples = report.samples::<Reading>("observer.shared.reading")?;
@@ -453,12 +467,23 @@ mod tests {
             sections: vec![probe],
             ..documents::Document::new("Probe")
         };
-        let template = Template::of::<()>().identifier("probe").uses_observer::<HTTPProbeObserver>().document(document);
-        let declarations = Plugin::of::<()>("1.0.0")
-            .identifier("probe")
-            .observer::<HTTPProbeObserver>()
-            .suite(Suite::of::<()>().identifier("probe.probe").template(template))
-            .declarations()?;
+        let template = Template {
+            id: "probe".into(),
+            streams: vec![TemplateStream::observer::<HTTPProbeObserver>()],
+            documents: vec![document.into()],
+            ..Template::of::<()>()
+        };
+        let declarations = Plugin {
+            id: "probe".into(),
+            streams: vec![PluginStream::observer::<HTTPProbeObserver>()],
+            suites: vec![Suite {
+                id: "probe.probe".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         assert!(declarations.streams.iter().any(|stream| stream.id == "probe.http_probe_observer"));
         let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".Suites")).expect("Declared Suites");
         let suites = <crate::Suites as prost::Message>::decode(section.payload.as_slice()).expect("Suites");
@@ -468,9 +493,20 @@ mod tests {
         let Some(data_expression::Kind::Stream(reference)) = &plot.traces[0].y.as_ref().unwrap().kind else { panic!("Stream Field") };
         assert_eq!(reference.identifier, "probe.http_probe_observer");
         // Python Refuses a Template Selecting an Observer Its Plugin Does Not Declare.
-        let unregistered = Template::of::<()>().identifier("probe").uses_observer::<HTTPProbeObserver>();
-        let plugin =
-            Plugin::of::<()>("1.0.0").identifier("probe").suite(Suite::of::<()>().identifier("probe.probe").template(unregistered));
+        let unregistered = Template {
+            id: "probe".into(),
+            streams: vec![TemplateStream::observer::<HTTPProbeObserver>()],
+            ..Template::of::<()>()
+        };
+        let plugin = Plugin {
+            id: "probe".into(),
+            suites: vec![Suite {
+                id: "probe.probe".into(),
+                templates: vec![unregistered],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        };
         assert!(plugin.declarations().is_err());
         Ok(())
     }
@@ -480,14 +516,25 @@ mod tests {
         let collection = ::harmos::plugin::Collection::operation(async |_, _| Ok(()))
             .stream(::harmos::plugin::Stream::<Reading>::new("collector.native"))
             .every(prost_types::Duration { seconds: 0, nanos: 1_000_000 });
-        let template = Template::of::<()>()
-            .identifier("sample")
-            .uses_stream("collector.native")
-            .step(Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(1)).await).identifier("sample"));
-        let plugin = Plugin::of::<()>("1.0.0")
-            .identifier("collector")
-            .collection(collection)
-            .suite(Suite::of::<()>().identifier("collector.capture").template(template));
+        let template = Template {
+            id: "sample".into(),
+            streams: vec![TemplateStream::external("collector.native")],
+            steps: vec![Step {
+                id: "sample".into(),
+                ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(1)).await)
+            }],
+            ..Template::of::<()>()
+        };
+        let plugin = Plugin {
+            id: "collector".into(),
+            streams: vec![collection.into()],
+            suites: vec![Suite {
+                id: "collector.capture".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        };
         assert!(Harness::new(plugin, "collector.capture.sample").run().await.is_err());
     }
 }

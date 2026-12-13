@@ -33,8 +33,8 @@ bool ConfirmationTestTemplate::confirmed(Context &context) {
 }
 Template ConfirmationTestTemplate::definition() {
   auto value = Template::from<ConfirmationTestTemplate>();
-  value.step(Step::method<&ConfirmationTestTemplate::confirm>("Confirm"));
-  value.criterion(Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed"));
+  value.steps = {Step::method<&ConfirmationTestTemplate::confirm>("Confirm")};
+  value.criteria = {Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed")};
   return value;
 }
 } // namespace starter_project

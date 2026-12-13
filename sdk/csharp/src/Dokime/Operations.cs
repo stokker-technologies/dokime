@@ -20,6 +20,8 @@ public sealed class OperationAttribute(string identifier) : PolicyAttribute
 {
   public string Identifier { get; } = identifier;
   public Visibility Visibility { get; set; } = Visibility.Public;
+  /// <summary>The name of a lane listed in the plugin's lanes; empty runs the operation outside any lane.</summary>
+  public string Lane { get; set; } = "";
 }
 
 public sealed record SecretDeclaration(string Identifier, string Label, bool Required = true);
@@ -110,7 +112,7 @@ public sealed class BoundOperation<TRequest, TResponse>
 
 internal static class OperationRegistration
 {
-  internal static void Register(Plugins.Plugin plugin, Delegate handler)
+  internal static void Register(Plugins.Plugin plugin, Delegate handler, IReadOnlyList<Lane> lanes)
   {
     var method = handler.Method;
     var attribute = method.GetCustomAttribute<OperationAttribute>();
@@ -119,13 +121,15 @@ internal static class OperationRegistration
       && method.ReturnType.IsGenericType && method.ReturnType.GetGenericTypeDefinition() == typeof(Task<>);
     if (!valid || parameters.Length == 3 && parameters[2].ParameterType != typeof(CancellationToken))
       throw new ArgumentException("Declare Operation: List an Annotated Static Task<T> Handler Taking Context, Request and Optional CancellationToken");
+    var lane = attribute!.Lane.Length == 0 ? null : lanes.FirstOrDefault(item => item.Name == attribute.Lane)
+      ?? throw new ArgumentException($"Declare Operation {attribute.Identifier}: List Lane {attribute.Lane} on the Plugin");
     typeof(OperationRegistration).GetMethod(nameof(RegisterTyped), BindingFlags.Static | BindingFlags.NonPublic)!
-      .MakeGenericMethod(parameters[1].ParameterType, method.ReturnType.GenericTypeArguments[0]).Invoke(null, [plugin, handler, attribute]);
+      .MakeGenericMethod(parameters[1].ParameterType, method.ReturnType.GenericTypeArguments[0]).Invoke(null, [plugin, handler, attribute, lane]);
   }
 
-  private static void RegisterTyped<TRequest, TResponse>(Plugins.Plugin plugin, Delegate handler, OperationAttribute attribute)
+  private static void RegisterTyped<TRequest, TResponse>(Plugins.Plugin plugin, Delegate handler, OperationAttribute attribute, Lane? lane)
   {
-    var operation = new Operation<TRequest, TResponse>(attribute.Identifier, attribute.Visibility, attribute.Policy(), attribute.ReplaySafe);
+    var operation = new Operation<TRequest, TResponse>(attribute.Identifier, attribute.Visibility, attribute.Policy(), attribute.ReplaySafe, lane);
     if (handler.Method.GetParameters().Length == 3)
     {
       var body = handler.Method.CreateDelegate<Func<Context, TRequest, CancellationToken, Task<TResponse>>>();

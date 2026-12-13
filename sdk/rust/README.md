@@ -44,10 +44,12 @@ impl ConfirmationTestTemplate {
         Record::of(Self::confirmation, "Confirmation")
     }
     fn template() -> Template {
-        Template::of::<Self>()
-            .record(Self::confirmation())
-            .step(Step::new("Confirm", Self::confirm))
-            .criterion(Criterion::new("Confirmed", Self::confirmed))
+        Template {
+            records: vec![Self::confirmation().into()],
+            steps: vec![Step::new("Confirm", Self::confirm)],
+            criteria: vec![Criterion::new("Confirmed", Self::confirmed)],
+            ..Template::of::<Self>()
+        }
     }
     async fn confirm(ctx: &Context) -> Result<()> {
         let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;
@@ -58,16 +60,17 @@ impl ConfirmationTestTemplate {
         ctx.records(&Self::confirmation()).step(Self::confirm).last().await
     }
 }
-let plugin = Plugin::of::<ExamplePlugin>("0.1.0").suite(Suite::of::<CaptureSuite>().template(ConfirmationTestTemplate::template()));
+let suite = Suite { templates: vec![ConfirmationTestTemplate::template()], ..Suite::of::<CaptureSuite>() };
+let plugin = Plugin { suites: vec![suite], ..Plugin::of::<ExamplePlugin>("0.1.0") };
 ```
 
 This declares template `capture.confirmation`, step `capture.confirmation.confirm`,
 criterion `capture.confirmation.confirmed` and record `capture.confirmation.confirmation`.
 `Plugin::of::<T>`, `Suite::of::<T>()` and `Template::of::<T>()` derive identifiers and
 labels from marker names, removing `Plugin`, `Suite` and `TestTemplate` suffixes.
-`.identifier(...)` and `.label(...)` override them explicitly. Steps and criteria
-use their function names; anonymous handlers require an explicit identifier.
-Builders compose ordinary values and data alone uses derives.
+Set `id` and `label` in the struct literal to override them. Steps and criteria
+use their function names; anonymous handlers require an explicit `id`.
+Every declaration is a struct with public fields, composed by value; data alone uses derives.
 
 Operation handlers receive `dokime::operations::Context`; template handlers receive
 `dokime::templates::Context`. Both read plugin-owned state through `plugin::<T>()`.
@@ -79,9 +82,13 @@ Authors do not declare host requirements.
 Plugin lifecycle hooks use ordinary async operation contexts:
 
 ```rust
-Plugin::of::<ExamplePlugin>("0.1.0")
-    .initialize(async |ctx: &dokime::operations::Context| Ok(()))
-    .finalize(async |ctx: &dokime::operations::Context| Ok(()));
+use dokime::plugin::Lifecycle;
+
+Plugin {
+    initialize: Some(Lifecycle::new(async |ctx: &dokime::operations::Context| Ok(()))),
+    finalize: Some(Lifecycle::new(async |ctx: &dokime::operations::Context| Ok(()))),
+    ..Plugin::of::<ExamplePlugin>("0.1.0")
+};
 ```
 
 The SDK encodes protected `<plugin>.initialize` and `<plugin>.finalize` operations
@@ -136,8 +143,8 @@ impl Observer for TemperatureObserver {
     }
 }
 struct ExamplePlugin;
-let template = Template::of::<()>().identifier("soak").uses_observer::<TemperatureObserver>();
-let plugin = Plugin::of::<ExamplePlugin>("0.1.0").observer::<TemperatureObserver>();
+let template = Template { id: "soak".into(), streams: vec![TemplateStream::observer::<TemperatureObserver>()], ..Template::of::<()>() };
+let plugin = Plugin { streams: vec![PluginStream::observer::<TemperatureObserver>()], ..Plugin::of::<ExamplePlugin>("0.1.0") };
 ```
 
 Each sampling period starts a fresh instance from `Default` and calls `close` when
@@ -147,8 +154,8 @@ sampling stops. Identifiers derive from the type name by the Python rule
 execution gets a note when the observer fails and when it recovers, and sampling goes on;
 `const STRICT: bool = true` ends the execution at the first failed sample instead. Documents reference fields with
 `T::field("value")`. Many streams of one window observer type register with
-`window_observer_as(identifier, label, constructor)` and are selected with
-`uses_stream`. Observers sample with the operation context: `execution_id()` is
+`PluginStream::window_observer_as(identifier, label, constructor)` and are selected with
+`TemplateStream::external(identifier)`. Observers sample with the operation context: `execution_id()` is
 empty for an unscoped demand and `get::<T>()` reads what the execution stored.
 
 ## Values and Operations
@@ -163,7 +170,7 @@ use dokime::operations::{Context, Operation};
 struct ExamplePlugin;
 let echo = Operation::new("example.echo", Visibility::Public,
     async |_: &Context, request: String| Ok(request));
-let plugin = Plugin::of::<ExamplePlugin>("0.1.0").operation(echo);
+let plugin = Plugin { operations: vec![echo], ..Plugin::of::<ExamplePlugin>("0.1.0") };
 ```
 
 Declare structured questions with `dokime::templates::Prompt` on the template and
@@ -174,23 +181,23 @@ returns a typed value and refuses an empty result. `.step(handler)` or
 
 ## Operation Lanes
 
-`dokime::Lane` re-exports the library declaration. Create `let instrument = Lane::serial("instrument");`, assign it with `operation.lane(&instrument)`, and register it with `plugin.lane(instrument)`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Declaration validation rejects undeclared lane references.
+`dokime::Lane` re-exports the library declaration. Create `let instrument = Lane::serial("instrument");`, assign it with `Operation { lane: Some(instrument.clone()), .. }`, and list it in `Plugin { lanes: vec![instrument], .. }`. `Lane::concurrent("workers", 4)` bounds concurrency; `Lane::unbounded("independent")` is unbounded. Declaration validation rejects undeclared lane references.
 
 ## Activation Resources
 
 Implement `dokime::operations::Resource::open(&Context)` and optional `close(&self)`;
-register with `plugin.resource::<RemoteApi>()` and call `ctx.resource::<RemoteApi>().await?`.
+list it with `resources: vec![PluginResource::of::<RemoteApi>()]` and call `ctx.resource::<RemoteApi>().await?`.
 Resources open lazily once per activation and close in reverse opening order.
 
-`dokime::Error` and `Result<T>` are the library types. `plugin.failure(mapper)` maps
+`dokime::Error` and `Result<T>` are the library types. `Plugin { failure: Some(Arc::new(mapper)), .. }` maps
 application errors preserved by `Error::other(error)`; unmapped errors become Permanent
 with their text and operation identity. Read `error.action()` for the caller's next step.
-Declare shared records with `plugin.record(record)`; operation and template contexts
+Declare shared records with `Plugin { records: vec![record.into()], .. }`; operation and template contexts
 both expose `record(&record, value).await?`. Observer records fan out on the host.
 
 ## Collections and Durable Plugin State
 
-`Plugin::collection` registers the library `Collection` directly. Declare native
+`PluginStream::from(collection)` registers the library `Collection` directly. Declare native
 member streams, publish through `CollectionOutput`, select an `interval_setting`,
 and acquire/release resources through `on_start`/`on_stop`. The host owns demand,
 windows and timestamps. Bind a collection invocation to shared author state with
@@ -214,8 +221,8 @@ include. `.newest()` keeps the newest file of each include. Template handlers ca
 source into execution artifacts:
 `ctx.copy` copies it once, `ctx.stream` appends each file's new bytes to one growing
 artifact, and `ctx.mirror` adds a complete artifact for every new or changed file.
-Streams and mirrors pass every second unless
-`.interval(duration)` or `.interval_setting(name)`, a duration setting, says otherwise.
+Streams and mirrors take their pass interval as an argument: a `Duration`, or
+`Interval::Setting(name)` to read a plugin duration setting.
 `capture.stop().await?` from any later handler of the execution returns
 `CaptureResult { artifacts, gaps }`, where each `CaptureGap { path, offset, reason }`
 carries a `CaptureGapReason`. The execution's end stops every capture still running.
@@ -227,7 +234,7 @@ use dokime::templates::{Context, Source};
 
 async fn soak(ctx: &Context) -> Result<()> {
     ctx.copy(Source::plugin("/etc/device/config.toml"), "config.toml").await?;
-    let capture = ctx.stream(Source::plugin("/var/log/device").include("*.log"), "logs").interval(Duration::from_millis(500)).await?;
+    let capture = ctx.stream(Source::plugin("/var/log/device").include("*.log"), "logs", Duration::from_millis(500)).await?;
     ctx.sleep(Duration::from_secs(60)).await?;
     let result = capture.stop().await?;
     ctx.note(format!("Captured {} Logs With {} Gaps", result.artifacts.len(), result.gaps.len())).await?;
@@ -237,17 +244,17 @@ async fn soak(ctx: &Context) -> Result<()> {
 
 A `TextObserver` follows its `source()` and matches each complete line against the named
 regular expressions in `PATTERNS`. Each hit writes `LogMatch { pattern, file, line, groups }`
-to the `<observer>.match` record, `T::matches()`, which `text_observer::<T>()` declares,
+to the `<observer>.match` record, `T::matches()`, which `PluginStream::text_observer::<T>()` declares,
 with the named groups that took part. The sample row counts the hits. Lines decode as
 UTF-8 with invalid bytes replaced. A trailing partial line waits for its newline until it
 holds 1 MiB, then is emitted as a line. Override `sample(&mut self, ctx, lines)` to handle
 the `Line { path, text }` values yourself. A `BinaryObserver` registered with
-`binary_observer::<T>()` instead hands its `sample(&mut self, ctx, data)` the new `Bytes`
+`PluginStream::binary_observer::<T>()` instead hands its `sample(&mut self, ctx, data)` the new `Bytes`
 of its one file, a path without includes or `.newest()` of one include.
 
 ```rust
 use dokime::Plugin;
-use dokime::plugin::{Sampling, TextObserver};
+use dokime::plugin::{PluginStream, Sampling, TextObserver};
 use dokime::templates::Source;
 
 #[derive(Default)]
@@ -262,7 +269,7 @@ impl TextObserver for DeviceLog {
     }
 }
 struct DevicePlugin;
-let plugin = Plugin::of::<DevicePlugin>("0.1.0").text_observer::<DeviceLog>();
+let plugin = Plugin { streams: vec![PluginStream::text_observer::<DeviceLog>()], ..Plugin::of::<DevicePlugin>("0.1.0") };
 ```
 
 ### Limitations

@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 // Local Imports
 use dokime::operations::Context;
-use dokime::plugin::Plugin;
+use dokime::plugin::{Lifecycle, Plugin, State};
 use dokime::{Declarations, Result};
 
 /* === Constants === */
@@ -69,19 +69,24 @@ pub struct Host {
 /// Compose the Plugin-Wide Streams, Observers, Operations and Settings of Every Area.
 pub fn plugin() -> Result<Plugin> {
     let host = Arc::new(Host::default());
-    let mut plugin = Plugin::of::<Host>(env!("CARGO_PKG_VERSION")).identifier(IDENTIFIER).label("Host Telemetry").initialize(initialize);
-    for setting in settings::catalog() {
-        plugin = plugin.setting(setting);
-    }
-    let plugin = streams::system::catalog(plugin, host.clone())?;
-    let plugin = streams::network::catalog(plugin, host.clone())?;
-    let plugin = streams::cpu::catalog(plugin)?;
-    let plugin = streams::wifi::catalog(plugin, host.clone())?;
-    let plugin = streams::bluetooth::catalog(plugin, host.clone())?;
-    let plugin = controls::catalog(plugin)?;
-    let plugin = adapters::catalog(plugin)?;
-    let plugin = power::catalog(plugin)?;
-    Ok(plugin.state(host))
+    let (load, load_operations) = streams::cpu::catalog()?;
+    let streams = [
+        streams::system::catalog(host.clone())?,
+        streams::network::catalog(host.clone())?,
+        load,
+        streams::wifi::catalog(host.clone())?,
+        streams::bluetooth::catalog(host.clone())?,
+    ];
+    let operations = [load_operations, controls::catalog()?, adapters::catalog()?, power::catalog()?];
+    Ok(Plugin {
+        id: IDENTIFIER.into(),
+        initialize: Some(Lifecycle::new(initialize)),
+        settings: settings::catalog(),
+        streams: streams.into_iter().flatten().collect(),
+        operations: operations.into_iter().flatten().collect(),
+        state: State::new(host),
+        ..Plugin::of::<Host>(env!("CARGO_PKG_VERSION"))
+    })
 }
 
 /// The Frozen Catalog the Host Admits, Without Opening a Socket.

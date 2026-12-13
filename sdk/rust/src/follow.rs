@@ -356,6 +356,7 @@ fn poisoned() -> Error {
 mod tests {
     use super::{BinaryObserver, Bytes, LINE_LIMIT_BYTES, Lines, LogMatch, TextObserver};
     use crate::plugin::FollowedChunk;
+    use crate::plugin::PluginStream;
     use crate::templates::{Line, Sampling};
     use crate::{CaptureGapReason, Plugin, RecordContracts, Result, Source, operations};
 
@@ -449,7 +450,12 @@ mod tests {
 
     #[test]
     fn text_observers_declare_their_match_record_under_the_python_identity() -> Result<()> {
-        let declarations = Plugin::of::<()>("1.0.0").identifier("probe").text_observer::<HTTPErrorLogObserver>().declarations()?;
+        let declarations = Plugin {
+            id: "probe".into(),
+            streams: vec![PluginStream::text_observer::<HTTPErrorLogObserver>()],
+            ..Plugin::of::<()>("1.0.0")
+        }
+        .declarations()?;
         assert!(declarations.streams.iter().any(|stream| stream.id == "probe.http_error_log_observer"));
         let section = declarations.sections.iter().find(|section| section.r#type.ends_with(".RecordContracts")).expect("Records");
         let records = <RecordContracts as prost::Message>::decode(section.payload.as_slice()).expect("Record Contracts");
@@ -459,12 +465,28 @@ mod tests {
         assert_eq!(metadata.label, "HTTP Error Log Observer Match");
         assert_eq!(records.records[0].message, <LogMatch as ::harmos::Message>::name());
         // A Pattern That Does Not Compile Fails the Declaration.
-        assert!(Plugin::of::<()>("1.0.0").identifier("probe").text_observer::<BrokenObserver>().declarations().is_err());
+        assert!(
+            Plugin {
+                id: "probe".into(),
+                streams: vec![PluginStream::text_observer::<BrokenObserver>()],
+                ..Plugin::of::<()>("1.0.0")
+            }
+            .declarations()
+            .is_err()
+        );
         Ok(())
     }
 
     #[test]
     fn binary_observers_refuse_sources_that_can_select_several_files() {
-        assert!(Plugin::of::<()>("1.0.0").identifier("probe").binary_observer::<TraceObserver>().declarations().is_err());
+        assert!(
+            Plugin {
+                id: "probe".into(),
+                streams: vec![PluginStream::binary_observer::<TraceObserver>()],
+                ..Plugin::of::<()>("1.0.0")
+            }
+            .declarations()
+            .is_err()
+        );
     }
 }

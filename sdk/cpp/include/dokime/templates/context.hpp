@@ -43,6 +43,7 @@ class Context;
 struct Step;
 struct Criterion;
 struct Template;
+struct TemplateStream;
 
 struct HostRoot;
 enum class HostOperation;
@@ -163,6 +164,7 @@ private:
   friend struct Step;
   friend struct Criterion;
   friend struct Template;
+  friend struct TemplateStream;
   template <class T> friend struct Observer;
   template <class T, class C> friend struct WindowObserver;
   template <class T> std::shared_ptr<T> instance() {

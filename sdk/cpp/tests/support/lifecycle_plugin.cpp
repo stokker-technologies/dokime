@@ -19,8 +19,10 @@
 #include "dokime/plugin.hpp"
 
 using dokime::Plugin;
+using dokime::PluginResource;
+using dokime::PluginSettings;
 using dokime::Suite;
-using dokime::operations::Visibility;
+using dokime::operations::OperationValue;
 using dokime::templates::Template;
 using dokime::templates::TestTemplate;
 using std::runtime_error;
@@ -81,32 +83,32 @@ public:
   static Suite definition() {
     auto value = Suite::from<LifecycleSuite>();
     value.identifier = "lifecycle.lifecycle";
-    value.template_value(Template::from<FailedTestTemplate>());
+    value.templates = {Template::from<FailedTestTemplate>()};
     return value;
   }
 };
 class LifecyclePlugin : public Plugin {
 public:
-  LifecyclePlugin() : Plugin(Plugin::from<LifecyclePlugin>("1.0.0")) {
-    suite(LifecycleSuite::definition());
-    resource<RemoteApi>();
-    resource<Transport>();
-    settings<ConnectionSettings>();
-    operation(dokime::operations::operation<string, string>("lifecycle.snapshot", Visibility::Public,
-                                                            [](dokime::operations::Context &context, string) {
-                                                              return context.settings<ConnectionSettings>().api_address;
-                                                            }));
-    operation(
-        dokime::operations::operation<bool, bool>("lifecycle.cleaned", Visibility::Public, [](dokime::operations::Context &context, bool) {
-          const auto &plugin = context.plugin<LifecyclePlugin>();
-          return plugin.cleanups == 1 && plugin.initializations == 1 && plugin.finalizations == 0;
-        }));
-    operation(dokime::operations::operation<bool, bool>(
-        "lifecycle.finalized", Visibility::Public, [](dokime::operations::Context &context, bool) {
-          const auto &plugin = context.plugin<LifecyclePlugin>();
-          return plugin.cleanups == 1 && plugin.initializations == 1 && plugin.finalizations == 1 && plugin.api->closes == 1 &&
-                 plugin.api->transport->closed;
-        }));
+  LifecyclePlugin()
+      : Plugin(Plugin::from<LifecyclePlugin>(
+            "1.0.0", {.suites = {LifecycleSuite::definition()},
+                      .operations = {snapshot(), check("lifecycle.cleaned", false), check("lifecycle.finalized", true)},
+                      .settings = {PluginSettings::of<ConnectionSettings>()},
+                      .resources = {PluginResource::of<RemoteApi>(), PluginResource::of<Transport>()}})) {}
+  static OperationValue<string, string> snapshot() {
+    return {.identifier = "lifecycle.snapshot", .handler = [](dokime::operations::Context &context, string) {
+              return context.settings<ConnectionSettings>().api_address;
+            }};
+  }
+  // Each Check Reports Whether the Plugin Ran One Activation's Lifecycle, Through Finalize When Asked.
+  static OperationValue<bool, bool> check(string identifier, bool finalized) {
+    return {.identifier = std::move(identifier), .handler = [finalized](dokime::operations::Context &context, bool) {
+              const auto &plugin = context.plugin<LifecyclePlugin>();
+              const bool active = plugin.cleanups == 1 && plugin.initializations == 1;
+              if (!finalized)
+                return active && plugin.finalizations == 0;
+              return active && plugin.finalizations == 1 && plugin.api->closes == 1 && plugin.api->transport->closed;
+            }};
   }
   void initialize(dokime::operations::Context &context) override {
     if (&context.plugin<LifecyclePlugin>() != this)

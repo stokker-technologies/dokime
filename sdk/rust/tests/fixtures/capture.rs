@@ -25,7 +25,7 @@ use std::{env, time::Duration};
 
 // Local Imports
 use dokime::prelude::*;
-use dokime::templates::{Capture, CaptureResult, Context, Source};
+use dokime::templates::{Capture, CaptureResult, Context, Interval, Source};
 use dokime::{SettingDeclaration, SettingValue, setting_value};
 
 /* === Constants === */
@@ -88,25 +88,41 @@ impl TextObserver for DeviceLogObserver {
 /* === Private Functions === */
 
 fn main() -> Result<()> {
-    let template = |identifier: &str, label: &str| {
-        Template::of::<()>().identifier(identifier).label(label).record(captured()).parameters(Device {
+    let template = |id: &str, label: &str, steps: Vec<Step>, streams: Vec<TemplateStream>| Template {
+        id: id.into(),
+        label: label.into(),
+        records: vec![captured().into()],
+        parameters: TemplateParameters::of(Device {
             root: String::new(),
             reports: String::new(),
-        })
+        }),
+        steps,
+        streams,
+        ..Template::of::<()>()
     };
-    let copy = template("copy", "Copy Device Files").step(Step::new("Copy", copy));
-    let window = template("window", "Stream a Device Window")
-        .step(Step::new("Start", stream))
-        .step(Step::new("Produce", produce))
-        .step(Step::new("Stop", stop));
-    let unstopped =
-        template("unstopped", "Leave a Stream to the Execution's End").step(Step::new("Start", stream)).step(Step::new("Produce", produce));
-    let mirror = template("mirror", "Mirror the Newest Report")
-        .step(Step::new("Start", mirror))
-        .step(Step::new("Rewrite", rewrite))
-        .step(Step::new("Stop", stop));
-    let watch = template("watch", "Watch the Device Log").uses_observer::<DeviceLogObserver>().step(Step::new("Watch", watch));
-    let ssh = template("ssh", "Copy Over SSH").step(Step::new("Copy", ssh));
+    let templates = vec![
+        template("copy", "Copy Device Files", vec![Step::new("Copy", copy)], vec![]),
+        template(
+            "window",
+            "Stream a Device Window",
+            vec![Step::new("Start", stream), Step::new("Produce", produce), Step::new("Stop", stop)],
+            vec![],
+        ),
+        template(
+            "unstopped",
+            "Leave a Stream to the Execution's End",
+            vec![Step::new("Start", stream), Step::new("Produce", produce)],
+            vec![],
+        ),
+        template(
+            "mirror",
+            "Mirror the Newest Report",
+            vec![Step::new("Start", mirror), Step::new("Rewrite", rewrite), Step::new("Stop", stop)],
+            vec![],
+        ),
+        template("watch", "Watch the Device Log", vec![Step::new("Watch", watch)], vec![TemplateStream::observer::<DeviceLogObserver>()]),
+        template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
+    ];
     let interval = SettingDeclaration {
         name: "capture_interval".into(),
         title: "Capture Interval".into(),
@@ -115,13 +131,20 @@ fn main() -> Result<()> {
         }),
         ..Default::default()
     };
-    let suite = Suite::of::<()>().identifier("capture.capture").label("Capture");
-    Plugin::of::<()>("1.0.0")
-        .identifier("capture")
-        .setting(interval)
-        .text_observer::<DeviceLogObserver>()
-        .suite(suite.template(copy).template(window).template(unstopped).template(mirror).template(watch).template(ssh))
-        .run()
+    let suite = Suite {
+        id: "capture.capture".into(),
+        label: "Capture".into(),
+        templates,
+        ..Suite::of::<()>()
+    };
+    Plugin {
+        id: "capture".into(),
+        settings: vec![interval],
+        streams: vec![PluginStream::text_observer::<DeviceLogObserver>()],
+        suites: vec![suite],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .run()
 }
 
 fn captured() -> Record<Captured> {
@@ -151,7 +174,7 @@ async fn ssh(ctx: &Context) -> Result<()> {
 
 async fn stream(ctx: &Context) -> Result<()> {
     let device = ctx.parameters::<Device>()?;
-    let capture = ctx.stream(Source::plugin(&device.root).include("*.log"), "window").interval_setting("capture_interval").await?;
+    let capture = ctx.stream(Source::plugin(&device.root).include("*.log"), "window", Interval::Setting("capture_interval".into())).await?;
     ctx.set(capture);
     Ok(())
 }
@@ -167,7 +190,7 @@ async fn produce(ctx: &Context) -> Result<()> {
 async fn mirror(ctx: &Context) -> Result<()> {
     // Only the Initial Pass and the Final Pass at Stop Run Within the Hour.
     let device = ctx.parameters::<Device>()?;
-    let capture = ctx.mirror(Source::plugin(&device.reports).include("*.txt").newest(), "mirror").interval(Duration::from_secs(3600)).await?;
+    let capture = ctx.mirror(Source::plugin(&device.reports).include("*.txt").newest(), "mirror", Duration::from_secs(3600)).await?;
     ctx.set(capture);
     Ok(())
 }

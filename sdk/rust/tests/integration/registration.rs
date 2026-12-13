@@ -37,9 +37,13 @@ use tonic::{Code, Request, Response, Status, transport::Server};
 use super::support::{TestResult, plugin::binary};
 use dokime::Plugin;
 use dokime::client::{ConnectionSettings, PluginRegisterOptions, connect_with};
-use dokime_protocol::host::plugins_server::{Plugins, PluginsServer};
 use dokime_protocol::host::PluginsCreateRequest;
-use harmos_protocol::host::{PluginEntry, PluginState, PluginsCreateResponse, PluginsDeleteRequest, PluginsDeleteResponse, PluginsGetRequest, PluginsGetResponse, PluginsListRequest, PluginsListResponse, PluginsReplaceRequest, PluginsReplaceResponse, PluginsRestartRequest, PluginsRestartResponse, PluginsSetRequest, PluginsSetResponse, PluginsWatchRequest, PluginsWatchResponse};
+use dokime_protocol::host::plugins_server::{Plugins, PluginsServer};
+use harmos_protocol::host::{
+    PluginEntry, PluginState, PluginsCreateResponse, PluginsDeleteRequest, PluginsDeleteResponse, PluginsGetRequest, PluginsGetResponse,
+    PluginsListRequest, PluginsListResponse, PluginsReplaceRequest, PluginsReplaceResponse, PluginsRestartRequest, PluginsRestartResponse,
+    PluginsSetRequest, PluginsSetResponse, PluginsWatchRequest, PluginsWatchResponse,
+};
 
 /* === Constants === */
 
@@ -156,7 +160,10 @@ fn sdk_version() -> TestResult<String> {
 }
 
 fn plugin() -> Plugin {
-    Plugin::of::<()>("1.0.0").identifier("registered")
+    Plugin {
+        id: "registered".into(),
+        ..Plugin::of::<()>("1.0.0")
+    }
 }
 
 /* === Tests === */

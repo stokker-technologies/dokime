@@ -25,16 +25,16 @@ use crate::device::{Bench, Power};
 use crate::records::charger;
 use crate::settings;
 use crate::streams::measurement::{self, MeasurementObserver, SAMPLES, charging};
-use crate::suites::{self, parameters, read_supply, supply, timing};
+use crate::suites::{self, read_supply, supply, timing};
 use dokime::documents::{
     Bar, BoxPlot, Contour, Document, FrequencySeries, Grid, GridChart, Histogram, Pie, Records, Section, TimeSeries, Trace, Trajectory, Xy,
 };
 use dokime::operations;
-use dokime::plugin::{Criterion, Observer, Prompt, Record, Sampling, Step, Template};
+use dokime::plugin::{Criterion, Handler, Observer, Prompt, Record, Sampling, Step, Template, TemplateStream};
 use dokime::templates::Context;
 use dokime::{
-    ContourRender, DataExpression, GridAxisEntry, PlotStyle, PromptArchetype, Reduction, ReferenceBand, ReferenceLine, Result, Value,
-    XyInterval, data_expression, value,
+    ContourRender, DataExpression, GridAxisEntry, PlotStyle, PromptAction, PromptArchetype, Reduction, ReferenceBand, ReferenceLine,
+    Result, Value, XyInterval, data_expression, value,
 };
 
 /* === Constants === */
@@ -117,24 +117,39 @@ pub fn contracts() -> Record<PlotConfirmation> {
     Record::new("confirmation_record", "Plot Inputs Confirmed")
 }
 pub fn prompt() -> Prompt {
-    Prompt::new("confirm", "Confirm Plot Inputs", "Do the Signal Maps and Traces Look Plausible?")
-        .archetype(PromptArchetype::Confirmation)
-        .action("yes", "Yes")
-        .action("no", "No")
+    Prompt {
+        archetype: PromptArchetype::Confirmation,
+        actions: vec![PromptAction::new("yes", "Yes"), PromptAction::new("no", "No")],
+        ..Prompt::new("confirm", "Confirm Plot Inputs", "Do the Signal Maps and Traces Look Plausible?")
+    }
 }
 pub fn template() -> Template {
-    let template = parameters(Template::of::<()>().identifier("plots").label("Plot Families"), supply());
-    let template = charger::catalog(template).record(contracts()).prompt(prompt());
-    measurement::catalog(
-        parameters(template, timing("Capture Duration", 0.25))
-            .initialize(initialize)
-            .step(Step::new("Capture Plot Inputs", capture).identifier("capture"))
-            .step(Step::new("Confirm Plot Inputs", confirmation).identifier("confirmation"))
-            .criterion(Criterion::new("Plot Inputs Captured", captured).identifier("captured"))
-            .cleanup(cleanup)
-            .uses_observer::<SurveyObserver>()
-            .document(document()),
-    )
+    Template {
+        id: "plots".into(),
+        label: "Plot Families".into(),
+        parameters: supply().into_iter().chain(timing("Capture Duration", 0.25)).collect(),
+        records: charger::catalog().into_iter().chain([contracts().into()]).collect(),
+        prompts: vec![prompt()],
+        streams: vec![measurement::catalog(), TemplateStream::observer::<SurveyObserver>()],
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "capture".into(),
+                ..Step::new("Capture Plot Inputs", capture)
+            },
+            Step {
+                id: "confirmation".into(),
+                ..Step::new("Confirm Plot Inputs", confirmation)
+            },
+        ],
+        criteria: vec![Criterion {
+            id: "captured".into(),
+            ..Criterion::new("Plot Inputs Captured", captured)
+        }],
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![document().into()],
+        ..Template::of::<()>()
+    }
 }
 async fn initialize(ctx: &Context) -> Result<()> {
     ctx.set(Scan { point: Mutex::new(0) });

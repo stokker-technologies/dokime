@@ -385,10 +385,10 @@ impl Fixture {
 /* === Public Functions === */
 
 pub fn serve() -> Result<()> {
-    let template = Template::of::<()>()
-        .identifier("capture")
-        .label("Pipeline Capture")
-        .initialize(async |context: &Context| {
+    let template = Template {
+        id: "capture".into(),
+        label: "Pipeline Capture".into(),
+        initialize: Some(Handler::new(async |context: &Context| {
             context.set(History::default());
             let address = env::var("DOKIME_DESKTOP_BENCH_CONTROL")
                 .map_err(|error| Error::Invalid(format!("Connect Benchmark Producer Control: {error}")))?;
@@ -397,31 +397,41 @@ pub fn serve() -> Result<()> {
                 .map_err(|error| Error::Invalid(format!("Connect Benchmark Producer Control: {error}")))?;
             context.set(PublicationControl(Mutex::new(BufReader::new(stream))));
             Ok(())
-        })
-        .step(Step::new("Capture", publish))
-        .uses_observer::<SamplesObserver>()
-        .document(document(30))
-        .document(document(100));
-    Plugin::of::<()>("1.0.0")
-        .identifier("desktop.benchmark")
-        .observer::<SamplesObserver>()
-        .setting(SettingDeclaration {
-            minimum: None,
-            maximum: None,
-            choices: Vec::new(),
-            required: false,
-            name: "sample_interval".into(),
-            title: "Sample Interval".into(),
-            description: "Canonical sample cadence for the three-day history".into(),
-            default: Some(SettingValue {
-                value: Some(setting_value::Value::Duration(prost_types::Duration {
-                    seconds: sample_ns() / 1_000_000_000,
-                    nanos: (sample_ns() % 1_000_000_000) as i32,
-                })),
-            }),
-        })
-        .suite(Suite::of::<()>().identifier("desktop.benchmark.pipeline").label("Pipeline Bench").template(template))
-        .run()
+        })),
+        steps: vec![Step::new("Capture", publish)],
+        streams: vec![TemplateStream::observer::<SamplesObserver>()],
+        documents: vec![document(30), document(100)],
+        ..Template::of::<()>()
+    };
+    let interval = SettingDeclaration {
+        minimum: None,
+        maximum: None,
+        choices: Vec::new(),
+        required: false,
+        name: "sample_interval".into(),
+        title: "Sample Interval".into(),
+        description: "Canonical sample cadence for the three-day history".into(),
+        default: Some(SettingValue {
+            value: Some(setting_value::Value::Duration(prost_types::Duration {
+                seconds: sample_ns() / 1_000_000_000,
+                nanos: (sample_ns() % 1_000_000_000) as i32,
+            })),
+        }),
+    };
+    let suite = Suite {
+        id: "desktop.benchmark.pipeline".into(),
+        label: "Pipeline Bench".into(),
+        templates: vec![template],
+        ..Suite::of::<()>()
+    };
+    Plugin {
+        id: "desktop.benchmark".into(),
+        streams: vec![PluginStream::observer::<SamplesObserver>()],
+        settings: vec![interval],
+        suites: vec![suite],
+        ..Plugin::of::<()>("1.0.0")
+    }
+    .run()
 }
 
 pub fn rows() -> usize {
