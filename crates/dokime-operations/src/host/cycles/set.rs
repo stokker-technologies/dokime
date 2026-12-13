@@ -80,6 +80,13 @@ pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<Cycl
         if value.label.trim().is_empty() {
             return Err(Error::Invalid("Set Cycle: Supply a Nonempty Label".into()));
         }
+        let mut changes = Vec::new();
+        if cycle.metadata.as_ref().is_none_or(|metadata| metadata.label != value.label) {
+            changes.push(crate::host::sync::ledger::Change::cycle_label(&request.name, &value.label));
+        }
+        if cycle.archived != value.archived {
+            changes.push(crate::host::sync::ledger::Change::cycle_archived(&request.name, value.archived));
+        }
         cycle.metadata.get_or_insert_default().label = value.label.clone();
         cycle.archived = value.archived;
         cycle.continue_automatically = value.continue_automatically;
@@ -94,6 +101,7 @@ pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<Cycl
         cycle.status = if value.paused { CycleStatus::Paused } else { CycleStatus::Ready } as i32;
         // The Receipt Covers the Write Itself; a Retry Answers With the Current Position, at or Past It.
         let receipt = super::stored::save(context, &cycle).await?;
+        crate::host::sync::ledger::record(context, changes).await?;
         context.host.signal_change();
         Ok(CyclesSetResponse {
             revision: crate::host::paging::bytes(&value),

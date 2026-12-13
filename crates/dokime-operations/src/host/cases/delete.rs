@@ -47,6 +47,7 @@ pub async fn handle(context: &Context, request: CasesDeleteRequest) -> Result<Ca
         let _guard = context.administration.lock().await;
         crate::host::execution_state::cycle(context, &request.parent).await?;
         let receipt = super::storage::delete(context, &request.parent, &request.name, &request.request_id).await?;
+        crate::host::sync::ledger::record(context, [crate::host::sync::ledger::Change::case_deleted(&request.name)]).await?;
         context.host.signal_change();
         Ok(CasesDeleteResponse { receipt: Some(receipt) })
     })

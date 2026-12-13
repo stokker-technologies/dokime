@@ -63,6 +63,15 @@ pub async fn handle(context: &Context, request: ExecutionsSetRequest) -> Result<
             return Err(Error::Invalid("Set Execution: Supply a Nonempty Label".into()));
         }
         context.host.store().set_execution_presentation(&request.name, Some(&value.label), Some(value.archived))?;
+        let before = previous.value.as_ref();
+        let mut changes = Vec::new();
+        if before.is_none_or(|before| before.label != value.label) {
+            changes.push(crate::host::sync::ledger::Change::execution_label(&request.name, &value.label));
+        }
+        if before.is_none_or(|before| before.archived != value.archived) {
+            changes.push(crate::host::sync::ledger::Change::execution_archived(&request.name, value.archived));
+        }
+        crate::host::sync::ledger::record(context, changes).await?;
         if previous.value.as_ref().is_some_and(|previous| previous.paused != value.paused) {
             context.host.control_execution(&request.name, if value.paused { RunAction::Pause } else { RunAction::Resume })?;
         }
