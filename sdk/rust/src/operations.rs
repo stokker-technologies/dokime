@@ -106,6 +106,12 @@ impl Context {
     pub async fn secret(&self, identifier: &str) -> Result<Vec<u8>> {
         self.inner.secret(identifier).await
     }
+    pub async fn save_secret(&self, identifier: &str, value: &str) -> Result<()> {
+        self.inner.save_secret(identifier, value).await
+    }
+    pub async fn delete_secret(&self, identifier: &str) -> Result<()> {
+        self.inner.delete_secret(identifier).await
+    }
     pub async fn record<T: Payload>(&self, record: &Record<T>, value: T) -> Result<u64> {
         self.inner.record(record, value).await
     }

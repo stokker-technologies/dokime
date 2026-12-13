@@ -51,6 +51,7 @@ use dokime_operations::host::evidence::notes;
 use dokime_operations::host::executions::import;
 use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
+use dokime_operations::host::plugins::pages;
 use dokime_operations::host::settings;
 use dokime_operations::host::{cycles, executions};
 use dokime_packaging::bundle;
@@ -59,6 +60,7 @@ use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, Not
 use dokime_protocol::host::evidence::{NotesGetRequest, NotesGetResponse, annotation_owner_owner};
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
+use dokime_protocol::host::plugins::{PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse};
 use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
 use dokime_protocol::host::{
     EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
@@ -534,6 +536,15 @@ impl Host {
         };
         executions::set::handle(&*self.context("Edit Execution")?, request).await?;
         Ok(())
+    }
+    /// The Settings Page a Plugin Composes, With Each Section's Status Line, as the App Reads It.
+    pub async fn plugin_page(&self, name: &str) -> Result<PagesGetResponse> {
+        Ok(pages::get::handle(&*self.context("Read Plugin Page")?, PagesGetRequest { name: name.into() }).await?)
+    }
+    /// Press a Button on a Plugin's Page as a Tester Would.
+    pub async fn act_on_plugin_page(&self, name: &str, action: &str) -> Result<PagesActResponse> {
+        let request = PagesActRequest { name: name.into(), action: action.into() };
+        Ok(pages::act::handle(&*self.context("Run Plugin Action")?, request).await?)
     }
     /// Whether and How This Host Syncs, as Its Runtime Overview Reports It.
     pub fn sync_status(&self) -> Result<SyncStatus> {

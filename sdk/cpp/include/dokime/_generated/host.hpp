@@ -33,6 +33,8 @@ enum class HostOperation {
   FilesDelete,
   PromptsCreate,
   SecretsGet,
+  SecretsSet,
+  SecretsDelete,
   InvocationsGet,
   InvocationsCancel,
   InvocationsWatch,
@@ -186,6 +188,14 @@ struct HostSecretsGetOptions {
   std::optional<::harmos::ReadCut> at;
   std::optional<::harmos::OperationPolicy> policy;
 };
+struct HostSecretsSetOptions {
+  std::optional<std::string> request_id;
+  std::optional<::harmos::OperationPolicy> policy;
+};
+struct HostSecretsDeleteOptions {
+  std::optional<std::string> request_id;
+  std::optional<::harmos::OperationPolicy> policy;
+};
 struct HostInvocationsGetOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
@@ -224,6 +234,10 @@ struct HostSecretsResource {
   Context context;
   HostSecretsResource(Context context_value) : context(context_value) {}
   ::dokime::SecretsGetResponse get(const std::string &name, HostSecretsGetOptions options = {});
+  ::dokime::SecretsSetResponse set(const std::string &name, const ::dokime::SecretWritable &value, const std::string &expected_revision,
+                                   HostSecretsSetOptions options = {});
+  ::dokime::SecretsDeleteResponse delete_(const std::vector<std::string> &names, const std::string &expected_revision,
+                                          HostSecretsDeleteOptions options = {});
 };
 struct HostPromptsResource {
   Context context;

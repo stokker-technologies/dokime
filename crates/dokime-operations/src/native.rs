@@ -72,6 +72,9 @@ macro_rules! unary {
     (@context plugin, $execution:ident, $id:expr) => {
         crate::native::plugin_context(&$execution, $id).map_err(failure)
     };
+    (@context caller, $execution:ident, $id:expr) => {
+        crate::native::caller_context(&$execution, $id).map_err(failure)
+    };
     (@context owner, $execution:ident, $id:expr) => {
         crate::native::owner_context(&$execution, $id).map_err(failure)
     };
@@ -83,6 +86,9 @@ macro_rules! unary {
     };
     (@call context, $context:ident, $request:ident) => {
         Box::pin(super::handle(&$context, $request)).await.map_err(failure)
+    };
+    (@call caller, $context:ident, $request:ident) => {
+        Box::pin(super::handle(&$context.0, $context.1.as_deref(), $request)).await.map_err(failure)
     };
     (@call owner, $context:ident, $request:ident) => {
         Box::pin(super::handle(&$context.0, &$context.1, $request)).await.map_err(failure)
@@ -188,6 +194,15 @@ pub fn owner_context(execution: &ExecutionContext, action: &str) -> Result<(Cont
     let binding = execution.resource::<Binding>().map_err(|source| Error::Unavailable(format!("{action}: {source}")))?;
     let context = binding.context().ok_or_else(|| Error::Unavailable(format!("{action}: Assemble the Host Context")))?;
     Ok((context.as_ref().clone(), plugin))
+}
+
+/// The Host Context and the Calling Plugin, If a Plugin Calls; a Plugin Is Admitted Inside or Outside an Execution.
+pub fn caller_context(execution: &ExecutionContext, action: &str) -> Result<(Context, Option<String>)> {
+    if execution.resource::<CallingPlugin>().is_ok() {
+        let (context, plugin) = owner_context(execution, action)?;
+        return Ok((context, Some(plugin)));
+    }
+    Ok((context(execution, action)?, None))
 }
 
 pub fn failure(source: Error) -> ServingError {
@@ -300,6 +315,8 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::plots::settings::get::Operation>, settings.read_timeout),
         (factory::<host::plots::settings::set::Operation>, settings.mutation_timeout),
         (factory::<host::plots::snapshots::list::Operation>, settings.read_timeout),
+        (factory::<host::plugins::pages::act::Operation>, settings.mutation_timeout),
+        (factory::<host::plugins::pages::get::Operation>, settings.read_timeout),
         (factory::<host::plugins::secrets::list::Operation>, settings.read_timeout),
         (factory::<host::prompt_definitions::get::Operation>, settings.read_timeout),
         (factory::<host::prompt_definitions::list::Operation>, settings.read_timeout),

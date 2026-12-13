@@ -106,7 +106,15 @@ from dokime_sdk._generated.proto.host.v1.files_pb2 import (
     FilesWatchResponse,
 )
 from dokime_sdk._generated.proto.host.v1.prompts_pb2 import PromptsCreateRequest, PromptsCreateResponse
-from dokime_sdk._generated.proto.host.v1.secrets_pb2 import SecretsGetRequest, SecretsGetResponse
+from dokime_sdk._generated.proto.host.v1.secrets_pb2 import (
+    SecretsDeleteRequest,
+    SecretsDeleteResponse,
+    SecretsGetRequest,
+    SecretsGetResponse,
+    SecretsSetRequest,
+    SecretsSetResponse,
+    SecretWritable,
+)
 from dokime_sdk._generated.proto.model.v1.documents_pb2 import Card, Section
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import ArtifactScope, EvidenceScope, Severity, Window
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import ExecutionProgressValue
@@ -150,6 +158,8 @@ class HostOperation(Enum):
     FILES_DELETE = "dokime.host.v1.Files/Delete"
     PROMPTS_CREATE = "dokime.host.v1.Prompts/Create"
     SECRETS_GET = "dokime.host.v1.Secrets/Get"
+    SECRETS_SET = "dokime.host.v1.Secrets/Set"
+    SECRETS_DELETE = "dokime.host.v1.Secrets/Delete"
     INVOCATIONS_GET = "harmos.plugin.v1.Invocations/Get"
     INVOCATIONS_CANCEL = "harmos.plugin.v1.Invocations/Cancel"
     INVOCATIONS_WATCH = "harmos.plugin.v1.Invocations/Watch"
@@ -268,6 +278,10 @@ _PROMPTS_CREATE = Operation(
     HostOperation.PROMPTS_CREATE.value, PromptsCreateRequest, PromptsCreateResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
 _SECRETS_GET = Operation(HostOperation.SECRETS_GET.value, SecretsGetRequest, SecretsGetResponse, visibility=VISIBILITY_PUBLIC, watch=False)
+_SECRETS_SET = Operation(HostOperation.SECRETS_SET.value, SecretsSetRequest, SecretsSetResponse, visibility=VISIBILITY_PUBLIC, watch=False)
+_SECRETS_DELETE = Operation(
+    HostOperation.SECRETS_DELETE.value, SecretsDeleteRequest, SecretsDeleteResponse, visibility=VISIBILITY_PUBLIC, watch=False
+)
 _INVOCATIONS_GET = Operation(
     HostOperation.INVOCATIONS_GET.value, InvocationsGetRequest, InvocationsGetResponse, visibility=VISIBILITY_PUBLIC, watch=False
 )
@@ -367,6 +381,10 @@ def host_requirement(operation: HostOperation) -> Operation[Message, Message]:
             return cast(Operation[Message, Message], _PROMPTS_CREATE)
         case HostOperation.SECRETS_GET:
             return cast(Operation[Message, Message], _SECRETS_GET)
+        case HostOperation.SECRETS_SET:
+            return cast(Operation[Message, Message], _SECRETS_SET)
+        case HostOperation.SECRETS_DELETE:
+            return cast(Operation[Message, Message], _SECRETS_DELETE)
         case HostOperation.INVOCATIONS_GET:
             return cast(Operation[Message, Message], _INVOCATIONS_GET)
         case HostOperation.INVOCATIONS_CANCEL:
@@ -915,6 +933,30 @@ class HostSecretsResource:
     async def get(self, name: str, *, at: ReadCut | None = None, policy: OperationPolicy | None = None) -> SecretsGetResponse:
         request = SecretsGetRequest(name=name, at=at)
         response = await self._context._call(_SECRETS_GET, request, policy=policy)
+        return response
+
+    async def set(
+        self,
+        name: str,
+        value: SecretWritable,
+        expected_revision: bytes,
+        *,
+        request_id: str | None = None,
+        policy: OperationPolicy | None = None,
+    ) -> SecretsSetResponse:
+        request = SecretsSetRequest(
+            name=name, value=value, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
+        )
+        response = await self._context._call(_SECRETS_SET, request, policy=policy)
+        return response
+
+    async def delete(
+        self, names: list[str], expected_revision: bytes, *, request_id: str | None = None, policy: OperationPolicy | None = None
+    ) -> SecretsDeleteResponse:
+        request = SecretsDeleteRequest(
+            names=names, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
+        )
+        response = await self._context._call(_SECRETS_DELETE, request, policy=policy)
         return response
 
 

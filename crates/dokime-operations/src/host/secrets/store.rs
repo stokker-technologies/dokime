@@ -190,6 +190,12 @@ pub(crate) async fn perform(context: &Context, action: Action) -> Result<Reply> 
     .map_err(|cause| Error::Unavailable(format!("Operate Secret Storage: Join Its Publication: {cause}")))?
 }
 
+/// The Catalog Generation a Write Must Name; Plugins, Which Never See Revisions, Write Against the Current One.
+pub(crate) fn generation(store: &Store) -> Result<Vec<u8>> {
+    let catalog: Catalog = store.administration("secrets")?.unwrap_or_default();
+    Ok(catalog.generation.to_be_bytes().to_vec())
+}
+
 pub(crate) fn availability(store: &Store, identifier: &str) -> Result<bool> {
     let catalog: Catalog = store.administration("secrets")?.unwrap_or_default();
     Ok(catalog.entries.iter().any(|slot| slot.metadata.as_ref().is_some_and(|metadata| metadata.identifier == identifier)))

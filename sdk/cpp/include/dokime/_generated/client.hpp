@@ -368,6 +368,12 @@ struct PlotsSettingsSetOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
+struct PluginsPagesGetOptions {
+  std::shared_ptr<grpc::ClientContext> context;
+};
+struct PluginsPagesActOptions {
+  std::shared_ptr<grpc::ClientContext> context;
+};
 struct PluginsSecretsListOptions {
   std::optional<std::string> name;
   std::optional<::harmos::ReadCut> at;
@@ -1422,6 +1428,36 @@ struct PlotsSnapshotsResource {
             }};
   }
 };
+struct PluginsPagesResource {
+  std::shared_ptr<grpc::Channel> channel;
+  explicit PluginsPagesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
+  ::dokime::client::PagesGetResponse get(const std::string &name, client::PluginsPagesGetOptions options = {}) {
+    detail::packages::dokime::host::plugins::PagesGetRequest request;
+    request.set_name(name);
+    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
+    detail::packages::dokime::host::plugins::PagesGetResponse response;
+    const auto status = detail::packages::dokime::host::plugins::Pages::NewStub(channel)->Get(context.get(), request, &response);
+    if (!status.ok()) {
+      throw ::dokime::detail::rpc_error("plugins.pages.get", status, *context);
+    }
+    return response;
+  }
+  ::dokime::PluginActionReply act(const std::string &name, const std::string &action, client::PluginsPagesActOptions options = {}) {
+    detail::packages::dokime::host::plugins::PagesActRequest request;
+    request.set_name(name);
+    request.set_action(action);
+    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
+    detail::packages::dokime::host::plugins::PagesActResponse response;
+    const auto status = detail::packages::dokime::host::plugins::Pages::NewStub(channel)->Act(context.get(), request, &response);
+    if (!status.ok()) {
+      throw ::dokime::detail::rpc_error("plugins.pages.act", status, *context);
+    }
+    if (!response.has_reply()) {
+      throw std::runtime_error("Read plugins.pages.act: Missing Payload");
+    }
+    return std::move(*response.mutable_reply());
+  }
+};
 struct PluginsSecretsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PluginsSecretsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
@@ -2350,9 +2386,11 @@ struct PlotsResource {
 };
 struct PluginsResource {
   std::shared_ptr<grpc::Channel> channel;
+  PluginsPagesResource pages;
   PluginsSecretsResource secrets;
   PluginsSettingsResource settings;
-  explicit PluginsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection), secrets(connection), settings(connection) {}
+  explicit PluginsResource(std::shared_ptr<grpc::Channel> connection)
+      : channel(connection), pages(connection), secrets(connection), settings(connection) {}
   ::harmos::host::v1::PluginsGetResponse get(const std::string &name, client::PluginsGetOptions options = {}) {
     detail::packages::harmos::host::PluginsGetRequest request;
     request.set_name(name);
@@ -2698,8 +2736,8 @@ struct SecretsResource {
     }
     return response;
   }
-  ::dokime::client::SecretsSetResponse set(const std::string &name, const ::dokime::SecretWritable &value,
-                                           const std::string &expected_revision, client::SecretsSetOptions options = {}) {
+  ::dokime::SecretsSetResponse set(const std::string &name, const ::dokime::SecretWritable &value, const std::string &expected_revision,
+                                   client::SecretsSetOptions options = {}) {
     detail::packages::dokime::host::SecretsSetRequest request;
     request.set_name(name);
     *request.mutable_value() = value;
@@ -2746,8 +2784,8 @@ struct SecretsResource {
               return response;
             }};
   }
-  ::dokime::client::SecretsDeleteResponse delete_(const std::vector<std::string> &names, const std::string &expected_revision,
-                                                  client::SecretsDeleteOptions options = {}) {
+  ::dokime::SecretsDeleteResponse delete_(const std::vector<std::string> &names, const std::string &expected_revision,
+                                          client::SecretsDeleteOptions options = {}) {
     detail::packages::dokime::host::SecretsDeleteRequest request;
     request.mutable_names()->Assign(names.begin(), names.end());
     request.set_expected_revision(expected_revision);
