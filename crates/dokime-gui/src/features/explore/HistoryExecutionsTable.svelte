@@ -3,6 +3,7 @@
   import { DropdownMenu } from "bits-ui";
   import { Eye } from "lucide-svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
+  import RanByPills from "../../components/RanByPills.svelte";
   import { titleCaseIdentifier } from "../../components/start-cycle-form-model";
   import SortableTableHeader from "../../components/ui/SortableTableHeader.svelte";
   import TablePanel from "../../components/ui/TablePanel.svelte";
@@ -76,7 +77,10 @@
   {#each executions as { entry, title, status } (entry.metadata.execution_id)}
     <tr data-row-id={entry.metadata.execution_id} class="h-(--list-row-height)">
       <td class="px-4">
-        <span data-execution-id={entry.metadata.execution_id}>{title}</span>
+        <span class="flex items-center gap-2">
+          <span data-execution-id={entry.metadata.execution_id}>{title}</span>
+          <RanByPills operator={entry.metadata.operator} machine={entry.metadata.machine} />
+        </span>
       </td>
       <td class="px-2">{status}</td>
       <td class="px-4">

@@ -64,13 +64,13 @@ use dokime_protocol::host::evidence::{NotesGetRequest, NotesGetResponse, annotat
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::plugins::{PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse};
+use dokime_protocol::host::{ApplicationSettings, SettingsGetRequest, SettingsSetRequest, SyncSettings, WorkstationSettings};
 use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
 use dokime_protocol::host::{
     EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
     PromptsCreateRequest, PromptsCreateResponse, evidence_subject,
 };
 use dokime_protocol::host::{ExecutionWritable, ExecutionsGetRequest, ExecutionsGetResponse, ExecutionsSetRequest};
-use dokime_protocol::host::{SettingsGetRequest, SettingsSetRequest, SyncSettings};
 use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
 
@@ -468,10 +468,17 @@ impl Host {
     }
     /// Sync Through the Shared Store `sync.plugin` Offers, or Stop Syncing When It Is Empty.
     pub async fn configure_sync(&self, sync: SyncSettings) -> Result<()> {
-        let context = self.context("Configure Sync")?;
+        self.edit_settings("Configure Sync", |value| value.sync = Some(sync)).await
+    }
+    /// Name the Operator and Machine Recorded on the Executions This Host Runs.
+    pub async fn configure_workstation(&self, workstation: WorkstationSettings) -> Result<()> {
+        self.edit_settings("Name the Workstation", |value| value.workstation = Some(workstation)).await
+    }
+    async fn edit_settings(&self, action: &str, edit: impl FnOnce(&mut ApplicationSettings)) -> Result<()> {
+        let context = self.context(action)?;
         let current = settings::get::handle(&context, SettingsGetRequest { at: None }).await?;
-        let mut value = current.value.ok_or_else(|| Error::Invalid("Configure Sync: Restore the Saved Settings".into()))?;
-        value.sync = Some(sync);
+        let mut value = current.value.ok_or_else(|| Error::Invalid(format!("{action}: Restore the Saved Settings")))?;
+        edit(&mut value);
         let request = SettingsSetRequest {
             value: Some(value),
             expected_revision: current.revision,

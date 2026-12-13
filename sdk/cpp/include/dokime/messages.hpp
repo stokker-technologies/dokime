@@ -954,6 +954,7 @@ using ::dokime::detail::payloads::client::THEME_MODE_LIGHT;
 using ::dokime::detail::payloads::client::THEME_MODE_SYSTEM;
 using ::dokime::detail::payloads::client::THEME_MODE_UNSPECIFIED;
 using ::dokime::detail::payloads::client::ThemeMode;
+using ::dokime::detail::payloads::client::WorkstationSettings;
 namespace host {
 using ::dokime::detail::payloads::client::host::StatusGetResponse;
 }

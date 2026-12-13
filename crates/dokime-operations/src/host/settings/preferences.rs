@@ -32,6 +32,7 @@ use dokime_protocol::host::SettingsGetResponse;
 use dokime_protocol::host::SyncSettings;
 use dokime_protocol::host::TelemetryPreferences;
 use dokime_protocol::host::ThemeMode;
+use dokime_protocol::host::WorkstationSettings;
 use dokime_protocol::model::Downsample;
 use harmos_protocol::model::ReadCut;
 use std::time::Duration;
@@ -78,6 +79,7 @@ pub(crate) fn initial() -> SettingsGetResponse {
                 plugin: String::new(),
                 interval_ms: 60_000,
             }),
+            workstation: Some(WorkstationSettings::default()),
         }),
         resolved_at: None,
     }
@@ -89,11 +91,22 @@ pub(crate) async fn read(context: &Context, at: Option<ReadCut>) -> Result<Setti
     let mut value = ApplicationSettings::decode(snapshot.payload.as_slice())?;
     // Settings Saved Before Sync Existed Start With Its Defaults.
     value.sync = value.sync.or(initial.sync);
+    value.workstation = value.workstation.or(initial.workstation);
     Ok(SettingsGetResponse {
         value: Some(value),
         revision: snapshot.revision,
         resolved_at: snapshot.resolved_at,
     })
+}
+
+/// Who Runs Executions Here and on Which Machine, as Display Names: the Saved Names, Else the Signed-In User and the Computer Name.
+pub async fn workstation(context: &Context) -> Result<(String, String)> {
+    let saved = read(context, None).await?.value.and_then(|value| value.workstation).unwrap_or_default();
+    let named = |name: String| Some(name.trim().to_owned()).filter(|name| !name.is_empty());
+    let user = || ["USERNAME", "USER"].into_iter().find_map(|name| std::env::var(name).ok().and_then(named));
+    let operator = named(saved.operator).or_else(user).unwrap_or_else(|| "Operator".into());
+    let machine = named(saved.machine).unwrap_or_else(|| context.host.identity().display_name);
+    Ok((operator, machine))
 }
 
 pub(crate) fn validate(settings: &ApplicationSettings) -> Result<()> {
@@ -122,6 +135,11 @@ pub(crate) fn validate(settings: &ApplicationSettings) -> Result<()> {
     duration(telemetry.interval_ms)?;
     let sync = settings.sync.as_ref().ok_or_else(|| invalid("Supply Sync Settings"))?;
     duration(sync.interval_ms)?;
+    if let Some(workstation) = &settings.workstation
+        && (workstation.operator.chars().count() > 80 || workstation.machine.chars().count() > 80)
+    {
+        return Err(invalid("Keep the Operator and Machine Names Under 80 Characters"));
+    }
     if settings.listener.is_some() {
         return Err(invalid("Configure the Listener Through Access.Listener.Set"));
     }

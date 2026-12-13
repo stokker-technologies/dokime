@@ -142,13 +142,15 @@ class ApplicationSettings(_message.Message, metaclass=GeneratedProtocolMessageTy
     TELEMETRY_FIELD_NUMBER: _ClassVar[int]
     LISTENER_FIELD_NUMBER: _ClassVar[int]
     SYNC_FIELD_NUMBER: _ClassVar[int]
+    WORKSTATION_FIELD_NUMBER: _ClassVar[int]
     appearance: ApplicationAppearance
     report: ReportDefaults
     client: ClientPreferences
     telemetry: TelemetryPreferences
     listener: RemoteListenerSettings
     sync: SyncSettings
-    def __init__(self, appearance: _Optional[_Union[ApplicationAppearance, _Mapping]] = ..., report: _Optional[_Union[ReportDefaults, _Mapping]] = ..., client: _Optional[_Union[ClientPreferences, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryPreferences, _Mapping]] = ..., listener: _Optional[_Union[RemoteListenerSettings, _Mapping]] = ..., sync: _Optional[_Union[SyncSettings, _Mapping]] = ...) -> None: ...
+    workstation: WorkstationSettings
+    def __init__(self, appearance: _Optional[_Union[ApplicationAppearance, _Mapping]] = ..., report: _Optional[_Union[ReportDefaults, _Mapping]] = ..., client: _Optional[_Union[ClientPreferences, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryPreferences, _Mapping]] = ..., listener: _Optional[_Union[RemoteListenerSettings, _Mapping]] = ..., sync: _Optional[_Union[SyncSettings, _Mapping]] = ..., workstation: _Optional[_Union[WorkstationSettings, _Mapping]] = ...) -> None: ...
 
 @final
 class BootstrapPaths(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -386,3 +388,12 @@ class TelemetryPreferences(_message.Message, metaclass=GeneratedProtocolMessageT
     INTERVAL_MS_FIELD_NUMBER: _ClassVar[int]
     interval_ms: int
     def __init__(self, interval_ms: _Optional[int] = ...) -> None: ...
+
+@final
+class WorkstationSettings(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    OPERATOR_FIELD_NUMBER: _ClassVar[int]
+    MACHINE_FIELD_NUMBER: _ClassVar[int]
+    operator: str
+    machine: str
+    def __init__(self, operator: _Optional[str] = ..., machine: _Optional[str] = ...) -> None: ...

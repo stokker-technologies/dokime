@@ -395,6 +395,9 @@ message ExecutionSummary {
   bool archived = 4;
   .dokime.host.v1.ExecutionState state = 5;
   .dokime.host.v1.ExecutionOutcome outcome = 6;
+  // Display names of who ran the execution and on which machine, recorded where it ran and kept by every synced copy.
+  string operator = 8;
+  string machine = 9;
 }
 
 // MaterializedParameter value owned by this resource.

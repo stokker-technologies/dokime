@@ -195,6 +195,8 @@ function mapBrowseEntry(execution: Wire<ExecutionDetail>): ExecutionBrowseEntry 
       template_id: execution.admittedTemplate?.identifier ?? null,
       suite_label: execution.admittedSuite?.label ?? null,
       title: execution.admittedTemplate?.label || summary.executionId,
+      operator: summary.operator,
+      machine: summary.machine,
       status: executionStatusLabel(summary.state, execution.outcome, !!execution.startedAt),
       started_at: timestampIso(execution.startedAt),
       finished_at: timestampIso(execution.finishedAt),

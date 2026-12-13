@@ -77,8 +77,9 @@ message ImportSource {
 // Provenance value owned by this resource.
 // The host that ran and sealed an execution this host imported; absent for executions run here.
 message Provenance {
+  reserved 2;
+  reserved "host_label";
   string host = 1;
-  string host_label = 2;
   // The seal the running host computed; the local seal covers this host's stored copy.
   bytes seal = 3;
   .google.protobuf.Timestamp imported_at = 4;

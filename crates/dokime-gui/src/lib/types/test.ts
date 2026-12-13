@@ -306,8 +306,9 @@ export type TestExecution = {
   case_id: string;
   template_id: string;
   attempt_index: number;
-  /** The host that ran an execution imported from another tester, by its display name. */
-  ran_on?: string | null;
+  /** Display names of who ran the execution and on which machine, the same on every tester's Dokime. */
+  operator?: string;
+  machine?: string;
   invalidation?: ExecutionInvalidation | null;
   status:
     | "planned"

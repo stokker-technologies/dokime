@@ -58,7 +58,7 @@ const value = create(type, { revision: Buffer.from([7]), value: {
   appearance: { themeMode: 1, density: 2 }, report: { plotDownsample: 4, plotPoints: 1537 },
   client: { connectTimeoutMs: 4321n, requestTimeoutMs: 8765n }, telemetry: { intervalMs: 321n },
   listener: { enabled: true, certificateNames: ["fixture.local"] },
-  sync: { plugin: "", intervalMs: 60000n },
+  sync: { plugin: "", intervalMs: 60000n }, workstation: {},
 }});
 writeFileSync(process.argv[1], toBinary(type, value));
 """,
