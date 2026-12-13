@@ -18,6 +18,8 @@ use std::io::{Cursor, Read, Write};
 use std::num::NonZeroUsize;
 
 // Third Party Imports
+use arrow_array::{Array, StructArray, TimestampNanosecondArray, UInt64Array};
+
 use prost::Message;
 use sha2::{Digest, Sha256};
 use zip::write::SimpleFileOptions;
@@ -108,6 +110,28 @@ fn telemetry(archive: &[u8]) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     zip.by_name("telemetry/readings.arrow")?.read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Every Exported Sample's Sequence, Source Time and Payload, Whatever Batches Hold Them.
+fn samples(archive: &[u8]) -> Result<Vec<(u64, i64, String)>> {
+    let reader = arrow_ipc::reader::FileReader::try_new(Cursor::new(telemetry(archive)?), None)?;
+    let mut rows = Vec::new();
+    for batch in reader {
+        let batch = batch?;
+        let metadata =
+            batch.column_by_name("_storage").and_then(|column| column.as_any().downcast_ref::<StructArray>()).expect("sample metadata");
+        let sequences =
+            metadata.column_by_name("sequence").and_then(|column| column.as_any().downcast_ref::<UInt64Array>()).expect("sequences");
+        let times = metadata
+            .column_by_name("source_time")
+            .and_then(|column| column.as_any().downcast_ref::<TimestampNanosecondArray>())
+            .expect("times");
+        let payload = batch.column_by_name("payload").expect("payload");
+        for row in 0..batch.num_rows() {
+            rows.push((sequences.value(row), times.value(row), format!("{:?}", payload.slice(row, 1))));
+        }
+    }
+    Ok(rows)
 }
 
 /* === Tests === */
@@ -294,5 +318,36 @@ async fn interrupted_imports_are_discarded_and_import_again() -> Result<()> {
 
     // Only an Interrupted Import Can Be Discarded
     assert!(matches!(target.discard_import("execution"), Err(Error::Invalid(_))));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn long_sample_streams_import_in_few_writes() -> Result<()> {
+    // A Stream Recorded in Many Small Chunks Exports Them as Many Small Batches
+    let first = tempfile::tempdir()?;
+    let (source, _source_attached) = Store::open_attached(first.path()).await?;
+    source.create(&fixture::execution())?;
+    source.open_stream("execution", "readings")?;
+    for chunk in fixture::samples(20_000).chunks(1000) {
+        source.append_samples("execution", chunk).await?;
+    }
+    source.close_streams("execution")?;
+    let outcome = ExecutionOutcome {
+        attribution: Some(execution_outcome::Attribution::NotEvaluated(UnevaluatedOutcome::default())),
+    };
+    source.close("execution", Termination::Completed, outcome).await?;
+    source.seal("execution", prost_types::Timestamp { seconds: 42, nanos: 0 })?;
+    let mut archive = Vec::new();
+    source.write_execution_archive("execution", &mut archive, content()?)?;
+
+    // Importing Gathers Them Into Long Runs, Well Within the Store's Mutation Receipts
+    let second = tempfile::tempdir()?;
+    let (target, _target_attached) = Store::open_attached(second.path()).await?;
+    target.import_execution(Cursor::new(&archive), prost_types::Timestamp { seconds: 50, nanos: 0 }).await?;
+    let mut exported = Vec::new();
+    target.write_execution_archive("execution", &mut exported, content()?)?;
+    let (copied, recorded) = (samples(&exported)?, samples(&archive)?);
+    assert_eq!(recorded.len(), 20_000);
+    assert_eq!(copied, recorded);
     Ok(())
 }

@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::io::{Read, Seek, Write};
 
 // Third Party Imports
-use arrow_array::{Array, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array};
+use arrow_array::{Array, ArrayRef, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array};
 use arrow_ipc::reader::FileReader;
 use prost::Message;
 use prost_types::Timestamp;
@@ -36,6 +36,9 @@ use dokime_protocol::model::{Provenance, Termination};
 
 /* === Constants === */
 
+/// The Most Samples One Import Run Gathers Before Storage Admits It.
+const IMPORT_RUN_ROWS: usize = 64 * 1024;
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -50,6 +53,14 @@ pub struct Imported<R> {
     pub artifacts: Vec<ImportedArtifact>,
     pub notes: Vec<OperatorNote>,
     archive: ZipArchive<R>,
+}
+
+/// Consecutive Samples Gathered Across Exported Batches, Admitted Together.
+#[derive(Default)]
+struct Run {
+    first: u64,
+    times: Vec<i64>,
+    values: Vec<ArrayRef>,
 }
 
 /// An Imported Artifact's Stored Record and Its File's Member, With the Length and SHA-256 Its Manifest Lists.
@@ -127,9 +138,11 @@ impl Store {
         for stream in &native.streams {
             let bytes = member(&mut archive, &manifest, &stream.member)?;
             let reader = FileReader::try_new(std::io::Cursor::new(bytes), None)?;
+            let mut run = Run::default();
             for batch in reader {
-                self.import_batch(&identifier, &stream.name, &batch?).await?;
+                self.import_batch(&identifier, &stream.name, &batch?, &mut run).await?;
             }
+            self.admit_run(&identifier, &stream.name, &mut run).await?;
         }
         self.close_streams(&identifier)?;
         self.close(&identifier, termination, outcome).await?;
@@ -162,8 +175,11 @@ impl Store {
         Ok(self.reader()?.query_row("SELECT EXISTS(SELECT 1 FROM deletions WHERE execution=?1)", [execution], |row| row.get(0))?)
     }
 
-    /// Admit One Exported Batch, Each Run of Consecutive Sequences Under Its Original Numbers and Source Times.
-    async fn import_batch(&self, execution: &str, stream: &str, batch: &RecordBatch) -> Result<()> {
+    /// Gather One Exported Batch Into the Run of Consecutive Sequences, Admitting the Run at a Gap or Once It Fills.
+    ///
+    /// Exports hold small stored chunks, so admitting each batch on its own would cost one storage mutation, and one
+    /// flush wait, per few dozen samples.
+    async fn import_batch(&self, execution: &str, stream: &str, batch: &RecordBatch, run: &mut Run) -> Result<()> {
         let metadata = batch
             .column_by_name("_storage")
             .and_then(|column| column.as_any().downcast_ref::<StructArray>())
@@ -183,10 +199,28 @@ impl Store {
             while end < batch.num_rows() && sequences.value(end) == sequences.value(end - 1) + 1 {
                 end += 1;
             }
-            let run = (start..end).map(|row| if times.is_null(row) { 0 } else { times.value(row) }).collect::<Vec<_>>();
-            self.append_values(execution, stream, sequences.value(start), &run, &payload.slice(start, end - start)).await?;
+            if run.first + run.times.len() as u64 != sequences.value(start) || run.times.len() >= IMPORT_RUN_ROWS {
+                self.admit_run(execution, stream, run).await?;
+            }
+            if run.times.is_empty() {
+                run.first = sequences.value(start);
+            }
+            run.times.extend((start..end).map(|row| if times.is_null(row) { 0 } else { times.value(row) }));
+            run.values.push(payload.slice(start, end - start));
             start = end;
         }
+        Ok(())
+    }
+
+    /// Admit the Gathered Run Under Its Original Sequences and Source Times, Leaving It Empty.
+    async fn admit_run(&self, execution: &str, stream: &str, run: &mut Run) -> Result<()> {
+        if run.times.is_empty() {
+            return Ok(());
+        }
+        let parts = run.values.iter().map(|part| part.as_ref()).collect::<Vec<_>>();
+        let values = arrow_select::concat::concat(&parts)?;
+        self.append_values(execution, stream, run.first, &run.times, &values).await?;
+        *run = Run::default();
         Ok(())
     }
 }
