@@ -25,8 +25,9 @@ use std::{
 };
 
 // Third Party Imports
-use arrow_array::{Array, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array};
+use arrow_array::{Array, BooleanArray, RecordBatch, StructArray, TimestampNanosecondArray, UInt64Array};
 use arrow_schema::{DataType, SchemaRef};
+use arrow_select::filter::filter_record_batch;
 use harmos_domain::model::storage::query::scalar::ScalarValue;
 use harmos_domain::model::storage::query::transform::filter::{Clause, Compare, Condition, Filter, Term};
 use harmos_domain::model::storage::query::{Query, RowSlice, Source, StreamSelection};
@@ -394,6 +395,8 @@ impl Store {
         if start > end {
             return Ok(());
         }
+        // Harmos Narrows a Scan to the Projected Columns Only When the Projection Comes First, So the Rows the
+        // Widened Source Window Lets In Are Dropped Here Rather Than by a Leading Filter That Reads Every Column.
         let (source_start, source_end, exact) = source_window(start, end);
         let query = Query {
             at: stream.snapshot.at().clone(),
@@ -404,7 +407,7 @@ impl Store {
                 ..stream.selection.clone()
             }),
             merge: None,
-            transforms: exact.into_iter().chain([Transform::Project(stream.project.clone())]).collect(),
+            transforms: vec![Transform::Project(stream.project.clone())],
             slice: RowSlice::default(),
         };
         let storage = self.storage()?;
@@ -412,7 +415,15 @@ impl Store {
         while let Some(output) = self.block(reader.next())?? {
             self.check_read()?;
             let QueryArrow::Batch(batch) = output else { continue };
-            let batch = columnar::nest(batch.as_record_batch(), &stream.layout)?;
+            let mut batch = columnar::nest(batch.as_record_batch(), &stream.layout)?;
+            if exact.is_some() {
+                let times = source_times(&batch)?;
+                let inside =
+                    times.iter().map(|time| Some(time.is_some_and(|time| (start..=end).contains(&time)))).collect::<BooleanArray>();
+                if inside.true_count() < batch.num_rows() {
+                    batch = filter_record_batch(&batch, &inside)?;
+                }
+            }
             // Later Windows Already Delivered the Rows Past This One.
             let inside = positions(&batch)?.values().iter().take_while(|position| **position <= high).count();
             if inside > 0 && !read(batch.slice(0, inside))? {
