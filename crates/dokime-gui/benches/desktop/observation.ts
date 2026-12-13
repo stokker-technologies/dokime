@@ -106,6 +106,28 @@ for (const method of [
   });
 }
 
+// WebGL Scenes (3D Plots) Draw Through Their Context's Draw Calls Instead of the 2D Canvas API.
+for (const context of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingContext]) {
+  for (const method of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"] as const) {
+    const prototype = context?.prototype as unknown as Record<string, (...args: unknown[]) => unknown> | undefined;
+    const original = prototype?.[method];
+    if (!prototype || typeof original !== "function") {
+      continue;
+    }
+    Object.defineProperty(prototype, method, {
+      value: function (this: WebGLRenderingContext, ...args: unknown[]) {
+        const started = performance.now();
+        try {
+          return original.apply(this, args);
+        } finally {
+          observation.sample("canvas_draw", performance.now() - started);
+          canvasDraws.set(this.canvas as HTMLCanvasElement, performance.now());
+        }
+      },
+    });
+  }
+}
+
 let previousFrame = performance.now();
 
 export function beginFrameObservation(started: number) {
