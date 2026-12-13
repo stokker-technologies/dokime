@@ -54,7 +54,7 @@ path = "src/bin/client.rs"
 # Logging
 
 # Utilities
-dokime = "0.1.17"
+dokime = "0.1.18"
 
 # Serialization
 
