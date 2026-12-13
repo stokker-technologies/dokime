@@ -29,8 +29,8 @@ use crate::message::Wire;
 use crate::operations::{self, Context};
 use crate::wire::model::{Metadata, SyncTransport};
 use crate::wire::plugin::{
-    SyncDeleteRequest, SyncDeleteResponse, SyncListRequest, SyncListResponse, SyncReadRequest, SyncReadResponse, SyncRenameRequest,
-    SyncRenameResponse, SyncWriteRequest, SyncWriteResponse,
+    SyncDeleteRequest, SyncDeleteResponse, SyncListRequest, SyncListResponse, SyncPublishRequest, SyncPublishResponse, SyncReadRequest,
+    SyncReadResponse, SyncRenameRequest, SyncRenameResponse, SyncWriteRequest, SyncWriteResponse,
 };
 use crate::{Result, authoring, operation};
 
@@ -49,6 +49,8 @@ pub type SyncFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + 'a>>;
 pub struct SyncStore {
     pub label: String,
     pub files: Arc<dyn SyncFiles>,
+    /// Where Each Host Publishes Reporting Tables of the Executions It Ran; None When the Store Has None.
+    pub tables: Option<Arc<dyn SyncTables>>,
 }
 
 /// One Page of Listed Files and the Token That Continues It; Empty Ends the Listing.
@@ -76,6 +78,14 @@ pub trait SyncFiles: Send + Sync + 'static {
     fn delete<'a>(&'a self, context: &'a Context, path: &'a str) -> SyncFuture<'a, ()>;
 }
 
+/// Reporting Tables, Such as Power BI Reads, the Host Fills With Rows of the Executions It Ran.
+///
+/// `data` is one Arrow IPC stream of rows for `table`. Rows replace any row holding the same values in the `keys`
+/// columns, and `name` is unique per publication, so a retried publication replaces its own rows.
+pub trait SyncTables: Send + Sync + 'static {
+    fn publish<'a>(&'a self, context: &'a Context, table: &'a str, keys: &'a [String], data: Vec<u8>, name: &'a str) -> SyncFuture<'a, ()>;
+}
+
 /* === Implementations === */
 
 impl SyncStore {
@@ -93,6 +103,7 @@ impl SyncStore {
             list: action("list"),
             rename: action("rename"),
             delete: action("delete"),
+            publish: if self.tables.is_some() { action("publish") } else { String::new() },
         };
         let files = self.files;
         let (store, executions, identifier) = (files.clone(), shared.clone(), transport.write.clone());
@@ -159,6 +170,20 @@ impl SyncStore {
                 },
             ))
         })?;
+        if let Some(tables) = self.tables {
+            let (executions, identifier) = (shared.clone(), transport.publish.clone());
+            inner = inner.register(|registrar| {
+                registrar.register(operation::wire(
+                    identifier,
+                    Visibility::Protected,
+                    async move |transport: &plugin::Context, Wire(request): Wire<SyncPublishRequest>| {
+                        let context = operations::Context::invocation(transport, &executions)?;
+                        tables.publish(&context, &request.table, &request.keys, request.data, &request.name).await?;
+                        Ok(Wire(SyncPublishResponse {}))
+                    },
+                ))
+            })?;
+        }
         let (store, executions, identifier) = (files, shared, transport.delete.clone());
         inner = inner.register(|registrar| {
             registrar.register(operation::wire(

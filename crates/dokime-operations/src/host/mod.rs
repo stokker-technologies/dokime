@@ -160,6 +160,8 @@ pub trait Host: Send + Sync {
     fn store(&self) -> Store;
     fn changes(&self) -> watch::Receiver<u64>;
     fn shutting_down(&self) -> bool;
+    /// Whether Any Execution Is Admitted Here and Not Yet Sealed.
+    fn running(&self) -> bool;
     fn signal_change(&self);
     fn spawn_work(&self, work: Pin<Box<dyn Future<Output = ()> + Send>>) -> Result<()>;
     async fn start_existing(&self, execution: &str, mode: ExecutionMode) -> Result<StartedCycle>;

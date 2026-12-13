@@ -65,6 +65,11 @@ class SyncStub:
                 request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteRequest.SerializeToString,
                 response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteResponse.FromString,
                 _registered_method=True)
+        self.Publish = channel.unary_unary(
+                '/dokime.plugin.v1.Sync/Publish',
+                request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncPublishRequest.SerializeToString,
+                response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncPublishResponse.FromString,
+                _registered_method=True)
 
 
 class SyncServicer:
@@ -110,6 +115,13 @@ class SyncServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Publish(self, request, context):
+        """Upsert rows into a reporting table such as Power BI reads; `data` is one Arrow IPC stream, and `name` is unique per publication.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_SyncServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -137,6 +149,11 @@ def add_SyncServicer_to_server(servicer, server):
                     servicer.Delete,
                     request_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteRequest.FromString,
                     response_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteResponse.SerializeToString,
+            ),
+            'Publish': grpc.unary_unary_rpc_method_handler(
+                    servicer.Publish,
+                    request_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncPublishRequest.FromString,
+                    response_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncPublishResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -279,6 +296,33 @@ class Sync:
             '/dokime.plugin.v1.Sync/Delete',
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteRequest.SerializeToString,
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Publish(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/dokime.plugin.v1.Sync/Publish',
+            dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncPublishRequest.SerializeToString,
+            dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncPublishResponse.FromString,
             options,
             channel_credentials,
             insecure,

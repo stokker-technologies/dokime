@@ -42,15 +42,17 @@ mod signin;
 fn the_plugin_declares_its_settings_sign_in_and_shared_store() -> dokime::Result<()> {
     let plugin = plugin_fabric::plugin()?;
     let settings = plugin.settings.iter().map(|setting| setting.name.as_str()).collect::<Vec<_>>();
-    assert_eq!(settings, ["store_url", "tenant", "client_id", "authority"]);
+    assert_eq!(settings, ["store_url", "tables_url", "tenant", "client_id", "authority"]);
     assert!(plugin.secrets.iter().all(|secret| !secret.required), "a tester signs in or a lab machine saves its secret, not both");
-    assert_eq!(plugin.store.as_ref().map(|store| store.label.as_str()), Some("Microsoft Fabric"));
+    let store = plugin.store.as_ref().expect("the plugin offers a shared store");
+    assert_eq!(store.label, "Microsoft Fabric");
+    assert!(store.tables.is_some(), "the store publishes Power BI tables");
     let page = plugin.page.as_ref().expect("the plugin composes its own settings page");
     let sections = page.sections.iter().map(|section| section.label.as_str()).collect::<Vec<_>>();
-    assert_eq!(sections, ["Shared Store", "Microsoft Account"]);
+    assert_eq!(sections, ["Shared Store", "Power BI", "Microsoft Account"]);
     let named = page.sections.iter().flat_map(|section| &section.settings).collect::<Vec<_>>();
     assert_eq!(named, settings, "every setting appears on the page once");
-    assert!(page.sections[1].status.is_some(), "the account section says who is signed in");
+    assert!(page.sections[2].status.is_some(), "the account section says who is signed in");
     plugin_fabric::declarations()?;
     Ok(())
 }

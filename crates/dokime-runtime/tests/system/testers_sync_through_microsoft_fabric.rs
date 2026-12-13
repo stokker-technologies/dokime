@@ -37,6 +37,8 @@ use plugin_fabric_standin::Lake;
 
 /// The Lakehouse Folder Both Testers Sync Through, Below the Stand-In's Origin.
 const FOLDER: &str = "Testing/Results.Lakehouse/Files/dokime";
+/// The Landing Zone of the Mirrored Database Power BI Reads.
+const ZONE: &str = "Testing/Results.MountedRelationalDatabase/Files/LandingZone";
 
 /// How Long One Step May Take Before the Story Names It and Fails.
 const STEP: Duration = Duration::from_secs(120);
@@ -156,6 +158,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 let entry = host.add_remote("fabric", process.endpoint()).await?;
                 let values = HashMap::from([
                     ("store_url".to_owned(), text(&format!("{origin}/{FOLDER}"))),
+                    ("tables_url".to_owned(), text(&format!("{origin}/{ZONE}"))),
                     ("tenant".to_owned(), text("contoso.com")),
                     ("client_id".to_owned(), text("dokime")),
                     ("authority".to_owned(), text(&origin)),
@@ -242,6 +245,27 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 assert!(names.iter().any(|name| name.ends_with(&format!("/executions/{execution}.zip"))), "{names:?}");
                 assert!(names.iter().any(|name| name.ends_with("/ledger.binpb")), "{names:?}");
                 assert!(!names.iter().any(|name| name.ends_with(".partial")), "{names:?}");
+            }
+
+            // Power BI Gets a Row of the Bench's Execution in Each Table, With Each Table's Keys Declared
+
+            step("Power BI Gets a Row of the Bench's Execution in Each Table, With Each Table's Keys Declared");
+            {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                let landed =
+                    |table: &str| lake.files.get(&format!("{ZONE}/{table}/{execution}-{table}.parquet")).map(|file| file.visible.clone());
+                for table in ["executions", "cycles", "steps", "parameters"] {
+                    let file =
+                        landed(table).ok_or_else(|| format!("Land the {table} Table: {:?}", lake.files.keys().collect::<Vec<_>>()))?;
+                    assert!(file.starts_with(b"PAR1") && file.ends_with(b"PAR1"), "{table} lands as one whole Parquet file");
+                    let metadata = &lake.files.get(&format!("{ZONE}/{table}/_metadata.json")).ok_or("Declare the Keys")?.visible;
+                    assert!(String::from_utf8_lossy(metadata).contains("keyColumns"), "{table} declares its keys");
+                }
+                let executions = landed("executions").unwrap_or_default();
+                for value in [execution.as_str(), "Ada Lovelace", "Bench 3"] {
+                    assert!(executions.windows(value.len()).any(|window| window == value.as_bytes()), "the executions row holds {value}");
+                }
+                assert!(!lake.files.keys().any(|name| name.contains("/Files/_dokime/")), "staged files move into their table");
             }
 
             // An Edit at the Desk Reaches the Bench Through the Lakehouse

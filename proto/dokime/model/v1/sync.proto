@@ -29,6 +29,8 @@ message SyncTransport {
   string list = 4;
   string rename = 5;
   string delete = 6;
+  // Empty when the store does not publish reporting tables.
+  string publish = 7;
 }
 
 // === Enums === //

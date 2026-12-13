@@ -14,13 +14,15 @@
 pub mod entra;
 pub mod onelake;
 pub mod signin;
+pub mod tables;
 
 /* === Re-Exports === */
 
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
 // Third Party Imports
 
@@ -28,7 +30,7 @@ use std::sync::Arc;
 use dokime::operations::Context;
 use dokime::pages::{Act, Page, PageAction, PageFuture, PageSection, PluginActionReply, PluginStatus, Status};
 use dokime::plugin::Plugin;
-use dokime::sync::{SyncFiles, SyncFuture, SyncPage, SyncStore};
+use dokime::sync::{SyncFiles, SyncFuture, SyncPage, SyncStore, SyncTables};
 use dokime::{Declarations, Error, Metadata, Result, SecretDeclaration, SettingDeclaration, SettingValue, setting_value};
 use entra::{Credential, SignIn, Tokens};
 use onelake::{Folder, Location};
@@ -38,6 +40,9 @@ use signin::{App, Progress, Sessions};
 
 pub const IDENTIFIER: &str = "fabric";
 pub const STORE_URL: &str = "store_url";
+pub const TABLES_URL: &str = "tables_url";
+/// The Folder Beside the Landing Zone Where Each Parquet File Is Written Before It Appears in Its Table.
+const STAGING: &str = "_dokime";
 pub const TENANT: &str = "tenant";
 pub const CLIENT_ID: &str = "client_id";
 pub const AUTHORITY: &str = "authority";
@@ -57,6 +62,8 @@ pub struct Fabric {
     http: reqwest::Client,
     tokens: Tokens,
     sessions: Sessions,
+    /// Table Folders Whose `_metadata.json` This Process Already Wrote.
+    described: Mutex<HashSet<String>>,
 }
 
 /// A Button on the Plugin's Page.
@@ -92,6 +99,7 @@ impl Fabric {
             http,
             tokens: Tokens::default(),
             sessions: Sessions::default(),
+            described: Mutex::default(),
         })
     }
 
@@ -145,16 +153,43 @@ impl Fabric {
     }
 
     async fn folder<T>(&self, context: &Context, call: impl AsyncFnOnce(&Folder<'_>) -> Result<T>) -> Result<T> {
-        self.adopt(context).await?;
         let location = Location::parse(&text(context, STORE_URL).await?)?;
+        self.at(context, &location, call).await
+    }
+
+    async fn at<T>(&self, context: &Context, location: &Location, call: impl AsyncFnOnce(&Folder<'_>) -> Result<T>) -> Result<T> {
+        self.adopt(context).await?;
         let sign_in = sign_in(context).await?;
         let folder = Folder {
             http: &self.http,
             tokens: &self.tokens,
             sign_in: &sign_in,
-            location: &location,
+            location,
         };
         call(&folder).await
+    }
+
+    /// Land One Publication in the Mirrored Database; Without a Landing Zone Configured, Power BI Tables Are Off.
+    async fn publish(&self, context: &Context, table: &str, keys: &[String], data: Vec<u8>, name: &str) -> Result<()> {
+        let url = text(context, TABLES_URL).await?;
+        if url.is_empty() {
+            return Ok(());
+        }
+        let (files, zone) = Location::parse(&url)?.parent()?;
+        let file = tables::parquet(&data)?;
+        let described = self.described.lock().expect("described tables").contains(table);
+        self.at(context, &files, async |folder| {
+            if !described {
+                folder.write(&format!("{zone}/{table}/_metadata.json"), 0, tables::metadata(keys), true).await?;
+            }
+            // Fabric Reads Every File It Sees in a Table Folder, So a File Appears There Only Once Written Whole.
+            let staged = format!("{STAGING}/{name}.parquet");
+            folder.write(&staged, 0, file, true).await?;
+            folder.rename(&staged, &format!("{zone}/{table}/{name}.parquet")).await
+        })
+        .await?;
+        self.described.lock().expect("described tables").insert(table.into());
+        Ok(())
     }
 }
 
@@ -173,6 +208,12 @@ impl SyncFiles for Fabric {
     }
     fn delete<'a>(&'a self, context: &'a Context, path: &'a str) -> SyncFuture<'a, ()> {
         Box::pin(self.folder(context, async move |folder| folder.delete(path).await))
+    }
+}
+
+impl SyncTables for Fabric {
+    fn publish<'a>(&'a self, context: &'a Context, table: &'a str, keys: &'a [String], data: Vec<u8>, name: &'a str) -> SyncFuture<'a, ()> {
+        Box::pin(Fabric::publish(self, context, table, keys, data, name))
     }
 }
 
@@ -203,6 +244,11 @@ pub fn plugin() -> Result<Plugin> {
         settings: vec![STORE_URL.into()],
         ..PageSection::new("Shared Store")
     };
+    let reporting = PageSection {
+        description: "The mirrored database Power BI reads, where Dokime lands a table row for every execution this machine runs.".into(),
+        settings: vec![TABLES_URL.into()],
+        ..PageSection::new("Power BI")
+    };
     let account = PageSection {
         description: "Sign in with your work account, or save an app secret on an unattended lab machine.".into(),
         settings: vec![TENANT.into(), CLIENT_ID.into(), AUTHORITY.into()],
@@ -224,6 +270,12 @@ pub fn plugin() -> Result<Plugin> {
                 "OneLake URL of the Lakehouse folder every tester syncs through, such as https://onelake.dfs.fabric.microsoft.com/<workspace>/<lakehouse>.Lakehouse/Files/dokime.",
                 "",
             ),
+            setting(
+                TABLES_URL,
+                "Power BI Tables",
+                "OneLake URL of the landing zone of a mirrored database, such as https://onelake.dfs.fabric.microsoft.com/<workspace>/<database>.MountedRelationalDatabase/Files/LandingZone. Leave it empty to publish no tables.",
+                "",
+            ),
             setting(TENANT, "Tenant", "Microsoft Entra tenant ID or domain of the organization that owns the Fabric workspace.", ""),
             setting(CLIENT_ID, "App ID", "Application (client) ID of the Entra app registration Dokime signs in with.", ""),
             setting(
@@ -243,9 +295,12 @@ pub fn plugin() -> Result<Plugin> {
         ],
         store: Some(SyncStore {
             label: "Microsoft Fabric".into(),
-            files: fabric,
+            files: fabric.clone(),
+            tables: Some(fabric),
         }),
-        page: Some(Page { sections: vec![store, account] }),
+        page: Some(Page {
+            sections: vec![store, reporting, account],
+        }),
         ..Plugin::of::<()>(env!("CARGO_PKG_VERSION"))
     })
 }

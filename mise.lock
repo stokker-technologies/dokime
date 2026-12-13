@@ -409,9 +409,9 @@ backend = "cargo:gungraun-runner"
 specifiers = ["0.20.1"]
 
 [[tools."cargo:https://github.com/stokker-technologies/harmos"]]
-version = "rev:8c2564fdc157da7cdb46a8c449dd48fa4449590d"
+version = "rev:4d2ac2aa7edf13792eca6e3c43be507bf21bce64"
 backend = "cargo:https://github.com/stokker-technologies/harmos"
-specifiers = ["rev:8c2564fdc157da7cdb46a8c449dd48fa4449590d"]
+specifiers = ["rev:4d2ac2aa7edf13792eca6e3c43be507bf21bce64"]
 
 [tools."cargo:https://github.com/stokker-technologies/harmos".options]
 bin = "harmos"

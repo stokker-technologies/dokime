@@ -264,9 +264,9 @@ checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
 name = "arrow-array"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f3d22a41d3df78b71df0b685af219ae3a94188ab98d6fb29c958eb55c3247f4"
+checksum = "a7a75080e8066219ed2d1e3b8fd2eb0b1a4b35d03b6fa87fb1035e93bd8dac95"
 dependencies = [
  "ahash",
  "arrow-buffer",
@@ -282,9 +282,9 @@ dependencies = [
 
 [[package]]
 name = "arrow-buffer"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bd46a530bc1a8e763102fc36c1dc0f51f3ffa150c78e7f5658ccb54b1458ade"
+checksum = "6c6bf2edf52662586214410c6030204215453eb86b8715037e8951326e173b19"
 dependencies = [
  "bytes",
  "half",
@@ -294,9 +294,9 @@ dependencies = [
 
 [[package]]
 name = "arrow-cmp"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1913e57a64fbf2c4502fa6d54b547d6a1ae59e3146cbc15321d47468c937abd1"
+checksum = "c7e23e1092a61d7addfe57a69bf5cde7628b7b6685adea11731c19acdfd86695"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -305,9 +305,9 @@ dependencies = [
 
 [[package]]
 name = "arrow-data"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "415b7fbc4cf56b080bb5677a4ae74211b5c79e571ed37a1d547633ec07f3b43b"
+checksum = "d0a7becabdb9bf3fa058b55845c52e0f792bedc88fd0e28d6580c9730a902b60"
 dependencies = [
  "arrow-buffer",
  "arrow-schema",
@@ -318,9 +318,9 @@ dependencies = [
 
 [[package]]
 name = "arrow-ipc"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "45f3e766bccf5a0cb57a5de52a4cba450dea5171547c2cb5939b486d08887cba"
+checksum = "3d6fe9198046b67abf4e3e3ef70de2d705099975bdc2a7d9f0661675a978a083"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -333,15 +333,15 @@ dependencies = [
 
 [[package]]
 name = "arrow-schema"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de2c8e714b466404cdc1189e89f892426efea614d938e16c15518c340cd43ba3"
+checksum = "3e7574c4175cc731e0d26a8384bc25d455c5e220250988a772c1af843592444b"
 
 [[package]]
 name = "arrow-select"
-version = "60.1.0"
+version = "60.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5af3f6656c5f2c6944f93d9a357a7f204c93d5f349385a44cf46c4a26fbcf30"
+checksum = "8d6a571e56e54b485b9f2d1dac4c3c34edcaffaa2668a23a7204108b66ef163d"
 dependencies = [
  "ahash",
  "arrow-array",
@@ -2133,6 +2133,8 @@ name = "dokime-operations"
 version = "0.1.18"
 dependencies = [
  "arrow-array",
+ "arrow-ipc",
+ "arrow-schema",
  "async-trait",
  "base64 0.23.1",
  "dokime-protocol",
@@ -3306,9 +3308,9 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03a167d1ee25a9c21153e9ae35439bc37b6acba9ac0e657f24b81d6bab43944c"
+checksum = "e4105b5f810137b80dae8abbed74a41c00ee02910211961326d5aee2ff9979fc"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3329,9 +3331,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1e938c88e99be7bd692e6ddd7b46287cb6f95c05ededc80c4300e9fdc951883"
+checksum = "8c29259bd467a8876692b097915459e5f184f895a5696051c8ec7edef5875709"
 dependencies = [
  "harmos-protocol",
  "harmos-sdk-derive",
@@ -3349,9 +3351,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecf16703200940b8ad8927d6bbb771f12ad78c1ab117c909a2b1c8c5cbfaca20"
+checksum = "fd475406c781c3059a3d68d0d2c613718af097269fbfb9050afe125a63d7d851"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -3376,9 +3378,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c00a1be7f1efc57f9930af26e70dbd8901dfc919d3a1331b259460aec305663"
+checksum = "577107e76667d1ba1d34d15501524bdb967717acb406ea88fe54fb1cd2c64db8"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -3395,9 +3397,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e45e2ead2bce57eaf55d8677cc757df32e6cfe48455e604ffe6a3d0833553287"
+checksum = "57fece17a3f961032f005d1774ac9a84674ab8d426c3854f10a867d2399da0d0"
 dependencies = [
  "globset",
  "prost",
@@ -3413,9 +3415,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-query"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ee51fb66eb714d119f7625af75420d8405e4ee16a8909c7037691f59d070a70"
+checksum = "9be1a732f6e7c88520c9c2db8d9d0b310cd2d812c8322f8c847beee6ee59b781"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -3437,9 +3439,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ea58c89360b1a81b93398272bdb81b68ae25076c1c67c973dd17761cce04ad1"
+checksum = "0e78e110e60870309307ea606eee583c2f2f1a8ae6181fedf2e8825bb04815f1"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3479,9 +3481,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f4fc0a922494cc6b19f5cb3d68449b8154b6493a0bd9ed4801f305f3bbe1bbc"
+checksum = "fd551c53a6d2e36fb20c3708a59605d717e7be4b2377fb69b0b2e0a0943509be"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -3492,9 +3494,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5495aeb56806ad8f325be7828d4dc57d5f9ef7646dd66c854f1d6381dc31615f"
+checksum = "2e395caa2aaf7cbbe53dc4dd536e9eeeacd66a39dce1cc6dec1e89faac347d2c"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -4961,6 +4963,8 @@ dependencies = [
  "log",
  "mio",
  "notify-types",
+ "objc2-core-foundation",
+ "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
 ]
@@ -5246,6 +5250,16 @@ checksum = "ca347214e24bc973fc025fd0d36ebb179ff30536ed1f80252706db19ee452009"
 dependencies = [
  "objc2",
  "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-core-services"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
+dependencies = [
+ "libc",
+ "objc2-core-foundation",
 ]
 
 [[package]]
@@ -5633,6 +5647,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "parquet"
+version = "60.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6701f0dd63f5ee23a0f1f2865ff76825c301759d6ab649e3e5686cc32d066957"
+dependencies = [
+ "ahash",
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-ipc",
+ "arrow-schema",
+ "arrow-select",
+ "base64 0.23.1",
+ "bytes",
+ "chrono",
+ "half",
+ "hashbrown 0.17.1",
+ "num-bigint 0.5.1",
+ "num-integer",
+ "num-traits",
+ "seq-macro",
+ "twox-hash",
+ "zstd",
+]
+
+[[package]]
 name = "password-hash"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5967,8 +6007,12 @@ dependencies = [
 name = "plugin-fabric"
 version = "0.1.18"
 dependencies = [
+ "arrow-array",
+ "arrow-ipc",
+ "arrow-schema",
  "base64 0.23.1",
  "dokime",
+ "parquet",
  "plugin-fabric-standin",
  "prost-types",
  "reqwest",
@@ -7173,6 +7217,12 @@ dependencies = [
  "serde",
  "serde_core",
 ]
+
+[[package]]
+name = "seq-macro"
+version = "0.3.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
 
 [[package]]
 name = "serde"
@@ -8939,6 +8989,12 @@ checksum = "a78e83a30223c757c3947cd144a31014ff04298d8719ae10d03c31c0448c8013"
 dependencies = [
  "cipher 0.4.4",
 ]
+
+[[package]]
+name = "twox-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "typed-path"
