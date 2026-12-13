@@ -17,18 +17,13 @@
 
 // Standard Library Imports
 use std::num::NonZeroU64;
-use std::sync::Arc;
 
 // Third Party Imports
-use arrow_array::{Array, BinaryArray, RecordBatch, StructArray};
+use arrow_array::{Array, RecordBatch, StructArray};
 use arrow_schema::{DataType, Fields};
 use harmos_domain::model::storage::StorageCursor;
-use harmos_domain::model::storage::query::scalar::ScalarValue;
-use harmos_domain::model::storage::query::transform::filter::{Clause, Compare, Condition, Filter, Term};
 use harmos_domain::model::storage::query::transform::statistics::BucketSummary;
-use harmos_domain::model::storage::query::{Query, RowSlice, Source, StreamSelection};
-use harmos_query::QueryArrow;
-use harmos_query::transform::{FieldPath, Transform};
+use harmos_query::transform::FieldPath;
 use harmos_query::{Buckets, OrderedSummary};
 use rusqlite::{OptionalExtension, params};
 
@@ -105,48 +100,27 @@ impl Store {
         if read.through < selection.after {
             return Ok(None);
         }
-        let at = read.snapshot.at().clone();
+        // Harmos Folds a Bucket Summary Over Every Stored Column, So the Rows After the Saved Envelope Are Read
+        // Through the Field's Projection and Folded Here, as the Writer Folds Them.
         let cut = StorageCursor {
-            history: at.history.clone(),
+            history: read.snapshot.at().history.clone(),
             sequence: read.through,
         };
-        let plan = plan(self.storage_settings().previews, window.field, cut, prior.map(|(_, payload)| payload));
-        let mut transforms = Vec::new();
-        // Rows Past the Window's Cut Stay Out of the Envelope.
-        if read.through < at.sequence {
-            transforms.push(Transform::Filter(Filter {
-                clauses: vec![Clause {
-                    terms: vec![Term {
-                        field: FieldPath::from("_storage.position"),
-                        condition: Condition::Compare {
-                            op: Compare::Le,
-                            value: ScalarValue::Unsigned(read.through),
-                        },
-                        negate: false,
-                    }],
-                }],
-            }));
-        }
-        let (source_start, source_end, exact) = super::reader::source_window(window.start_ns, window.end_ns);
-        transforms.extend(exact);
-        transforms.push(Transform::BucketSummary(plan));
-        let query = Query {
-            at,
-            source: Source::Stream(StreamSelection {
-                source_start,
-                source_end,
-                ..read.selection.clone()
-            }),
-            merge: None,
-            transforms,
-            slice: RowSlice::default(),
+        let settings = self.storage_settings().previews;
+        let fold = || -> Result<Envelope> {
+            let mut envelope = open(settings, window.field, cut, prior.map(|(_, payload)| payload))?;
+            self.window(&read, selection.after, read.through, (window.start_ns, window.end_ns), &mut |batch| {
+                envelope.extend(&batch, &mut || Ok(()))?;
+                Ok(true)
+            })?;
+            Ok(envelope)
         };
-        let envelope = self.summarize(query, Arc::clone(&read.snapshot));
+        let envelope = fold();
         self.check_read()?;
         match envelope {
             Ok(envelope) if partial && envelope.buckets().len() == 0 => Ok(None),
             Ok(envelope) => Ok(Some(envelope)),
-            // An Envelope of Other Settings, or a Whole-Stream Rebuild Past the Query Budget, Falls Back to the Rows.
+            // An Envelope of Other Settings Falls Back to the Rows.
             Err(error) => {
                 tracing::debug!(%error, stream = window.stream, field = window.field, "field envelope unavailable");
                 Ok(None)
@@ -169,23 +143,6 @@ impl Store {
                 && p.stream == window.stream
                 && (!p.filters.is_empty() || p.fields.contains_key(window.field) || p.group.is_some())
         }))
-    }
-
-    /// Run a Bucket Summary Query and Decode the Envelope Its Continuation Holds.
-    fn summarize(&self, query: Query, snapshot: Arc<harmos_storage::Snapshot>) -> Result<Envelope> {
-        let storage = self.storage()?;
-        let mut reader = self.block(storage.query_snapshot(query, snapshot))??;
-        while let Some(output) = self.block(reader.next())?? {
-            let QueryArrow::Batch(batch) = output else { continue };
-            let batch = batch.as_record_batch();
-            let continuation = batch
-                .column_by_name("continuation")
-                .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
-                .filter(|column| !column.is_empty() && column.is_valid(0))
-                .ok_or(Error::Corrupt("bucket summary continuation missing"))?;
-            return Ok(Buckets::decode(continuation.value(0))?);
-        }
-        Err(Error::Corrupt("bucket summary returned no rows"))
     }
 }
 
