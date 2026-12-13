@@ -290,6 +290,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
     counters.index_entries += candidates.len() as u64;
     counters.index_steps += query.get_status(rusqlite::StatementStatus::VmStep) as u64;
     counters.index_prepares += 1;
+    drop(counters);
     Ok(harmos_query::index::finish(snapshot, read, &definition, revision, candidates)?)
 }
 
