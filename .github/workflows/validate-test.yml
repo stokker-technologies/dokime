@@ -99,7 +99,16 @@ jobs:
       with:
         name: build-bench-${{ inputs.platform }}
         path: target/ci
+    - id: cpp-cache
+      if: contains(inputs.command, '--language cpp')
+      uses: ./.github/actions/cpp-cache
     - run: mise run ${{ inputs.command }} --profile ${{ env.PROFILE }}
+    # A Cold Dependency Build Resumes From Its Archives Even When This Job Fails or Times Out.
+    - uses: ./.github/actions/cpp-cache
+      if: always() && contains(inputs.command, '--language cpp')
+      with:
+        operation: save
+        restored-key: ${{ steps.cpp-cache.outputs.restored-key }}
     - name: Save Benchmark Baselines
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       if: success() && github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' && steps.setup.outputs.bench_baselines-path != ''
