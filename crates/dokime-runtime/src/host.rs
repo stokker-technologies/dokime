@@ -26,11 +26,14 @@ use std::{
 };
 
 // Third Party Imports
+use harmos_operations::plugins::settings::{List as SettingsList, Set as SettingsSet};
 use harmos_operations::plugins::{Create, Delete, Watch};
+use harmos_protocol::host::plugins::{SettingsListRequest, SettingsSetRequest as PluginSettingsSetRequest};
 use harmos_protocol::host::{
     PluginDescription, PluginEntry, PluginManaged, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest,
     PluginsDeleteRequest, PluginsWatchRequest, plugin_placement,
 };
+use harmos_protocol::model::SettingValue;
 use harmos_protocol::model::{FileMetadata, FileReference, Receipt};
 use harmos_runtime::bundle::Identity;
 use harmos_runtime::operations::StreamSettings;
@@ -535,6 +538,21 @@ impl Host {
             request_id: Uuid::now_v7().to_string(),
         };
         executions::set::handle(&*self.context("Edit Execution")?, request).await?;
+        Ok(())
+    }
+    /// Save Some of a Plugin's Settings as a Tester Would on Its Page, Keeping the Others.
+    pub async fn set_plugin_settings(&self, name: &str, values: HashMap<String, SettingValue>) -> Result<()> {
+        let context = self.context("Save Plugin Settings")?;
+        let current = context.operations.call_protobuf::<SettingsList>(SettingsListRequest { name: Some(name.into()), at: None }).await?;
+        let mut value = current.value.unwrap_or_default();
+        value.values.extend(values);
+        let request = PluginSettingsSetRequest {
+            name: name.into(),
+            value: Some(value),
+            expected_revision: current.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        context.operations.call_protobuf::<SettingsSet>(request).await?;
         Ok(())
     }
     /// The Settings Page a Plugin Composes, With Each Section's Status Line, as the App Reads It.

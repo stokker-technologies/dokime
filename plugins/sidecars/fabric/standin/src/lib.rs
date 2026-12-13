@@ -183,13 +183,14 @@ pub fn serve(lake: Arc<Mutex<Lake>>, listener: TcpListener) -> io::Result<String
                 let (reader, mut writer) = stream.into_split();
                 let mut reader = BufReader::new(reader);
                 while let Ok(Some(request)) = read(&mut reader).await {
+                    let close = request.headers.get("connection").is_some_and(|value| value.eq_ignore_ascii_case("close"));
                     let response = answer(&lake, request);
                     let mut head = format!("HTTP/1.1 {}\r\ncontent-length: {}\r\n", response.status, response.body.len());
                     for (name, value) in response.headers {
                         head.push_str(&format!("{name}: {value}\r\n"));
                     }
                     head.push_str("\r\n");
-                    if writer.write_all(head.as_bytes()).await.is_err() || writer.write_all(&response.body).await.is_err() {
+                    if writer.write_all(head.as_bytes()).await.is_err() || writer.write_all(&response.body).await.is_err() || close {
                         break;
                     }
                 }

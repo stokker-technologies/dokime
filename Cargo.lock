@@ -2236,6 +2236,7 @@ dependencies = [
  "harmos-runtime",
  "keyring",
  "libc",
+ "plugin-fabric-standin",
  "prost",
  "prost-reflect",
  "prost-types",
