@@ -60,6 +60,9 @@ macro_rules! unary {
                 };
                 const VISIBILITY: Visibility = Visibility::Public;
                 const RESOURCES: &'static [Resource] = &[Resource::of::<Binding>(), Resource::of::<HostContext>()];
+                fn classify(error: &(dyn std::error::Error + Send + Sync + 'static)) -> harmos_runtime::operations::FailureKind {
+                    crate::native::classify(error)
+                }
                 async fn run(
                     execution: ExecutionContext, request: Self::Request, _: &(),
                 ) -> result::Result<Self::Response, ServingError> {
@@ -129,6 +132,9 @@ macro_rules! download {
                 };
                 const VISIBILITY: Visibility = Visibility::Public;
                 const RESOURCES: &'static [Resource] = &[Resource::of::<Binding>(), Resource::of::<HostContext>()];
+                fn classify(error: &(dyn std::error::Error + Send + Sync + 'static)) -> harmos_runtime::operations::FailureKind {
+                    crate::native::classify(error)
+                }
                 async fn run(
                     execution: ExecutionContext, request: Self::Request, output: &Self::Endpoints,
                 ) -> result::Result<Self::Response, ServingError> {
@@ -203,6 +209,30 @@ pub fn caller_context(execution: &ExecutionContext, action: &str) -> Result<(Con
         return Ok((context, Some(plugin)));
     }
     Ok((context(execution, action)?, None))
+}
+
+/// A Failure the Caller Can Correct (a Missing Item, a Refused Request) Is Not a Host Fault, So It Is Logged as a Warning.
+pub fn classify(error: &(dyn std::error::Error + Send + Sync + 'static)) -> harmos_runtime::operations::FailureKind {
+    use harmos_runtime::operations::FailureKind;
+    use tonic::Code;
+    let mut link: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(error) = link {
+        if let Some(ServingError::Native(source)) = error.downcast_ref::<ServingError>() {
+            link = Some(source.as_ref());
+            continue;
+        }
+        if let Some(status) = error.downcast_ref::<tonic::Status>() {
+            return match status.code() {
+                Code::NotFound | Code::InvalidArgument | Code::FailedPrecondition | Code::AlreadyExists | Code::OutOfRange => {
+                    FailureKind::Invalid
+                }
+                Code::PermissionDenied | Code::Unauthenticated => FailureKind::Unauthorized,
+                _ => FailureKind::Permanent,
+            };
+        }
+        link = error.source();
+    }
+    FailureKind::Permanent
 }
 
 pub fn failure(source: Error) -> ServingError {
@@ -411,7 +441,7 @@ fn admitted(execution: &ExecutionContext, action: &str, plugin_wide: bool) -> Re
 
 #[cfg(test)]
 mod tests {
-    use super::failure;
+    use super::{classify, failure};
     use crate::Error;
     use harmos_protocol::model;
     use harmos_runtime::Failure;
@@ -427,5 +457,14 @@ mod tests {
             panic!("Return Caller Refusal: Preserve Its Structured Failure");
         };
         assert_eq!(model::Failure::from(&carried), original);
+    }
+
+    #[test]
+    fn a_missing_item_is_the_callers_to_correct() {
+        use harmos_runtime::operations::FailureKind;
+        let missing = failure(Error::NotFound("Get Secret: Add It".into()));
+        assert_eq!(classify(&missing), FailureKind::Invalid);
+        let fault = failure(Error::Unavailable("Read: Restart the Store".into()));
+        assert_eq!(classify(&fault), FailureKind::Permanent);
     }
 }
