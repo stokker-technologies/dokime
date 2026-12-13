@@ -168,7 +168,7 @@ function table(headers, rows) {
   return t;
 }
 
-const F = S.finalize, R = S.after_restart, D = F.report_on_demand;
+const F = S.finalize, R = S.after_restart, D = F.report_on_demand, Y = S.sync;
 // The Report Freezes at Seal; When It Never Lands the Driver Creates It on Demand, as a Download Would.
 const frozen = F.report_s != null ? [`${fmt(F.report_s, 2)} s`, "after the stop request"]
   : D && D.create_s != null ? [`${fmt(D.create_s, 2)} s`, "did not freeze at seal; created on demand"]
@@ -183,11 +183,12 @@ tiles([
   ["Stop to sealed", `${fmt(F.sealed_s, 2)} s`, `closed after ${fmt(F.closed_s, 2)} s`],
   ["Report frozen", ...frozen],
   ["Host restart", R.error ? "Failed" : `${fmt(R.restart_s, 2)} s`, R.error || `shutdown took ${fmt(F.shutdown_s, 2)} s`],
+  ...(Y ? [["Shared to Fabric", Y.shared_s != null ? `${fmt(Y.shared_s, 2)} s` : "Not shared", Y.failure || `after the stop request; ${Y.failed_samples} samples saw a failed round`]] : []),
 ]);
 
 section("Memory", "Private bytes are the heap a leak grows; resident bytes are what the OS keeps in RAM.");
 charts([
-  ["Private memory", "MB", [{ name: "Host", values: C.host_private.map(MB) }, { name: "Plugin", values: C.plugin_private.map(MB) }]],
+  ["Private memory", "MB", [{ name: "Host", values: C.host_private.map(MB) }, { name: "Plugin", values: C.plugin_private.map(MB) }, ...(Y ? [{ name: "Fabric plugin", values: C.fabric_private.map(MB) }] : [])]],
   ["Resident memory", "MB", [{ name: "Host", values: C.host_resident.map(MB) }, { name: "Plugin", values: C.plugin_resident.map(MB) }]],
   ["Handles", "open handles or descriptors", [{ name: "Host", values: C.host_handles }, { name: "Plugin", values: C.plugin_handles }]],
   ["Threads", "threads", [{ name: "Host", values: C.host_threads }, { name: "Plugin", values: C.plugin_threads }]],
@@ -211,6 +212,13 @@ charts([
   ["Evidence counts", "records", [{ name: "Connection records", values: C.connection_records }, { name: "Log matches", values: C.log_matches }, { name: "Health events", values: C.health_events }]],
   ["Device log files", "files written by the plugin and followed by streams and observers", [{ name: "Device files", values: C.device_files }]],
 ]);
+
+if (Y) {
+  section("Sync", `Executions shared to and imported from the Fabric store at ${Y.endpoint}, and rounds that failed while the run grew.`);
+  charts([
+    ["Sync", "executions since the host started", [{ name: "Shared", values: C.sync_pushed }, { name: "Imported", values: C.sync_pulled }, { name: "Failed round", values: C.sync_failed }]],
+  ]);
+}
 
 section("Finalization", "Seconds from the stop request, then reads against the sealed run and after a host restart.");
 root.append(table(["Phase", "Value"], [

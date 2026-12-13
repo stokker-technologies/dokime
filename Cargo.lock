@@ -2006,6 +2006,7 @@ dependencies = [
  "harmos-protocol",
  "harmos-runtime",
  "harmos-storage",
+ "plugin-fabric",
  "plugin-obc",
  "prost",
  "prost-reflect",
