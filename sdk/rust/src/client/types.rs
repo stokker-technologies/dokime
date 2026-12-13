@@ -109,6 +109,7 @@ pub use crate::wire::host::ExecutionsCancelResponse;
 pub use crate::wire::host::ExecutionsCreateResponse;
 pub use crate::wire::host::ExecutionsDeleteResponse;
 pub use crate::wire::host::ExecutionsGetResponse;
+pub use crate::wire::host::ExecutionsImportResponse;
 pub use crate::wire::host::ExecutionsListResponse;
 pub use crate::wire::host::ExecutionsParametersResponse;
 pub use crate::wire::host::ExecutionsSealResponse;

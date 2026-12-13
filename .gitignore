@@ -35,6 +35,7 @@ __pycache__/
 /crates/dokime-gui/src-tauri/gen/
 
 /crates/dokime-gui/src-tauri/target/
+/sdk/rust/tests/consumer/target/
 /examples/*/dist/
 
 # Local editor and OS noise

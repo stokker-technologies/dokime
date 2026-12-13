@@ -12,6 +12,7 @@ from dokime_sdk._generated.proto.model.v1 import scalar_pb2 as _scalar_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as _callers_pb2
 from harmos._generated.proto.model.v1 import failure_pb2 as _failure_pb2
+from harmos._generated.proto.model.v1 import file_pb2 as _file_pb2
 from harmos._generated.proto.model.v1 import page_pb2 as _page_pb2
 from harmos._generated.proto.model.v1 import position_pb2 as _position_pb2
 from harmos._generated.proto.model.v1 import receipt_pb2 as _receipt_pb2
@@ -374,6 +375,24 @@ class ExecutionsDeleteResponse(_message.Message, metaclass=GeneratedProtocolMess
     def __init__(self, execution: _Optional[_Union[ExecutionDetail, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
 
 @final
+class ExecutionsImportRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    ARCHIVE_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
+    archive: _file_pb2.FileReference
+    request_id: str
+    def __init__(self, archive: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., request_id: _Optional[str] = ...) -> None: ...
+
+@final
+class ExecutionsImportResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    EXECUTION_FIELD_NUMBER: _ClassVar[int]
+    RECEIPT_FIELD_NUMBER: _ClassVar[int]
+    execution: ExecutionDetail
+    receipt: _receipt_pb2.Receipt
+    def __init__(self, execution: _Optional[_Union[ExecutionDetail, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
+
+@final
 class ExecutionsParametersRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     NAME_FIELD_NUMBER: _ClassVar[int]
@@ -511,6 +530,7 @@ class ExecutionDetail(_message.Message, metaclass=GeneratedProtocolMessageType):
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
     SCHEMAS_FIELD_NUMBER: _ClassVar[int]
     LIVE_STATE_FIELD_NUMBER: _ClassVar[int]
+    PROVENANCE_FIELD_NUMBER: _ClassVar[int]
     progress: _execution_pb2.ExecutionProgressValue
     resolved_at: _position_pb2.Position
     cycle_counts: ExecutionOutcomeCounts
@@ -531,7 +551,8 @@ class ExecutionDetail(_message.Message, metaclass=GeneratedProtocolMessageType):
     outcome: ExecutionOutcome
     schemas: FrozenSchemas
     live_state: LiveExecutionState
-    def __init__(self, progress: _Optional[_Union[_execution_pb2.ExecutionProgressValue, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.Position, _Mapping]] = ..., cycle_counts: _Optional[_Union[ExecutionOutcomeCounts, _Mapping]] = ..., seal: _Optional[bytes] = ..., report: _Optional[_Union[ReportStatus, _Mapping]] = ..., summary: _Optional[_Union[ExecutionSummary, _Mapping]] = ..., cycle_id: _Optional[str] = ..., scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ..., admitted_suite: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., admitted_template: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., input_parameter_count: _Optional[int] = ..., output_parameter_count: _Optional[int] = ..., step_count: _Optional[int] = ..., controls: _Optional[_Union[ExecutionControls, _Mapping]] = ..., origin: _Optional[_Union[_execution_pb2.Origin, _Mapping]] = ..., outcome: _Optional[_Union[ExecutionOutcome, _Mapping]] = ..., schemas: _Optional[_Union[FrozenSchemas, _Mapping]] = ..., live_state: _Optional[_Union[LiveExecutionState, str]] = ...) -> None: ...
+    provenance: _execution_pb2.Provenance
+    def __init__(self, progress: _Optional[_Union[_execution_pb2.ExecutionProgressValue, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.Position, _Mapping]] = ..., cycle_counts: _Optional[_Union[ExecutionOutcomeCounts, _Mapping]] = ..., seal: _Optional[bytes] = ..., report: _Optional[_Union[ReportStatus, _Mapping]] = ..., summary: _Optional[_Union[ExecutionSummary, _Mapping]] = ..., cycle_id: _Optional[str] = ..., scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ..., admitted_suite: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., admitted_template: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., input_parameter_count: _Optional[int] = ..., output_parameter_count: _Optional[int] = ..., step_count: _Optional[int] = ..., controls: _Optional[_Union[ExecutionControls, _Mapping]] = ..., origin: _Optional[_Union[_execution_pb2.Origin, _Mapping]] = ..., outcome: _Optional[_Union[ExecutionOutcome, _Mapping]] = ..., schemas: _Optional[_Union[FrozenSchemas, _Mapping]] = ..., live_state: _Optional[_Union[LiveExecutionState, str]] = ..., provenance: _Optional[_Union[_execution_pb2.Provenance, _Mapping]] = ...) -> None: ...
 
 @final
 class ExecutionFilter(_message.Message, metaclass=GeneratedProtocolMessageType):

@@ -51,7 +51,7 @@ use crate::{
 };
 use crate::{clock, execution};
 use dokime_operations::host::{Context, Progress};
-use dokime_operations::host::{content, cycles};
+use dokime_operations::host::{content, cycles, executions};
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::{CycleSummary, ExecutionMode, ExecutionOutcome, UnevaluatedOutcome};
@@ -124,16 +124,19 @@ impl ExecutionManager {
             }),
         })
     }
-    /// Closes What a Previous Host Run Left Open: First Its Growing Artifacts, Then the Plugin Runs It Interrupted.
+    /// Closes What a Previous Host Run Left Open: First Its Growing Artifacts and Imports, Then the Plugin Runs It Interrupted.
     pub(crate) async fn recover(&self) -> Result<()> {
         if let Some(context) = self.inner.context.get().and_then(Weak::upgrade) {
             cycles::stored::recover(&context).await?;
             content::growing::recover(&context).await?;
+            executions::import::discard_interrupted(&context).await?;
         }
         let store = &self.inner.store;
         for identifier in store.identifiers()? {
             let snapshot = store.cut(&identifier)?;
-            let is_run = snapshot.execution.origin.as_ref().is_some_and(|origin| matches!(origin.kind, Some(origin::Kind::PluginRun(_))));
+            // An Import Keeps Its Origin's Run but Seals Only as Its Last Step; Recovery Never Seals a Partial Copy.
+            let is_run = snapshot.execution.provenance.is_none()
+                && snapshot.execution.origin.as_ref().is_some_and(|origin| matches!(origin.kind, Some(origin::Kind::PluginRun(_))));
             let started = snapshot.frontier != 0;
             if snapshot.state == ExecutionState::Open && is_run && started {
                 store.close_streams(&identifier)?;

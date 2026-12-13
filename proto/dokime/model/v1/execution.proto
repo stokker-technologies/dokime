@@ -74,6 +74,16 @@ message ImportSource {
   bool attached = 3;
 }
 
+// Provenance value owned by this resource.
+// The host that ran and sealed an execution this host imported; absent for executions run here.
+message Provenance {
+  string host = 1;
+  string host_label = 2;
+  // The seal the running host computed; the local seal covers this host's stored copy.
+  bytes seal = 3;
+  .google.protobuf.Timestamp imported_at = 4;
+}
+
 // Step value owned by this resource.
 message Step {
   .dokime.model.v1.Metadata metadata = 1;

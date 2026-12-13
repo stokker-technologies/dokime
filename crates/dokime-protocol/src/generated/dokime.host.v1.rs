@@ -3221,6 +3221,22 @@ pub struct ExecutionsDeleteResponse {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ExecutionsImportRequest {
+    #[prost(message, optional, tag = "1")]
+    pub archive: ::core::option::Option<::harmos_protocol::model::FileReference>,
+    #[prost(string, tag = "2")]
+    pub request_id: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ExecutionsImportResponse {
+    #[prost(message, optional, tag = "1")]
+    pub execution: ::core::option::Option<ExecutionDetail>,
+    #[prost(message, optional, tag = "2")]
+    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ExecutionsParametersRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
@@ -3370,6 +3386,8 @@ pub struct ExecutionDetail {
     pub schemas: ::core::option::Option<FrozenSchemas>,
     #[prost(enumeration = "LiveExecutionState", optional, tag = "17")]
     pub live_state: ::core::option::Option<i32>,
+    #[prost(message, optional, tag = "22")]
+    pub provenance: ::core::option::Option<super::super::model::v1::Provenance>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4218,6 +4236,30 @@ pub mod executions_client {
                 .insert(GrpcMethod::new("dokime.host.v1.Executions", "Delete"));
             self.inner.unary(req, path, codec).await
         }
+        pub async fn import(
+            &mut self,
+            request: impl tonic::IntoRequest<super::ExecutionsImportRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ExecutionsImportResponse>,
+            tonic::Status,
+        > {
+            self.inner
+                .ready()
+                .await
+                .map_err(|e| {
+                    tonic::Status::unknown(
+                        format!("Service was not ready: {}", e.into()),
+                    )
+                })?;
+            let codec = tonic_prost::ProstCodec::default();
+            let path = http::uri::PathAndQuery::from_static(
+                "/dokime.host.v1.Executions/Import",
+            );
+            let mut req = request.into_request();
+            req.extensions_mut()
+                .insert(GrpcMethod::new("dokime.host.v1.Executions", "Import"));
+            self.inner.unary(req, path, codec).await
+        }
         pub async fn parameters(
             &mut self,
             request: impl tonic::IntoRequest<super::ExecutionsParametersRequest>,
@@ -4352,6 +4394,13 @@ pub mod executions_server {
             request: tonic::Request<super::ExecutionsDeleteRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ExecutionsDeleteResponse>,
+            tonic::Status,
+        >;
+        async fn import(
+            &self,
+            request: tonic::Request<super::ExecutionsImportRequest>,
+        ) -> std::result::Result<
+            tonic::Response<super::ExecutionsImportResponse>,
             tonic::Status,
         >;
         async fn parameters(
@@ -4882,6 +4931,51 @@ pub mod executions_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = DeleteSvc(inner);
+                        let codec = tonic_prost::ProstCodec::default();
+                        let mut grpc = tonic::server::Grpc::new(codec)
+                            .apply_compression_config(
+                                accept_compression_encodings,
+                                send_compression_encodings,
+                            )
+                            .apply_max_message_size_config(
+                                max_decoding_message_size,
+                                max_encoding_message_size,
+                            );
+                        let res = grpc.unary(method, req).await;
+                        Ok(res)
+                    };
+                    Box::pin(fut)
+                }
+                "/dokime.host.v1.Executions/Import" => {
+                    #[allow(non_camel_case_types)]
+                    struct ImportSvc<T: Executions>(pub Arc<T>);
+                    impl<
+                        T: Executions,
+                    > tonic::server::UnaryService<super::ExecutionsImportRequest>
+                    for ImportSvc<T> {
+                        type Response = super::ExecutionsImportResponse;
+                        type Future = BoxFuture<
+                            tonic::Response<Self::Response>,
+                            tonic::Status,
+                        >;
+                        fn call(
+                            &mut self,
+                            request: tonic::Request<super::ExecutionsImportRequest>,
+                        ) -> Self::Future {
+                            let inner = Arc::clone(&self.0);
+                            let fut = async move {
+                                <T as Executions>::import(&inner, request).await
+                            };
+                            Box::pin(fut)
+                        }
+                    }
+                    let accept_compression_encodings = self.accept_compression_encodings;
+                    let send_compression_encodings = self.send_compression_encodings;
+                    let max_decoding_message_size = self.max_decoding_message_size;
+                    let max_encoding_message_size = self.max_encoding_message_size;
+                    let inner = self.inner.clone();
+                    let fut = async move {
+                        let method = ImportSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

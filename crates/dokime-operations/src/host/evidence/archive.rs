@@ -21,21 +21,17 @@ use std::{collections::HashMap, future::Future, io, io::Write, num::NonZeroUsize
 // Third Party Imports
 use arrow_array::{Array, BinaryArray, StringArray, UInt64Array};
 use harmos_operations::storage::{
-    CreateSnapshot, CreateSnapshotRequest, DeleteSnapshot, DeleteSnapshotRequest, GetFileBytes, GetFileBytesRequest, ListRows,
-    ListRowsRequest, RowOutput, Source,
+    CreateSnapshot, CreateSnapshotRequest, DeleteSnapshot, DeleteSnapshotRequest, ListRows, ListRowsRequest, RowOutput, Source,
 };
 use harmos_protocol::model::FileMetadata;
 use harmos_protocol::model::FileReference;
 use harmos_protocol::model::{History, PageRequest, Position, ReadCut};
 use harmos_query::arrow::ArrowBatch;
-use harmos_runtime::{
-    Identifier,
-    storage::{self, query::FileSelection},
-};
+use harmos_runtime::{Identifier, storage::query::FileSelection};
 use prost::Message;
-use tempfile::NamedTempFile;
 
 // Local Imports
+use crate::host::files::transfer::{NativeReader, Production};
 use crate::host::storage::administration;
 use crate::{
     Error, Result,
@@ -144,105 +140,102 @@ pub(crate) fn materialize(
             Some(scope) => scope,
             None => subject_scope(&subject)?,
         };
-        let mut phase = Instant::now();
-        let mut file = tempfile::tempfile().map_err(|error| Error::Invalid(format!("Create Temporary Evidence Export: {error}")))?;
-        // Each Frozen Report Is Published Before the Archive's Read Snapshot Opens.
-        match subject.kind.as_ref() {
-            Some(evidence_subject::Kind::Execution(execution)) => {
-                let (_, report) = crate::host::reports::create::freeze(context, execution).await?;
-                tracing::debug!(phase = "archive_report", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
-                phase = Instant::now();
-                let cycle = context.host.store().metadata(execution)?.execution.cycle;
-                let mut contents = HashMap::from([(execution.clone(), content(context, execution).await?)]);
-                tracing::debug!(phase = "archive_content", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
-                phase = Instant::now();
-                inventory(context, &cycle, &mut contents, &mut ArchivedContent::default()).await?;
-                tracing::debug!(phase = "archive_inventory", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
-                phase = Instant::now();
-                let mut files = contents.remove(execution).unwrap();
-                files.report = Some(native_file(context, report, None).await?);
-                tracing::debug!(phase = "archive_report_file", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
-                phase = Instant::now();
-                let (store, _read_cancellation) = context.host.store().read_session()?;
-                store.write_execution_archive(
-                    execution,
-                    &mut Stoppable {
-                        output: &mut file,
-                        host: context.host.as_ref(),
-                    },
-                    files,
-                )?;
-            }
-            Some(evidence_subject::Kind::Cycle(cycle)) => {
-                let page = NonZeroUsize::new(context.settings.page_items).unwrap();
-                let mut files = HashMap::new();
-                let mut after = String::new();
-                loop {
-                    let executions = context.host.store().cycle_execution_page(cycle, &after, page)?;
-                    if executions.is_empty() {
-                        break;
-                    }
-                    for execution in executions {
-                        after = execution.clone();
-                        // Freeze First, So the Archive Lists the Report It Carries.
-                        let (_, report) = crate::host::reports::create::freeze(context, &execution).await?;
-                        let mut content = content(context, &execution).await?;
-                        content.report = Some(native_file(context, report, None).await?);
-                        files.insert(execution.clone(), content);
-                    }
-                }
-                let mut owned = ArchivedContent {
-                    files: native_files(context, Scope::Cycle(cycle).identifier()?).await?,
-                    ..Default::default()
-                };
-                inventory(context, cycle, &mut files, &mut owned).await?;
-                let report = report.ok_or_else(|| Error::Precondition("Seal Cycle: Materialize Its Report Before Its Archive".into()))?;
-                owned.report = Some(native_file(context, report, None).await?);
-                let summary = crate::host::cycles::stored::get(context, cycle).await?.unwrap_or_else(|| CycleSummary {
-                    cycle_id: cycle.clone(),
-                    ..Default::default()
-                });
-                let (store, _read_cancellation) = context.host.store().read_session()?;
-                store.write_cycle_archive(
-                    summary,
-                    page,
-                    &mut Stoppable {
-                        output: &mut file,
-                        host: context.host.as_ref(),
-                    },
-                    &mut files,
-                    owned,
-                )?;
-            }
-            None => return Err(Error::Invalid("Download Evidence: Select an Execution or Cycle".into())),
+        // One Retained Cut Serves Every Native File the Archive Streams, Released Once It Is Published.
+        let snapshot = context.storage::<CreateSnapshot>(CreateSnapshotRequest { at: None }).await?;
+        let built = build_archive(context, &subject, report, scope, snapshot.resolved_at.clone()).await;
+        let released = context.storage::<DeleteSnapshot>(DeleteSnapshotRequest { snapshot: snapshot.snapshot }).await;
+        match (built, released) {
+            (Err(source), Err(cleanup)) => Err(Error::Invalid(format!("Export Evidence: {source}; Release Its Snapshot: {cleanup}"))),
+            (Err(source), Ok(_)) | (Ok(_), Err(source)) => Err(source),
+            (Ok(file), Ok(_)) => Ok(file),
         }
-        tracing::debug!(phase = "archive_zip", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
-        phase = Instant::now();
-        let (file, length, sha256) = crate::host::content::transfer::temporary(file)?;
-        let digest =
-            (0..sha256.len()).step_by(2).map(|index| u8::from_str_radix(&sha256[index..index + 2], 16).unwrap()).collect::<Vec<_>>();
-        let request_id = uuid::Uuid::now_v7().to_string();
-        let reference = crate::host::files::transfer::publication(
-            context,
-            "Publish Evidence Archive",
-            &request_id,
-            FileMetadata {
-                id: format!("temporary-evidence/{request_id}"),
-                scope: Some(scope.to_string()),
-                media_type: "application/zip".into(),
-                expected_length: Some(length),
-                expected_sha256: Some(digest),
-            },
-            |offset, data| crate::host::content::transfer::read_temporary(&file, offset, data),
-            || context.host.shutting_down(),
-        )
-        .await?;
-        tracing::debug!(phase = "archive_upload", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
-        Ok(reference)
     })
 }
 
 /* === Private Functions === */
+
+/// Stream the Subject's Archive Straight Into a New Native File, Reading Each Native File It Carries at `at`.
+async fn build_archive(
+    context: &Context, subject: &EvidenceSubject, report: Option<FileReference>, scope: Identifier, at: Option<ReadCut>,
+) -> Result<FileReference> {
+    let mut phase = Instant::now();
+    let request_id = uuid::Uuid::now_v7().to_string();
+    let metadata = FileMetadata {
+        id: format!("temporary-evidence/{request_id}"),
+        scope: Some(scope.to_string()),
+        media_type: "application/zip".into(),
+        expected_length: None,
+        expected_sha256: None,
+    };
+    // Each Frozen Report Is Published Before the Archive's Read Snapshot Opens.
+    match subject.kind.as_ref() {
+        Some(evidence_subject::Kind::Execution(execution)) => {
+            let (_, report) = crate::host::reports::create::freeze(context, execution).await?;
+            tracing::debug!(phase = "archive_report", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
+            phase = Instant::now();
+            let cycle = context.host.store().metadata(execution)?.execution.cycle;
+            let mut contents = HashMap::from([(execution.clone(), content(context, execution, at.clone()).await?)]);
+            tracing::debug!(phase = "archive_content", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
+            phase = Instant::now();
+            inventory(context, &cycle, &mut contents, &mut ArchivedContent::default()).await?;
+            tracing::debug!(phase = "archive_inventory", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
+            phase = Instant::now();
+            let mut files = contents.remove(execution).unwrap();
+            files.report = Some(native_file(context, report, at)?);
+            let (store, _read_cancellation) = context.host.store().read_session()?;
+            let mut production = Production::create(context, "Publish Evidence Archive", &request_id, metadata).await?;
+            let output = &mut Stoppable {
+                output: &mut production,
+                host: context.host.as_ref(),
+            };
+            let written = store.write_execution_archive(execution, output, files).map_err(Error::from);
+            let file = production.finish(written).await?;
+            tracing::debug!(phase = "archive_zip", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
+            Ok(file)
+        }
+        Some(evidence_subject::Kind::Cycle(cycle)) => {
+            let page = NonZeroUsize::new(context.settings.page_items).unwrap();
+            let mut files = HashMap::new();
+            let mut after = String::new();
+            loop {
+                let executions = context.host.store().cycle_execution_page(cycle, &after, page)?;
+                if executions.is_empty() {
+                    break;
+                }
+                for execution in executions {
+                    after = execution.clone();
+                    // Freeze First, So the Archive Lists the Report It Carries.
+                    let (_, report) = crate::host::reports::create::freeze(context, &execution).await?;
+                    let mut content = content(context, &execution, at.clone()).await?;
+                    content.report = Some(native_file(context, report, at.clone())?);
+                    files.insert(execution.clone(), content);
+                }
+            }
+            let mut owned = ArchivedContent {
+                files: native_files(context, Scope::Cycle(cycle).identifier()?, at.clone()).await?,
+                ..Default::default()
+            };
+            inventory(context, cycle, &mut files, &mut owned).await?;
+            let report = report.ok_or_else(|| Error::Precondition("Seal Cycle: Materialize Its Report Before Its Archive".into()))?;
+            owned.report = Some(native_file(context, report, at)?);
+            let summary = crate::host::cycles::stored::get(context, cycle).await?.unwrap_or_else(|| CycleSummary {
+                cycle_id: cycle.clone(),
+                ..Default::default()
+            });
+            let (store, _read_cancellation) = context.host.store().read_session()?;
+            let mut production = Production::create(context, "Publish Evidence Archive", &request_id, metadata).await?;
+            let output = &mut Stoppable {
+                output: &mut production,
+                host: context.host.as_ref(),
+            };
+            let written = store.write_cycle_archive(summary, page, output, &mut files, owned).map_err(Error::from);
+            let file = production.finish(written).await?;
+            tracing::debug!(phase = "archive_zip", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
+            Ok(file)
+        }
+        None => Err(Error::Invalid("Download Evidence: Select an Execution or Cycle".into())),
+    }
+}
 
 async fn build(context: &Context, execution: &str, key: &str) -> Result<FileReference> {
     let _admitted = context.archives.lock().await;
@@ -269,14 +262,17 @@ fn subject_scope(subject: &EvidenceSubject) -> Result<Identifier> {
     .identifier()?)
 }
 
-async fn content(context: &Context, execution: &str) -> Result<ArchivedContent> {
-    let files = native_files(context, Scope::Execution(execution).identifier()?).await?;
+async fn content(context: &Context, execution: &str, at: Option<ReadCut>) -> Result<ArchivedContent> {
+    let files = native_files(context, Scope::Execution(execution).identifier()?, at).await?;
     let snapshot = crate::host::execution_state::read(context, execution)?;
     let template_label =
         crate::host::execution_state::template_metadata(&snapshot)?.map(|(_, template)| template.label).filter(|label| !label.is_empty());
+    let identity = context.host.identity();
     Ok(ArchivedContent {
         template_label,
         files,
+        host: identity.backend_id,
+        host_label: identity.display_name,
         reports: crate::host::reports::published::stored(context, execution).await?,
         ..Default::default()
     })
@@ -332,30 +328,19 @@ async fn inventory(
     Ok(())
 }
 
-async fn native_files(context: &Context, scope: Identifier) -> Result<Vec<ArchivedNativeFile>> {
-    let saved = context.storage::<CreateSnapshot>(CreateSnapshotRequest { at: None }).await?;
-    let result = async {
-        let mut files = Vec::new();
-        for reference in published(context, scope, None, saved.resolved_at.clone()).await? {
-            // Derived Views and Exports Are Not Source Evidence.
-            let item = reference.metadata.as_ref().map_or("", |metadata| metadata.id.as_str());
-            if item.starts_with("view/") || item.starts_with("temporary-evidence/") || item.starts_with("prepared-report/") {
-                continue;
-            }
-            files.push(native_file(context, reference, saved.resolved_at.clone()).await?);
+async fn native_files(context: &Context, scope: Identifier, at: Option<ReadCut>) -> Result<Vec<ArchivedNativeFile>> {
+    let mut files = Vec::new();
+    for reference in published(context, scope, None, at.clone()).await? {
+        // Derived Views and Exports Are Not Source Evidence.
+        let item = reference.metadata.as_ref().map_or("", |metadata| metadata.id.as_str());
+        if item.starts_with("view/") || item.starts_with("temporary-evidence/") || item.starts_with("prepared-report/") {
+            continue;
         }
-        Ok(files)
+        files.push(native_file(context, reference, at.clone())?);
     }
-    .await;
-    let released = context.storage::<DeleteSnapshot>(DeleteSnapshotRequest { snapshot: saved.snapshot }).await;
-    match (result, released) {
-        (Err(source), Err(cleanup)) => Err(Error::Invalid(format!("Export Native Files: {source}; Release Its Snapshot: {cleanup}"))),
-        (Err(source), Ok(_)) | (Ok(_), Err(source)) => Err(source),
-        (Ok(files), Ok(_)) => Ok(files),
-    }
+    Ok(files)
 }
 
-/// The Published Files of One Scope, or Only the Selected Item, With Their Complete References.
 pub(crate) async fn published(
     context: &Context, scope: Identifier, item: Option<Identifier>, at: Option<ReadCut>,
 ) -> Result<Vec<FileReference>> {
@@ -430,42 +415,10 @@ pub(crate) async fn published(
     }
 }
 
-async fn native_file(context: &Context, reference: FileReference, at: Option<ReadCut>) -> Result<ArchivedNativeFile> {
-    let snapshot = if at.is_none() { Some(context.storage::<CreateSnapshot>(CreateSnapshotRequest { at: None }).await?) } else { None };
-    let at = snapshot.as_ref().and_then(|snapshot| snapshot.resolved_at.clone()).or(at);
-    let result = async {
-        let selected = storage::FileReference::try_from(reference.clone())
-            .map_err(|source| Error::Invalid(format!("Export Native File: Restore Its Reference: {source}")))?;
-        let mut output = NamedTempFile::new().map_err(|source| Error::Invalid(format!("Stage Native File Archive: {source}")))?;
-        let mut offset = 0;
-        let max_bytes = crate::host::files::transfer::chunk_bytes(context).await? as u64;
-        while offset < reference.length {
-            let chunk = context
-                .storage::<GetFileBytes>(GetFileBytesRequest {
-                    file: Some(selected.clone()),
-                    offset,
-                    max_bytes,
-                    at: at.clone(),
-                })
-                .await?;
-            if chunk.data.is_empty() || chunk.data.len() as u64 > reference.length - offset {
-                return Err(Error::Precondition("Export Native File: Restore Its Complete Bounded Bytes".into()));
-            }
-            output.write_all(&chunk.data).map_err(|source| Error::Invalid(format!("Stage Native File Archive: {source}")))?;
-            offset += chunk.data.len() as u64;
-        }
-        Ok(ArchivedNativeFile { reference, path: output.into_temp_path() })
-    }
-    .await;
-    let released = match snapshot {
-        Some(snapshot) => context.storage::<DeleteSnapshot>(DeleteSnapshotRequest { snapshot: snapshot.snapshot }).await.map(|_| ()),
-        None => Ok(()),
-    };
-    match (result, released) {
-        (Err(source), Err(cleanup)) => Err(Error::Invalid(format!("Export Native File: {source}; Release Its Snapshot: {cleanup}"))),
-        (Err(source), Ok(())) | (Ok(_), Err(source)) => Err(source),
-        (Ok(file), Ok(())) => Ok(file),
-    }
+/// A Native File the Archive Streams From Storage at `at` as It Writes Its Member.
+fn native_file(context: &Context, reference: FileReference, at: Option<ReadCut>) -> Result<ArchivedNativeFile> {
+    let source = Box::new(NativeReader::new(context, reference.clone(), at)?);
+    Ok(ArchivedNativeFile { reference, source })
 }
 
 /* === Tests === */

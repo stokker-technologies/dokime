@@ -350,6 +350,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         administration,
         reports: Arc::default(),
         archives: Arc::default(),
+        imports: Arc::default(),
         host: Arc::new(state),
         settings: settings.clone(),
         operations: runtime.operations.clone(),

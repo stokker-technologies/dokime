@@ -193,7 +193,7 @@ impl Host {
         }
 
         let content = self
-            .upload_plugin_bundle(
+            .upload(
                 bundle.bytes(),
                 FileMetadata {
                     media_type: "application/x-tar".into(),

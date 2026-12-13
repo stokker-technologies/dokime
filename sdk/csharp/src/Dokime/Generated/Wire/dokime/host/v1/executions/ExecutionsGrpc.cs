@@ -86,6 +86,10 @@ namespace Dokime.Internal.Client;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsDeleteResponse> __Marshaller_dokime_host_v1_ExecutionsDeleteResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsDeleteResponse.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsImportRequest> __Marshaller_dokime_host_v1_ExecutionsImportRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsImportRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsImportResponse> __Marshaller_dokime_host_v1_ExecutionsImportResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsImportResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsParametersRequest> __Marshaller_dokime_host_v1_ExecutionsParametersRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsParametersRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsParametersResponse> __Marshaller_dokime_host_v1_ExecutionsParametersResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsParametersResponse.Parser));
@@ -175,6 +179,14 @@ namespace Dokime.Internal.Client;
         __Marshaller_dokime_host_v1_ExecutionsDeleteResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Clients.ExecutionsImportRequest, global::Dokime.Clients.ExecutionsImportResponse> __Method_Import = new grpc::Method<global::Dokime.Clients.ExecutionsImportRequest, global::Dokime.Clients.ExecutionsImportResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Import",
+        __Marshaller_dokime_host_v1_ExecutionsImportRequest,
+        __Marshaller_dokime_host_v1_ExecutionsImportResponse);
+
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.ExecutionsParametersRequest, global::Dokime.Clients.ExecutionsParametersResponse> __Method_Parameters = new grpc::Method<global::Dokime.Clients.ExecutionsParametersRequest, global::Dokime.Clients.ExecutionsParametersResponse>(
         grpc::MethodType.Unary,
         __ServiceName,
@@ -256,6 +268,12 @@ namespace Dokime.Internal.Client;
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ExecutionsDeleteResponse> Delete(global::Dokime.Clients.ExecutionsDeleteRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ExecutionsImportResponse> Import(global::Dokime.Clients.ExecutionsImportRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -492,6 +510,26 @@ namespace Dokime.Internal.Client;
         return CallInvoker.AsyncUnaryCall(__Method_Delete, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.ExecutionsImportResponse Import(global::Dokime.Clients.ExecutionsImportRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Import(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Clients.ExecutionsImportResponse Import(global::Dokime.Clients.ExecutionsImportRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Import, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ExecutionsImportResponse> ImportAsync(global::Dokime.Clients.ExecutionsImportRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return ImportAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ExecutionsImportResponse> ImportAsync(global::Dokime.Clients.ExecutionsImportRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Import, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::Dokime.Clients.ExecutionsParametersResponse Parameters(global::Dokime.Clients.ExecutionsParametersRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return Parameters(request, new grpc::CallOptions(headers, deadline, cancellationToken));
@@ -555,6 +593,7 @@ namespace Dokime.Internal.Client;
           .AddMethod(__Method_Cancel, serviceImpl.Cancel)
           .AddMethod(__Method_Seal, serviceImpl.Seal)
           .AddMethod(__Method_Delete, serviceImpl.Delete)
+          .AddMethod(__Method_Import, serviceImpl.Import)
           .AddMethod(__Method_Parameters, serviceImpl.Parameters)
           .AddMethod(__Method_Steps, serviceImpl.Steps).Build();
     }
@@ -576,6 +615,7 @@ namespace Dokime.Internal.Client;
       serviceBinder.AddMethod(__Method_Cancel, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsCancelRequest, global::Dokime.Clients.ExecutionsCancelResponse>(serviceImpl.Cancel));
       serviceBinder.AddMethod(__Method_Seal, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsSealRequest, global::Dokime.Clients.ExecutionsSealResponse>(serviceImpl.Seal));
       serviceBinder.AddMethod(__Method_Delete, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsDeleteRequest, global::Dokime.Clients.ExecutionsDeleteResponse>(serviceImpl.Delete));
+      serviceBinder.AddMethod(__Method_Import, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsImportRequest, global::Dokime.Clients.ExecutionsImportResponse>(serviceImpl.Import));
       serviceBinder.AddMethod(__Method_Parameters, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsParametersRequest, global::Dokime.Clients.ExecutionsParametersResponse>(serviceImpl.Parameters));
       serviceBinder.AddMethod(__Method_Steps, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsStepsRequest, global::Dokime.Clients.ExecutionsStepsResponse>(serviceImpl.Steps));
     }
