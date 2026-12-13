@@ -77,7 +77,10 @@ export default defineConfig({
           ],
         },
         { label: "Concepts", items: [{ autogenerate: { directory: "../../docs/concepts" } }] },
-        { label: "Project", items: [{ autogenerate: { directory: "../../docs/project" } }] },
+        {
+          label: "Project",
+          items: [{ autogenerate: { directory: "../../docs/project" } }, { label: "Benchmarks", link: "/benchmarks/" }],
+        },
       ],
     }),
   ],
