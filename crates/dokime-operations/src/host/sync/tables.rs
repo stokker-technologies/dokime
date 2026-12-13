@@ -20,20 +20,28 @@ use std::sync::Arc;
 
 // Third Party Imports
 use arrow_array::builder::{BooleanBuilder, Float64Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder};
-use arrow_array::{ArrayRef, RecordBatch};
+use arrow_array::cast::AsArray;
+use arrow_array::types::{
+    Int8Type, Int16Type, Int32Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType,
+    UInt8Type, UInt16Type, UInt32Type, UInt64Type,
+};
+use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray};
 use arrow_ipc::writer::StreamWriter;
-use arrow_schema::{DataType, Field, Schema, TimeUnit};
+use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit};
+use prost::Message;
 use prost_types::Timestamp;
 
 // Local Imports
 use super::transport::Transport;
-use crate::host::Context;
+use crate::host::{Context, execution_state};
 use crate::{Error, Result};
 use dokime_protocol::host::{
     CyclesGetRequest, ExecutionOutcome, ExecutionParameterSet, ExecutionsGetRequest, ExecutionsParametersRequest, ExecutionsStepsRequest,
     ResultStatus, StepStatus, execution_outcome,
 };
 use dokime_protocol::model::{Termination, value};
+use dokime_protocol::plugin::CriteriaEvaluateResponse;
+use dokime_storage::{ExecutionCut, Store, frozen_schemas};
 
 /* === Constants === */
 
@@ -89,7 +97,7 @@ impl Table {
                 (Column::Text(builder), Cell::Text(value)) => builder.append_option(value),
                 (Column::Count(builder), Cell::Count(value)) => builder.append_value(value),
                 (Column::Number(builder), Cell::Number(value)) => builder.append_option(value),
-                (Column::Flag(builder), Cell::Flag(value)) => builder.append_value(value),
+                (Column::Flag(builder), Cell::Flag(value)) => builder.append_option(value),
                 (Column::Time(builder), Cell::Time(value)) => builder.append_option(value),
                 (column, _) => append_null(column),
             }
@@ -115,9 +123,30 @@ impl Table {
         if batch.num_rows() == 0 {
             return Ok(None);
         }
-        let mut writer = StreamWriter::try_new(Vec::new(), &batch.schema()).map_err(arrow)?;
-        writer.write(&batch).map_err(arrow)?;
-        Ok(Some(writer.into_inner().map_err(arrow)?))
+        Ok(Some(encode(&[batch])?))
+    }
+}
+
+impl Spans {
+    fn read(store: &Store, cut: &ExecutionCut) -> Result<Self> {
+        let mut spans = Vec::<(u64, u64, String)>::new();
+        for mark in store.evidence_of_kinds(&cut.execution.identifier, &["step:start", "step:end"], cut.frontier)? {
+            match mark.kind.as_str() {
+                "step:start" => spans.push((mark.position, u64::MAX, mark.step)),
+                _ => {
+                    if let Some(span) = spans.iter_mut().rev().find(|span| span.2 == mark.step) {
+                        span.1 = mark.position;
+                    }
+                }
+            }
+        }
+        Ok(Self(spans))
+    }
+
+    fn step(&self, position: u64) -> Option<&str> {
+        let index = self.0.partition_point(|span| span.0 <= position).checked_sub(1)?;
+        let (_, end, step) = &self.0[index];
+        (position <= *end).then_some(step.as_str())
     }
 }
 
@@ -126,20 +155,33 @@ enum Cell {
     Text(Option<String>),
     Count(i64),
     Number(Option<f64>),
-    Flag(bool),
+    Flag(Option<bool>),
     Time(Option<i64>),
 }
 
+/// One Publication: Some of One Table's Rows as an Arrow IPC Stream, Under a Name Unique to Them.
+struct Part {
+    table: String,
+    keys: Vec<String>,
+    name: String,
+    data: Vec<u8>,
+}
+
+/// The Step Each Evidence Position Falls In: Steps Run One After Another, So Their Spans Never Overlap.
+struct Spans(Vec<(u64, u64, String)>);
+
 /* === Public Functions === */
 
-/// Publish the Executions, Cycles, Steps and Parameters Rows of a Sealed Execution This Host Ran.
+/// Publish the Rows of a Sealed Execution This Host Ran: Its Execution, Cycle, Steps, Parameters and Criteria, and
+/// One Table per Record Type and per Stream, Each Scalar Field a Column.
 pub async fn publish(context: &Context, transport: &Transport, execution: &str) -> Result<()> {
     if !transport.publishes() {
         return Ok(());
     }
-    for (table, data) in project(context, execution).await? {
-        let keys = table.1.iter().map(|key| (*key).to_owned()).collect();
-        transport.publish(table.0, keys, data, &format!("{execution}-{}", table.0)).await?;
+    let mut parts = project(context, execution).await?;
+    parts.extend(sources(&context.host.store(), execution, transport.chunk() / 2)?);
+    for part in parts {
+        transport.publish(&part.table, part.keys, part.data, &part.name).await?;
     }
     Ok(())
 }
@@ -147,7 +189,7 @@ pub async fn publish(context: &Context, transport: &Transport, execution: &str) 
 /* === Private Functions === */
 
 /// Every Table's Rows for One Execution, Each With Its Name and Key Columns.
-async fn project(context: &Context, execution: &str) -> Result<Vec<((&'static str, &'static [&'static str]), Vec<u8>)>> {
+async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
     let text = |value: &str| Cell::Text(Some(value.to_owned()).filter(|value| !value.is_empty()));
     let time = |at: Option<Timestamp>| Cell::Time(at.map(|at| at.seconds * 1_000_000 + i64::from(at.nanos) / 1_000));
     let stamp = || DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()));
@@ -199,7 +241,7 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<((&'static st
         time(detail.started_at),
         time(detail.finished_at),
         count(detail.step_count),
-        Cell::Flag(summary.archived),
+        Cell::Flag(Some(summary.archived)),
         text(&detail.seal.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
     ]);
 
@@ -221,7 +263,7 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<((&'static st
         text(&detail.cycle_id),
         text(&value.label),
         time(cycle.cycle.and_then(|cycle| cycle.created_at)),
-        Cell::Flag(value.archived),
+        Cell::Flag(Some(value.archived)),
     ]);
 
     let mut steps = Table::new(
@@ -235,9 +277,6 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<((&'static st
             ("status", DataType::Utf8),
             ("started_at", stamp()),
             ("finished_at", stamp()),
-            ("measurement_count", DataType::Int64),
-            ("criterion_count", DataType::Int64),
-            ("message", DataType::Utf8),
         ],
     );
     let read = crate::host::executions::steps::handle(context, ExecutionsStepsRequest { name: execution.into(), at: None }).await?;
@@ -251,9 +290,6 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<((&'static st
             text(&status),
             time(step.started_at),
             time(step.finished_at),
-            count(step.measurement_count),
-            count(step.criterion_count),
-            text(&step.detail.map(|detail| detail.message).unwrap_or_default()),
         ]);
     }
 
@@ -290,14 +326,192 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<((&'static st
         }
     }
 
-    let mut tables = Vec::new();
-    for table in [executions, cycles, steps, parameters] {
-        let (name, keys) = (table.name, table.keys);
-        if let Some(data) = table.finish()? {
-            tables.push(((name, keys), data));
+    let mut criteria = Table::new(
+        "criteria",
+        &["execution_id", "criterion_id"],
+        &[
+            ("execution_id", DataType::Utf8),
+            ("criterion_id", DataType::Utf8),
+            ("ordinal", DataType::Int64),
+            ("label", DataType::Utf8),
+            ("passed", DataType::Boolean),
+            ("evaluated_at", stamp()),
+        ],
+    );
+    let store = context.host.store();
+    let cut = store.cut(execution)?;
+    if let Some(origin) = cut.execution.origin.as_ref() {
+        let kinds = execution_state::case(origin)?
+            .criteria
+            .iter()
+            .map(|criterion| criterion.metadata.clone().unwrap_or_default())
+            .collect::<Vec<_>>();
+        let marks = kinds.iter().map(|metadata| format!("criterion:{}", metadata.identifier)).collect::<Vec<_>>();
+        let evaluated = store.evidence_of_kinds(execution, &marks.iter().map(String::as_str).collect::<Vec<_>>(), cut.frontier)?;
+        for (ordinal, (metadata, mark)) in kinds.iter().zip(&marks).enumerate() {
+            let result = evaluated.iter().rev().find(|evidence| &evidence.kind == mark);
+            let passed = result.map(|evidence| CriteriaEvaluateResponse::decode(evidence.payload.as_slice())).transpose()?;
+            criteria.push(vec![
+                text(execution),
+                text(&metadata.identifier),
+                count(ordinal as u64),
+                text(&metadata.label),
+                Cell::Flag(passed.map(|response| response.passed)),
+                time(result.map(|evidence| crate::host::projection::timestamp(evidence.receipt_ns))),
+            ]);
         }
     }
-    Ok(tables)
+
+    let mut parts = Vec::new();
+    for table in [executions, cycles, steps, parameters, criteria] {
+        let (name, keys) = (table.name, table.keys);
+        if let Some(data) = table.finish()? {
+            let keys = keys.iter().map(|key| (*key).to_owned()).collect();
+            parts.push(Part {
+                table: name.into(),
+                keys,
+                name: format!("{execution}-{name}"),
+                data,
+            });
+        }
+    }
+    Ok(parts)
+}
+
+/// One Table per Record Type and per Stream, Published in Parts of About `budget` Bytes.
+fn sources(store: &Store, execution: &str, budget: usize) -> Result<Vec<Part>> {
+    let cut = store.cut(execution)?;
+    let spans = Spans::read(store, &cut)?;
+    let mut parts = Vec::new();
+    let records = frozen_schemas(&cut.execution.catalog)?.records.into_iter().map(|record| (true, record.record_type));
+    let streams = store.stream_names(execution)?.into_iter().map(|stream| (false, stream));
+    for (record, source) in records.chain(streams) {
+        let (table, key) = if record {
+            (format!("record_{}", column_name(&source)), "position")
+        } else {
+            (format!("stream_{}", column_name(&source)), "sequence")
+        };
+        let mut pending = Vec::new();
+        let mut size = 0;
+        let mut failure = None;
+        let flush = |pending: &mut Vec<RecordBatch>, parts: &mut Vec<Part>| -> Result<()> {
+            if !pending.is_empty() {
+                parts.push(Part {
+                    table: table.clone(),
+                    keys: vec!["execution_id".into(), key.into()],
+                    name: format!("{execution}-{table}-{}", parts.iter().filter(|part| part.table == table).count()),
+                    data: encode(pending)?,
+                });
+                pending.clear();
+            }
+            Ok(())
+        };
+        store.source_rows(&cut, record, &source, |batch| {
+            let flat = match flatten(&batch, execution, &spans, key).map_err(arrow).and_then(|flat| {
+                size += flat.get_array_memory_size();
+                pending.push(flat);
+                if size < budget {
+                    return Ok(());
+                }
+                size = 0;
+                flush(&mut pending, &mut parts)
+            }) {
+                Ok(()) => true,
+                Err(error) => {
+                    failure = Some(error);
+                    false
+                }
+            };
+            Ok(flat)
+        })?;
+        if let Some(failure) = failure {
+            return Err(failure);
+        }
+        flush(&mut pending, &mut parts)?;
+    }
+    Ok(parts)
+}
+
+/// One Batch of Stored Rows as Report Columns: the Execution, the Step, the Key, the Source Time, Then Each Scalar
+/// Payload Field, Nested Fields Named by Their Path.
+fn flatten(batch: &RecordBatch, execution: &str, spans: &Spans, key: &str) -> std::result::Result<RecordBatch, ArrowError> {
+    let layout = |name: &str| ArrowError::SchemaError(format!("Stored Rows Hold No {name}"));
+    let storage = batch.column_by_name("_storage").and_then(|column| column.as_struct_opt()).ok_or_else(|| layout("_storage"))?;
+    let positions =
+        storage.column_by_name("position").and_then(|column| column.as_primitive_opt::<UInt64Type>()).ok_or_else(|| layout("position"))?;
+    let keys = storage.column_by_name(key).ok_or_else(|| layout(key))?;
+    let times = storage.column_by_name("source_time").ok_or_else(|| layout("source_time"))?;
+    let mut fields = vec![
+        Field::new("execution_id", DataType::Utf8, false),
+        Field::new("step_id", DataType::Utf8, true),
+        Field::new(key, DataType::Int64, false),
+        Field::new("source_time", DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())), true),
+    ];
+    let mut columns: Vec<ArrayRef> = vec![
+        Arc::new(StringArray::from(vec![execution; batch.num_rows()])),
+        Arc::new(positions.iter().map(|position| position.and_then(|position| spans.step(position))).collect::<StringArray>()),
+        scalar_column(keys).ok_or_else(|| layout(key))?,
+        scalar_column(times).ok_or_else(|| layout("source_time"))?,
+    ];
+    if let Some(payload) = batch.column_by_name("payload").and_then(|column| column.as_struct_opt()) {
+        leaves("", payload, &mut fields, &mut columns);
+    }
+    RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
+}
+
+/// Each Scalar Field Under `parent` as a Column; Lists, Maps and Bytes Have No Report Column.
+fn leaves(prefix: &str, parent: &StructArray, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) {
+    for (field, column) in parent.fields().iter().zip(parent.columns()) {
+        let name = format!("{prefix}{}", field.name());
+        if let Some(nested) = column.as_struct_opt() {
+            leaves(&format!("{name}_"), nested, fields, columns);
+        } else if let Some(column) = scalar_column(column) {
+            fields.push(Field::new(name, column.data_type().clone(), true));
+            columns.push(column);
+        }
+    }
+}
+
+/// A Column in a Type Delta Tables Hold: Integers as Int64, Times as UTC Microseconds; None for Other Kinds.
+fn scalar_column(column: &ArrayRef) -> Option<ArrayRef> {
+    fn wide<T: arrow_array::ArrowPrimitiveType>(column: &ArrayRef, convert: impl Fn(T::Native) -> Option<i64>) -> ArrayRef {
+        Arc::new(column.as_primitive::<T>().iter().map(|value| value.and_then(&convert)).collect::<Int64Array>())
+    }
+    fn micros<T: arrow_array::ArrowPrimitiveType<Native = i64>>(column: &ArrayRef, scale: impl Fn(i64) -> i64) -> ArrayRef {
+        let values = column.as_primitive::<T>().iter().map(|value| value.map(&scale)).collect::<TimestampMicrosecondArray>();
+        Arc::new(values.with_timezone("UTC"))
+    }
+    Some(match column.data_type() {
+        DataType::Boolean | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::LargeUtf8 | DataType::Int64 => {
+            column.clone()
+        }
+        DataType::Int8 => wide::<Int8Type>(column, |value| Some(value.into())),
+        DataType::Int16 => wide::<Int16Type>(column, |value| Some(value.into())),
+        DataType::Int32 => wide::<Int32Type>(column, |value| Some(value.into())),
+        DataType::UInt8 => wide::<UInt8Type>(column, |value| Some(value.into())),
+        DataType::UInt16 => wide::<UInt16Type>(column, |value| Some(value.into())),
+        DataType::UInt32 => wide::<UInt32Type>(column, |value| Some(value.into())),
+        DataType::UInt64 => wide::<UInt64Type>(column, |value| i64::try_from(value).ok()),
+        DataType::Timestamp(TimeUnit::Second, _) => micros::<TimestampSecondType>(column, |value| value.saturating_mul(1_000_000)),
+        DataType::Timestamp(TimeUnit::Millisecond, _) => micros::<TimestampMillisecondType>(column, |value| value.saturating_mul(1_000)),
+        DataType::Timestamp(TimeUnit::Microsecond, _) => micros::<TimestampMicrosecondType>(column, |value| value),
+        DataType::Timestamp(TimeUnit::Nanosecond, _) => micros::<TimestampNanosecondType>(column, |value| value.div_euclid(1_000)),
+        _ => return None,
+    })
+}
+
+/// A Record Type or Stream Name as Part of a Table Name: Lowercase Letters, Digits and Underscores.
+fn column_name(source: &str) -> String {
+    source.chars().map(|letter| if letter.is_ascii_alphanumeric() { letter.to_ascii_lowercase() } else { '_' }).collect()
+}
+
+/// Batches of One Schema as One Arrow IPC Stream.
+fn encode(batches: &[RecordBatch]) -> Result<Vec<u8>> {
+    let mut writer = StreamWriter::try_new(Vec::new(), &batches[0].schema()).map_err(arrow)?;
+    for batch in batches {
+        writer.write(batch).map_err(arrow)?;
+    }
+    writer.into_inner().map_err(arrow)
 }
 
 /// An Outcome as Words a Report Shows, and Its Reason.
@@ -378,6 +592,56 @@ fn arrow(source: arrow_schema::ArrowError) -> Error {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{Int64Type, TimestampMicrosecondType};
+    use arrow_array::{
+        Array, ArrayRef, BinaryArray, Float64Array, RecordBatch, StructArray, TimestampNanosecondArray, UInt32Array, UInt64Array,
+    };
+    use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
+
+    use super::{Spans, flatten};
+
+    #[test]
+    fn stored_rows_flatten_to_report_columns() {
+        // Two Rows: the First Inside a Step, the Second After It Ended
+        let storage = StructArray::from(vec![
+            (Arc::new(Field::new("position", DataType::UInt64, false)), Arc::new(UInt64Array::from(vec![5, 9])) as ArrayRef),
+            (Arc::new(Field::new("sequence", DataType::UInt64, false)), Arc::new(UInt64Array::from(vec![0, 1])) as ArrayRef),
+            (
+                Arc::new(Field::new("source_time", DataType::Timestamp(TimeUnit::Nanosecond, Some("UTC".into())), true)),
+                Arc::new(TimestampNanosecondArray::from(vec![1_500, 2_500]).with_timezone("UTC")) as ArrayRef,
+            ),
+        ]);
+        let supply = StructArray::from(vec![(
+            Arc::new(Field::new("volts", DataType::Float64, true)),
+            Arc::new(Float64Array::from(vec![Some(24.0), None])) as ArrayRef,
+        )]);
+        let payload = StructArray::from(vec![
+            (Arc::new(Field::new("count", DataType::UInt32, true)), Arc::new(UInt32Array::from(vec![3, 4])) as ArrayRef),
+            (Arc::new(Field::new("supply", supply.data_type().clone(), true)), Arc::new(supply) as ArrayRef),
+            (Arc::new(Field::new("blob", DataType::Binary, true)), Arc::new(BinaryArray::from(vec![b"a".as_ref(), b"b"])) as ArrayRef),
+        ]);
+        let schema = Schema::new(Fields::from(vec![
+            Field::new("_storage", storage.data_type().clone(), false),
+            Field::new("payload", payload.data_type().clone(), false),
+        ]));
+        let batch = RecordBatch::try_new(Arc::new(schema), vec![Arc::new(storage), Arc::new(payload)]).unwrap();
+        let spans = Spans(vec![(2, 7, "measure".into())]);
+
+        // Flatten Into the Execution, Step, Key, Time and Scalar Payload Columns
+        let flat = flatten(&batch, "run", &spans, "sequence").unwrap();
+        let names = flat.schema().fields().iter().map(|field| field.name().clone()).collect::<Vec<_>>();
+        assert_eq!(names, ["execution_id", "step_id", "sequence", "source_time", "count", "supply_volts"]);
+        let steps = flat.column(1).as_string::<i32>();
+        assert_eq!((steps.value(0), steps.is_null(1)), ("measure", true));
+        assert_eq!(flat.column(2).as_primitive::<Int64Type>().values().to_vec(), vec![0, 1]);
+        assert_eq!(flat.column(3).as_primitive::<TimestampMicrosecondType>().values().to_vec(), vec![1, 2]);
+        assert_eq!(flat.column(4).as_primitive::<Int64Type>().values().to_vec(), vec![3, 4]);
+        assert!(flat.column(5).is_null(1));
+    }
+
     #[test]
     fn enum_names_read_as_words() {
         assert_eq!(super::words("TERMINATION_NOT_RUN", "TERMINATION_"), "Not Run");
