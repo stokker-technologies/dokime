@@ -1,0 +1,4 @@
+# Only the Cargo workspace is needed to build the stand-in.
+**/target
+**/node_modules
+.git

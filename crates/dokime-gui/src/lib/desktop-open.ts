@@ -23,7 +23,7 @@ export async function openLocalPath(path: string | null | undefined): Promise<bo
   return true;
 }
 
-/** Open a web page a plugin named, such as a sign-in page; only https links open. */
+/** Open a web page a plugin named, such as a sign-in page; only https links, or http on this machine, open. */
 export async function openWebLink(link: string): Promise<boolean> {
   let url: URL;
   try {
@@ -31,7 +31,8 @@ export async function openWebLink(link: string): Promise<boolean> {
   } catch {
     return false;
   }
-  if (url.protocol !== "https:" || url.username || url.password) {
+  const loopback = url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if ((url.protocol !== "https:" && !loopback) || url.username || url.password) {
     return false;
   }
   if (isTauriDesktop()) {
