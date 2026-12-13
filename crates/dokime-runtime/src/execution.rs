@@ -209,6 +209,7 @@ pub(crate) async fn start(host: ExecutionManager, origins: Vec<Origin>) -> Resul
         let catalog = host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?.catalog;
         prepared.push((uuid::Uuid::now_v7().to_string(), origin, entry, catalog));
     }
+    let (operator, machine) = dokime_operations::host::settings::preferences::workstation(&*host.context("Start Cycle")?).await?;
     let admitted: Vec<_> = prepared
         .iter()
         .map(|(execution, origin, _, catalog)| Execution {
@@ -216,6 +217,8 @@ pub(crate) async fn start(host: ExecutionManager, origins: Vec<Origin>) -> Resul
             cycle: identifier.clone(),
             origin: Some(origin.clone()),
             catalog: catalog.encode_to_vec(),
+            operator: operator.clone(),
+            machine: machine.clone(),
             ..Default::default()
         })
         .collect();

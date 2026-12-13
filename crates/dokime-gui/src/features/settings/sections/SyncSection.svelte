@@ -37,8 +37,11 @@
   const id = $props.id();
   const storeId = `${id}-store`;
   const intervalId = `${id}-interval`;
+  const operatorId = `${id}-operator`;
+  const machineId = `${id}-machine`;
 
   const settings = $derived(query.data?.settings.sync);
+  const workstation = $derived(query.data?.settings.workstation);
   // A Selected Store Whose Plugin Went Away Stays Listed, So the Choice Never Silently Changes.
   const options = $derived.by(() => {
     const stores = (status()?.stores ?? []).map((store) => ({ value: store.plugin, label: store.label || "Shared Store" }));
@@ -66,13 +69,13 @@
     }
   });
 
-  async function change(sync: { plugin: string; interval_ms: number }) {
+  async function change(update: { sync?: { plugin: string; interval_ms: number }; workstation?: { operator: string; machine: string } }) {
     const previous = query.data;
     if (!previous || save.isPending) {
       return;
     }
     try {
-      await save.mutateAsync({ previous, settings: { ...previous.settings, sync } });
+      await save.mutateAsync({ previous, settings: { ...previous.settings, ...update } });
       toast.success("Settings Saved", { source: "Settings" });
     } catch (error) {
       toast.error(failureOf(error, "Settings Save Failed"));
@@ -80,14 +83,41 @@
   }
 </script>
 
-<SettingsCard title="Sync" description="Share sealed executions with every tester through one shared store, and bring theirs here.">
+<SettingsCard
+  title="Sync"
+  description="Share sealed executions with every tester through one shared store, and bring theirs here. Each execution shows who ran it and on which machine."
+>
   {#if query.isPending}
     <p role="status" class="px-4 py-3 text-sm text-muted-foreground">Loading Settings…</p>
   {:else if query.error}
     <div class="grid gap-3 p-4 text-sm">
       <ErrorCard failure={failureOf(query.error, "Preferences Unavailable")} onRetry={() => void query.refetch()} />
     </div>
-  {:else if settings}
+  {:else if settings && workstation}
+    <SettingsRow label="Operator" description="Your name on the executions you run. Empty uses your sign-in name." for={operatorId}>
+      <Input
+        id={operatorId}
+        aria-label="Operator"
+        maxlength={80}
+        value={workstation.operator}
+        disabled={save.isPending}
+        onchange={(event) => void change({ workstation: { ...workstation, operator: event.currentTarget.value.trim() } })}
+      />
+    </SettingsRow>
+    <SettingsRow
+      label="Machine"
+      description="This computer's name on the executions it runs. Empty uses the computer name."
+      for={machineId}
+    >
+      <Input
+        id={machineId}
+        aria-label="Machine"
+        maxlength={80}
+        value={workstation.machine}
+        disabled={save.isPending}
+        onchange={(event) => void change({ workstation: { ...workstation, machine: event.currentTarget.value.trim() } })}
+      />
+    </SettingsRow>
     <SettingsRow label="Shared Store" description={summary} for={storeId}>
       <SelectField
         id={storeId}
@@ -96,7 +126,7 @@
         value={settings.plugin}
         {options}
         disabled={save.isPending}
-        onChange={(plugin) => void change({ ...settings, plugin })}
+        onChange={(plugin) => void change({ sync: { ...settings, plugin } })}
       />
     </SettingsRow>
     {#if status()?.state === SyncState.FAILED && status()?.failure}
@@ -119,7 +149,7 @@
             onchange={(event) => {
               const interval = event.currentTarget.valueAsNumber;
               if (Number.isInteger(interval) && interval >= 1000) {
-                void change({ ...settings, interval_ms: interval });
+                void change({ sync: { ...settings, interval_ms: interval } });
               }
             }}
           />

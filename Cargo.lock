@@ -2244,6 +2244,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2 0.11.1",
+ "sysinfo",
  "tar",
  "tempfile",
  "thiserror 2.0.21",

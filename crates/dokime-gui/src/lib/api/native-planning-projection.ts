@@ -145,6 +145,8 @@ export function mapNativeExecutionSummary(item: ExecutionSummary, cases: TestCas
     case_id: item.caseId,
     template_id: testCase?.template_id ?? "",
     attempt_index: safeNumber(item.ordinal, "execution ordinal"),
+    operator: item.operator,
+    machine: item.machine,
     invalidation: null,
     status: projectExecutionStatus(item.state, item.outcome, item.controls),
     started_at: null,

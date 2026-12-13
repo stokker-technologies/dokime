@@ -632,6 +632,8 @@ class ExecutionSummary(_message.Message, metaclass=GeneratedProtocolMessageType)
     ARCHIVED_FIELD_NUMBER: _ClassVar[int]
     STATE_FIELD_NUMBER: _ClassVar[int]
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
+    OPERATOR_FIELD_NUMBER: _ClassVar[int]
+    MACHINE_FIELD_NUMBER: _ClassVar[int]
     controls: ExecutionControls
     execution_id: str
     case_id: str
@@ -639,7 +641,9 @@ class ExecutionSummary(_message.Message, metaclass=GeneratedProtocolMessageType)
     archived: bool
     state: ExecutionState
     outcome: ExecutionOutcome
-    def __init__(self, controls: _Optional[_Union[ExecutionControls, _Mapping]] = ..., execution_id: _Optional[str] = ..., case_id: _Optional[str] = ..., ordinal: _Optional[int] = ..., archived: _Optional[bool] = ..., state: _Optional[_Union[ExecutionState, str]] = ..., outcome: _Optional[_Union[ExecutionOutcome, _Mapping]] = ...) -> None: ...
+    operator: str
+    machine: str
+    def __init__(self, controls: _Optional[_Union[ExecutionControls, _Mapping]] = ..., execution_id: _Optional[str] = ..., case_id: _Optional[str] = ..., ordinal: _Optional[int] = ..., archived: _Optional[bool] = ..., state: _Optional[_Union[ExecutionState, str]] = ..., outcome: _Optional[_Union[ExecutionOutcome, _Mapping]] = ..., operator: _Optional[str] = ..., machine: _Optional[str] = ...) -> None: ...
 
 @final
 class MaterializedParameter(_message.Message, metaclass=GeneratedProtocolMessageType):

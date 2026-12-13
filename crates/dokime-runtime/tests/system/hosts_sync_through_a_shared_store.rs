@@ -100,6 +100,11 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             let copy = desk.execution(&execution)?;
             assert_eq!(copy.execution.outcome, sealed.execution.outcome);
             assert_eq!(copy.execution.provenance.expect("synced executions record where they ran").seal, sealed.seal);
+            assert!(
+                !sealed.execution.operator.is_empty() && !sealed.execution.machine.is_empty(),
+                "runs record the signed-in user and computer"
+            );
+            assert_eq!((&copy.execution.operator, &copy.execution.machine), (&sealed.execution.operator, &sealed.execution.machine));
             eventually(|| async { Ok(desk.sync_status()?.pulled == 1 && bench.sync_status()?.pushed == 1) }).await?;
 
             // An Import Is Never Shared Again, and Each Host Writes Only Its Own Folder

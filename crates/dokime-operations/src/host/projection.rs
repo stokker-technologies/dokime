@@ -185,6 +185,8 @@ pub(crate) fn summary(snapshot: &ExecutionSnapshot, controls: ExecutionControls)
         state: state as i32,
         outcome: snapshot.execution.outcome.clone(),
         controls: Some(controls),
+        operator: snapshot.execution.operator.clone(),
+        machine: snapshot.execution.machine.clone(),
         ..Default::default()
     }
 }
