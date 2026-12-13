@@ -1,0 +1,33 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# Try the Microsoft Fabric plugin without a Fabric workspace:
+#   docker compose -f plugins/sidecars/fabric/standin/compose.yaml up --build
+# Then, in Dokime, Settings > Plugins > Microsoft Fabric:
+#   Shared Store      http://localhost:7443/Testing/Results.Lakehouse/Files/dokime
+#   Tenant            contoso.com
+#   App ID            dokime
+#   Sign-In Endpoint  http://localhost:7443
+# Press Sign In (any account name works) and choose Microsoft Fabric under Settings > Sync.
+# Every Dokime pointed at the same stand-in syncs through it; synced files are kept in the "lake" volume.
+
+name: dokime-fabric-standin
+
+services:
+  standin:
+    build:
+      context: ../../../..
+      dockerfile: plugins/sidecars/fabric/standin/Dockerfile
+    ports:
+      - "127.0.0.1:7443:7443"
+    volumes:
+      - lake:/data
+    restart: unless-stopped
+
+volumes:
+  lake:

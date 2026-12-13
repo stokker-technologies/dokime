@@ -97,6 +97,8 @@ dokime-client-internal = { workspace = true }
 # Native Payload Preparation Is Test-Only; Shipping Hosts Do Not Link Installer Tooling.
 dokime-packaging = { workspace = true, features = ["installer"] }
 dokime-test-support = { workspace = true }
+# System Stories May Reach Plugins; the Fabric Stand-In Plays OneLake and Microsoft Sign-In.
+plugin-fabric-standin = { path = "../../plugins/sidecars/fabric/standin" }
 
 # Git
 

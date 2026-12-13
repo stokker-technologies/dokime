@@ -208,7 +208,7 @@ class HostFixtureTests(unittest.TestCase):
                 product = paths.output(root, "build", "release") / "bin"
                 product.mkdir(parents=True)
                 extension = ".exe" if os.name == "nt" else ""
-                for name in ("dokime-host", "plugin-obc"):
+                for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
                     (product / f"{name}{extension}").write_bytes(b"product")
                 report = root / "target/generated/report/report.html"
                 report.parent.mkdir(parents=True)
@@ -275,7 +275,7 @@ class HostFixtureTests(unittest.TestCase):
             product = output.parents[1] / "bin"
             product.mkdir()
             extension = ".exe" if os.name == "nt" else ""
-            for name in ("dokime-host", "plugin-obc"):
+            for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
                 (product / f"{name}{extension}").write_bytes(b"product")
             report = root / "target/generated/report/report.html"
             report.parent.mkdir(parents=True)
@@ -366,6 +366,7 @@ class HostFixtureTests(unittest.TestCase):
                     "dokime-rust-plugin",
                     "dokime-host",
                     "plugin-obc",
+                    "plugin-fabric",
                 )
                 for compiler_profile in ("debug", "release"):
                     directory = root / "target" / compiler_profile
@@ -375,7 +376,7 @@ class HostFixtureTests(unittest.TestCase):
                     (directory / f"content_fixture{extension}").write_bytes(compiler_profile.encode())
                 product = paths.output(root, "build", profile) / "bin"
                 product.mkdir(parents=True)
-                for name in ("dokime-host", "plugin-obc"):
+                for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
                     (product / f"{name}{extension}").write_bytes(profile.encode())
                 report = root / "target/generated/report/report.html"
                 report.parent.mkdir(parents=True)
@@ -397,7 +398,7 @@ class HostFixtureTests(unittest.TestCase):
                     selected = "debug" if profile == "dev" else profile
                     output = paths.output(root, "build", profile) / "fixtures/host"
                     for name in (*names, "content_fixture"):
-                        expected = profile if name in ("dokime-host", "plugin-obc") else selected
+                        expected = profile if name in ("dokime-host", "plugin-obc", "plugin-fabric") else selected
                         self.assertEqual((output / f"{name}{extension}").read_bytes(), expected.encode())
                     commands = [call.args[0] for call in run.call_args_list]
                     for command in commands:

@@ -54,6 +54,7 @@ rustls = { workspace = true, features = ["ring"] }
 # === Dev Dependencies === #
 
 [dev-dependencies]
+plugin-fabric-standin = { path = "standin" }
 
 # === Test Targets === #
 
