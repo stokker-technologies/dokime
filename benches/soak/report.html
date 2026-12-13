@@ -222,7 +222,7 @@ if (Y) {
 
 section("Finalization", "Seconds from the stop request, then reads against the sealed run and after a host restart.");
 root.append(table(["Phase", "Value"], [
-  ["Stop request answered", `${fmt(F.stop_s, 3)} s`],
+  ["Stop request answered", F.ended_early == null ? `${fmt(F.stop_s, 3)} s` : `Ended before stop (state ${F.ended_early})`],
   ["Execution closed", `${fmt(F.closed_s, 3)} s`],
   ["Execution sealed", `${fmt(F.sealed_s, 3)} s`],
   ["Report frozen", frozen.join(", ")],

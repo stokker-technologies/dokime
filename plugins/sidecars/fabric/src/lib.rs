@@ -271,10 +271,13 @@ async fn sign_in(context: &Context) -> Result<SignIn> {
     let saved = async |identifier| {
         context.secret(identifier).await.ok().and_then(|secret| String::from_utf8(secret).ok()).filter(|secret| !secret.trim().is_empty())
     };
-    let credential = match (saved(CLIENT_SECRET).await, saved(REFRESH_TOKEN).await) {
-        (Some(secret), _) => Credential::ServicePrincipal { secret },
-        (None, Some(refresh_token)) => Credential::Tester { refresh_token },
-        (None, None) => return Err(Error::Invalid("Sign In to Microsoft Fabric: Sign In With Your Account or Save the App Secret".into())),
+    // The Sign-In Is Read Only Without an App Secret, So a Lab Machine Never Asks for a Secret It Lacks.
+    let credential = match saved(CLIENT_SECRET).await {
+        Some(secret) => Credential::ServicePrincipal { secret },
+        None => match saved(REFRESH_TOKEN).await {
+            Some(refresh_token) => Credential::Tester { refresh_token },
+            None => return Err(Error::Invalid("Sign In to Microsoft Fabric: Sign In With Your Account or Save the App Secret".into())),
+        },
     };
     Ok(SignIn {
         authority: text(context, AUTHORITY).await?,

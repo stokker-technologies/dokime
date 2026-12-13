@@ -188,15 +188,17 @@ impl Options {
 
 impl Host {
     async fn start(
-        executable: &Path, root: &Path, namespace: &CredentialNamespace, environment: &[(&str, std::ffi::OsString)],
+        executable: &Path, root: &Path, namespace: &CredentialNamespace, environment: &[(&str, std::ffi::OsString)], log: &Path,
     ) -> Result<Self> {
+        // Every Start Appends to One Log, So the Run and Its Restart Read as One Timeline Beside the Samples.
+        let log = File::options().create(true).append(true).open(log)?;
         let mut child = Command::from(process::command(executable))
             .envs(environment.iter().cloned())
             .args(["--credential-namespace", namespace.as_str(), "--endpoint", "127.0.0.1:0", "--storage"])
             .arg(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::from(log))
             .kill_on_drop(true)
             .spawn()?;
         let mut lines = BufReader::new(child.stdout.take().ok_or("Start Host: Missing Standard Output")?).lines();
@@ -240,7 +242,7 @@ async fn soak(options: Options) -> Result<()> {
 
     // Serve the OBC Plugin and Admit It to a Real Host Process
     let mut plugin = PluginProcess::start(&options.plugin, true, &placement).await?;
-    let host = Host::start(&options.host, &storage, &namespace, &credentials.environment).await?;
+    let host = Host::start(&options.host, &storage, &namespace, &credentials.environment, &output.join("host.log")).await?;
     let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
     let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
     let entry = client
@@ -277,6 +279,7 @@ async fn soak(options: Options) -> Result<()> {
     let columns = report::columns(&plot_ids);
     writeln!(csv, "{}", columns.join(","))?;
     let mut samples = Vec::new();
+    let mut ended_early = None;
     let started = Instant::now();
     let mut snapshots = SnapshotsClient::new(channel.clone()).max_decoding_message_size(placement.message_bytes.get());
     loop {
@@ -307,6 +310,12 @@ async fn soak(options: Options) -> Result<()> {
             sample.telemetry_rows
         );
         samples.push(sample);
+        // A Run That Ended on Its Own (a Failed Step) Is Finalized at Once, So Its Summary Says Why
+        if let Some(state) = ended(&client, &execution).await {
+            println!("Soak | {:>6.0} s | The Execution Ended Before Stop (State {state})", started.elapsed().as_secs_f64());
+            ended_early = Some(state);
+            break;
+        }
         // Sample on the Interval Grid, Skipping Slots a Slow Read Overran, and End on Elapsed Time
         let elapsed = started.elapsed();
         if elapsed >= options.duration {
@@ -317,11 +326,17 @@ async fn soak(options: Options) -> Result<()> {
     }
 
     // Stop as an Operator Would, Then Time Each Phase Until the Report Is Frozen
-    println!("Soak | Stopping {execution}");
     let stopping = Instant::now();
-    client.executions.stop(execution.clone()).await?;
-    let stop_s = stopping.elapsed().as_secs_f64();
-    println!("Soak | Stop Answered in {stop_s:.3} s");
+    let stop_s = match ended_early {
+        Some(_) => None,
+        None => {
+            println!("Soak | Stopping {execution}");
+            client.executions.stop(execution.clone()).await?;
+            let stop_s = stopping.elapsed().as_secs_f64();
+            println!("Soak | Stop Answered in {stop_s:.3} s");
+            Some(stop_s)
+        }
+    };
     let (mut closed_s, mut sealed_s, mut report_s, mut last, mut poll_failures) = (None, None, None, (-1, -1), 0u64);
     // A Slow or Failed Poll Is Counted and Retried; Only the Seal Guard Ends Finalization Early
     loop {
@@ -433,7 +448,7 @@ async fn soak(options: Options) -> Result<()> {
     // Reopen the Sealed Root as the Desktop Does After a Restart; a Failed Reopen Is Reported, Not Fatal
     let reopening = Instant::now();
     let reopened = async {
-        let host = Host::start(&options.host, &storage, &namespace, &credentials.environment).await?;
+        let host = Host::start(&options.host, &storage, &namespace, &credentials.environment, &output.join("host.log")).await?;
         let restart_s = reopening.elapsed().as_secs_f64();
         let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
         let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
@@ -478,6 +493,7 @@ async fn soak(options: Options) -> Result<()> {
         "channels": soak::CHANNELS,
         "platform": format!("{}-{}", env::consts::OS, env::consts::ARCH),
         "finalize": {
+            "ended_early": ended_early,
             "stop_s": stop_s,
             "closed_s": closed_s,
             "sealed_s": sealed_s,
@@ -520,6 +536,13 @@ async fn soak(options: Options) -> Result<()> {
     println!("Soak | Report {}", output.join("report.html").display());
     drop(credentials);
     Ok(())
+}
+
+/// The Execution's State Once It Has Closed; a Failed Read Counts as Still Running.
+async fn ended(client: &Client, execution: &str) -> Option<i32> {
+    let detail = client.executions.get(execution.to_owned()).await.ok()?.execution?;
+    let state = detail.summary?.state;
+    (state >= ExecutionState::Closed as i32).then_some(state)
 }
 
 /// Each Read the Live Page Repeats: Plot Refreshes, Statistics That Rank Every Row, Records, the Document, Steps and the Execution.
