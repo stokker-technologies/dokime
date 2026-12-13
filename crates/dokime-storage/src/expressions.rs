@@ -422,6 +422,18 @@ impl Store {
             .map_err(|_| Error::Data("restore valid frozen descriptors"))?;
         Codec::new(pool.get_message_by_name(&message).ok_or(Error::Data("restore the source row descriptor"))?)
     }
+    /// Every Row of One Record Type (`record`) or Stream of an Execution, Batch by Batch, in the Layout Plots Read.
+    pub fn source_rows(&self, cut: &ExecutionCut, record: bool, source: &str, read: impl FnMut(RecordBatch) -> Result<bool>) -> Result<()> {
+        let selection = BatchSelection {
+            execution: &cut.execution.identifier,
+            stream: source,
+            after: 0,
+            through: i64::MAX as u64,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+        };
+        self.source_batches(cut, &(record, source.into()), selection, &[], read)
+    }
     pub(crate) fn source_batches(
         &self, cut: &ExecutionCut, source: &Source, selection: BatchSelection<'_>, fields: &[String],
         mut read: impl FnMut(RecordBatch) -> Result<bool>,
