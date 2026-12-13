@@ -43,8 +43,15 @@ const INTERVAL_MS: u64 = 10_000;
 
 /* === Public Functions === */
 
-/// Start the Fabric Plugin, Point It at the Stand-In and Turn Sync On; Refuses When the Stand-In Is Not Listening.
-pub async fn start(client: &Client, placement: &PlacementSettings, executable: &Path, endpoint: &str) -> Result<PluginProcess> {
+/// The Run's Own Folder in the Stand-In's Lakehouse, So Its First Round Never Imports Earlier Runs and Each Soak Measures Its Own Sync.
+pub fn store(endpoint: &str, run: &str) -> String {
+    format!("{endpoint}/{STORE}/soak/{run}")
+}
+
+/// Start the Fabric Plugin, Point It at `store` in the Stand-In and Turn Sync On; Refuses When the Stand-In Is Not Listening.
+pub async fn start(
+    client: &Client, placement: &PlacementSettings, executable: &Path, endpoint: &str, store: &str,
+) -> Result<PluginProcess> {
     let address = endpoint.trim_start_matches("http://").trim_end_matches('/');
     if TcpStream::connect(address).await.is_err() {
         return Err(format!(
@@ -73,7 +80,7 @@ pub async fn start(client: &Client, placement: &PlacementSettings, executable: &
     };
     let values = SettingValues {
         values: HashMap::from([
-            (STORE_URL.to_owned(), text(format!("{endpoint}/{STORE}"))),
+            (STORE_URL.to_owned(), text(store.into())),
             (TENANT.to_owned(), text(TENANT_DOMAIN.into())),
             (CLIENT_ID.to_owned(), text(APP.into())),
             (AUTHORITY.to_owned(), text(endpoint.into())),

@@ -258,8 +258,10 @@ async fn soak(options: Options) -> Result<()> {
         .entry
         .ok_or("Admit Plugin: Return Its Entry")?;
     ready(&client, entry).await?;
+    let run = output.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| std::process::id().to_string());
+    let store = options.fabric.as_deref().map(|endpoint| sync::store(endpoint, &run)).unwrap_or_default();
     let fabric = match &options.fabric {
-        Some(endpoint) => Some(sync::start(&client, &placement, &options.fabric_plugin, endpoint).await?),
+        Some(endpoint) => Some(sync::start(&client, &placement, &options.fabric_plugin, endpoint, &store).await?),
         None => None,
     };
     let (cycle, execution, streams) = admit(&client, &options).await?;
@@ -517,6 +519,7 @@ async fn soak(options: Options) -> Result<()> {
         "after_restart": reopened,
         "sync": options.fabric.as_ref().map(|endpoint| json!({
             "endpoint": endpoint,
+            "store": store,
             "shared_s": shared_s,
             "pushed": synced.pushed,
             "pulled": synced.pulled,
