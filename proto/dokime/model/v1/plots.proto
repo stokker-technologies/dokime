@@ -190,6 +190,10 @@ enum ContourRender {
   CONTOUR_RENDER_UNSPECIFIED = 0;
   CONTOUR_RENDER_CELLS = 1;
   CONTOUR_RENDER_BANDS = 2;
+  // A 3D surface of the binned values.
+  CONTOUR_RENDER_SURFACE = 3;
+  // A 3D waterfall: one line per y row, stacked along y.
+  CONTOUR_RENDER_WATERFALL = 4;
 }
 
 // BarArrangement choices.

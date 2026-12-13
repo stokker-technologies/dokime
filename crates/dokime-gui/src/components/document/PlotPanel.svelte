@@ -226,6 +226,7 @@
       added: () => addedTrace(traces, choices),
       axes: descriptor.plot_type === "time_series",
       coloring: descriptor.plot_type === "xy" || descriptor.plot_type === "trajectory",
+      depth: descriptor.plot_type === "trajectory",
     };
   });
 
