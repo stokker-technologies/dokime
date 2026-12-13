@@ -104,6 +104,8 @@ enum Applied {
     Done,
     /// Its Record Has Not Arrived Yet, Such as an Execution Still Being Imported; Try Again Next Round.
     Waiting,
+    /// A Change Made Here Since the Round Began Is Newer; It Stays and Is Shared Next Round.
+    Stale,
 }
 
 /* === Enums === */
@@ -286,14 +288,11 @@ pub async fn exchange(context: &Context, transport: &Transport, own: &str, files
             if local.get(&remote.key).is_some_and(|current| !remote.newer(current)) {
                 continue;
             }
-            match apply(context, &remote).await? {
+            match merge(context, &remote).await? {
                 Applied::Waiting => settled = false,
+                Applied::Stale => {}
                 Applied::Done => {
-                    let revision = read(context, &remote.key).await?.1;
-                    // A Change Made Here Meanwhile Is Newer; It Stays and Is Shared Next Round.
-                    if !matches!(write(context, &remote, revision).await, Err(Error::Conflict(_))) {
-                        exchanged.merged += 1;
-                    }
+                    exchanged.merged += 1;
                     local.insert(remote.key.clone(), remote);
                 }
             }
@@ -345,6 +344,34 @@ async fn fetch(transport: &Transport, path: &str, length: u64) -> Result<Vec<u8>
 }
 
 /// Write Another Host's Newer Version Into the Local Record It Names.
+/// Apply a Remote Entry Unless a Tester Changed the Same Field Here Since the Round Read the Ledger.
+async fn merge(context: &Context, remote: &Entry) -> Result<Applied> {
+    if remote.key.ends_with("/sealed") {
+        // Sealing Only Ever Moves Forward, and Takes the Administration Lock Itself.
+        let applied = apply(context, remote).await?;
+        if matches!(applied, Applied::Done) {
+            let revision = read(context, &remote.key).await?.1;
+            match write(context, remote, revision).await {
+                Ok(()) | Err(Error::Conflict(_)) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        return Ok(applied);
+    }
+    // Testers' Edits Change a Record and Stamp Its Entry Under This Lock, So the Check, the Change and the Stamp Are One Step.
+    let _guard = context.administration.lock().await;
+    let (current, revision) = read(context, &remote.key).await?;
+    if current.as_ref().is_some_and(|current| !remote.newer(current)) {
+        return Ok(Applied::Stale);
+    }
+    let applied = apply(context, remote).await?;
+    if matches!(applied, Applied::Done) {
+        write(context, remote, revision).await?;
+    }
+    Ok(applied)
+}
+
+/// Change the Local Record an Entry Names; Every Field but a Cycle's Seal Runs Under the Caller's Administration Lock.
 async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
     let parts = entry.key.split('/').collect::<Vec<_>>();
     if let ["cycle", cycle, "sealed"] = parts.as_slice() {
@@ -359,8 +386,6 @@ async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
             Err(error) => Err(error),
         };
     }
-    // Serialized With Testers' Own Edits, So Neither Overwrites the Other's Whole Record.
-    let _guard = context.administration.lock().await;
     match parts.as_slice() {
         ["note", _] => {
             let note = OperatorNote::decode(entry.value.as_slice())?;
