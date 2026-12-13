@@ -23,8 +23,8 @@ use std::time::Duration;
 // Third Party Imports
 
 // Local Imports
-use dokime_protocol::host::SyncSettings;
 use dokime_protocol::host::backend::SyncState;
+use dokime_protocol::host::{CycleWritable, ExecutionWritable, SyncSettings};
 use dokime_runtime::{Host, PluginProcess};
 use dokime_storage::ExecutionState;
 
@@ -57,7 +57,7 @@ async fn eventually<F: Future<Output = Result<bool, Box<dyn Error>>>>(mut ready:
 /* === Tests === */
 
 #[test]
-fn hosts_sync_sealed_executions_through_a_shared_store() -> Result<(), Box<dyn Error>> {
+fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Two Testers Each Reach the Same Folder Store Through Their Own Plugin
@@ -84,6 +84,7 @@ fn hosts_sync_sealed_executions_through_a_shared_store() -> Result<(), Box<dyn E
             let runner = bench.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let origin = bench.materialize(&runner, "execution.execution.capture", super::support::parameters(21.0, 0, true)).await?;
             let cycle = bench.start_cycle(vec![origin]).await?;
+            let cycle_id = cycle.identifier.clone();
             let execution = cycle.executions[0].clone();
             let prompt = bench.next_prompt(&execution).await?;
             super::support::answer(&bench, &execution, prompt)?;
@@ -106,8 +107,35 @@ fn hosts_sync_sealed_executions_through_a_shared_store() -> Result<(), Box<dyn E
             assert_eq!(desk.sync_status()?.pushed, 0);
             assert_eq!(desk.sync_status()?.state, SyncState::Idle as i32);
             let folders = std::fs::read_dir(shared.path())?.collect::<Result<Vec<_>, _>>()?;
-            assert_eq!(folders.len(), 1, "only the bench shared an execution");
+            assert_eq!(folders.len(), 1, "only the bench shared an execution and its cycle");
+            assert!(folders[0].path().join("ledger.binpb").is_file());
             assert!(folders[0].path().join("executions").join(format!("{execution}.zip")).is_file());
+
+            // The Bench's Cycle Follows Its Execution, and Edits Made on Either Host Reach the Other
+            let created = bench.cycle(&cycle_id).await?.cycle.and_then(|cycle| cycle.created_at);
+            eventually(|| async {
+                Ok(desk.cycle(&cycle_id).await.is_ok_and(|read| read.cycle.and_then(|cycle| cycle.created_at) == created))
+            })
+            .await?;
+            let renamed = CycleWritable {
+                label: "Bench Run".into(),
+                archived: true,
+                ..bench.cycle(&cycle_id).await?.value.unwrap_or_default()
+            };
+            bench.edit_cycle(&cycle_id, renamed.clone()).await?;
+            eventually(|| async {
+                let read = desk.cycle(&cycle_id).await?.value.unwrap_or_default();
+                Ok(read.label == renamed.label && read.archived)
+            })
+            .await?;
+            let noted = ExecutionWritable {
+                label: "Checked at the Desk".into(),
+                ..desk.execution_detail(&execution).await?.value.unwrap_or_default()
+            };
+            desk.edit_execution(&execution, noted.clone()).await?;
+            eventually(|| async { Ok(bench.execution_detail(&execution).await?.value.is_some_and(|read| read.label == noted.label)) })
+                .await?;
+            assert_eq!(std::fs::read_dir(shared.path())?.count(), 2, "the desk now shares the edit it made");
 
             desk.shutdown().await?;
             bench.shutdown().await?;
