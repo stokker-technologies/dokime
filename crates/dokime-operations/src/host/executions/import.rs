@@ -94,6 +94,9 @@ pub(crate) async fn import_from<R: Read + Seek + Send>(context: &Context, reader
         }
         restore(context, &mut imported, artifact, request_id).await?;
     }
+    for note in &imported.notes {
+        crate::host::evidence::notes::restore(context, note).await?;
+    }
     Ok(imported.execution)
 }
 

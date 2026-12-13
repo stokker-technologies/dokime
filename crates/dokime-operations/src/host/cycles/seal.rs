@@ -107,6 +107,9 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
                 // Commit Both Retained References With the Sealed State in One Write.
                 // Successful Publication Retains the Seal Timestamp Frozen at Admission.
                 super::stored::save(&work, &cycle).await?;
+                if cycle.sealed {
+                    crate::host::sync::ledger::record(&work, [crate::host::sync::ledger::Change::cycle_sealed(&name)]).await?;
+                }
                 work.host.signal_change();
                 Result::Ok(())
             }

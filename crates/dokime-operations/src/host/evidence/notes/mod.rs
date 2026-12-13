@@ -26,9 +26,13 @@ use std::num::NonZeroUsize;
 use harmos_runtime::Identifier;
 
 // Local Imports
+use prost::Message;
+use sha2::{Digest, Sha256};
+
 use crate::host::execution_state;
+use crate::host::storage::administration;
 use crate::{Error, Result, host::Context};
-use dokime_protocol::host::evidence::{AnnotationOwner, annotation_owner_owner};
+use dokime_protocol::host::evidence::{AnnotationOwner, OperatorNote, annotation_owner_owner};
 use dokime_protocol::model::EvidenceScope;
 use dokime_storage::persisted::Scope;
 
@@ -62,6 +66,19 @@ pub(crate) async fn owner(context: &Context, owner: &AnnotationOwner) -> Result<
         execution_id: execution.map(str::to_owned),
         ..Default::default()
     })
+}
+
+/// Store a Note Another Host Wrote Under Its Original Identity, Unless It Is Already Here.
+pub(crate) async fn restore(context: &Context, note: &OperatorNote) -> Result<()> {
+    let key = format!("note:{}", note.note_id);
+    let existing = administration::read(context, &key, &[], None).await?;
+    let scope = storage_scope(note.scope.as_ref().ok_or_else(|| Error::Invalid("Restore Note: Supply Its Owner Scope".into()))?)?;
+    let request_id = format!("restore-note/{}/{}", note.note_id, crate::host::views::hex(&Sha256::digest(note.encode_to_vec())));
+    match administration::replace(context, &key, scope, existing.revision, &request_id, note.encode_to_vec()).await {
+        // A Concurrent Edit Here Is Newer; It Stays.
+        Err(Error::Conflict(_)) => Ok(()),
+        restored => restored.map(|_| ()),
+    }
 }
 
 pub(crate) fn storage_scope(scope: &EvidenceScope) -> Result<Identifier> {
