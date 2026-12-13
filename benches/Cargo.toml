@@ -39,6 +39,7 @@ dokime-protocol = { workspace = true }
 dokime-runtime = { workspace = true }
 dokime-storage = { workspace = true }
 dokime-test-support = { workspace = true }
+plugin-fabric = { path = "../plugins/sidecars/fabric" }
 plugin-obc = { path = "../plugins/sidecars/obc" }
 
 # Git
