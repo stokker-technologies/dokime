@@ -28,6 +28,7 @@ use dokime_protocol::host::plots::PlotSettingsValue;
 use dokime_protocol::host::plots::SettingsSetRequest;
 use dokime_protocol::host::plots::SettingsSetResponse;
 use dokime_protocol::model::Downsample;
+use dokime_protocol::model::PlotKind;
 use dokime_protocol::model::card;
 use dokime_storage::persisted::Scope;
 
@@ -76,8 +77,11 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         if !value.traces.is_empty() && !TRACED.iter().any(|traced| *traced as i32 == kind) {
             return Err(Error::Invalid("Set Plot Settings: Add Traces Only to Time Series, XY and Trajectory Plots".into()));
         }
-        if value.traces.len() > MAX_TRACES || value.traces.iter().any(|trace| trace.y.is_none() || trace.z.is_some()) {
+        if value.traces.len() > MAX_TRACES || value.traces.iter().any(|trace| trace.y.is_none()) {
             return Err(Error::Invalid(format!("Set Plot Settings: Supply At Most {MAX_TRACES} Traces, Each With One Y Value")));
+        }
+        if kind != PlotKind::Trajectory as i32 && value.traces.iter().any(|trace| trace.z.is_some()) {
+            return Err(Error::Invalid("Set Plot Settings: Give Depth Only to Trajectory Traces".into()));
         }
         let key = format!("plot-settings:{}/{}/{}", scope.execution_id, request.document_id, request.plot_id);
         let (saved, receipt) = administration::replace(

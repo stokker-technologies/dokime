@@ -53,6 +53,7 @@ test("Trace Rows Expand to One Line of Pickers, and Add and Reset Save the Trace
     added: () => addedTrace(traces, choices),
     axes: true,
     coloring: false,
+    depth: false,
   };
   const rows = seriesLegendRows({ hidden: new Set(), summaries: [], traces: [{ key: "voltage", label: "Voltage", color: "#000000" }] });
   const { container, getByRole, getByText } = render(StatsSummaryTable, {
@@ -99,6 +100,7 @@ test("XY Trace Rows Pick a Colour Value and Scale Instead of an Axis", async () 
     added: () => null,
     axes: false,
     coloring: true,
+    depth: true,
   };
   const rows = seriesLegendRows({ hidden: new Set(), summaries: [], traces: [{ key: "north", label: "North", color: "#000000" }] });
   const { container, getByRole, queryByText } = render(StatsSummaryTable, {
@@ -111,6 +113,7 @@ test("XY Trace Rows Pick a Colour Value and Scale Instead of an Axis", async () 
     pickers.map((picker) => [picker.getAttribute("aria-label"), picker.textContent?.trim()]),
     [
       ["Value", "North"],
+      ["Depth", "None"],
       ["Colour By", "Speed"],
       ["Colour Scale", "Viridis"],
     ],

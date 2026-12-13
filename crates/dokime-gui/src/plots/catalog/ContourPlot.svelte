@@ -1,8 +1,11 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { formatNumber, formatUnitLabel } from "../../lib/format";
-  import { plotPlaceholderText } from "../plot-placeholder";
+  import { sequentialColorScale } from "../colors";
   import PlotPlaceholder from "../PlotPlaceholder.svelte";
+  import { plotPlaceholderText } from "../plot-placeholder";
+  import Scene3D from "../Scene3D.svelte";
+  import { gridTraces } from "../scene3d";
   import type { PlotCardSpec } from "../types";
   import { contourLayout, HEIGHT, MARGIN, validContourGrid, WIDTH } from "./contour-layout";
 
@@ -15,6 +18,13 @@
   const grid = $derived(plot.analysis?.kind === "contour" ? plot.analysis.grid : null);
   const layout = $derived(grid && validContourGrid(grid) && grid.valid.some(Boolean) ? contourLayout(grid, plot) : null);
   const title = $derived(formatUnitLabel(plot.title, plot.unit));
+  const depth = $derived(plot.render === "surface" || plot.render === "waterfall" ? plot.render : null);
+  const axes = $derived({ x: plot.xLabel ?? "X", y: plot.series[0]?.label ?? "Y", z: plot.depthLabel ?? plot.unit ?? "Z" });
+  const sceneData = $derived(
+    grid && depth && validContourGrid(grid) && grid.valid.some(Boolean)
+      ? gridTraces({ grid, render: depth, color: sequentialColorScale([0, 1]).color, axes })
+      : null,
+  );
   let element: SVGSVGElement | undefined = $state();
   // Derived, so a revision of the props keeps the measured panel and its plot request instead of resetting them.
   const plotKey = $derived(plot.key);
@@ -45,7 +55,17 @@
   });
 </script>
 
-{#if grid && layout}
+{#if sceneData && depth}
+  <Scene3D
+    plotId={plot.key}
+    title={plot.title}
+    unit={plot.unit}
+    badge={depth === "surface" ? "Surface" : "Waterfall"}
+    pointCount={grid?.valid.filter(Boolean).length ?? 0}
+    data={sceneData}
+    axes={{ ...axes, xLog: plot.xScale === "log", yLog: plot.yScale === "log" }}
+  />
+{:else if grid && layout}
   {@const { width, height, color, x, y, path, shapes, cells } = layout}
   <article class="plot-card grid min-w-0 gap-3 overflow-hidden rounded-lg bg-muted/20 p-3" data-testid="contour-plot">
     <h4 class="truncate text-sm font-semibold" {title}>{title}</h4>

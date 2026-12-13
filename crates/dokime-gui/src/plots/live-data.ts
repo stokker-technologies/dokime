@@ -9,34 +9,32 @@
 
 /* === Imports === */
 
-import type { EvidenceScope } from "@generated/host/model";
-
 import { create } from "@bufbuild/protobuf";
-import { validatedExpression } from "@/plots/expression";
-import { plotType } from "@/lib/api/native-plot-projection";
-import { jsonToNativeValue } from "@/lib/host/values";
+import type { EvidenceScope } from "@generated/host/model";
 import {
   AxisScale,
-  FilterOperator,
-  type PlotRequest,
   BarArrangement,
   ContourRender,
   Downsample,
   FftDetrend,
   FftWindow,
+  FilterOperator,
   FrequencyLevelUnit,
   LineStyle,
+  type PlotRequest,
   PlotRequestSchema,
   Reduction,
   XyInterval,
 } from "@generated/host/model";
-
+import { plotType } from "@/lib/api/native-plot-projection";
 import { NativeApiLimitError } from "@/lib/api/native-values";
+import { jsonToNativeValue } from "@/lib/host/values";
+import type { Wire } from "@/lib/rpc/canonical";
 import type { DocumentAxisScale, DocumentDownsampleTechnique, DocumentPlotType, DocumentViewPlot } from "@/lib/types";
+import { validatedExpression } from "@/plots/expression";
 import type { ReportDefaults } from "@/plots/plot-settings";
 import { DEFAULT_PLOT_MAX_POINTS, NATIVE_PLOT_MAX_POINTS } from "@/plots/reduce";
 import type { SummaryWindow } from "@/stores/summary-window-store";
-import type { Wire } from "@/lib/rpc/canonical";
 
 /* === Constants === */
 
@@ -67,7 +65,12 @@ export function plotRequestForDocumentPlot(
     pareto: plot.pareto ?? false,
     hole: plot.hole ?? undefined,
     xyInterval: plot.xy_interval ? XyInterval.SIGMA : undefined,
-    render: plot.render === "bands" ? ContourRender.BANDS : ContourRender.CELLS,
+    render: {
+      cells: ContourRender.CELLS,
+      bands: ContourRender.BANDS,
+      surface: ContourRender.SURFACE,
+      waterfall: ContourRender.WATERFALL,
+    }[plot.render ?? "cells"],
     reduction: plot.reduction
       ? { mean: Reduction.MEAN, min: Reduction.MIN, max: Reduction.MAX, last: Reduction.LAST, count: Reduction.COUNT }[plot.reduction]
       : undefined,

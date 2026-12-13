@@ -22,7 +22,7 @@ import { test } from "vitest";
 
 // Local Imports
 import type { DocumentDataExpression, DocumentTrace } from "@/lib/types";
-import { addedTrace, recoloredTrace, retargetedTrace, sameTraces, traceField, withTraces } from "@/plots/traces";
+import { addedTrace, deepenedTrace, recoloredTrace, retargetedTrace, sameTraces, traceField, withTraces } from "@/plots/traces";
 import { documentPlot } from "@/lib/document-presentation";
 
 /* === Constants === */
@@ -87,4 +87,12 @@ test("Recolouring reads a column of the trace's own stream and counts as a chang
   assert.ok(!sameTraces([north], [colored]));
   assert.ok(!sameTraces([colored], [{ ...colored, color_scale: "viridis" }]));
   assert.ok(sameTraces([colored], [{ ...colored, color_scale: "thermal" }]));
+});
+
+test("Depth Reads a Column of the Trace's Own Stream and Drawing Flat Clears It", () => {
+  const trace: DocumentTrace = { y: column("north"), axis: "left" };
+  const deep = deepenedTrace(trace, "altitude");
+  assert.equal(deep.z ? traceField(deep.z) : null, "altitude");
+  assert.equal(deepenedTrace(deep, null).z, null);
+  assert.ok(!sameTraces([trace], [deep]));
 });

@@ -37,7 +37,7 @@
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
   import { seriesLegendColumns, seriesLegendRows } from "../lib/statistics";
-  import { recoloredTrace, retargetedTrace, traceField } from "./traces";
+  import { deepenedTrace, recoloredTrace, retargetedTrace, traceField } from "./traces";
 
   let { rows = [], legend }: { rows?: StatsSummaryRow[]; legend?: SeriesLegend } = $props();
   const columns = $derived([
@@ -202,6 +202,16 @@
                   value={trace.axis}
                   options={AXES}
                   onChange={(axis) => replace(index, { ...trace, axis })}
+                />
+              {/if}
+              {#if editor.depth}
+                <SelectField
+                  label="Depth"
+                  size="sm"
+                  disabled={saving}
+                  value={(trace.z && traceField(trace.z)) || UNCOLORED}
+                  options={[{ value: UNCOLORED, label: "None" }, ...editor.choices]}
+                  onChange={(field) => replace(index, deepenedTrace(trace, field === UNCOLORED ? null : field))}
                 />
               {/if}
               {#if editor.coloring}

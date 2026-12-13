@@ -10,12 +10,13 @@
 /* === Local Imports === */
 
 import type { ValueFormat } from "@generated/host/model";
-import type { Wire } from "../lib/rpc/canonical";
 import type { NotificationFailure } from "../lib/notification-details";
-import type { DocumentColorScale } from "../lib/types";
+import type { Wire } from "../lib/rpc/canonical";
 import type { SeriesSummary } from "../lib/statistics";
 import type {
   DocumentAxisScale,
+  DocumentColorScale,
+  DocumentContourRender,
   DocumentFftOptions,
   DocumentHistogramOptions,
   DocumentPlotStyle,
@@ -54,7 +55,7 @@ export type PlotCardSpec = {
   pareto?: boolean;
   hole?: number | null;
   xyInterval?: "sigma" | null;
-  render?: "cells" | "bands";
+  render?: DocumentContourRender;
   style: DocumentPlotStyle;
   xScale: DocumentAxisScale;
   yScale: DocumentAxisScale;
@@ -87,6 +88,10 @@ export type PlotCardSpec = {
   summaryPending?: boolean;
   /** How each coloured trace colours its points, by the column its trace plots. */
   pointColors?: Record<string, PointColor>;
+  /** The x column's label, where the plot declares one. */
+  xLabel?: string;
+  /** The z column's label when a trace plots depth; such a trajectory draws in 3D. */
+  depthLabel?: string;
   /** Keys of the series drawn against the right y axis. */
   rightSeries?: string[];
   /** Lets the viewer choose the plotted values in the trace table. */
