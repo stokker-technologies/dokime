@@ -68,7 +68,7 @@ jobs:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
       matrix: ${{ needs.impact.outputs.check_matrix }}
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.check == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check == 'true'
     needs:
     - impact
   build_product:
@@ -77,7 +77,7 @@ jobs:
     with:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_product == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_product == 'true'
     needs:
     - impact
   build_tests:
@@ -86,7 +86,7 @@ jobs:
     with:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_tests == 'true' && needs.build_product.result == 'success'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true' && needs.build_product.result == 'success'
     needs:
     - impact
     - build_product
@@ -102,7 +102,7 @@ jobs:
     with:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_python == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_python == 'true'
     needs:
     - impact
   build_docs:
@@ -111,7 +111,7 @@ jobs:
     with:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.build_docs == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_docs == 'true'
     needs:
     - impact
   check_generated:
@@ -123,7 +123,7 @@ jobs:
     needs:
     - impact
     - build_python
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.check_generated == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check_generated == 'true'
   test:
     name: Test / Product
     uses: ./.github/workflows/validate-test.yml
@@ -143,7 +143,7 @@ jobs:
     - build_product
     - build_tests
     - build_python
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.test == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.test == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.impact.outputs.test_matrix) }}
@@ -157,11 +157,11 @@ jobs:
     - impact
     - build_product
     - build_python
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.package == 'true'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.package == 'true'
   required:
     name: Check / CI / Required
     runs-on: ubuntu-latest
-    if: always() && (github.event_name != 'pull_request' || github.event.action != 'closed')
+    if: (github.event_name != 'pull_request' || github.event.action != 'closed') && !cancelled()
     needs:
     - impact
     - check
@@ -195,7 +195,7 @@ jobs:
     - impact
     - build_docs
     - package
-    if: always() && needs.impact.result == 'success' && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.rehearsal == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     uses: ./.github/workflows/publish.yml
     with:
       channel: stable
