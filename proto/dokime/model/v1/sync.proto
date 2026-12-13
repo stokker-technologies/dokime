@@ -21,7 +21,7 @@ option csharp_namespace = "Dokime";
 // === Resources === //
 
 // A shared store a plugin offers, through which every host syncs its sealed executions.
-// Each field names the plugin's operation for that dokime.plugin.v1.SyncTransport method.
+// Each field names the plugin's operation for that dokime.plugin.v1.Sync method.
 message SyncTransport {
   .dokime.model.v1.Metadata metadata = 1;
   string write = 2;

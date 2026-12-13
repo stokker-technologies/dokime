@@ -26,7 +26,7 @@ if _version_not_supported:
     )
 
 
-class SyncTransportStub:
+class SyncStub:
     """=== Services === //
 
     Host-only plugin operations over a shared store, named by the plugin's dokime.model.v1.SyncTransport.
@@ -41,33 +41,33 @@ class SyncTransportStub:
             channel: A grpc.Channel.
         """
         self.Write = channel.unary_unary(
-                '/dokime.plugin.v1.SyncTransport/Write',
+                '/dokime.plugin.v1.Sync/Write',
                 request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncWriteRequest.SerializeToString,
                 response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncWriteResponse.FromString,
                 _registered_method=True)
         self.Read = channel.unary_unary(
-                '/dokime.plugin.v1.SyncTransport/Read',
+                '/dokime.plugin.v1.Sync/Read',
                 request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncReadRequest.SerializeToString,
                 response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncReadResponse.FromString,
                 _registered_method=True)
         self.List = channel.unary_unary(
-                '/dokime.plugin.v1.SyncTransport/List',
+                '/dokime.plugin.v1.Sync/List',
                 request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncListRequest.SerializeToString,
                 response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncListResponse.FromString,
                 _registered_method=True)
         self.Rename = channel.unary_unary(
-                '/dokime.plugin.v1.SyncTransport/Rename',
+                '/dokime.plugin.v1.Sync/Rename',
                 request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncRenameRequest.SerializeToString,
                 response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncRenameResponse.FromString,
                 _registered_method=True)
         self.Delete = channel.unary_unary(
-                '/dokime.plugin.v1.SyncTransport/Delete',
+                '/dokime.plugin.v1.Sync/Delete',
                 request_serializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteRequest.SerializeToString,
                 response_deserializer=dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteResponse.FromString,
                 _registered_method=True)
 
 
-class SyncTransportServicer:
+class SyncServicer:
     """=== Services === //
 
     Host-only plugin operations over a shared store, named by the plugin's dokime.model.v1.SyncTransport.
@@ -111,7 +111,7 @@ class SyncTransportServicer:
         raise NotImplementedError('Method not implemented!')
 
 
-def add_SyncTransportServicer_to_server(servicer, server):
+def add_SyncServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'Write': grpc.unary_unary_rpc_method_handler(
                     servicer.Write,
@@ -140,13 +140,13 @@ def add_SyncTransportServicer_to_server(servicer, server):
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
-            'dokime.plugin.v1.SyncTransport', rpc_method_handlers)
+            'dokime.plugin.v1.Sync', rpc_method_handlers)
     server.add_generic_rpc_handlers((generic_handler,))
-    server.add_registered_method_handlers('dokime.plugin.v1.SyncTransport', rpc_method_handlers)
+    server.add_registered_method_handlers('dokime.plugin.v1.Sync', rpc_method_handlers)
 
 
  # This class is part of an EXPERIMENTAL API.
-class SyncTransport:
+class Sync:
     """=== Services === //
 
     Host-only plugin operations over a shared store, named by the plugin's dokime.model.v1.SyncTransport.
@@ -168,7 +168,7 @@ class SyncTransport:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/dokime.plugin.v1.SyncTransport/Write',
+            '/dokime.plugin.v1.Sync/Write',
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncWriteRequest.SerializeToString,
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncWriteResponse.FromString,
             options,
@@ -195,7 +195,7 @@ class SyncTransport:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/dokime.plugin.v1.SyncTransport/Read',
+            '/dokime.plugin.v1.Sync/Read',
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncReadRequest.SerializeToString,
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncReadResponse.FromString,
             options,
@@ -222,7 +222,7 @@ class SyncTransport:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/dokime.plugin.v1.SyncTransport/List',
+            '/dokime.plugin.v1.Sync/List',
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncListRequest.SerializeToString,
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncListResponse.FromString,
             options,
@@ -249,7 +249,7 @@ class SyncTransport:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/dokime.plugin.v1.SyncTransport/Rename',
+            '/dokime.plugin.v1.Sync/Rename',
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncRenameRequest.SerializeToString,
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncRenameResponse.FromString,
             options,
@@ -276,7 +276,7 @@ class SyncTransport:
         return grpc.experimental.unary_unary(
             request,
             target,
-            '/dokime.plugin.v1.SyncTransport/Delete',
+            '/dokime.plugin.v1.Sync/Delete',
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteRequest.SerializeToString,
             dokime_dot_plugin_dot_v1_dot_sync__pb2.SyncDeleteResponse.FromString,
             options,

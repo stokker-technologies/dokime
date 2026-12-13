@@ -8,9 +8,9 @@
 using grpc = global::Grpc.Core;
 
 namespace Dokime.Plugins;
-  internal static partial class SyncTransport
+  internal static partial class Sync
   {
-    static readonly string __ServiceName = "dokime.plugin.v1.SyncTransport";
+    static readonly string __ServiceName = "dokime.plugin.v1.Sync";
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static void __Helper_SerializeMessage(global::Google.Protobuf.IMessage message, grpc::SerializationContext context)
@@ -112,9 +112,9 @@ namespace Dokime.Plugins;
       get { return global::Dokime.Plugins.SyncReflection.Descriptor.Services[0]; }
     }
 
-    /// <summary>Base class for server-side implementations of SyncTransport</summary>
-    [grpc::BindServiceMethod(typeof(SyncTransport), "BindService")]
-    public abstract partial class SyncTransportBase
+    /// <summary>Base class for server-side implementations of Sync</summary>
+    [grpc::BindServiceMethod(typeof(Sync), "BindService")]
+    public abstract partial class SyncBase
     {
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Plugins.SyncWriteResponse> Write(global::Dokime.Plugins.SyncWriteRequest request, grpc::ServerCallContext context)
@@ -148,30 +148,30 @@ namespace Dokime.Plugins;
 
     }
 
-    /// <summary>Client for SyncTransport</summary>
-    public partial class SyncTransportClient : grpc::ClientBase<SyncTransportClient>
+    /// <summary>Client for Sync</summary>
+    public partial class SyncClient : grpc::ClientBase<SyncClient>
     {
-      /// <summary>Creates a new client for SyncTransport</summary>
+      /// <summary>Creates a new client for Sync</summary>
       /// <param name="channel">The channel to use to make remote calls.</param>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public SyncTransportClient(grpc::ChannelBase channel) : base(channel)
+      public SyncClient(grpc::ChannelBase channel) : base(channel)
       {
       }
-      /// <summary>Creates a new client for SyncTransport that uses a custom <c>CallInvoker</c>.</summary>
+      /// <summary>Creates a new client for Sync that uses a custom <c>CallInvoker</c>.</summary>
       /// <param name="callInvoker">The callInvoker to use to make remote calls.</param>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public SyncTransportClient(grpc::CallInvoker callInvoker) : base(callInvoker)
+      public SyncClient(grpc::CallInvoker callInvoker) : base(callInvoker)
       {
       }
       /// <summary>Protected parameterless constructor to allow creation of test doubles.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      protected SyncTransportClient() : base()
+      protected SyncClient() : base()
       {
       }
       /// <summary>Protected constructor to allow creation of configured clients.</summary>
       /// <param name="configuration">The client configuration.</param>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      protected SyncTransportClient(ClientBaseConfiguration configuration) : base(configuration)
+      protected SyncClient(ClientBaseConfiguration configuration) : base(configuration)
       {
       }
 
@@ -277,16 +277,16 @@ namespace Dokime.Plugins;
       }
       /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      protected override SyncTransportClient NewInstance(ClientBaseConfiguration configuration)
+      protected override SyncClient NewInstance(ClientBaseConfiguration configuration)
       {
-        return new SyncTransportClient(configuration);
+        return new SyncClient(configuration);
       }
     }
 
     /// <summary>Creates service definition that can be registered with a server</summary>
     /// <param name="serviceImpl">An object implementing the server-side handling logic.</param>
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    public static grpc::ServerServiceDefinition BindService(SyncTransportBase serviceImpl)
+    public static grpc::ServerServiceDefinition BindService(SyncBase serviceImpl)
     {
       return grpc::ServerServiceDefinition.CreateBuilder()
           .AddMethod(__Method_Write, serviceImpl.Write)
@@ -301,7 +301,7 @@ namespace Dokime.Plugins;
     /// <param name="serviceBinder">Service methods will be bound by calling <c>AddMethod</c> on this object.</param>
     /// <param name="serviceImpl">An object implementing the server-side handling logic.</param>
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    public static void BindService(grpc::ServiceBinderBase serviceBinder, SyncTransportBase serviceImpl)
+    public static void BindService(grpc::ServiceBinderBase serviceBinder, SyncBase serviceImpl)
     {
       serviceBinder.AddMethod(__Method_Write, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Plugins.SyncWriteRequest, global::Dokime.Plugins.SyncWriteResponse>(serviceImpl.Write));
       serviceBinder.AddMethod(__Method_Read, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Plugins.SyncReadRequest, global::Dokime.Plugins.SyncReadResponse>(serviceImpl.Read));

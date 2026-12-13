@@ -1111,7 +1111,7 @@ pub struct SyncFile {
     pub modified: ::core::option::Option<::prost_types::Timestamp>,
 }
 /// Generated client implementations.
-pub mod sync_transport_client {
+pub mod sync_client {
     #![allow(
         unused_variables,
         dead_code,
@@ -1122,10 +1122,10 @@ pub mod sync_transport_client {
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
     #[derive(Debug, Clone)]
-    pub struct SyncTransportClient<T> {
+    pub struct SyncClient<T> {
         inner: tonic::client::Grpc<T>,
     }
-    impl SyncTransportClient<tonic::transport::Channel> {
+    impl SyncClient<tonic::transport::Channel> {
         /// Attempt to create a new client by connecting to a given endpoint.
         pub async fn connect<D>(dst: D) -> Result<Self, tonic::transport::Error>
         where
@@ -1136,7 +1136,7 @@ pub mod sync_transport_client {
             Ok(Self::new(conn))
         }
     }
-    impl<T> SyncTransportClient<T>
+    impl<T> SyncClient<T>
     where
         T: tonic::client::GrpcService<tonic::body::Body>,
         T::Error: Into<StdError>,
@@ -1154,7 +1154,7 @@ pub mod sync_transport_client {
         pub fn with_interceptor<F>(
             inner: T,
             interceptor: F,
-        ) -> SyncTransportClient<InterceptedService<T, F>>
+        ) -> SyncClient<InterceptedService<T, F>>
         where
             F: tonic::service::Interceptor,
             T::ResponseBody: Default,
@@ -1168,7 +1168,7 @@ pub mod sync_transport_client {
                 http::Request<tonic::body::Body>,
             >>::Error: Into<StdError> + std::marker::Send + std::marker::Sync,
         {
-            SyncTransportClient::new(InterceptedService::new(inner, interceptor))
+            SyncClient::new(InterceptedService::new(inner, interceptor))
         }
         /// Compress requests with the given encoding.
         ///
@@ -1218,11 +1218,11 @@ pub mod sync_transport_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/dokime.plugin.v1.SyncTransport/Write",
+                "/dokime.plugin.v1.Sync/Write",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.plugin.v1.SyncTransport", "Write"));
+                .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "Write"));
             self.inner.unary(req, path, codec).await
         }
         pub async fn read(
@@ -1242,11 +1242,11 @@ pub mod sync_transport_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/dokime.plugin.v1.SyncTransport/Read",
+                "/dokime.plugin.v1.Sync/Read",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.plugin.v1.SyncTransport", "Read"));
+                .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "Read"));
             self.inner.unary(req, path, codec).await
         }
         pub async fn list(
@@ -1266,11 +1266,11 @@ pub mod sync_transport_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/dokime.plugin.v1.SyncTransport/List",
+                "/dokime.plugin.v1.Sync/List",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.plugin.v1.SyncTransport", "List"));
+                .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "List"));
             self.inner.unary(req, path, codec).await
         }
         pub async fn rename(
@@ -1290,11 +1290,11 @@ pub mod sync_transport_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/dokime.plugin.v1.SyncTransport/Rename",
+                "/dokime.plugin.v1.Sync/Rename",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.plugin.v1.SyncTransport", "Rename"));
+                .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "Rename"));
             self.inner.unary(req, path, codec).await
         }
         pub async fn delete(
@@ -1314,17 +1314,17 @@ pub mod sync_transport_client {
                 })?;
             let codec = tonic_prost::ProstCodec::default();
             let path = http::uri::PathAndQuery::from_static(
-                "/dokime.plugin.v1.SyncTransport/Delete",
+                "/dokime.plugin.v1.Sync/Delete",
             );
             let mut req = request.into_request();
             req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.plugin.v1.SyncTransport", "Delete"));
+                .insert(GrpcMethod::new("dokime.plugin.v1.Sync", "Delete"));
             self.inner.unary(req, path, codec).await
         }
     }
 }
 /// Generated server implementations.
-pub mod sync_transport_server {
+pub mod sync_server {
     #![allow(
         unused_variables,
         dead_code,
@@ -1333,9 +1333,9 @@ pub mod sync_transport_server {
         clippy::let_unit_value,
     )]
     use tonic::codegen::*;
-    /// Generated trait containing gRPC methods that should be implemented for use with SyncTransportServer.
+    /// Generated trait containing gRPC methods that should be implemented for use with SyncServer.
     #[async_trait]
-    pub trait SyncTransport: std::marker::Send + std::marker::Sync + 'static {
+    pub trait Sync: std::marker::Send + std::marker::Sync + 'static {
         async fn write(
             &self,
             request: tonic::Request<super::SyncWriteRequest>,
@@ -1373,14 +1373,14 @@ pub mod sync_transport_server {
         >;
     }
     #[derive(Debug)]
-    pub struct SyncTransportServer<T> {
+    pub struct SyncServer<T> {
         inner: Arc<T>,
         accept_compression_encodings: EnabledCompressionEncodings,
         send_compression_encodings: EnabledCompressionEncodings,
         max_decoding_message_size: Option<usize>,
         max_encoding_message_size: Option<usize>,
     }
-    impl<T> SyncTransportServer<T> {
+    impl<T> SyncServer<T> {
         pub fn new(inner: T) -> Self {
             Self::from_arc(Arc::new(inner))
         }
@@ -1431,9 +1431,9 @@ pub mod sync_transport_server {
             self
         }
     }
-    impl<T, B> tonic::codegen::Service<http::Request<B>> for SyncTransportServer<T>
+    impl<T, B> tonic::codegen::Service<http::Request<B>> for SyncServer<T>
     where
-        T: SyncTransport,
+        T: Sync,
         B: Body + std::marker::Send + 'static,
         B::Error: Into<StdError> + std::marker::Send + 'static,
     {
@@ -1448,12 +1448,10 @@ pub mod sync_transport_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
-                "/dokime.plugin.v1.SyncTransport/Write" => {
+                "/dokime.plugin.v1.Sync/Write" => {
                     #[allow(non_camel_case_types)]
-                    struct WriteSvc<T: SyncTransport>(pub Arc<T>);
-                    impl<
-                        T: SyncTransport,
-                    > tonic::server::UnaryService<super::SyncWriteRequest>
+                    struct WriteSvc<T: Sync>(pub Arc<T>);
+                    impl<T: Sync> tonic::server::UnaryService<super::SyncWriteRequest>
                     for WriteSvc<T> {
                         type Response = super::SyncWriteResponse;
                         type Future = BoxFuture<
@@ -1466,7 +1464,7 @@ pub mod sync_transport_server {
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SyncTransport>::write(&inner, request).await
+                                <T as Sync>::write(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1493,12 +1491,10 @@ pub mod sync_transport_server {
                     };
                     Box::pin(fut)
                 }
-                "/dokime.plugin.v1.SyncTransport/Read" => {
+                "/dokime.plugin.v1.Sync/Read" => {
                     #[allow(non_camel_case_types)]
-                    struct ReadSvc<T: SyncTransport>(pub Arc<T>);
-                    impl<
-                        T: SyncTransport,
-                    > tonic::server::UnaryService<super::SyncReadRequest>
+                    struct ReadSvc<T: Sync>(pub Arc<T>);
+                    impl<T: Sync> tonic::server::UnaryService<super::SyncReadRequest>
                     for ReadSvc<T> {
                         type Response = super::SyncReadResponse;
                         type Future = BoxFuture<
@@ -1511,7 +1507,7 @@ pub mod sync_transport_server {
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SyncTransport>::read(&inner, request).await
+                                <T as Sync>::read(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1538,12 +1534,10 @@ pub mod sync_transport_server {
                     };
                     Box::pin(fut)
                 }
-                "/dokime.plugin.v1.SyncTransport/List" => {
+                "/dokime.plugin.v1.Sync/List" => {
                     #[allow(non_camel_case_types)]
-                    struct ListSvc<T: SyncTransport>(pub Arc<T>);
-                    impl<
-                        T: SyncTransport,
-                    > tonic::server::UnaryService<super::SyncListRequest>
+                    struct ListSvc<T: Sync>(pub Arc<T>);
+                    impl<T: Sync> tonic::server::UnaryService<super::SyncListRequest>
                     for ListSvc<T> {
                         type Response = super::SyncListResponse;
                         type Future = BoxFuture<
@@ -1556,7 +1550,7 @@ pub mod sync_transport_server {
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SyncTransport>::list(&inner, request).await
+                                <T as Sync>::list(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1583,12 +1577,10 @@ pub mod sync_transport_server {
                     };
                     Box::pin(fut)
                 }
-                "/dokime.plugin.v1.SyncTransport/Rename" => {
+                "/dokime.plugin.v1.Sync/Rename" => {
                     #[allow(non_camel_case_types)]
-                    struct RenameSvc<T: SyncTransport>(pub Arc<T>);
-                    impl<
-                        T: SyncTransport,
-                    > tonic::server::UnaryService<super::SyncRenameRequest>
+                    struct RenameSvc<T: Sync>(pub Arc<T>);
+                    impl<T: Sync> tonic::server::UnaryService<super::SyncRenameRequest>
                     for RenameSvc<T> {
                         type Response = super::SyncRenameResponse;
                         type Future = BoxFuture<
@@ -1601,7 +1593,7 @@ pub mod sync_transport_server {
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SyncTransport>::rename(&inner, request).await
+                                <T as Sync>::rename(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1628,12 +1620,10 @@ pub mod sync_transport_server {
                     };
                     Box::pin(fut)
                 }
-                "/dokime.plugin.v1.SyncTransport/Delete" => {
+                "/dokime.plugin.v1.Sync/Delete" => {
                     #[allow(non_camel_case_types)]
-                    struct DeleteSvc<T: SyncTransport>(pub Arc<T>);
-                    impl<
-                        T: SyncTransport,
-                    > tonic::server::UnaryService<super::SyncDeleteRequest>
+                    struct DeleteSvc<T: Sync>(pub Arc<T>);
+                    impl<T: Sync> tonic::server::UnaryService<super::SyncDeleteRequest>
                     for DeleteSvc<T> {
                         type Response = super::SyncDeleteResponse;
                         type Future = BoxFuture<
@@ -1646,7 +1636,7 @@ pub mod sync_transport_server {
                         ) -> Self::Future {
                             let inner = Arc::clone(&self.0);
                             let fut = async move {
-                                <T as SyncTransport>::delete(&inner, request).await
+                                <T as Sync>::delete(&inner, request).await
                             };
                             Box::pin(fut)
                         }
@@ -1695,7 +1685,7 @@ pub mod sync_transport_server {
             }
         }
     }
-    impl<T> Clone for SyncTransportServer<T> {
+    impl<T> Clone for SyncServer<T> {
         fn clone(&self) -> Self {
             let inner = self.inner.clone();
             Self {
@@ -1708,8 +1698,8 @@ pub mod sync_transport_server {
         }
     }
     /// Generated gRPC service name
-    pub const SERVICE_NAME: &str = "dokime.plugin.v1.SyncTransport";
-    impl<T> tonic::server::NamedService for SyncTransportServer<T> {
+    pub const SERVICE_NAME: &str = "dokime.plugin.v1.Sync";
+    impl<T> tonic::server::NamedService for SyncServer<T> {
         const NAME: &'static str = SERVICE_NAME;
     }
 }

@@ -19,7 +19,7 @@ option csharp_namespace = "Dokime.Plugins";
 // Host-only plugin operations over a shared store, named by the plugin's dokime.model.v1.SyncTransport.
 // Paths are relative, '/'-separated and never start with '/'. Each host writes only under its own folder.
 // Application clients never receive these methods in their resource tree.
-service SyncTransport {
+service Sync {
   // Write bytes at an offset; offset 0 starts the file again, and `finish` makes its whole content visible.
   rpc Write(.dokime.plugin.v1.SyncWriteRequest) returns (.dokime.plugin.v1.SyncWriteResponse) {}
   // Read at most `max_bytes` from an offset of a visible file.
@@ -34,7 +34,7 @@ service SyncTransport {
 
 // === Requests and Responses === //
 
-// SyncWriteRequest for SyncTransport.Write.
+// SyncWriteRequest for Sync.Write.
 message SyncWriteRequest {
   string path = 1;
   uint64 offset = 2;
@@ -42,48 +42,48 @@ message SyncWriteRequest {
   bool finish = 4;
 }
 
-// SyncWriteResponse for SyncTransport.Write.
+// SyncWriteResponse for Sync.Write.
 message SyncWriteResponse {}
 
-// SyncReadRequest for SyncTransport.Read.
+// SyncReadRequest for Sync.Read.
 message SyncReadRequest {
   string path = 1;
   uint64 offset = 2;
   uint32 max_bytes = 3;
 }
 
-// SyncReadResponse for SyncTransport.Read.
+// SyncReadResponse for Sync.Read.
 message SyncReadResponse {
   bytes data = 1;
 }
 
-// SyncListRequest for SyncTransport.List.
+// SyncListRequest for Sync.List.
 message SyncListRequest {
   string prefix = 1;
   string page_token = 2;
 }
 
-// SyncListResponse for SyncTransport.List.
+// SyncListResponse for Sync.List.
 message SyncListResponse {
   repeated .dokime.plugin.v1.SyncFile files = 1;
   string next_page_token = 2;
 }
 
-// SyncRenameRequest for SyncTransport.Rename.
+// SyncRenameRequest for Sync.Rename.
 message SyncRenameRequest {
   string from = 1;
   string to = 2;
 }
 
-// SyncRenameResponse for SyncTransport.Rename.
+// SyncRenameResponse for Sync.Rename.
 message SyncRenameResponse {}
 
-// SyncDeleteRequest for SyncTransport.Delete.
+// SyncDeleteRequest for Sync.Delete.
 message SyncDeleteRequest {
   string path = 1;
 }
 
-// SyncDeleteResponse for SyncTransport.Delete.
+// SyncDeleteResponse for Sync.Delete.
 message SyncDeleteResponse {}
 
 // === Resources === //
