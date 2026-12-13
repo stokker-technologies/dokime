@@ -437,10 +437,13 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         .collect::<Vec<_>>();
     let projected = read_chunk(state, chunk, &metadata, &payload, read.work.bytes.get())?;
     let mut batch = columnar::flatten(&projected)?;
-    let mut counters = state.work();
-    counters.source_rows += count as u64;
-    counters.source_bytes += bytes_read as u64;
-    counters.decoded_chunks += 1;
+    {
+        // Concurrent Readers Share These Counters; Hold Them Only to Add.
+        let mut counters = state.work();
+        counters.source_rows += count as u64;
+        counters.source_bytes += bytes_read as u64;
+        counters.decoded_chunks += 1;
+    }
     if bytes_read.saturating_add(batch.get_array_memory_size().saturating_mul(3)) > read.work.bytes.get() {
         return Err(exhausted());
     }
