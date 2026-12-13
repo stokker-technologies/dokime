@@ -328,6 +328,10 @@ pub(super) fn checkpoints(state: &mut State, checkpoints: &[FileCheckpoint]) -> 
                 |row| Ok((unsigned(row, 0)?, unsigned(row, 1)?, row.get(2)?, row.get(3)?)),
             )
             .map_err(db)?;
+        // A Batch Captured Before a Resume Advanced the Fence Belongs to the Old Writer; the Current One Saves Its Own.
+        if checkpoint.session.generation < generation {
+            continue;
+        }
         if generation != checkpoint.session.generation {
             return Err(Error::backend(
                 "Checkpoint File Production",
@@ -601,7 +605,9 @@ mod tests {
 
         // Reject a Different Hash at the Same Durable Length.
         let differing = checkpoint(&file, metadata, b"ABCDEF");
-        assert!(backend.set_file_production_checkpoints(StorageBatch::new(vec![differing])).await.is_err());
+        assert!(backend.set_file_production_checkpoints(StorageBatch::new(vec![differing.clone()])).await.is_err());
+        // The Old Writer Captured It Too; Once Fenced It Is Stale Rather Than Conflicting.
+        let stale = differing;
         let recovered = backend
             .list_file_production_checkpoints(ReadLimits {
                 rows: NonZeroUsize::new(4).unwrap(),
@@ -612,9 +618,22 @@ mod tests {
         assert_eq!(recovered, vec![newer.clone()]);
         assert_eq!(backend.get_file_production_bytes(&file, 0, NonZeroUsize::new(6).unwrap()).await.unwrap(), b"abcdef");
 
-        // Reject an Old Writer After Resume Advances the Fence.
+        // Skip a Batch the Old Writer Captured Before Resume Advanced the Fence, Without Failing the Flush.
         backend.set_file_writer_generation(&file, 1, 2).await.unwrap();
-        let error = backend.set_file_production_checkpoints(StorageBatch::new(vec![older])).await.unwrap_err();
+        backend.set_file_production_checkpoints(StorageBatch::new(vec![stale])).await.unwrap();
+        let recovered = backend
+            .list_file_production_checkpoints(ReadLimits {
+                rows: NonZeroUsize::new(4).unwrap(),
+                bytes: NonZeroUsize::new(4096).unwrap(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(recovered, vec![newer.clone()]);
+
+        // Refuse a Writer Generation the Fence Never Issued.
+        let mut unissued = newer.clone();
+        unissued.session.generation = 3;
+        let error = backend.set_file_production_checkpoints(StorageBatch::new(vec![unissued])).await.unwrap_err();
         assert!(matches!(error, Error::Backend { kind: BackendFailure::Conflict, .. }));
         assert!(error.to_string().contains(file.id.as_str()));
 
