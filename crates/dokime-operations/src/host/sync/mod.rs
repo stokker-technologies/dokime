@@ -82,13 +82,6 @@ type Seen = (u64, Option<(i64, i32)>);
 /// Harmos stops it by dropping its running round, so it keeps no state of its own.
 pub struct Service;
 
-/// What One Round Moved.
-#[derive(Default)]
-struct Moved {
-    pushed: u64,
-    pulled: u64,
-}
-
 /* === Enums === */
 
 /* === Traits === */
@@ -209,11 +202,9 @@ async fn cycle(context: &Context) -> Duration {
         status.stores = stores;
     });
     match round(context, &settings.plugin).await {
-        Ok(moved) => context.sync.update(context, |status| {
+        Ok(()) => context.sync.update(context, |status| {
             status.state = SyncState::Idle as i32;
             status.synced_at = Some(crate::host::projection::timestamp(context.host.now_ns()));
-            status.pushed += moved.pushed;
-            status.pulled += moved.pulled;
             status.failure = None;
         }),
         Err(source) => {
@@ -230,20 +221,22 @@ fn failed(status: &mut SyncStatus, source: &Error) {
 }
 
 /// Share Every Sealed Execution This Host Ran That the Store Lacks, Withdraw the Ones It Deleted, Then Import
-/// Every Other Host's Execution This Host Lacks.
-async fn round(context: &Context, plugin: &str) -> Result<Moved> {
+/// Every Other Host's Execution This Host Lacks. Each Execution Moved Counts as It Lands.
+///
+/// Imports wait while an execution runs here: an import writes as fast as storage admits, and live telemetry must
+/// never queue behind it. Later rounds bring what this one left.
+async fn round(context: &Context, plugin: &str) -> Result<()> {
     let transport = Transport::select(context, plugin).await?;
     let own = format!("{}/", context.host.identity().backend_id);
     let files = transport.list("").await?;
     let store = context.host.store();
-    let mut moved = Moved::default();
     let shared = files.iter().filter_map(|file| file.path.strip_prefix(&own).and_then(archived)).map(str::to_owned).collect::<HashSet<_>>();
     for (execution, imported) in store.sealed_executions()? {
         if imported || shared.contains(&execution) || context.host.shutting_down() {
             continue;
         }
         push(context, &transport, &own, &execution).await?;
-        moved.pushed += 1;
+        context.sync.update(context, |status| status.pushed += 1);
     }
     for execution in &shared {
         if store.deleted(execution)? {
@@ -255,6 +248,9 @@ async fn round(context: &Context, plugin: &str) -> Result<Moved> {
         else {
             continue;
         };
+        if context.host.running() {
+            break;
+        }
         if context.host.shutting_down()
             || store.deleted(execution)?
             || !matches!(store.cut(execution), Err(dokime_storage::Error::NotFound(_)))
@@ -264,12 +260,11 @@ async fn round(context: &Context, plugin: &str) -> Result<Moved> {
         let reader = RemoteReader::new(transport.clone(), file.path.clone(), file.length);
         let request_id = format!("sync/{execution}/{}", uuid::Uuid::now_v7());
         crate::host::executions::import::import_from(context, reader, &request_id).await?;
-        context.host.signal_change();
-        moved.pulled += 1;
+        context.sync.update(context, |status| status.pulled += 1);
     }
     // Records Come After Executions, So a Label Set on an Execution Just Imported Lands on It This Round.
     ledger::exchange(context, &transport, &own, &files).await?;
-    Ok(moved)
+    Ok(())
 }
 
 /// The Execution an Archive Path Under a Host's Folder Names, When It Is One.

@@ -91,10 +91,25 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             cycle.wait().await?;
             let sealed = bench.execution(&execution)?;
 
-            // Turning Sync On at Both Shares It Through the Store and the Desk Imports It
+            // The Desk Is Running an Execution of Its Own, Waiting at a Prompt
+            let tester = desk.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
+            let origin = desk.materialize(&tester, "execution.execution.capture", super::support::parameters(7.0, 0, true)).await?;
+            let running = desk.start_cycle(vec![origin]).await?;
+            let own = running.executions[0].clone();
+            let prompt = desk.next_prompt(&own).await?;
+
+            // Turning Sync On at Both Shares the Bench's Run, but the Desk Imports Nothing While Its Own Runs
             for (host, (_, entry)) in [&bench, &desk].into_iter().zip(&stores) {
                 host.configure_sync(SyncSettings { plugin: entry.clone(), interval_ms: 1000 }).await?;
             }
+            eventually(|| async { Ok(bench.sync_status()?.pushed == 1) }).await?;
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            assert!(!desk.executions()?.contains(&execution), "imports wait while an execution runs");
+            assert_eq!(desk.sync_status()?.pulled, 0);
+
+            // Once the Desk's Run Seals, Each Host Imports the Other's
+            super::support::answer(&desk, &own, prompt)?;
+            running.wait().await?;
             eventually(|| async { Ok(desk.executions()?.contains(&execution)) }).await?;
             eventually(|| async { Ok(desk.execution(&execution)?.state == ExecutionState::Sealed) }).await?;
             let copy = desk.execution(&execution)?;
@@ -105,16 +120,20 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
                 "runs record the signed-in user and computer"
             );
             assert_eq!((&copy.execution.operator, &copy.execution.machine), (&sealed.execution.operator, &sealed.execution.machine));
-            eventually(|| async { Ok(desk.sync_status()?.pulled == 1 && bench.sync_status()?.pushed == 1) }).await?;
+            eventually(|| async { Ok(desk.sync_status()?.pulled == 1 && bench.sync_status()?.pulled == 1) }).await?;
 
             // An Import Is Never Shared Again, and Each Host Writes Only Its Own Folder
             tokio::time::sleep(Duration::from_millis(2500)).await;
-            assert_eq!(desk.sync_status()?.pushed, 0);
+            assert_eq!((desk.sync_status()?.pushed, bench.sync_status()?.pushed), (1, 1), "each host shares only its own run");
             assert_eq!(desk.sync_status()?.state, SyncState::Idle as i32);
-            let folders = std::fs::read_dir(shared.path())?.collect::<Result<Vec<_>, _>>()?;
-            assert_eq!(folders.len(), 1, "only the bench shared an execution and its cycle");
-            assert!(folders[0].path().join("ledger.binpb").is_file());
-            assert!(folders[0].path().join("executions").join(format!("{execution}.zip")).is_file());
+            let folders = std::fs::read_dir(shared.path())?.map(|entry| entry.map(|entry| entry.path())).collect::<Result<Vec<_>, _>>()?;
+            assert_eq!(folders.len(), 2, "one folder per host");
+            for (ran, other) in [(&execution, &own), (&own, &execution)] {
+                let folder =
+                    folders.iter().find(|folder| folder.join("executions").join(format!("{ran}.zip")).is_file()).ok_or("Share Each Run")?;
+                assert!(folder.join("ledger.binpb").is_file());
+                assert!(!folder.join("executions").join(format!("{other}.zip")).exists(), "a host never shares an import");
+            }
 
             // The Bench's Cycle Follows Its Execution, and Edits Made on Either Host Reach the Other
             let created = bench.cycle(&cycle_id).await?.cycle.and_then(|cycle| cycle.created_at);
@@ -140,7 +159,6 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             desk.edit_execution(&execution, noted.clone()).await?;
             eventually(|| async { Ok(bench.execution_detail(&execution).await?.value.is_some_and(|read| read.label == noted.label)) })
                 .await?;
-            assert_eq!(std::fs::read_dir(shared.path())?.count(), 2, "the desk now shares the edit it made");
 
             // A Note on the Cycle Reaches the Other Host, and Sealing It on One Seals It on Both
             let note = desk.note_cycle(&cycle_id, "Fixture reseated between runs").await?;
