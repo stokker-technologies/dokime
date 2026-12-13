@@ -5961,6 +5961,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin-fabric"
+version = "0.1.17"
+dependencies = [
+ "dokime",
+ "prost-types",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "plugin-host"
 version = "0.1.17"
 dependencies = [
