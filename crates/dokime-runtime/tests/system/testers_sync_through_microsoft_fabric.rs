@@ -254,7 +254,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
                 let landed =
                     |table: &str| lake.files.get(&format!("{ZONE}/{table}/{execution}-{table}.parquet")).map(|file| file.visible.clone());
-                for table in ["executions", "cycles", "steps", "parameters"] {
+                for table in ["executions", "cycles", "steps", "parameters", "criteria"] {
                     let file =
                         landed(table).ok_or_else(|| format!("Land the {table} Table: {:?}", lake.files.keys().collect::<Vec<_>>()))?;
                     assert!(file.starts_with(b"PAR1") && file.ends_with(b"PAR1"), "{table} lands as one whole Parquet file");
@@ -265,6 +265,21 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 for value in [execution.as_str(), "Ada Lovelace", "Bench 3"] {
                     assert!(executions.windows(value.len()).any(|window| window == value.as_bytes()), "the executions row holds {value}");
                 }
+                // Each Record Type Lands as Its Own Table, Each Field a Column Beside the Step It Was Recorded In
+                let (name, attempts) = lake
+                    .files
+                    .iter()
+                    .find(|(name, _)| name.starts_with(&format!("{ZONE}/record_")) && name.ends_with("attempt-0.parquet"))
+                    .ok_or_else(|| format!("Land the Attempt Records: {:?}", lake.files.keys().collect::<Vec<_>>()))?;
+                assert!(name.contains(&format!("/{execution}-record_")), "{name} names the execution");
+                for value in ["execution_id", "step_id", "position", "value", "attempt"] {
+                    assert!(attempts.visible.windows(value.len()).any(|window| window == value.as_bytes()), "attempt rows hold {value}");
+                }
+                let stream = format!("{ZONE}/stream_execution_reading/{execution}-stream_execution_reading-0.parquet");
+                assert!(
+                    lake.files.get(&stream).is_some_and(|file| file.visible.starts_with(b"PAR1")),
+                    "each stream lands as its own table"
+                );
                 assert!(!lake.files.keys().any(|name| name.contains("/Files/_dokime/")), "staged files move into their table");
             }
 
