@@ -20,6 +20,7 @@ members = [
   "crates/dokime-operations",
   "crates/dokime-runtime",
   "crates/dokime-packaging",
+  "plugins/sidecars/fabric",
   "plugins/sidecars/host",
   "plugins/sidecars/obc",
   "sdk/rust",
@@ -34,6 +35,7 @@ default-members = [
   "sdk/rust",
   "crates/dokime-protocol",
   "crates/dokime-packaging",
+  "plugins/sidecars/fabric",
   "plugins/sidecars/host",
   "plugins/sidecars/obc",
 ]
