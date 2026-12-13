@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Plugin Settings Page Contracts
+
+syntax = "proto3";
+
+package dokime.model.v1;
+
+// === Imports === //
+
+import "dokime/model/v1/metadata.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime";
+
+// === Services === //
+
+// === Requests and Responses === //
+
+// PluginActionRequest is what the host sends a plugin's action operation.
+message PluginActionRequest {}
+
+// PluginActionReply tells the app what follows an action: open a link, show a message, or neither.
+// The app reloads the page after every action.
+message PluginActionReply {
+  string open_url = 1;
+  string message = 2;
+}
+
+// PluginStatusRequest is what the host sends a section's status operation.
+message PluginStatusRequest {}
+
+// PluginStatus is one line describing a section's state, such as who is signed in.
+message PluginStatus {
+  string summary = 1;
+  // Whether the line asks the tester to act, such as to sign in again.
+  bool attention = 2;
+}
+
+// === Resources === //
+
+// PluginPage is the settings page a plugin composes for itself; a plugin without one gets the generic settings list.
+message PluginPage {
+  repeated .dokime.model.v1.PluginPageSection sections = 1;
+}
+
+// PluginPageSection groups the settings and secrets it names with its actions and an optional status line.
+message PluginPageSection {
+  .dokime.model.v1.Metadata metadata = 1;
+  // Names of the plugin's declared settings shown in this section.
+  repeated string settings = 2;
+  // Identifiers of the plugin's declared secrets shown in this section.
+  repeated string secrets = 3;
+  repeated .dokime.model.v1.PluginAction actions = 4;
+  // The plugin operation answering PluginStatus; empty shows no status line.
+  string status = 5;
+}
+
+// PluginAction is a button on a plugin's page that calls one of its operations.
+message PluginAction {
+  .dokime.model.v1.Metadata metadata = 1;
+  // The plugin operation taking PluginActionRequest and answering PluginActionReply.
+  string operation = 2;
+}
+
+// === Enums === //

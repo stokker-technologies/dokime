@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod onelake;
+mod signin;
 
 /* === Re-Exports === */
 
@@ -44,6 +45,12 @@ fn the_plugin_declares_its_settings_sign_in_and_shared_store() -> dokime::Result
     assert_eq!(settings, ["store_url", "tenant", "client_id", "authority"]);
     assert!(plugin.secrets.iter().all(|secret| !secret.required), "a tester signs in or a lab machine saves its secret, not both");
     assert_eq!(plugin.store.as_ref().map(|store| store.label.as_str()), Some("Microsoft Fabric"));
+    let page = plugin.page.as_ref().expect("the plugin composes its own settings page");
+    let sections = page.sections.iter().map(|section| section.label.as_str()).collect::<Vec<_>>();
+    assert_eq!(sections, ["Shared Store", "Microsoft Account"]);
+    let named = page.sections.iter().flat_map(|section| &section.settings).collect::<Vec<_>>();
+    assert_eq!(named, settings, "every setting appears on the page once");
+    assert!(page.sections[1].status.is_some(), "the account section says who is signed in");
     plugin_fabric::declarations()?;
     Ok(())
 }

@@ -281,6 +281,7 @@ from dokime_sdk._generated.proto.host.v1.plots.snapshots_pb2 import (
     SnapshotsWatchRequest,
     SnapshotsWatchResponse,
 )
+from dokime_sdk._generated.proto.host.v1.plugins.pages_pb2 import PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse
 from dokime_sdk._generated.proto.host.v1.plugins_pb2 import PluginsCreateRequest
 from dokime_sdk._generated.proto.host.v1.prompt_definitions_pb2 import (
     PromptDefinitionsGetRequest,
@@ -346,6 +347,7 @@ from dokime_sdk._generated.proto.host.v1.stream_schemas_pb2 import (
 from dokime_sdk._generated.proto.host.v1.suites_pb2 import SuitesGetRequest, SuitesGetResponse, SuitesListRequest, SuitesListResponse
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import ArtifactScope, EvidenceScope, Window
 from dokime_sdk._generated.proto.model.v1.execution_pb2 import Origin
+from dokime_sdk._generated.proto.model.v1.pages_pb2 import PluginActionReply
 from dokime_sdk._generated.proto.model.v1.scalar_pb2 import MapValue
 
 
@@ -1566,6 +1568,51 @@ class PlotsSnapshotsResource:
             raise call_error("plots.snapshots.watch", error) from error
         finally:
             call.cancel()
+
+
+class PluginsPagesResource:
+    def __init__(self, channel: Channel) -> None:
+        self._channel = channel
+
+    async def get(
+        self, name: str, *, call_metadata: Metadata | None = None, timeout: float | None = None, credentials: CallCredentials | None = None
+    ) -> PagesGetResponse:
+        request = PagesGetRequest(name=name)
+        response = await unary(
+            self._channel,
+            "/dokime.host.v1.plugins.Pages/Get",
+            request,
+            PagesGetResponse,
+            metadata=call_metadata,
+            timeout=timeout,
+            credentials=credentials,
+            action="plugins.pages.get",
+        )
+        return response
+
+    async def act(
+        self,
+        name: str,
+        action: str,
+        *,
+        call_metadata: Metadata | None = None,
+        timeout: float | None = None,
+        credentials: CallCredentials | None = None,
+    ) -> PluginActionReply:
+        request = PagesActRequest(name=name, action=action)
+        response = await unary(
+            self._channel,
+            "/dokime.host.v1.plugins.Pages/Act",
+            request,
+            PagesActResponse,
+            metadata=call_metadata,
+            timeout=timeout,
+            credentials=credentials,
+            action="plugins.pages.act",
+        )
+        if not response.HasField("reply"):
+            raise ValueError("Read Pages.Act: Missing Payload")
+        return response.reply
 
 
 class PluginsSecretsResource:
@@ -2985,8 +3032,13 @@ class PlotsResource:
 class PluginsResource:
     def __init__(self, channel: Channel) -> None:
         self._channel = channel
+        self._resource_pages = PluginsPagesResource(channel)
         self._resource_secrets = PluginsSecretsResource(channel)
         self._resource_settings = PluginsSettingsResource(channel)
+
+    @property
+    def pages(self) -> PluginsPagesResource:
+        return self._resource_pages
 
     @property
     def secrets(self) -> PluginsSecretsResource:

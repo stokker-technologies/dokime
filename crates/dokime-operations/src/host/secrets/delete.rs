@@ -42,8 +42,16 @@ pub const ID: &str = "dokime.host.v1.Secrets/Delete";
 
 /* === Public Functions === */
 
-pub async fn handle(context: &Context, request: SecretsDeleteRequest) -> Result<SecretsDeleteResponse> {
+/// A Plugin Deletes Only the Secrets It Declares, Inside or Outside an Execution; Clients Delete Any.
+pub async fn handle(context: &Context, plugin: Option<&str>, request: SecretsDeleteRequest) -> Result<SecretsDeleteResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
+        let mut request = request;
+        if let Some(plugin) = plugin {
+            for name in &request.names {
+                crate::host::plugins::secrets::require_declared(context, plugin, name, ID).await?;
+            }
+            request.expected_revision = crate::host::secrets::store::generation(&context.host.store())?;
+        }
         let receipt = crate::host::views::receipt(context, &request.request_id)?;
         let crate::host::secrets::store::Reply::Snapshot(snapshot) =
             crate::host::secrets::store::perform(context, crate::host::secrets::store::Action::Remove(request.clone())).await?
@@ -63,4 +71,4 @@ pub async fn handle(context: &Context, request: SecretsDeleteRequest) -> Result<
 
 /* === Tests === */
 
-crate::native::unary!(SecretsDeleteRequest, SecretsDeleteResponse, context, "dokime.host.v1", "Secrets", "Delete");
+crate::native::unary!(SecretsDeleteRequest, SecretsDeleteResponse, caller, "dokime.host.v1", "Secrets", "Delete");

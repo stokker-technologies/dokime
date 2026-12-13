@@ -43,8 +43,18 @@ pub const ID: &str = "dokime.host.v1.Secrets/Set";
 
 /* === Public Functions === */
 
-pub async fn handle(context: &Context, request: SecretsSetRequest) -> Result<SecretsSetResponse> {
+/// A Plugin Saves Only the Secrets It Declares, Inside or Outside an Execution; Clients Save Any.
+pub async fn handle(context: &Context, plugin: Option<&str>, request: SecretsSetRequest) -> Result<SecretsSetResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
+        let mut request = request;
+        if let Some(plugin) = plugin {
+            // A Plugin Saves Only a Value; the Entry Keeps the Label and Description It Declares.
+            let metadata = crate::host::plugins::secrets::require_declared(context, plugin, &request.name, ID).await?;
+            if let Some(value) = request.value.as_mut() {
+                value.metadata = Some(metadata);
+            }
+            request.expected_revision = crate::host::secrets::store::generation(&context.host.store())?;
+        }
         let receipt = crate::host::views::receipt(context, &request.request_id)?;
         let crate::host::secrets::store::Reply::Snapshot(snapshot) =
             crate::host::secrets::store::perform(context, crate::host::secrets::store::Action::Put(request.clone())).await?
@@ -68,4 +78,4 @@ pub async fn handle(context: &Context, request: SecretsSetRequest) -> Result<Sec
 
 /* === Tests === */
 
-crate::native::unary!(SecretsSetRequest, SecretsSetResponse, context, "dokime.host.v1", "Secrets", "Set");
+crate::native::unary!(SecretsSetRequest, SecretsSetResponse, caller, "dokime.host.v1", "Secrets", "Set");

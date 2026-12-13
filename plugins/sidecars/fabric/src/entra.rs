@@ -58,12 +58,15 @@ struct Issued {
     sign_in: SignIn,
     token: String,
     expires: Instant,
+    account: String,
 }
 
 #[derive(Deserialize)]
 struct Granted {
     access_token: String,
     expires_in: u64,
+    #[serde(default)]
+    id_token: String,
 }
 
 #[derive(Deserialize)]
@@ -92,18 +95,29 @@ pub enum Credential {
 impl Tokens {
     /// A Valid Access Token for `sign_in`, Reusing the Current One While It Lasts.
     pub async fn token(&self, http: &reqwest::Client, sign_in: &SignIn) -> Result<String> {
+        Ok(self.issue(http, sign_in).await?.0)
+    }
+
+    /// Who the Current Sign-In Is, Renewing Its Token If Needed; Empty for a Lab Machine's App Secret.
+    pub async fn account(&self, http: &reqwest::Client, sign_in: &SignIn) -> Result<String> {
+        Ok(self.issue(http, sign_in).await?.1)
+    }
+
+    async fn issue(&self, http: &reqwest::Client, sign_in: &SignIn) -> Result<(String, String)> {
         let mut current = self.current.lock().await;
         if let Some(issued) = current.as_ref().filter(|issued| &issued.sign_in == sign_in && issued.expires > Instant::now()) {
-            return Ok(issued.token.clone());
+            return Ok((issued.token.clone(), issued.account.clone()));
         }
         let granted = request(http, sign_in).await?;
         // A Rotated Refresh Token Is Not Kept: the One the Tester's Sign-In Saved Stays Valid Until It Is Revoked.
+        let account = crate::signin::name(&granted.id_token);
         *current = Some(Issued {
             sign_in: sign_in.clone(),
             token: granted.access_token.clone(),
             expires: Instant::now() + Duration::from_secs(granted.expires_in).saturating_sub(MARGIN),
+            account: account.clone(),
         });
-        Ok(granted.access_token)
+        Ok((granted.access_token, account))
     }
 
     /// Forget the Current Token, Such as After OneLake Refused It.
@@ -121,11 +135,7 @@ async fn request(http: &reqwest::Client, sign_in: &SignIn) -> Result<Granted> {
     let mut fields = vec![("client_id", sign_in.client_id.as_str())];
     match &sign_in.credential {
         Credential::Tester { refresh_token } => {
-            fields.extend([
-                ("grant_type", "refresh_token"),
-                ("refresh_token", refresh_token),
-                ("scope", "https://storage.azure.com/.default offline_access"),
-            ]);
+            fields.extend([("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", crate::signin::SCOPE)]);
         }
         Credential::ServicePrincipal { secret } => {
             fields.extend([("grant_type", "client_credentials"), ("client_secret", secret), ("scope", SCOPE)]);

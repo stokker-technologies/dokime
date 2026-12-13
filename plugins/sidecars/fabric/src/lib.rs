@@ -13,6 +13,7 @@
 
 pub mod entra;
 pub mod onelake;
+pub mod signin;
 
 /* === Re-Exports === */
 
@@ -25,11 +26,13 @@ use std::sync::Arc;
 
 // Local Imports
 use dokime::operations::Context;
+use dokime::pages::{Act, Page, PageAction, PageFuture, PageSection, PluginActionReply, PluginStatus, Status};
 use dokime::plugin::Plugin;
 use dokime::sync::{SyncFiles, SyncFuture, SyncPage, SyncStore};
 use dokime::{Declarations, Error, Metadata, Result, SecretDeclaration, SettingDeclaration, SettingValue, setting_value};
 use entra::{Credential, SignIn, Tokens};
 use onelake::{Folder, Location};
+use signin::{App, Progress, Sessions};
 
 /* === Constants === */
 
@@ -53,9 +56,27 @@ pub const CLIENT_SECRET: &str = "fabric.client_secret";
 pub struct Fabric {
     http: reqwest::Client,
     tokens: Tokens,
+    sessions: Sessions,
 }
 
+/// A Button on the Plugin's Page.
+struct Button {
+    fabric: Arc<Fabric>,
+    press: Press,
+}
+
+/// The Sign-In Line on the Plugin's Page.
+struct Account(Arc<Fabric>);
+
 /* === Enums === */
+
+enum Press {
+    /// Sign In in the Browser on This Machine.
+    Browser,
+    /// Sign In With a Code on Any Device, When the Plugin Runs on Another Machine.
+    Device,
+    SignOut,
+}
 
 /* === Traits === */
 
@@ -67,10 +88,64 @@ impl Fabric {
         let _ = rustls::crypto::ring::default_provider().install_default();
         let http =
             reqwest::Client::builder().build().map_err(|source| Error::Invalid(format!("Start the Microsoft Fabric Plugin: {source}")))?;
-        Ok(Self { http, tokens: Tokens::default() })
+        Ok(Self {
+            http,
+            tokens: Tokens::default(),
+            sessions: Sessions::default(),
+        })
+    }
+
+    /// Save a Finished Sign-In Into Secret Storage, Which Only a Live Call Can Reach.
+    async fn adopt(&self, context: &Context) -> Result<()> {
+        if let Some(account) = self.sessions.take_signed() {
+            context.save_secret(REFRESH_TOKEN, &account.refresh_token).await?;
+            self.tokens.forget().await;
+        }
+        Ok(())
+    }
+
+    async fn press(&self, context: &Context, press: &Press) -> Result<PluginActionReply> {
+        match press {
+            Press::Browser => self.sessions.browser(&self.http, &app(context).await?).await,
+            Press::Device => self.sessions.device(&self.http, &app(context).await?).await,
+            Press::SignOut => {
+                self.sessions.reset();
+                self.tokens.forget().await;
+                if context.secret(REFRESH_TOKEN).await.is_ok() {
+                    context.delete_secret(REFRESH_TOKEN).await?;
+                }
+                Ok(PluginActionReply {
+                    open_url: String::new(),
+                    message: "Signed out of Microsoft Fabric.".into(),
+                })
+            }
+        }
+    }
+
+    async fn status(&self, context: &Context) -> PluginStatus {
+        let line = |summary: String, attention: bool| PluginStatus { summary, attention };
+        if let Err(error) = self.adopt(context).await {
+            return line(format!("Save the Sign-In: {error}"), true);
+        }
+        match self.sessions.progress() {
+            Progress::Waiting(hint) => return line(hint, false),
+            Progress::Failed(failure) => return line(failure, true),
+            Progress::Idle | Progress::Signed(_) => {}
+        }
+        let sign_in = match sign_in(context).await {
+            Ok(sign_in) => sign_in,
+            Err(error) => return line(error.to_string(), true),
+        };
+        match (self.tokens.account(&self.http, &sign_in).await, &sign_in.credential) {
+            (Ok(_), Credential::ServicePrincipal { .. }) => line("Signed in with the app secret".into(), false),
+            (Ok(account), Credential::Tester { .. }) if account.is_empty() => line("Signed in".into(), false),
+            (Ok(account), Credential::Tester { .. }) => line(format!("Signed in as {account}"), false),
+            (Err(error), _) => line(error.to_string(), true),
+        }
     }
 
     async fn folder<T>(&self, context: &Context, call: impl AsyncFnOnce(&Folder<'_>) -> Result<T>) -> Result<T> {
+        self.adopt(context).await?;
         let location = Location::parse(&text(context, STORE_URL).await?)?;
         let sign_in = sign_in(context).await?;
         let folder = Folder {
@@ -101,10 +176,45 @@ impl SyncFiles for Fabric {
     }
 }
 
+impl Act for Button {
+    fn act<'a>(&'a self, context: &'a Context) -> PageFuture<'a, PluginActionReply> {
+        Box::pin(self.fabric.press(context, &self.press))
+    }
+}
+
+impl Status for Account {
+    fn status<'a>(&'a self, context: &'a Context) -> PageFuture<'a, PluginStatus> {
+        Box::pin(async move { Ok(self.0.status(context).await) })
+    }
+}
+
 /* === Public Functions === */
 
 /// The Plugin: Its Settings, Its Sign-In Secrets and the Shared Store It Offers.
 pub fn plugin() -> Result<Plugin> {
+    let fabric = Arc::new(Fabric::new()?);
+    let button = |label: &str, description: &str, press: Press| PageAction {
+        label: label.into(),
+        description: description.into(),
+        run: Arc::new(Button { fabric: fabric.clone(), press }),
+    };
+    let store = PageSection {
+        description: "The Lakehouse folder every tester's Dokime syncs through.".into(),
+        settings: vec![STORE_URL.into()],
+        ..PageSection::new("Shared Store")
+    };
+    let account = PageSection {
+        description: "Sign in with your work account, or save an app secret on an unattended lab machine.".into(),
+        settings: vec![TENANT.into(), CLIENT_ID.into(), AUTHORITY.into()],
+        secrets: vec![CLIENT_SECRET.into()],
+        actions: vec![
+            button("Sign In", "Sign in with your work account in the browser.", Press::Browser),
+            button("Sign In With a Code", "Sign in on any device with a short code, when Dokime runs on another machine.", Press::Device),
+            button("Sign Out", "Forget your sign-in on this machine.", Press::SignOut),
+        ],
+        status: Some(Arc::new(Account(fabric.clone()))),
+        ..PageSection::new("Microsoft Account")
+    };
     Ok(Plugin {
         id: IDENTIFIER.into(),
         settings: vec![
@@ -133,8 +243,9 @@ pub fn plugin() -> Result<Plugin> {
         ],
         store: Some(SyncStore {
             label: "Microsoft Fabric".into(),
-            files: Arc::new(Fabric::new()?),
+            files: fabric,
         }),
+        page: Some(Page { sections: vec![store, account] }),
         ..Plugin::of::<()>(env!("CARGO_PKG_VERSION"))
     })
 }
@@ -145,6 +256,15 @@ pub fn declarations() -> Result<Declarations> {
 }
 
 /* === Private Functions === */
+
+/// The Entra App Testers Sign In Through.
+async fn app(context: &Context) -> Result<App> {
+    Ok(App {
+        authority: text(context, AUTHORITY).await?,
+        tenant: required(context, TENANT, "Enter the Entra Tenant").await?,
+        client_id: required(context, CLIENT_ID, "Enter the App ID").await?,
+    })
+}
 
 /// Sign In With the Lab Machine's App Secret When One Is Saved, Otherwise With the Tester's Own Sign-In.
 async fn sign_in(context: &Context) -> Result<SignIn> {

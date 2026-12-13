@@ -52,6 +52,8 @@ internal enum HostOperation
   FilesDelete,
   PromptsCreate,
   SecretsGet,
+  SecretsSet,
+  SecretsDelete,
   InvocationsGet,
   InvocationsCancel,
   InvocationsWatch,
@@ -97,6 +99,8 @@ internal static class HostContracts
   internal static readonly Operation<global::Dokime.Clients.FilesDeleteRequest, global::Dokime.Clients.FilesDeleteResponse> FilesDelete = new("dokime.host.v1.Files/Delete", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.PromptsCreateRequest, global::Dokime.Clients.PromptsCreateResponse> PromptsCreate = new("dokime.host.v1.Prompts/Create", Visibility.Public, watch: false);
   internal static readonly Operation<global::Dokime.Clients.SecretsGetRequest, global::Dokime.Clients.SecretsGetResponse> SecretsGet = new("dokime.host.v1.Secrets/Get", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.SecretsSetRequest, global::Dokime.Clients.SecretsSetResponse> SecretsSet = new("dokime.host.v1.Secrets/Set", Visibility.Public, watch: false);
+  internal static readonly Operation<global::Dokime.Clients.SecretsDeleteRequest, global::Dokime.Clients.SecretsDeleteResponse> SecretsDelete = new("dokime.host.v1.Secrets/Delete", Visibility.Public, watch: false);
 }
 internal static class HostRequirements
 {
@@ -133,6 +137,8 @@ internal static class HostRequirements
     HostOperation.FilesDelete => plugin.Requires(HostContracts.FilesDelete),
     HostOperation.PromptsCreate => plugin.Requires(HostContracts.PromptsCreate),
     HostOperation.SecretsGet => plugin.Requires(HostContracts.SecretsGet),
+    HostOperation.SecretsSet => plugin.Requires(HostContracts.SecretsSet),
+    HostOperation.SecretsDelete => plugin.Requires(HostContracts.SecretsDelete),
     HostOperation.InvocationsGet => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsGet),
     HostOperation.InvocationsCancel => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsCancel),
     HostOperation.InvocationsWatch => plugin.RequiresLibrary(Harmos.Plugins.HostOperation.InvocationsWatch),
@@ -705,6 +711,29 @@ internal sealed class HostSecretsResource(Context context)
       request.At = at;
     }
     var response = await context.Operation(HostContracts.SecretsGet, request, policy, cancellationToken);
+    return response;
+  }
+  public async Task<global::Dokime.Clients.SecretsSetResponse> Set(string name, global::Dokime.Clients.SecretWritable value, ByteString expected_revision, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.SecretsSetRequest
+    {
+      Name = name,
+      Value = value,
+      ExpectedRevision = expected_revision,
+      RequestId = request_id ?? Guid.NewGuid().ToString("N"),
+    };
+    var response = await context.Operation(HostContracts.SecretsSet, request, policy, cancellationToken);
+    return response;
+  }
+  public async Task<global::Dokime.Clients.SecretsDeleteResponse> Delete(IReadOnlyList<string> names, ByteString expected_revision, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  {
+    var request = new global::Dokime.Clients.SecretsDeleteRequest
+    {
+      ExpectedRevision = expected_revision,
+      RequestId = request_id ?? Guid.NewGuid().ToString("N"),
+    };
+    request.Names.Add(names);
+    var response = await context.Operation(HostContracts.SecretsDelete, request, policy, cancellationToken);
     return response;
   }
 }

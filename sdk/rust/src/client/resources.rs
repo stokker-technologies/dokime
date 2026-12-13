@@ -219,6 +219,10 @@ use dokime_protocol::host::plots::SnapshotsListRequest;
 use dokime_protocol::host::plots::SnapshotsListResponse;
 use dokime_protocol::host::plots::SnapshotsWatchRequest;
 use dokime_protocol::host::plots::SnapshotsWatchResponse;
+use dokime_protocol::host::plugins::PagesActRequest;
+use dokime_protocol::host::plugins::PagesActResponse;
+use dokime_protocol::host::plugins::PagesGetRequest;
+use dokime_protocol::host::plugins::PagesGetResponse;
 use dokime_protocol::host::prompts::AnswersCreateRequest;
 use dokime_protocol::host::prompts::AnswersCreateResponse;
 use dokime_protocol::host::storage::SourcesGetRequest;
@@ -230,6 +234,7 @@ use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::MapValue;
 use dokime_protocol::model::Metadata;
 use dokime_protocol::model::Origin;
+use dokime_protocol::model::PluginActionReply;
 use dokime_protocol::model::Window;
 use harmos::client::{CallOptions, ClientTransport, Watching, action_error, request_id};
 use harmos_protocol::host::InvocationsCreateRequest;
@@ -1755,6 +1760,34 @@ impl Clone for PlotsSettingsSetOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
+            context: CallOptions {
+                metadata: self.context.metadata.clone(),
+                timeout: self.context.timeout,
+            },
+        }
+    }
+}
+#[derive(Default)]
+pub struct PluginsPagesGetOptions {
+    pub context: CallOptions,
+}
+impl Clone for PluginsPagesGetOptions {
+    fn clone(&self) -> Self {
+        Self {
+            context: CallOptions {
+                metadata: self.context.metadata.clone(),
+                timeout: self.context.timeout,
+            },
+        }
+    }
+}
+#[derive(Default)]
+pub struct PluginsPagesActOptions {
+    pub context: CallOptions,
+}
+impl Clone for PluginsPagesActOptions {
+    fn clone(&self) -> Self {
+        Self {
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -4864,12 +4897,14 @@ impl PlotsSnapshots {
 #[derive(Clone)]
 pub struct Plugins {
     client: ClientTransport,
+    pub pages: PluginsPages,
     pub secrets: PluginsSecrets,
     pub settings: PluginsSettings,
 }
 impl Plugins {
     pub fn new(client: ClientTransport) -> Self {
         Self {
+            pages: PluginsPages::new(client.clone()),
             secrets: PluginsSecrets::new(client.clone()),
             settings: PluginsSettings::new(client.clone()),
             client,
@@ -5056,6 +5091,53 @@ impl Plugins {
             .map_err(|error| action_error("plugins.replace", error))?;
         let response = response.into_inner();
         Ok(response)
+    }
+}
+#[derive(Clone)]
+pub struct PluginsPages {
+    client: ClientTransport,
+}
+impl PluginsPages {
+    pub fn new(client: ClientTransport) -> Self {
+        Self { client }
+    }
+    pub async fn get(&self, name: impl Into<String>) -> Result<PagesGetResponse, tonic::Status> {
+        self.get_with(name, PluginsPagesGetOptions::default()).await
+    }
+    pub async fn get_with(&self, name: impl Into<String>, options: PluginsPagesGetOptions) -> Result<PagesGetResponse, tonic::Status> {
+        let value = PagesGetRequest { name: name.into() };
+        let request = options.context.request(value);
+        let response = self
+            .client
+            .unary::<PagesGetRequest, PagesGetResponse>(
+                PathAndQuery::from_static("/dokime.host.v1.plugins.Pages/Get"),
+                request,
+                PagesGetResponse::default().descriptor(),
+            )
+            .await
+            .map_err(|error| action_error("plugins.pages.get", error))?;
+        let response = response.into_inner();
+        Ok(response)
+    }
+    pub async fn act(&self, name: impl Into<String>, action: impl Into<String>) -> Result<PluginActionReply, tonic::Status> {
+        self.act_with(name, action, PluginsPagesActOptions::default()).await
+    }
+    pub async fn act_with(
+        &self, name: impl Into<String>, action: impl Into<String>, options: PluginsPagesActOptions,
+    ) -> Result<PluginActionReply, tonic::Status> {
+        let value = PagesActRequest { name: name.into(), action: action.into() };
+        let request = options.context.request(value);
+        let response = self
+            .client
+            .unary::<PagesActRequest, PagesActResponse>(
+                PathAndQuery::from_static("/dokime.host.v1.plugins.Pages/Act"),
+                request,
+                PagesActResponse::default().descriptor(),
+            )
+            .await
+            .map_err(|error| action_error("plugins.pages.act", error))?;
+        let response = response.into_inner();
+        response.reply.ok_or_else(|| tonic::Status::data_loss("Read Pages.Act: Missing Payload"))
     }
 }
 #[derive(Clone)]

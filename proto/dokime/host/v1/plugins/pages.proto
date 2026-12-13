@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Product Plugin Settings Page Contracts
+
+syntax = "proto3";
+
+package dokime.host.v1.plugins;
+
+// === Imports === //
+
+import "dokime/model/v1/pages.proto";
+import "harmos/model/v1/callers.proto";
+
+// === Options === //
+
+option csharp_namespace = "Dokime.Clients.PluginsResources";
+
+// === Services === //
+
+// The settings pages plugins compose for themselves, and the actions on them.
+service Pages {
+  // Read a plugin's page with each section's current status line.
+  rpc Get(.dokime.host.v1.plugins.PagesGetRequest) returns (.dokime.host.v1.plugins.PagesGetResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+  // Run one action on a plugin's page.
+  rpc Act(.dokime.host.v1.plugins.PagesActRequest) returns (.dokime.host.v1.plugins.PagesActResponse) {
+    option (harmos.model.v1.callers) = CLIENTS;
+  }
+}
+
+// === Requests and Responses === //
+
+// PagesGetRequest for Pages.Get.
+message PagesGetRequest {
+  string name = 1;
+}
+
+// PagesGetResponse for Pages.Get; a plugin without a page answers with none.
+message PagesGetResponse {
+  optional .dokime.model.v1.PluginPage page = 1;
+  // One status per section, in section order; a section without a status operation has an empty one.
+  repeated .dokime.model.v1.PluginStatus statuses = 2;
+}
+
+// PagesActRequest for Pages.Act.
+message PagesActRequest {
+  string name = 1;
+  // The action's metadata identifier.
+  string action = 2;
+}
+
+// PagesActResponse for Pages.Act.
+message PagesActResponse {
+  .dokime.model.v1.PluginActionReply reply = 1;
+}
+
+// === Resources === //
+
+// === Enums === //

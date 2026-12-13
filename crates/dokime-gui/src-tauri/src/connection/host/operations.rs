@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [78, 131, 23, 61, 120, 253, 124, 91, 26, 180, 29, 36, 204, 17, 16, 56, 212, 45, 37, 64, 45, 66, 154, 249, 230, 196, 115, 70, 1, 125, 94, 169];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [108, 194, 14, 53, 180, 141, 18, 26, 126, 121, 40, 109, 128, 163, 231, 76, 248, 84, 215, 248, 213, 50, 145, 215, 232, 238, 229, 40, 127, 50, 171, 72];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -103,6 +103,8 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.plots.Settings/Get" => Box::pin(session.call::<host::plots::SettingsGetRequest, host::plots::SettingsGetResponse>("/dokime.host.v1.plots.Settings/Get", payload)).await,
         "/dokime.host.v1.plots.Settings/Set" => Box::pin(session.call::<host::plots::SettingsSetRequest, host::plots::SettingsSetResponse>("/dokime.host.v1.plots.Settings/Set", payload)).await,
         "/dokime.host.v1.plots.Snapshots/List" => Box::pin(session.call::<host::plots::SnapshotsListRequest, host::plots::SnapshotsListResponse>("/dokime.host.v1.plots.Snapshots/List", payload)).await,
+        "/dokime.host.v1.plugins.Pages/Act" => Box::pin(session.call::<host::plugins::PagesActRequest, host::plugins::PagesActResponse>("/dokime.host.v1.plugins.Pages/Act", payload)).await,
+        "/dokime.host.v1.plugins.Pages/Get" => Box::pin(session.call::<host::plugins::PagesGetRequest, host::plugins::PagesGetResponse>("/dokime.host.v1.plugins.Pages/Get", payload)).await,
         "/dokime.host.v1.plugins.Secrets/List" => Box::pin(session.call::<host::plugins::SecretsListRequest, host::plugins::SecretsListResponse>("/dokime.host.v1.plugins.Secrets/List", payload)).await,
         "/dokime.host.v1.plugins.Settings/List" => Box::pin(session.call::<harmos_protocol::host::plugins::SettingsListRequest, harmos_protocol::host::plugins::SettingsListResponse>("/dokime.host.v1.plugins.Settings/List", payload)).await,
         "/dokime.host.v1.plugins.Settings/Set" => Box::pin(session.call::<harmos_protocol::host::plugins::SettingsSetRequest, harmos_protocol::host::plugins::SettingsSetResponse>("/dokime.host.v1.plugins.Settings/Set", payload)).await,

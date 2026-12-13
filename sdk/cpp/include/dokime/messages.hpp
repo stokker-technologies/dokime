@@ -306,6 +306,13 @@ using ::dokime::detail::payloads::ParameterExpression;
 using ::dokime::detail::payloads::ParameterExpressions;
 using ::dokime::detail::payloads::ParameterUnary;
 using ::dokime::detail::payloads::ParameterUnaryOperator;
+using ::dokime::detail::payloads::PluginAction;
+using ::dokime::detail::payloads::PluginActionReply;
+using ::dokime::detail::payloads::PluginActionRequest;
+using ::dokime::detail::payloads::PluginPage;
+using ::dokime::detail::payloads::PluginPageSection;
+using ::dokime::detail::payloads::PluginStatus;
+using ::dokime::detail::payloads::PluginStatusRequest;
 using ::dokime::detail::payloads::Prompt;
 using ::dokime::detail::payloads::PROMPT_ACTION_EMPHASIS_DANGER;
 using ::dokime::detail::payloads::PROMPT_ACTION_EMPHASIS_PRIMARY;
@@ -335,7 +342,9 @@ using ::dokime::detail::payloads::RecordContracts;
 using ::dokime::detail::payloads::RecordListener;
 using ::dokime::detail::payloads::SecretDeclaration;
 using ::dokime::detail::payloads::SecretsDeclarations;
+using ::dokime::detail::payloads::SecretsDeleteResponse;
 using ::dokime::detail::payloads::SecretsGetResponse;
+using ::dokime::detail::payloads::SecretsSetResponse;
 using ::dokime::detail::payloads::SecretWritable;
 using ::dokime::detail::payloads::Suites;
 using ::dokime::detail::payloads::SyncTransport;
@@ -834,6 +843,8 @@ using ::dokime::detail::payloads::client::host::plots::SettingsGetResponse;
 namespace host::plots {
 using ::dokime::detail::payloads::client::host::plots::SettingsSetResponse;
 }
+using ::dokime::detail::payloads::client::PagesActResponse;
+using ::dokime::detail::payloads::client::PagesGetResponse;
 using ::dokime::detail::payloads::client::PlotSettingsValue;
 namespace host::plugins {
 using ::dokime::detail::payloads::client::host::plugins::SecretsListResponse;
@@ -868,7 +879,6 @@ using ::dokime::detail::payloads::client::ReportsGetResponse;
 using ::dokime::detail::payloads::client::ReportsPublishResponse;
 using ::dokime::detail::payloads::client::ReportSubject;
 using ::dokime::detail::payloads::client::SecretRequirement;
-using ::dokime::detail::payloads::client::SecretsSetResponse;
 using ::dokime::detail::payloads::client::SuitesGetResponse;
 using ::dokime::detail::payloads::client::SuitesListResponse;
 namespace host {
@@ -882,7 +892,6 @@ using ::dokime::detail::payloads::client::SecretImportAction;
 using ::dokime::detail::payloads::client::SecretImportChoice;
 using ::dokime::detail::payloads::client::SecretImportEntry;
 using ::dokime::detail::payloads::client::SecretImportPreview;
-using ::dokime::detail::payloads::client::SecretsDeleteResponse;
 using ::dokime::detail::payloads::client::SecretsExportResponse;
 using ::dokime::detail::payloads::client::SecretsImportResponse;
 using ::dokime::detail::payloads::client::SecretSnapshot;

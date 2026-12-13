@@ -18,8 +18,13 @@ use dokime_protocol::host::FilesWatchResponse;
 use dokime_protocol::host::Output;
 use dokime_protocol::host::PromptsCreateRequest;
 use dokime_protocol::host::PromptsCreateResponse;
+use dokime_protocol::host::SecretWritable;
+use dokime_protocol::host::SecretsDeleteRequest;
+use dokime_protocol::host::SecretsDeleteResponse;
 use dokime_protocol::host::SecretsGetRequest;
 use dokime_protocol::host::SecretsGetResponse;
+use dokime_protocol::host::SecretsSetRequest;
+use dokime_protocol::host::SecretsSetResponse;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::content::ArtifactsCreateResponse;
 use dokime_protocol::host::evidence::AnnotationOwner;
@@ -143,6 +148,8 @@ pub enum HostOperation {
     FilesDelete,
     PromptsCreate,
     SecretsGet,
+    SecretsSet,
+    SecretsDelete,
     InvocationsGet,
     InvocationsCancel,
     InvocationsWatch,
@@ -156,7 +163,7 @@ pub enum HostOperation {
     TimeSleep,
 }
 impl HostOperation {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 44] = [
         Self::BackendEnvironment,
         Self::ContentArtifactsCreate,
         Self::DocumentsAppendParts,
@@ -188,6 +195,8 @@ impl HostOperation {
         Self::FilesDelete,
         Self::PromptsCreate,
         Self::SecretsGet,
+        Self::SecretsSet,
+        Self::SecretsDelete,
         Self::InvocationsGet,
         Self::InvocationsCancel,
         Self::InvocationsWatch,
@@ -235,6 +244,8 @@ impl Registration for HostOperation {
             HostOperation::FilesDelete => ctx.register(Dependency::<FilesDeleteRequest>::new()),
             HostOperation::PromptsCreate => ctx.register(Dependency::<PromptsCreateRequest>::new()),
             HostOperation::SecretsGet => ctx.register(Dependency::<SecretsGetRequest>::new()),
+            HostOperation::SecretsSet => ctx.register(Dependency::<SecretsSetRequest>::new()),
+            HostOperation::SecretsDelete => ctx.register(Dependency::<SecretsDeleteRequest>::new()),
             HostOperation::InvocationsGet => ctx.register(Dependency::<InvocationsGetRequest>::new()),
             HostOperation::InvocationsCancel => ctx.register(Dependency::<InvocationsCancelRequest>::new()),
             HostOperation::InvocationsWatch => ctx.register(Dependency::<InvocationsWatchRequest>::new()),
@@ -465,6 +476,16 @@ pub struct HostPromptsCreateOptions {
 #[derive(Default)]
 pub struct HostSecretsGetOptions {
     pub at: Option<ReadCut>,
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostSecretsSetOptions {
+    pub request_id: Option<String>,
+    pub policy: Option<OperationPolicy>,
+}
+#[derive(Default)]
+pub struct HostSecretsDeleteOptions {
+    pub request_id: Option<String>,
     pub policy: Option<OperationPolicy>,
 }
 #[derive(Default)]
@@ -1233,6 +1254,41 @@ impl HostSecretsResource {
     pub async fn get_with(&self, name: String, options: HostSecretsGetOptions) -> Result<SecretsGetResponse> {
         let request = SecretsGetRequest { name, at: options.at };
         let response: SecretsGetResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response)
+    }
+    pub async fn set(&self, name: String, value: SecretWritable, expected_revision: Vec<u8>) -> Result<SecretsSetResponse> {
+        self.set_with(name, value, expected_revision, HostSecretsSetOptions::default()).await
+    }
+    pub async fn set_with(
+        &self, name: String, value: SecretWritable, expected_revision: Vec<u8>, options: HostSecretsSetOptions,
+    ) -> Result<SecretsSetResponse> {
+        let request = SecretsSetRequest {
+            name,
+            value: Some(value),
+            expected_revision,
+            request_id: match options.request_id {
+                Some(value) => value,
+                None => harmos::client::request_id()?,
+            },
+        };
+        let response: SecretsSetResponse = self.context.operation_with(request, options.policy).await?;
+        Ok(response)
+    }
+    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<SecretsDeleteResponse> {
+        self.delete_with(names, expected_revision, HostSecretsDeleteOptions::default()).await
+    }
+    pub async fn delete_with(
+        &self, names: Vec<String>, expected_revision: Vec<u8>, options: HostSecretsDeleteOptions,
+    ) -> Result<SecretsDeleteResponse> {
+        let request = SecretsDeleteRequest {
+            names,
+            expected_revision,
+            request_id: match options.request_id {
+                Some(value) => value,
+                None => harmos::client::request_id()?,
+            },
+        };
+        let response: SecretsDeleteResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response)
     }
 }

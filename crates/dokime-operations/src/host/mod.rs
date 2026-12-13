@@ -28,6 +28,7 @@ pub mod paging;
 pub mod planning;
 pub mod plots;
 pub mod plugins {
+    pub mod pages;
     pub mod secrets;
 }
 pub mod projection;
