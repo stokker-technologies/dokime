@@ -2307,4 +2307,6 @@ pub struct SyncTransport {
     pub rename: ::prost::alloc::string::String,
     #[prost(string, tag = "6")]
     pub delete: ::prost::alloc::string::String,
+    #[prost(string, tag = "7")]
+    pub publish: ::prost::alloc::string::String,
 }

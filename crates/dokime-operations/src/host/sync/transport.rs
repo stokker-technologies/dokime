@@ -27,8 +27,8 @@ use crate::{Error, Result, host::Context};
 use dokime_protocol::host::backend::SyncStore;
 use dokime_protocol::model::SyncTransport;
 use dokime_protocol::plugin::{
-    SyncDeleteRequest, SyncDeleteResponse, SyncFile, SyncListRequest, SyncListResponse, SyncReadRequest, SyncReadResponse,
-    SyncRenameRequest, SyncRenameResponse, SyncWriteRequest, SyncWriteResponse,
+    SyncDeleteRequest, SyncDeleteResponse, SyncFile, SyncListRequest, SyncListResponse, SyncPublishRequest, SyncPublishResponse,
+    SyncReadRequest, SyncReadResponse, SyncRenameRequest, SyncRenameResponse, SyncWriteRequest, SyncWriteResponse,
 };
 
 /* === Constants === */
@@ -96,6 +96,21 @@ impl Transport {
     pub async fn write(&self, path: &str, offset: u64, data: Vec<u8>, finish: bool) -> Result<()> {
         let request = SyncWriteRequest { path: path.into(), offset, data, finish };
         self.call::<_, SyncWriteResponse>(&self.actions.write, request).await.map(|_| ())
+    }
+
+    /// Whether the Store Publishes Reporting Tables.
+    pub fn publishes(&self) -> bool {
+        !self.actions.publish.is_empty()
+    }
+
+    pub async fn publish(&self, table: &str, keys: Vec<String>, data: Vec<u8>, name: &str) -> Result<()> {
+        let request = SyncPublishRequest {
+            table: table.into(),
+            keys,
+            data,
+            name: name.into(),
+        };
+        self.call::<_, SyncPublishResponse>(&self.actions.publish, request).await.map(|_| ())
     }
 
     pub async fn read(&self, path: &str, offset: u64, max_bytes: u32) -> Result<Vec<u8>> {

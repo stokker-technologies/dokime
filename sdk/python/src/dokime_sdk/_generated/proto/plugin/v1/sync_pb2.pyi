@@ -92,6 +92,24 @@ class SyncDeleteResponse(_message.Message, metaclass=GeneratedProtocolMessageTyp
     def __init__(self) -> None: ...
 
 @final
+class SyncPublishRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    TABLE_FIELD_NUMBER: _ClassVar[int]
+    KEYS_FIELD_NUMBER: _ClassVar[int]
+    DATA_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    table: str
+    keys: _containers.RepeatedScalarFieldContainer[str]
+    data: bytes
+    name: str
+    def __init__(self, table: _Optional[str] = ..., keys: _Optional[_Iterable[str]] = ..., data: _Optional[bytes] = ..., name: _Optional[str] = ...) -> None: ...
+
+@final
+class SyncPublishResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    def __init__(self) -> None: ...
+
+@final
 class SyncFile(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     PATH_FIELD_NUMBER: _ClassVar[int]

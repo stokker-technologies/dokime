@@ -65,6 +65,10 @@ namespace Dokime.Plugins;
     static readonly grpc::Marshaller<global::Dokime.Plugins.SyncDeleteRequest> __Marshaller_dokime_plugin_v1_SyncDeleteRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Plugins.SyncDeleteRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Plugins.SyncDeleteResponse> __Marshaller_dokime_plugin_v1_SyncDeleteResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Plugins.SyncDeleteResponse.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Plugins.SyncPublishRequest> __Marshaller_dokime_plugin_v1_SyncPublishRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Plugins.SyncPublishRequest.Parser));
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Marshaller<global::Dokime.Plugins.SyncPublishResponse> __Marshaller_dokime_plugin_v1_SyncPublishResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Plugins.SyncPublishResponse.Parser));
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Plugins.SyncWriteRequest, global::Dokime.Plugins.SyncWriteResponse> __Method_Write = new grpc::Method<global::Dokime.Plugins.SyncWriteRequest, global::Dokime.Plugins.SyncWriteResponse>(
@@ -106,6 +110,14 @@ namespace Dokime.Plugins;
         __Marshaller_dokime_plugin_v1_SyncDeleteRequest,
         __Marshaller_dokime_plugin_v1_SyncDeleteResponse);
 
+    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+    static readonly grpc::Method<global::Dokime.Plugins.SyncPublishRequest, global::Dokime.Plugins.SyncPublishResponse> __Method_Publish = new grpc::Method<global::Dokime.Plugins.SyncPublishRequest, global::Dokime.Plugins.SyncPublishResponse>(
+        grpc::MethodType.Unary,
+        __ServiceName,
+        "Publish",
+        __Marshaller_dokime_plugin_v1_SyncPublishRequest,
+        __Marshaller_dokime_plugin_v1_SyncPublishResponse);
+
     /// <summary>Service descriptor</summary>
     public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
     {
@@ -142,6 +154,12 @@ namespace Dokime.Plugins;
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Plugins.SyncDeleteResponse> Delete(global::Dokime.Plugins.SyncDeleteRequest request, grpc::ServerCallContext context)
+      {
+        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
+      }
+
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::System.Threading.Tasks.Task<global::Dokime.Plugins.SyncPublishResponse> Publish(global::Dokime.Plugins.SyncPublishRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -275,6 +293,26 @@ namespace Dokime.Plugins;
       {
         return CallInvoker.AsyncUnaryCall(__Method_Delete, null, options, request);
       }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Plugins.SyncPublishResponse Publish(global::Dokime.Plugins.SyncPublishRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return Publish(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual global::Dokime.Plugins.SyncPublishResponse Publish(global::Dokime.Plugins.SyncPublishRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.BlockingUnaryCall(__Method_Publish, null, options, request);
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Plugins.SyncPublishResponse> PublishAsync(global::Dokime.Plugins.SyncPublishRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
+      {
+        return PublishAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
+      }
+      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
+      public virtual grpc::AsyncUnaryCall<global::Dokime.Plugins.SyncPublishResponse> PublishAsync(global::Dokime.Plugins.SyncPublishRequest request, grpc::CallOptions options)
+      {
+        return CallInvoker.AsyncUnaryCall(__Method_Publish, null, options, request);
+      }
       /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       protected override SyncClient NewInstance(ClientBaseConfiguration configuration)
@@ -293,7 +331,8 @@ namespace Dokime.Plugins;
           .AddMethod(__Method_Read, serviceImpl.Read)
           .AddMethod(__Method_List, serviceImpl.List)
           .AddMethod(__Method_Rename, serviceImpl.Rename)
-          .AddMethod(__Method_Delete, serviceImpl.Delete).Build();
+          .AddMethod(__Method_Delete, serviceImpl.Delete)
+          .AddMethod(__Method_Publish, serviceImpl.Publish).Build();
     }
 
     /// <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
@@ -308,6 +347,7 @@ namespace Dokime.Plugins;
       serviceBinder.AddMethod(__Method_List, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Plugins.SyncListRequest, global::Dokime.Plugins.SyncListResponse>(serviceImpl.List));
       serviceBinder.AddMethod(__Method_Rename, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Plugins.SyncRenameRequest, global::Dokime.Plugins.SyncRenameResponse>(serviceImpl.Rename));
       serviceBinder.AddMethod(__Method_Delete, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Plugins.SyncDeleteRequest, global::Dokime.Plugins.SyncDeleteResponse>(serviceImpl.Delete));
+      serviceBinder.AddMethod(__Method_Publish, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Plugins.SyncPublishRequest, global::Dokime.Plugins.SyncPublishResponse>(serviceImpl.Publish));
     }
 
   }

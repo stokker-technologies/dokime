@@ -397,6 +397,10 @@ impl ExecutionManager {
         self.signal_change();
         Ok(())
     }
+    /// Whether Any Tracked Execution Is Still Unsealed.
+    pub(crate) fn running(&self) -> bool {
+        lock(&self.inner.progress).map(|progress| !progress.is_empty()).unwrap_or(true)
+    }
     pub(crate) fn progress(&self, execution: &str) -> Result<Receiver<Progress>> {
         if let Some(sender) = lock(&self.inner.progress)?.get(execution) {
             return Ok(sender.subscribe());

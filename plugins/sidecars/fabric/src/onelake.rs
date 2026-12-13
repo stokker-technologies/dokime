@@ -103,6 +103,14 @@ impl Location {
         })
     }
 
+    /// The Folder Holding This One, and This Folder's Name in It.
+    pub fn parent(&self) -> Result<(Self, String)> {
+        let (parent, name) = self.directory.rsplit_once('/').ok_or_else(|| {
+            Error::Invalid(format!("Configure Microsoft Fabric: Name a Folder Inside an Item Instead of {}", self.directory))
+        })?;
+        Ok((Self { directory: parent.into(), ..self.clone() }, name.into()))
+    }
+
     fn file(&self, path: &str) -> String {
         format!("{}/{}/{}/{path}", self.origin, self.workspace, self.directory)
     }
@@ -277,6 +285,14 @@ mod tests {
         assert_eq!(location.file("a/b.zip"), "https://onelake.dfs.fabric.microsoft.com/Testing/Results.Lakehouse/Files/dokime/a/b.zip");
         assert!(Location::parse("https://onelake.dfs.fabric.microsoft.com/Testing").is_err());
         assert!(Location::parse("onelake/Testing/Results").is_err());
+        let zone = Location::parse("https://onelake.dfs.fabric.microsoft.com/Testing/Results.MountedRelationalDatabase/Files/LandingZone")
+            .unwrap();
+        let (files, name) = zone.parent().unwrap();
+        assert_eq!(
+            (files.file("x"), name.as_str()),
+            ("https://onelake.dfs.fabric.microsoft.com/Testing/Results.MountedRelationalDatabase/Files/x".into(), "LandingZone")
+        );
+        assert!(Location::parse("https://onelake.dfs.fabric.microsoft.com/Testing/Results").unwrap().parent().is_err());
     }
 
     #[test]

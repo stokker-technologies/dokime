@@ -227,6 +227,7 @@ fn main() -> Result<()> {
         store: env::var_os("DOKIME_SYNC_FIXTURE_ROOT").map(|root| SyncStore {
             label: "Shared Folder".into(),
             files: Arc::new(FolderFiles { root: root.into() }),
+            tables: None,
         }),
         ..Plugin::of::<ExamplePlugin>("0.1.0")
     }

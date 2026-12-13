@@ -97,6 +97,9 @@ impl host::Host for State {
     fn shutting_down(&self) -> bool {
         self.host.is_shutting_down()
     }
+    fn running(&self) -> bool {
+        self.host.executions.running()
+    }
     fn signal_change(&self) {
         self.host.signal_change();
     }

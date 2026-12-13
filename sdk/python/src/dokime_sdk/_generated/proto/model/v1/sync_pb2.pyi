@@ -18,10 +18,12 @@ class SyncTransport(_message.Message, metaclass=GeneratedProtocolMessageType):
     LIST_FIELD_NUMBER: _ClassVar[int]
     RENAME_FIELD_NUMBER: _ClassVar[int]
     DELETE_FIELD_NUMBER: _ClassVar[int]
+    PUBLISH_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     write: str
     read: str
     list: str
     rename: str
     delete: str
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., write: _Optional[str] = ..., read: _Optional[str] = ..., list: _Optional[str] = ..., rename: _Optional[str] = ..., delete: _Optional[str] = ...) -> None: ...
+    publish: str
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., write: _Optional[str] = ..., read: _Optional[str] = ..., list: _Optional[str] = ..., rename: _Optional[str] = ..., delete: _Optional[str] = ..., publish: _Optional[str] = ...) -> None: ...
