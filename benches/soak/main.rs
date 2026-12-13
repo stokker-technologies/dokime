@@ -7,7 +7,8 @@
  * ***
  */
 
-// Soak a Real Host and the OBC Plugin's Soak Run for Hours, Sampling Footprints and Read Latency, Then Time the Stop, Seal and Restart
+// Soak a Real Host and the OBC Plugin's Soak Run for Hours, Syncing Through the Fabric Plugin, Sampling Footprints and Read Latency,
+// Then Time the Stop, Seal, Sync and Restart
 //
 // cargo run --profile bench -p dokime-benches --bin soak -- --duration 4h
 //
@@ -17,6 +18,7 @@
 
 mod probe;
 mod report;
+mod sync;
 
 /* === Re-Exports === */
 
@@ -67,6 +69,10 @@ use probe::Footprint;
 /// The Desktop's Live Plot Window and Point Budget.
 const WINDOW_S: f64 = 300.0;
 const POINTS: u64 = 2000;
+/// The Local Fabric Stand-In Every Soak Syncs To Unless Told Otherwise.
+const FABRIC: &str = "http://localhost:7443";
+/// The Longest a Sealed Execution May Take to Reach the Shared Store.
+const SYNC_GUARD: Duration = Duration::from_secs(600);
 /// The Longest a Stopped Execution May Take to Seal, and Then to Freeze Its Report Before the Driver Asks for It.
 const SEAL_GUARD: Duration = Duration::from_secs(1800);
 const POLL: Duration = Duration::from_millis(250);
@@ -87,6 +93,9 @@ struct Options {
     output: PathBuf,
     host: PathBuf,
     plugin: PathBuf,
+    /// The Fabric Endpoint to Sync Through; None Turns Sync Off.
+    fabric: Option<String>,
+    fabric_plugin: PathBuf,
 }
 
 struct Host {
@@ -99,6 +108,7 @@ struct Sample {
     elapsed_s: f64,
     host: Footprint,
     plugin: Footprint,
+    fabric: Footprint,
     storage_bytes: u64,
     storage_files: u64,
     database_bytes: u64,
@@ -122,6 +132,10 @@ struct Sample {
     document_ms: f64,
     document_frames: u64,
     steps_ms: f64,
+    /// Executions This Host Shared and Imported Since It Started, and Whether the Latest Sync Round Failed.
+    sync_pushed: u64,
+    sync_pulled: u64,
+    sync_failed: bool,
 }
 
 /* === Enums === */
@@ -142,6 +156,8 @@ impl Options {
             output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/soak/{started}")),
             host: binaries.join(format!("dokime-host{EXE_SUFFIX}")),
             plugin: binaries.join(format!("plugin-obc{EXE_SUFFIX}")),
+            fabric: Some(FABRIC.into()),
+            fabric_plugin: binaries.join(format!("plugin-fabric{EXE_SUFFIX}")),
         };
         let mut arguments = env::args().skip(1);
         while let Some(argument) = arguments.next() {
@@ -154,10 +170,14 @@ impl Options {
                 "--output" => options.output = PathBuf::from(value()?),
                 "--host" => options.host = PathBuf::from(value()?),
                 "--plugin" => options.plugin = PathBuf::from(value()?),
+                "--fabric" => options.fabric = Some(value()?),
+                "--fabric-plugin" => options.fabric_plugin = PathBuf::from(value()?),
+                "--no-sync" => options.fabric = None,
                 _ => return Err(format!("Soak: Unknown Argument {argument}").into()),
             }
         }
-        for binary in [&options.host, &options.plugin] {
+        let fabric = options.fabric.as_ref().map(|_| &options.fabric_plugin);
+        for binary in [&options.host, &options.plugin].into_iter().chain(fabric) {
             if !binary.is_file() {
                 return Err(format!("Soak: Build It First: {}", binary.display()).into());
             }
@@ -228,7 +248,7 @@ async fn soak(options: Options) -> Result<()> {
         .create(
             plugin_obc::IDENTIFIER,
             PluginPlacement {
-                kind: Some(plot_placement(plugin.endpoint())),
+                kind: Some(plugin_placement(plugin.endpoint())),
             },
             PluginValue { enabled: true },
         )
@@ -236,6 +256,10 @@ async fn soak(options: Options) -> Result<()> {
         .entry
         .ok_or("Admit Plugin: Return Its Entry")?;
     ready(&client, entry).await?;
+    let fabric = match &options.fabric {
+        Some(endpoint) => Some(sync::start(&client, &placement, &options.fabric_plugin, endpoint).await?),
+        None => None,
+    };
     let (cycle, execution, streams) = admit(&client, &options).await?;
     let scope = DocumentScope {
         cycle_id: cycle,
@@ -260,6 +284,7 @@ async fn soak(options: Options) -> Result<()> {
             elapsed_s: started.elapsed().as_secs_f64(),
             host: probe::footprint(host.pid()).unwrap_or_default(),
             plugin: probe::footprint(plugin.id()).unwrap_or_default(),
+            fabric: fabric.as_ref().and_then(|fabric| probe::footprint(fabric.id())).unwrap_or_default(),
             storage_bytes: probe::tree(&storage).0,
             storage_files: probe::tree(&storage).1,
             database_bytes: probe::size(&storage.join("storage.sqlite3")),
@@ -341,6 +366,34 @@ async fn soak(options: Options) -> Result<()> {
         }
         time::sleep(POLL).await;
     }
+    // The Sealed Execution Reaches the Shared Store on a Later Sync Round
+    let mut shared_s = None;
+    if fabric.is_some() && sealed_s.is_some() {
+        let (mut seen, waiting) = (None, Instant::now());
+        while waiting.elapsed() < SYNC_GUARD {
+            let status = sync::status(&client).await.unwrap_or_default();
+            if status.pushed > 0 {
+                shared_s = Some(stopping.elapsed().as_secs_f64());
+                break;
+            }
+            let state = (status.state, status.failure.clone());
+            if seen.as_ref() != Some(&state) {
+                println!(
+                    "Soak | {:>8.3} s After Stop | Sync State {} {}",
+                    stopping.elapsed().as_secs_f64(),
+                    state.0,
+                    state.1.as_deref().unwrap_or("")
+                );
+                seen = Some(state);
+            }
+            time::sleep(POLL).await;
+        }
+        match shared_s {
+            Some(shared) => println!("Soak | Shared to the Fabric Store {shared:.3} s After Stop"),
+            None => println!("Soak | The Sealed Execution Did Not Reach the Fabric Store Within {SYNC_GUARD:?}"),
+        }
+    }
+    let synced = sync::status(&client).await.unwrap_or_default();
     // The Host Keeps Only Its Latest Events, So Save Those Around Stop and Seal Before Later Work Displaces Them
     let seal_logs = logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n"));
     fs::write(output.join("host-logs-seal.txt"), seal_logs)?;
@@ -404,6 +457,9 @@ async fn soak(options: Options) -> Result<()> {
         json!({ "error": error.to_string() })
     });
     plugin.close().await?;
+    if let Some(mut fabric) = fabric {
+        fabric.close().await?;
+    }
     // The Host Binary Owns the Platform Credential Store, So It Removes the Root's Credentials Too.
     let removed = Command::from(process::command(&options.host))
         .envs(credentials.environment.iter().cloned())
@@ -443,6 +499,14 @@ async fn soak(options: Options) -> Result<()> {
             "telemetry_rows": sealed.telemetry_rows,
         },
         "after_restart": reopened,
+        "sync": options.fabric.as_ref().map(|endpoint| json!({
+            "endpoint": endpoint,
+            "shared_s": shared_s,
+            "pushed": synced.pushed,
+            "pulled": synced.pulled,
+            "failure": synced.failure,
+            "failed_samples": samples.iter().filter(|sample| sample.sync_failed).count(),
+        })),
         "storage": {
             "bytes": storage_bytes,
             "files": storage_files,
@@ -524,12 +588,14 @@ async fn read(
     })
     .await;
     let (steps_ms, _) = timed("Read Steps", async { Ok(client.executions.steps(execution.to_owned()).await?) }).await;
+    let synced = sync::status(client).await.unwrap_or_default();
     let health_events =
         client.evidence.health_events.list(Default::default()).await.map(|events| events.events.len() as u64).unwrap_or_default();
     Ok(Sample {
         elapsed_s: 0.0,
         host: Footprint::default(),
         plugin: Footprint::default(),
+        fabric: Footprint::default(),
         storage_bytes: 0,
         storage_files: 0,
         database_bytes: 0,
@@ -551,6 +617,9 @@ async fn read(
         document_ms,
         document_frames: document_frames.unwrap_or_default(),
         steps_ms,
+        sync_pushed: synced.pushed,
+        sync_pulled: synced.pulled,
+        sync_failed: sync::failed(&synced),
     })
 }
 
@@ -687,7 +756,7 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
     Ok((cycle, execution, streams))
 }
 
-fn plot_placement(endpoint: &str) -> harmos_protocol::host::plugin_placement::Kind {
+fn plugin_placement(endpoint: &str) -> harmos_protocol::host::plugin_placement::Kind {
     harmos_protocol::host::plugin_placement::Kind::Remote(PluginRemote { url: endpoint.into() })
 }
 
