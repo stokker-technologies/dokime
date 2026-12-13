@@ -9,17 +9,16 @@
 
 /* === Local Imports === */
 
-import type { ValueFormat } from "@generated/host/model";
-import type { Wire } from "../lib/rpc/canonical";
-import type { PlotReferenceBand, PlotReferenceLine, PlotReferenceValue, DataExpression } from "@generated/host/model";
-import { formatTitleWord } from "../lib/format";
-import { scaleStatisticValue, type StatisticValue } from "../lib/statistics";
-import { numericValue } from "../lib/utils";
-import { traceField } from "./traces";
-import type { DocumentReferenceBand, DocumentReferenceLine, DocumentViewPlot, PlotPayload, TelemetryStream } from "../lib/types";
-import { elapsedColumnUnit } from "./axis";
+import type { DataExpression, PlotReferenceBand, PlotReferenceLine, PlotReferenceValue, ValueFormat } from "@generated/host/model";
 import { plotColor, referenceColor } from "@/plots/colors";
+import { formatTitleWord } from "../lib/format";
+import type { Wire } from "../lib/rpc/canonical";
+import { type StatisticValue, scaleStatisticValue } from "../lib/statistics";
+import type { DocumentReferenceBand, DocumentReferenceLine, DocumentViewPlot, PlotPayload, TelemetryStream } from "../lib/types";
+import { numericValue } from "../lib/utils";
+import { elapsedColumnUnit } from "./axis";
 import { histogramAxes } from "./histogram-axes";
+import { traceField } from "./traces";
 import type { PlotCardSpec } from "./types";
 
 /* === Public Functions === */
@@ -69,8 +68,11 @@ export function documentPlotSpec({
         : [];
     }),
   );
+  const depth = (plot.traces ?? []).map((trace) => (trace.z ? traceField(trace.z) : null)).find((field) => field !== null);
   const spec: PlotCardSpec = {
     ...(rightSeries.length ? { rightSeries } : {}),
+    ...(depth ? { depthLabel: columnLabel(depth) } : {}),
+    ...(plot.x ? { xLabel: columnLabel(plot.x) } : {}),
     ...(Object.keys(pointColors).length ? { pointColors } : {}),
     key: plot.plot_id,
     stream: plot.stream,

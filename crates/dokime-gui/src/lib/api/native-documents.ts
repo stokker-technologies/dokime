@@ -16,11 +16,10 @@ import * as hostModel from "@generated/host/model";
 
 /* === Local Imports === */
 
-import { validatedExpression } from "@/plots/expression";
-
 import {
   BarArrangement,
   ContourRender,
+  type DocumentFrame,
   DocumentFrameSchema,
   DocumentSummaryFormat,
   DocumentSummaryStat,
@@ -29,9 +28,20 @@ import {
   PlotAxisKind,
   PlotKind,
   Reduction,
-  type DocumentFrame,
 } from "@generated/host/model";
-
+import { safeNumber } from "@/lib/api/native-values";
+import { nativeValuesToJson, nativeValueToJson } from "@/lib/host/values";
+import { failureOf } from "@/lib/notification-details";
+import type { Wire } from "@/lib/rpc/canonical";
+import type {
+  DocumentDataExpression,
+  DocumentDownsampleTechnique,
+  DocumentTrace,
+  DocumentViewCard,
+  DocumentViewPayload,
+  Metadata,
+} from "@/lib/types";
+import { validatedExpression } from "@/plots/expression";
 import { assembleCapture, type DeclaredNode } from "../document-assembly";
 import {
   documentCard,
@@ -43,18 +53,6 @@ import {
   unavailableReason,
   validateSummaryResult,
 } from "../document-presentation";
-import { nativeValueToJson, nativeValuesToJson } from "@/lib/host/values";
-import { failureOf } from "@/lib/notification-details";
-import type { Wire } from "@/lib/rpc/canonical";
-import type {
-  DocumentDataExpression,
-  DocumentDownsampleTechnique,
-  DocumentTrace,
-  DocumentViewCard,
-  DocumentViewPayload,
-  Metadata,
-} from "@/lib/types";
-import { safeNumber } from "@/lib/api/native-values";
 
 const DOCUMENTS_ENCODED_DEPTH = 32;
 const DOCUMENTS_EXPANDED_NODES = 4_096;
@@ -432,7 +430,14 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
           [Reduction.COUNT]: "count" as const,
         }[request.reduction] ?? null)
       : null,
-    render: request.render === ContourRender.BANDS ? "bands" : "cells",
+    render:
+      (
+        {
+          [ContourRender.BANDS]: "bands",
+          [ContourRender.SURFACE]: "surface",
+          [ContourRender.WATERFALL]: "waterfall",
+        } as const
+      )[request.render as number] ?? "cells",
     grid: request.grid
       ? {
           row: mapNativeExpression(request.grid.row),
@@ -609,6 +614,7 @@ function mapNativeTraces(traces: NativePlotDefinition["traces"]): DocumentTrace[
       ? [
           {
             y: validatedExpression(trace.y),
+            ...(trace.z ? { z: validatedExpression(trace.z) } : {}),
             axis: trace.axis === hostModel.TraceAxis.RIGHT ? ("right" as const) : ("left" as const),
             ...(trace.color ? { color: validatedExpression(trace.color), color_scale: COLOR_SCALES[trace.colorScale] ?? "thermal" } : {}),
           },

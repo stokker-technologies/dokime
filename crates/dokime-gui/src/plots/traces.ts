@@ -17,6 +17,8 @@ export type TraceEditor = {
   axes: boolean;
   /** Whether a trace picks a colour value and scale (XY and trajectory). */
   coloring: boolean;
+  /** Whether a trace picks a depth value, which draws it in 3D (trajectory). */
+  depth: boolean;
 };
 
 /** The stream column a trace plots, through any aggregate or transform. */
@@ -33,6 +35,7 @@ export function withTraces(plot: DocumentViewPlot, traces: DocumentTrace[]): Doc
     y: traces.map((trace) => traceField(trace.y)).filter((field) => field !== null),
     y_expressions: traces.map((trace) => trace.y),
     color_expressions: traces.some((trace) => trace.color) ? traces.map((trace) => trace.color ?? null) : [],
+    z_expression: traces.find((trace) => trace.z)?.z ?? null,
   };
 }
 
@@ -48,6 +51,15 @@ export function recoloredTrace(trace: DocumentTrace, field: string | null): Docu
     return { ...trace, color: null };
   }
   return { ...trace, color: { label: "", kind: { case: "stream", value: { ...source.kind.value, field } } } };
+}
+
+/** `trace` given depth from `field` of its own stream, or flat again for `null`. */
+export function deepenedTrace(trace: DocumentTrace, field: string | null): DocumentTrace {
+  const source = expressionSource(trace.y);
+  if (!field || source.kind.case !== "stream") {
+    return { ...trace, z: null };
+  }
+  return { ...trace, z: { label: "", kind: { case: "stream", value: { ...source.kind.value, field } } } };
 }
 
 /** A copy of the last trace on the first choice no trace plots yet, or `null` when every choice is shown. */
@@ -71,6 +83,7 @@ export function sameTraces(left: readonly DocumentTrace[], right: readonly Docum
       (trace, index) =>
         trace.axis === right[index].axis &&
         traceField(trace.y) === traceField(right[index].y) &&
+        (trace.z ? traceField(trace.z) : null) === (right[index].z ? traceField(right[index].z) : null) &&
         (trace.color ? traceField(trace.color) : null) === (right[index].color ? traceField(right[index].color) : null) &&
         (trace.color_scale ?? "thermal") === (right[index].color_scale ?? "thermal"),
     )
