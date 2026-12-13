@@ -17,13 +17,14 @@
 
 // Standard Library Imports
 use std::cmp::{Ordering, Reverse};
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 use std::f64::consts::{E, SQRT_2, TAU};
 use std::iter;
 
 // Third Party Imports
 use arrow_array::TimestampNanosecondArray;
-use arrow_array::{StructArray, UInt64Array};
+use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StructArray, UInt64Array};
 use harmos_query::transform::{FieldPath, FieldPathExecution};
 use harmos_query::{Accumulator, Number, Totals};
 use prost_types::Timestamp;
@@ -90,12 +91,14 @@ struct Instant {
     bytes: usize,
 }
 
-#[derive(Default)]
+/// One cartesian group's statistics and an evenly spaced sample of its rows, gathered in a single read.
 struct CartesianGroup {
     count: u64,
-    limit: u64,
-    index: u64,
-    selected: u64,
+    totals: Totals,
+    ranked: Ranked,
+    /// Every `stride`th row, halved and the stride doubled whenever it holds more than twice the display budget.
+    rows: Vec<Input>,
+    stride: u64,
 }
 
 pub struct KindWindow<'a> {
@@ -181,60 +184,66 @@ impl Store {
         if request.limit == 0 {
             return Err(Error::Invalid("Read Cartesian Plot: Select a Positive Display Resolution".into()));
         }
-        let mut raw_counts = BTreeMap::<String, CartesianGroup>::new();
-        let mut statistics = BTreeMap::<String, (Totals, Ranked)>::new();
         let budget = self.storage_settings().query_bytes.get();
+        let mut groups = BTreeMap::<String, CartesianGroup>::new();
         let mut count = 0u64;
         self.kind_values(&request, false, |row| {
             if missing(&row.x) {
                 return Ok(());
             }
-            let group = text(row.g);
-            if !raw_counts.contains_key(&group) && raw_counts.len() >= request.limit {
-                return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
-            }
+            let full = groups.len() >= request.limit;
+            let group = match groups.entry(scalar::text(&row.g)) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(_) if full => {
+                    return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
+                }
+                Entry::Vacant(entry) => entry.insert(CartesianGroup {
+                    count: 0,
+                    totals: Totals::default(),
+                    ranked: Ranked::new(budget),
+                    rows: Vec::new(),
+                    stride: 1,
+                }),
+            };
             count += 1;
-            let (totals, ranked) = statistics.entry(group.clone()).or_insert_with(|| (Totals::default(), Ranked::new(budget)));
-            let entry = raw_counts.entry(group).or_default();
-            entry.count += 1;
-            totals.push(entry.count, Number::Float(row.y));
-            ranked.push(&ScalarValue::Float(row.y))?;
+            group.count += 1;
+            group.totals.push(group.count, Number::Float(row.y));
+            group.ranked.push(&ScalarValue::Float(row.y))?;
+            if (group.count - 1).is_multiple_of(group.stride) {
+                group.rows.push(row);
+                if group.rows.len() > 2 * request.limit {
+                    let mut index = 0;
+                    group.rows.retain(|_| {
+                        index += 1;
+                        index % 2 == 1
+                    });
+                    group.stride *= 2;
+                }
+            }
             Ok(())
         })?;
-        let summaries = statistics
-            .into_iter()
-            .map(|(group, (totals, ranked))| {
-                let median = Some(ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
-                Ok((group, summary(&NumericSummary::of(&totals)?, &median, false)?))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
 
+        // Each Group Draws Its Share of the Budget, Evenly Spaced Over the Rows Kept for It.
         let mut points = (request.limit as u64).min(count);
         let mut samples = count;
-        let mut groups = raw_counts.len() as u64;
-        for group in raw_counts.values_mut() {
-            groups -= 1;
-            let share = (u128::from(points) * u128::from(group.count) / u128::from(samples)) as u64;
-            group.limit = share.max(1).min(points - groups).min(group.count);
-            points -= group.limit;
-            samples -= group.count;
-        }
-
+        let mut remaining = groups.len() as u64;
         let mut rows = Vec::new();
-        self.kind_values(&request, false, |row| {
-            if missing(&row.x) {
-                return Ok(());
-            }
-            let group = raw_counts.get_mut(&scalar::text(&row.g)).unwrap();
-            let target =
-                if group.limit <= 1 { 0 } else { u128::from(group.selected) * u128::from(group.count - 1) / u128::from(group.limit - 1) };
-            if group.selected < group.limit && u128::from(group.index) == target {
-                rows.push(row);
-                group.selected += 1;
-            }
-            group.index += 1;
-            Ok(())
-        })?;
+        let mut summaries = BTreeMap::new();
+        let mut keys = Vec::new();
+        for (key, group) in groups {
+            remaining -= 1;
+            let share = (u128::from(points) * u128::from(group.count) / u128::from(samples)) as u64;
+            let limit = share.max(1).min(points - remaining).min(group.count) as usize;
+            points -= limit as u64;
+            samples -= group.count;
+            // Thinning Keeps More Rows Than the Share, So Each Pick Is a Distinct Row.
+            let mut kept = group.rows.into_iter().map(Some).collect::<Vec<_>>();
+            let last = kept.len() - 1;
+            rows.extend((0..limit).filter_map(|pick| kept[if limit <= 1 { 0 } else { pick * last / (limit - 1) }].take()));
+            let median = Some(group.ranked.finish(&[harmos_query::Aggregate::Median])?.remove(0));
+            summaries.insert(key.clone(), summary(&NumericSummary::of(&group.totals)?, &median, false)?);
+            keys.push((key, group.count));
+        }
         rows.sort_by_key(|row| row.position);
         let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
         let mut points = 0;
@@ -254,7 +263,7 @@ impl Store {
                 column.color.push(NullableNumber { value: scalar::number(&c) });
             }
         }
-        let keys = columns.keys().map(|key| (key.clone(), raw_counts.get(key).map_or(0, |group| group.count))).collect();
+        keys.retain(|(key, _)| columns.contains_key(key));
         let frame = PlotFrame {
             mode: Some(PlotCartesianMode::Faceted as i32),
             series: columns.into_values().collect(),
@@ -919,6 +928,40 @@ impl Store {
     }
 }
 
+/// A payload field resolved once per batch, read row by row without walking the schema again.
+struct Column<'a> {
+    path: FieldPath,
+    /// The field's own array when it sits directly in a payload without null rows, so its own validity decides each cell.
+    array: Option<&'a ArrayRef>,
+}
+
+impl<'a> Column<'a> {
+    fn of(batch: &'a RecordBatch, field: &str) -> Result<Self> {
+        let path = FieldPath::from(format!("payload.{field}").as_str());
+        let payload = batch.column_by_name("payload").filter(|payload| payload.null_count() == 0 && !field.contains('.'));
+        let array = payload.map(|_| path.array(batch)).transpose()?;
+        Ok(Self { path, array })
+    }
+
+    fn value(&self, batch: &RecordBatch, row: usize) -> Result<ScalarValue> {
+        let Some(array) = self.array else { return Ok(self.path.value(batch, row)?) };
+        if array.is_null(row) {
+            return Ok(ScalarValue::Null);
+        }
+        let any = array.as_any();
+        Ok(if let Some(values) = any.downcast_ref::<Float64Array>() {
+            let value = values.value(row);
+            if value.is_finite() { ScalarValue::Float(value) } else { ScalarValue::Null }
+        } else if let Some(values) = any.downcast_ref::<Int64Array>() {
+            ScalarValue::Signed(values.value(row))
+        } else if let Some(values) = any.downcast_ref::<UInt64Array>() {
+            ScalarValue::Unsigned(values.value(row))
+        } else {
+            self.path.value(batch, row)?
+        })
+    }
+}
+
 #[derive(Clone)]
 struct Input {
     position: u64,
@@ -976,11 +1019,12 @@ impl Store {
             let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().unwrap();
             let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
             let times = metadata.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
-            let ys = FieldPath::from(format!("payload.{}", request.window.field).as_str());
-            let xs = request.x.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
-            let zs = request.z.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
-            let colors = request.color.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
-            let groups = request.group.map(|field| FieldPath::from(format!("payload.{field}").as_str()));
+            let ys = Column::of(&batch, request.window.field)?;
+            let xs = request.x.map(|field| Column::of(&batch, field)).transpose()?;
+            let zs = request.z.map(|field| Column::of(&batch, field)).transpose()?;
+            let colors = request.color.map(|field| Column::of(&batch, field)).transpose()?;
+            let groups = request.group.map(|field| Column::of(&batch, field)).transpose()?;
+            let cell = |column: &Option<Column<'_>>, row| column.as_ref().map(|column| column.value(&batch, row)).transpose();
             for row in 0..batch.num_rows() {
                 let scalar = ys.value(&batch, row)?;
                 let number = scalar::number(&scalar);
@@ -991,12 +1035,12 @@ impl Store {
                 read(Input {
                     position: positions.value(row),
                     time: times.value(row),
-                    x: xs.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
+                    x: cell(&xs, row)?.unwrap_or(ScalarValue::Null),
                     y,
                     scalar,
-                    z: zs.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
-                    c: colors.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Null),
-                    g: groups.as_ref().map(|column| column.value(&batch, row)).transpose()?.unwrap_or(ScalarValue::Text(String::new())),
+                    z: cell(&zs, row)?.unwrap_or(ScalarValue::Null),
+                    c: cell(&colors, row)?.unwrap_or(ScalarValue::Null),
+                    g: cell(&groups, row)?.unwrap_or(ScalarValue::Text(String::new())),
                 })?;
             }
             Ok(true)

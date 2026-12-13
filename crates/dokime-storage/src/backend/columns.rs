@@ -456,7 +456,9 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
             indices.push(index as u64);
         }
     }
-    batch = columnar::take(&batch, &indices)?;
+    if indices.len() < batch.num_rows() {
+        batch = columnar::take(&batch, &indices)?;
+    }
     let final_position = positions(&batch)?.values().iter().copied().filter(|position| *position <= snapshot.at.sequence).max();
     let mut page = columnar::finish_page(
         snapshot,
@@ -556,17 +558,21 @@ fn scan_rows(
             break;
         };
         fetched += page.len();
-        let mut visible = super::compound::visible_positions(&state.connection, &read.source, first, last, at)?;
-        if objects && !history {
-            // Only Each Object's Revision Current at the Cut Is Visible.
-            let latest = current
-                .query_map(params![key, integer(at)?, integer(first)?, integer(last)?], |row| unsigned(row, 0))
-                .map_err(db)?
-                .collect::<result::Result<BTreeSet<_>, _>>()
-                .map_err(db)?;
-            visible.retain(|position| latest.contains(position));
-        }
-        rows.extend(page.into_iter().filter(|(position, _)| visible.contains(position)));
+        let visible = super::compound::visible_positions(&state.connection, &read.source, first, last, at)?;
+        // Only Each Object's Revision Current at the Cut Is Visible.
+        let latest = (objects && !history)
+            .then(|| {
+                current
+                    .query_map(params![key, integer(at)?, integer(first)?, integer(last)?], |row| unsigned(row, 0))
+                    .map_err(db)?
+                    .collect::<result::Result<BTreeSet<_>, _>>()
+                    .map_err(db)
+            })
+            .transpose()?;
+        rows.extend(
+            page.into_iter()
+                .filter(|(position, _)| visible.contains(position) && latest.as_ref().is_none_or(|latest| latest.contains(position))),
+        );
         cursor = last;
         if full {
             break;
