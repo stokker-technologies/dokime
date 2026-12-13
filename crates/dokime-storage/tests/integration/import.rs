@@ -25,6 +25,7 @@ use zip::{ZipArchive, ZipWriter};
 
 // Local Imports
 use super::fixture;
+use dokime_protocol::host::evidence::OperatorNote;
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::{ExecutionOutcome, UnevaluatedOutcome};
 use dokime_protocol::model::{ArtifactMetadata, Termination};
@@ -83,6 +84,12 @@ fn content() -> Result<ArchivedContent> {
             source: Box::new(Cursor::new(data.to_vec())),
         }],
         artifacts: vec![artifact.encode_to_vec()],
+        notes: vec![OperatorNote {
+            note_id: "note".into(),
+            author: Some("local-client".into()),
+            message: "Fixture reseated before the run".into(),
+            ..Default::default()
+        }],
         ..Default::default()
     })
 }
@@ -144,8 +151,9 @@ async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
     let again = target.import_execution(Cursor::new(&archive), imported_at).await?;
     assert!(!again.created && again.execution == "execution");
 
-    // Its Artifact Comes Back With Its Record, Its Listed Digest and Its Bytes
+    // Its Artifact Comes Back With Its Record, Its Listed Digest and Its Bytes, and Its Notes With It
     for mut copy in [imported, again] {
+        assert_eq!(copy.notes.iter().map(|note| note.message.as_str()).collect::<Vec<_>>(), ["Fixture reseated before the run"]);
         let artifact = copy.artifacts.first().cloned().expect("the archive lists its artifact");
         let metadata = artifact.stored.artifact.clone().expect("imported artifacts keep metadata");
         assert_eq!((metadata.artifact_id.as_str(), metadata.filename.as_str()), ("trace", "trace.csv"));
