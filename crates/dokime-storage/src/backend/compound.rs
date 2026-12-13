@@ -165,7 +165,21 @@ pub(super) fn current(connection: &Connection, schema: &Identifier, item: &Objec
     data.as_deref().map(decode::<ObjectEntry>).transpose().map(|entry| entry.map(|entry| entry.version))
 }
 
-pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, first: u64, last: u64, at: u64) -> Result<BTreeSet<u64>> {
+/// The positions a cut can see: single rows, and stream sample ranges kept as ranges rather than expanded row by row.
+pub(super) struct Visible {
+    rows: BTreeSet<u64>,
+    /// Inclusive, in ascending order of their first position.
+    ranges: Vec<(u64, u64)>,
+}
+
+impl Visible {
+    pub(super) fn contains(&self, position: &u64) -> bool {
+        let after = self.ranges.partition_point(|(start, _)| start <= position);
+        after > 0 && *position <= self.ranges[after - 1].1 || self.rows.contains(position)
+    }
+}
+
+pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, first: u64, last: u64, at: u64) -> Result<Visible> {
     let kind = match source.kind {
         ColumnKind::Objects => 1,
         ColumnKind::Records => 2,
@@ -179,7 +193,7 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
                         AND d.position>r.position AND d.position<=?3)",
         )
         .map_err(db)?;
-    let mut visible = query
+    let visible = query
         .query_map(params![integer(first)?, integer(last)?, integer(at)?, kind, text(&source.schema)?], |row| unsigned(row, 0))
         .map_err(db)?
         .collect::<result::Result<BTreeSet<_>, _>>()
@@ -199,11 +213,21 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
             .map_err(db)?
             .collect::<result::Result<Vec<_>, _>>()
             .map_err(db)?;
-        for (start, end) in ranges {
-            visible.extend(start.max(first)..=end.min(last).min(at));
-        }
+        let mut ranges = ranges
+            .into_iter()
+            .map(|(start, end)| (start.max(first), end.min(last).min(at)))
+            .filter(|(start, end)| start <= end)
+            .collect::<Vec<_>>();
+        ranges.sort_unstable();
+        // Merge Overlaps So the Range Starting Nearest Below a Position Is the Only One That Can Hold It.
+        ranges.dedup_by(|next, kept| {
+            let overlaps = next.0 <= kept.1.saturating_add(1);
+            kept.1 = if overlaps { kept.1.max(next.1) } else { kept.1 };
+            overlaps
+        });
+        return Ok(Visible { rows: visible, ranges });
     }
-    Ok(visible)
+    Ok(Visible { rows: visible, ranges: Vec::new() })
 }
 
 pub(super) fn reclaim(state: &mut State) -> Result<()> {
