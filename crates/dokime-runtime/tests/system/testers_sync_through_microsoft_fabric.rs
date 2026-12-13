@@ -38,6 +38,9 @@ use plugin_fabric_standin::Lake;
 /// The Lakehouse Folder Both Testers Sync Through, Below the Stand-In's Origin.
 const FOLDER: &str = "Testing/Results.Lakehouse/Files/dokime";
 
+/// How Long One Step May Take Before the Story Names It and Fails.
+const STEP: Duration = Duration::from_secs(120);
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -60,16 +63,31 @@ struct Answer {
 
 /* === Private Functions === */
 
-/// Wait Until `ready` Holds, Checking Again Each Tenth of a Second.
-async fn eventually<F: Future<Output = Result<bool, Box<dyn Error>>>>(mut ready: impl FnMut() -> F) -> Result<(), Box<dyn Error>> {
+/// Wait Until `ready` Holds, Checking Again Each Tenth of a Second; Name the Step That Never Settled.
+async fn eventually<F: Future<Output = Result<bool, Box<dyn Error>>>>(
+    step: &str, mut ready: impl FnMut() -> F,
+) -> Result<(), Box<dyn Error>> {
+    let deadline = tokio::time::Instant::now() + STEP;
     while !ready().await? {
+        if tokio::time::Instant::now() > deadline {
+            return Err(format!("{step}: Still Waiting After {} s", STEP.as_secs()).into());
+        }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Ok(())
 }
 
+/// Say Which Step the Story Is On, So a Stalled Run Shows Where It Stopped.
+fn step(name: &str) {
+    println!("step: {name}");
+}
+
 /// Open `url` as the Tester's Browser Would, Without Following a Redirect.
 async fn open(url: &str) -> Result<Answer, Box<dyn Error>> {
+    tokio::time::timeout(Duration::from_secs(30), fetch(url)).await.map_err(|_| format!("Open {url}: No Answer in 30 s"))?
+}
+
+async fn fetch(url: &str) -> Result<Answer, Box<dyn Error>> {
     let rest = url.strip_prefix("http://").ok_or("Open Link: Expect a Loopback http Link")?;
     let (authority, target) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
     let target = if target.starts_with('?') { format!("/{target}") } else { target.to_owned() };
@@ -120,10 +138,13 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // OneLake and Microsoft Sign-In Played by the Stand-In
+            step("OneLake and Microsoft Sign-In Played by the Stand-In");
             let lake = Arc::new(Mutex::new(Lake::default()));
             let origin = plugin_fabric_standin::serve(lake.clone(), TcpListener::bind("127.0.0.1:0").await?)?;
 
             // Two Testers Each Run Dokime With the Fabric Plugin, Pointed at the Same Lakehouse Folder
+
+            step("Two Testers Each Run Dokime With the Fabric Plugin, Pointed at the Same Lakehouse Folder");
             let settings = super::support::settings();
             let (first, second) = (super::support::tempdir()?, super::support::tempdir()?);
             let bench = Host::open(first.path(), settings.clone(), super::support::service_settings()).await?;
@@ -147,30 +168,42 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             let (bench_plugin, desk_plugin) = (plugins[0].1.clone(), plugins[1].1.clone());
 
             // The Bench Tester Signs In in the Browser: Approving Redirects Back to the Plugin
+
+            step("The Bench Tester Signs In in the Browser: Approving Redirects Back to the Plugin");
             let reply = press(&bench, &bench_plugin, "Sign In").await?;
             let approve = reply.open_url.replacen("/authorize?", "/authorize/approve?", 1) + "&account=bench%40contoso.com";
             let approved = open(&approve).await?;
             assert_eq!(approved.status, 302);
             let returned = open(&approved.location.ok_or("Approve Sign-In: Redirect to the Plugin")?).await?;
             assert_eq!(returned.status, 200, "the plugin's loopback page finishes the sign-in");
-            eventually(|| async { Ok(account(&bench, &bench_plugin).await?.0 == "Signed in as bench@contoso.com") }).await?;
+            eventually("Bench Signs In", || async { Ok(account(&bench, &bench_plugin).await?.0 == "Signed in as bench@contoso.com") })
+                .await?;
 
             // The Desk Tester Signs In With a Code Shown on the Page
+
+            step("The Desk Tester Signs In With a Code Shown on the Page");
             let reply = press(&desk, &desk_plugin, "Sign In With a Code").await?;
             let code = reply.message.split_whitespace().nth(3).ok_or("Sign In With a Code: Show the Code")?.to_owned();
             let entered = open(&format!("{}/approve?user_code={code}&account=desk%40contoso.com", reply.open_url)).await?;
             assert_eq!(entered.status, 200);
-            eventually(|| async { Ok(account(&desk, &desk_plugin).await?.0 == "Signed in as desk@contoso.com") }).await?;
+            eventually("Desk Signs In With a Code", || async {
+                Ok(account(&desk, &desk_plugin).await?.0 == "Signed in as desk@contoso.com")
+            })
+            .await?;
 
             // Both Hosts Offer the Lakehouse as Their Shared Store
+
+            step("Both Hosts Offer the Lakehouse as Their Shared Store");
             for (host, plugin) in [(&bench, &bench_plugin), (&desk, &desk_plugin)] {
-                eventually(|| async {
+                eventually("Offer the Lakehouse", || async {
                     Ok(host.sync_status()?.stores.iter().any(|store| &store.plugin == plugin && store.label == "Microsoft Fabric"))
                 })
                 .await?;
             }
 
             // The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake
+
+            step("The Bench Seals an Execution, and Turning Sync On Brings It to the Desk Through OneLake");
             let names = WorkstationSettings {
                 operator: "Ada Lovelace".into(),
                 machine: "Bench 3".into(),
@@ -192,8 +225,8 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 })
                 .await?;
             }
-            eventually(|| async { Ok(desk.executions()?.contains(&execution)) }).await?;
-            eventually(|| async { Ok(desk.execution(&execution)?.state == ExecutionState::Sealed) }).await?;
+            eventually("Desk Imports the Execution", || async { Ok(desk.executions()?.contains(&execution)) }).await?;
+            eventually("Desk Seals Its Copy", || async { Ok(desk.execution(&execution)?.state == ExecutionState::Sealed) }).await?;
             let copy = desk.execution(&execution)?;
             assert_eq!(copy.execution.outcome, sealed.execution.outcome);
             assert_eq!(copy.execution.provenance.expect("synced executions record where they ran").seal, sealed.seal);
@@ -201,6 +234,8 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             assert_eq!((summary.operator, summary.machine), (names.operator, names.machine), "every tester sees who ran it and where");
 
             // The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File
+
+            step("The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File");
             {
                 let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
                 let names = lake.files.keys().filter(|name| name.starts_with(FOLDER)).cloned().collect::<Vec<_>>();
@@ -210,8 +245,10 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             }
 
             // An Edit at the Desk Reaches the Bench Through the Lakehouse
+
+            step("An Edit at the Desk Reaches the Bench Through the Lakehouse");
             let created = bench.cycle(&cycle_id).await?.cycle.and_then(|cycle| cycle.created_at);
-            eventually(|| async {
+            eventually("Desk Receives the Cycle", || async {
                 Ok(desk.cycle(&cycle_id).await.is_ok_and(|read| read.cycle.and_then(|cycle| cycle.created_at) == created))
             })
             .await?;
@@ -220,13 +257,19 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 ..desk.cycle(&cycle_id).await?.value.unwrap_or_default()
             };
             desk.edit_cycle(&cycle_id, renamed.clone()).await?;
-            eventually(|| async { Ok(bench.cycle(&cycle_id).await?.value.unwrap_or_default().label == renamed.label) }).await?;
+            eventually("Bench Receives the Rename", || async {
+                Ok(bench.cycle(&cycle_id).await?.value.unwrap_or_default().label == renamed.label)
+            })
+            .await?;
 
             // Signing Out Stops the Desk Reaching the Lakehouse and Says So
+
+            step("Signing Out Stops the Desk Reaching the Lakehouse and Says So");
             press(&desk, &desk_plugin, "Sign Out").await?;
             let (summary, attention) = account(&desk, &desk_plugin).await?;
             assert!(attention && summary.contains("Sign In"), "{summary}");
 
+            step("Shut Down");
             desk.shutdown().await?;
             bench.shutdown().await?;
             for (mut process, _) in plugins {
