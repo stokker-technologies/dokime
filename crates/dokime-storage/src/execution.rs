@@ -65,6 +65,13 @@ pub struct Execution {
     /// The Host That Ran and Sealed an Execution This Store Imported; Absent for Executions Run Here.
     #[prost(message, optional, tag = "8")]
     pub provenance: Option<Provenance>,
+
+    /// Display Names of Who Ran the Execution and Where, Recorded by the Host That Ran It and Kept by Imports.
+    #[prost(string, tag = "9")]
+    pub operator: String,
+
+    #[prost(string, tag = "10")]
+    pub machine: String,
 }
 
 #[derive(Clone, PartialEq, Message)]

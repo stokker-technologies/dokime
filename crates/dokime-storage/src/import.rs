@@ -110,7 +110,6 @@ impl Store {
         }
         let provenance = Provenance {
             host: native.host.clone(),
-            host_label: native.host_label.clone(),
             seal: native.seal.clone(),
             imported_at: Some(imported_at),
         };

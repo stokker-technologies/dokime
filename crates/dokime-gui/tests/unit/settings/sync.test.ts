@@ -121,6 +121,16 @@ test("Choosing a Shared Store Saves It Under Its Plugin, Showing Only Its Label"
   assert.ok(!view.container.textContent?.includes("contoso.fabric"));
 });
 
+test("Naming the Operator Saves It for the Executions This Machine Runs", async () => {
+  const view = show();
+  const operator = await view.findByRole("textbox", { name: "Operator" });
+  await fireEvent.change(operator, { target: { value: "  Ada Lovelace " } });
+  await vi.waitFor(() => assert.equal(fixture.update.mock.calls.length, 1));
+  const [, request] = fixture.update.mock.calls[0];
+  assert.deepEqual(request.settings.workstation, { operator: "Ada Lovelace", machine: "" });
+  assert.deepEqual(request.settings.sync, { plugin: "", interval_ms: 60000 });
+});
+
 test("Sync Status Follows the Live Backend Frame", async () => {
   fixture.read.mockImplementation(async () => snapshot("contoso.fabric"));
   const view = show(true);

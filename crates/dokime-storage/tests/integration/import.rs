@@ -78,7 +78,6 @@ fn content() -> Result<ArchivedContent> {
     };
     Ok(ArchivedContent {
         host: "host-a".into(),
-        host_label: "Bench A".into(),
         files: vec![ArchivedNativeFile {
             reference,
             source: Box::new(Cursor::new(data.to_vec())),
@@ -118,7 +117,11 @@ async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
     // Seal an Execution With Evidence and Two Gapped Sample Runs on Host A
     let first = tempfile::tempdir()?;
     let (source, _source_attached) = Store::open_attached(first.path()).await?;
-    let execution = fixture::execution();
+    let execution = dokime_storage::Execution {
+        operator: "Ada".into(),
+        machine: "Bench A".into(),
+        ..fixture::execution()
+    };
     source.create(&execution)?;
     source.open_stream("execution", "readings")?;
     for (step, kind) in [("measure", "step:start"), ("measure", "record:reading"), ("measure", "step:end")] {
@@ -172,7 +175,8 @@ async fn sealed_execution_imports_into_another_store_unchanged() -> Result<()> {
     assert_eq!(copy.execution.sealed_at, origin.execution.sealed_at);
     assert_eq!(copy.execution.origin, origin.execution.origin);
     let provenance = copy.execution.provenance.clone().expect("imported executions record provenance");
-    assert_eq!((provenance.host.as_str(), provenance.host_label.as_str()), ("host-a", "Bench A"));
+    assert_eq!(provenance.host, "host-a");
+    assert_eq!((copy.execution.operator.as_str(), copy.execution.machine.as_str()), ("Ada", "Bench A"));
     assert_eq!(provenance.seal, origin.seal);
     assert_eq!(provenance.imported_at, Some(imported_at));
     assert_eq!(evidence(&target)?, evidence(&source)?);

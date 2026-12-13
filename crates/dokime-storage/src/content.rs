@@ -68,9 +68,8 @@ pub struct ArchivedContent {
 
     /// Published Reports of This Execution, Retained Natively Beside Their Files.
     pub reports: Vec<Report>,
-    /// The Exporting Host's Identity and Display Name, Recorded as an Import's Provenance.
+    /// The Exporting Host's Identity, Recorded as an Import's Provenance.
     pub host: String,
-    pub host_label: String,
 }
 
 struct ArchivedExecution {
@@ -107,11 +106,9 @@ pub(crate) struct NativeExecution {
     pub label: String,
     #[prost(message, repeated, tag = "6")]
     pub streams: Vec<NativeStream>,
-    /// The Host That Ran the Execution and Its Display Name.
+    /// The Host That Ran the Execution; Its Display Name Travels on the Execution as `machine`.
     #[prost(string, tag = "7")]
     pub host: String,
-    #[prost(string, tag = "8")]
-    pub host_label: String,
     #[prost(message, repeated, tag = "9")]
     pub artifacts: Vec<NativeArtifact>,
     /// The Operators' Notes on the Execution, Restored Under Their Original Identities.
@@ -272,10 +269,7 @@ impl Store {
             streams.push(NativeStream { name: stream, member: relative });
         }
         // An Imported Execution Keeps the Host That Ran It and That Host's Seal.
-        let (host, host_label) = match &metadata.execution.provenance {
-            Some(provenance) => (provenance.host.clone(), provenance.host_label.clone()),
-            None => (content.host.clone(), content.host_label.clone()),
-        };
+        let host = metadata.execution.provenance.as_ref().map_or_else(|| content.host.clone(), |provenance| provenance.host.clone());
         let artifacts = write_native_files(
             archive,
             prefix,
@@ -293,7 +287,6 @@ impl Store {
             label: metadata.label.clone(),
             streams,
             host,
-            host_label,
             artifacts,
             notes: content.notes.clone(),
         };

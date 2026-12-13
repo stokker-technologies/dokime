@@ -5,6 +5,7 @@
   import { Check } from "lucide-svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import MarkdownText from "../../components/MarkdownText.svelte";
+  import RanByPills from "../../components/RanByPills.svelte";
   import { badgeVariants } from "../../components/ui/badge-variants";
   import Badge from "../../components/ui/Badge.svelte";
   import { buttonVariants } from "../../components/ui/button-variants";
@@ -95,11 +96,9 @@
     {/if}
     <div class="flex items-center gap-3">
       <Badge class={STATUS_PILL_CLASS} variant={status.variant}>{status.label}</Badge>
+      <RanByPills operator={execution?.operator} machine={execution?.machine} />
       <span class="text-xs text-muted-foreground">
         {progressText}
-        {#if execution?.ran_on}
-          {` · Ran on ${execution.ran_on}`}
-        {/if}
         {#if rerun}
           {" · Rerun of "}
           <a class="underline" href={rerun.href} onclick={onRerun}>{rerun.label}</a>

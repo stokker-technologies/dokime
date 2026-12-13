@@ -99,6 +99,7 @@ message ApplicationSettings {
   reserved 6;
   reserved "plugins";
   .dokime.host.v1.SyncSettings sync = 7;
+  .dokime.host.v1.WorkstationSettings workstation = 8;
 }
 
 // BootstrapPaths value owned by this resource.
@@ -257,6 +258,13 @@ message SyncSettings {
 // TelemetryPreferences value owned by this resource.
 message TelemetryPreferences {
   uint64 interval_ms = 1;
+}
+
+// WorkstationSettings value owned by this resource.
+// Display names recorded on every execution this host runs; empty uses the signed-in user and the computer name.
+message WorkstationSettings {
+  string operator = 1;
+  string machine = 2;
 }
 
 // === Enums === //

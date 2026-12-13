@@ -106,6 +106,9 @@ export type ExecutionMetadata = {
   /** Null when the stored row no longer resolves its suite revision. */
   suite_label?: string | null;
   title: string;
+  /** Display names of who ran the execution and on which machine. */
+  operator?: string;
+  machine?: string;
   status: ExecutionStatus;
   started_at: string | null;
   finished_at: string | null;

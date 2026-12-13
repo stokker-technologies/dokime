@@ -65,6 +65,7 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
         }
         let mut identifiers = HashSet::new();
         let plugins = context.host.plugins().await?;
+        let (operator, machine) = crate::host::settings::preferences::workstation(context).await?;
         let mut prepared = Vec::new();
         for binding in &request.executions {
             if Uuid::parse_str(&binding.execution_id).is_err() || !identifiers.insert(&binding.execution_id) {
@@ -106,6 +107,8 @@ pub async fn handle(context: &Context, request: ExecutionsCreateRequest) -> Resu
                     cycle: request.parent.clone(),
                     origin: Some(origin),
                     catalog: catalog.encode_to_vec(),
+                    operator: operator.clone(),
+                    machine: machine.clone(),
                     ..Default::default()
                 },
                 binding.case_id.clone(),

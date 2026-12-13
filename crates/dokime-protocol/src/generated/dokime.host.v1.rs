@@ -3470,6 +3470,10 @@ pub struct ExecutionSummary {
     pub state: i32,
     #[prost(message, optional, tag = "6")]
     pub outcome: ::core::option::Option<ExecutionOutcome>,
+    #[prost(string, tag = "8")]
+    pub operator: ::prost::alloc::string::String,
+    #[prost(string, tag = "9")]
+    pub machine: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -13418,6 +13422,8 @@ pub struct ApplicationSettings {
     pub listener: ::core::option::Option<RemoteListenerSettings>,
     #[prost(message, optional, tag = "7")]
     pub sync: ::core::option::Option<SyncSettings>,
+    #[prost(message, optional, tag = "8")]
+    pub workstation: ::core::option::Option<WorkstationSettings>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -13657,6 +13663,14 @@ pub struct SyncSettings {
 pub struct TelemetryPreferences {
     #[prost(uint64, tag = "1")]
     pub interval_ms: u64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WorkstationSettings {
+    #[prost(string, tag = "1")]
+    pub operator: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub machine: ::prost::alloc::string::String,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

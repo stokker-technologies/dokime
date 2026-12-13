@@ -51,22 +51,22 @@ namespace Dokime;
             "dWYuVGltZXN0YW1wUgppbXBvcnRlZEF0EhAKA2tleRgHIAEoCVIDa2V5EiAK",
             "C3ByZWRlY2Vzc29yGAggASgJUgtwcmVkZWNlc3NvciJWCgxJbXBvcnRTb3Vy",
             "Y2USEgoEbmFtZRgBIAEoCVIEbmFtZRIWCgZzaGEyNTYYAiABKAxSBnNoYTI1",
-            "NhIaCghhdHRhY2hlZBgDIAEoCFIIYXR0YWNoZWQikAEKClByb3ZlbmFuY2US",
-            "EgoEaG9zdBgBIAEoCVIEaG9zdBIdCgpob3N0X2xhYmVsGAIgASgJUglob3N0",
-            "TGFiZWwSEgoEc2VhbBgDIAEoDFIEc2VhbBI7CgtpbXBvcnRlZF9hdBgEIAEo",
-            "CzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCmltcG9ydGVkQXQiewoE",
-            "U3RlcBI1CghtZXRhZGF0YRgBIAEoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRh",
-            "ZGF0YVIIbWV0YWRhdGESHAoJb3BlcmF0aW9uGAIgASgJUglvcGVyYXRpb24S",
-            "HgoKcmVwZWF0YWJsZRgDIAEoCFIKcmVwZWF0YWJsZSJgCglDcml0ZXJpb24S",
-            "NQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUubW9kZWwudjEuTWV0YWRhdGFS",
-            "CG1ldGFkYXRhEhwKCW9wZXJhdGlvbhgCIAEoCVIJb3BlcmF0aW9uImIKFkV4",
-            "ZWN1dGlvblByb2dyZXNzVmFsdWUSHAoJY29tcGxldGVkGAEgASgEUgljb21w",
-            "bGV0ZWQSFAoFdG90YWwYAiABKARSBXRvdGFsEhQKBWxhYmVsGAMgASgJUgVs",
-            "YWJlbCrHAQoLVGVybWluYXRpb24SGwoXVEVSTUlOQVRJT05fVU5TUEVDSUZJ",
-            "RUQQABIZChVURVJNSU5BVElPTl9DT01QTEVURUQQARIWChJURVJNSU5BVElP",
-            "Tl9GQUlMRUQQAhIZChVURVJNSU5BVElPTl9DQU5DRUxMRUQQAxIbChdURVJN",
-            "SU5BVElPTl9JTlRFUlJVUFRFRBAEEhcKE1RFUk1JTkFUSU9OX05PVF9SVU4Q",
-            "BRIXChNURVJNSU5BVElPTl9TVE9QUEVEEAZCCaoCBkRva2ltZWIGcHJvdG8z"));
+            "NhIaCghhdHRhY2hlZBgDIAEoCFIIYXR0YWNoZWQigwEKClByb3ZlbmFuY2US",
+            "EgoEaG9zdBgBIAEoCVIEaG9zdBISCgRzZWFsGAMgASgMUgRzZWFsEjsKC2lt",
+            "cG9ydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIK",
+            "aW1wb3J0ZWRBdEoECAIQA1IKaG9zdF9sYWJlbCJ7CgRTdGVwEjUKCG1ldGFk",
+            "YXRhGAEgASgLMhkuZG9raW1lLm1vZGVsLnYxLk1ldGFkYXRhUghtZXRhZGF0",
+            "YRIcCglvcGVyYXRpb24YAiABKAlSCW9wZXJhdGlvbhIeCgpyZXBlYXRhYmxl",
+            "GAMgASgIUgpyZXBlYXRhYmxlImAKCUNyaXRlcmlvbhI1CghtZXRhZGF0YRgB",
+            "IAEoCzIZLmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRhdGESHAoJ",
+            "b3BlcmF0aW9uGAIgASgJUglvcGVyYXRpb24iYgoWRXhlY3V0aW9uUHJvZ3Jl",
+            "c3NWYWx1ZRIcCgljb21wbGV0ZWQYASABKARSCWNvbXBsZXRlZBIUCgV0b3Rh",
+            "bBgCIAEoBFIFdG90YWwSFAoFbGFiZWwYAyABKAlSBWxhYmVsKscBCgtUZXJt",
+            "aW5hdGlvbhIbChdURVJNSU5BVElPTl9VTlNQRUNJRklFRBAAEhkKFVRFUk1J",
+            "TkFUSU9OX0NPTVBMRVRFRBABEhYKElRFUk1JTkFUSU9OX0ZBSUxFRBACEhkK",
+            "FVRFUk1JTkFUSU9OX0NBTkNFTExFRBADEhsKF1RFUk1JTkFUSU9OX0lOVEVS",
+            "UlVQVEVEEAQSFwoTVEVSTUlOQVRJT05fTk9UX1JVThAFEhcKE1RFUk1JTkFU",
+            "SU9OX1NUT1BQRUQQBkIJqgIGRG9raW1lYgZwcm90bzM="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.MetadataReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Termination), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -75,7 +75,7 @@ namespace Dokime;
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.PluginRun), global::Dokime.PluginRun.Parser, new[]{ "TestCase", "Plugin", "Template", "Digest", "StartedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Import), global::Dokime.Import.Parser, new[]{ "Metadata", "Sources", "Importer", "SdkVersion", "Processing", "ImportedAt", "Key", "Predecessor" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ImportSource), global::Dokime.ImportSource.Parser, new[]{ "Name", "Sha256", "Attached" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Provenance), global::Dokime.Provenance.Parser, new[]{ "Host", "HostLabel", "Seal", "ImportedAt" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Provenance), global::Dokime.Provenance.Parser, new[]{ "Host", "Seal", "ImportedAt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Step), global::Dokime.Step.Parser, new[]{ "Metadata", "Operation", "Repeatable" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Criterion), global::Dokime.Criterion.Parser, new[]{ "Metadata", "Operation" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ExecutionProgressValue), global::Dokime.ExecutionProgressValue.Parser, new[]{ "Completed", "Total", "Label" }, null, null, null, null)
@@ -1793,7 +1793,6 @@ namespace Dokime;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public Provenance(Provenance other) : this() {
       host_ = other.host_;
-      hostLabel_ = other.hostLabel_;
       seal_ = other.seal_;
       importedAt_ = other.importedAt_ != null ? other.importedAt_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
@@ -1814,18 +1813,6 @@ namespace Dokime;
       get { return host_; }
       set {
         host_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "host_label" field.</summary>
-    public const int HostLabelFieldNumber = 2;
-    private string hostLabel_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string HostLabel {
-      get { return hostLabel_; }
-      set {
-        hostLabel_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
       }
     }
 
@@ -1869,7 +1856,6 @@ namespace Dokime;
         return true;
       }
       if (Host != other.Host) return false;
-      if (HostLabel != other.HostLabel) return false;
       if (Seal != other.Seal) return false;
       if (!object.Equals(ImportedAt, other.ImportedAt)) return false;
       return Equals(_unknownFields, other._unknownFields);
@@ -1880,7 +1866,6 @@ namespace Dokime;
     public override int GetHashCode() {
       int hash = 1;
       if (Host.Length != 0) hash ^= Host.GetHashCode();
-      if (HostLabel.Length != 0) hash ^= HostLabel.GetHashCode();
       if (Seal.Length != 0) hash ^= Seal.GetHashCode();
       if (importedAt_ != null) hash ^= ImportedAt.GetHashCode();
       if (_unknownFields != null) {
@@ -1905,10 +1890,6 @@ namespace Dokime;
         output.WriteRawTag(10);
         output.WriteString(Host);
       }
-      if (HostLabel.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(HostLabel);
-      }
       if (Seal.Length != 0) {
         output.WriteRawTag(26);
         output.WriteBytes(Seal);
@@ -1931,10 +1912,6 @@ namespace Dokime;
         output.WriteRawTag(10);
         output.WriteString(Host);
       }
-      if (HostLabel.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(HostLabel);
-      }
       if (Seal.Length != 0) {
         output.WriteRawTag(26);
         output.WriteBytes(Seal);
@@ -1956,9 +1933,6 @@ namespace Dokime;
       if (Host.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Host);
       }
-      if (HostLabel.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(HostLabel);
-      }
       if (Seal.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeBytesSize(Seal);
       }
@@ -1979,9 +1953,6 @@ namespace Dokime;
       }
       if (other.Host.Length != 0) {
         Host = other.Host;
-      }
-      if (other.HostLabel.Length != 0) {
-        HostLabel = other.HostLabel;
       }
       if (other.Seal.Length != 0) {
         Seal = other.Seal;
@@ -2013,10 +1984,6 @@ namespace Dokime;
             break;
           case 10: {
             Host = input.ReadString();
-            break;
-          }
-          case 18: {
-            HostLabel = input.ReadString();
             break;
           }
           case 26: {
@@ -2051,10 +2018,6 @@ namespace Dokime;
             break;
           case 10: {
             Host = input.ReadString();
-            break;
-          }
-          case 18: {
-            HostLabel = input.ReadString();
             break;
           }
           case 26: {
