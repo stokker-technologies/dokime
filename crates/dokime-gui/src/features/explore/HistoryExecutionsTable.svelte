@@ -3,7 +3,6 @@
   import { DropdownMenu } from "bits-ui";
   import { Eye } from "lucide-svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
-  import RanByPills from "../../components/RanByPills.svelte";
   import { titleCaseIdentifier } from "../../components/start-cycle-form-model";
   import SortableTableHeader from "../../components/ui/SortableTableHeader.svelte";
   import TablePanel from "../../components/ui/TablePanel.svelte";
@@ -30,12 +29,14 @@
     onDelete: (entry: ExecutionBrowseEntry) => void;
   } = $props();
 
-  let order = $state.raw<TableOrder<"title" | "status">>();
+  let order = $state.raw<TableOrder<"title" | "machine" | "operator" | "status">>();
   const executions = $derived(
     orderTableRows(
       rows.map((entry) => ({
         entry,
         title: entry.metadata.title,
+        machine: entry.metadata.machine ?? "",
+        operator: entry.metadata.operator ?? "",
         status: entry.availability === "interrupted" ? "Interrupted" : titleCaseIdentifier(entry.metadata.status),
       })),
       order,
@@ -53,7 +54,7 @@
   title="Executions"
   label="History Executions"
   description={emptyCycle ? "This sealed cycle contains no executions." : "Executions retained in this history entry."}
-  columnCount={3}
+  columnCount={5}
   rowCount={executions.length}
   {loading}
   empty="No Executions in the Loaded History"
@@ -67,6 +68,18 @@
       onclick={() => (order = nextTableOrder(order, "title"))}
     />
     <SortableTableHeader
+      class="w-40 px-2"
+      label="Machine"
+      direction={order?.column === "machine" ? order.direction : undefined}
+      onclick={() => (order = nextTableOrder(order, "machine"))}
+    />
+    <SortableTableHeader
+      class="w-40 px-2"
+      label="Operator"
+      direction={order?.column === "operator" ? order.direction : undefined}
+      onclick={() => (order = nextTableOrder(order, "operator"))}
+    />
+    <SortableTableHeader
       class="w-36 px-2"
       label="Status"
       direction={order?.column === "status" ? order.direction : undefined}
@@ -74,14 +87,13 @@
     />
     <th scope="col" class="w-24 px-4 text-right font-medium">Actions</th>
   {/snippet}
-  {#each executions as { entry, title, status } (entry.metadata.execution_id)}
+  {#each executions as { entry, title, machine, operator, status } (entry.metadata.execution_id)}
     <tr data-row-id={entry.metadata.execution_id} class="h-(--list-row-height)">
       <td class="px-4">
-        <span class="flex items-center gap-2">
-          <span data-execution-id={entry.metadata.execution_id}>{title}</span>
-          <RanByPills operator={entry.metadata.operator} machine={entry.metadata.machine} />
-        </span>
+        <span data-execution-id={entry.metadata.execution_id}>{title}</span>
       </td>
+      <td class="truncate px-2">{machine}</td>
+      <td class="truncate px-2">{operator}</td>
       <td class="px-2">{status}</td>
       <td class="px-4">
         <TableRowActions label={title} primary="Inspect" disabled={!entry.checkpoint} onSelect={() => onInspect(entry)}>
