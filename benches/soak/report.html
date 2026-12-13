@@ -214,7 +214,7 @@ charts([
 ]);
 
 if (Y) {
-  section("Sync", `Executions shared to and imported from the Fabric store at ${Y.endpoint}, and rounds that failed while the run grew.`);
+  section("Sync", `Executions shared to and imported from the Fabric store at ${Y.store || Y.endpoint}, and rounds that failed while the run grew.`);
   charts([
     ["Sync", "executions since the host started", [{ name: "Shared", values: C.sync_pushed }, { name: "Imported", values: C.sync_pulled }, { name: "Failed round", values: C.sync_failed }]],
   ]);

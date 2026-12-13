@@ -389,7 +389,7 @@ impl Store {
 
     /// The Samples of a Stream Read at Positions `(low, high]` and Source Times `[start, end]`, in Dokime's Sample
     /// Layout; `read` Answers Whether It Wants More.
-    fn window(
+    pub(super) fn window(
         &self, stream: &StreamRead, low: u64, high: u64, (start, end): (i64, i64), read: &mut dyn FnMut(RecordBatch) -> Result<bool>,
     ) -> Result<()> {
         if start > end {
