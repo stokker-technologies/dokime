@@ -19,7 +19,7 @@ using dokime::PromptDefinitions;
 using dokime::RecordContracts;
 using dokime::Suite;
 using dokime::Suites;
-using dokime::operations::operation;
+using dokime::operations::OperationValue;
 using dokime::operations::Settings;
 using dokime::operations::Visibility;
 using dokime::templates::Case;
@@ -62,7 +62,7 @@ public:
   }
   static Template definition() {
     auto value = Template::from<HTTPAccuracyTestTemplate>();
-    value.record(accepted_reading);
+    value.records = {accepted_reading};
     value.prompts.push_back(question);
     value.steps.push_back(Step::method<&HTTPAccuracyTestTemplate::readVoltage>("Completely Different Label", {}, 2));
     value.criteria.push_back(Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label"));
@@ -74,7 +74,7 @@ public:
                               {},
                               {}};
     observer.interval.set_seconds(1);
-    value.observer(observer);
+    value.streams = {observer};
     return value;
   }
 };
@@ -84,7 +84,7 @@ public:
   void read_voltage(Context &) {}
   static Template definition() {
     auto value = Template::from<VoltageTestTemplate>();
-    value.record(reading);
+    value.records = {reading};
     value.steps.push_back(Step::method<&VoltageTestTemplate::read_voltage>("Read", "take"));
     return value;
   }
@@ -94,6 +94,11 @@ public:
 /* === Templates === */
 
 namespace {
+template <class T> OperationValue<T, T> echo(string identifier) {
+  return {.identifier = std::move(identifier), .handler = [](dokime::operations::Context &, T request) {
+            return request;
+          }};
+}
 template <class T> void roundtrip(const T &value) {
   const auto bytes = dokime::templates::detail::pack<T>(value).SerializeAsString();
   const auto decoded = dokime::templates::detail::decode<T>(bytes);
@@ -108,15 +113,13 @@ public:
   static Suite definition() {
     auto value = Suite::from<AccuracySuite>();
     value.identifier = "example.accuracy";
-    value.template_value(HTTPAccuracyTestTemplate::definition());
+    value.templates = {HTTPAccuracyTestTemplate::definition()};
     return value;
   }
 };
 class ExamplePlugin : public Plugin {
 public:
-  ExamplePlugin() : Plugin(Plugin::from<ExamplePlugin>("1.0.0")) {
-    suite(AccuracySuite::definition());
-  }
+  ExamplePlugin() : Plugin(Plugin::from<ExamplePlugin>("1.0.0", {.suites = {AccuracySuite::definition()}})) {}
 };
 
 TEST_CASE("Author Classes Describe Explicit Suite and Template Membership") {
@@ -136,7 +139,7 @@ TEST_CASE("Member Spelling Variants Produce the Same Operation Identity") {
     Template value("VoltageTestTemplate");
     value.steps.push_back(Step(name, "Unrelated Label", [](Context &) {
     }));
-    const Plugin plugin("names", "1.0.0", {{"names.accuracy", {value}}});
+    const Plugin plugin("names", "1.0.0", {.suites = {{"names.accuracy", {value}}}});
     REQUIRE(plugin.describe().suites.at(0).templates.at(0).steps.at(0).identifier == "names.accuracy.voltage.read_voltage");
   }
 }
@@ -153,8 +156,8 @@ TEST_CASE("Structured Prompts Keep Fields Actions and Independent Template Bindi
   definition.clear_fields();
   Template local("ReadingTestTemplate");
   local.prompts.push_back(question);
-  const Plugin first("one", "1.0.0", {{"one.accuracy", {local}}});
-  const Plugin second("two", "1.0.0", {{"two.production", {local}}});
+  const Plugin first("one", "1.0.0", {.suites = {{"one.accuracy", {local}}}});
+  const Plugin second("two", "1.0.0", {.suites = {{"two.production", {local}}}});
   const auto first_prompts = first.describe().prompts;
   const auto second_prompts = second.describe().prompts;
   const auto &bound = first_prompts.at(0);
@@ -168,8 +171,8 @@ TEST_CASE("Structured Prompts Keep Fields Actions and Independent Template Bindi
 
 TEST_CASE("Grouped Templates Bind Independently and Explicit Identifiers Win") {
   const auto local = VoltageTestTemplate::definition();
-  const Plugin first("one", "1.0.0", {{"one.accuracy", {local}}});
-  const Plugin second("two", "1.0.0", {{"two.production", {local}}});
+  const Plugin first("one", "1.0.0", {.suites = {{"one.accuracy", {local}}}});
+  const Plugin second("two", "1.0.0", {.suites = {{"two.production", {local}}}});
   const auto first_suites = first.describe().suites;
   REQUIRE(first_suites.at(0).templates.at(0).identifier == "one.accuracy.voltage");
   REQUIRE(first_suites.at(0).templates.at(0).steps.at(0).identifier == "one.accuracy.voltage.take");
@@ -181,27 +184,24 @@ TEST_CASE("Grouped Templates Bind Independently and Explicit Identifiers Win") {
 
 TEST_CASE("Duplicate Empty and Lifecycle Declaration Collisions Are Refused") {
   Template repeated("Repeated");
-  repeated.record(Record<bool>("first", {}, "same"));
-  repeated.record(Record<string>("second", {}, "same"));
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {repeated}}}), invalid_argument);
+  repeated.records = {Record<bool>("first", {}, "same"), Record<string>("second", {}, "same")};
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {repeated}}}}), invalid_argument);
   Template empty("Empty");
-  empty.record(Record<int64_t>("reading", {}, ""));
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {empty}}}), invalid_argument);
+  empty.records = {Record<int64_t>("reading", {}, "")};
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {empty}}}}), invalid_argument);
   Template cross_kind("CrossKind");
-  cross_kind.record(Record<bool>("reading", {}, "measure"));
+  cross_kind.records = {Record<bool>("reading", {}, "measure")};
   cross_kind.steps.push_back(Step("measure", "Measure", [](Context &) {
   }));
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {cross_kind}}}), invalid_argument);
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {cross_kind}}}}), invalid_argument);
   Template lifecycle("Lifecycle");
-  lifecycle.record(Record<bool>("cleanup"));
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {lifecycle}}}), invalid_argument);
+  lifecycle.records = {Record<bool>("cleanup")};
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {lifecycle}}}}), invalid_argument);
   const auto value = VoltageTestTemplate::definition();
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {value, value}}}), invalid_argument);
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {value}, {}, ""}}), invalid_argument);
-  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {{"invalid.suite", {value}}, {"invalid.suite", {value}}}), invalid_argument);
-  Plugin recoverable("valid", "1.0.0");
-  REQUIRE_THROWS_AS(recoverable.suite({"valid.suite", {cross_kind}}), invalid_argument);
-  REQUIRE_NOTHROW(recoverable.suite({"valid.suite", {value}}).describe());
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {value, value}}}}), invalid_argument);
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {value}, {}, ""}}}), invalid_argument);
+  REQUIRE_THROWS_AS(Plugin("invalid", "1.0.0", {.suites = {{"invalid.suite", {value}}, {"invalid.suite", {value}}}}), invalid_argument);
+  REQUIRE_NOTHROW(Plugin("valid", "1.0.0", {.suites = {{"valid.suite", {value}}}}).describe());
 }
 
 TEST_CASE("Primitive Payloads Share Record and Operation Contracts") {
@@ -218,20 +218,11 @@ TEST_CASE("Primitive Payloads Share Record and Operation Contracts") {
   structured.set_value(true);
   REQUIRE(dokime::templates::detail::decode<google::protobuf::BoolValue>(structured.SerializeAsString()).value());
   Template value("ValuesTestTemplate");
-  value.record(Record<string>("text")).record(Record<bool>("flag")).record(Record<int64_t>("count")).record(Record<double>("number"));
-  Plugin plugin("values", "1.0.0", {{"values.values", {value}}});
-  plugin.operation(operation<string, string>("values.echo", Visibility::Public, [](dokime::operations::Context &, string request) {
-    return request;
-  }));
-  plugin.operation(operation<bool, bool>("values.flag", Visibility::Public, [](dokime::operations::Context &, bool request) {
-    return request;
-  }));
-  plugin.operation(operation<int64_t, int64_t>("values.count", Visibility::Public, [](dokime::operations::Context &, int64_t request) {
-    return request;
-  }));
-  plugin.operation(operation<double, double>("values.number", Visibility::Public, [](dokime::operations::Context &, double request) {
-    return request;
-  }));
+  value.records = {Record<string>("text"), Record<bool>("flag"), Record<int64_t>("count"), Record<double>("number")};
+  const Plugin plugin("values", "1.0.0",
+                      {.suites = {{"values.values", {value}}},
+                       .operations = {echo<string>("values.echo"), echo<bool>("values.flag"), echo<int64_t>("values.count"),
+                                      echo<double>("values.number")}});
   const auto declarations = plugin.describe();
   const auto &contracts = declarations.records;
   size_t matched = 0;
@@ -259,7 +250,8 @@ TEST_CASE("Materialized Instances Share Qualification and Refuse Undeclared Hand
   bindings->identifiers.emplace(step.key, "one.accuracy.voltage.read_voltage");
   bindings->identifiers.emplace(criterion.key, "one.accuracy.voltage.accept_voltage");
   Case value(bindings, {step}, {criterion});
-  value.step(step, "First Read", "read_1").step(step, "Second Read", "read_2");
+  value.step(step, "First Read", "read_1");
+  value.step(step, "Second Read", "read_2");
   value.criterion(criterion, "Accept", "accept_1");
   REQUIRE(value.message.steps(0).metadata().identifier() == "one.accuracy.voltage.read_1");
   REQUIRE(value.message.steps(1).metadata().identifier() == "one.accuracy.voltage.read_2");
@@ -275,19 +267,24 @@ TEST_CASE("Materialized Instances Share Qualification and Refuse Undeclared Hand
 }
 
 TEST_CASE("Retry Policies Require Positive Backoff Before Composition") {
-  auto echo = operation<string, string>("policy.echo", Visibility::Public, [](dokime::operations::Context &, string request) {
-    return request;
-  });
+  OperationValue<string, string> echo{.identifier = "policy.echo", .handler = [](dokime::operations::Context &, string request) {
+                                        return request;
+                                      }};
+  const auto serve = [&echo] {
+    return Plugin("policy", "1.0.0", {.operations = {echo}}).describe();
+  };
   dokime::operations::OperationPolicy policy;
   policy.attempts = 2;
-  REQUIRE_THROWS_AS(echo.policy(policy), invalid_argument);
+  echo.policy = policy;
+  REQUIRE_THROWS_AS(serve(), invalid_argument);
   policy.backoff = milliseconds(20);
   policy.timeout = seconds(3);
-  echo.replay_safe().policy(policy);
-  Plugin plugin("policy", "1.0.0");
-  REQUIRE_NOTHROW(plugin.operation(echo));
+  echo.policy = policy;
+  echo.replay_safe = true;
+  REQUIRE_NOTHROW(serve());
   policy.backoff = duration<double>(numeric_limits<double>::infinity());
-  REQUIRE_THROWS_AS(echo.policy(policy), invalid_argument);
+  echo.policy = policy;
+  REQUIRE_THROWS_AS(serve(), invalid_argument);
 }
 
 TEST_CASE("No Retry Sends One Attempt Without Overriding Timeouts") {
@@ -329,16 +326,16 @@ TEST_CASE("Typed Settings Preserve Signed Durations and Inclusive Bounds") {
 
 TEST_CASE("Plugin Records Share One Contract Across Templates and Observers") {
   const Record<bool> event("event", "Event");
-  Plugin plugin("events", "1.0.0");
-  plugin.record(event);
-  plugin.operation(operation<bool, bool>("events.write", Visibility::Public, [event](dokime::operations::Context &context, bool value) {
-    context.record(event, value);
-    return value;
-  }));
+  const OperationValue<bool, bool> write{.identifier = "events.write",
+                                         .handler = [event](dokime::operations::Context &context, bool value) {
+                                           context.record(event, value);
+                                           return value;
+                                         }};
+  const Plugin plugin("events", "1.0.0", {.records = {event}, .operations = {write}});
   const auto description = plugin.describe();
   REQUIRE(description.records.size() == 1);
   REQUIRE(description.records.front().identifier == "events.event");
-  REQUIRE_THROWS_AS(plugin.record(event), invalid_argument);
+  REQUIRE_THROWS_AS(Plugin("events", "1.0.0", {.records = {event, event}}), invalid_argument);
 }
 
 /* === Private Functions === */

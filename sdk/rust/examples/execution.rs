@@ -17,6 +17,7 @@
 
 // Standard Library Imports
 use std::env;
+use std::sync::Arc;
 use std::time::Duration;
 
 // Third Party Imports
@@ -121,36 +122,48 @@ fn main() -> Result<()> {
     };
     let revision = env::var("DOKIME_EXECUTION_REVISION").unwrap_or_else(|_| "1".into());
     let revised = revision != "1";
-    let template = Template::of::<CaptureTestTemplate>()
-        .label("Execution Capture")
-        .record(Record::<Attempt>::new("attempt", "Attempt"))
-        .description(revision)
-        .parameters(Parameters {
+    let measure = Step {
+        id: "measure".into(),
+        policy: OperationPolicy {
+            retries: Some(RetryPolicy {
+                total_attempts: 2,
+                initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
+                maximum: None,
+                deterministic_jitter: false,
+            }),
+            ..Default::default()
+        },
+        replay_safe: true,
+        ..Step::new("Measure", measure)
+    };
+    let template = Template {
+        label: "Execution Capture".into(),
+        description: revision,
+        records: vec![Record::<Attempt>::new("attempt", "Attempt").into()],
+        parameters: TemplateParameters::of(Parameters {
             value: 10.0,
             fail_attempts: 0,
             evaluate: true,
             initialize_failure: None,
             initialize_question: None,
-        })
-        .initialize(initialize)
-        .step(Step::new("Baseline", baseline).identifier("baseline"))
-        .step(
-            Step::new("Measure", measure)
-                .identifier("measure")
-                .policy(OperationPolicy {
-                    retries: Some(RetryPolicy {
-                        total_attempts: 2,
-                        initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
-                        maximum: None,
-                        deterministic_jitter: false,
-                    }),
-                    ..Default::default()
-                })
-                .replay_safe(),
-        )
-        .step(Step::new("Tail", baseline).identifier("tail"))
-        .criterion(Criterion::new("Own Measurements", own_measurements).identifier("own_measurements"))
-        .materialize(move |mut case, parameters| {
+        }),
+        initialize: Some(Handler::new(initialize)),
+        steps: vec![
+            Step {
+                id: "baseline".into(),
+                ..Step::new("Baseline", baseline)
+            },
+            measure,
+            Step {
+                id: "tail".into(),
+                ..Step::new("Tail", baseline)
+            },
+        ],
+        criteria: vec![Criterion {
+            id: "own_measurements".into(),
+            ..Criterion::new("Own Measurements", own_measurements)
+        }],
+        materialize: Some(Arc::new(move |mut case, parameters| {
             if parameters.get("fail_attempts").is_some_and(|value| value.kind == Some(Kind::UnsignedInteger(u32::MAX as u64))) {
                 return Err(Error::Invalid("Materialize: Correct the Failure Count".into()));
             }
@@ -161,13 +174,21 @@ fn main() -> Result<()> {
                 case.criteria.clear();
             }
             Ok(case)
-        })
-        .cleanup(cleanup)
-        .document(document)
-        .uses_observer::<ReadingObserver>();
-    let plugin = Plugin::of::<ExecutionPlugin>("1.0.0")
-        .observer::<ReadingObserver>()
-        .suite(Suite::of::<ExecutionSuite>().identifier("execution.execution").template(template));
+        })),
+        cleanup: Some(Handler::new(cleanup)),
+        documents: vec![document.into()],
+        streams: vec![TemplateStream::observer::<ReadingObserver>()],
+        ..Template::of::<CaptureTestTemplate>()
+    };
+    let plugin = Plugin {
+        streams: vec![PluginStream::observer::<ReadingObserver>()],
+        suites: vec![Suite {
+            id: "execution.execution".into(),
+            templates: vec![template],
+            ..Suite::of::<ExecutionSuite>()
+        }],
+        ..Plugin::of::<ExecutionPlugin>("1.0.0")
+    };
     plugin.run()
 }
 

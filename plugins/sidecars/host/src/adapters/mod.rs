@@ -23,7 +23,6 @@ use std::time::Duration;
 // Local Imports
 use crate::settings::NETWORK_PROBE_TIMEOUT;
 use dokime::operations::{Context, Operation};
-use dokime::plugin::Plugin;
 use dokime::{Error, Message, Result, Visibility};
 
 /* === Constants === */
@@ -134,13 +133,15 @@ impl Adapter {
 /* === Public Functions === */
 
 /// Declare the Adapters Operations.
-pub fn catalog(plugin: Plugin) -> Result<Plugin> {
-    let read = Operation::new(ADAPTERS, Visibility::Public, async |ctx: &Context, _: AdaptersRead| {
-        let timeout = ctx.duration_setting(NETWORK_PROBE_TIMEOUT).await?;
-        snapshot(timeout).await
-    })
-    .description("Report Every Network Adapter With Its Kind, Status, Addresses, Gateways, DNS Servers and DHCP State.");
-    Ok(plugin.operation(read))
+pub fn catalog() -> Result<Vec<Operation>> {
+    let read = Operation {
+        description: "Report Every Network Adapter With Its Kind, Status, Addresses, Gateways, DNS Servers and DHCP State.".into(),
+        ..Operation::new(ADAPTERS, Visibility::Public, async |ctx: &Context, _: AdaptersRead| {
+            let timeout = ctx.duration_setting(NETWORK_PROBE_TIMEOUT).await?;
+            snapshot(timeout).await
+        })
+    };
+    Ok(vec![read])
 }
 
 /// Read the Native Adapter Inventory Away From the Async Runtime Thread.

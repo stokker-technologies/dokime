@@ -15,14 +15,22 @@ namespace Dokime;
 
 public sealed class Lane
 {
-  private Lane(Harmos.Plugins.Lane native) => Native = native;
+  private Lane(string name, Harmos.Plugins.Lane native)
+  {
+    Name = name;
+    Native = native;
+  }
+  public string Name
+  {
+    get;
+  }
   internal Harmos.Plugins.Lane Native
   {
     get;
   }
-  public static Lane Serial(string name) => new(Harmos.Plugins.Lane.Serial(name));
-  public static Lane Concurrent(string name, uint width) => new(Harmos.Plugins.Lane.Concurrent(name, width));
-  public static Lane Unbounded(string name) => new(Harmos.Plugins.Lane.Unbounded(name));
+  public static Lane Serial(string name) => new(name, Harmos.Plugins.Lane.Serial(name));
+  public static Lane Concurrent(string name, uint width) => new(name, Harmos.Plugins.Lane.Concurrent(name, width));
+  public static Lane Unbounded(string name) => new(name, Harmos.Plugins.Lane.Unbounded(name));
 }
 
 public abstract class Plugin
@@ -41,6 +49,7 @@ public abstract class Plugin
   public virtual IReadOnlyList<Type> Resources => [];
   public virtual IReadOnlyList<IRecord> Records => [];
   public virtual IReadOnlyList<Dokime.Operations.SecretDeclaration> Secrets => [];
+  public virtual IReadOnlyList<Lane> Lanes => [];
 
   internal Plugins.Plugin Adapter
   {
@@ -64,28 +73,17 @@ public abstract class Plugin
         suites.Add(new Plugins.SuiteBinding(new Metadata { Identifier = suite.Identifier, Label = suite.Label }, templates));
       }
       var value = new Plugins.Plugin(this, Identifier, Version, suites.ToArray());
+      foreach (var lane in Lanes)
+        value.Lane(lane);
       foreach (var setting in Settings)
         value.Setting(setting);
       foreach (var secret in Secrets)
         value.Secret(secret.Identifier, secret.Label, secret.Required);
       foreach (var handler in Operations)
-        Dokime.Operations.OperationRegistration.Register(value, handler);
+        Dokime.Operations.OperationRegistration.Register(value, handler, Lanes);
       adapter = value;
       return value;
     }
-  }
-
-  public Plugin Lane(Lane lane)
-  {
-    Adapter.Lane(lane);
-    return this;
-  }
-
-  public Plugin Operation<TRequest, TResponse>(Dokime.Operations.Operation<TRequest, TResponse> operation,
-    Func<Dokime.Operations.Context, TRequest, Task<TResponse>> handler)
-  {
-    Adapter.Operation(operation, handler);
-    return this;
   }
 
   public PluginDescription Describe()

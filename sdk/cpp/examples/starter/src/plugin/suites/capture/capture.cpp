@@ -25,7 +25,7 @@ namespace starter_project {
 Suite CaptureSuite::definition() {
   auto suite = Suite::from<CaptureSuite>();
   suite.identifier = "example.capture";
-  suite.template_value(ConfirmationTestTemplate::definition());
+  suite.templates = {ConfirmationTestTemplate::definition()};
   return suite;
 }
 } // namespace starter_project

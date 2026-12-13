@@ -44,7 +44,11 @@ pub struct CaptureSuite;
 /* === Public Functions === */
 
 pub fn suite() -> Result<Suite> {
-    Ok(Suite::of::<CaptureSuite>().identifier("example.capture").template(ConfirmationTestTemplate::template()))
+    Ok(Suite {
+        id: "example.capture".into(),
+        templates: vec![ConfirmationTestTemplate::template()],
+        ..Suite::of::<CaptureSuite>()
+    })
 }
 
 /* === Private Functions === */

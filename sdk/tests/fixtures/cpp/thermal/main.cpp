@@ -24,10 +24,9 @@
 #include "thermal.pb.h"
 
 using dokime::Plugin;
-using dokime::VALUE_TYPE_NUMBER;
+using dokime::authoring::Number;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
-using dokime::templates::metadata;
 using dokime::templates::Observer;
 using dokime::templates::Record;
 using dokime::templates::Step;
@@ -95,21 +94,19 @@ public:
   }
   static Template definition() {
     auto value = Template::from<ThermalTestTemplate>("Thermal Cycle", "cycle");
-    auto &parameter = value.parameters.emplace_back();
-    *parameter.mutable_metadata() = metadata("limit", "Limit");
-    parameter.set_type(VALUE_TYPE_NUMBER);
-    parameter.mutable_expression()->mutable_literal()->set_number(85);
+    value.parameters = {Number{.id = "limit", .label = "Limit", .default_value = 85}};
     value.steps.push_back(Step::method<&ThermalTestTemplate::ramp>("Ramp to Target", "ramp", 2));
     value.steps.push_back(Step::method<&ThermalTestTemplate::hold>("Hold", "hold"));
     value.criteria.push_back(Criterion::method<&ThermalTestTemplate::within_limit>("Temperature Within Limit", "within_limit"));
     Duration interval;
     interval.set_seconds(1);
-    value.observer(Observer<Temperature>::method<&ThermalTestTemplate::sample_temperature>(temperature_stream, interval));
+    value.streams.emplace_back(Observer<Temperature>::method<&ThermalTestTemplate::sample_temperature>(temperature_stream, interval));
 
     // A 1 kHz Stream Answers Each Host Window at Once.
     interval.set_seconds(0);
     interval.set_nanos(1000000);
-    value.observer(WindowObserver<Counter, CounterColumns>::method<&ThermalTestTemplate::sample_counter>(counter_stream, interval));
+    value.streams.emplace_back(
+        WindowObserver<Counter, CounterColumns>::method<&ThermalTestTemplate::sample_counter>(counter_stream, interval));
     return value;
   }
 
@@ -124,8 +121,7 @@ int main() {
   int result = 0;
   try {
     auto value = ThermalTestTemplate::definition();
-    Plugin plugin("thermal", "1.0.0", {{"thermal.thermal", {move(value)}, "Thermal"}});
-    plugin.record(ThermalTestTemplate::door);
+    Plugin plugin("thermal", "1.0.0", {.suites = {{"thermal.thermal", {move(value)}, "Thermal"}}, .records = {ThermalTestTemplate::door}});
     plugin.serve();
   } catch (const exception &error) {
     cerr << error.what() << '\n';

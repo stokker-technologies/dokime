@@ -24,7 +24,7 @@ pub mod temperature;
 // Third Party Imports
 
 // Local Imports
-use dokime::plugin::Record;
+use dokime::plugin::{PluginStream, Record};
 use dokime::{Plugin, Result};
 use temperature::Temperature;
 
@@ -51,12 +51,13 @@ pub fn confirmation() -> Record<bool> {
 }
 
 pub fn plugin() -> Result<Plugin> {
-    let plugin = Plugin::of::<ExamplePlugin>(env!("CARGO_PKG_VERSION"))
-        .record(confirmation())
-        .observer::<Temperature>()
-        .suite(suites::capture::suite()?)
-        .operation(operations::echo::operation());
-    Ok(plugin)
+    Ok(Plugin {
+        records: vec![confirmation().into()],
+        streams: vec![PluginStream::observer::<Temperature>()],
+        suites: vec![suites::capture::suite()?],
+        operations: vec![operations::echo::operation()],
+        ..Plugin::of::<ExamplePlugin>(env!("CARGO_PKG_VERSION"))
+    })
 }
 
 /* === Private Functions === */

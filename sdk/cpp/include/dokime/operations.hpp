@@ -197,7 +197,7 @@ inline harmos::OperationPolicy encode_policy(const OperationPolicy &value) {
   return policy;
 }
 } // namespace detail
-template <class Q, class R> class OperationValue;
+template <class Q, class R> struct OperationValue;
 template <class Q, class R> class BoundOperation;
 class Context {
 public:
@@ -265,54 +265,40 @@ protected:
 private:
   friend class dokime::Plugin;
   friend struct dokime::detail::PluginState;
-  template <class Q, class R> friend class OperationValue;
+  template <class Q, class R> friend struct OperationValue;
   template <class Q, class R> friend class BoundOperation;
 };
 
-template <class Q, class R> class OperationValue {
-public:
-  OperationValue(std::string identifier, Visibility visibility, std::function<R(Context &, Q)> handler = {})
-      : identifier_(std::move(identifier)), visibility_(visibility), handler_(std::move(handler)) {}
-  OperationValue &policy(OperationPolicy policy) {
-    detail::encode_policy(policy);
-    policy_ = std::move(policy);
-    return *this;
-  }
-  OperationValue &lane(const Lane &lane) {
-    lane_ = lane;
-    return *this;
-  }
-  OperationValue &replay_safe() {
-    replay_safe_ = true;
-    return *this;
-  }
+// An Operation a Plugin Serves, or a Client or Another Operation Calls; Leave the Handler Empty to Only Call It.
+template <class Q, class R> struct OperationValue {
+  std::string identifier;
+  Visibility visibility = Visibility::Public;
+  std::function<R(Context &, Q)> handler;
+  std::optional<OperationPolicy> policy;
+  bool replay_safe = false;
+  std::optional<Lane> lane;
 
 private:
   friend class dokime::Plugin;
   friend class dokime::Client;
   template <class A, class B> friend class BoundOperation;
-  std::string identifier_;
-  Visibility visibility_;
-  std::function<R(Context &, Q)> handler_;
-  std::optional<OperationPolicy> policy_;
-  bool replay_safe_ = false;
-  std::optional<Lane> lane_;
   auto native(std::shared_ptr<dokime::detail::PluginState> plugin) const {
     std::function<decltype(templates::detail::payload_message<R>())(harmos::plugin::Context &,
                                                                     decltype(templates::detail::payload_message<Q>()))>
         handler;
-    if (handler_)
-      handler = [plugin, run = handler_](harmos::plugin::Context &transport, decltype(templates::detail::payload_message<Q>()) request) {
+    if (this->handler)
+      handler = [plugin, run = this->handler](harmos::plugin::Context &transport,
+                                              decltype(templates::detail::payload_message<Q>()) request) {
         Context context(transport, plugin);
         return templates::detail::pack<R>(run(context, templates::detail::unpack<Q>(request)));
       };
     harmos::plugin::Operation<decltype(templates::detail::payload_message<Q>()), decltype(templates::detail::payload_message<R>())>
-        operation(identifier_, static_cast<harmos::Visibility>(visibility_), std::move(handler));
-    if (policy_)
-      operation.policy(detail::encode_policy(*policy_));
-    if (lane_)
-      operation.lane(*lane_);
-    if (replay_safe_)
+        operation(identifier, static_cast<harmos::Visibility>(visibility), std::move(handler));
+    if (policy)
+      operation.policy(detail::encode_policy(*policy));
+    if (lane)
+      operation.lane(*lane);
+    if (replay_safe)
       operation.replay_safe();
     return operation;
   }
@@ -335,9 +321,6 @@ private:
   explicit BoundOperation(std::function<R(const Q &, std::optional<OperationPolicy>)> invoke) : invoke_(std::move(invoke)) {}
   std::function<R(const Q &, std::optional<OperationPolicy>)> invoke_;
 };
-template <class Q, class R> auto operation(std::string identifier, Visibility visibility, std::function<R(Context &, Q)> handler = {}) {
-  return OperationValue<Q, R>(std::move(identifier), visibility, std::move(handler));
-}
 } // namespace dokime::operations
 
 /* === Templates === */

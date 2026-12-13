@@ -40,7 +40,6 @@ use crate::adapters::{Adapter, AdapterKind};
 use crate::domain::controls::{AdapterState, ControlState, Radio, RadioPower};
 use crate::settings::{self, CONTROL_PROBE_TIMEOUT, NETWORK_PROBE_TIMEOUT, RADIO_SETTLE_TIMEOUT};
 use dokime::operations::{Context, Operation};
-use dokime::plugin::Plugin;
 use dokime::templates::Environment;
 use dokime::{Error, Message, Result, Visibility};
 
@@ -374,37 +373,45 @@ impl Caller for Context {
 /* === Public Functions === */
 
 /// Declare the Controls Operations.
-pub fn catalog(plugin: Plugin) -> Result<Plugin> {
-    let radio = Operation::new(RADIO_SET, Visibility::Public, async |ctx: &Context, request: RadioSet| {
-        let change = Change::radio(request)?;
-        let machine = Machine { timing: Timing::read(ctx).await? };
-        ctx.plugin::<Arc<Host>>()?.controls.execute(change, &machine, &crate::journal::Journal::new(ctx), ctx).await
-    })
-    .policy(settings::policy(settings::CONTROL_BUDGET, Duration::ZERO))
-    .description("Switch Every Radio of One Kind On or Off, Recording the Prior State for Restoration.");
-    let adapter = Operation::new(ADAPTER_SET, Visibility::Public, async |ctx: &Context, request: AdapterSet| {
-        let change = Change::adapter(request);
-        let machine = Machine { timing: Timing::read(ctx).await? };
-        ctx.plugin::<Arc<Host>>()?.controls.execute(change, &machine, &crate::journal::Journal::new(ctx), ctx).await
-    })
-    .policy(settings::policy(settings::CONTROL_BUDGET, Duration::ZERO))
-    .description("Enable or Disable One Network Adapter, Recording the Prior State for Restoration.");
-    let plan = Operation::new(PLAN_SET, Visibility::Public, async |ctx: &Context, request: PlanSet| {
-        let change = Change::plan(request);
-        let machine = Machine { timing: Timing::read(ctx).await? };
-        ctx.plugin::<Arc<Host>>()?.controls.execute(change, &machine, &crate::journal::Journal::new(ctx), ctx).await
-    })
-    .policy(settings::policy(settings::CONTROL_BUDGET, Duration::ZERO))
-    .description("Activate One Power Plan, Recording the Prior Plan for Restoration.");
-    let restore = Operation::new(RESTORE, Visibility::Protected, async |ctx: &Context, _: ControlsRestore| {
-        crate::journal::Journal::new(ctx).check().await?;
-        restore(ctx).await?;
-        let at = ctx.now().await?;
-        Ok(Applied { at: at.to_string() })
-    })
-    .policy(settings::policy(settings::RESTORE_BUDGET, Duration::ZERO))
-    .description("Restore Every Control State a Mutating Control Recorded Before Its Write, Latest First.");
-    Ok(plugin.operation(radio).operation(adapter).operation(plan).operation(restore))
+pub fn catalog() -> Result<Vec<Operation>> {
+    let radio = Operation {
+        policy: Some(settings::policy(settings::CONTROL_BUDGET, Duration::ZERO)),
+        description: "Switch Every Radio of One Kind On or Off, Recording the Prior State for Restoration.".into(),
+        ..Operation::new(RADIO_SET, Visibility::Public, async |ctx: &Context, request: RadioSet| {
+            let change = Change::radio(request)?;
+            let machine = Machine { timing: Timing::read(ctx).await? };
+            ctx.plugin::<Arc<Host>>()?.controls.execute(change, &machine, &crate::journal::Journal::new(ctx), ctx).await
+        })
+    };
+    let adapter = Operation {
+        policy: Some(settings::policy(settings::CONTROL_BUDGET, Duration::ZERO)),
+        description: "Enable or Disable One Network Adapter, Recording the Prior State for Restoration.".into(),
+        ..Operation::new(ADAPTER_SET, Visibility::Public, async |ctx: &Context, request: AdapterSet| {
+            let change = Change::adapter(request);
+            let machine = Machine { timing: Timing::read(ctx).await? };
+            ctx.plugin::<Arc<Host>>()?.controls.execute(change, &machine, &crate::journal::Journal::new(ctx), ctx).await
+        })
+    };
+    let plan = Operation {
+        policy: Some(settings::policy(settings::CONTROL_BUDGET, Duration::ZERO)),
+        description: "Activate One Power Plan, Recording the Prior Plan for Restoration.".into(),
+        ..Operation::new(PLAN_SET, Visibility::Public, async |ctx: &Context, request: PlanSet| {
+            let change = Change::plan(request);
+            let machine = Machine { timing: Timing::read(ctx).await? };
+            ctx.plugin::<Arc<Host>>()?.controls.execute(change, &machine, &crate::journal::Journal::new(ctx), ctx).await
+        })
+    };
+    let restore = Operation {
+        policy: Some(settings::policy(settings::RESTORE_BUDGET, Duration::ZERO)),
+        description: "Restore Every Control State a Mutating Control Recorded Before Its Write, Latest First.".into(),
+        ..Operation::new(RESTORE, Visibility::Protected, async |ctx: &Context, _: ControlsRestore| {
+            crate::journal::Journal::new(ctx).check().await?;
+            restore(ctx).await?;
+            let at = ctx.now().await?;
+            Ok(Applied { at: at.to_string() })
+        })
+    };
+    Ok(vec![radio, adapter, plan, restore])
 }
 
 /// Restore Every Outstanding Control State; the Restore Operation and the Plugin Start Both Run It.

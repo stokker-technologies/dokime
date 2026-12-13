@@ -26,6 +26,7 @@ use tokio::sync::Notify;
 
 // Local Imports
 use crate::{CaptureSettings, ControlledClock, Host, HostSettings, PlacementSettings, services};
+use dokime::plugin::State;
 use dokime::templates::{Context, Step, Template};
 use dokime::{Plugin, Suite};
 use dokime_operations::host::ClientSettings;
@@ -188,11 +189,23 @@ fn sealing_closes_a_growing_artifact_its_holder_left_open() -> Proof {
         })
         .await?;
         let gate = Arc::new(Gate::default());
-        let template = Template::of::<()>().identifier("hold").label("Hold").step(Step::new("Hold", hold));
-        let plugin = Plugin::of::<()>("1.0.0")
-            .identifier("growing_fixture")
-            .state(gate.clone())
-            .suite(Suite::of::<()>().identifier("growing_fixture.suite").label("Growing").template(template));
+        let template = Template {
+            id: "hold".into(),
+            label: "Hold".into(),
+            steps: vec![Step::new("Hold", hold)],
+            ..Template::of::<()>()
+        };
+        let plugin = Plugin {
+            id: "growing_fixture".into(),
+            state: State::new(gate.clone()),
+            suites: vec![Suite {
+                id: "growing_fixture.suite".into(),
+                label: "Growing".into(),
+                templates: vec![template],
+                ..Suite::of::<()>()
+            }],
+            ..Plugin::of::<()>("1.0.0")
+        };
         let registered = client.plugins().register(plugin).await?;
         let host = &server.host;
         let cases = client.cases().materialize::<()>().await?;

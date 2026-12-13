@@ -67,10 +67,6 @@ impl<T: Payload> Record<T> {
     pub fn identifier(&self) -> &str {
         &self.definition.metadata.as_ref().expect("Record Metadata").identifier
     }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Record Metadata").description = description.into();
-        self
-    }
 }
 
 impl<T: Payload> Clone for Record<T> {

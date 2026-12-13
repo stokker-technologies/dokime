@@ -183,27 +183,46 @@ pub fn channels(count: usize) -> Vec<String> {
 pub fn run() -> Result<()> {
     let count = env::var(CHANNELS).ok().and_then(|value| value.parse().ok()).unwrap_or(4);
     let channels = channels(count);
-    let mut template = Template::of::<RunTemplate>()
-        .identifier("run")
-        .label("Soak Run")
-        .parameters(Run { duration_s: 14_400.0, rotate_s: 180.0 })
-        .initialize(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)
-        .step(Step::new("Track", track).identifier("track"))
-        .criterion(Criterion::new("Distance Recorded", recorded).identifier("recorded"))
-        .uses_observer::<DistanceObserver>()
-        .uses_observer::<DeviceLog>()
-        .document(document(&channels, &str::to_owned));
-    let mut plugin = Plugin::of::<SoakPlugin>("1.0.0")
-        .identifier(PLUGIN)
-        .observer::<DistanceObserver>()
-        .text_observer::<DeviceLog>()
-        .record(connection())
-        .record(status());
-    for (index, channel) in channels.iter().enumerate() {
-        plugin = plugin.window_observer_as(channel, format!("Telemetry {index}"), Telemetry::default);
-        template = template.uses_stream(channel);
+    let template = Template {
+        id: "run".into(),
+        label: "Soak Run".into(),
+        parameters: TemplateParameters::of(Run { duration_s: 14_400.0, rotate_s: 180.0 }),
+        initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
+        steps: vec![Step {
+            id: "track".into(),
+            ..Step::new("Track", track)
+        }],
+        criteria: vec![Criterion {
+            id: "recorded".into(),
+            ..Criterion::new("Distance Recorded", recorded)
+        }],
+        streams: [TemplateStream::observer::<DistanceObserver>(), TemplateStream::observer::<DeviceLog>()]
+            .into_iter()
+            .chain(channels.iter().map(TemplateStream::external))
+            .collect(),
+        documents: vec![document(&channels, &str::to_owned).into()],
+        ..Template::of::<RunTemplate>()
+    };
+    let telemetry = channels
+        .iter()
+        .enumerate()
+        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Telemetry {index}"), Telemetry::default));
+    Plugin {
+        id: PLUGIN.into(),
+        streams: [PluginStream::observer::<DistanceObserver>(), PluginStream::text_observer::<DeviceLog>()]
+            .into_iter()
+            .chain(telemetry)
+            .collect(),
+        records: vec![connection().into(), status().into()],
+        suites: vec![Suite {
+            id: "soak.soak".into(),
+            label: "Soak".into(),
+            templates: vec![template],
+            ..Suite::of::<SoakSuite>()
+        }],
+        ..Plugin::of::<SoakPlugin>("1.0.0")
     }
-    plugin.suite(Suite::of::<SoakSuite>().identifier("soak.soak").label("Soak").template(template)).run()
+    .run()
 }
 
 /* === Private Functions === */
@@ -303,8 +322,8 @@ async fn track(ctx: &Context) -> Result<()> {
     let root = PathBuf::from(env::var(LOGS).map_err(|_| Error::Invalid(format!("Track: Set {LOGS}")))?);
     let status_root = root.join("status");
     fs::create_dir_all(&status_root)?;
-    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs").await?;
-    ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status").interval(MIRROR_INTERVAL).await?;
+    ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs", Duration::from_secs(1)).await?;
+    ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status", MIRROR_INTERVAL).await?;
     let duration = Duration::from_secs_f64(run.duration_s);
     let rotate = Duration::from_secs_f64(run.rotate_s.max(1.0));
     let started = Instant::now();

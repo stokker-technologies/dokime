@@ -46,13 +46,12 @@ pub const SUITE: &str = "obc.benchmark";
 /* === Public Functions === */
 
 pub fn suite() -> Suite {
-    Suite::of::<()>()
-        .identifier(SUITE)
-        .label("OBC / Benchmark")
-        .template(streams::template())
-        .template(plots::template())
-        .template(observers::template())
-        .template(exact_values::template())
+    Suite {
+        id: SUITE.into(),
+        label: "OBC / Benchmark".into(),
+        templates: vec![streams::template(), plots::template(), observers::template(), exact_values::template()],
+        ..Suite::of::<()>()
+    }
 }
 
 /* === Private Functions === */

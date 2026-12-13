@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use dokime::Metadata;
 use dokime::plugin::Prompt;
 use dokime::templates::Context;
-use dokime::{PromptArchetype, PromptField, PromptFieldKind, Result, Value, ValueType, value};
+use dokime::{PromptAction, PromptArchetype, PromptField, PromptFieldKind, Result, Value, ValueType, value};
 
 /* === Constants === */
 
@@ -100,11 +100,12 @@ fn inspection(id: &str, label: &str) -> Prompt {
         default_value: Some(Value { kind: Some(value::Kind::Boolean(false)) }),
         ..Default::default()
     };
-    Prompt::new(id, label, "Check That the Charger Status Indicator Is Steady and No Fault Is Shown, Then Record Your Observation.")
-        .archetype(PromptArchetype::Form)
-        .field(note)
-        .field(passed)
-        .action("submit", "Submit")
+    Prompt {
+        archetype: PromptArchetype::Form,
+        fields: vec![note, passed],
+        actions: vec![PromptAction::new("submit", "Submit")],
+        ..Prompt::new(id, label, "Check That the Charger Status Indicator Is Steady and No Fault Is Shown, Then Record Your Observation.")
+    }
 }
 
 /* === Tests === */

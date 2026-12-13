@@ -23,7 +23,7 @@
 use crate::plugin;
 use crate::plugin::temperature::Temperature;
 use dokime::Result;
-use dokime::templates::{Context, Criterion, Step, Template};
+use dokime::templates::{Context, Criterion, Step, Template, TemplateStream};
 
 /* === Constants === */
 
@@ -43,10 +43,12 @@ pub struct ConfirmationTestTemplate;
 
 impl ConfirmationTestTemplate {
     pub fn template() -> Template {
-        Template::of::<Self>()
-            .uses_observer::<Temperature>()
-            .step(Step::new("Confirm", Self::confirm))
-            .criterion(Criterion::new("Confirmed", Self::confirmed))
+        Template {
+            streams: vec![TemplateStream::observer::<Temperature>()],
+            steps: vec![Step::new("Confirm", Self::confirm)],
+            criteria: vec![Criterion::new("Confirmed", Self::confirmed)],
+            ..Template::of::<Self>()
+        }
     }
     async fn confirm(ctx: &Context) -> Result<()> {
         let answer = ctx.prompt("Continue?", &["Yes", "No"]).await?;

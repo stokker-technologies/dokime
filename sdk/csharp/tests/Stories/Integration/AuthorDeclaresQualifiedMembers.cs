@@ -16,14 +16,7 @@ public sealed class AuthorDeclaresQualifiedMembers
   [Fact]
   public async Task UntypedOperationUsesTheLibraryChildCarrierWithoutAPeerContract()
   {
-    var plugin = new LanePlugin().Operation(new Dokime.Operations.Operation<Metadata, Metadata>("caller.measure"), async (context, request) =>
-    {
-      var response = await context.Operation("device.measure", new
-      {
-        identifier = request.Identifier
-      });
-      return new Metadata { Identifier = response!["identifier"]!.GetValue<string>(), Label = response["label"]!.GetValue<string>() };
-    });
+    var plugin = new CallerPlugin();
     await using var server = await PluginServer.StartAsync(plugin);
     var description = await server.Wire.DescribeAsync();
     Assert.DoesNotContain(description.Declarations.Requires, item => item.Id == "device.measure");
@@ -41,22 +34,46 @@ public sealed class AuthorDeclaresQualifiedMembers
   [Fact]
   public void LanesPreserveDeclarationsAndOperationAssignments()
   {
-    var instrument = Lane.Serial("instrument");
-    var operation = new Dokime.Operations.Operation<double, double>("lane.measure", lane: instrument);
-    var plugin = new LanePlugin().Lane(instrument).Operation(operation, (context, value) => Task.FromResult(value));
-    var description = plugin.Describe();
+    var description = new LanePlugin().Describe();
     var lane = Assert.Single(description.Lanes);
     Assert.Equal("instrument", lane.Name);
     Assert.True(lane.Serial);
     Assert.Equal("instrument", Assert.Single(description.Operations, item => item.Identifier == "lane.measure").Lane);
 
-    var missing = new LanePlugin().Operation(operation, (context, value) => Task.FromResult(value));
-    Assert.Throws<ArgumentException>(() => missing.Describe());
+    Assert.Throws<ArgumentException>(() => new UnlanedPlugin().Describe());
+  }
+
+  private sealed class CallerPlugin : Dokime.Plugin
+  {
+    public override string Version => "1.0.0";
+    public override IReadOnlyList<Delegate> Operations => [Measure];
+
+    [Dokime.Operations.Operation("caller.measure")]
+    public static async Task<Metadata> Measure(Dokime.Operations.Context context, Metadata request)
+    {
+      var response = await context.Operation("device.measure", new
+      {
+        identifier = request.Identifier
+      });
+      return new Metadata { Identifier = response!["identifier"]!.GetValue<string>(), Label = response["label"]!.GetValue<string>() };
+    }
   }
 
   private sealed class LanePlugin : Dokime.Plugin
   {
     public override string Version => "1.0.0";
+    public override IReadOnlyList<Lane> Lanes => [Lane.Serial("instrument")];
+    public override IReadOnlyList<Delegate> Operations => [Measure];
+
+    [Dokime.Operations.Operation("lane.measure", Lane = "instrument")]
+    public static Task<double> Measure(Dokime.Operations.Context context, double value) => Task.FromResult(value);
+  }
+
+  // Assigns an Operation to a Lane It Never Lists.
+  private sealed class UnlanedPlugin : Dokime.Plugin
+  {
+    public override string Version => "1.0.0";
+    public override IReadOnlyList<Delegate> Operations => [LanePlugin.Measure];
   }
 
   [Fact]

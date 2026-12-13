@@ -56,8 +56,8 @@ pub use client::{RegisteredPlugin, ResultStatus};
 use context::Context;
 pub use data::FromValue;
 pub use dokime_derive::{Message, Parameters, Record, Row};
-pub use dokime_protocol::builders;
 pub use dokime_protocol::documents;
+pub use dokime_protocol::parameters;
 pub use exports::*;
 pub use payload::Payload;
 

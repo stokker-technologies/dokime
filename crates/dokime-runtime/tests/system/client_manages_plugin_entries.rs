@@ -28,6 +28,7 @@ use tonic::transport::Endpoint;
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
 use dokime::client;
+use dokime::plugin::Lifecycle;
 use dokime::{ConnectionSettings, Plugin};
 use dokime_client_internal::Client;
 use dokime_client_internal::{PluginsCreateOptions, PluginsListOptions, PluginsSettingsListOptions, PluginsWatchOptions};
@@ -254,7 +255,13 @@ fn externally_owned_listener_survives_disable_and_remove() -> Result<(), Box<dyn
                 ..Default::default()
             })
             .await?;
-            let registered = owner.plugins().register(Plugin::of::<()>("1.0.0").identifier("fixture")).await?;
+            let registered = owner
+                .plugins()
+                .register(Plugin {
+                    id: "fixture".into(),
+                    ..Plugin::of::<()>("1.0.0")
+                })
+                .await?;
             let client = Client::from_channel(Endpoint::from_shared(address)?.connect().await?, support::client_settings())?;
             let entry = client.plugins.get(registered.identifier()).await?.entry.unwrap();
             let placement = entry.placement.clone().unwrap();
@@ -298,7 +305,7 @@ fn plugin_state_survives_product_host_restart_and_refuses_stale_revisions() -> R
             })
             .await?;
             let (observations, mut observed) = mpsc::unbounded_channel();
-            let plugin = Plugin::of::<()>("1.0.0").identifier("fixture").initialize(async move |context| {
+            let initialize = Lifecycle::new(async move |context| {
                 // Read Through the Library Handle and Persist Before Initialization Completes.
                 let state = context.state()?;
                 let value = state.get::<String>().await?;
@@ -313,6 +320,11 @@ fn plugin_state_survives_product_host_restart_and_refuses_stale_revisions() -> R
                     .map_err(|_| dokime::Error::Invalid("Observe Plugin State: Keep the Story Receiver Open".into()))?;
                 Ok(())
             });
+            let plugin = Plugin {
+                id: "fixture".into(),
+                initialize: Some(initialize),
+                ..Plugin::of::<()>("1.0.0")
+            };
             let registered = client.plugins().register(plugin).await?;
             assert_eq!(registered.identifier(), "fixture");
             assert_eq!(observed.recv().await.ok_or("Observe Plugin State: Return the Initialization Value")?, "");

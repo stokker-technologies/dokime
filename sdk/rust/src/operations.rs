@@ -14,7 +14,7 @@
 /* === Re-Exports === */
 
 pub use crate::context::OperationCall;
-pub use crate::operation::Operation;
+pub use crate::operation::{Operation, Wired};
 pub use crate::resource::Resource;
 pub use ::harmos::plugin::StateHandle;
 

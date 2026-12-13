@@ -55,29 +55,71 @@ use dokime_protocol::plugin::{
 
 /* === Type Aliases === */
 
-pub(crate) type Materializer = Arc<dyn Fn(TestCase, &HashMap<String, Value>) -> Result<TestCase> + Send + Sync>;
+/// Rewrites the frozen case for the chosen parameter values.
+pub type Materializer = Arc<dyn Fn(TestCase, &HashMap<String, Value>) -> Result<TestCase> + Send + Sync>;
 // A Stream or Observer Registration With Its Stream and Row Message.
 pub(crate) type Producer = (String, String, Registration);
 
 /* === Structs === */
 
+/// One procedure step; compose it with `..Step::new(label, handler)`.
 #[derive(Clone)]
 pub struct Step {
-    pub(crate) metadata: Metadata,
-    pub(crate) handler: Action<()>,
-    pub(crate) policy: OperationPolicy,
-    repeatable: bool,
-    pub(crate) replay_safe: bool,
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub handler: Action<()>,
+    pub policy: OperationPolicy,
+    pub repeatable: bool,
+    pub replay_safe: bool,
 }
 
+/// One pass or fail criterion; compose it with `..Criterion::new(label, handler)`.
 #[derive(Clone)]
 pub struct Criterion {
-    pub(crate) metadata: Metadata,
-    pub(crate) handler: Action<bool>,
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub handler: Action<bool>,
 }
 
-// An Inert Template. Its Materializer Never Creates Execution Resources.
+/// An inert template; compose it with `..Template::of::<T>()`. Its materializer never creates execution resources.
 pub struct Template {
+    pub kind: TemplateKind,
+    pub id: String,
+    pub label: String,
+    pub description: String,
+    pub tags: Vec<String>,
+    pub parameters: TemplateParameters,
+    pub parameter_groups: Vec<Metadata>,
+    pub files: Vec<FileParameter>,
+    pub documents: Vec<Document>,
+    pub steps: Vec<Step>,
+    pub criteria: Vec<Criterion>,
+    pub streams: Vec<TemplateStream>,
+    pub records: Vec<TemplateRecord>,
+    pub prompts: Vec<Prompt>,
+    pub initialize: Option<Action<()>>,
+    pub cleanup: Option<Action<()>>,
+    pub materialize: Option<Materializer>,
+}
+
+/// The author type a template was declared for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TemplateKind(TypeId);
+
+/// A template's parameters: explicit values, or the fields of a parameter message with their defaults.
+#[derive(Default)]
+pub struct TemplateParameters(Vec<Parameter>, Option<String>);
+
+/// A stream a template captures: one it produces, a plugin observer, or an already declared stream.
+pub struct TemplateStream(Box<dyn FnOnce(&mut Composed) + Send>);
+
+/// A record type a template writes.
+pub struct TemplateRecord(Box<dyn FnOnce(&mut Composed) + Send>);
+
+// A Template Being Assembled From Its Composed Values.
+pub(crate) struct Composed {
     pub(crate) marker: TypeId,
     definition: TestCaseTemplate,
     initialize: Option<Action<()>>,
@@ -135,38 +177,24 @@ impl Step {
     where
         H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
     {
-        let label = label.into();
         Self {
-            metadata: Metadata {
-                identifier: code_name::<H>(false),
-                label,
-                ..Default::default()
-            },
+            id: code_name::<H>(false),
+            label: label.into(),
+            description: String::new(),
             handler: operation::action(handler),
             policy: OperationPolicy::default(),
             repeatable: false,
             replay_safe: false,
         }
     }
-    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
-        self.metadata.identifier = identifier.into();
-        self
-    }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.metadata.description = description.into();
-        self
-    }
-    pub fn replay_safe(mut self) -> Self {
-        self.replay_safe = true;
-        self
-    }
-    pub fn policy(mut self, policy: OperationPolicy) -> Self {
-        self.policy = policy;
-        self
-    }
-    pub fn repeatable(mut self, repeatable: bool) -> Self {
-        self.repeatable = repeatable;
-        self
+
+    fn metadata(&self) -> Metadata {
+        Metadata {
+            identifier: self.id.clone(),
+            label: self.label.clone(),
+            description: self.description.clone(),
+            ..Default::default()
+        }
     }
 }
 
@@ -175,81 +203,156 @@ impl Criterion {
     where
         H: for<'a> AsyncFn(&'a Context) -> Result<bool> + Send + Sync + 'static,
     {
-        let label = label.into();
         Self {
-            metadata: Metadata {
-                identifier: code_name::<H>(false),
-                label,
-                ..Default::default()
-            },
+            id: code_name::<H>(false),
+            label: label.into(),
+            description: String::new(),
             handler: operation::action(handler),
         }
     }
-    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
-        self.metadata.identifier = identifier.into();
-        self
+
+    fn metadata(&self) -> Metadata {
+        Metadata {
+            identifier: self.id.clone(),
+            label: self.label.clone(),
+            description: self.description.clone(),
+            ..Default::default()
+        }
     }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.metadata.description = description.into();
-        self
+}
+
+impl TemplateParameters {
+    /// Each field of `T` becomes a parameter, its value in `defaults` the default.
+    pub fn of<T: Message>(defaults: T) -> Self {
+        match data::parameters(defaults) {
+            Ok(parameters) => Self(parameters, None),
+            Err(error) => Self(Vec::new(), Some(error.to_string())),
+        }
+    }
+}
+
+impl TemplateParameters {
+    pub(crate) fn into_parameters(self) -> Result<Vec<Parameter>> {
+        match self.1 {
+            Some(error) => Err(Error::Invalid(error)),
+            None => Ok(self.0),
+        }
+    }
+}
+
+impl<P: Into<Parameter>> FromIterator<P> for TemplateParameters {
+    fn from_iter<I: IntoIterator<Item = P>>(parameters: I) -> Self {
+        Self(parameters.into_iter().map(Into::into).collect(), None)
+    }
+}
+
+impl<T: Message> From<Stream<T>> for TemplateStream {
+    fn from(stream: Stream<T>) -> Self {
+        Self(Box::new(move |template| {
+            template.streams.push(stream.identifier.clone());
+            template.producers.push((stream.identifier.clone(), T::name(), stream.registration()));
+        }))
+    }
+}
+
+impl TemplateStream {
+    /// The stream of plugin observer `T`.
+    pub fn observer<T: Sampling>() -> Self {
+        Self(Box::new(|template| {
+            template.observers.push(T::identifier());
+            template.streams.push(T::identifier());
+        }))
+    }
+    /// An already declared stream, subscribed without registering a second producer.
+    pub fn external(identifier: impl Into<String>) -> Self {
+        let identifier = identifier.into();
+        Self(Box::new(move |template| {
+            template.external_streams.insert(identifier.clone());
+            template.streams.push(identifier);
+        }))
+    }
+}
+
+impl<T: Payload> From<Record<T>> for TemplateRecord {
+    fn from(record: Record<T>) -> Self {
+        Self(Box::new(move |template| {
+            template
+                .registrations
+                .push(Box::new(|plugin, _, _| plugin.register(|registrar| registrar.register(plugin::Descriptor::<T::Message>::new()))));
+            template.records.push(record.definition);
+        }))
     }
 }
 
 impl Template {
-    pub(crate) fn id(&self) -> &str {
-        &self.definition.metadata.as_ref().expect("Template Metadata").identifier
-    }
-
     pub fn of<T: 'static>() -> Self {
-        let identifier = code_name::<T>(true);
-        let label = crate::authoring::type_label::<T>();
         Self {
-            marker: TypeId::of::<T>(),
-            definition: TestCaseTemplate {
-                metadata: Some(Metadata {
-                    identifier: identifier.clone(),
-                    label,
-                    description: String::new(),
-                    ..Default::default()
-                }),
-                materialize: build_identifier(&identifier, "materialize", false),
-                cleanup: Some(build_identifier(&identifier, "cleanup", false)),
-                ..Default::default()
-            },
-            initialize: None,
-            cleanup: None,
+            kind: TemplateKind(TypeId::of::<T>()),
+            id: code_name::<T>(true),
+            label: crate::authoring::type_label::<T>(),
+            description: String::new(),
+            tags: Vec::new(),
+            parameters: TemplateParameters::default(),
+            parameter_groups: Vec::new(),
+            files: Vec::new(),
+            documents: Vec::new(),
             steps: Vec::new(),
             criteria: Vec::new(),
+            streams: Vec::new(),
+            records: Vec::new(),
+            prompts: Vec::new(),
+            initialize: None,
+            cleanup: None,
+            materialize: None,
+        }
+    }
+
+    pub(crate) fn compose(self) -> Composed {
+        let mut composed = Composed {
+            marker: self.kind.0,
+            definition: TestCaseTemplate {
+                metadata: Some(Metadata {
+                    identifier: self.id.clone(),
+                    label: self.label,
+                    description: self.description,
+                    ..Default::default()
+                }),
+                materialize: build_identifier(&self.id, "materialize", false),
+                cleanup: Some(build_identifier(&self.id, "cleanup", false)),
+                parameters: self.parameters.0,
+                parameter_groups: self.parameter_groups,
+                files: self.files,
+                documents: self.documents,
+                tags: self.tags,
+                ..Default::default()
+            },
+            initialize: self.initialize,
+            cleanup: self.cleanup,
+            steps: self.steps,
+            criteria: self.criteria,
             streams: Vec::new(),
             external_streams: HashSet::new(),
             registrations: Vec::new(),
             producers: Vec::new(),
-            materialize: None,
-            errors: Vec::new(),
+            materialize: self.materialize,
+            errors: self.parameters.1.into_iter().collect(),
             records: Vec::new(),
-            prompts: Vec::new(),
+            prompts: self.prompts.into_iter().map(Into::into).collect(),
             observers: Vec::new(),
+        };
+        for stream in self.streams {
+            (stream.0)(&mut composed);
         }
+        for record in self.records {
+            (record.0)(&mut composed);
+        }
+        composed
     }
-    pub fn identifier(mut self, identifier: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Template Metadata").identifier = identifier.into();
-        self
-    }
-    pub fn label(mut self, label: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Template Metadata").label = label.into();
-        self
-    }
+}
 
-    pub fn record<T: Payload>(mut self, record: Record<T>) -> Self {
-        self.registrations
-            .push(Box::new(|plugin, _, _| plugin.register(|registrar| registrar.register(plugin::Descriptor::<T::Message>::new()))));
-        self.records.push(record.definition);
-        self
-    }
-
-    pub fn prompt(mut self, prompt: Prompt) -> Self {
-        self.prompts.push(prompt.definition);
-        self
+impl Composed {
+    pub(crate) fn id(&self) -> &str {
+        &self.definition.metadata.as_ref().expect("Template Metadata").identifier
     }
 
     pub(crate) fn bind(mut self, suite: &str) -> Self {
@@ -259,8 +362,8 @@ impl Template {
         if let Err(error) = validate_names(
             self.steps
                 .iter()
-                .map(|step| step.metadata.identifier.as_str())
-                .chain(self.criteria.iter().map(|criterion| criterion.metadata.identifier.as_str()))
+                .map(|step| step.id.as_str())
+                .chain(self.criteria.iter().map(|criterion| criterion.id.as_str()))
                 .chain(self.records.iter().filter_map(|record| record.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
@@ -274,10 +377,10 @@ impl Template {
         self.definition.materialize = build_identifier(&identifier, "materialize", false);
         self.definition.cleanup = Some(build_identifier(&identifier, "cleanup", false));
         for step in &mut self.steps {
-            step.metadata.identifier = build_identifier(&identifier, &step.metadata.identifier, false);
+            step.id = build_identifier(&identifier, &step.id, false);
         }
         for criterion in &mut self.criteria {
-            criterion.metadata.identifier = build_identifier(&identifier, &criterion.metadata.identifier, false);
+            criterion.id = build_identifier(&identifier, &criterion.id, false);
         }
         for record in &mut self.records {
             let metadata = record.metadata.as_mut().expect("Record Metadata");
@@ -320,84 +423,6 @@ impl Template {
         self
     }
 
-    pub fn initialize<H>(mut self, handler: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-    {
-        self.initialize = Some(operation::action(handler));
-        self
-    }
-    pub fn cleanup<H>(mut self, handler: H) -> Self
-    where
-        H: for<'a> AsyncFn(&'a Context) -> Result<()> + Send + Sync + 'static,
-    {
-        self.cleanup = Some(operation::action(handler));
-        self
-    }
-    pub fn step(mut self, step: Step) -> Self {
-        self.steps.push(step);
-        self
-    }
-    pub fn criterion(mut self, criterion: Criterion) -> Self {
-        self.criteria.push(criterion);
-        self
-    }
-    pub fn stream<T: Message>(mut self, stream: Stream<T>) -> Self {
-        self.streams.push(stream.identifier.clone());
-        self.producers.push((stream.identifier.clone(), T::name(), stream.registration()));
-        self
-    }
-    /// Capture the Stream of Plugin Observer `T`, as Python's `streams` Takes Observer Classes.
-    pub fn uses_observer<T: Sampling>(mut self) -> Self {
-        self.observers.push(T::identifier());
-        self.streams.push(T::identifier());
-        self
-    }
-    // Subscribe to an Already Declared Stream Without Registering a Second Producer.
-    pub fn uses_stream(mut self, identifier: impl Into<String>) -> Self {
-        let identifier = identifier.into();
-        self.external_streams.insert(identifier.clone());
-        self.streams.push(identifier);
-        self
-    }
-    pub fn parameters<T: Message>(mut self, defaults: T) -> Self {
-        match data::parameters(defaults) {
-            Ok(parameters) => self.definition.parameters.extend(parameters),
-            Err(error) => self.errors.push(error.to_string()),
-        }
-        self
-    }
-    pub fn parameter(mut self, parameter: impl Into<Parameter>) -> Self {
-        self.definition.parameters.push(parameter.into());
-        self
-    }
-    pub fn file(mut self, file: FileParameter) -> Self {
-        self.definition.files.push(file);
-        self
-    }
-    pub fn document(mut self, document: impl Into<Document>) -> Self {
-        self.definition.documents.push(document.into());
-        self
-    }
-    pub fn tag(mut self, tag: impl Into<String>) -> Self {
-        self.definition.tags.push(tag.into());
-        self
-    }
-    pub fn parameter_group(mut self, group: Metadata) -> Self {
-        self.definition.parameter_groups.push(group);
-        self
-    }
-    pub fn description(mut self, description: impl Into<String>) -> Self {
-        self.definition.metadata.as_mut().expect("Template Metadata").description = description.into();
-        self
-    }
-    pub fn materialize(
-        mut self, materialize: impl Fn(TestCase, &HashMap<String, Value>) -> Result<TestCase> + Send + Sync + 'static,
-    ) -> Self {
-        self.materialize = Some(Arc::new(materialize));
-        self
-    }
-
     pub(crate) fn parts(mut self, plugin: &str) -> Result<Parts> {
         if !self.errors.is_empty() {
             return Err(Error::Invalid(self.errors.join("; ")));
@@ -421,15 +446,15 @@ impl Template {
         validate_names(
             self.steps
                 .iter()
-                .map(|step| step.metadata.identifier.as_str())
-                .chain(self.criteria.iter().map(|criterion| criterion.metadata.identifier.as_str()))
+                .map(|step| step.id.as_str())
+                .chain(self.criteria.iter().map(|criterion| criterion.id.as_str()))
                 .chain(self.records.iter().filter_map(|record| record.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.prompts.iter().filter_map(|prompt| prompt.metadata.as_ref().map(|metadata| metadata.identifier.as_str())))
                 .chain(self.streams.iter().map(String::as_str)),
             "Template Member",
         )?;
-        validate_names(self.steps.iter().map(|step| step.metadata.identifier.as_str()), "Step")?;
-        validate_names(self.criteria.iter().map(|criterion| criterion.metadata.identifier.as_str()), "Criterion")?;
+        validate_names(self.steps.iter().map(|step| step.id.as_str()), "Step")?;
+        validate_names(self.criteria.iter().map(|criterion| criterion.id.as_str()), "Criterion")?;
         validate_names(
             self.definition
                 .parameters
@@ -450,9 +475,9 @@ impl Template {
         let mut steps = Vec::new();
         for step in self.steps {
             operation::validate_policy(&step.policy)?;
-            let operation = step.metadata.identifier.clone();
+            let operation = step.id.clone();
             case.steps.push(model::Step {
-                metadata: Some(step.metadata.clone()),
+                metadata: Some(step.metadata()),
                 operation: operation.clone(),
                 repeatable: step.repeatable,
             });
@@ -460,9 +485,9 @@ impl Template {
         }
         let mut criteria = Vec::new();
         for criterion in self.criteria {
-            let operation = criterion.metadata.identifier.clone();
+            let operation = criterion.id.clone();
             case.criteria.push(model::Criterion {
-                metadata: Some(criterion.metadata.clone()),
+                metadata: Some(criterion.metadata()),
                 operation: operation.clone(),
             });
             criteria.push((operation, criterion));
@@ -697,19 +722,50 @@ fn qualify_streams(message: &mut DynamicMessage, qualified: &HashMap<String, Str
 #[cfg(test)]
 mod tests {
     use super::Template;
+    use crate::parameters::{Count, Flag, Number, Numbers, Sweep};
     use crate::{Parameter, parameter_expansion, parameter_expression, value};
 
     #[test]
-    fn parameter_builders_preserve_types_expansion_and_bounds() {
-        let template = Template::of::<()>()
-            .identifier("builders.test")
-            .label("Builders")
-            .parameter(Parameter::number("voltage", "Voltage").unit("V").default(230.0).range(0.0..=300.0))
-            .parameter(Parameter::count("samples", "Samples").default(u64::MAX))
-            .parameter(Parameter::flag("enabled", "Enabled").default(true))
-            .parameter(Parameter::sweep("loads", "Loads", [80.0, 100.0]))
-            .parameter(Parameter::numbers("ladder", "Ladder", [10.0, 20.0]).items(1..=8));
-        let parts = template.parts("builders").unwrap();
+    fn parameter_values_preserve_types_expansion_and_bounds() {
+        let parameters: [Parameter; 5] = [
+            Number {
+                unit: "V".into(),
+                default: Some(230.0),
+                min: Some(0.0),
+                max: Some(300.0),
+                ..Number::new("voltage", "Voltage")
+            }
+            .into(),
+            Count {
+                default: Some(u64::MAX),
+                ..Count::new("samples", "Samples")
+            }
+            .into(),
+            Flag {
+                default: Some(true),
+                ..Flag::new("enabled", "Enabled")
+            }
+            .into(),
+            Sweep {
+                values: vec![80.0, 100.0],
+                ..Sweep::new("loads", "Loads")
+            }
+            .into(),
+            Numbers {
+                values: vec![10.0, 20.0],
+                min_items: Some(1),
+                max_items: Some(8),
+                ..Numbers::new("ladder", "Ladder")
+            }
+            .into(),
+        ];
+        let template = Template {
+            id: "builders.test".into(),
+            label: "Builders".into(),
+            parameters: parameters.into_iter().collect(),
+            ..Template::of::<()>()
+        };
+        let parts = template.compose().parts("builders").unwrap();
         let values = parts.definition.parameters;
         assert_eq!((values[0].min, values[0].max), (Some(0.0), Some(300.0)));
         let literal = |index: usize| match values[index].expression.as_ref().unwrap().kind.as_ref().unwrap() {

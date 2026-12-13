@@ -38,7 +38,8 @@ use dokime::MapValue;
 use dokime::Metadata;
 use dokime::Termination;
 use dokime::client::{ConnectionSettings, RecordRow, SampleRow};
-use dokime::templates::{Context, Record, Step, Stream, Template};
+use dokime::plugin::State;
+use dokime::templates::{Context, Producer, Record, Step, Stream, Template};
 use dokime::{Plugin, Suite};
 use dokime_client_internal::CasesCreateOptions;
 use dokime_client_internal::CasesListOptions;
@@ -147,14 +148,18 @@ impl Relay {
 /* === Private Functions === */
 
 fn follow_template() -> Template {
-    let readings = Stream::<Level>::new("readings", "Readings").publish_on(async |_: &Context, publisher| {
-        for value in 1..=5 {
-            publisher.publish(Level { value }).await?;
-        }
-        Ok(())
-    });
-    Template::of::<()>().identifier("follow").label("Follow").record(Record::<i64>::new("value", "Value")).stream(readings).step(
-        Step::new("Write", async |context: &Context| {
+    let readings = Stream {
+        producer: Some(Producer::new(async |_: &Context, publisher| {
+            for value in 1..=5 {
+                publisher.publish(Level { value }).await?;
+            }
+            Ok(())
+        })),
+        ..Stream::<Level>::new("readings", "Readings")
+    };
+    let write = Step {
+        id: "write".into(),
+        ..Step::new("Write", async |context: &Context| {
             let value = Record::<i64>::new("value", "Value");
             context.record(&value, 1).await?;
             context.plugin::<Gate>()?.resume.notified().await;
@@ -162,8 +167,15 @@ fn follow_template() -> Template {
             context.record(&value, 3).await?;
             Ok(())
         })
-        .identifier("write"),
-    )
+    };
+    Template {
+        id: "follow".into(),
+        label: "Follow".into(),
+        records: vec![Record::<i64>::new("value", "Value").into()],
+        streams: vec![readings.into()],
+        steps: vec![write],
+        ..Template::of::<()>()
+    }
 }
 
 /* === Tests === */
@@ -1031,8 +1043,18 @@ fn client_follows_reacts_and_settles_across_dropped_connections() -> Result<(), 
             })
             .await?;
             let gate = Gate::default();
-            let suite = Suite::of::<()>().identifier("follow_fixture.suite").label("Follows").template(follow_template());
-            let plugin = Plugin::of::<()>("1.0.0").identifier("follow_fixture").state(gate.clone()).suite(suite);
+            let suite = Suite {
+                id: "follow_fixture.suite".into(),
+                label: "Follows".into(),
+                templates: vec![follow_template()],
+                ..Suite::of::<()>()
+            };
+            let plugin = Plugin {
+                id: "follow_fixture".into(),
+                state: State::new(gate.clone()),
+                suites: vec![suite],
+                ..Plugin::of::<()>("1.0.0")
+            };
             let mut registered = client.plugins().register(plugin).await?;
             let cases = client.cases().materialize::<()>().await?;
             let cycle = client.cycle("Follows").await?;

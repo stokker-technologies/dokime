@@ -21,7 +21,6 @@
 
 // Local Imports
 use dokime::operations::{Context, Operation};
-use dokime::plugin::Plugin;
 use dokime::{Error, Message, Result, Visibility};
 
 /* === Constants === */
@@ -60,13 +59,15 @@ pub struct Plan {
 /* === Public Functions === */
 
 /// Declare the Power Operations.
-pub fn catalog(plugin: Plugin) -> Result<Plugin> {
-    let read = Operation::new(PLAN_GET, Visibility::Public, async |_: &Context, _: PlanRead| {
-        let task = tokio::task::spawn_blocking(active_plan);
-        task.await.map_err(|error| Error::Invalid(format!("Read Power Plan: Retry After the Power Worker Stopped: {error}")))?
-    })
-    .description("Report the Active Power Plan and Its Friendly Name.");
-    Ok(plugin.operation(read))
+pub fn catalog() -> Result<Vec<Operation>> {
+    let read = Operation {
+        description: "Report the Active Power Plan and Its Friendly Name.".into(),
+        ..Operation::new(PLAN_GET, Visibility::Public, async |_: &Context, _: PlanRead| {
+            let task = tokio::task::spawn_blocking(active_plan);
+            task.await.map_err(|error| Error::Invalid(format!("Read Power Plan: Retry After the Power Worker Stopped: {error}")))?
+        })
+    };
+    Ok(vec![read])
 }
 
 /// The Active Power Plan, Read Natively Without Starting a Process.

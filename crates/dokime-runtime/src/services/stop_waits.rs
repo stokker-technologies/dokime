@@ -26,7 +26,8 @@ use tokio::sync::Notify;
 
 // Local Imports
 use crate::{ControlledClock, HostSettings, PlacementSettings, SchedulerClock, clock::SchedulerSource, services};
-use dokime::templates::{Context, Criterion, Record, Step, Stream, Template};
+use dokime::plugin::State;
+use dokime::templates::{Context, Criterion, Handler, Producer, Record, Step, Stream, Template};
 use dokime::{Plugin, Suite, Termination};
 use dokime_operations::host::ClientSettings;
 use dokime_protocol::host::{CaseStatus, CasesListRequest, evidence::RecordsAppendRequest};
@@ -164,37 +165,53 @@ fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
             .await?;
 
             // Register Native SDK Handlers, Records and a Deterministic Stream.
-            let stream = Stream::<Reading>::new("readings", "Readings").publish_on(async |context: &Context, publisher| {
-                publisher.publish(Reading { value: 42 }).await?;
-                context.plugin::<Probe>()?.sampled.notify_one();
-                Ok(())
-            });
-            let template = Template::of::<()>()
-                .identifier("wait")
-                .label("Wait")
-                .record(Record::<i64>::new("before", "Before"))
-                .record(Record::<Reading>::new("after", "After"))
-                .record(Record::<bool>::new("later_result", "Later Result"))
-                .record(Record::<bool>::new("evaluated", "Evaluated"))
-                .record(Record::<i64>::new("cleanup", "Cleanup"))
-                .stream(stream)
-                .step(Step::new("Wait", wait))
-                .step(
-                    Step::new("Later", async |context: &Context| {
-                        context.record(&Record::new("later_result", "Later Result"), true).await?;
-                        Ok(())
-                    })
-                    .identifier("later"),
-                )
-                .criterion(Criterion::new("Evaluate", evaluate))
-                .cleanup(async |context: &Context| {
+            let stream = Stream {
+                producer: Some(Producer::new(async |context: &Context, publisher| {
+                    publisher.publish(Reading { value: 42 }).await?;
+                    context.plugin::<Probe>()?.sampled.notify_one();
+                    Ok(())
+                })),
+                ..Stream::<Reading>::new("readings", "Readings")
+            };
+            let template = Template {
+                id: "wait".into(),
+                label: "Wait".into(),
+                records: vec![
+                    Record::<i64>::new("before", "Before").into(),
+                    Record::<Reading>::new("after", "After").into(),
+                    Record::<bool>::new("later_result", "Later Result").into(),
+                    Record::<bool>::new("evaluated", "Evaluated").into(),
+                    Record::<i64>::new("cleanup", "Cleanup").into(),
+                ],
+                streams: vec![stream.into()],
+                steps: vec![
+                    Step::new("Wait", wait),
+                    Step {
+                        id: "later".into(),
+                        ..Step::new("Later", async |context: &Context| {
+                            context.record(&Record::new("later_result", "Later Result"), true).await?;
+                            Ok(())
+                        })
+                    },
+                ],
+                criteria: vec![Criterion::new("Evaluate", evaluate)],
+                cleanup: Some(Handler::new(async |context: &Context| {
                     context.record(&Record::new("cleanup", "Cleanup"), context.termination().unwrap() as i64).await?;
                     Ok(())
-                });
-            let plugin = Plugin::of::<()>("1.0.0")
-                .identifier("wait_fixture")
-                .state(Probe { sampled: Notify::new(), looping })
-                .suite(Suite::of::<()>().identifier("wait_fixture.suite").label("Waits").template(template));
+                })),
+                ..Template::of::<()>()
+            };
+            let plugin = Plugin {
+                id: "wait_fixture".into(),
+                state: State::new(Probe { sampled: Notify::new(), looping }),
+                suites: vec![Suite {
+                    id: "wait_fixture.suite".into(),
+                    label: "Waits".into(),
+                    templates: vec![template],
+                    ..Suite::of::<()>()
+                }],
+                ..Plugin::of::<()>("1.0.0")
+            };
             let registered = client.plugins().register(plugin).await?;
             let host = &server.host;
             let cases = client.cases().materialize::<()>().await?;

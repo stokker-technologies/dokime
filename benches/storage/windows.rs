@@ -31,10 +31,10 @@ use tokio::runtime::Runtime;
 
 // Local Imports
 use super::publication::{Fixture, settings};
-use dokime::SettingDeclaration;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
+use dokime::{PromptAction, SettingDeclaration};
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_runtime::{HostSettings, PluginProcess, SchedulerClock, services};
 use prost::Message;
@@ -150,39 +150,58 @@ pub fn serve() -> Result<()> {
     let (streams, period) = layout.split_once(':').ok_or_else(|| Error::Invalid("Serve Window Benchmark: Use streams:period_ns".into()))?;
     let streams = streams.parse::<u64>().map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?;
     let period = Duration::from_nanos(period.parse::<u64>().map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?);
-    let mut template = Template::of::<()>()
-        .identifier("windows")
-        .label("Windows")
-        .record(Record::<Produced>::new("produced", "Produced"))
-        .prompt(Prompt::new("ready", "Ready", "Continue the Measurement?").action("0", "Continue"))
-        .prompt(Prompt::new("captured", "Captured", "Continue the Measurement?").action("0", "Continue"))
-        .parameters(Capture { rows: 1 })
-        .step(Step::new("Capture", async move |context: &Context| capture(context, period).await).identifier("capture"));
     let window = prost_types::Duration::try_from(MHZ_WINDOW).map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?;
-    let mut plugin = Plugin::of::<()>("1.0.0").identifier("storage.windows");
-    for index in 0..streams {
-        let (identifier, label) = (format!("storage.windows.level_stream_{index:03}"), format!("Level {}", index + 1));
-        plugin = if period == LevelObserver::<true>::INTERVAL {
-            plugin.window_observer_as(&identifier, label, LevelObserver::<true>::default)
+    let identifiers: Vec<String> = (0..streams).map(|index| format!("storage.windows.level_stream_{index:03}")).collect();
+    let template = Template {
+        id: "windows".into(),
+        label: "Windows".into(),
+        records: vec![Record::<Produced>::new("produced", "Produced").into()],
+        prompts: [("ready", "Ready"), ("captured", "Captured")]
+            .map(|(id, label)| Prompt {
+                actions: vec![PromptAction::new("0", "Continue")],
+                ..Prompt::new(id, label, "Continue the Measurement?")
+            })
+            .into(),
+        parameters: TemplateParameters::of(Capture { rows: 1 }),
+        steps: vec![Step {
+            id: "capture".into(),
+            ..Step::new("Capture", async move |context: &Context| capture(context, period).await)
+        }],
+        streams: identifiers.iter().map(TemplateStream::external).collect(),
+        ..Template::of::<()>()
+    };
+    let observers = identifiers.iter().enumerate().map(|(index, identifier)| {
+        let label = format!("Level {}", index + 1);
+        if period == LevelObserver::<true>::INTERVAL {
+            PluginStream::window_observer_as(identifier, label, LevelObserver::<true>::default)
         } else {
-            plugin.window_observer_as(&identifier, label, LevelObserver::<false>::default)
-        };
-        template = template.uses_stream(identifier);
+            PluginStream::window_observer_as(identifier, label, LevelObserver::<false>::default)
+        }
+    });
+    let sample_window = SettingDeclaration {
+        minimum: None,
+        maximum: None,
+        name: "sample_window".into(),
+        title: "Sample Window".into(),
+        description: "Sampling time one window of a 1 MHz stream covers".into(),
+        default: Some(dokime::SettingValue {
+            value: Some(dokime::setting_value::Value::Duration(window)),
+        }),
+        ..Default::default()
+    };
+    Plugin {
+        id: "storage.windows".into(),
+        streams: observers.collect(),
+        settings: vec![sample_window],
+        suites: vec![Suite {
+            id: "storage.windows".into(),
+            label: "Window Benchmark".into(),
+            templates: vec![template],
+            ..Suite::of::<()>()
+        }],
+        ..Plugin::of::<()>("1.0.0")
     }
-    plugin
-        .setting(SettingDeclaration {
-            minimum: None,
-            maximum: None,
-            name: "sample_window".into(),
-            title: "Sample Window".into(),
-            description: "Sampling time one window of a 1 MHz stream covers".into(),
-            default: Some(dokime::SettingValue {
-                value: Some(dokime::setting_value::Value::Duration(window)),
-            }),
-            ..Default::default()
-        })
-        .suite(Suite::of::<()>().identifier("storage.windows").label("Window Benchmark").template(template))
-        .run()
+    .run()
 }
 
 pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
@@ -297,7 +316,15 @@ pub fn benchmark(criterion: &mut Criterion, executor: &Runtime) {
 /* === Private Functions === */
 
 async fn capture(context: &Context, period: Duration) -> Result<()> {
-    context.prompt(Prompt::new("ready", "Ready", "Continue the Measurement?").action("0", "Continue"), &[]).await?;
+    context
+        .prompt(
+            Prompt {
+                actions: vec![PromptAction::new("0", "Continue")],
+                ..Prompt::new("ready", "Ready", "Continue the Measurement?")
+            },
+            &[],
+        )
+        .await?;
     let rows = context.parameters::<Capture>()?.rows;
     // A Controlled Sleep Settles After Every Window Due by Its End, So It Stores Every Requested Sample.
     let span = period.checked_mul(u32::try_from(rows).map_err(|_| Error::Invalid("Capture: Too Many Samples".into()))?);
@@ -306,7 +333,15 @@ async fn capture(context: &Context, period: Duration) -> Result<()> {
     let rows = ANSWERED.swap(0, Ordering::SeqCst);
     let unscoped = UNSCOPED.swap(0, Ordering::SeqCst);
     context.record(&Record::<Produced>::new("produced", "Produced"), Produced { rows, unscoped }).await?;
-    context.prompt(Prompt::new("captured", "Captured", "Continue the Measurement?").action("0", "Continue"), &[]).await?;
+    context
+        .prompt(
+            Prompt {
+                actions: vec![PromptAction::new("0", "Continue")],
+                ..Prompt::new("captured", "Captured", "Continue the Measurement?")
+            },
+            &[],
+        )
+        .await?;
     Ok(())
 }
 
