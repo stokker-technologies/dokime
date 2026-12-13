@@ -51,14 +51,17 @@ use dokime_operations::host::executions::import;
 use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_operations::host::settings;
+use dokime_operations::host::{cycles, executions};
 use dokime_packaging::bundle;
 use dokime_protocol::host::backend::SyncStatus;
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandReceipt};
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
+use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSetRequest};
 use dokime_protocol::host::{
     EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
     PromptsCreateRequest, PromptsCreateResponse, evidence_subject,
 };
+use dokime_protocol::host::{ExecutionWritable, ExecutionsGetRequest, ExecutionsGetResponse, ExecutionsSetRequest};
 use dokime_protocol::host::{SettingsGetRequest, SettingsSetRequest, SyncSettings};
 use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
@@ -467,6 +470,38 @@ impl Host {
             request_id: Uuid::now_v7().to_string(),
         };
         settings::set::handle(&context, request).await?;
+        Ok(())
+    }
+    /// A Cycle and Its Writable Fields, as Its Get Endpoint Reports Them.
+    pub async fn cycle(&self, name: &str) -> Result<CyclesGetResponse> {
+        let request = CyclesGetRequest { name: name.into(), ..Default::default() };
+        Ok(cycles::get::handle(&*self.context("Read Cycle")?, request).await?)
+    }
+    /// Edit a Cycle's Writable Fields as a Tester Would.
+    pub async fn edit_cycle(&self, name: &str, value: CycleWritable) -> Result<()> {
+        let request = CyclesSetRequest {
+            name: name.into(),
+            value: Some(value),
+            expected_revision: self.cycle(name).await?.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        cycles::set::handle(&*self.context("Edit Cycle")?, request).await?;
+        Ok(())
+    }
+    /// An Execution and Its Writable Fields, as Its Get Endpoint Reports Them.
+    pub async fn execution_detail(&self, name: &str) -> Result<ExecutionsGetResponse> {
+        let request = ExecutionsGetRequest { name: name.into(), ..Default::default() };
+        Ok(executions::get::handle(&*self.context("Read Execution")?, request).await?)
+    }
+    /// Edit an Execution's Writable Fields as a Tester Would.
+    pub async fn edit_execution(&self, name: &str, value: ExecutionWritable) -> Result<()> {
+        let request = ExecutionsSetRequest {
+            name: name.into(),
+            value: Some(value),
+            expected_revision: self.execution_detail(name).await?.revision,
+            request_id: Uuid::now_v7().to_string(),
+        };
+        executions::set::handle(&*self.context("Edit Execution")?, request).await?;
         Ok(())
     }
     /// Whether and How This Host Syncs, as Its Runtime Overview Reports It.

@@ -156,6 +156,7 @@ pub async fn handle(context: &Context, request: CyclesCreateRequest) -> Result<C
             cycle.rerun_of = Some(request.source_cycle);
         }
         super::stored::save(context, &cycle).await?;
+        crate::host::sync::ledger::record(context, [crate::host::sync::ledger::Change::cycle(&cycle)]).await?;
         context.host.signal_change();
         let admitted = executions::list::handle(
             context,

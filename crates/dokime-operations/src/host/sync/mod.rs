@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+pub mod ledger;
 pub mod transport;
 
 /* === Re-Exports === */
@@ -18,7 +19,7 @@ pub mod transport;
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -59,7 +60,21 @@ const RETRY: Duration = Duration::from_secs(5);
 pub struct Shared {
     status: Mutex<SyncStatus>,
     wake: Notify,
+    /// The Latest Hybrid Logical Clock This Host Issued or Saw.
+    clock: Mutex<u64>,
+    /// The Digest of the Ledger Last Published, and the Length and Time of Each Remote Ledger Fully Taken.
+    ledgers: Mutex<Ledgers>,
 }
+
+/// What the Service Remembers About Ledger Files Between Rounds, So Unchanged Files Are Neither Sent Nor Read Again.
+#[derive(Default)]
+struct Ledgers {
+    published: Vec<u8>,
+    seen: HashMap<String, Seen>,
+}
+
+/// A Listed File's Length and Modification Time.
+type Seen = (u64, Option<(i64, i32)>);
 
 /// The Resident Service That Shares This Host's Sealed Executions Through a Plugin's Store and Imports Everyone Else's.
 ///
@@ -87,6 +102,39 @@ impl Shared {
     pub fn wake(&self) {
         self.wake.notify_one();
     }
+    /// Move the Hybrid Logical Clock Past a Version Another Host or an Earlier Run Stamped.
+    fn observe(&self, seen: u64) {
+        let mut clock = self.clock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *clock = (*clock).max(seen);
+    }
+
+    /// The Next Stamp: Later Than Every Version Seen, Including `seen`, and No Earlier Than the Wall Clock.
+    fn issue(&self, seen: u64, now: u64) -> u64 {
+        let mut clock = self.clock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *clock = ((*clock).max(seen) + 1).max(now);
+        *clock
+    }
+
+    fn unpublished(&self, digest: &[u8]) -> bool {
+        self.ledgers.lock().map_or(true, |ledgers| ledgers.published != digest)
+    }
+
+    fn mark_published(&self, digest: Vec<u8>) {
+        if let Ok(mut ledgers) = self.ledgers.lock() {
+            ledgers.published = digest;
+        }
+    }
+
+    fn seen(&self, path: &str) -> Option<Seen> {
+        self.ledgers.lock().ok().and_then(|ledgers| ledgers.seen.get(path).copied())
+    }
+
+    fn mark_seen(&self, path: &str, seen: Seen) {
+        if let Ok(mut ledgers) = self.ledgers.lock() {
+            ledgers.seen.insert(path.into(), seen);
+        }
+    }
+
     fn update(&self, context: &Context, change: impl FnOnce(&mut SyncStatus)) {
         if let Ok(mut status) = self.status.lock() {
             change(&mut status);
@@ -218,6 +266,8 @@ async fn round(context: &Context, plugin: &str) -> Result<Moved> {
         context.host.signal_change();
         moved.pulled += 1;
     }
+    // Records Come After Executions, So a Label Set on an Execution Just Imported Lands on It This Round.
+    ledger::exchange(context, &transport, &own, &files).await?;
     Ok(moved)
 }
 

@@ -106,7 +106,10 @@ pub(crate) async fn register(
         window: mutation.window,
         mutation: mutation.key,
     };
-    commit(context, request_id, saved).await
+    let registered = commit(context, request_id, saved).await?;
+    let shared = registered.cases.iter().map(|case| crate::host::sync::ledger::Change::case(cycle, case));
+    crate::host::sync::ledger::record(context, shared.collect::<Vec<_>>()).await?;
+    Ok(registered)
 }
 
 pub(crate) async fn read(context: &Context, identifier: &str, cycle: Option<&str>) -> Result<PlannedCase> {
@@ -223,6 +226,32 @@ pub(crate) async fn delete(context: &Context, cycle: &str, identifier: &str, req
 }
 
 /* === Private Functions === */
+
+/// The Cycle a Stored Case Belongs To, or None Once It Is Gone.
+pub(crate) async fn cycle_of(context: &Context, identifier: &str) -> Result<Option<String>> {
+    Ok(read_object::<Case>(context, identifier).await?.map(|case| case.cycle))
+}
+
+/// Store a Case Another Host Registered, Unless It Is Already Here.
+pub(crate) async fn adopt(context: &Context, cycle: &str, planned: &PlannedCase) -> Result<()> {
+    if read_object::<Case>(context, &planned.case_id).await?.is_some() {
+        return Ok(());
+    }
+    let case = Case {
+        key: planned.case_id.clone(),
+        scope: Scope::Case(&planned.case_id).identifier()?,
+        cycle: cycle.into(),
+        payload: planned.encode_to_vec(),
+    };
+    let request_id = format!("sync/case/{}", planned.case_id);
+    let request = MutateRequest {
+        mutation: Some(transfer::mutation(context, "Adopt Case", &request_id).await?),
+        items: vec![MutationItem::Create(value(context, &case)?)],
+    };
+    // A Concurrent Adoption of the Same Case Stored the Same Value.
+    context.storage::<Mutate>(request).await?;
+    Ok(())
+}
 
 async fn read_object<T: StoredObject>(context: &Context, key: &str) -> Result<Option<T>> {
     let schema = ObjectDefinition::of::<T>()
