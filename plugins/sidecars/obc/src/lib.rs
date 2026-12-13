@@ -32,6 +32,7 @@ use dokime::plugin::{Plugin, PluginStream};
 use dokime::{Declarations, Result};
 use streams::measurement::MeasurementObserver;
 use suites::benchmark::{self, exact_values::MeterObserver, observers::ComputationObserver, plots::SurveyObserver};
+use suites::soak;
 
 /* === Constants === */
 
@@ -62,7 +63,8 @@ pub fn plugin() -> Result<Plugin> {
     ];
     Ok(Plugin {
         id: IDENTIFIER.into(),
-        streams: observers.into_iter().chain(benchmark::streams::observers()).collect(),
+        streams: observers.into_iter().chain(benchmark::streams::observers()).chain(soak::observers()).collect(),
+        records: soak::records().into(),
         suites: suites::catalog().into(),
         operations: operations.into(),
         state,
