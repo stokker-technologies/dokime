@@ -40,7 +40,12 @@ def verify(directory: Path, settings: dict, *, channel: str = "stable") -> None:
     """After Publication: Download Every Published Asset, Match SHA256SUMS and Signatures, Install on This Platform."""
     tag = context.release_tag(directory) if channel == "stable" else channel
     sha = context.revision(directory)
-    if registry.provider.remote_tag(settings, tag) != sha:
+    published = registry.provider.remote_tag(settings, tag)
+    if published != sha and channel != "stable":
+        # A Nightly Superseded by a Newer Run or a Dev Workflow Change Publishes Nothing, So There Is Nothing to Verify.
+        print(f"Verify Release: {tag} identifies {published or 'no revision'}, not this run; nothing to verify")
+        return
+    if published != sha:
         raise policy.ToolError(f"Verify Release: {tag} does not identify the checked-out revision")
     inventory = {item["name"]: item for item in layout.uploads(directory)}
     quoted = context.quote(tag)
