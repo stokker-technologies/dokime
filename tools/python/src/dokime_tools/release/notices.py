@@ -96,8 +96,8 @@ PYTHON_LICENSE_SOURCES = {
         "https://raw.githubusercontent.com/grpc/grpc/558b7e3b09e42e2160018732acbbf56c9094c84d/LICENSE",
         "58c86a3f2b5cca0ebdf9ed3e7f4e6dc38e3b38796d8c3dc92064c62a4e39d0dd",
     ),
-    ("harmos-sdk", "0.1.33"): (
-        "https://raw.githubusercontent.com/stokker-technologies/harmos/da3a7b6fbc224cef965909579c2552fb89b31979/LICENSE",
+    ("harmos-sdk", "0.1.34"): (
+        "https://raw.githubusercontent.com/stokker-technologies/harmos/9e4212ae3e32b7be903f6f7ceb757c694421c677/LICENSE",
         "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     ),
 }
