@@ -136,6 +136,7 @@ def rust(
             for diagnostic in ("observations.json", "completion.json", "host-shutdown.json"):
                 (observations / diagnostic).unlink(missing_ok=True)
             shutil.copyfile(paths.output(directory, "build", "bench") / "fixtures/stamp.json", observations / "fixture-stamp.json")
+        start = len(rows)
         code, peak = _system(directory, [*command, *extra], directory / manifest.parent, environment, home, desktop=name == DESKTOP)
         status = status or code
         _refuse_links(home)
@@ -160,7 +161,10 @@ def rust(
         if name == DESKTOP and (observations / "observations.json").is_file():
             rows.extend({"bench": name, **row} for row in desktop_bench.rows(observations / "observations.json"))
         if peak is not None:
-            rows.append({"bench": name, "case": "process", "metric": "resident_peak", "unit": "bytes", "value": peak})
+            # A Selection Runs Its Own Process, So Its Peak Is Named After the Benchmark Groups It Measured.
+            groups = sorted({row["case"].split("/")[0] for row in rows[start:] if row["metric"] == "time"})
+            case = "/".join([*groups, "process"]) if len(groups) == 1 else "process"
+            rows.append({"bench": name, "case": case, "metric": "resident_peak", "unit": "bytes", "value": peak})
     if not executed:
         raise policy.TestError("Run Benchmark Tests: no native benchmark executable matched the selection")
     return rows, status
