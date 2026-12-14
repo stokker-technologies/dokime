@@ -548,9 +548,12 @@ fn sample_ranges(connection: &Connection, source: &ColumnSource, batch: &RecordB
             }
         };
         let (start, through) = (integer(positions.value(first))?, integer(positions.value(end - 1))?);
-        // A Stream Appending Alone Extends Its Last Range, as No Other Position Lies Between Them.
+        // A Stream Appending Alone Extends Its Last Range, as No Other Position Lies Between Them. Only the Stream's Newest
+        // Range Can End Right Before a New Position, So It Is Found by Index Rather Than by Scanning Every Range of the Stream.
         let extended = connection
-            .prepare_cached("UPDATE storage_sample_ranges SET last=?2 WHERE stream=?3 AND last=?1-1")
+            .prepare_cached(
+                "UPDATE storage_sample_ranges SET last=?2 WHERE first=(SELECT max(first) FROM storage_sample_ranges WHERE stream=?3) AND last=?1-1",
+            )
             .map_err(db)?
             .execute(params![start, through, stream])
             .map_err(db)?;
@@ -963,8 +966,16 @@ pub(super) fn prune(state: &mut State, through: &StorageCursor, maximum: NonZero
     let mut remove = Vec::new();
     let mut done = true;
     {
-        let mut statement =
-            tx.prepare("SELECT data FROM storage_rows r WHERE kind=1 AND position<=?1 AND NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.position>=r.position AND (c.scope IS NULL OR c.scope=r.scope)) ORDER BY position").map_err(db)?;
+        // Every Policy Keeps the Newest Revision, So Only Superseded Revisions Are Candidates, and They Are Checked Against the Retained
+        // Cuts Only After the Indexed Check Finds a Newer Revision.
+        let mut statement = tx
+            .prepare(
+                "SELECT data FROM storage_rows r WHERE kind=1 AND position<=?1
+                 AND EXISTS(SELECT 1 FROM storage_rows n WHERE n.kind=1 AND n.schema_id=r.schema_id AND n.item=r.item AND n.position>r.position)
+                 AND NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.position>=r.position AND (c.scope IS NULL OR c.scope=r.scope))
+                 ORDER BY position",
+            )
+            .map_err(db)?;
         let mut rows = statement.query([integer(through.sequence)?]).map_err(db)?;
         while let Some(row) = rows.next().map_err(db)? {
             let object: ObjectEntry = decode(&row.get::<_, Vec<u8>>(0).map_err(db)?)?;
