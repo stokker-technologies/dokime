@@ -111,6 +111,12 @@ impl Location {
         Ok((Self { directory: parent.into(), ..self.clone() }, name.into()))
     }
 
+    /// The OneLake Endpoint, the Workspace and the Item This Folder Lies In, Each Named or a GUID.
+    pub fn item(&self) -> (&str, &str, &str) {
+        let item = self.directory.split('/').next().unwrap_or_default();
+        (&self.origin, &self.workspace, item)
+    }
+
     fn file(&self, path: &str) -> String {
         format!("{}/{}/{}/{path}", self.origin, self.workspace, self.directory)
     }
@@ -219,7 +225,7 @@ impl Folder<'_> {
         &self, method: Method, url: &str, query: &[(&str, String)], build: impl Fn(RequestBuilder) -> RequestBuilder,
     ) -> Result<Response> {
         for attempt in 0..2 {
-            let token = self.tokens.token(self.http, self.sign_in).await?;
+            let token = self.tokens.token(self.http, self.sign_in, crate::entra::ONELAKE).await?;
             let query = query.iter().map(|(name, value)| format!("{name}={}", encode(value))).collect::<Vec<_>>().join("&");
             let url = if query.is_empty() { url.to_owned() } else { format!("{url}?{query}") };
             let request = self.http.request(method.clone(), url).bearer_auth(token).header("x-ms-version", VERSION);
