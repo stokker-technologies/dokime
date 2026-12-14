@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 // Third Party Imports
@@ -28,7 +29,9 @@ use dokime::{Error, Result};
 /* === Constants === */
 
 /// The Audience OneLake Accepts Tokens For.
-const SCOPE: &str = "https://storage.azure.com/.default";
+pub const ONELAKE: &str = "https://storage.azure.com/.default";
+/// The Audience the Fabric REST API Accepts Tokens For.
+pub const FABRIC: &str = "https://api.fabric.microsoft.com/.default";
 /// A Token Is Renewed This Long Before It Expires, So No Call Starts With One About to Lapse.
 const MARGIN: Duration = Duration::from_secs(120);
 
@@ -48,10 +51,10 @@ pub struct SignIn {
     pub credential: Credential,
 }
 
-/// Issues OneLake Access Tokens and Keeps the Current One Until Shortly Before It Expires.
+/// Issues Access Tokens and Keeps the Current One per Audience Until Shortly Before It Expires.
 #[derive(Default)]
 pub struct Tokens {
-    current: Mutex<Option<Issued>>,
+    current: Mutex<HashMap<&'static str, Issued>>,
 }
 
 struct Issued {
@@ -93,36 +96,39 @@ pub enum Credential {
 /* === Implementations === */
 
 impl Tokens {
-    /// A Valid Access Token for `sign_in`, Reusing the Current One While It Lasts.
-    pub async fn token(&self, http: &reqwest::Client, sign_in: &SignIn) -> Result<String> {
-        Ok(self.issue(http, sign_in).await?.0)
+    /// A Valid Access Token for `audience` as `sign_in`, Reusing the Current One While It Lasts.
+    pub async fn token(&self, http: &reqwest::Client, sign_in: &SignIn, audience: &'static str) -> Result<String> {
+        Ok(self.issue(http, sign_in, audience).await?.0)
     }
 
-    /// Who the Current Sign-In Is, Renewing Its Token If Needed; Empty for a Lab Machine's App Secret.
+    /// Who the Current Sign-In Is, Renewing Its OneLake Token If Needed; Empty for a Lab Machine's App Secret.
     pub async fn account(&self, http: &reqwest::Client, sign_in: &SignIn) -> Result<String> {
-        Ok(self.issue(http, sign_in).await?.1)
+        Ok(self.issue(http, sign_in, ONELAKE).await?.1)
     }
 
-    async fn issue(&self, http: &reqwest::Client, sign_in: &SignIn) -> Result<(String, String)> {
+    async fn issue(&self, http: &reqwest::Client, sign_in: &SignIn, audience: &'static str) -> Result<(String, String)> {
         let mut current = self.current.lock().await;
-        if let Some(issued) = current.as_ref().filter(|issued| &issued.sign_in == sign_in && issued.expires > Instant::now()) {
+        if let Some(issued) = current.get(audience).filter(|issued| &issued.sign_in == sign_in && issued.expires > Instant::now()) {
             return Ok((issued.token.clone(), issued.account.clone()));
         }
-        let granted = request(http, sign_in).await?;
+        let granted = request(http, sign_in, audience).await?;
         // A Rotated Refresh Token Is Not Kept: the One the Tester's Sign-In Saved Stays Valid Until It Is Revoked.
         let account = crate::signin::name(&granted.id_token);
-        *current = Some(Issued {
-            sign_in: sign_in.clone(),
-            token: granted.access_token.clone(),
-            expires: Instant::now() + Duration::from_secs(granted.expires_in).saturating_sub(MARGIN),
-            account: account.clone(),
-        });
+        current.insert(
+            audience,
+            Issued {
+                sign_in: sign_in.clone(),
+                token: granted.access_token.clone(),
+                expires: Instant::now() + Duration::from_secs(granted.expires_in).saturating_sub(MARGIN),
+                account: account.clone(),
+            },
+        );
         Ok((granted.access_token, account))
     }
 
-    /// Forget the Current Token, Such as After OneLake Refused It.
+    /// Forget the Current Tokens, Such as After OneLake Refused One.
     pub async fn forget(&self) {
-        *self.current.lock().await = None;
+        self.current.lock().await.clear();
     }
 }
 
@@ -130,15 +136,17 @@ impl Tokens {
 
 /* === Private Functions === */
 
-async fn request(http: &reqwest::Client, sign_in: &SignIn) -> Result<Granted> {
+async fn request(http: &reqwest::Client, sign_in: &SignIn, audience: &str) -> Result<Granted> {
     let url = format!("{}/{}/oauth2/v2.0/token", sign_in.authority.trim_end_matches('/'), sign_in.tenant);
+    // A Tester's Refresh Token Redeems a Token for Any Audience Their Sign-In Consented To.
+    let scope = format!("openid profile offline_access {audience}");
     let mut fields = vec![("client_id", sign_in.client_id.as_str())];
     match &sign_in.credential {
         Credential::Tester { refresh_token } => {
-            fields.extend([("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", crate::signin::SCOPE)]);
+            fields.extend([("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("scope", scope.as_str())]);
         }
         Credential::ServicePrincipal { secret } => {
-            fields.extend([("grant_type", "client_credentials"), ("client_secret", secret), ("scope", SCOPE)]);
+            fields.extend([("grant_type", "client_credentials"), ("client_secret", secret), ("scope", audience)]);
         }
     }
     let body = fields.iter().map(|(name, value)| format!("{name}={}", encode(value))).collect::<Vec<_>>().join("&");

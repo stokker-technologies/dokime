@@ -12,6 +12,7 @@
 /* === Modules === */
 
 pub mod entra;
+pub mod model;
 pub mod onelake;
 pub mod signin;
 pub mod tables;
@@ -22,6 +23,7 @@ pub mod tables;
 
 // Standard Library Imports
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 // Third Party Imports
@@ -41,6 +43,9 @@ use signin::{App, Progress, Sessions};
 pub const IDENTIFIER: &str = "fabric";
 pub const STORE_URL: &str = "store_url";
 pub const TABLES_URL: &str = "tables_url";
+/// The Power BI Semantic Model Generated Over the Tables; Empty Publishes None.
+pub const MODEL: &str = "model_name";
+pub const FABRIC_API: &str = "fabric_api";
 /// The Folder Beside the Landing Zone Where Each Parquet File Is Written Before It Appears in Its Table.
 const STAGING: &str = "_dokime";
 pub const TENANT: &str = "tenant";
@@ -64,6 +69,10 @@ pub struct Fabric {
     sessions: Sessions,
     /// Table Folders Whose `_metadata.json` This Process Already Wrote.
     described: Mutex<HashSet<String>>,
+    /// How the Last Power BI Model Publication Went: What It Holds, None When No Model Is Wanted, or Why It Failed.
+    modelled: Mutex<Option<std::result::Result<Option<String>, String>>>,
+    /// A Table Landed That the Model May Not Hold Yet.
+    stale: AtomicBool,
 }
 
 /// A Button on the Plugin's Page.
@@ -74,6 +83,9 @@ struct Button {
 
 /// The Sign-In Line on the Plugin's Page.
 struct Account(Arc<Fabric>);
+
+/// The Power BI Line on the Plugin's Page.
+struct Reporting(Arc<Fabric>);
 
 /* === Enums === */
 
@@ -100,6 +112,8 @@ impl Fabric {
             tokens: Tokens::default(),
             sessions: Sessions::default(),
             described: Mutex::default(),
+            modelled: Mutex::default(),
+            stale: AtomicBool::new(false),
         })
     }
 
@@ -189,7 +203,59 @@ impl Fabric {
         })
         .await?;
         self.described.lock().expect("described tables").insert(table.into());
+        // A New Table Changes the Model; a Failed Publication Is Tried Again With the Next Rows.
+        if !described || !matches!(*self.modelled.lock().expect("model outcome"), Some(Ok(_))) {
+            self.stale.store(true, Ordering::Release);
+        }
         Ok(())
+    }
+
+    /// Bring the Power BI Model Up to Date Once an Execution's Rows Have All Landed, Which the Host Marks by Renaming
+    /// the Execution's Archive Into the Shared Store; How It Went Shows on the Plugin's Page.
+    async fn refresh(&self, context: &Context) {
+        if !self.stale.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let outcome = self.model(context).await.map_err(|error| error.to_string());
+        if outcome.is_err() {
+            self.stale.store(true, Ordering::Release);
+        }
+        *self.modelled.lock().expect("model outcome") = Some(outcome);
+    }
+
+    /// Publish the Power BI Model Over Every Table the Landing Zone Holds, as Any Tester Would Generate It.
+    async fn model(&self, context: &Context) -> Result<Option<String>> {
+        let (files, zone) = Location::parse(&text(context, TABLES_URL).await?)?.parent()?;
+        let name = text(context, MODEL).await?;
+        if name.is_empty() {
+            return Ok(None);
+        }
+        let endpoint = required(context, FABRIC_API, "Enter the Fabric API Endpoint").await?;
+        self.at(context, &files, async |folder| {
+            let tables = model::landed(folder, &zone).await?;
+            let api = model::Api {
+                http: folder.http,
+                tokens: folder.tokens,
+                sign_in: folder.sign_in,
+                endpoint: &endpoint,
+            };
+            api.publish(&files, &name, &tables).await?;
+            Ok(Some(format!("Power BI model {name} holds {} tables", tables.len())))
+        })
+        .await
+    }
+
+    async fn reporting(&self, context: &Context) -> PluginStatus {
+        let line = |summary: String, attention: bool| PluginStatus { summary, attention };
+        if text(context, TABLES_URL).await.unwrap_or_default().is_empty() {
+            return line("Power BI tables are off".into(), false);
+        }
+        match self.modelled.lock().expect("model outcome").clone() {
+            None => line("Tables land when this machine shares an execution".into(), false),
+            Some(Ok(Some(summary))) => line(summary, false),
+            Some(Ok(None)) => line("Tables land; no Power BI model is published".into(), false),
+            Some(Err(failure)) => line(failure, true),
+        }
     }
 }
 
@@ -204,7 +270,11 @@ impl SyncFiles for Fabric {
         Box::pin(self.folder(context, async move |folder| folder.list(prefix, page_token).await))
     }
     fn rename<'a>(&'a self, context: &'a Context, from: &'a str, to: &'a str) -> SyncFuture<'a, ()> {
-        Box::pin(self.folder(context, async move |folder| folder.rename(from, to).await))
+        Box::pin(async move {
+            self.folder(context, async move |folder| folder.rename(from, to).await).await?;
+            self.refresh(context).await;
+            Ok(())
+        })
     }
     fn delete<'a>(&'a self, context: &'a Context, path: &'a str) -> SyncFuture<'a, ()> {
         Box::pin(self.folder(context, async move |folder| folder.delete(path).await))
@@ -229,6 +299,12 @@ impl Status for Account {
     }
 }
 
+impl Status for Reporting {
+    fn status<'a>(&'a self, context: &'a Context) -> PageFuture<'a, PluginStatus> {
+        Box::pin(async move { Ok(self.0.reporting(context).await) })
+    }
+}
+
 /* === Public Functions === */
 
 /// The Plugin: Its Settings, Its Sign-In Secrets and the Shared Store It Offers.
@@ -245,13 +321,14 @@ pub fn plugin() -> Result<Plugin> {
         ..PageSection::new("Shared Store")
     };
     let reporting = PageSection {
-        description: "The mirrored database Power BI reads, where Dokime lands a table row for every execution this machine runs.".into(),
-        settings: vec![TABLES_URL.into()],
+        description: "The mirrored database Power BI reads, where Dokime lands a table row for every execution this machine runs, and the semantic model generated over it.".into(),
+        settings: vec![TABLES_URL.into(), MODEL.into()],
+        status: Some(Arc::new(Reporting(fabric.clone()))),
         ..PageSection::new("Power BI")
     };
     let account = PageSection {
         description: "Sign in with your work account, or save an app secret on an unattended lab machine.".into(),
-        settings: vec![TENANT.into(), CLIENT_ID.into(), AUTHORITY.into()],
+        settings: vec![TENANT.into(), CLIENT_ID.into(), AUTHORITY.into(), FABRIC_API.into()],
         secrets: vec![CLIENT_SECRET.into()],
         actions: vec![
             button("Sign In", "Sign in with your work account in the browser.", Press::Browser),
@@ -276,6 +353,12 @@ pub fn plugin() -> Result<Plugin> {
                 "OneLake URL of the landing zone of a mirrored database, such as https://onelake.dfs.fabric.microsoft.com/<workspace>/<database>.MountedRelationalDatabase/Files/LandingZone. Leave it empty to publish no tables.",
                 "",
             ),
+            setting(
+                MODEL,
+                "Power BI Model",
+                "Name of the semantic model Dokime generates over the tables, in the mirrored database's workspace. Leave it empty to publish no model.",
+                "Dokime",
+            ),
             setting(TENANT, "Tenant", "Microsoft Entra tenant ID or domain of the organization that owns the Fabric workspace.", ""),
             setting(CLIENT_ID, "App ID", "Application (client) ID of the Entra app registration Dokime signs in with.", ""),
             setting(
@@ -283,6 +366,12 @@ pub fn plugin() -> Result<Plugin> {
                 "Sign-In Endpoint",
                 "Microsoft Entra sign-in endpoint; change it only for a national cloud.",
                 "https://login.microsoftonline.com",
+            ),
+            setting(
+                FABRIC_API,
+                "Fabric API Endpoint",
+                "Microsoft Fabric REST endpoint the semantic model is published through; change it only for a national cloud.",
+                "https://api.fabric.microsoft.com",
             ),
         ],
         secrets: vec![
