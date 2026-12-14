@@ -241,9 +241,10 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
             unsigned(row, 0)
         })
         .map_err(db)?;
+    // Every Snapshot Close Reclaims, So Each Lookup Starts From the Small Pending-Deletion Tables and Never Scans Rows or Sample Ranges.
     let tx = state.connection.transaction().map_err(db)?;
     tx.execute_batch("CREATE TEMP TABLE reclaim_rows(position INTEGER PRIMARY KEY);
-        INSERT INTO reclaim_rows SELECT r.position FROM storage_rows r JOIN storage_row_deletions d USING(position)
+        INSERT INTO reclaim_rows SELECT r.position FROM storage_row_deletions d CROSS JOIN storage_rows r ON r.position=d.position
         WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.position>=r.position AND c.position<d.deleted_at AND (c.scope IS NULL OR c.scope=r.scope));").map_err(db)?;
     // Only the Spans Freed Now Can Leave a Chunk Unreferenced, So Reads Releasing Snapshots Never Sweep Every Chunk.
     let mut freed = {
@@ -266,7 +267,7 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
         let mut query = tx
             .prepare(
                 "DELETE FROM storage_sample_ranges WHERE first IN(SELECT r.first FROM storage_scope_deletions d
-                JOIN storage_sample_streams s ON s.scope=d.scope JOIN storage_sample_ranges r ON r.stream=s.id AND r.last<d.position
+                CROSS JOIN storage_sample_streams s ON s.scope=d.scope CROSS JOIN storage_sample_ranges r ON r.stream=s.id AND r.first<d.position AND r.last<d.position
                 WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c
                 WHERE c.position>=r.first AND c.position<d.position AND (c.scope IS NULL OR c.scope=s.scope)))
                 RETURNING stream,first,last",
