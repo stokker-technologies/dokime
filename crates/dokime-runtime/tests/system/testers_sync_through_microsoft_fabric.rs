@@ -123,7 +123,8 @@ async fn press(host: &Host, plugin: &str, label: &str) -> Result<dokime_protocol
 /// The Account Section's Status Line.
 async fn account(host: &Host, plugin: &str) -> Result<(String, bool), Box<dyn Error>> {
     let page = host.plugin_page(plugin).await?;
-    let status = page.statuses.into_iter().find(|status| !status.summary.is_empty()).ok_or("Read Fabric Page: Report the Sign-In")?;
+    // The Account Section Comes Last on the Page.
+    let status = page.statuses.into_iter().rev().find(|status| !status.summary.is_empty()).ok_or("Read Fabric Page: Report the Sign-In")?;
     Ok((status.summary, status.attention))
 }
 
@@ -162,6 +163,7 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                     ("tenant".to_owned(), text("contoso.com")),
                     ("client_id".to_owned(), text("dokime")),
                     ("authority".to_owned(), text(&origin)),
+                    ("fabric_api".to_owned(), text(&origin)),
                 ]);
                 host.set_plugin_settings(&entry, values).await?;
                 let (summary, attention) = account(host, &entry).await?;
@@ -239,11 +241,16 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
             // The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File
 
             step("The Lakehouse Holds the Bench's Archive and Ledger, and No Half-Written File");
+            // The Bench Writes Its Ledger and Model Once Its Archive Is Shared, Which the Desk May Already Have Imported
+            eventually("The Bench Shares Its Ledger", || async {
+                let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                Ok(lake.files.keys().any(|name| name.starts_with(FOLDER) && name.ends_with("/ledger.binpb")))
+            })
+            .await?;
             {
                 let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
                 let names = lake.files.keys().filter(|name| name.starts_with(FOLDER)).cloned().collect::<Vec<_>>();
                 assert!(names.iter().any(|name| name.ends_with(&format!("/executions/{execution}.zip"))), "{names:?}");
-                assert!(names.iter().any(|name| name.ends_with("/ledger.binpb")), "{names:?}");
                 assert!(!names.iter().any(|name| name.ends_with(".partial")), "{names:?}");
             }
 
@@ -281,6 +288,22 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                     "each stream lands as its own table"
                 );
                 assert!(!lake.files.keys().any(|name| name.contains("/Files/_dokime/")), "staged files move into their table");
+
+                // The Semantic Model Over Those Tables Reads Each Directly From OneLake and Relates It to Its Execution
+                let model = lake.models.values().find(|model| model.name == "Dokime").ok_or("Publish the Power BI Model")?;
+                assert_eq!(model.workspace, "Testing");
+                let definition = &model.definition["model"];
+                let tables = definition["tables"].as_array().ok_or("List the Model's Tables")?;
+                let names = tables.iter().filter_map(|table| table["name"].as_str()).collect::<Vec<_>>();
+                for table in ["executions", "cycles", "steps", "parameters", "criteria", "stream_execution_reading"] {
+                    assert!(names.contains(&table), "the model holds {table}: {names:?}");
+                }
+                assert!(tables.iter().all(|table| table["partitions"][0]["mode"] == "directLake"), "every table reads from OneLake");
+                let source = definition["expressions"][0]["expression"][1].as_str().unwrap_or_default();
+                assert!(source.contains(&format!("{origin}/Testing/Results.MountedRelationalDatabase\"")), "{source}");
+                let relationships = definition["relationships"].as_array().ok_or("Relate the Model's Tables")?;
+                assert!(relationships.iter().any(|r| r["fromTable"] == "criteria" && r["toTable"] == "executions"));
+                assert!(relationships.iter().any(|r| r["fromTable"] == "executions" && r["toTable"] == "cycles"));
             }
 
             // An Edit at the Desk Reaches the Bench Through the Lakehouse
