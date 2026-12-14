@@ -21,7 +21,7 @@ pub mod transport;
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -66,6 +66,17 @@ pub struct Shared {
     clock: Mutex<u64>,
     /// The Digest of the Ledger Last Published, and the Length and Time of Each Remote Ledger Fully Taken.
     ledgers: Mutex<Ledgers>,
+    /// Executions and Cycles Testers Changed Since Their Rows Were Last Published.
+    edited: Mutex<Edited>,
+}
+
+/// Rows to Publish Again; Until the First Round Publishes Them, Every Row Counts, So an Edit Made Before a Restart
+/// Still Lands.
+#[derive(Default)]
+struct Edited {
+    settled: bool,
+    executions: BTreeSet<String>,
+    cycles: BTreeSet<String>,
 }
 
 /// What the Service Remembers About Ledger Files Between Rounds, So Unchanged Files Are Neither Sent Nor Read Again.
@@ -128,6 +139,32 @@ impl Shared {
         if let Ok(mut ledgers) = self.ledgers.lock() {
             ledgers.seen.insert(path.into(), seen);
         }
+    }
+
+    /// Note the Row a Ledger Field Belongs To, So the Next Round Publishes It Again.
+    fn edited(&self, key: &str) {
+        let Ok(mut edited) = self.edited.lock() else {
+            return;
+        };
+        match key.split('/').collect::<Vec<_>>().as_slice() {
+            ["execution", execution, "label" | "archived"] => edited.executions.insert((*execution).into()),
+            ["cycle", cycle] | ["cycle", cycle, "label" | "archived"] => edited.cycles.insert((*cycle).into()),
+            _ => false,
+        };
+    }
+
+    /// The Rows Waiting to Be Published, Leaving None Behind.
+    fn take_edited(&self) -> Edited {
+        let mut edited = self.edited.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::mem::replace(&mut *edited, Edited { settled: true, ..Edited::default() })
+    }
+
+    /// Put Back Rows a Failed Round Did Not Publish.
+    fn restore_edited(&self, failed: Edited) {
+        let mut edited = self.edited.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        edited.settled &= failed.settled;
+        edited.executions.extend(failed.executions);
+        edited.cycles.extend(failed.cycles);
     }
 
     fn update(&self, context: &Context, change: impl FnOnce(&mut SyncStatus)) {
@@ -265,7 +302,29 @@ async fn round(context: &Context, plugin: &str) -> Result<()> {
     }
     // Records Come After Executions, So a Label Set on an Execution Just Imported Lands on It This Round.
     ledger::exchange(context, &transport, &own, &files).await?;
+    let edited = context.sync.take_edited();
+    if let Err(error) = republish(context, &transport, &edited).await {
+        context.sync.restore_edited(edited);
+        return Err(error);
+    }
     Ok(())
+}
+
+/// Publish Again the Rows of This Host's Own Executions, and of Cycles, That Testers Changed Since They Were Sealed.
+/// Another Host's Execution Is Left to the Host That Ran It, Which Takes the Same Edit Through the Ledger.
+async fn republish(context: &Context, transport: &Transport, edited: &Edited) -> Result<()> {
+    let own = context.host.store().sealed_executions()?.into_iter().filter(|(_, imported)| !imported).map(|(execution, _)| execution);
+    let (executions, cycles) = if edited.settled {
+        let executions = own.filter(|execution| edited.executions.contains(execution)).collect::<Vec<_>>();
+        (executions, edited.cycles.iter().cloned().collect::<Vec<_>>())
+    } else {
+        let cycles = crate::host::cycles::stored::list(context).await?.into_iter().map(|cycle| cycle.cycle_id).collect();
+        (own.collect(), cycles)
+    };
+    if executions.is_empty() && cycles.is_empty() {
+        return Ok(());
+    }
+    tables::republish(context, transport, &executions, &cycles).await
 }
 
 /// The Execution an Archive Path Under a Host's Folder Names, When It Is One.
