@@ -125,7 +125,8 @@ fn hosts_sync_sealed_executions_and_shared_records_through_a_shared_store() -> R
             // An Import Is Never Shared Again, and Each Host Writes Only Its Own Folder
             tokio::time::sleep(Duration::from_millis(2500)).await;
             assert_eq!((desk.sync_status()?.pushed, bench.sync_status()?.pushed), (1, 1), "each host shares only its own run");
-            assert_eq!(desk.sync_status()?.state, SyncState::Idle as i32);
+            // A Round May Be Running at Any Moment; Between Rounds the Desk Rests Idle, Never Failed
+            eventually(|| async { Ok(desk.sync_status()?.state == SyncState::Idle as i32) }).await?;
             let folders = std::fs::read_dir(shared.path())?.map(|entry| entry.map(|entry| entry.path())).collect::<Result<Vec<_>, _>>()?;
             assert_eq!(folders.len(), 2, "one folder per host");
             for (ran, other) in [(&execution, &own), (&own, &execution)] {
