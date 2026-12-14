@@ -28,7 +28,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 // Local Imports
-use dokime_protocol::host::{CycleWritable, SyncSettings, WorkstationSettings};
+use dokime_protocol::host::{CycleWritable, ExecutionWritable, SyncSettings, WorkstationSettings};
 use dokime_runtime::{Host, PluginProcess};
 use dokime_storage::ExecutionState;
 use plugin_fabric_standin::Lake;
@@ -344,6 +344,25 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 Ok(bench.cycle(&cycle_id).await?.value.unwrap_or_default().label == renamed.label)
             })
             .await?;
+
+            // Edits Made After the Seal Reach Power BI, Including on an Execution Another Tester Ran
+
+            step("Edits Made After the Seal Reach Power BI, Including on an Execution Another Tester Ran");
+            let relabelled = ExecutionWritable {
+                label: "Retested at the Desk".into(),
+                ..desk.execution_detail(&execution).await?.value.unwrap_or_default()
+            };
+            desk.edit_execution(&execution, relabelled).await?;
+            for (table, label) in [("executions", "Retested at the Desk"), ("cycles", renamed.label.as_str())] {
+                eventually("Republish the Edited Rows", || async {
+                    let lake = lake.lock().map_err(|_| "Read the Stand-In")?;
+                    Ok(lake.files.iter().any(|(name, file)| {
+                        name.starts_with(&format!("{ZONE}/{table}/edit-"))
+                            && file.visible.windows(label.len()).any(|window| window == label.as_bytes())
+                    }))
+                })
+                .await?;
+            }
 
             // Signing Out Stops the Desk Reaching the Lakehouse and Says So
 

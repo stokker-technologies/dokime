@@ -105,6 +105,17 @@ impl Table {
         }
     }
 
+    /// The Rows as One Publication Under `name`, or None When the Table Has None.
+    fn part(self, name: String) -> Result<Option<Part>> {
+        let (table, keys) = (self.name, self.keys);
+        Ok(self.finish()?.map(|data| Part {
+            table: table.into(),
+            keys: keys.iter().map(|key| (*key).to_owned()).collect(),
+            name,
+            data,
+        }))
+    }
+
     /// The Rows as One Arrow IPC Stream, or None When the Table Has None.
     fn finish(mut self) -> Result<Option<Vec<u8>>> {
         let columns = self
@@ -187,85 +198,42 @@ pub async fn publish(context: &Context, transport: &Transport, execution: &str) 
     Ok(())
 }
 
+/// Publish the Executions and Cycles Rows Again After Testers Changed Them Since They Were Sealed, Such as a Label
+/// or Archiving, Here or on Another Host. Each Row Lands as an Upsert, So Power BI Shows the Merged Value.
+pub async fn republish(context: &Context, transport: &Transport, executions: &[String], cycles: &[String]) -> Result<()> {
+    if !transport.publishes() {
+        return Ok(());
+    }
+    let mut rows = executions_table();
+    for execution in executions {
+        execution_row(context, &mut rows, execution).await?;
+    }
+    let mut cycle_rows = cycles_table();
+    for cycle in cycles {
+        match cycle_row(context, &mut cycle_rows, cycle).await {
+            Err(Error::NotFound(_)) => {}
+            outcome => outcome?,
+        }
+    }
+    // Every Publication Takes a New Name, So the Landing Zone Takes It as the Newest Change of Those Rows.
+    let edit = uuid::Uuid::now_v7();
+    for table in [rows, cycle_rows] {
+        let name = format!("edit-{edit}-{}", table.name);
+        if let Some(part) = table.part(name)? {
+            transport.publish(&part.table, part.keys, part.data, &part.name).await?;
+        }
+    }
+    Ok(())
+}
+
 /* === Private Functions === */
 
 /// Every Table's Rows for One Execution, Each With Its Name and Key Columns.
 async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
-    let text = |value: &str| Cell::Text(Some(value.to_owned()).filter(|value| !value.is_empty()));
-    let time = |at: Option<Timestamp>| Cell::Time(at.map(|at| at.seconds * 1_000_000 + i64::from(at.nanos) / 1_000));
-    let stamp = || DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()));
-    let read = crate::host::executions::get::handle(
-        context,
-        ExecutionsGetRequest {
-            name: execution.into(),
-            ..Default::default()
-        },
-    )
-    .await?;
-    let detail = read.execution.ok_or_else(|| Error::Invalid("Publish Tables: Read the Execution".into()))?;
-    let summary = detail.summary.clone().unwrap_or_default();
-    let (outcome, reason) = outcome(detail.outcome.as_ref().or(summary.outcome.as_ref()));
-
-    let mut executions = Table::new(
-        "executions",
-        &["execution_id"],
-        &[
-            ("execution_id", DataType::Utf8),
-            ("cycle_id", DataType::Utf8),
-            ("case_id", DataType::Utf8),
-            ("label", DataType::Utf8),
-            ("suite", DataType::Utf8),
-            ("template", DataType::Utf8),
-            ("operator", DataType::Utf8),
-            ("machine", DataType::Utf8),
-            ("outcome", DataType::Utf8),
-            ("outcome_reason", DataType::Utf8),
-            ("started_at", stamp()),
-            ("finished_at", stamp()),
-            ("step_count", DataType::Int64),
-            ("archived", DataType::Boolean),
-            ("seal", DataType::Utf8),
-        ],
-    );
-    let label = read.value.as_ref().map(|value| value.label.clone()).unwrap_or_default();
-    executions.push(vec![
-        text(execution),
-        text(&detail.cycle_id),
-        text(&summary.case_id),
-        text(&label),
-        text(&detail.admitted_suite.as_ref().map(|suite| suite.label.clone()).unwrap_or_default()),
-        text(&detail.admitted_template.as_ref().map(|template| template.label.clone()).unwrap_or_default()),
-        text(&summary.operator),
-        text(&summary.machine),
-        text(&outcome),
-        text(&reason),
-        time(detail.started_at),
-        time(detail.finished_at),
-        count(detail.step_count),
-        Cell::Flag(Some(summary.archived)),
-        text(&detail.seal.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
-    ]);
-
-    let mut cycles = Table::new(
-        "cycles",
-        &["cycle_id"],
-        &[("cycle_id", DataType::Utf8), ("label", DataType::Utf8), ("created_at", stamp()), ("archived", DataType::Boolean)],
-    );
-    let cycle = crate::host::cycles::get::handle(
-        context,
-        CyclesGetRequest {
-            name: detail.cycle_id.clone(),
-            ..Default::default()
-        },
-    )
-    .await?;
-    let value = cycle.value.unwrap_or_default();
-    cycles.push(vec![
-        text(&detail.cycle_id),
-        text(&value.label),
-        time(cycle.cycle.and_then(|cycle| cycle.created_at)),
-        Cell::Flag(Some(value.archived)),
-    ]);
+    let mut executions = executions_table();
+    let cycle = execution_row(context, &mut executions, execution).await?;
+    let mut cycles = cycles_table();
+    cycle_row(context, &mut cycles, &cycle).await?;
 
     let mut steps = Table::new(
         "steps",
@@ -372,18 +340,103 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
 
     let mut parts = Vec::new();
     for table in [executions, cycles, steps, parameters, criteria, reports] {
-        let (name, keys) = (table.name, table.keys);
-        if let Some(data) = table.finish()? {
-            let keys = keys.iter().map(|key| (*key).to_owned()).collect();
-            parts.push(Part {
-                table: name.into(),
-                keys,
-                name: format!("{execution}-{name}"),
-                data,
-            });
-        }
+        let name = format!("{execution}-{}", table.name);
+        parts.extend(table.part(name)?);
     }
     Ok(parts)
+}
+
+/// The Executions Table, Empty.
+fn executions_table() -> Table {
+    Table::new(
+        "executions",
+        &["execution_id"],
+        &[
+            ("execution_id", DataType::Utf8),
+            ("cycle_id", DataType::Utf8),
+            ("case_id", DataType::Utf8),
+            ("label", DataType::Utf8),
+            ("suite", DataType::Utf8),
+            ("template", DataType::Utf8),
+            ("operator", DataType::Utf8),
+            ("machine", DataType::Utf8),
+            ("outcome", DataType::Utf8),
+            ("outcome_reason", DataType::Utf8),
+            ("started_at", stamp()),
+            ("finished_at", stamp()),
+            ("step_count", DataType::Int64),
+            ("archived", DataType::Boolean),
+            ("seal", DataType::Utf8),
+        ],
+    )
+}
+
+/// The Cycles Table, Empty.
+fn cycles_table() -> Table {
+    Table::new(
+        "cycles",
+        &["cycle_id"],
+        &[("cycle_id", DataType::Utf8), ("label", DataType::Utf8), ("created_at", stamp()), ("archived", DataType::Boolean)],
+    )
+}
+
+/// Add an Execution's Row as It Reads Now, Returning the Cycle It Ran In.
+async fn execution_row(context: &Context, executions: &mut Table, execution: &str) -> Result<String> {
+    let read = crate::host::executions::get::handle(
+        context,
+        ExecutionsGetRequest {
+            name: execution.into(),
+            ..Default::default()
+        },
+    )
+    .await?;
+    let detail = read.execution.ok_or_else(|| Error::Invalid("Publish Tables: Read the Execution".into()))?;
+    let summary = detail.summary.clone().unwrap_or_default();
+    let (outcome, reason) = outcome(detail.outcome.as_ref().or(summary.outcome.as_ref()));
+    let label = read.value.as_ref().map(|value| value.label.clone()).unwrap_or_default();
+    executions.push(vec![
+        text(execution),
+        text(&detail.cycle_id),
+        text(&summary.case_id),
+        text(&label),
+        text(&detail.admitted_suite.as_ref().map(|suite| suite.label.clone()).unwrap_or_default()),
+        text(&detail.admitted_template.as_ref().map(|template| template.label.clone()).unwrap_or_default()),
+        text(&summary.operator),
+        text(&summary.machine),
+        text(&outcome),
+        text(&reason),
+        time(detail.started_at),
+        time(detail.finished_at),
+        count(detail.step_count),
+        Cell::Flag(Some(summary.archived)),
+        text(&detail.seal.iter().map(|byte| format!("{byte:02x}")).collect::<String>()),
+    ]);
+    Ok(detail.cycle_id)
+}
+
+/// Add a Cycle's Row as It Reads Now.
+async fn cycle_row(context: &Context, cycles: &mut Table, cycle: &str) -> Result<()> {
+    let read = crate::host::cycles::get::handle(context, CyclesGetRequest { name: cycle.into(), ..Default::default() }).await?;
+    let value = read.value.unwrap_or_default();
+    cycles.push(vec![
+        text(cycle),
+        text(&value.label),
+        time(read.cycle.and_then(|cycle| cycle.created_at)),
+        Cell::Flag(Some(value.archived)),
+    ]);
+    Ok(())
+}
+
+fn text(value: &str) -> Cell {
+    Cell::Text(Some(value.to_owned()).filter(|value| !value.is_empty()))
+}
+
+fn time(at: Option<Timestamp>) -> Cell {
+    Cell::Time(at.map(|at| at.seconds * 1_000_000 + i64::from(at.nanos) / 1_000))
+}
+
+fn stamp() -> DataType {
+    DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
 }
 
 /// One Table per Record Type and per Stream, Published in Parts of About `budget` Bytes.

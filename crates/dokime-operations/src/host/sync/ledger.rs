@@ -220,6 +220,7 @@ pub async fn record(context: &Context, changes: impl IntoIterator<Item = Change>
                 written => break written?,
             }
         }
+        context.sync.edited(&change.key);
     }
     context.sync.wake();
     Ok(())
@@ -293,6 +294,7 @@ pub async fn exchange(context: &Context, transport: &Transport, own: &str, files
                 Applied::Stale => {}
                 Applied::Done => {
                     exchanged.merged += 1;
+                    context.sync.edited(&remote.key);
                     local.insert(remote.key.clone(), remote);
                 }
             }
