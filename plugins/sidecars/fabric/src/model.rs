@@ -57,6 +57,12 @@ pub struct Landed {
     pub columns: Vec<(String, &'static str)>,
 }
 
+/// Where Reporting Items Are Published: the Landing Zone's Workspace ID and Its Mirrored Database's OneLake URL.
+pub struct Place {
+    pub workspace: String,
+    pub item: String,
+}
+
 /// The Fabric REST API, Called as One Signed-In Account.
 pub struct Api<'a> {
     pub http: &'a reqwest::Client,
@@ -89,8 +95,8 @@ struct Item {
 /* === Implementations === */
 
 impl Api<'_> {
-    /// Create the Semantic Model Named `name` in the Landing Zone's Workspace, or Replace Its Definition.
-    pub async fn publish(&self, zone: &Location, name: &str, tables: &[Landed]) -> Result<()> {
+    /// The Workspace and Mirrored Database the Landing Zone Lies In, as IDs.
+    pub async fn place(&self, zone: &Location) -> Result<Place> {
         let (onelake, workspace, item) = zone.item();
         let workspace = match guid(workspace) {
             true => workspace.to_owned(),
@@ -104,19 +110,31 @@ impl Api<'_> {
                 .await?
                 .ok_or_else(|| missing("Mirrored Database", database))?,
         };
-        let parts = parts(&definition(tables, &format!("{onelake}/{workspace}/{database}")));
-        let models = format!("v1/workspaces/{workspace}/semanticModels");
-        match self.find(&models, name).await? {
-            Some(model) => self.send(Method::POST, &format!("{models}/{model}/updateDefinition"), json!({ "definition": parts })).await,
-            None => {
-                let body = json!({
-                    "displayName": name,
-                    "description": "Dokime test results, generated from the tables testers publish.",
-                    "definition": parts,
-                });
-                self.send(Method::POST, &models, body).await
-            }
+        Ok(Place {
+            item: format!("{onelake}/{workspace}/{database}"),
+            workspace,
+        })
+    }
+
+    /// Create the Semantic Model Named `name` Over `tables`, or Replace Its Definition; Its ID.
+    pub async fn model(&self, place: &Place, name: &str, tables: &[Landed]) -> Result<String> {
+        let description = "Dokime test results, generated from the tables testers publish.";
+        self.item(place, "semanticModels", name, description, parts(&definition(tables, &place.item))).await
+    }
+
+    /// Create the Report Named `name` From Its Definition Parts, or Replace Its Definition; Its ID.
+    pub async fn report(&self, place: &Place, name: &str, parts: Value) -> Result<String> {
+        self.item(place, "reports", name, "A Dokime document, drawn over the Dokime semantic model.", parts).await
+    }
+
+    async fn item(&self, place: &Place, kind: &str, name: &str, description: &str, parts: Value) -> Result<String> {
+        let items = format!("v1/workspaces/{}/{kind}", place.workspace);
+        if let Some(item) = self.find(&items, name).await? {
+            self.send(Method::POST, &format!("{items}/{item}/updateDefinition"), json!({ "definition": parts })).await?;
+            return Ok(item);
         }
+        self.send(Method::POST, &items, json!({ "displayName": name, "description": description, "definition": parts })).await?;
+        self.find(&items, name).await?.ok_or_else(|| missing(kind, name))
     }
 
     /// The ID of the Item Named `name` That `path` Lists, Across Pages.

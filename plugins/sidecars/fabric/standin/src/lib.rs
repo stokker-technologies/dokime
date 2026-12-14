@@ -54,20 +54,22 @@ pub struct Lake {
     pub polls: usize,
     /// Where Visible Files Are Also Kept on Disk, So They Outlive a Restart.
     pub root: Option<PathBuf>,
-    /// Each Semantic Model Published Through the Fabric API, by ID.
-    pub models: BTreeMap<String, Model>,
+    /// Each Semantic Model and Report Published Through the Fabric API, by ID.
+    pub items: BTreeMap<String, Item>,
     codes: BTreeMap<String, Code>,
     devices: BTreeMap<String, Device>,
     refresh: BTreeMap<String, String>,
     counter: u64,
 }
 
-/// A Semantic Model: Its Workspace, Name, TMSL Definition and How Many Times It Was Published.
+/// A Semantic Model or Report: Its Kind, Workspace and Name, Each Definition Part by Path, and How Many Times It Was
+/// Published.
 #[derive(Clone, Debug)]
-pub struct Model {
+pub struct Item {
+    pub kind: String,
     pub workspace: String,
     pub name: String,
-    pub definition: serde_json::Value,
+    pub parts: BTreeMap<String, serde_json::Value>,
     pub publications: usize,
 }
 
@@ -333,7 +335,7 @@ fn answer(lake: &Mutex<Lake>, request: Request) -> Response {
     onelake(&mut lake, &request)
 }
 
-/// The Fabric REST Calls the Plugin Makes: Workspaces, Mirrored Databases and Semantic Models, Each Item Named by Its
+/// The Fabric REST Calls the Plugin Makes: Workspaces, Mirrored Databases, Semantic Models and Reports, Each Named by Its
 /// Folder in the Lake; Every Change Runs as a Long-Running Operation That Is Already Done.
 fn fabric(lake: &mut Lake, request: &Request, origin: &str, path: &str) -> Response {
     let bearer = request.headers.get("authorization").and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default();
@@ -360,41 +362,44 @@ fn fabric(lake: &mut Lake, request: &Request, origin: &str, path: &str) -> Respo
                 .collect::<BTreeSet<_>>();
             listed(databases.into_iter().collect())
         }
-        ("GET", ["workspaces", workspace, "semanticModels"]) => listed(
-            lake.models
+        ("GET", ["workspaces", workspace, kind @ ("semanticModels" | "reports")]) => listed(
+            lake.items
                 .iter()
-                .filter(|(_, model)| model.workspace == *workspace)
-                .map(|(id, model)| (id.clone(), model.name.clone()))
+                .filter(|(_, item)| item.workspace == *workspace && item.kind == *kind)
+                .map(|(id, item)| (id.clone(), item.name.clone()))
                 .collect(),
         ),
-        ("POST", ["workspaces", workspace, "semanticModels", rest @ ..]) => {
+        ("POST", ["workspaces", workspace, kind @ ("semanticModels" | "reports"), rest @ ..]) => {
             let body = serde_json::from_slice::<serde_json::Value>(&request.body).unwrap_or_default();
-            let definition = body["definition"]["parts"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|part| part["path"] == "model.bim")
-                .and_then(|part| BASE64.decode(part["payload"].as_str()?).ok())
-                .and_then(|bim| serde_json::from_slice::<serde_json::Value>(&bim).ok());
-            let Some(definition) = definition else { return text("400 Bad Request", "InvalidDefinition") };
+            let mut parts = BTreeMap::new();
+            for part in body["definition"]["parts"].as_array().into_iter().flatten() {
+                let decoded = part["payload"].as_str().and_then(|payload| BASE64.decode(payload).ok());
+                let Some(value) = decoded.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok()) else {
+                    return text("400 Bad Request", "InvalidDefinitionPart");
+                };
+                parts.insert(part["path"].as_str().unwrap_or_default().to_owned(), value);
+            }
+            let required = if *kind == "reports" { "definition.pbir" } else { "model.bim" };
+            if !parts.contains_key(required) {
+                return text("400 Bad Request", "InvalidDefinition");
+            }
             match rest {
                 [] => {
-                    let id = lake.next("model");
+                    let id = lake.next(kind);
                     let name = body["displayName"].as_str().unwrap_or_default().to_owned();
-                    lake.models.insert(
-                        id,
-                        Model {
-                            workspace: (*workspace).into(),
-                            name,
-                            definition,
-                            publications: 1,
-                        },
-                    );
+                    let item = Item {
+                        kind: (*kind).into(),
+                        workspace: (*workspace).into(),
+                        name,
+                        parts,
+                        publications: 1,
+                    };
+                    lake.items.insert(id, item);
                 }
                 [id, "updateDefinition"] => {
-                    let Some(model) = lake.models.get_mut(*id) else { return Response::empty("404 Not Found") };
-                    model.definition = definition;
-                    model.publications += 1;
+                    let Some(item) = lake.items.get_mut(*id) else { return Response::empty("404 Not Found") };
+                    item.parts = parts;
+                    item.publications += 1;
                 }
                 _ => return Response::empty("404 Not Found"),
             }

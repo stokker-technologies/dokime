@@ -287,12 +287,17 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                     lake.files.get(&stream).is_some_and(|file| file.visible.starts_with(b"PAR1")),
                     "each stream lands as its own table"
                 );
-                assert!(!lake.files.keys().any(|name| name.contains("/Files/_dokime/")), "staged files move into their table");
+                let staged = |name: &String| name.contains("/Files/_dokime/") && name.ends_with(".parquet");
+                assert!(!lake.files.keys().any(staged), "staged files move into their table");
 
                 // The Semantic Model Over Those Tables Reads Each Directly From OneLake and Relates It to Its Execution
-                let model = lake.models.values().find(|model| model.name == "Dokime").ok_or("Publish the Power BI Model")?;
+                let model = lake
+                    .items
+                    .values()
+                    .find(|item| item.kind == "semanticModels" && item.name == "Dokime")
+                    .ok_or("Publish the Power BI Model")?;
                 assert_eq!(model.workspace, "Testing");
-                let definition = &model.definition["model"];
+                let definition = &model.parts["model.bim"]["model"];
                 let tables = definition["tables"].as_array().ok_or("List the Model's Tables")?;
                 let names = tables.iter().filter_map(|table| table["name"].as_str()).collect::<Vec<_>>();
                 for table in ["executions", "cycles", "steps", "parameters", "criteria", "stream_execution_reading"] {
@@ -304,6 +309,22 @@ fn testers_sign_in_to_microsoft_fabric_and_sync_through_one_lakehouse() -> Resul
                 let relationships = definition["relationships"].as_array().ok_or("Relate the Model's Tables")?;
                 assert!(relationships.iter().any(|r| r["fromTable"] == "criteria" && r["toTable"] == "executions"));
                 assert!(relationships.iter().any(|r| r["fromTable"] == "executions" && r["toTable"] == "cycles"));
+                assert!(!names.contains(&"reports"), "document layouts are no table to report on");
+
+                // The Template's Document Draws as a Report Over That Model: Its Section a Page, Its Time Series a Line Chart
+                let model_id = lake.items.iter().find(|(_, item)| item.name == "Dokime").map(|(id, _)| id.clone()).unwrap_or_default();
+                let report =
+                    lake.items.values().find(|item| item.kind == "reports" && item.name == "Execution Report").ok_or("Draw the Report")?;
+                let binding = &report.parts["definition.pbir"]["datasetReference"]["byConnection"]["connectionString"];
+                assert_eq!(binding.as_str(), Some(format!("semanticmodelid={model_id}").as_str()));
+                assert_eq!(report.parts["definition/pages/page0/page.json"]["displayName"], "Measurements");
+                let charts = report
+                    .parts
+                    .iter()
+                    .filter(|(path, _)| path.ends_with("visual.json"))
+                    .map(|(_, visual)| visual["visual"]["visualType"].clone())
+                    .collect::<Vec<_>>();
+                assert!(charts.contains(&serde_json::json!("slicer")) && charts.contains(&serde_json::json!("lineChart")), "{charts:?}");
             }
 
             // An Edit at the Desk Reaches the Bench Through the Lakehouse

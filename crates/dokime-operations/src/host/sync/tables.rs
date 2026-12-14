@@ -32,6 +32,7 @@ use prost::Message;
 use prost_types::Timestamp;
 
 // Local Imports
+use super::layouts::{layouts, table_name};
 use super::transport::Transport;
 use crate::host::{Context, execution_state};
 use crate::{Error, Result};
@@ -362,8 +363,15 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
         }
     }
 
+    // Each Document's Layout, for a Store That Draws Reports to Lay Them Out Over These Tables.
+    let mut reports =
+        Table::new("reports", &["report_id"], &[("report_id", DataType::Utf8), ("label", DataType::Utf8), ("layout", DataType::Utf8)]);
+    for layout in layouts(&cut)? {
+        reports.push(vec![text(&layout.identifier), text(&layout.label), text(&layout.layout.to_string())]);
+    }
+
     let mut parts = Vec::new();
-    for table in [executions, cycles, steps, parameters, criteria] {
+    for table in [executions, cycles, steps, parameters, criteria, reports] {
         let (name, keys) = (table.name, table.keys);
         if let Some(data) = table.finish()? {
             let keys = keys.iter().map(|key| (*key).to_owned()).collect();
@@ -387,9 +395,9 @@ fn sources(store: &Store, execution: &str, budget: usize) -> Result<Vec<Part>> {
     let streams = store.stream_names(execution)?.into_iter().map(|stream| (false, stream));
     for (record, source) in records.chain(streams) {
         let (table, key) = if record {
-            (format!("record_{}", column_name(&source)), "position")
+            (format!("record_{}", table_name(&source)), "position")
         } else {
-            (format!("stream_{}", column_name(&source)), "sequence")
+            (format!("stream_{}", table_name(&source)), "sequence")
         };
         let mut pending = Vec::new();
         let mut size = 0;
@@ -498,11 +506,6 @@ fn scalar_column(column: &ArrayRef) -> Option<ArrayRef> {
         DataType::Timestamp(TimeUnit::Nanosecond, _) => micros::<TimestampNanosecondType>(column, |value| value.div_euclid(1_000)),
         _ => return None,
     })
-}
-
-/// A Record Type or Stream Name as Part of a Table Name: Lowercase Letters, Digits and Underscores.
-fn column_name(source: &str) -> String {
-    source.chars().map(|letter| if letter.is_ascii_alphanumeric() { letter.to_ascii_lowercase() } else { '_' }).collect()
 }
 
 /// Batches of One Schema as One Arrow IPC Stream.
