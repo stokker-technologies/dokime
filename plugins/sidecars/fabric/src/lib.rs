@@ -14,6 +14,7 @@
 pub mod entra;
 pub mod model;
 pub mod onelake;
+pub mod report;
 pub mod signin;
 pub mod tables;
 
@@ -22,7 +23,7 @@ pub mod tables;
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -48,6 +49,10 @@ pub const MODEL: &str = "model_name";
 pub const FABRIC_API: &str = "fabric_api";
 /// The Folder Beside the Landing Zone Where Each Parquet File Is Written Before It Appears in Its Table.
 const STAGING: &str = "_dokime";
+/// Where Each Document's Layout Is Kept, So Any Tester Draws Every Report.
+const LAYOUTS: &str = "_dokime/reports";
+/// The Table Whose Rows Lay Out Each Document.
+const REPORTS: &str = "reports";
 pub const TENANT: &str = "tenant";
 pub const CLIENT_ID: &str = "client_id";
 pub const AUTHORITY: &str = "authority";
@@ -71,8 +76,10 @@ pub struct Fabric {
     described: Mutex<HashSet<String>>,
     /// How the Last Power BI Model Publication Went: What It Holds, None When No Model Is Wanted, or Why It Failed.
     modelled: Mutex<Option<std::result::Result<Option<String>, String>>>,
-    /// A Table Landed That the Model May Not Hold Yet.
+    /// A Table or Layout Landed That the Model and Reports May Not Hold Yet.
     stale: AtomicBool,
+    /// Each Document Layout This Process Already Kept, by Its File.
+    layouts: Mutex<HashMap<String, Vec<u8>>>,
 }
 
 /// A Button on the Plugin's Page.
@@ -114,6 +121,7 @@ impl Fabric {
             described: Mutex::default(),
             modelled: Mutex::default(),
             stale: AtomicBool::new(false),
+            layouts: Mutex::default(),
         })
     }
 
@@ -191,6 +199,7 @@ impl Fabric {
         }
         let (files, zone) = Location::parse(&url)?.parent()?;
         let file = tables::parquet(&data)?;
+        let layouts = if table == REPORTS { report::layouts(&data)? } else { Vec::new() };
         let described = self.described.lock().expect("described tables").contains(table);
         self.at(context, &files, async |folder| {
             if !described {
@@ -199,7 +208,17 @@ impl Fabric {
             // Fabric Reads Every File It Sees in a Table Folder, So a File Appears There Only Once Written Whole.
             let staged = format!("{STAGING}/{name}.parquet");
             folder.write(&staged, 0, file, true).await?;
-            folder.rename(&staged, &format!("{zone}/{table}/{name}.parquet")).await
+            folder.rename(&staged, &format!("{zone}/{table}/{name}.parquet")).await?;
+            for (identifier, layout) in layouts {
+                let path = format!("{LAYOUTS}/{}.json", report::file_name(&identifier));
+                if self.layouts.lock().expect("kept layouts").get(&path) == Some(&layout) {
+                    continue;
+                }
+                folder.write(&path, 0, layout.clone(), true).await?;
+                self.layouts.lock().expect("kept layouts").insert(path, layout);
+                self.stale.store(true, Ordering::Release);
+            }
+            Ok(())
         })
         .await?;
         self.described.lock().expect("described tables").insert(table.into());
@@ -232,15 +251,28 @@ impl Fabric {
         }
         let endpoint = required(context, FABRIC_API, "Enter the Fabric API Endpoint").await?;
         self.at(context, &files, async |folder| {
-            let tables = model::landed(folder, &zone).await?;
+            // The Layouts Themselves Are No Table Anyone Reports On.
+            let tables = model::landed(folder, &zone).await?.into_iter().filter(|table| table.name != REPORTS).collect::<Vec<_>>();
             let api = model::Api {
                 http: folder.http,
                 tokens: folder.tokens,
                 sign_in: folder.sign_in,
                 endpoint: &endpoint,
             };
-            api.publish(&files, &name, &tables).await?;
-            Ok(Some(format!("Power BI model {name} holds {} tables", tables.len())))
+            let place = api.place(&files).await?;
+            let model = api.model(&place, &name, &tables).await?;
+            // Each Document Draws as One Report; Documents Sharing a Label Are Told Apart by Their Template.
+            let layouts = report::kept(folder, LAYOUTS).await?;
+            let mut titles = HashSet::new();
+            for layout in &layouts {
+                let title = if titles.insert(layout.label.clone()) {
+                    layout.label.clone()
+                } else {
+                    format!("{} ({})", layout.label, layout.identifier)
+                };
+                api.report(&place, &title, report::definition(&layout.layout, &tables, &model)).await?;
+            }
+            Ok(Some(format!("Power BI model {name} holds {} tables, drawn in {} reports", tables.len(), layouts.len())))
         })
         .await
     }

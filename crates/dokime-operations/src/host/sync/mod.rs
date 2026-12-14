@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+mod layouts;
 pub mod ledger;
 mod tables;
 pub mod transport;
