@@ -78,13 +78,7 @@ pub(super) fn create(state: &State, at: &StorageCursor) -> Result<BackendSnapsho
     } else {
         meta(&state.connection, "deletion_generation")?
     };
-    let partial: bool = state
-        .connection
-        .query_row("SELECT EXISTS(SELECT 1 FROM storage_compound_ranges WHERE first<=?1 AND last>?1)", [integer(at.sequence)?], |row| {
-            row.get(0)
-        })
-        .map_err(db)?;
-    if partial {
+    if containing(state, at.sequence)?.is_some() {
         return Err(invalid("Create Snapshot: Select a Complete Compound Receipt Frontier"));
     }
     lease(state, at, generation, None)
@@ -169,16 +163,28 @@ pub(super) fn frontier(state: &State, after: &StorageCursor, through: &StorageCu
             available: available as u64,
         });
     }
-    let first: Option<i64> = state
-        .connection
-        .query_row("SELECT first FROM storage_compound_ranges WHERE first<=?1 AND last>?1", [integer(through.sequence)?], |row| row.get(0))
-        .optional()
-        .map_err(db)?;
-    let sequence = first.map_or(through.sequence, |first| first as u64 - 1);
+    let sequence = containing(state, through.sequence)?.map_or(through.sequence, |first| first - 1);
     Ok(StorageCursor { history: state.history.clone(), sequence })
 }
 
 /* === Private Functions === */
+
+/// The First Position of the Compound Receipt Whose Range Holds `sequence` Partway, When One Does.
+///
+/// Ranges never overlap, so only the one starting closest at or before `sequence` can hold it: a keyed lookup, where
+/// filtering on both bounds scanned every range a long run appends.
+fn containing(state: &State, sequence: u64) -> Result<Option<u64>> {
+    let range: Option<(u64, u64)> = state
+        .connection
+        .query_row(
+            "SELECT first,last FROM storage_compound_ranges WHERE first<=?1 ORDER BY first DESC LIMIT 1",
+            [integer(sequence)?],
+            |row| Ok((unsigned(row, 0)?, unsigned(row, 1)?)),
+        )
+        .optional()
+        .map_err(db)?;
+    Ok(range.filter(|(_, last)| *last > sequence).map(|(first, _)| first))
+}
 
 fn lookup(connection: &Connection, table: &str, snapshot: &BackendSnapshot) -> Result<Option<Lease>> {
     let image = connection
