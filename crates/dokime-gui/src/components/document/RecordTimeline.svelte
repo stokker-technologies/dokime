@@ -194,39 +194,42 @@
   </div>
 
   {#if visibleRecords.length}
-    <ol class="grid border-t" data-testid="record-rows" bind:this={rowsElement}>
-      {#if slice.before}
-        <li aria-hidden="true" style:height={`${slice.before}px`}></li>
-      {/if}
-      {#each visibleRecords.slice(slice.first, slice.last) as record, index (record.record_id)}
-        {@const variant = recordLevelVariant(record.level)}
-        <li
-          class={cn("border-b border-l-2 border-b-border/60 last:border-b-0", recordToneRowClass(record.display.tone))}
-          data-window-row={slice.first + index}
-          aria-posinset={slice.first + index + 1}
-          aria-setsize={visibleRecords.length}
-        >
-          <Button
-            variant="plain"
-            size="inline"
-            aria-haspopup="dialog"
-            class="grid w-full grid-cols-[--spacing(24)_--spacing(22)_--spacing(40)_minmax(0,1fr)_auto] items-start gap-x-3 px-3 py-2 text-left font-mono text-xs tabular-nums hover:bg-muted/40"
-            onclick={(event) => openRecord(record, event.currentTarget)}
+    <!-- A Run Can Hold Thousands Of Records, So The Rows Scroll Inside A Bounded Viewport Instead Of Growing The Page. -->
+    <div class="max-h-[min(70vh,--spacing(160))] overflow-y-auto overscroll-contain border-t print:max-h-none print:overflow-visible">
+      <ol class="grid" data-testid="record-rows" bind:this={rowsElement}>
+        {#if slice.before}
+          <li aria-hidden="true" style:height={`${slice.before}px`}></li>
+        {/if}
+        {#each visibleRecords.slice(slice.first, slice.last) as record, index (record.record_id)}
+          {@const variant = recordLevelVariant(record.level)}
+          <li
+            class={cn("border-b border-l-2 border-b-border/60 last:border-b-0", recordToneRowClass(record.display.tone))}
+            data-window-row={slice.first + index}
+            aria-posinset={slice.first + index + 1}
+            aria-setsize={visibleRecords.length}
           >
-            <time class="truncate text-muted-foreground" datetime={record.timestamp}>{recordClockLabel(record.timestamp)}</time>
-            <span data-slot="badge" data-variant={variant} class={cn(badgeVariants({ variant }), "h-4 justify-self-start px-1 text-xs")}>
-              {recordLevelLabel(record.level)}
-            </span>
-            <span class="truncate text-muted-foreground">{record.source}</span>
-            <span class="min-w-0 truncate">{recordLine(record)}</span>
-            <span class="truncate text-muted-foreground">{record.record_type}</span>
-          </Button>
-        </li>
-      {/each}
-      {#if slice.after}
-        <li aria-hidden="true" style:height={`${slice.after}px`}></li>
-      {/if}
-    </ol>
+            <Button
+              variant="plain"
+              size="inline"
+              aria-haspopup="dialog"
+              class="grid w-full grid-cols-[--spacing(24)_--spacing(22)_--spacing(40)_minmax(0,1fr)_auto] items-start gap-x-3 px-3 py-2 text-left font-mono text-xs tabular-nums hover:bg-muted/40"
+              onclick={(event) => openRecord(record, event.currentTarget)}
+            >
+              <time class="truncate text-muted-foreground" datetime={record.timestamp}>{recordClockLabel(record.timestamp)}</time>
+              <span data-slot="badge" data-variant={variant} class={cn(badgeVariants({ variant }), "h-4 justify-self-start px-1 text-xs")}>
+                {recordLevelLabel(record.level)}
+              </span>
+              <span class="truncate text-muted-foreground">{record.source}</span>
+              <span class="min-w-0 truncate">{recordLine(record)}</span>
+              <span class="truncate text-muted-foreground">{record.record_type}</span>
+            </Button>
+          </li>
+        {/each}
+        {#if slice.after}
+          <li aria-hidden="true" style:height={`${slice.after}px`}></li>
+        {/if}
+      </ol>
+    </div>
   {:else}
     <p class="py-6 text-center text-sm text-muted-foreground">
       {live && (query.trim() || recordType !== "all") ? "No records match the current filters." : "No records yet."}
