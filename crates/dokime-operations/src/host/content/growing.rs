@@ -42,6 +42,9 @@ use dokime_storage::{Evidence, ExecutionState, StoredArtifact};
 
 /* === Constants === */
 
+// What Harmos 0.1.34 Says When It Refuses a Writer for Good; It Reports These as Invalid Input Without a Distinct Kind.
+const LOST_WRITER: [&str; 3] = ["expired or fenced", "session unavailable or expired", "production is abandoned"];
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -261,7 +264,17 @@ pub(crate) async fn live(context: &Context, upload: &Upload) -> Result<Upload> {
     let file = transfer::staged(upload)?;
     let response = context.storage::<GetFileProduction>(GetFileProductionRequest { file: Some(file.clone()), at: None }).await?;
     let progress = response.production.ok_or_else(|| Error::NotFound("Read Growing Artifact: Restore Its Live Upload".into()))?;
-    Ok(transfer::progress(file, progress, response.writer_generation, response.accepted_length, response.durable_length))
+    // Storage Reports No Durable Bytes for an Abandoned Production, Yet Serves Every Byte It Retained.
+    let durable = if progress.phase == FilePhase::Abandoned { progress.length } else { response.durable_length };
+    Ok(transfer::progress(file, progress, response.writer_generation, response.accepted_length, durable))
+}
+
+/// Whether Storage Refused an Artifact's Writer for Good Because It Expired, Was Fenced or Its Production Was Abandoned.
+///
+/// Harmos reports these as invalid input or a conflict with no distinct storage kind, so only the native failure's message
+/// names them.
+pub fn writer_lost(error: &Error) -> bool {
+    matches!(error, Error::Native { .. }) && LOST_WRITER.iter().any(|reason| error.to_string().contains(reason))
 }
 
 /// How Often an Idle Growing Artifact Renews Its Writer: a Third of the File Session Timeout the Host Composes Storage With.
