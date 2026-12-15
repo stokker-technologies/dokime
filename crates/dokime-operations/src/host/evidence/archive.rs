@@ -332,7 +332,7 @@ async fn native_files(context: &Context, scope: Identifier, at: Option<ReadCut>)
     for reference in published(context, scope, None, at.clone()).await? {
         // Derived Views and Exports Are Not Source Evidence.
         let item = reference.metadata.as_ref().map_or("", |metadata| metadata.id.as_str());
-        if item.starts_with("view/") || item.starts_with("temporary-evidence/") || item.starts_with("prepared-report/") {
+        if item.starts_with("temporary-evidence/") || item.starts_with("prepared-report/") {
             continue;
         }
         files.push(native_file(context, reference, at.clone())?);

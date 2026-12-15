@@ -49,7 +49,7 @@ pub async fn handle(context: &Context, request: OverviewGetRequest) -> Result<Ov
     crate::host::complete(ID, context.settings.read_timeout, async {
         let (overview, cut, view) = resolve(context, request.at.as_ref(), shell(context)).await?;
         if let Some(view) = view {
-            view.retain(context).await?;
+            view.retain(context);
         }
         Ok(OverviewGetResponse {
             overview: Some(overview),
@@ -59,7 +59,7 @@ pub async fn handle(context: &Context, request: OverviewGetRequest) -> Result<Ov
     .await
 }
 
-/// The Overview Retained at `at`, or `current` With Its Cut and Its View, Not Yet Retained.
+/// The Overview Held at `at`, or `current` With Its Cut and Its View, Not Yet Held.
 pub(crate) async fn resolve(
     context: &Context, at: Option<&ReadCut>, current: impl Future<Output = Result<RuntimeShellSnapshot>>,
 ) -> Result<(RuntimeShellSnapshot, ReadCut, Option<Unretained>)> {
