@@ -89,13 +89,12 @@ impl Files {
     ///
     /// The bytes are durable only after [`Files::sync`], which the same transaction runs before it commits.
     pub(super) fn append(
-        &mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef, batch: &RecordBatch,
+        &mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef, encoded: &ipc::Encoded,
     ) -> Result<(i64, BatchIndex)> {
-        let file = self.open(connection, source, scope, schema.clone())?;
+        let file = self.open(connection, source, scope, schema)?;
         let writer = self.open.get_mut(&file).expect("opened stream files stay open");
         self.touched.entry(file).or_insert_with(|| writer.checkpoint());
-        let encoded = ipc::encode(&schema, batch).map_err(product)?;
-        let index = writer.write(&encoded).map_err(product)?;
+        let index = writer.write(encoded).map_err(product)?;
         Ok((file, index))
     }
 
