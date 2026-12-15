@@ -859,11 +859,9 @@ async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
         store.flush().await?;
     }
     let through = store.accepted_frontier("execution")?;
-    let pyramids: i64 = Connection::open(root.path().join("storage.sqlite3"))?.query_row(
-        "SELECT COUNT(DISTINCT chunk) FROM chunk_previews",
-        [],
-        |row| row.get(0),
-    )?;
+    let pyramids: i64 =
+        Connection::open(root.path().join("storage.sqlite3"))?
+            .query_row("SELECT COUNT(DISTINCT chunk) FROM chunk_buckets", [], |row| row.get(0))?;
     assert!(pyramids >= 8);
 
     // A Whole-Run Plot at 2500 Bins Draws Each Bin's First, Extreme and Last Values, in Time Order

@@ -18,6 +18,7 @@
 
 // Standard Library Imports
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
@@ -106,13 +107,18 @@ impl Previews {
     pub(super) fn chunk(&mut self, chunk: i64, batch: &RecordBatch) {
         let (sender, built) = mpsc::channel();
         let (batch, buckets) = (batch.clone(), self.settings.chunk_buckets);
-        rayon::spawn(move || _ = sender.send(previews::pyramids(&batch, buckets)));
+        // A Failed Build Drops Its Sender, Failing the Write Instead of the Pool.
+        rayon::spawn(move || {
+            if let Ok(built) = panic::catch_unwind(AssertUnwindSafe(|| previews::pyramids(&batch, buckets))) {
+                _ = sender.send(built);
+            }
+        });
         self.building.push((chunk, built));
     }
 
     /// Save the Pyramids of the Chunks This Write Closed Once; They Never Change Afterwards.
     pub(super) fn save(&mut self, connection: &Connection) -> Result<()> {
-        let mut insert = connection.prepare_cached("INSERT INTO chunk_previews VALUES(?1,?2,?3,?4)").map_err(db)?;
+        let mut insert = connection.prepare_cached("INSERT INTO chunk_buckets VALUES(?1,?2,?3,?4)").map_err(db)?;
         for (chunk, built) in self.building.drain(..) {
             let built = built.recv().map_err(|source| Error::backend("Build Chunk Previews", BackendFailure::Corrupt, source))?;
             for (field, pyramid) in built.map_err(product)? {

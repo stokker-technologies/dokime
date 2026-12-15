@@ -913,7 +913,7 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE INDEX IF NOT EXISTS arrow_file ON arrow_chunks(file,first);
             CREATE INDEX IF NOT EXISTS arrow_file_end ON arrow_chunks(file,end_ns,first);
             CREATE TABLE IF NOT EXISTS stream_previews(file INTEGER NOT NULL REFERENCES storage_stream_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));
-            CREATE TABLE IF NOT EXISTS chunk_previews(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field,width)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS chunk_buckets(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field,width)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);

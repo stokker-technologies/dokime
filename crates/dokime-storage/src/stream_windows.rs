@@ -25,9 +25,9 @@ use harmos_query::transform::{FieldPath, FieldPathExecution};
 
 // Local Imports
 use crate::telemetry::aggregates::{self, Numeric, Values};
-use crate::telemetry::previews;
+use crate::telemetry::previews::{self, Bucket};
 use crate::{Error, Result, Store};
-use harmos_query::{OrderedSummary, Point};
+use harmos_query::Point;
 
 /* === Constants === */
 
@@ -68,7 +68,7 @@ pub struct NumericWindow<'a> {
 pub(crate) struct WindowBins {
     start_ns: i64,
     width: i128,
-    bins: Vec<Option<OrderedSummary>>,
+    bins: Vec<Option<Bucket>>,
     /// Values of Buckets Split Across Bins Beyond Their Edge and Extreme Values, Counted in Their First Value's Bin.
     uncounted: Vec<u64>,
 }
@@ -202,14 +202,14 @@ impl WindowBins {
     fn point(&mut self, point: Point) {
         let index = usize::try_from((i128::from(point.time_ns) - i128::from(self.start_ns)) / self.width).ok();
         match index.and_then(|index| self.bins.get_mut(index)) {
-            Some(Some(bin)) => bin.push(point),
-            Some(empty) => *empty = Some(OrderedSummary::new(point)),
+            Some(Some(bin)) => bin.merge(&Bucket::new(point)),
+            Some(empty) => *empty = Some(Bucket::new(point)),
             None => (),
         }
     }
 
     /// Merge a Bucket Into Its Bin; One Spanning Several Bins Puts Its Edge and Extreme Values in Theirs.
-    pub(crate) fn merge(&mut self, bucket: &OrderedSummary) {
+    pub(crate) fn merge(&mut self, bucket: &Bucket) {
         let index = |time: i64| usize::try_from((i128::from(time) - i128::from(self.start_ns)) / self.width).ok();
         let first = index(bucket.first.time_ns);
         if first != index(bucket.last.time_ns) {
@@ -223,21 +223,21 @@ impl WindowBins {
                 }
             }
             if let Some(uncounted) = first.and_then(|first| self.uncounted.get_mut(first)) {
-                *uncounted += bucket.count() - split;
+                *uncounted += bucket.count - split;
             }
             return;
         }
         match first.and_then(|first| self.bins.get_mut(first)) {
             Some(Some(bin)) => bin.merge(bucket),
-            Some(empty) => *empty = Some(bucket.clone()),
+            Some(empty) => *empty = Some(*bucket),
             None => (),
         }
     }
 
     pub(crate) fn finish(self) -> Vec<NumericBin> {
-        let counted = |(bin, uncounted): (&Option<OrderedSummary>, &u64)| {
+        let counted = |(bin, uncounted): (&Option<Bucket>, &u64)| {
             bin.as_ref().map(|bin| NumericBin {
-                count: bin.count() + uncounted,
+                count: bin.count + uncounted,
                 ..previews::bin(bin)
             })
         };

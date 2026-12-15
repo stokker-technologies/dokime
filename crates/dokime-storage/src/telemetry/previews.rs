@@ -25,7 +25,7 @@ use arrow_schema::{DataType, Fields};
 use harmos_domain::model::storage::StorageCursor;
 use harmos_domain::model::storage::query::transform::statistics::BucketSummary;
 use harmos_query::transform::FieldPath;
-use harmos_query::{Buckets, OrderedSummary, Point};
+use harmos_query::{Buckets, Point};
 use rayon::prelude::*;
 use rusqlite::{OptionalExtension, params};
 
@@ -55,11 +55,51 @@ pub(crate) type Pyramid = Vec<(i64, Vec<u8>)>;
 
 /* === Structs === */
 
+/// A Time Bucket's Value Count and Its First, Least, Greatest and Last Values With Their Times and Positions.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Bucket {
+    pub count: u64,
+    pub first: Point,
+    pub min: Point,
+    pub max: Point,
+    pub last: Point,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Bucket {
+    pub(crate) fn new(point: Point) -> Self {
+        Self {
+            count: 1,
+            first: point,
+            min: point,
+            max: point,
+            last: point,
+        }
+    }
+
+    /// Merge Another Bucket; Equal Values Keep the Earliest Point.
+    pub(crate) fn merge(&mut self, other: &Self) {
+        let order = |point: &Point| (point.time_ns, point.position);
+        self.count += other.count;
+        if order(&other.first) < order(&self.first) {
+            self.first = other.first;
+        }
+        if order(&other.last) > order(&self.last) {
+            self.last = other.last;
+        }
+        if other.min.value.total_cmp(&self.min.value).then(order(&other.min).cmp(&order(&self.min))).is_lt() {
+            self.min = other.min;
+        }
+        if other.max.value.total_cmp(&self.max.value).reverse().then(order(&other.max).cmp(&order(&self.max))).is_lt() {
+            self.max = other.max;
+        }
+    }
+}
 
 impl Store {
     /// A Field's Envelope Through a Window's Cut When the Window Selects Every Value of the Field: the Saved
@@ -159,7 +199,7 @@ impl Store {
             };
             connection
                 .prepare_cached(
-                    "SELECT c.first,c.last,c.start_ns,c.end_ns,(SELECT p.payload FROM chunk_previews p WHERE p.chunk=c.id AND p.field=?4 \
+                    "SELECT c.first,c.last,c.start_ns,c.end_ns,(SELECT p.payload FROM chunk_buckets p WHERE p.chunk=c.id AND p.field=?4 \
                     AND p.width<=?6 ORDER BY p.width<=?5 DESC,p.width DESC LIMIT 1) FROM arrow_chunks c WHERE c.file=?1 AND c.last>?2 AND c.first<=?3 ORDER BY c.first",
                 )?
                 .query_map(params![file, window.after as i64, window.through as i64, window.field, cell, width], |row| {
@@ -188,9 +228,9 @@ impl Store {
         gaps.extend(open.map(|after| (after, window.through)));
         let decoded = covered
             .par_iter()
-            .map(|payload| postcard::from_bytes::<Vec<OrderedSummary>>(payload).map_err(|_| Error::Corrupt("chunk preview differs")))
+            .map(|payload| postcard::from_bytes::<Vec<Bucket>>(payload).map_err(|_| Error::Corrupt("chunk preview differs")))
             .collect::<Result<Vec<_>>>()?;
-        let mut cells = BTreeMap::<i64, OrderedSummary>::new();
+        let mut cells = BTreeMap::<i64, Bucket>::new();
         for bucket in decoded.into_iter().flatten() {
             let ordinal = bucket.first.time_ns.div_euclid(cell);
             if ordinal == bucket.last.time_ns.div_euclid(cell) {
@@ -201,8 +241,7 @@ impl Store {
         }
         for (after, through) in gaps.into_iter().filter(|(after, through)| after < through) {
             self.numeric_values(NumericWindow { after, through, ..window }, |position, time_ns, value| {
-                let point = Point { time_ns, position, value };
-                gather(&mut cells, time_ns.div_euclid(cell), OrderedSummary::new(point));
+                gather(&mut cells, time_ns.div_euclid(cell), Bucket::new(Point { time_ns, position, value }));
                 Ok(())
             })?;
         }
@@ -247,11 +286,11 @@ pub(crate) fn bounds(envelope: &Envelope) -> Option<(i64, i64)> {
 }
 
 /// One Display Bin: Its Time Span, Count, Extremes and Edge Values.
-pub(crate) fn bin(bucket: &OrderedSummary) -> NumericBin {
+pub(crate) fn bin(bucket: &Bucket) -> NumericBin {
     NumericBin {
         start_ns: bucket.first.time_ns,
         end_ns: bucket.last.time_ns,
-        count: bucket.count(),
+        count: bucket.count,
         first_ns: bucket.first.time_ns,
         last_ns: bucket.last.time_ns,
         min_ns: bucket.min.time_ns,
@@ -270,7 +309,7 @@ pub(crate) fn pyramids(batch: &RecordBatch, buckets: NonZeroUsize) -> Result<Vec
         .into_par_iter()
         .map(|field| {
             let column = aggregates::numeric(batch, &field)?;
-            let mut level = BTreeMap::<i64, OrderedSummary>::new();
+            let mut level = BTreeMap::<i64, Bucket>::new();
             let mut points = Vec::new();
             stream_windows::visit(batch, &column, |position, time_ns, value| {
                 points.push(Point { time_ns, position, value });
@@ -281,7 +320,7 @@ pub(crate) fn pyramids(batch: &RecordBatch, buckets: NonZeroUsize) -> Result<Vec
             let span = (i128::from(end) - i128::from(start) + 1).max(1) as u128;
             let mut width = 1_i64 << span.div_ceil(buckets.get() as u128).next_power_of_two().ilog2().min(62);
             for point in points {
-                gather(&mut level, point.time_ns.div_euclid(width), OrderedSummary::new(point));
+                gather(&mut level, point.time_ns.div_euclid(width), Bucket::new(point));
             }
             let mut pyramid = Vec::new();
             loop {
@@ -290,7 +329,7 @@ pub(crate) fn pyramids(batch: &RecordBatch, buckets: NonZeroUsize) -> Result<Vec
                     return Ok((field, pyramid));
                 }
                 width *= LEVEL_RATIO;
-                let mut coarser = BTreeMap::<i64, OrderedSummary>::new();
+                let mut coarser = BTreeMap::<i64, Bucket>::new();
                 for (ordinal, bucket) in level {
                     gather(&mut coarser, ordinal.div_euclid(LEVEL_RATIO), bucket);
                 }
@@ -313,11 +352,11 @@ pub(crate) fn numeric_fields(batch: &RecordBatch) -> Result<Vec<String>> {
 
 /* === Private Functions === */
 
-/// Merge a Summary Into Its Grid Cell.
-fn gather(cells: &mut BTreeMap<i64, OrderedSummary>, ordinal: i64, summary: OrderedSummary) {
+/// Merge a Bucket Into Its Grid Cell.
+fn gather(cells: &mut BTreeMap<i64, Bucket>, ordinal: i64, bucket: Bucket) {
     match cells.entry(ordinal) {
-        Entry::Occupied(mut cell) => cell.get_mut().merge(&summary),
-        Entry::Vacant(cell) => _ = cell.insert(summary),
+        Entry::Occupied(mut cell) => cell.get_mut().merge(&bucket),
+        Entry::Vacant(cell) => _ = cell.insert(bucket),
     }
 }
 
