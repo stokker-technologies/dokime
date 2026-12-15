@@ -302,7 +302,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                     assert_eq!(fs::read_to_string(&report)?, html);
                 }
 
-                // Remove the Rust Entry Before Attaching the Same Example Identity Remotely
+                // Remove the Rust Entry Before Attaching the Python Starter Remotely
                 super::run(&["--endpoint", &endpoint, "plugin", "remove", entry]).await?;
 
                 // Create and Serve the Pure Python Starter Remotely
@@ -323,6 +323,9 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                 lines.next_line().await?.ok_or("Develop Python: Read the Storage Root")?;
                 let suites: Value = serde_json::from_str(&super::run(&["--endpoint", &endpoint, "catalog", "list", "--json"]).await?)?;
                 let suite = suites["values"].as_array().unwrap().last().unwrap()["metadata"]["identifier"].as_str().unwrap();
+                // The Created Plugin Owns Identifiers Named After Its Folder.
+                assert_eq!(suite, "first_python.capture");
+                let template = format!("{suite}.confirmation");
                 let cases = directory.path().join("python-cases.pb");
                 let parameters = directory.path().join("parameters.json");
                 fs::write(&parameters, b"{}")?;
@@ -334,7 +337,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                     "--suite",
                     suite,
                     "--template",
-                    "example.capture.confirmation",
+                    &template,
                     "--out",
                     cases.to_str().unwrap(),
                     "--parameters",
