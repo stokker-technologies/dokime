@@ -75,9 +75,9 @@ impl Files {
         self.previews.advance(connection, &self.root, file, batch, last)
     }
 
-    /// Save a Closed Sample Chunk's Preview Pyramids.
-    pub(super) fn preview_chunk(&self, connection: &Connection, chunk: i64, batch: &RecordBatch) -> Result<()> {
-        self.previews.chunk(connection, chunk, batch)
+    /// Start Building a Closed Sample Chunk's Preview Pyramids, Saved by [`Files::sync`].
+    pub(super) fn preview_chunk(&mut self, chunk: i64, batch: &RecordBatch) {
+        self.previews.chunk(chunk, batch);
     }
 
     /// The Stream File of a Source in This Scope, Created on First Use.
@@ -99,7 +99,8 @@ impl Files {
         Ok((file, index))
     }
 
-    /// Make Every Appended Batch Durable and Record Each File's New Committed End in the Open Transaction.
+    /// Make Every Appended Batch Durable and Record Each File's New Committed End and Closed Chunks' Preview Pyramids,
+    /// Built Meanwhile, in the Open Transaction.
     pub(super) fn sync(&mut self, connection: &Connection) -> Result<()> {
         for file in self.touched.keys() {
             let writer = self.open.get_mut(file).expect("touched stream files stay open");
@@ -112,7 +113,7 @@ impl Files {
                 )
                 .map_err(db)?;
         }
-        Ok(())
+        self.previews.save(connection)
     }
 
     /// Settle a Write's Appends: After a Commit They Join Each File's Committed Prefix; After a Failure Each File Is

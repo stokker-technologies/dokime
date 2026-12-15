@@ -7,7 +7,8 @@
  * ***
  */
 
-// Sample Stream Previews Advanced by Every Committed Chunk and Saved at the Store's Flush Cadence.
+// Sample Stream Previews Advanced by Every Committed Chunk and Saved at the Store's Flush Cadence, and Closed Chunks'
+// Time Bucket Pyramids Built Beside the Write That Closes Them.
 
 /* === Modules === */
 
@@ -18,6 +19,7 @@
 // Standard Library Imports
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 // Third Party Imports
@@ -27,7 +29,7 @@ use rusqlite::{Connection, params};
 // Local Imports
 use super::{BackendFailure, db, integer, unsigned};
 use crate::PreviewSettings;
-use crate::telemetry::previews::{self, Envelope};
+use crate::telemetry::previews::{self, Envelope, Pyramid};
 use harmos_storage::{Error, Result, StorageCursor, StoreHistory};
 
 /* === Constants === */
@@ -43,7 +45,7 @@ use harmos_storage::{Error, Result, StorageCursor, StoreHistory};
 /// Saving every chunk's previews would rewrite each field's envelope at the storage cadence, so a
 /// file's previews are saved once its unsaved rows or their age reach the store's flush settings;
 /// a read extends a saved preview with the rows committed after it. A closed chunk's time buckets
-/// are saved once with it.
+/// are built on the thread pool while its write goes on and saved once, before that write commits.
 pub(super) struct Previews {
     history: StoreHistory,
     settings: PreviewSettings,
@@ -51,6 +53,8 @@ pub(super) struct Previews {
     rows: usize,
     open: HashMap<i64, Running>,
     touched: HashSet<i64>,
+    /// The Pyramids of Chunks This Write Closed, by Chunk.
+    building: Vec<(i64, Receiver<crate::Result<Vec<(String, Pyramid)>>>)>,
 }
 
 struct Running {
@@ -76,6 +80,7 @@ impl Previews {
             rows,
             open: HashMap::new(),
             touched: HashSet::new(),
+            building: Vec::new(),
         }
     }
 
@@ -97,12 +102,23 @@ impl Previews {
         Ok(())
     }
 
-    /// Save a Closed Sample Chunk's Time Bucket Pyramids Once; They Never Change Afterwards.
-    pub(super) fn chunk(&self, connection: &Connection, chunk: i64, batch: &RecordBatch) -> Result<()> {
+    /// Start Building a Closed Sample Chunk's Time Bucket Pyramids Off the Writer; [`Previews::save`] Saves Them.
+    pub(super) fn chunk(&mut self, chunk: i64, batch: &RecordBatch) {
+        let (sender, built) = mpsc::channel();
+        let (batch, buckets) = (batch.clone(), self.settings.chunk_buckets);
+        rayon::spawn(move || _ = sender.send(previews::pyramids(&batch, buckets)));
+        self.building.push((chunk, built));
+    }
+
+    /// Save the Pyramids of the Chunks This Write Closed Once; They Never Change Afterwards.
+    pub(super) fn save(&mut self, connection: &Connection) -> Result<()> {
         let mut insert = connection.prepare_cached("INSERT INTO chunk_previews VALUES(?1,?2,?3,?4)").map_err(db)?;
-        for (field, pyramid) in previews::pyramids(batch, self.settings.chunk_buckets).map_err(product)? {
-            for (width, payload) in pyramid {
-                insert.execute(params![chunk, field, width, payload]).map_err(db)?;
+        for (chunk, built) in self.building.drain(..) {
+            let built = built.recv().map_err(|source| Error::backend("Build Chunk Previews", BackendFailure::Corrupt, source))?;
+            for (field, pyramid) in built.map_err(product)? {
+                for (width, payload) in pyramid {
+                    insert.execute(params![chunk, field, width, payload]).map_err(db)?;
+                }
             }
         }
         Ok(())
@@ -110,6 +126,7 @@ impl Previews {
 
     /// Keep Advanced Previews After a Commit; After a Failure Reload Them From What Committed.
     pub(super) fn settle(&mut self, committed: bool) {
+        self.building.clear();
         for file in self.touched.drain() {
             if !committed {
                 self.open.remove(&file);

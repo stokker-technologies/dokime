@@ -78,7 +78,7 @@ pub fn storage_defaults() -> StorageSettings {
         write_flush_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
         query_bytes: NonZeroUsize::new(64 * 1024 * 1024).unwrap(),
         previews: PreviewSettings {
-            chunk_buckets: NonZeroUsize::new(1024).unwrap(),
+            chunk_buckets: NonZeroUsize::new(512).unwrap(),
             histogram_bins: NonZeroUsize::new(4096).unwrap(),
             refresh_interval: Duration::from_millis(200),
         },
