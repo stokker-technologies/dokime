@@ -21,7 +21,7 @@ use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StringArray, Tim
 use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::SchemaRef;
 use harmos_query::columnar::{self, ColumnKind, ColumnSource, ScanEvidence};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 // Local Imports
@@ -309,6 +309,14 @@ fn product(source: crate::Error) -> Error {
 
 pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, cancel: &Cancellation, history: bool) -> Result<ArrowPage> {
     cancel.check()?;
+    // One Read Transaction Sees a Page's Chunks Whole; a Merge Committing Between Its Statements Would Delete Them.
+    // An Index Build Already Scans Inside Its Own Transaction.
+    let _page = state
+        .connection
+        .is_autocommit()
+        .then(|| Transaction::new_unchecked(&state.connection, TransactionBehavior::Deferred))
+        .transpose()
+        .map_err(db)?;
     state.snapshot(snapshot)?;
     let after = read.position(snapshot)?;
     let schema = match rows::find_schema(&state.connection, &read.source.schema, snapshot.at.sequence)? {
