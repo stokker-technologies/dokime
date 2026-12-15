@@ -39,7 +39,7 @@ class Echo(Request[Echoed]):
 # === Public Functions === #
 
 
-@operation("example.echo", visibility=Visibility.PUBLIC)
+@operation(visibility=Visibility.PUBLIC)
 async def echo(ctx: Context, request: Echo) -> Echoed:
     return Echoed(confirmed=request.confirmed)
 

@@ -102,6 +102,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                     // Materialize the Frozen Case and Start a Cycle
                     let suites: Value = serde_json::from_str(&super::run(&["--endpoint", &endpoint, "catalog", "list", "--json"]).await?)?;
                     let suite = suites["values"][0]["metadata"]["identifier"].as_str().ok_or("List Suites: Missing Suite Identity")?;
+                    let template = format!("{suite}.confirmation");
                     let cases = directory.path().join("cases.pb");
                     let parameters = directory.path().join("parameters.json");
                     fs::write(&parameters, b"{}")?;
@@ -113,7 +114,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                         "--suite",
                         suite,
                         "--template",
-                        "example.capture.confirmation",
+                        &template,
                         "--out",
                         cases.to_str().unwrap(),
                     ];

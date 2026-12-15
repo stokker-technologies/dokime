@@ -90,9 +90,9 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
             self.assertIn("report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/data/records.json", archive.namelist())
-            self.assertIn("executions/01 Confirmation/telemetry/example-temperature.arrow", archive.namelist())
+            self.assertIn("executions/01 Confirmation/telemetry/starter_project-temperature.arrow", archive.namelist())
             self.assertIn(
-                "record:example.confirmation",
+                "record:starter_project.confirmation",
                 [row["kind"] for row in json.loads(archive.read("executions/01 Confirmation/data/records.json"))],
             )
             self.assertEqual(await cycle.report(), archive.read("report.html"))
@@ -257,9 +257,9 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
             self.assertIn("report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/data/records.json", archive.namelist())
-            self.assertIn("executions/01 Confirmation/telemetry/example-temperature.arrow", archive.namelist())
+            self.assertIn("executions/01 Confirmation/telemetry/created_starter-temperature.arrow", archive.namelist())
             self.assertIn(
-                "record:example.confirmation",
+                "record:created_starter.confirmation",
                 [row["kind"] for row in json.loads(archive.read("executions/01 Confirmation/data/records.json"))],
             )
             self.assertEqual(archive.read("report.html"), await cycle.report())
