@@ -94,7 +94,7 @@ pub fn evidence(recorder: &Recorder, storage: &Path, execution: &str) -> Value {
 /// Fail When a Stream Stored Fewer Samples per Second Than It Declares.
 pub fn rate(recorder: &Recorder, stream: &str, rows: u64, seconds: f64, declared_hz: f64) -> Value {
     let stored_hz = rows as f64 / seconds;
-    if !(stored_hz >= declared_hz * RATE_FLOOR) {
+    if stored_hz.is_nan() || stored_hz < declared_hz * RATE_FLOOR {
         recorder.fail(
             "Stored Rate Below Declared",
             format!("{stream}: {stored_hz:.1}/s Stored of {declared_hz}/s Declared Over {seconds:.0} s"),
