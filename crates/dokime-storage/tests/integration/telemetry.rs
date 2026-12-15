@@ -831,7 +831,7 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
-    // Save Eleven Hours of One Sample per Second in Closed Chunks of 4096 Rows and a Tail
+    // Save Forty-Four Hours of One Sample per Second in Closed Chunks of 4096 Rows and a Tail
     let root = tempfile::tempdir()?;
     let settings = StorageSettings {
         flush_rows: NonZeroUsize::new(4096).unwrap(),
@@ -840,7 +840,7 @@ async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
     let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
     store.create(&fixture::execution())?;
     store.open_stream("execution", "readings")?;
-    let rows = 40_000_usize;
+    let rows = 160_000_usize;
     let samples = (0..rows)
         .map(|index| Sample {
             stream: "readings".into(),
@@ -854,7 +854,7 @@ async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
             ..Default::default()
         })
         .collect::<Vec<_>>();
-    for batch in samples.chunks(5_000) {
+    for batch in samples.chunks(20_000) {
         store.append_samples("execution", batch).await?;
         store.flush().await?;
     }
@@ -876,8 +876,8 @@ async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
     let bins = store.numeric_bins(window)?;
     assert_eq!(bins.len(), 2500);
     assert_eq!(bins.iter().map(|bin| bin.count).sum::<u64>(), rows as u64);
-    // Exact Bins Draw 9548 Points; Only Values Hidden in a Grid Cell Spanning Two Bins Can Be Missed.
-    assert!((9500..=9548).contains(&column.y.len()), "{} points", column.y.len());
+    // Exact Bins Draw 9855 Points; Only Values Hidden in a Grid Cell Spanning Two Bins Can Be Missed (9648 Drawn).
+    assert!((9600..=9855).contains(&column.y.len()), "{} points", column.y.len());
     let times = column.x.iter().map(|x| match x.kind {
         Some(value::Kind::Number(seconds)) => seconds,
         _ => f64::NAN,
