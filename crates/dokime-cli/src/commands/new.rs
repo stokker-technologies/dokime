@@ -18,13 +18,14 @@
 // Standard Library Imports
 use std::{
     env, fs,
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
     time::Duration,
 };
 
 // Third Party Imports
 use reqwest::Client;
 use serde_json::Value;
+use toml_edit::DocumentMut;
 
 // Local Imports
 use crate::{Result, settings::Settings};
@@ -32,6 +33,8 @@ use crate::{Result, settings::Settings};
 /* === Constants === */
 
 include!(concat!(env!("OUT_DIR"), "/examples.rs"));
+
+const DOKIME_TOOL: &str = "github:stokker-technologies/dokime";
 
 /* === Macros === */
 
@@ -42,10 +45,10 @@ include!(concat!(env!("OUT_DIR"), "/examples.rs"));
 #[derive(clap::Args)]
 #[command(about = "Create an SDK Project")]
 pub(crate) struct Args {
-    #[arg(help = "Project Folder to Create; Its Name Becomes the Project Name")]
+    #[arg(default_value = ".", help = "Project Folder, New or Without Starter Files; Its Name Becomes the Project Name")]
     path: PathBuf,
 
-    #[arg(long, value_enum, help = "SDK Language")]
+    #[arg(long, value_enum, default_value = "python", help = "SDK Language")]
     lang: Language,
 
     #[arg(long, help = "Use Starter Sources and the Local SDK From This Checkout (DOKIME_NEW_FROM)")]
@@ -83,11 +86,13 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
         Language::Cpp => CPP,
     };
     let files = starter_files(args.lang, embedded, checkout.as_deref())?;
+    // Name the Project After Its Folder, Also When That Folder Is the Current One.
+    let folder = if args.path.is_dir() { args.path.canonicalize()? } else { path::absolute(&args.path)? };
     if matches!(args.lang, Language::Csharp) {
-        return csharp_project(&args.path, files, checkout.as_deref());
+        return write_project(&args.path, csharp_files(&folder, files, checkout.as_deref())?);
     }
     let names = if matches!(args.lang, Language::Python | Language::Rust | Language::Cpp) {
-        Some(project_names(&args.path, args.lang)?)
+        Some(project_names(&folder, args.lang)?)
     } else {
         None
     };
@@ -125,52 +130,34 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
         }
         presets = Some((url, digest));
     }
-    fs::create_dir(&args.path)?;
-    let result = (|| -> Result<()> {
-        for (relative, bytes) in &files {
-            let relative = match &names {
-                Some((_, package)) => relative.replace("starter_project", package),
-                None => relative.to_owned(),
-            };
-            let destination = args.path.join(&relative);
-            fs::create_dir_all(destination.parent().unwrap())?;
-            if relative == "CMakePresets.json" && checkout.is_none() {
-                let (url, digest) = presets.as_ref().ok_or("Create C++ Project: Missing SDK Coordinates")?;
-                let mut value: Value = serde_json::from_slice(bytes)?;
-                value["configurePresets"][0]["cacheVariables"]["DOKIME_SDK_URL"] = url.clone().into();
-                value["configurePresets"][0]["cacheVariables"]["DOKIME_SDK_SHA256"] = digest.clone().into();
-                fs::write(destination, serde_json::to_vec_pretty(&value)?)?;
-            } else if let Some((name, package)) = &names {
-                match str::from_utf8(bytes) {
-                    Ok(text) => fs::write(
-                        destination,
-                        local_dependency(
-                            args.lang,
-                            &relative,
-                            text.replace("starter_project", package)
-                                .replace("starter-project", name)
-                                .replace("Starter Project", &project_title(name)),
-                            checkout.as_deref(),
-                        )?,
-                    )?,
-                    Err(_) => fs::write(destination, bytes)?,
+    let mut outputs = Vec::with_capacity(files.len());
+    for (relative, bytes) in files {
+        let relative = match &names {
+            Some((_, package)) => relative.replace("starter_project", package),
+            None => relative,
+        };
+        let bytes = if relative == "CMakePresets.json" && checkout.is_none() {
+            let (url, digest) = presets.as_ref().ok_or("Create C++ Project: Missing SDK Coordinates")?;
+            let mut value: Value = serde_json::from_slice(&bytes)?;
+            value["configurePresets"][0]["cacheVariables"]["DOKIME_SDK_URL"] = url.clone().into();
+            value["configurePresets"][0]["cacheVariables"]["DOKIME_SDK_SHA256"] = digest.clone().into();
+            serde_json::to_vec_pretty(&value)?
+        } else {
+            match (str::from_utf8(&bytes), &names) {
+                (Ok(text), Some((name, package))) => {
+                    let text = text
+                        .replace("starter_project", package)
+                        .replace("starter-project", name)
+                        .replace("Starter Project", &project_title(name));
+                    local_dependency(args.lang, &relative, text, checkout.as_deref())?.into_bytes()
                 }
-            } else {
-                let bytes = match str::from_utf8(bytes) {
-                    Ok(text) => local_dependency(args.lang, &relative, text.into(), checkout.as_deref())?.into_bytes(),
-                    Err(_) => bytes.clone(),
-                };
-                fs::write(destination, bytes)?;
+                (Ok(text), None) => local_dependency(args.lang, &relative, text.into(), checkout.as_deref())?.into_bytes(),
+                (Err(_), _) => bytes,
             }
-        }
-        Ok(())
-    })();
-    if let Err(error) = result {
-        fs::remove_dir_all(&args.path)?;
-        return Err(error);
+        };
+        outputs.push((relative, bytes));
     }
-    println!("Created {}", args.path.display());
-    Ok(())
+    write_project(&args.path, outputs)
 }
 
 /* === Private Functions === */
@@ -279,7 +266,7 @@ fn local_dependency(language: Language, relative: &str, text: String, checkout: 
     if relative == "mise.toml" || relative.ends_with("/mise.toml") {
         let mut configuration: toml::Value = toml::from_str(&text)?;
         if let Some(tools) = configuration.get_mut("tools").and_then(toml::Value::as_table_mut) {
-            tools.remove("github:stokker-technologies/dokime");
+            tools.remove(DOKIME_TOOL);
         }
         return toml::to_string_pretty(&configuration)
             .map_err(|error| format!("Create Project: Write the Checkout Tool Configuration: {error}").into());
@@ -320,7 +307,7 @@ fn local_dependency(language: Language, relative: &str, text: String, checkout: 
     }
 }
 
-fn csharp_project(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Option<&Path>) -> Result<()> {
+fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Option<&Path>) -> Result<Vec<(String, Vec<u8>)>> {
     let name = directory.file_name().and_then(|value| value.to_str()).ok_or("Create C# Project: Choose a UTF-8 Folder Name")?;
     let namespace = name
         .split(|character: char| !character.is_ascii_alphanumeric())
@@ -334,33 +321,94 @@ fn csharp_project(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Opt
     if !namespace.starts_with(|character: char| character.is_ascii_alphabetic()) || namespace == "Dokime" || namespace == "System" {
         return Err("Create C# Project: Choose a Name Beginning with a Letter That Does Not Shadow Dokime or System".into());
     }
-    fs::create_dir(directory)?;
-    let result = (|| -> Result<()> {
-        for (relative, bytes) in &files {
+    files
+        .into_iter()
+        .map(|(relative, bytes)| {
             let relative = relative.replace("Example", &namespace);
-            let destination = directory.join(&relative);
-            fs::create_dir_all(destination.parent().expect("A starter file has a project directory"))?;
-            match str::from_utf8(bytes) {
-                Ok(text) => fs::write(
-                    destination,
-                    local_dependency(
-                        Language::Csharp,
-                        &relative,
-                        text.replace("Example", &namespace).replace("Starter Project", &project_title(name)),
-                        checkout,
-                    )?,
-                )?,
-                Err(_) => fs::write(destination, bytes)?,
-            }
+            let bytes = match str::from_utf8(&bytes) {
+                Ok(text) => local_dependency(
+                    Language::Csharp,
+                    &relative,
+                    text.replace("Example", &namespace).replace("Starter Project", &project_title(name)),
+                    checkout,
+                )?
+                .into_bytes(),
+                Err(_) => bytes,
+            };
+            Ok((relative, bytes))
+        })
+        .collect()
+}
+
+fn write_project(directory: &Path, mut outputs: Vec<(String, Vec<u8>)>) -> Result<()> {
+    // A Folder That Already Exists Keeps Every File; Only Its mise.toml Gains the Starter's Missing Tools and Tasks.
+    let existed = directory.exists();
+    let tools = directory.join("mise.toml");
+    let original = if tools.is_file() { Some(fs::read_to_string(&tools)?) } else { None };
+    if existed {
+        let conflicts = outputs
+            .iter()
+            .map(|(relative, _)| relative.as_str())
+            .filter(|relative| *relative != "mise.toml" && directory.join(relative).exists())
+            .collect::<Vec<_>>();
+        if let Some(first) = conflicts.first() {
+            let more = if conflicts.len() > 1 { format!(" and {} More Starter Files", conflicts.len() - 1) } else { String::new() };
+            return Err(
+                format!("{} Already Holds {first}{more}; Choose an Empty Folder or One With Only mise.toml", directory.display()).into()
+            );
         }
+        if let Some(original) = &original
+            && let Some((_, bytes)) = outputs.iter_mut().find(|(relative, _)| relative == "mise.toml")
+        {
+            *bytes = merge_tools(original, str::from_utf8(bytes)?)?.into_bytes();
+        }
+    }
+    fs::create_dir_all(directory)?;
+    let mut written = Vec::with_capacity(outputs.len());
+    let result = outputs.iter().try_for_each(|(relative, bytes)| -> Result<()> {
+        let destination = directory.join(relative);
+        fs::create_dir_all(destination.parent().expect("A Starter File Has a Project Folder"))?;
+        fs::write(&destination, bytes)?;
+        written.push(destination);
         Ok(())
-    })();
+    });
     if let Err(error) = result {
-        fs::remove_dir_all(directory)?;
+        if existed {
+            for path in written {
+                fs::remove_file(path)?;
+            }
+            if let Some(original) = original {
+                fs::write(tools, original)?;
+            }
+        } else {
+            fs::remove_dir_all(directory)?;
+        }
         return Err(error);
     }
-    println!("Created {}", directory.display());
+    println!("Created {}", path::absolute(directory)?.display());
     Ok(())
+}
+
+fn merge_tools(existing: &str, starter: &str) -> Result<String> {
+    let mut document = existing.parse::<DocumentMut>().map_err(|error| format!("Create Project: Read the Existing mise.toml: {error}"))?;
+    let starter = starter.parse::<DocumentMut>().map_err(|error| format!("Create Project: Read the Starter mise.toml: {error}"))?;
+    for (key, item) in starter.iter() {
+        let Some(current) = document.get_mut(key) else {
+            document.insert(key, item.clone());
+            continue;
+        };
+        let (Some(current), Some(added)) = (current.as_table_like_mut(), item.as_table_like()) else {
+            continue;
+        };
+        // The Folder's Own Pin of the Dokime Command, in Any Option Spelling, Wins Over the Starter's.
+        let pinned = key == "tools" && current.iter().any(|(tool, _)| tool.starts_with(DOKIME_TOOL));
+        for (name, value) in added.iter() {
+            if current.get(name).is_none() && !(pinned && name.starts_with(DOKIME_TOOL)) {
+                current.insert(name, value.clone());
+            }
+        }
+    }
+    Ok(document.to_string())
 }
 
 fn project_title(name: &str) -> String {
@@ -806,6 +854,66 @@ mod tests {
             assert!(!project.join(path).exists(), "{path}");
         }
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn python_fills_an_existing_folder_and_keeps_its_tool_pin() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let project = directory.path().join("bench-tests");
+        fs::create_dir_all(project.join(".git"))?;
+        let pin = "# Team Pin\n[tools.\"github:stokker-technologies/dokime\"]\nversion = \"0.1.19\"\nmatching = \"dokime-cli\"\n";
+        fs::write(project.join("mise.toml"), pin)?;
+        let args = Args {
+            path: project.clone(),
+            lang: Language::Python,
+            from: None,
+            sdk_url: None,
+            sdk_sha256: None,
+        };
+        run(args, Settings::default()).await?;
+
+        // The Folder's Pin and Comments Stay, and the Starter Adds Its Other Tools and Its Tasks.
+        let tools = fs::read_to_string(project.join("mise.toml"))?;
+        assert!(tools.contains(pin), "{tools}");
+        let tools: toml::Table = tools.parse()?;
+        assert_eq!(tools["tools"]["github:stokker-technologies/dokime"]["version"].as_str(), Some("0.1.19"));
+        assert!(tools["tools"]["uv"].is_str());
+        assert!(tools["tasks"]["dev"]["run"].is_str());
+
+        // Identifiers Follow the Folder, So Several Created Plugins Share One Host.
+        let plugin = fs::read_to_string(project.join("src/bench_tests/plugin/__init__.py"))?;
+        assert!(plugin.contains("identifier = \"bench_tests\""), "{plugin}");
+        assert!(fs::read_to_string(project.join("tests/test_plugin.py"))?.contains("\"bench_tests.capture.confirmation\""));
+        assert!(project.join(".git").is_dir());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn existing_starter_files_are_never_overwritten() -> Result<(), Box<dyn Error>> {
+        let directory = tempfile::tempdir()?;
+        let project = directory.path().join("kept");
+        fs::create_dir(&project)?;
+        fs::write(project.join("README.md"), "Mine")?;
+        let args = Args {
+            path: project.clone(),
+            lang: Language::Python,
+            from: None,
+            sdk_url: None,
+            sdk_sha256: None,
+        };
+        let error = run(args, Settings::default()).await.unwrap_err().to_string();
+        assert!(error.contains("Already Holds README.md;"), "{error}");
+        assert_eq!(fs::read_to_string(project.join("README.md"))?, "Mine");
+        assert_eq!(fs::read_dir(&project)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn dokime_new_defaults_to_a_python_project_in_the_current_folder() {
+        let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(["dokime", "new"]).unwrap();
+        let Some(crate::commands::Command::New(args)) = cli.command else { panic!("Parse Create Project") };
+        assert_eq!(args.path, std::path::PathBuf::from("."));
+        assert!(matches!(args.lang, Language::Python));
     }
 
     #[tokio::test]

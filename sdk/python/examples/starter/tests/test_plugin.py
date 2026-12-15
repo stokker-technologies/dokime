@@ -40,19 +40,19 @@ class PluginDescription(unittest.TestCase):
         operations = {item.id for item in description.operations}
         self.assertLessEqual(
             {
-                "example.echo",
-                "example.initialize",
-                "example.finalize",
-                "example.capture.confirmation.materialize",
-                "example.capture.confirmation.cleanup",
-                "example.capture.confirmation.confirm",
-                "example.capture.confirmation.confirmed",
+                "starter_project.echo",
+                "starter_project.initialize",
+                "starter_project.finalize",
+                "starter_project.capture.confirmation.materialize",
+                "starter_project.capture.confirmation.cleanup",
+                "starter_project.capture.confirmation.confirm",
+                "starter_project.capture.confirmation.confirmed",
             },
             operations,
         )
 
         # The Echo Request and Reply Are Declared in Code Under the Dokime Package.
-        echo = next(item for item in description.operations if item.id == "example.echo")
+        echo = next(item for item in description.operations if item.id == "starter_project.echo")
         self.assertEqual((echo.request, echo.response), ("dokime.user.Echo", "dokime.user.Echoed"))
 
         # Decode the Suite Section With Its Own Published Descriptor Set.
@@ -63,12 +63,13 @@ class PluginDescription(unittest.TestCase):
             value = GetMessageClass(descriptor).FromString(section.payload)
             if "suites" in descriptor.fields_by_name:
                 suites.extend(MessageToDict(value)["suites"])
-        self.assertIn("example.capture", [suite["metadata"]["identifier"] for suite in suites])
+        self.assertIn("starter_project.capture", [suite["metadata"]["identifier"] for suite in suites])
         self.assertIn(
-            "example.capture.confirmation", [template["metadata"]["identifier"] for suite in suites for template in suite["templates"]]
+            "starter_project.capture.confirmation",
+            [template["metadata"]["identifier"] for suite in suites for template in suite["templates"]],
         )
         self.assertIn(
-            ("example.capture.confirmation.confirm", "example.capture.confirmation.confirm"),
+            ("starter_project.capture.confirmation.confirm", "starter_project.capture.confirmation.confirm"),
             [
                 (step["metadata"]["identifier"], step["operation"])
                 for suite in suites
@@ -76,7 +77,7 @@ class PluginDescription(unittest.TestCase):
                 for step in template["steps"]
             ],
         )
-        self.assertIn("example.temperature", [item.id for item in description.streams])
+        self.assertIn("starter_project.temperature", [item.id for item in description.streams])
 
 
 # === Public Functions === #
