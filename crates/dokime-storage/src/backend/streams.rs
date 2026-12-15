@@ -75,6 +75,11 @@ impl Files {
         self.previews.advance(connection, &self.root, file, batch, last)
     }
 
+    /// Save a Closed Sample Chunk's Preview Pyramids.
+    pub(super) fn preview_chunk(&self, connection: &Connection, chunk: i64, batch: &RecordBatch) -> Result<()> {
+        self.previews.chunk(connection, chunk, batch)
+    }
+
     /// The Stream File of a Source in This Scope, Created on First Use.
     pub(super) fn file(&mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef) -> Result<i64> {
         self.open(connection, source, scope, schema)

@@ -222,6 +222,9 @@ fn insert(
         )
         .map_err(db)?;
     let chunk = connection.last_insert_rowid();
+    if level.is_none() && source.schema.id.as_str().starts_with(crate::telemetry::layout::PREFIX) {
+        files.preview_chunk(connection, chunk, batch)?;
+    }
     for (field, column) in flat.schema().fields().iter().zip(flat.columns()) {
         let range = column
             .as_any()

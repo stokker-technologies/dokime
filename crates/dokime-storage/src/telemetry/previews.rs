@@ -7,7 +7,7 @@
  * ***
  */
 
-// Durable Adaptive Time Envelopes, Kept as Harmos Bucket Summary Continuations
+// Durable Field Envelopes, Kept as Harmos Bucket Summary Continuations, and Closed Chunks' Time Bucket Pyramids
 
 /* === Modules === */
 
@@ -16,7 +16,8 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::num::NonZeroU64;
+use std::collections::{BTreeMap, btree_map::Entry};
+use std::num::{NonZeroU64, NonZeroUsize};
 
 // Third Party Imports
 use arrow_array::{Array, RecordBatch, StructArray};
@@ -24,21 +25,33 @@ use arrow_schema::{DataType, Fields};
 use harmos_domain::model::storage::StorageCursor;
 use harmos_domain::model::storage::query::transform::statistics::BucketSummary;
 use harmos_query::transform::FieldPath;
-use harmos_query::{Buckets, OrderedSummary};
+use harmos_query::{Buckets, OrderedSummary, Point};
+use rayon::prelude::*;
 use rusqlite::{OptionalExtension, params};
 
 // Local Imports
+use super::aggregates;
 use super::config::PreviewSettings;
+use crate::stream_windows::{self, WindowBins};
 use crate::{BatchSelection, Error, NumericBin, NumericWindow, Result, Store};
 
 /* === Constants === */
+
+/// Each Pyramid Level's Buckets Span This Many of the Level Below.
+const LEVEL_RATIO: i64 = 4;
+
+/// Grid Cells per Display Bin; Only Values in a Cell Spanning Two Bins Can Hide Behind the Cell's Own Extremes.
+const CELLS_PER_BIN: i64 = 4;
 
 /* === Macros === */
 
 /* === Type Aliases === */
 
-/// A Field's Adaptive Time Buckets, Typed Totals and Value Histogram at One Cut.
+/// A Field's Typed Totals, Value Histogram and One Time Bucket Spanning Its Values, at One Cut.
 pub(crate) type Envelope = Buckets;
+
+/// One Closed Chunk's Pyramid Levels of a Field: Each Level's Power-of-Two Bucket Width and Encoded Buckets.
+pub(crate) type Pyramid = Vec<(i64, Vec<u8>)>;
 
 /* === Structs === */
 
@@ -128,12 +141,73 @@ impl Store {
         }
     }
 
+    /// A Bounded Window's Display Bins: Closed Chunks' Pyramid Buckets and Every Other Chunk's Rows Fold Into One
+    /// Power-of-Two Time Grid of [`CELLS_PER_BIN`] Cells per Bin, Which Then Fills Exactly the Requested Bins, So the
+    /// Bins Never Depend on How Rows Were Chunked. A Chunk Only Coarser Than the Grid Puts Its Buckets in the Bins
+    /// Directly; One Coarser Than a Bin (a Deep Zoom) Is Read From Its Rows.
     pub(crate) fn preview_bins(&self, window: NumericWindow<'_>) -> Result<Option<Vec<NumericBin>>> {
-        let Some(mut envelope) = self.envelope(window)? else {
+        if window.start_ns == i64::MIN || window.end_ns == i64::MAX || self.has_projection(window)? {
             return Ok(None);
+        }
+        let mut bins = WindowBins::new(&window)?;
+        let width = bins.width().min(i128::from(i64::MAX)) as i64;
+        let cell = 1_i64 << (width / CELLS_PER_BIN).max(1).ilog2();
+        let chunks = {
+            let connection = self.reader()?;
+            let Some(file) = self.stream_file(&connection, window.execution, window.stream)? else {
+                return Ok(Some(Vec::new()));
+            };
+            connection
+                .prepare_cached(
+                    "SELECT c.first,c.last,c.start_ns,c.end_ns,(SELECT p.payload FROM chunk_previews p WHERE p.chunk=c.id AND p.field=?4 \
+                    AND p.width<=?6 ORDER BY p.width<=?5 DESC,p.width DESC LIMIT 1) FROM arrow_chunks c WHERE c.file=?1 AND c.last>?2 AND c.first<=?3 ORDER BY c.first",
+                )?
+                .query_map(params![file, window.after as i64, window.through as i64, window.field, cell, width], |row| {
+                    Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64, row.get(2)?, row.get(3)?, row.get(4)?))
+                })?
+                .collect::<std::result::Result<Vec<(u64, u64, Option<i64>, Option<i64>, Option<Vec<u8>>)>, _>>()?
         };
-        envelope.fit(window.bins.get(), &mut || Ok(()))?;
-        Ok(Some(envelope.buckets().map(bin).collect()))
+        // Runs of Chunks Without Usable Buckets Are Read as Rows; Chunks Wholly Outside the Window Are Skipped.
+        let (mut covered, mut gaps, mut lower, mut open) = (Vec::new(), Vec::new(), window.after, None);
+        for (first, last, start, end, payload) in chunks {
+            let inside = first > window.after
+                && last <= window.through
+                && start.is_some_and(|start| start >= window.start_ns)
+                && end.is_some_and(|end| end <= window.end_ns);
+            match payload.filter(|_| inside) {
+                Some(payload) => covered.push(payload),
+                None if !end.is_some_and(|end| end < window.start_ns) && !start.is_some_and(|start| start > window.end_ns) => {
+                    open.get_or_insert(lower);
+                    continue;
+                }
+                None => (),
+            }
+            gaps.extend(open.take().map(|after| (after, first - 1)));
+            lower = last;
+        }
+        gaps.extend(open.map(|after| (after, window.through)));
+        let decoded = covered
+            .par_iter()
+            .map(|payload| postcard::from_bytes::<Vec<OrderedSummary>>(payload).map_err(|_| Error::Corrupt("chunk preview differs")))
+            .collect::<Result<Vec<_>>>()?;
+        let mut cells = BTreeMap::<i64, OrderedSummary>::new();
+        for bucket in decoded.into_iter().flatten() {
+            let ordinal = bucket.first.time_ns.div_euclid(cell);
+            if ordinal == bucket.last.time_ns.div_euclid(cell) {
+                gather(&mut cells, ordinal, bucket);
+            } else {
+                bins.merge(&bucket);
+            }
+        }
+        for (after, through) in gaps.into_iter().filter(|(after, through)| after < through) {
+            self.numeric_values(NumericWindow { after, through, ..window }, |position, time_ns, value| {
+                let point = Point { time_ns, position, value };
+                gather(&mut cells, time_ns.div_euclid(cell), OrderedSummary::new(point));
+                Ok(())
+            })?;
+        }
+        cells.values().for_each(|bucket| bins.merge(bucket));
+        Ok(Some(bins.finish()))
     }
 
     pub(crate) fn has_projection(&self, window: NumericWindow<'_>) -> Result<bool> {
@@ -154,8 +228,8 @@ pub(crate) fn plan(settings: PreviewSettings, field: &str, cut: StorageCursor, p
         time: FieldPath::from("_storage.source_time"),
         position: FieldPath::from("_storage.position"),
         value: FieldPath::from(format!("payload.{field}").as_str()),
-        width_ns: NonZeroU64::new(settings.bucket_interval.as_nanos().clamp(1, u128::from(u64::MAX)) as u64).unwrap_or(NonZeroU64::MIN),
-        max_buckets: settings.bucket_count,
+        width_ns: NonZeroU64::MIN,
+        max_buckets: NonZeroUsize::MIN,
         histogram: Some(settings.histogram_bins),
         source_cut: cut,
         prior,
@@ -189,6 +263,43 @@ pub(crate) fn bin(bucket: &OrderedSummary) -> NumericBin {
     }
 }
 
+/// A Closed Chunk's Time Bucket Pyramid per Numeric Field: Its Finest Level Splits the Field's Span Into at Least
+/// `buckets` Power-of-Two Widths, and Each Coarser Level Merges [`LEVEL_RATIO`] of Them, up to One Bucket.
+pub(crate) fn pyramids(batch: &RecordBatch, buckets: NonZeroUsize) -> Result<Vec<(String, Pyramid)>> {
+    numeric_fields(batch)?
+        .into_par_iter()
+        .map(|field| {
+            let column = aggregates::numeric(batch, &field)?;
+            let mut level = BTreeMap::<i64, OrderedSummary>::new();
+            let mut points = Vec::new();
+            stream_windows::visit(batch, &column, |position, time_ns, value| {
+                points.push(Point { time_ns, position, value });
+                Ok(())
+            })?;
+            let (start, end) =
+                points.iter().fold((i64::MAX, i64::MIN), |(start, end), point| (start.min(point.time_ns), end.max(point.time_ns)));
+            let span = (i128::from(end) - i128::from(start) + 1).max(1) as u128;
+            let mut width = 1_i64 << span.div_ceil(buckets.get() as u128).next_power_of_two().ilog2().min(62);
+            for point in points {
+                gather(&mut level, point.time_ns.div_euclid(width), OrderedSummary::new(point));
+            }
+            let mut pyramid = Vec::new();
+            loop {
+                pyramid.push((width, postcard::to_allocvec(&level.values().collect::<Vec<_>>())?));
+                if level.len() <= 1 || width > i64::MAX / LEVEL_RATIO {
+                    return Ok((field, pyramid));
+                }
+                width *= LEVEL_RATIO;
+                let mut coarser = BTreeMap::<i64, OrderedSummary>::new();
+                for (ordinal, bucket) in level {
+                    gather(&mut coarser, ordinal.div_euclid(LEVEL_RATIO), bucket);
+                }
+                level = coarser;
+            }
+        })
+        .collect()
+}
+
 /// The Numeric Payload Fields of a Stored Sample Chunk, by Dotted Path.
 pub(crate) fn numeric_fields(batch: &RecordBatch) -> Result<Vec<String>> {
     let payload = batch
@@ -201,6 +312,14 @@ pub(crate) fn numeric_fields(batch: &RecordBatch) -> Result<Vec<String>> {
 }
 
 /* === Private Functions === */
+
+/// Merge a Summary Into Its Grid Cell.
+fn gather(cells: &mut BTreeMap<i64, OrderedSummary>, ordinal: i64, summary: OrderedSummary) {
+    match cells.entry(ordinal) {
+        Entry::Occupied(mut cell) => cell.get_mut().merge(&summary),
+        Entry::Vacant(cell) => _ = cell.insert(summary),
+    }
+}
 
 fn numeric(fields: &Fields, prefix: &str, output: &mut Vec<String>) {
     for field in fields {

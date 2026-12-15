@@ -201,9 +201,6 @@ impl Store {
         Self::open_with(root, storage_defaults())
     }
     pub fn open_with(root: &Path, settings: StorageSettings) -> Result<Self> {
-        if settings.previews.bucket_interval.is_zero() || settings.previews.bucket_interval.as_nanos() > i128::MAX as u128 {
-            return Err(Error::Data("set a positive representable preview bucket interval"));
-        }
         fs::create_dir_all(root)?;
         let database = root.join(DATABASE);
         let exists = database.exists();

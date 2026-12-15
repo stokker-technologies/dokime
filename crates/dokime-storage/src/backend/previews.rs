@@ -42,7 +42,8 @@ use harmos_storage::{Error, Result, StorageCursor, StoreHistory};
 ///
 /// Saving every chunk's previews would rewrite each field's envelope at the storage cadence, so a
 /// file's previews are saved once its unsaved rows or their age reach the store's flush settings;
-/// a read extends a saved preview with the rows committed after it.
+/// a read extends a saved preview with the rows committed after it. A closed chunk's time buckets
+/// are saved once with it.
 pub(super) struct Previews {
     history: StoreHistory,
     settings: PreviewSettings,
@@ -92,6 +93,17 @@ impl Previews {
             running.save(connection, file)?;
             running.unsaved = 0;
             running.saved = Instant::now();
+        }
+        Ok(())
+    }
+
+    /// Save a Closed Sample Chunk's Time Bucket Pyramids Once; They Never Change Afterwards.
+    pub(super) fn chunk(&self, connection: &Connection, chunk: i64, batch: &RecordBatch) -> Result<()> {
+        let mut insert = connection.prepare_cached("INSERT INTO chunk_previews VALUES(?1,?2,?3,?4)").map_err(db)?;
+        for (field, pyramid) in previews::pyramids(batch, self.settings.chunk_buckets).map_err(product)? {
+            for (width, payload) in pyramid {
+                insert.execute(params![chunk, field, width, payload]).map_err(db)?;
+            }
         }
         Ok(())
     }
