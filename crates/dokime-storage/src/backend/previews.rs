@@ -39,6 +39,9 @@ use harmos_storage::{Error, Result, StorageCursor, StoreHistory};
 
 /* === Type Aliases === */
 
+/// A Closed Chunk's Field Pyramids, Delivered by the Thread Pool.
+type Built = Receiver<crate::Result<Vec<(String, Pyramid)>>>;
+
 /* === Structs === */
 
 /// The Writer's Running Previews of Sample Stream Files.
@@ -55,7 +58,7 @@ pub(super) struct Previews {
     open: HashMap<i64, Running>,
     touched: HashSet<i64>,
     /// The Pyramids of Chunks This Write Closed, by Chunk.
-    building: Vec<(i64, Receiver<crate::Result<Vec<(String, Pyramid)>>>)>,
+    building: Vec<(i64, Built)>,
 }
 
 struct Running {
