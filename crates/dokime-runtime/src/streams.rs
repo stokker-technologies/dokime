@@ -87,8 +87,13 @@ struct SampleRow {
 
 /// One Stream's Share of a Delivery, in Publication Order.
 enum Work<'a> {
-    Rows { schema: &'a graph::Schema, sequence: u64, rows: Vec<(i64, Vec<u8>)> },
-    Interval(&'a [u8]),
+    Rows {
+        schema: &'a graph::Schema,
+        sequence: u64,
+        rows: Vec<(i64, Vec<u8>)>,
+    },
+    /// Consecutive Interval Batch Rows, Admitted as One Append.
+    Intervals(Vec<&'a [u8]>),
 }
 
 pub(crate) struct Timing;
@@ -285,9 +290,9 @@ impl Intake {
             for work in work {
                 let admitted = match work {
                     Work::Rows { schema, sequence, rows } => self.store.append_rows(&execution, &stream, schema, sequence, rows).await,
-                    Work::Interval(payload) => {
+                    Work::Intervals(payloads) => {
                         let sequence = self.sequence(&execution, &stream) + 1;
-                        match self.store.append_interval(&execution, &stream, payload, sequence).await {
+                        match self.store.append_intervals(&execution, &stream, &payloads, sequence).await {
                             Ok(count) => {
                                 self.advance(&execution, &stream, count);
                                 Ok(())
@@ -356,8 +361,11 @@ impl Intake {
         }
         let queue = work.entry((execution.to_owned(), definition.id().to_owned())).or_default();
         if stream.interval {
-            // One Batch Row Holds Consecutive Samples; Storage Expands It Column by Column.
-            queue.push(Work::Interval(&publication.payload));
+            // One Batch Row Holds Consecutive Samples; Storage Expands a Run of Them Column by Column.
+            match queue.last_mut() {
+                Some(Work::Intervals(payloads)) => payloads.push(&publication.payload),
+                _ => queue.push(Work::Intervals(vec![&publication.payload])),
+            }
             return Ok(());
         }
         let receipt_ns = publication.published_unix_micros.unwrap_or_default().saturating_mul(1000);
