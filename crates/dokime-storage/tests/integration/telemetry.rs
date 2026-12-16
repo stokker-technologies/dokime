@@ -585,7 +585,7 @@ async fn saved_samples_stay_readable_at_their_cut_and_closed_streams_refuse_more
     assert_eq!(store.cut("execution")?.frontier, cut.frontier + 10);
 
     // A Failed Closure Leaves the Stream Open; a Closed Stream Refuses Samples, Across Reopening.
-    let db = Connection::open(root.path().join("storage.sqlite3"))?;
+    let db = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     db.execute_batch(
         "CREATE TRIGGER refuse_closure BEFORE UPDATE OF closed ON streams BEGIN SELECT RAISE(ABORT,'injected closure failure'); END;",
     )?;
@@ -818,7 +818,7 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
     assert_eq!(reopened.series_summary(&window)?.median, median);
 
     // Without Saved Previews, a Whole-Stream Read Rebuilds Them From the Rows and Answers the Same.
-    Connection::open(whole_root.0.path().join("storage.sqlite3"))?.execute("DELETE FROM stream_previews", [])?;
+    Connection::open(whole_root.0.path().join("evidence/storage.sqlite3"))?.execute("DELETE FROM stream_previews", [])?;
     let (reader, _cancellation) = whole.read_session()?;
     assert_eq!((bounds(&reader)?, reader.series_summary(&window)?, reader.histogram_window(window, 24)?), (once.0, once.1, once.2));
 
@@ -859,9 +859,11 @@ async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
         store.flush().await?;
     }
     let through = store.accepted_frontier("execution")?;
-    let pyramids: i64 =
-        Connection::open(root.path().join("storage.sqlite3"))?
-            .query_row("SELECT COUNT(DISTINCT chunk) FROM chunk_buckets", [], |row| row.get(0))?;
+    let pyramids: i64 = Connection::open(root.path().join("evidence/storage.sqlite3"))?.query_row(
+        "SELECT COUNT(DISTINCT chunk) FROM chunk_buckets",
+        [],
+        |row| row.get(0),
+    )?;
     assert!(pyramids >= 8);
 
     // A Whole-Run Plot at 2500 Bins Draws Each Bin's First, Extreme and Last Values, in Time Order
@@ -1254,11 +1256,12 @@ async fn integer_statistics_keep_exact_values_and_float_ranks_across_reopen() ->
 #[tokio::test(flavor = "multi_thread")]
 async fn rejected_rebuilt_root_preserves_its_database() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let path = root.path().join("storage.sqlite3");
+    fs::create_dir(root.path().join("evidence"))?;
+    let path = root.path().join("evidence/storage.sqlite3");
     let reference = tempfile::tempdir()?;
     drop(Store::open(reference.path())?);
     let identity: i64 =
-        Connection::open(reference.path().join("storage.sqlite3"))?.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+        Connection::open(reference.path().join("evidence/storage.sqlite3"))?.query_row("PRAGMA application_id", [], |row| row.get(0))?;
     let old = Connection::open(&path)?;
     old.execute_batch(&format!("PRAGMA application_id={identity}; PRAGMA user_version=1; CREATE TABLE samples(payload BLOB); INSERT INTO samples VALUES(X'010203');"))?;
     drop(old);

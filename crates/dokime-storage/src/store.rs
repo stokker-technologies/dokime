@@ -46,6 +46,7 @@ use uuid::Uuid;
 
 // Local Imports
 use crate::gate::{self, Pass, ReadGate};
+use crate::settings::Settings;
 use crate::telemetry::aggregates::SummaryReads;
 use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
 use crate::{StorageSettings, expressions, frozen, records, telemetry};
@@ -57,9 +58,13 @@ use dokime_protocol::model::origin;
 /* === Constants === */
 
 /// One Database Holds Dokime's Tables and the Native Storage Backend's.
-pub(crate) const DATABASE: &str = "storage.sqlite3";
+pub const DATABASE: &str = "storage.sqlite3";
 /// Query Spill Files Live Beside the Data They Read; the Folder Is Emptied at Every Open.
 const SPILL: &str = "spill";
+/// Evidence (the Database, Stream Files and Spill) Lives in Its Own Folder; the Root Keeps Identity, Settings and Plugins.
+pub const EVIDENCE: &str = "evidence";
+/// The Host Identity, Kept at the Root So Credentials Stay Bound to It Across Evidence Resets.
+pub const IDENTITY: &str = "backend-id";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 9;
@@ -92,6 +97,8 @@ pub struct Store {
     /// Read-Only Connections, So Reads Never Queue Behind a Writer Waiting on the Shared Database; None in Read Sessions.
     readers: Option<Arc<[Mutex<Connection>]>>,
     pub(crate) database: Arc<PathBuf>,
+    /// The Root's `settings.toml`, Which Outlives Every Evidence Reset.
+    host_settings: Arc<Settings>,
     pub(crate) snapshot_pins: Arc<Mutex<BTreeMap<String, usize>>>,
     pub(crate) projection: Arc<Mutex<Option<expressions::Projection>>>,
     pub(crate) settings: StorageSettings,
@@ -220,14 +227,25 @@ impl Store {
         &self.identity
     }
 
+    /// Settings That Outlive the Evidence: Preferences, Sources, Plugins and Credential Catalogs.
+    pub fn host_settings(&self) -> &Settings {
+        &self.host_settings
+    }
+
     pub fn open(root: &Path) -> Result<Self> {
         Self::open_with(root, storage_defaults())
     }
     pub fn open_with(root: &Path, settings: StorageSettings) -> Result<Self> {
-        fs::create_dir_all(root)?;
-        let database = root.join(DATABASE);
+        // A Database at the Root Is the Layout Before Evidence Had Its Own Folder; Refuse It Like Any Older Format.
+        if root.join(DATABASE).exists() {
+            return Err(Error::Incompatible(root.display().to_string()));
+        }
+        let host_settings = Arc::new(Settings::open(root)?);
+        let evidence = root.join(EVIDENCE);
+        fs::create_dir_all(&evidence)?;
+        let database = evidence.join(DATABASE);
         let exists = database.exists();
-        let occupied = fs::read_dir(root)?.collect::<io::Result<Vec<_>>>()?.iter().any(|entry| entry.file_name() != "local.lock");
+        let occupied = fs::read_dir(&evidence)?.next().transpose()?.is_some();
         if !exists && occupied {
             return Err(Error::Incompatible(root.display().to_string()));
         }
@@ -258,7 +276,7 @@ impl Store {
             settings.wal_bytes
         ))?;
         // Empty the Folder Instead of Replacing It: Windows Keeps a Deleted Folder's Name Until Its Delete Completes.
-        let spill = root.join(SPILL);
+        let spill = evidence.join(SPILL);
         fs::create_dir_all(&spill)?;
         for entry in fs::read_dir(&spill)? {
             let path = entry?.path();
@@ -273,7 +291,7 @@ impl Store {
             ..Default::default()
         });
         let spill = Arc::new(Spill(spill));
-        let identity_path = root.join("backend-id");
+        let identity_path = root.join(IDENTITY);
         let identity = if identity_path.exists() {
             fs::read_to_string(&identity_path)?
         } else {
@@ -321,6 +339,7 @@ impl Store {
             requests: Arc::default(),
             readers: Some(readers),
             database: Arc::new(database),
+            host_settings,
             snapshot_pins: Arc::new(Mutex::new(BTreeMap::new())),
             projection: Arc::new(Mutex::new(None)),
             settings,
@@ -388,6 +407,7 @@ impl Store {
             requests: self.requests.clone(),
             readers: None,
             database: self.database.clone(),
+            host_settings: self.host_settings.clone(),
             snapshot_pins: self.snapshot_pins.clone(),
             projection: Arc::new(Mutex::new(None)),
             settings: self.settings,
@@ -839,7 +859,7 @@ mod tests {
     fn query_spills_stay_in_the_root_and_leftovers_go_at_open() -> crate::Result<()> {
         let root = tempfile::tempdir()?;
         drop(Store::open(root.path())?);
-        let leftover = root.path().join(SPILL).join("leftover");
+        let leftover = root.path().join(super::EVIDENCE).join(SPILL).join("leftover");
         std::fs::write(&leftover, b"spilled before a crash")?;
         let _store = Store::open(root.path())?;
         assert!(!leftover.exists());

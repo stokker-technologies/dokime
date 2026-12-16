@@ -23,7 +23,7 @@ use crate::support::server::attach;
 use dokime_gui::connection::ConnectionSession;
 use dokime_gui::native_session::backend::{self, Backend};
 use dokime_gui::native_session::storage::StorageRoot;
-use dokime_gui::native_session::{BackendOwnership, BackendSelection, DesktopSession, DesktopSessionError, StorageResetReason};
+use dokime_gui::native_session::{BackendOwnership, BackendSelection, DesktopSession, DesktopSessionError};
 
 /* === Constants === */
 
@@ -45,13 +45,6 @@ use dokime_gui::native_session::{BackendOwnership, BackendSelection, DesktopSess
 
 fn owner(root: &Path) -> DesktopSession {
     DesktopSession::with_local_backend(ConnectionSession::default(), Backend::new(root.join("store")))
-}
-
-fn reason(result: Result<dokime_gui::native_session::DesktopSessionSnapshot, DesktopSessionError>) -> Option<StorageResetReason> {
-    match result {
-        Err(DesktopSessionError::StorageReset { reason, .. }) => Some(reason),
-        _ => None,
-    }
 }
 
 /* === Tests === */

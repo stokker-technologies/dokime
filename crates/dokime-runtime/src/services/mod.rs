@@ -82,7 +82,7 @@ use dokime_operations::host::files::follows::Follows;
 use dokime_operations::host::files::sources::PluginSecrets;
 use dokime_operations::native::Binding;
 use dokime_protocol::host::HostBuild;
-use dokime_storage::{BackendLease, Store};
+use dokime_storage::BackendLease;
 
 /* === Constants === */
 
@@ -213,7 +213,7 @@ impl Drop for Server {
 /// The Host Must Be Stopped; Evidence and the Root Itself Are Retained. Only Entries Inside `namespace`, the
 /// Namespace the Root's Host Ran With, Are Removed.
 pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Result<()> {
-    if !root.join("backend-id").is_file() {
+    if !root.join(crate::layout::IDENTITY).is_file() {
         return Ok(());
     }
     let lease = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("local.lock"))?;
@@ -222,12 +222,12 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
         Err(TryLockError::WouldBlock) => return Err(Error::OccupiedRoot(root.to_owned())),
         Err(TryLockError::Error(error)) => return Err(error.into()),
     }
-    let host_id = fs::read_to_string(root.join("backend-id"))?;
-    let storage = Store::open(root)?;
+    let host_id = fs::read_to_string(root.join(crate::layout::IDENTITY))?;
+    let settings = dokime_storage::settings::Settings::open(root)?;
     // A Copied Folder Carries the Identity and Catalogs, Never the Native Owner Claim.
-    root_claim::require_owner(root, &storage, namespace)?;
-    host::remove_root_secrets(&storage, namespace)?;
-    access_credentials::Store::new(storage, host_id.clone(), namespace).remove()?;
+    root_claim::require_owner(root, &host_id, &settings, namespace)?;
+    host::remove_root_secrets(&settings, &host_id, namespace)?;
+    access_credentials::Store::new(settings, host_id.clone(), namespace).remove()?;
     root_claim::release(root, &host_id, namespace)?;
     // Unlock Before Closing, So the Root Is Free When This Call Returns.
     lease.unlock()?;
@@ -263,7 +263,7 @@ pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSetting
         .grpc()
         .configure_access(
             composition::access_settings(&settings),
-            Arc::new(access_credentials::Store::new(host.store.clone(), backend_id, &host.settings.credentials)),
+            Arc::new(access_credentials::Store::new(host.store.host_settings().clone(), backend_id, &host.settings.credentials)),
         )
         .await?;
     let mut transport = composition::transport(&settings);
@@ -313,7 +313,7 @@ pub(crate) struct Assembly {
 }
 
 pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings) -> Result<Assembly> {
-    root_claim::claim(root, &host.store, &host.settings.credentials)?;
+    root_claim::claim(root, host.store.identity(), host.store.host_settings(), &host.settings.credentials)?;
     let backend_id = host.store.identity().to_owned();
     let identity = HostIdentity {
         backend_id: backend_id.clone(),
@@ -349,6 +349,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
     };
     let context = Arc::new(Context {
         administration,
+        plugin_folder: Arc::default(),
         reports: Arc::default(),
         archives: Arc::default(),
         imports: Arc::default(),
@@ -992,7 +993,7 @@ mod tests {
             host.shutdown().await?;
             drop(host);
             assert!(Host::open(root.path(), settings, operations).await.is_err());
-            assert!(root.path().join("storage.sqlite3").is_file());
+            assert!(root.path().join("evidence/storage.sqlite3").is_file());
             Ok(())
         }))
     }

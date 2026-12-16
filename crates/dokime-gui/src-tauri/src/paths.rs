@@ -131,7 +131,7 @@ impl ApplicationPaths {
     }
 
     pub fn plugins(&self) -> PathBuf {
-        self.default_data().join("plugins")
+        self.default_data().join(dokime_runtime::layout::PLUGINS)
     }
 
     pub fn cache(&self) -> PathBuf {

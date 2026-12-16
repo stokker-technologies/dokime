@@ -108,6 +108,8 @@ pub struct ClientSettings {
 #[derive(Clone)]
 pub struct Context {
     pub administration: Arc<Mutex<()>>,
+    /// Admits One Plugin Edit or Plugins Folder Scan at a Time, So the Folder and the Live Entries Agree.
+    pub plugin_folder: Arc<Mutex<()>>,
     /// Admits One Frozen Report Render at a Time, So a Download Joins the Seal's.
     pub reports: Arc<Mutex<()>>,
     /// Admits One Evidence Archive Build at a Time, So an Export Joins the Seal's.
@@ -153,6 +155,32 @@ pub enum RunAction {
     Stop,
 }
 
+/// One Applied Plugin Edit the Host Root Keeps.
+pub enum PluginEdit {
+    /// The Entry Now Runs This Bundle, Staged in the Plugins Folder, or This Remote Address.
+    Placed {
+        name: String,
+        source: PluginSource,
+        enabled: bool,
+    },
+    Enabled {
+        name: String,
+        enabled: bool,
+    },
+    Settings {
+        name: String,
+        values: harmos_protocol::model::SettingValues,
+    },
+    Removed {
+        name: String,
+    },
+}
+
+pub enum PluginSource {
+    Bundle(std::path::PathBuf),
+    Remote(String),
+}
+
 /* === Traits === */
 
 #[async_trait]
@@ -178,6 +206,10 @@ pub trait Host: Send + Sync {
     /// The Appearance the Host Resolved From Its Installation When It Opened.
     fn appearance(&self) -> dokime_protocol::host::AppearanceSnapshot;
     async fn plugins(&self) -> Result<Vec<PluginEntry>>;
+    /// Keep an Applied Plugin Edit in the Host Root, So the Plugin List Survives Restarts and Evidence Resets.
+    ///
+    /// The caller holds [`Context::plugin_folder`] across the edit and this call.
+    async fn record_plugin(&self, edit: PluginEdit) -> Result<()>;
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>>;
     async fn refresh_plugin_states(&self) -> Result<()>;
     fn suites(&self) -> Result<Vec<(String, Suite)>>;

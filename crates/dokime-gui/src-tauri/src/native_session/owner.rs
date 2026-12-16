@@ -15,7 +15,7 @@
 
 // Standard Library Imports
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -263,9 +263,9 @@ impl DesktopSession {
         &self, root: StorageRoot, destination: PathBuf,
     ) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
         // Only a Desktop That Owns a Local Backend Owns Its Storage Root.
-        self.backend().map_err(|error| DesktopSessionError::StorageReset {
+        self.backend().map_err(|_| DesktopSessionError::StorageReset {
             reason: StorageResetReason::NotOwned,
-            message: format!("This desktop does not own a local backend: {error}"),
+            message: "This desktop does not own a local backend".into(),
         })?;
         let revision = self.begin(false)?;
         let owner = self.clone();
@@ -342,9 +342,7 @@ impl DesktopSession {
         .await
         .map_err(|error| DesktopSessionError::Shutdown { message: error.to_string() })?
     }
-    async fn recover(
-        &self, revision: u64, root: StorageRoot, destination: PathBuf,
-    ) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
+    async fn recover(&self, revision: u64, root: StorageRoot, destination: PathBuf) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
         let mut resources = self.0.transition.lock().await;
         self.current(revision)?;
 
@@ -375,10 +373,9 @@ impl DesktopSession {
         }
 
         // Start on the Empty Root; a Failure Still Names the Saved Archive
-        self.establish(revision, BackendSelection::OwnedLocal, &mut resources).await.map_err(|error| DesktopSessionError::Archived {
-            archive,
-            error: Box::new(error),
-        })
+        self.establish(revision, BackendSelection::OwnedLocal, &mut resources)
+            .await
+            .map_err(|error| DesktopSessionError::Archived { archive, error: Box::new(error) })
     }
     fn report_archived(&self, revision: u64, bytes: u64) {
         let mut state = self.0.state.lock().expect("desktop owner poisoned");

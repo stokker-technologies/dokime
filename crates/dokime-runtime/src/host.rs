@@ -12,6 +12,7 @@
 /* === Modules === */
 
 mod installation;
+pub(crate) mod plugin_folder;
 
 /* === Re-Exports === */
 
@@ -101,6 +102,8 @@ pub struct HostSettings {
 
 #[derive(Clone)]
 pub struct Host {
+    /// The Host Root: Identity, `settings.toml`, the Plugins Folder and the Evidence Folder.
+    pub(crate) root: PathBuf,
     pub(crate) store: Store,
     pub(crate) settings: HostSettings,
     pub(crate) plugins: Arc<Mutex<HashMap<String, PluginEntry>>>,
@@ -124,7 +127,7 @@ impl Host {
         process::own_descendants()?;
         let mut host = Self::open_store(root, settings)?;
         host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root, &operations)).await?));
-        host.reconcile_installation_plugins().await;
+        host.start_plugin_folders().await;
         Ok(host)
     }
     fn open_store(root: &Path, settings: HostSettings) -> Result<Self> {
@@ -148,6 +151,7 @@ impl Host {
         let prompts = Arc::new(PromptManager::new(store.clone(), settings.clock.clone(), changed.clone()));
         let executions = ExecutionManager::new(store.clone(), settings.clone(), prompts.clone(), changed.clone(), root_lease.clone())?;
         Ok(Self {
+            root: root.to_owned(),
             store,
             settings,
             plugins,

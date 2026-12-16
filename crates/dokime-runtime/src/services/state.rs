@@ -136,10 +136,10 @@ impl host::Host for State {
     fn bootstrap_paths(&self) -> BootstrapPaths {
         let root = self.root.to_string_lossy().into_owned();
         BootstrapPaths {
-            application: root.clone(),
-            storage: root,
-            plugins: self.root.join("plugins").to_string_lossy().into_owned(),
-            logs: self.root.join("logs").to_string_lossy().into_owned(),
+            application: root,
+            storage: self.root.join(dokime_storage::EVIDENCE).to_string_lossy().into_owned(),
+            plugins: self.root.join(crate::host::plugin_folder::FOLDER).to_string_lossy().into_owned(),
+            logs: self.root.join(crate::layout::LOGS).to_string_lossy().into_owned(),
         }
     }
     fn credential_namespace(&self) -> dokime_operations::host::credentials::CredentialNamespace {
@@ -180,6 +180,9 @@ impl host::Host for State {
             reply.entries.iter().map(|entry| (entry.name.clone(), entry.clone())).collect();
         *self.catalogs.write().map_err(|source| Error::Unavailable(format!("List Plugins: {source}")))? = reply.entries.clone();
         Ok(reply.entries)
+    }
+    async fn record_plugin(&self, edit: host::PluginEdit) -> Result<()> {
+        self.host.record_plugin(edit).map_err(convert)
     }
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>> {
         Ok(crate::host::lock(&self.host.plugin_admission_failures).map_err(convert)?.clone())

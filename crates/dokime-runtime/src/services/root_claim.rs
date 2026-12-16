@@ -19,12 +19,11 @@
 use std::path::{Path, PathBuf};
 
 // Third Party Imports
-use prost::Message;
 
 // Local Imports
 use crate::{Error, Result};
 use dokime_operations::host::credentials::{CredentialNamespace, Entry};
-use dokime_storage::Store;
+use dokime_storage::settings::Settings;
 
 /* === Constants === */
 
@@ -37,10 +36,6 @@ const CREDENTIAL_RECORDS: [&str; 4] = ["secrets", "secret-key-slots", "access", 
 /* === Type Aliases === */
 
 /* === Structs === */
-
-// Any administration record decodes as this; only its presence matters.
-#[derive(Clone, PartialEq, Message)]
-struct Present {}
 
 /* === Enums === */
 
@@ -60,21 +55,21 @@ enum Owner {
 ///
 /// A folder copy carries `backend-id` and the credential catalogs, but not the native owner entry, so the
 /// original folder stays the only one that may read, rotate or remove those accounts. A moved root reclaims.
-pub(crate) fn claim(root: &Path, store: &Store, namespace: &CredentialNamespace) -> Result<()> {
-    match owner(root, store.identity(), namespace)? {
+pub(crate) fn claim(root: &Path, identity: &str, settings: &Settings, namespace: &CredentialNamespace) -> Result<()> {
+    match owner(root, identity, namespace)? {
         Owner::This => Ok(()),
-        Owner::Copied(original) if holds_credentials(store)? => Err(copied("Open Evidence Root", root, &original)),
+        Owner::Copied(original) if holds_credentials(settings)? => Err(copied("Open Evidence Root", root, &original)),
         Owner::Copied(_) => Ok(()),
-        Owner::Unclaimed => entry(store.identity(), namespace)?.set_password(&canonical(root)?).map_err(unavailable),
+        Owner::Unclaimed => entry(identity, namespace)?.set_password(&canonical(root)?).map_err(unavailable),
     }
 }
 
 /// Checks that this folder owns the credentials it is about to remove.
-pub(crate) fn require_owner(root: &Path, store: &Store, namespace: &CredentialNamespace) -> Result<()> {
-    if !holds_credentials(store)? {
+pub(crate) fn require_owner(root: &Path, identity: &str, settings: &Settings, namespace: &CredentialNamespace) -> Result<()> {
+    if !holds_credentials(settings)? {
         return Ok(());
     }
-    match owner(root, store.identity(), namespace)? {
+    match owner(root, identity, namespace)? {
         Owner::This => Ok(()),
         Owner::Copied(original) => Err(copied("Remove Credentials", root, &original)),
         Owner::Unclaimed => Err(Error::Invalid(format!(
@@ -94,9 +89,9 @@ pub(crate) fn release(root: &Path, host_id: &str, namespace: &CredentialNamespac
 
 /// Forgets credential records in a diagnostic copy without touching any native account.
 pub fn detach_credentials(copy: &Path) -> Result<()> {
-    let store = Store::open(copy)?;
+    let settings = Settings::open(copy)?;
     for record in CREDENTIAL_RECORDS {
-        store.delete_administration(record)?;
+        settings.delete(record)?;
     }
     Ok(())
 }
@@ -121,9 +116,9 @@ fn owner(root: &Path, host_id: &str, namespace: &CredentialNamespace) -> Result<
     Ok(Owner::Unclaimed)
 }
 
-fn holds_credentials(store: &Store) -> Result<bool> {
+fn holds_credentials(settings: &Settings) -> Result<bool> {
     for record in CREDENTIAL_RECORDS {
-        if store.administration::<Present>(record)?.is_some() {
+        if settings.contains(record)? {
             return Ok(true);
         }
     }

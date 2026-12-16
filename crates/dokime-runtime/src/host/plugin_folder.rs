@@ -1,0 +1,470 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// Plugins Folder: the Host Root's Plugin List
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt::Display,
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Weak,
+    time::{Duration, SystemTime},
+};
+
+// Third Party Imports
+use harmos_operations::plugins::List;
+use harmos_protocol::host::{PluginEntry, PluginsListRequest, plugin_placement};
+use harmos_protocol::model::SettingValues;
+use harmos_runtime::plugin::manager::{Install, InstallSource};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+// Local Imports
+use super::Host;
+use crate::{Error, Result};
+use dokime_operations::host::{Context, PluginEdit, PluginSource};
+use dokime_packaging::{bundle, installation};
+
+/* === Constants === */
+
+/// The Host Root's Plugin Bundles: Adding a Bundle Installs It, Removing It Uninstalls It.
+pub const FOLDER: &str = "plugins";
+/// Where Harmos Unpacks Verified Bundles Inside the Plugins Folder; Disposable and Reused Across Starts.
+pub(crate) const UNPACKED: &str = ".installed";
+/// The `settings.toml` Table Holding Each Entry's Saved State, Keyed by Entry Name.
+const SAVED: &str = "plugins";
+const INSTALLATION_ORIGIN: &str = "installation";
+const EXTENSION: &str = "dokime";
+/// How Often the Folders Are Checked for Added, Changed or Removed Bundles.
+const SCAN: Duration = Duration::from_secs(2);
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/// One Entry's State in `settings.toml`; Bundle Contents Stay in the Plugins Folder.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    /// The Bundle File in the Plugins Folder That Backs This Entry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bundle: Option<String>,
+    /// The Address of a Plugin Served Elsewhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    address: Option<String>,
+    enabled: bool,
+    #[serde(with = "dokime_storage::settings::message::option", skip_serializing_if = "Option::is_none")]
+    settings: Option<SettingValues>,
+}
+
+/// A Bundle File as Last Read; a File That Failed Verification Keeps Its Failure Until It Changes.
+#[derive(Clone)]
+struct Scanned {
+    length: u64,
+    modified: Option<SystemTime>,
+    read: std::result::Result<(String, Vec<u8>), String>,
+}
+
+/// A Bundle the Folders Ask For, Under the Entry Name It Runs As.
+struct Wanted {
+    path: PathBuf,
+    digest: Vec<u8>,
+    origin: &'static str,
+}
+
+/// What One Watcher Remembers Between Scans.
+#[derive(Default)]
+pub(crate) struct Folders {
+    files: HashMap<PathBuf, Scanned>,
+    /// Entry Names the Folders Backed at the Last Scan, With Their Bundle Digests.
+    backed: BTreeMap<String, Vec<u8>>,
+}
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+impl Default for Saved {
+    fn default() -> Self {
+        Self {
+            bundle: None,
+            address: None,
+            enabled: true,
+            settings: None,
+        }
+    }
+}
+
+impl Host {
+    /// Install Every Plugin the Host Root and Installation Folder Name, Then Follow the Folders.
+    pub(super) async fn start_plugin_folders(&self) {
+        let mut folders = Folders::default();
+        let installed = match self.scan_plugin_folders(&mut folders, true).await {
+            Ok(installed) => installed,
+            Err(error) => {
+                self.report_plugin_admission_failure(&self.plugins_folder(), error);
+                Vec::new()
+            }
+        };
+        for name in installed {
+            if let Err(error) = self.await_plugin_ready(&name).await {
+                self.report_plugin_admission_failure(&self.plugins_folder(), format!("Start {name}: {error}"));
+            }
+        }
+        let host = self.clone();
+        let watched = self.executions.spawn(async move {
+            let mut changes = host.changes();
+            while !host.is_shutting_down() {
+                tokio::select! {
+                    _ = tokio::time::sleep(SCAN) => {}
+                    _ = changes.changed() => continue,
+                }
+                if host.is_shutting_down() {
+                    break;
+                }
+                if let Err(error) = host.scan_plugin_folders(&mut folders, false).await {
+                    host.report_plugin_admission_failure(&host.plugins_folder(), error);
+                }
+            }
+        });
+        if let Err(error) = watched {
+            tracing::error!(%error, "Follow the Plugins Folder");
+        }
+    }
+
+    /// Bring the Live Entries in Line With the Folders; Returns the Enabled Entries It Installed.
+    async fn scan_plugin_folders(&self, folders: &mut Folders, starting: bool) -> Result<Vec<String>> {
+        let context = self.plugin_context("Scan the Plugins Folder")?;
+        let _edit = context.plugin_folder.clone().lock_owned().await;
+        let saved = self.saved_plugins()?;
+        let wanted = self.wanted_plugins(folders, &saved);
+        let entries: BTreeMap<String, PluginEntry> = context
+            .operations
+            .call_protobuf::<List>(PluginsListRequest { at: None })
+            .await?
+            .entries
+            .into_iter()
+            .map(|entry| (entry.name.clone(), entry))
+            .collect();
+        let mut installed = Vec::new();
+        for (name, wanted) in &wanted {
+            let current = entries.get(name);
+            let replaced = match current.and_then(|entry| entry.placement.as_ref()?.kind.as_ref()) {
+                None => false,
+                Some(plugin_placement::Kind::Managed(managed)) if managed.sha256 == wanted.digest => continue,
+                Some(plugin_placement::Kind::Managed(_)) => true,
+                Some(_) => {
+                    self.report_plugin_admission_failure(&wanted.path, format!("Entry {name} Is a Remote Plugin; Remove It First"));
+                    continue;
+                }
+            };
+            if replaced {
+                // A Bundle Swapped in the Folder Restarts Its Entry Under the Same Name.
+                if let Err(error) = self.remove_plugin(name).await {
+                    self.report_plugin_admission_failure(&wanted.path, error);
+                    continue;
+                }
+            }
+            let entry = saved.get(name).cloned().unwrap_or_default();
+            let source = match fs::read(&wanted.path) {
+                Ok(bytes) => InstallSource::Bundle(bytes),
+                Err(error) => {
+                    self.report_plugin_admission_failure(&wanted.path, error);
+                    continue;
+                }
+            };
+            match self.install_plugin(name, source, &entry, wanted.origin).await {
+                Ok(()) if entry.enabled => installed.push(name.clone()),
+                Ok(()) => {}
+                Err(error) => self.report_plugin_admission_failure(&wanted.path, error),
+            }
+        }
+        // Remote Entries Have No File; They Return at Start From Their Saved Address.
+        if starting {
+            for (name, entry) in &saved {
+                let Some(address) = &entry.address else { continue };
+                if entries.contains_key(name) || wanted.contains_key(name) {
+                    continue;
+                }
+                match self.install_plugin(name, InstallSource::Remote(address.clone()), entry, "").await {
+                    Ok(()) => {}
+                    Err(error) => self.report_plugin_admission_failure(&self.plugins_folder(), format!("Connect {name}: {error}")),
+                }
+            }
+        }
+        // A Bundle Removed From the Folders Removes the Entry It Backed.
+        for name in folders.backed.keys() {
+            if wanted.contains_key(name) || !entries.contains_key(name) {
+                continue;
+            }
+            if let Err(error) = self.remove_plugin(name).await {
+                self.report_plugin_admission_failure(&self.plugins_folder(), format!("Remove {name}: {error}"));
+            }
+        }
+        folders.backed = wanted.into_iter().map(|(name, wanted)| (name, wanted.digest)).collect();
+        if starting || !installed.is_empty() {
+            context.host.refresh_plugin_states().await?;
+        }
+        Ok(installed)
+    }
+
+    async fn install_plugin(&self, name: &str, source: InstallSource, saved: &Saved, origin: &str) -> Result<()> {
+        let manager = self
+            .executions
+            .inner
+            .library_plugins
+            .get()
+            .ok_or_else(|| Error::Invalid("Install Plugin: Assemble the Plugin Manager".into()))?;
+        let install = Install {
+            name: name.into(),
+            source,
+            enabled: saved.enabled,
+            origin: origin.into(),
+            settings: saved.settings.clone().unwrap_or_default(),
+        };
+        manager.install(install).await.map_err(|source| Error::Invalid(format!("Install Plugin {name}: {source}")))?;
+        Ok(())
+    }
+
+    /// Every Bundle the Installation and Plugins Folders Hold, by Entry Name; the Plugins Folder Wins a Shared Name.
+    fn wanted_plugins(&self, folders: &mut Folders, saved: &BTreeMap<String, Saved>) -> BTreeMap<String, Wanted> {
+        let claimed: HashMap<&str, &str> =
+            saved.iter().filter_map(|(name, entry)| Some((entry.bundle.as_deref()?, name.as_str()))).collect();
+        let mut sources = Vec::new();
+        match self.installation_directory() {
+            Ok(directory) => sources.push((directory.join(installation::PLUGINS), INSTALLATION_ORIGIN)),
+            Err(error) => self.report_plugin_admission_failure(Path::new(installation::PLUGINS), error),
+        }
+        sources.push((self.plugins_folder(), ""));
+        let mut wanted = BTreeMap::new();
+        let mut seen = std::collections::HashSet::new();
+        for (directory, origin) in sources {
+            let mut named = BTreeMap::new();
+            for path in bundles(&directory).unwrap_or_else(|error| {
+                self.report_plugin_admission_failure(&directory, error);
+                Vec::new()
+            }) {
+                seen.insert(path.clone());
+                let Some((identity, digest)) = self.read_bundle(folders, &path) else { continue };
+                let file = path.file_name().and_then(|file| file.to_str()).unwrap_or_default();
+                let name = match claimed.get(file) {
+                    Some(name) if origin.is_empty() => (*name).to_owned(),
+                    _ => bundle::entry_name(&identity),
+                };
+                if named.insert(name.clone(), path.clone()).is_some() {
+                    self.report_plugin_admission_failure(&path, format!("Another Bundle Here Also Installs {identity}; Keep One"));
+                    continue;
+                }
+                wanted.insert(name, Wanted { path, digest, origin });
+            }
+        }
+        folders.files.retain(|path, _| seen.contains(path));
+        wanted
+    }
+
+    /// The Bundle's Identity and Digest, Read Again Only When the File Changed.
+    fn read_bundle(&self, folders: &mut Folders, path: &Path) -> Option<(String, Vec<u8>)> {
+        let metadata = match fs::metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                self.report_plugin_admission_failure(path, error);
+                return None;
+            }
+        };
+        let (length, modified) = (metadata.len(), metadata.modified().ok());
+        if let Some(scanned) = folders.files.get(path)
+            && scanned.length == length
+            && scanned.modified == modified
+        {
+            return scanned.read.clone().ok();
+        }
+        let read = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| {
+            let identity = bundle::read(&bytes).map_err(|error| error.to_string())?.manifest().identity.name.clone();
+            Ok((identity, Sha256::digest(&bytes).to_vec()))
+        });
+        if let Err(error) = &read {
+            self.report_plugin_admission_failure(path, error);
+        }
+        folders.files.insert(path.to_owned(), Scanned { length, modified, read: read.clone() });
+        read.ok()
+    }
+
+    /// Keep an Applied Plugin Edit in the Plugins Folder and `settings.toml`.
+    pub(crate) fn record_plugin(&self, edit: PluginEdit) -> Result<()> {
+        let mut saved = self.saved_plugins()?;
+        match edit {
+            PluginEdit::Placed { name, source, enabled } => {
+                let entry = saved.entry(name.clone()).or_default();
+                entry.enabled = enabled;
+                match source {
+                    PluginSource::Bundle(staged) => {
+                        let identity = bundle::open(&staged)
+                            .map_err(|source| Error::Invalid(format!("Keep Plugin {name}: {source}")))?
+                            .manifest()
+                            .identity
+                            .name
+                            .clone();
+                        let stem = if bundle::entry_name(&identity) == name { file_stem(&identity) } else { file_stem(&name) };
+                        let file = format!("{stem}.{EXTENSION}");
+                        if let Some(previous) = entry.bundle.replace(file.clone())
+                            && previous != file
+                        {
+                            remove(&self.plugins_folder().join(previous))?;
+                        }
+                        fs::rename(&staged, self.plugins_folder().join(&file))?;
+                        entry.address = None;
+                    }
+                    PluginSource::Remote(address) => {
+                        if let Some(previous) = entry.bundle.take() {
+                            remove(&self.plugins_folder().join(previous))?;
+                        }
+                        entry.address = Some(address);
+                    }
+                }
+            }
+            PluginEdit::Enabled { name, enabled } => saved.entry(name).or_default().enabled = enabled,
+            PluginEdit::Settings { name, values } => saved.entry(name).or_default().settings = Some(values),
+            PluginEdit::Removed { name } => {
+                let entry = saved.remove(&name).unwrap_or_default();
+                if let Some(file) = entry.bundle {
+                    remove(&self.plugins_folder().join(file))?;
+                }
+                // A Bundle Dropped Into the Folder Has No Saved Entry; Find It by the Name Its Identity Runs As.
+                for path in bundles(&self.plugins_folder())? {
+                    if bundle::open(&path).is_ok_and(|opened| bundle::entry_name(&opened.manifest().identity.name) == name) {
+                        remove(&path)?;
+                    }
+                }
+            }
+        }
+        self.store.host_settings().save(SAVED, &saved)?;
+        Ok(())
+    }
+
+    fn saved_plugins(&self) -> Result<BTreeMap<String, Saved>> {
+        Ok(self.store.host_settings().get(SAVED)?.unwrap_or_default())
+    }
+
+    pub(crate) fn plugins_folder(&self) -> PathBuf {
+        self.root.join(FOLDER)
+    }
+
+    fn plugin_context(&self, action: &str) -> Result<std::sync::Arc<Context>> {
+        self.executions
+            .inner
+            .context
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| Error::Invalid(format!("{action}: Assemble the Host Context")))
+    }
+
+    pub(super) fn report_plugin_admission_failure(&self, path: &Path, reason: impl Display) {
+        let message = format!("Install Plugin {}: {reason}; Repair or Remove This Bundle", path.display());
+        tracing::error!(file = %path.display(), %message, "Plugin Admission Failed");
+        if let Ok(mut failures) = super::lock(&self.plugin_admission_failures) {
+            let name = format!("plugins/{}", path.display());
+            match failures.iter_mut().find(|failure| failure.0 == name) {
+                Some(failure) if !failure.1.contains(&message) => {
+                    failure.1.push_str("; ");
+                    failure.1.push_str(&message);
+                }
+                Some(_) => {}
+                None => failures.push((name, message.clone())),
+            }
+        }
+        if let Some(assembly) = &self.assembly {
+            let event = harmos_protocol::host::status::Event {
+                target: "dokime.plugins".into(),
+                level: "ERROR".into(),
+                fields: [("file".into(), path.display().to_string()), ("message".into(), message)].into(),
+                ..Default::default()
+            };
+            if let Err(error) = assembly.status.record_log(event) {
+                tracing::error!(%error, "Record Plugin Admission Failure");
+            }
+        }
+    }
+}
+
+/* === Public Functions === */
+
+/* === Private Functions === */
+
+/// The Bundle Files in One Folder, in Name Order; Hidden and Staged Files Are Skipped.
+fn bundles(directory: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let path = entry?.path();
+        let hidden = path.file_name().and_then(|name| name.to_str()).is_none_or(|name| name.starts_with('.'));
+        if !hidden && path.is_file() && path.extension().is_some_and(|extension| extension == EXTENSION) {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// A File Name Stem Every Platform Accepts.
+fn file_stem(name: &str) -> String {
+    name.chars()
+        .map(|character| if character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_') { character } else { '_' })
+        .collect()
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_entries_keep_settings_and_default_to_enabled() {
+        let root = tempfile::tempdir().unwrap();
+        let settings = dokime_storage::settings::Settings::open(root.path()).unwrap();
+        let mut saved = BTreeMap::new();
+        saved.insert(
+            "plugin_ab".to_owned(),
+            Saved {
+                bundle: Some("acme.dokime".into()),
+                enabled: false,
+                ..Default::default()
+            },
+        );
+        settings.save(SAVED, &saved).unwrap();
+        assert_eq!(settings.get::<BTreeMap<String, Saved>>(SAVED).unwrap(), Some(saved));
+        fs::write(root.path().join(dokime_storage::settings::FILE), "[plugins.plugin_cd]\naddress = \"http://127.0.0.1:1\"\n").unwrap();
+        let read = settings.get::<BTreeMap<String, Saved>>(SAVED).unwrap().unwrap();
+        assert!(read["plugin_cd"].enabled);
+        assert_eq!(file_stem("acme psu/1"), "acme_psu_1");
+    }
+}

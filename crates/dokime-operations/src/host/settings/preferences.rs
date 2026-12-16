@@ -21,7 +21,6 @@
 
 // Local Imports
 use crate::{Error, Result, host::Context};
-use prost::Message;
 
 use dokime_protocol::host::ApplicationAppearance;
 use dokime_protocol::host::ApplicationSettings;
@@ -38,6 +37,9 @@ use harmos_protocol::model::ReadCut;
 use std::time::Duration;
 
 /* === Constants === */
+
+/// The `settings.toml` Table Holding the Application Preferences.
+pub(crate) const KEY: &str = "preferences";
 
 /* === Macros === */
 
@@ -85,17 +87,18 @@ pub(crate) fn initial() -> SettingsGetResponse {
     }
 }
 
-pub(crate) async fn read(context: &Context, at: Option<ReadCut>) -> Result<SettingsGetResponse> {
+/// Settings Live in `settings.toml` and Keep No History, So Every Read Returns the Current Value.
+pub(crate) async fn read(context: &Context, _at: Option<ReadCut>) -> Result<SettingsGetResponse> {
     let initial = initial().value.unwrap();
-    let snapshot = crate::host::storage::administration::read(context, "preferences", &initial.encode_to_vec(), at).await?;
-    let mut value = ApplicationSettings::decode(snapshot.payload.as_slice())?;
+    let (saved, revision) = crate::host::settings::saved::read::<ApplicationSettings>(context, KEY)?;
+    let mut value = if revision.is_empty() { initial.clone() } else { saved };
     // Settings Saved Before Sync Existed Start With Its Defaults.
     value.sync = value.sync.or(initial.sync);
     value.workstation = value.workstation.or(initial.workstation);
     Ok(SettingsGetResponse {
         value: Some(value),
-        revision: snapshot.revision,
-        resolved_at: snapshot.resolved_at,
+        revision,
+        resolved_at: None,
     })
 }
 

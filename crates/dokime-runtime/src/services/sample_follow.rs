@@ -186,7 +186,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
 
         // Saved Samples and the Prompt Reach the Overview, and No Read Writes a View.
         let views = || -> rusqlite::Result<i64> {
-            let database = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
+            let database = rusqlite::Connection::open(root.path().join("evidence/storage.sqlite3"))?;
             database.query_row("SELECT COUNT(*) FROM storage_rows WHERE item LIKE 'view:%'", [], |row| row.get(0))
         };
         let counts = |frame: OverviewWatchResponse| frame.overview.unwrap().evidence_counts.unwrap();

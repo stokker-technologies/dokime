@@ -11,7 +11,6 @@
 
 /* === Modules === */
 
-mod administration;
 mod attached;
 mod backend;
 mod client_reads;
@@ -38,6 +37,7 @@ mod records;
 mod report;
 mod resource_values;
 mod scalar;
+pub mod settings;
 mod store;
 mod stream_windows;
 mod telemetry;
@@ -58,7 +58,7 @@ pub use plot_selection::{PlotGroup, PlotSelection};
 pub use query::{ExecutionCut, StatisticsRead};
 pub use report::Report;
 pub use resource_values::ResourceValue;
-pub use store::{ReadCancellation, Store, Tally};
+pub use store::{DATABASE, EVIDENCE, IDENTITY, ReadCancellation, Store, Tally};
 pub use stream_windows::{NumericBin, NumericWindow, SampleWindow};
 pub use telemetry::{
     BatchSelection,

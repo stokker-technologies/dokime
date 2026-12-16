@@ -91,22 +91,29 @@ pub(crate) async fn run(command: Command, settings: Settings) -> Result<()> {
                 let lock = std::fs::OpenOptions::new().read(true).write(true).open(root.join("local.lock"))?;
                 lock.try_lock().map_err(|error| format!("Stop the Host Before Diagnosing Its Root: {error}"))?;
                 lease = Some(lock);
-                if !root.join("storage.sqlite3").is_file() {
+                let layout = dokime_runtime::layout::EVIDENCE;
+                let database = std::path::Path::new(layout).join(dokime_runtime::layout::DATABASE);
+                if !root.join(&database).is_file() {
                     return Err("Incompatible Evidence Root".into());
                 }
                 let mut total = 0u64;
-                let mut names = ["backend-id", "storage.sqlite3", "storage.sqlite3-wal", "storage.sqlite3-shm"]
-                    .into_iter()
-                    .map(std::path::PathBuf::from)
-                    .collect::<Vec<_>>();
-                if root.join("telemetry").is_dir() {
-                    std::fs::create_dir(copy.join("telemetry"))?;
-                    for entry in std::fs::read_dir(root.join("telemetry"))? {
+                std::fs::create_dir(copy.join(layout))?;
+                let mut names = vec![
+                    std::path::PathBuf::from(dokime_runtime::layout::IDENTITY),
+                    std::path::PathBuf::from(dokime_runtime::layout::SETTINGS),
+                ];
+                for suffix in ["", "-wal", "-shm"] {
+                    names.push(std::path::Path::new(layout).join(format!("{}{suffix}", dokime_runtime::layout::DATABASE)));
+                }
+                let telemetry = std::path::Path::new(layout).join("telemetry");
+                if root.join(&telemetry).is_dir() {
+                    std::fs::create_dir(copy.join(&telemetry))?;
+                    for entry in std::fs::read_dir(root.join(&telemetry))? {
                         let entry = entry?;
                         if !entry.file_type()?.is_file() {
                             return Err("Diagnose Storage: Preserve Only Regular Telemetry Files".into());
                         }
-                        names.push(std::path::PathBuf::from("telemetry").join(entry.file_name()));
+                        names.push(telemetry.join(entry.file_name()));
                     }
                 }
                 for name in names {
@@ -127,7 +134,7 @@ pub(crate) async fn run(command: Command, settings: Settings) -> Result<()> {
                 }
             }
         }
-        if copy.join("storage.sqlite3").is_file() {
+        if copy.join(dokime_runtime::layout::IDENTITY).is_file() {
             // The Copy Never Reads or Removes the Original's Native Credentials
             dokime_runtime::services::detach_credentials(&copy)?;
         }

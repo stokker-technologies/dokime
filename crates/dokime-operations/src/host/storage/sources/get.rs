@@ -18,7 +18,6 @@
 // Standard Library Imports
 
 // Third Party Imports
-use prost::Message;
 
 // Local Imports
 use crate::{Result, host::Context};
@@ -46,12 +45,13 @@ pub const ID: &str = "dokime.host.v1.storage.Sources/Get";
 
 pub async fn handle(context: &Context, request: SourcesGetRequest) -> Result<SourcesGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        let initial = StorageSources::default();
-        let snapshot = crate::host::storage::administration::read(context, "storage-sources", &initial.encode_to_vec(), request.at).await?;
+        // Settings Keep No History, So a Read at a Cut Returns the Current Sources.
+        let _ = request.at;
+        let (value, revision) = crate::host::settings::saved::read::<StorageSources>(context, super::KEY)?;
         Ok(SourcesGetResponse {
-            value: Some(StorageSources::decode(snapshot.payload.as_slice())?),
-            revision: snapshot.revision,
-            resolved_at: snapshot.resolved_at,
+            value: Some(value),
+            revision,
+            resolved_at: None,
         })
     })
     .await
