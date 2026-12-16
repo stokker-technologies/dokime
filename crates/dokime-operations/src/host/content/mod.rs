@@ -67,6 +67,9 @@ const MARKERS: &str = "content/scope/";
 
 /* === Type Aliases === */
 
+/// A Listed Scope's Marker Prefix With Each Artifact's Newest Record Sequence and Record.
+type Listed = (String, BTreeMap<String, (String, StoredArtifact)>);
+
 /* === Structs === */
 
 #[derive(Clone, PartialEq, Message)]
@@ -85,8 +88,8 @@ pub(crate) struct ArtifactCommit {
 /// Kept Current by Every Commit and Forgotten by a Scope Deletion, and the Size of Each Growing Artifact It Writes.
 #[derive(Default)]
 pub struct Catalog {
-    /// Each Listed Scope's Marker Prefix With Its Artifacts' Newest Record Sequence and Record, Least Recently Listed First.
-    listed: tokio::sync::Mutex<VecDeque<(String, BTreeMap<String, (String, StoredArtifact)>)>>,
+    /// The Listed Scopes, Least Recently Listed First.
+    listed: tokio::sync::Mutex<VecDeque<Listed>>,
     live: Mutex<HashMap<String, u64>>,
 }
 
