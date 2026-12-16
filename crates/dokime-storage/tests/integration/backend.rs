@@ -1157,6 +1157,7 @@ async fn object_identities_stay_unique_when_their_scope_changes() -> StoryResult
         let retained = backend.retain_snapshot(&snapshot, Some(&scope)).await?;
         let image = backend.open_retained_snapshot(&retained).await?;
         let selected = ObjectSelection {
+            any_revision: false,
             schema: Some(schema.key.clone()),
             key: None,
             versions: ObjectVersions::Revisions,
@@ -1391,6 +1392,7 @@ async fn record_page_progress() -> StoryResult {
     let at = backend.append_records(StorageBatch::new(expected.clone())).await?;
     let snapshot = backend.create_snapshot(&at).await?;
     let selection = RecordSelection {
+        any_revision: false,
         schema: schema.key,
         scope: Some(Identifier::new("execution")?),
         item: None,

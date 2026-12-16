@@ -64,6 +64,7 @@ pub(super) async fn evidence(
             continue;
         }
         inventory.push(Source::Objects(ObjectSelection {
+            any_revision: false,
             schema: Some(schema),
             key: None,
             versions: ObjectVersions::Latest,
@@ -78,6 +79,7 @@ pub(super) async fn evidence(
         bindings::schema::<records::DocumentPart>()?,
     ] {
         inventory.push(Source::Records(RecordSelection {
+            any_revision: false,
             schema,
             scope: Some(scope.clone()),
             item: None,
