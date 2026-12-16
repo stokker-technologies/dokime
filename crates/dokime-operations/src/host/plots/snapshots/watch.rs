@@ -30,7 +30,7 @@ use tonic::Status;
 // Local Imports
 use super::list;
 use crate::{
-    Error, Result,
+    Result,
     host::{self, Context, Output, evidence::selection},
 };
 use dokime_protocol::host::plots::PlotRequest;
@@ -216,20 +216,23 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         selection.page.get_or_insert_default().page_token.clear();
                     }
                     let query = time::Instant::now();
-                    // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It.
+                    // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It. A Read Outlasting
+                    // the Read Deadline Is Slowness, Not a Failure: Each Deadline It Outlasts Says How Far Behind the Plots Are.
+                    let mut read = Box::pin(list::read(&context, selection.clone()));
+                    let mut notices = time::interval_at(query + context.settings.read_timeout, context.settings.read_timeout);
                     let read = loop {
-                        let read = tokio::select! {
+                        tokio::select! {
                             _ = sender.closed() => return,
-                            read = Box::pin(list::handle(&context, selection.clone())) => read,
-                        };
-                        // A Read Past Its Deadline Is Slowness, Not a Failure: the Watch Says How Far Behind It Is and Reads Again.
-                        let Err(Error::Deadline(_)) = read else { break read };
-                        let notice = SnapshotsWatchResponse {
-                            behind_ms: query.elapsed().as_millis() as u64,
-                            ..Default::default()
-                        };
-                        if sender.send(Ok(notice)).await.is_err() {
-                            return;
+                            read = &mut read => break read,
+                            _ = notices.tick() => {
+                                let notice = SnapshotsWatchResponse {
+                                    behind_ms: query.elapsed().as_millis() as u64,
+                                    ..Default::default()
+                                };
+                                if sender.send(Ok(notice)).await.is_err() {
+                                    return;
+                                }
+                            }
                         }
                     };
                     page = match read {
