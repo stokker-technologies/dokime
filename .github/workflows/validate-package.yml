@@ -25,7 +25,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   package_cpp:
-    name: Package / SDK / C++ (${{ matrix.platform }})
+    name: SDK / C++ (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -74,7 +74,7 @@ jobs:
         - platform: windows
           runner: windows-latest
   package_csharp:
-    name: Package / SDK / C#
+    name: SDK / C#
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -106,7 +106,7 @@ jobs:
     env:
       MISE_ENABLE_TOOLS: python,uv,dotnet
   package:
-    name: Package / ${{ matrix.work }} (${{ matrix.platform }})
+    name: ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
