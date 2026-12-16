@@ -69,8 +69,8 @@ var cards = new Dokime.Documents.Section("Values") { Cards = [line, new Records 
 if (cards[0].Plot.Traces.Count != 1 || cards[0].Layout.Columns != 6 || cards[0].Metadata.Identifier != "voltage" ||
     cards[1].Evidence != EvidenceCard.Records || cards[1].Metadata.Identifier != "records")
   throw new InvalidOperationException("Cards: Preserve Their Owned Plot, Layout and Evidence Kind");
-var point = new Dokime.Documents.Section("Point") { Cards = [new Summary()] };
-var duplicated = new Dokime.Documents.Document("Report") { Sections = [new("Setup") { Cards = [new Summary()] }, new("Results") { Sections = [point] }] };
+var point = new Dokime.Documents.Section("Point") { Cards = [new Dokime.Documents.Summary()] };
+var duplicated = new Dokime.Documents.Document("Report") { Sections = [new("Setup") { Cards = [new Dokime.Documents.Summary()] }, new("Results") { Sections = [point] }] };
 var standardError = Console.Error;
 var warnings = new StringWriter();
 Console.SetError(warnings);
