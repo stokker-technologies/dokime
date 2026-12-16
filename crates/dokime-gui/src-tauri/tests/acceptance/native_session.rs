@@ -179,22 +179,24 @@ fn overlapping_selection() {
 }
 
 #[test]
-fn unsupported_reset_preserves_live_host() {
+fn backup_and_reset_restarts_the_owned_host() {
     dokime_gui::test_support::run(async {
         let root = dokime_gui::test_support::tempdir().unwrap();
         let store = root.path().join("store");
         let storage = StorageRoot::new(store.clone(), root.path().join("application"));
         let owner = owner(root.path());
         let started = owner.select(BackendSelection::OwnedLocal).await.unwrap();
-        fs::write(store.join("operator-evidence"), b"preserved").unwrap();
-        assert_eq!(reason(owner.reset_local_storage(&store, storage.clone()).await), Some(StorageResetReason::Failed));
-        assert_eq!(
-            reason(owner.backup_and_reset_local_storage(storage, root.path().join("backup.zip")).await),
-            Some(StorageResetReason::Failed)
-        );
-        assert_eq!(owner.status().connection.generation, started.connection.generation);
-        assert_eq!(fs::read(store.join("operator-evidence")).unwrap(), b"preserved");
-        assert!(!root.path().join("backup.zip").exists());
+        fs::write(store.join("operator-evidence"), b"archived").unwrap();
+        let archive = root.path().join("backup.zip");
+        let reset = owner.backup_and_reset_local_storage(storage, archive.clone()).await.unwrap();
+        assert_eq!(reset.ownership, BackendOwnership::OwnedLocal);
+        assert_eq!(reset.archive.as_deref(), Some(archive.display().to_string().as_str()));
+        assert_ne!(reset.connection.generation, started.connection.generation);
+        assert!(!store.join("operator-evidence").exists());
+        let mut zip = zip::ZipArchive::new(fs::File::open(&archive).unwrap()).unwrap();
+        let mut evidence = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("operator-evidence").unwrap(), &mut evidence).unwrap();
+        assert_eq!(evidence, "archived");
         let client = owner.local_client().await.unwrap();
         let _: dokime_protocol::host::CyclesListResponse = client
             .unary(

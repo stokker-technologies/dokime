@@ -35,7 +35,6 @@ const nativeControls: SessionControls = {
     return commands.desktopSessionStatus();
   },
   disconnect: () => commands.desktopSessionDisconnect(),
-  resetLocalStorage: (directory) => commands.desktopResetLocalStorage(directory),
   backupResetLocalStorage: (directory, archive) => commands.desktopBackupResetLocalStorage(directory, archive),
 };
 
@@ -44,10 +43,6 @@ const nativeControls: SessionControls = {
 export interface SessionControls {
   select(selection: BackendSelection): Promise<DesktopSessionSnapshot>;
   disconnect(): Promise<DesktopSessionSnapshot>;
-
-  /** Development only: delete the owned backend's storage and restart it. */
-  resetLocalStorage(directory: string): Promise<DesktopSessionSnapshot>;
-
   backupResetLocalStorage(directory: string, archive: string): Promise<DesktopSessionSnapshot>;
 }
 export interface ConnectedSession {
@@ -63,7 +58,7 @@ export type SessionState =
   | { phase: "disconnected" }
 
   /** Explicit resets distinguish backed-up recovery from the development reset. */
-  | { phase: "connecting"; reset: false | "reset" | "backup" }
+  | { phase: "connecting"; reset: boolean }
   | { phase: "connected"; session: ConnectedSession }
   | { phase: "failed"; error: unknown };
 
@@ -94,19 +89,16 @@ export class NativeSession {
   async select(selection: BackendSelection): Promise<void> {
     await this.connect(() => this.controls.select(selection), false);
   }
-  /** Reconnects to the owned backend restarted on an empty data directory,
+  /** Reconnects to the owned backend restarted on emptied evidence storage,
    * exactly as after any restart: a new generation and fresh queries. */
-  async resetLocalStorage(directory: string): Promise<void> {
-    await this.connect(() => this.controls.resetLocalStorage(directory), "reset");
-  }
   async backupAndResetLocalStorage(directory: string, archive: string): Promise<void> {
     await this.connect(async () => {
       const snapshot = await this.controls.backupResetLocalStorage(directory, archive);
       toast.success("Local Storage Backed Up and Reset", { description: snapshot.archive ?? archive });
       return snapshot;
-    }, "backup");
+    }, true);
   }
-  private async connect(start: () => Promise<DesktopSessionSnapshot>, reset: false | "reset" | "backup"): Promise<void> {
+  private async connect(start: () => Promise<DesktopSessionSnapshot>, reset: boolean): Promise<void> {
     const revision = this.invalidate();
     this.publish({ phase: "connecting", reset });
     try {

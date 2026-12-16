@@ -92,21 +92,6 @@ pub fn desktop_session_status(state: tauri::State<'_, DesktopSessionControl>) ->
     Ok(state.0.status())
 }
 
-pub async fn desktop_reset_local_storage(
-    window: tauri::WebviewWindow, state: tauri::State<'_, DesktopSessionControl>, directory: String,
-) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
-    // Development Builds and the Main Window Only
-    if !tauri::is_dev() {
-        return Err(DesktopSessionError::StorageReset {
-            reason: StorageResetReason::DevelopmentOnly,
-            message: "Local storage can be reset only from a development build.".to_owned(),
-        });
-    }
-    let root = owned_storage_root(&window)?;
-    tracing::warn!(directory, "local storage reset requested");
-    state.0.reset_local_storage(std::path::Path::new(&directory), root).await
-}
-
 pub async fn desktop_storage_backup_destination(
     window: tauri::WebviewWindow, app: tauri::AppHandle, choose: bool,
 ) -> Result<Option<StorageBackupDestination>, DesktopSessionError> {

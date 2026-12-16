@@ -2,10 +2,11 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { Tooltip } from "bits-ui";
-  import { Download, TriangleAlert } from "lucide-svelte";
-  import type { ConnectedSession } from "../../../app/native-session/session";
+  import { Archive, Download } from "lucide-svelte";
+  import type { ConnectedSession, NativeSession } from "../../../app/native-session/session";
   import ErrorCard from "../../../components/ErrorCard.svelte";
   import Button from "../../../components/ui/Button.svelte";
+  import { commands } from "../../../lib/desktop/commands";
   import { collectDiagnosticsBundle, diagnosticsBundleSupported } from "../../../lib/api/native-diagnostics";
   import { saveNativeDiagnosticsBundle } from "../../../lib/api/native-document-delivery";
   import { openLocalPath } from "../../../lib/desktop-open";
@@ -19,7 +20,7 @@
   import { settingsFrameQueryOptions } from "../settings-queries";
   import { storageResetAvailable } from "../storage-reset-model";
 
-  let { session }: { session: ConnectedSession } = $props();
+  let { owner, session }: { owner: NativeSession; session: ConnectedSession } = $props();
   const query = createQuery(
     () => settingsFrameQueryOptions(session.identity),
     () => session.queryClient,
@@ -34,7 +35,6 @@
   const local = $derived(session.snapshot.ownership === "owned_local");
   const resettable = $derived(
     storageResetAvailable({
-      development: import.meta.env.DEV,
       desktop: isTauriDesktop(),
       ownership: session.snapshot.ownership,
       directory: paths?.storage,
@@ -42,6 +42,19 @@
   );
   const supported = diagnosticsBundleSupported();
   let busy = $state(false);
+
+  async function backupAndReset() {
+    let destination;
+    try {
+      destination = await commands.desktopStorageBackupDestination(true);
+    } catch (failure: unknown) {
+      toast.error(failureOf(failure, "The Backup Location Could Not Be Chosen"));
+      return;
+    }
+    if (destination) {
+      await owner.backupAndResetLocalStorage(destination.directory, destination.archive);
+    }
+  }
 
   async function download() {
     if (!supported || busy) {
@@ -115,13 +128,14 @@
 </SettingsCard>
 
 {#if resettable && paths?.storage}
-  <SettingsCard description="Shown only in development builds that own their local backend." title="Development">
+  <SettingsCard description="The data folder this desktop's backend owns." title="Local Storage">
     <SettingsRow
-      label="Reset Local Storage"
-      description="Recovery is unavailable until the host can preserve plugins, settings, identity and secrets. Preserve this folder and select a fresh storage root."
+      label="Back Up and Reset"
+      description="Saves the data folder to a zip archive, then restarts the backend on empty evidence storage. Plugins, settings, identity and secrets are kept."
     >
-      <code class="text-xs break-all">{paths.storage}</code>
-      <Button disabled size="sm" variant="destructive"><TriangleAlert data-icon="inline-start" /> Reset Local Storage</Button>
+      <Button onclick={() => void backupAndReset()} size="sm" variant="destructive" data-action="backup-reset">
+        <Archive data-icon="inline-start" /> Back Up and Reset
+      </Button>
     </SettingsRow>
   </SettingsCard>
 {/if}

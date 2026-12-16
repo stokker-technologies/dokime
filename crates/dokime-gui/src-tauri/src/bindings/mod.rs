@@ -119,12 +119,6 @@ native_commands! {
         () -> Result<(), String>
         => crate::native_session::desktop_open_backend_log;
 
-    // Development only: delete the owned backend's storage and restart it.
-    async desktop_reset_local_storage
-        [window: tauri::WebviewWindow, state: tauri::State<'_, crate::native_session::DesktopSessionControl>]
-        (directory: String) -> Result<crate::native_session::DesktopSessionSnapshot, crate::native_session::DesktopSessionError>
-        => crate::native_session::desktop_reset_local_storage;
-
     // Name the archive a local storage backup writes: beside the data root, or
     // where the operator picks; `None` when the operator cancels.
     async desktop_storage_backup_destination
@@ -132,7 +126,7 @@ native_commands! {
         (choose: bool) -> Result<Option<crate::native_session::StorageBackupDestination>, crate::native_session::DesktopSessionError>
         => crate::native_session::desktop_storage_backup_destination;
 
-    // After a failed owned start: archive the data root, reset it and restart.
+    // Archive the owned backend's data root, reset it and restart.
     async desktop_backup_reset_local_storage
         [window: tauri::WebviewWindow, state: tauri::State<'_, crate::native_session::DesktopSessionControl>]
         (directory: String, archive: String) -> Result<crate::native_session::DesktopSessionSnapshot, crate::native_session::DesktopSessionError>

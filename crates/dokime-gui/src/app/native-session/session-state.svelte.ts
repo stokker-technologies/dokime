@@ -2,7 +2,7 @@
 import { untrack } from "svelte";
 import type { NativeSession } from "./session";
 
-export type SessionOwner = Pick<NativeSession, "snapshot" | "select" | "disconnect"> & {
+export type SessionOwner = Pick<NativeSession, "snapshot" | "select" | "disconnect" | "backupAndResetLocalStorage"> & {
   subscribe(update: () => void): () => void;
 };
 

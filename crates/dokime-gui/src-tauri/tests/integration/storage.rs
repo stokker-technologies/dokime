@@ -58,12 +58,15 @@ fn reset_refuses_unowned() {
         fs::create_dir_all(&store).unwrap();
         fs::write(store.join("local.sqlite"), b"kept").unwrap();
 
-        // Neither an attachment nor an owned session that never started owns it.
+        // Neither an attachment nor a desktop whose backend is unavailable owns it.
+        let archive = root.path().join("backup.zip");
         let attached = DesktopSession::attached(ConnectionSession::default());
-        assert_eq!(reason(attached.reset_local_storage(&store, storage.clone()).await), Some(StorageResetReason::Failed));
+        let refused = attached.backup_and_reset_local_storage(storage.clone(), archive.clone()).await;
+        assert_eq!(reason(refused), Some(StorageResetReason::NotOwned));
         let idle = DesktopSession::with_local_configuration(ConnectionSession::default(), Err("never started".into()));
-        assert_eq!(reason(idle.reset_local_storage(&store, storage).await), Some(StorageResetReason::Failed));
+        assert_eq!(reason(idle.backup_and_reset_local_storage(storage, archive.clone()).await), Some(StorageResetReason::NotOwned));
         assert!(store.join("local.sqlite").exists());
+        assert!(!archive.exists());
     })
 }
 

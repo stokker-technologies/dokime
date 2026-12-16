@@ -75,7 +75,7 @@
         {#if section === "backends"}
           <BackendsTable {owner} />
         {:else if section === "diagnostics"}
-          <DiagnosticsSettings {session} />
+          <DiagnosticsSettings {owner} {session} />
         {:else if section === "about"}
           <AboutSection brandLabel={label} backend={session.snapshot.connection.backend} />
         {:else if section === "appearance"}
