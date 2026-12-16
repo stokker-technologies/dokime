@@ -27,7 +27,7 @@ use harmos_query::transform::{FieldPath, FieldPathExecution};
 use crate::telemetry::aggregates::{self, Numeric, Values};
 use crate::telemetry::previews::{self, Bucket};
 use crate::{Error, Result, Store};
-use harmos_query::Point;
+use harmos_query::{Number, Point};
 
 /* === Constants === */
 
@@ -249,18 +249,22 @@ impl WindowBins {
 
 /// Visit One Batch's Valid Finite Values With Their Positions and Source Times, in Row Order.
 pub(crate) fn visit(batch: &RecordBatch, column: &Numeric<'_>, mut read: impl FnMut(u64, i64, f64) -> Result<()>) -> Result<()> {
+    visit_numbers(batch, column, |position, time, value| read(position, time, value.float()))
+}
+
+/// Visit One Batch's Valid Finite Values in Their Column's Kind, With Their Positions and Source Times, in Row Order.
+pub(crate) fn visit_numbers(batch: &RecordBatch, column: &Numeric<'_>, mut read: impl FnMut(u64, i64, Number) -> Result<()>) -> Result<()> {
     let metadata = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or(Error::Corrupt("sample metadata differs"))?;
     let positions = metadata.column_by_name("position").unwrap().as_any().downcast_ref::<UInt64Array>().unwrap();
     let times = metadata.column_by_name("source_time").unwrap().as_any().downcast_ref::<TimestampNanosecondArray>().unwrap();
     for row in (0..batch.num_rows()).filter(|row| column.valid(*row)) {
         let value = match &column.values {
-            Values::Signed(values) => values[row] as f64,
-            Values::Unsigned(values) => values[row] as f64,
-            Values::Float(values) => values[row],
+            Values::Signed(values) => Number::Signed(values[row]),
+            Values::Unsigned(values) => Number::Unsigned(values[row]),
+            Values::Float(values) if values[row].is_finite() => Number::Float(values[row]),
+            Values::Float(_) => continue,
         };
-        if value.is_finite() {
-            read(positions.value(row), times.value(row), value)?;
-        }
+        read(positions.value(row), times.value(row), value)?;
     }
     Ok(())
 }

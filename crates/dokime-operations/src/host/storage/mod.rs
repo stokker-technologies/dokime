@@ -35,13 +35,19 @@ pub(crate) async fn delete_scope(context: &Context, owner: Scope<'_>, title: &st
         mutation: Some(transfer::mutation(context, &action, request_id).await?),
         scope,
     };
-    let response = match context.storage::<DeleteScope>(request.clone()).await {
-        Err(source) if transfer::expired(&source) => {
-            request.mutation = Some(transfer::mutation(context, &action, request_id).await?);
-            context.storage::<DeleteScope>(request).await?
+    let deleted = async {
+        match context.storage::<DeleteScope>(request.clone()).await {
+            Err(source) if transfer::expired(&source) => {
+                request.mutation = Some(transfer::mutation(context, &action, request_id).await?);
+                context.storage::<DeleteScope>(request).await
+            }
+            response => response,
         }
-        response => response?,
-    };
+    }
+    .await;
+    // Even a Deletion Reported Failed May Have Removed Listed Artifacts.
+    context.artifacts.forget().await;
+    let response = deleted?;
     if matches!(response.outcome, CompoundOutcome::Conflict { .. }) {
         return Err(Error::Conflict(format!("{title}: Refresh It Before Deleting It")));
     }

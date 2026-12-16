@@ -163,7 +163,7 @@ impl Options {
         let mut options = Self {
             duration: Duration::from_secs(4 * 3600),
             interval: Duration::from_secs(30),
-            rotate_s: 180.0,
+            rotate_s: 0.0,
             freeze_wait: Duration::from_secs(600),
             output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/soak/{started}")),
             host: binaries.join(format!("dokime-host{EXE_SUFFIX}")),
@@ -174,7 +174,6 @@ impl Options {
         // --quick Sets Early-Warning Defaults That Explicit Flags Still Override.
         if env::args().any(|argument| argument == "--quick") {
             options.duration = Duration::from_secs(20 * 60);
-            options.rotate_s = 5.0;
         }
         let mut arguments = env::args().skip(1);
         while let Some(argument) = arguments.next() {

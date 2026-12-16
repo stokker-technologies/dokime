@@ -191,7 +191,8 @@ async fn listed(context: &Context, execution: &str) -> Proof<Vec<ArtifactMetadat
     Ok(artifacts)
 }
 
-// Waits on Host Changes Until the Execution's Artifacts Satisfy `done`.
+// Lists on Each Host Change Until the Execution's Artifacts Satisfy `done`; Appends Raise None, So Each Capture Interval
+// Lists Too.
 async fn listed_until(context: &Context, execution: &str, done: impl Fn(&[ArtifactMetadata]) -> bool) -> Proof<Vec<ArtifactMetadata>> {
     let mut changes = context.host.changes();
     loop {
@@ -200,7 +201,10 @@ async fn listed_until(context: &Context, execution: &str, done: impl Fn(&[Artifa
         if done(&artifacts) {
             return Ok(artifacts);
         }
-        changes.changed().await?;
+        tokio::select! {
+            changed = changes.changed() => changed?,
+            () = tokio::time::sleep(Duration::from_millis(INTERVAL_MS.into())) => {}
+        }
     }
 }
 
@@ -422,11 +426,11 @@ fn a_stream_past_the_file_limit_keeps_following_the_newest_logs() -> Proof {
         append(&device.path().join("c.log"), b"c1\n")?;
         listed_until(&context, "execution", |artifacts| artifacts.iter().any(|artifact| artifact.size_bytes == 3)).await?;
         fs::write(device.path().join("d.log"), b"d1\n")?;
-        let captured = listed_until(&context, "execution", |artifacts| artifacts.len() == 2).await?;
-        assert_eq!(
-            shape(&captured).into_iter().map(|(name, size, _)| (name, size)).collect::<Vec<_>>(),
-            vec![("device/c.log", 3), ("device/d.log", 3)]
-        );
+        let captured = listed_until(&context, "execution", |artifacts| {
+            artifacts.len() == 2 && artifacts.iter().all(|artifact| artifact.size_bytes == 3)
+        })
+        .await?;
+        assert_eq!(shape(&captured).into_iter().map(|(name, ..)| name).collect::<Vec<_>>(), vec!["device/c.log", "device/d.log"]);
         let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
         assert_eq!((stopped.artifacts.len(), stopped.gaps), (2, Vec::new()));
         drop(context);

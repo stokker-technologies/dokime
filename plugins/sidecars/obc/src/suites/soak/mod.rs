@@ -198,7 +198,7 @@ pub fn suite() -> Suite {
         id: TEMPLATE.into(),
         label: "Soak Run".into(),
         description: "Track a link for hours with high-rate telemetry, status records and growing device logs.".into(),
-        parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 180.0 }),
+        parameters: TemplateParameters::of(SoakRun { duration_s: 14_400.0, rotate_s: 0.0 }),
         initialize: Some(Handler::new(async |ctx: &Context| ctx.log(Severity::Info, "Soak Started").await)),
         steps: vec![Step {
             id: "track".into(),
@@ -324,7 +324,6 @@ async fn track(ctx: &Context) -> Result<()> {
     ctx.stream(Source::plugin(root.to_string_lossy()).include("*.log"), "logs", LOG_INTERVAL).await?;
     ctx.mirror(Source::plugin(status_root.to_string_lossy()).include("status.json"), "status", MIRROR_INTERVAL).await?;
     let duration = Duration::from_secs_f64(run.duration_s);
-    let rotate = Duration::from_secs_f64(run.rotate_s.max(1.0));
     let started = Instant::now();
     let (mut lines, mut files, mut sequence) = (0u64, 1u64, 0u64);
     let (mut rotated, mut statused, mut mirrored, mut connected) = (started, started, started, started);
@@ -337,7 +336,8 @@ async fn track(ctx: &Context) -> Result<()> {
             format!("{lines} INFO tracking sample {lines} at {:.3} s\n", started.elapsed().as_secs_f64())
         };
         append(&log, line.as_bytes())?;
-        if rotated.elapsed() >= rotate {
+        // Devices That Roll Their Logs Are Opt-in; Zero Keeps One Log Growing for the Whole Run.
+        if run.rotate_s > 0.0 && rotated.elapsed().as_secs_f64() >= run.rotate_s {
             rotated = Instant::now();
             files += 1;
             log = log_path(&root, files);

@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 // Local Imports
 use crate::host::Context;
-use crate::host::content::{artifact_identifier, artifact_records, artifact_scope, commit, owner, record, record_key};
+use crate::host::content::{artifact_identifier, artifact_scope, commit, owner, record, record_key};
 use crate::host::files::{self, transfer, uploads};
 use crate::{Error, Result};
 use dokime_protocol::host::content::ArtifactsCreateRequest;
@@ -95,6 +95,7 @@ impl GrowingArtifact {
             self.digest.update(data);
             self.length += data.len() as u64;
             self.renewed = Instant::now();
+            self.context.artifacts.grown(&self.artifact.artifact_id, Some(self.length));
         }
         Ok(())
     }
@@ -235,7 +236,7 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
     let cycle = context.host.store().metadata(execution)?.execution.cycle;
     // Each Artifact Closes Independently, So Many Left Open Never Queue Behind One Another.
     let mut closing = tokio::task::JoinSet::new();
-    for stored in super::scoped_records(context, &cycle, Some(execution)).await? {
+    for stored in super::scoped_records(context, Some(&cycle), Some(execution)).await? {
         let Some(artifact) = stored.artifact.clone().filter(|_| stored.upload.is_some()) else { continue };
         let context = context.clone();
         closing.spawn(async move { (artifact, abandoned(&context, stored).await) });
@@ -271,7 +272,7 @@ pub async fn settle(context: &Context, execution: &str) -> Result<()> {
 
 /// Closes Every Growing Artifact a Previous Host Run Left Open and Records the Interruption in Its Open Execution.
 pub async fn recover(context: &Context) -> Result<()> {
-    let records = artifact_records(context).await?;
+    let records = super::scoped_records(context, None, None).await?;
     for stored in records.into_iter().filter(|stored| stored.upload.is_some()) {
         let execution = owner_execution(&stored);
         if let Err(error) = interrupted(context, stored).await {
@@ -281,9 +282,14 @@ pub async fn recover(context: &Context) -> Result<()> {
     Ok(())
 }
 
-/// Each Growing Artifact in `artifacts` Takes Its Live Size, Read From Its Upload Now; One That Closed Since Takes Its Final Record.
+/// Each Growing Artifact in `artifacts` Takes Its Live Size: One This Host Writes From Memory, Any Other Read From Its Upload
+/// Now; One That Closed Since Takes Its Final Record.
 pub(crate) async fn overlay(context: &Context, artifacts: &mut [ArtifactMetadata]) -> Result<()> {
     for artifact in artifacts.iter_mut().filter(|artifact| growing_state(artifact)) {
+        if let Some(length) = context.artifacts.size(&artifact.artifact_id) {
+            artifact.size_bytes = length;
+            continue;
+        }
         let stored = super::artifact(context, &artifact.artifact_id).await?;
         match (&stored.upload, stored.artifact) {
             // An Upload Storage No Longer Tracks Keeps Its Recorded Size Until Its Final Record Lands.
@@ -379,6 +385,7 @@ async fn open(
     };
     let key = record_key(&artifact.artifact_id, 0);
     commit(context, &key, owner, None, None, &stored, &format!("{writes}/record")).await?;
+    context.artifacts.grown(&artifact.artifact_id, Some(0));
     Ok(GrowingArtifact {
         context: context.clone(),
         request,
@@ -434,6 +441,7 @@ async fn complete(
         let _guard = context.administration.lock().await;
         record(context, &record_key(&artifact.artifact_id, 1), owner, &stored, record_id).await?;
     }
+    context.artifacts.grown(&artifact.artifact_id, None);
     Ok(artifact)
 }
 

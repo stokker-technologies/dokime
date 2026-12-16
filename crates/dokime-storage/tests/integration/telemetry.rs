@@ -830,6 +830,72 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Result<()> {
+    // One Store Refreshed as Rows Arrive, and at Each Refresh a Fresh Store Saving the Same Rows at Once
+    let open = async |rows: &[Sample]| -> Result<((tempfile::TempDir, dokime_storage::Attached), Store)> {
+        let root = tempfile::tempdir()?;
+        let settings = StorageSettings {
+            flush_rows: NonZeroUsize::new(512).unwrap(),
+            ..storage_defaults()
+        };
+        let (store, attached) = Store::open_attached_with(root.path(), settings).await?;
+        store.create(&fixture::execution())?;
+        store.open_stream("execution", "readings")?;
+        if !rows.is_empty() {
+            store.append_samples("execution", rows).await?;
+            store.flush().await?;
+        }
+        Ok(((root, attached), store))
+    };
+    let rows = (0..24_000_usize)
+        .map(|index| Sample {
+            stream: "readings".into(),
+            source_ns: index as i64 * 10_000_000,
+            sequence: index as u64,
+            row: Row {
+                value: ((index * 7919) % 1009) as u64,
+                label: String::new(),
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    let (_live_root, live) = open(&[]).await?;
+    let draw = |store: &Store, window_s: Option<i64>| -> Result<_> {
+        let through = store.accepted_frontier("execution")?;
+        let (start, end) = store.live_bounds("execution", "readings", "value", through)?.unwrap().unwrap();
+        let window = NumericWindow {
+            start_ns: window_s.map_or(start, |seconds| start.max(end - seconds * 1_000_000_000)),
+            end_ns: end,
+            bins: NonZeroUsize::new(100).unwrap(),
+            ..numeric_at(through)
+        };
+        Ok(store.live_time_series_window(window, Downsample::Unspecified, 50)?.unwrap())
+    };
+    for saved in (3000..=rows.len()).step_by(3000) {
+        live.append_samples("execution", &rows[saved - 3000..saved]).await?;
+        live.flush().await?;
+        let (_once_root, once) = open(&rows[..saved]).await?;
+        // A Sliding Minute and the Whole Run Draw the Same Points and Statistics as One Read of Every Row.
+        for window_s in [Some(60), None] {
+            let ((column, summary, count), (expected, whole, rows)) = (draw(&live, window_s)?, draw(&once, window_s)?);
+            assert_eq!((column, count, &summary.min, &summary.max, &summary.mean), (expected, rows, &whole.min, &whole.max, &whole.mean));
+            // Merging Cells as the Run Grows Rounds the Spread Differently Only in Its Last Digits.
+            assert!((summary.std.unwrap() - whole.std.unwrap()).abs() < 1e-9 && summary.count == whole.count && summary.median.is_none());
+        }
+    }
+
+    // A Cut Behind the Series Reads Its Rows Instead.
+    let window = NumericWindow {
+        start_ns: 0,
+        end_ns: 1_000_000_000,
+        ..numeric(10)
+    };
+    assert!(live.live_time_series_window(window, Downsample::Unspecified, 1)?.is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
     // Save Forty-Four Hours of One Sample per Second in Closed Chunks of 4096 Rows and a Tail
     let root = tempfile::tempdir()?;

@@ -78,7 +78,8 @@ pub fn storage_defaults() -> StorageSettings {
         flush_rows: NonZeroUsize::new(65_536).unwrap(),
         flush_interval: Duration::from_secs(5),
         pending_bytes: NonZeroUsize::new(64 * 1024 * 1024).unwrap(),
-        write_flush_interval: Duration::from_millis(100),
+        // Each Commit Rewrites Its Catalog Pages Once; Half a Second Halves WAL Writes Against 100 ms at Little Live Cost.
+        write_flush_interval: Duration::from_millis(500),
         write_flush_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
         query_bytes: NonZeroUsize::new(64 * 1024 * 1024).unwrap(),
         previews: PreviewSettings {

@@ -53,11 +53,8 @@ pub(crate) async fn current(context: &Context, scope: Option<&ArtifactScope>) ->
         Some(cycle) => Some(cycle),
         None => execution.map(|execution| context.host.store().metadata(execution)).transpose()?.map(|metadata| metadata.execution.cycle),
     };
-    let records = match cycle {
-        Some(cycle) => crate::host::content::scoped_records(context, &cycle, execution).await?,
-        None => crate::host::content::artifact_records(context).await?,
-    };
-    Ok(records
+    Ok(crate::host::content::scoped_records(context, cycle.as_deref(), execution)
+        .await?
         .into_iter()
         .filter_map(|stored| stored.artifact)
         .filter(|artifact| {
