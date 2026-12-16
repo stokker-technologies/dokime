@@ -52,6 +52,7 @@ class Document:
             if not isinstance(section, Section):
                 raise TypeError("Document sections require Section values")
             self.message.sections.add().CopyFrom(section.message)
+        _distinct_cards(self.message.sections)
 
     @property
     def label(self) -> str:
@@ -135,6 +136,25 @@ def metadata(label: str) -> Metadata:
 
 
 # === Private Functions === #
+
+
+def _distinct_cards(sections: Iterable[SectionMessage]) -> None:
+    claimed: dict[str, str] = {}
+    pending = list(reversed(list(sections)))
+    while pending:
+        section = pending.pop()
+        for card in section.cards:
+            identity = card.metadata.identifier
+            if not identity:
+                continue
+            if identity in claimed:
+                title = card.metadata.label or identity
+                raise ValueError(
+                    f'Give Card "{title}" in Section "{section.metadata.label}" a Distinct Title or ID: '
+                    f'a Card in Section "{claimed[identity]}" Already Uses "{identity}"'
+                )
+            claimed[identity] = section.metadata.label
+        pending.extend(reversed(section.sections))
 
 
 def _card(item: SectionCard) -> Card:

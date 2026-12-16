@@ -98,6 +98,14 @@ class ExamplePlugin(Plugin):
 
 
 class AuthoringStory(unittest.TestCase):
+    def test_documents_name_cards_sharing_an_identity(self) -> None:
+        templates = dokime_sdk.templates
+        setup = Section("Setup", cards=[templates.Summary()])
+        Document("Report", sections=[setup, Section("Results", cards=[templates.Summary("Results")])])
+        point = Section("Point", cards=[templates.Text("Notes", ""), templates.Summary()])
+        with self.assertRaisesRegex(ValueError, 'Card "Summary" in Section "Point".*Section "Setup" Already Uses "summary"'):
+            Document("Report", sections=[setup, Section("Results", sections=[point])])
+
     def test_at_builders_and_record_binding(self) -> None:
         templates = dokime_sdk.templates
         sampled = templates.field("readings", "value").label("Distance").at("reading")

@@ -73,6 +73,21 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   REQUIRE(grid.reduction() == REDUCTION_MAX);
 }
 
+TEST_CASE("Documents Name Cards Sharing an Identity") {
+  using namespace dokime::documents;
+  const Section setup{.label = "Setup", .cards = {Summary{}}};
+  const Section point{.label = "Point", .cards = {Summary{}}};
+  const Document duplicated{.label = "Report", .sections = {setup, Section{.label = "Results", .sections = {point}}}};
+  try {
+    [[maybe_unused]] const dokime::Document converted = duplicated;
+    FAIL("Cards sharing an identity were accepted");
+  } catch (const invalid_argument &error) {
+    const std::string message = error.what();
+    REQUIRE(message.find("\"Summary\" in Section \"Point\"") != std::string::npos);
+    REQUIRE(message.find("Section \"Setup\"") != std::string::npos);
+  }
+}
+
 TEST_CASE("Traces Carry Their Own Axis and Colour") {
   using dokime::authoring::field;
   using namespace dokime::documents;
