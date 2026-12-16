@@ -26,7 +26,8 @@ runs:
       output = Path(os.environ['GITHUB_ENV']).open('a', encoding='utf-8')
       output.write(f'VCPKG_DEFAULT_BINARY_CACHE={path.as_posix()}\n')
       output.close()
-      prefix = f"sdk-cpp-v3-{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}-{os.environ['RUNNER_IMAGE_ID']}-"
+      # vcpkg Addresses Each Archive by Package ABI, So a New Runner Image Reuses Every Archive Its Compiler Still Matches.
+      prefix = f"sdk-cpp-v3-{os.environ['RUNNER_OS']}-{os.environ['RUNNER_ARCH']}-"
       output = Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8')
       output.write(f'prefix={prefix}\n')
       output.close()
