@@ -401,6 +401,46 @@ impl State {
     }
 }
 
+/// The Store Stamps One Format Version and Refuses Any Other at Open, So an Opened Backend Is Always Current.
+pub(crate) fn layout_format(id: &str) -> harmos_storage::StorageFormat {
+    let version = std::num::NonZeroU32::new(crate::store::FORMAT_VERSION as u32).expect("nonzero storage format version");
+    harmos_storage::StorageFormat {
+        id: harmos_storage::Identifier::new(id).expect("valid storage format identity"),
+        version,
+        minimum: version,
+    }
+}
+
+impl harmos_storage::StorageLayout for Backend {
+    fn format(&self) -> harmos_storage::StorageFormat {
+        layout_format("dokime.storage")
+    }
+    fn open_outcome(&self) -> harmos_storage::OpenOutcome {
+        harmos_storage::OpenOutcome::Current
+    }
+    /// The Tables and Indexes This Build Creates, Which Fresh Roots Share With Any Root This Build Opens.
+    fn layout_fingerprint(&self) -> StorageFuture<'_, harmos_storage::LayoutFingerprint> {
+        Box::pin(async {
+            let connection = Connection::open_in_memory().map_err(db)?;
+            create_layout(&connection).map_err(db)?;
+            let mut statement = connection.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").map_err(db)?;
+            let rows = statement
+                .query_map([], |row| {
+                    Ok(format!(
+                        "{}\t{}\t{}\n",
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?.unwrap_or_default()
+                    ))
+                })
+                .map_err(db)?
+                .collect::<rusqlite::Result<String>>()
+                .map_err(db)?;
+            Ok(harmos_storage::LayoutFingerprint::of(format!("v{}\n{rows}", crate::store::FORMAT_VERSION).as_bytes()))
+        })
+    }
+}
+
 impl StorageBackend for Backend {
     fn mutate<'a>(&'a self, exchange: &'a CompoundExchange) -> StorageFuture<'a, MutationReceipt> {
         Box::pin(async move {
