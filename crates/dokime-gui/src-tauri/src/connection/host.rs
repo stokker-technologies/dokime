@@ -36,6 +36,7 @@ use std::{
 use harmos_protocol::model;
 use prost::Message;
 use prost_reflect::ReflectMessage;
+use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, mpsc::Receiver};
 use tokio::task::JoinSet;
 use tokio_stream::wrappers::ReceiverStream;
@@ -203,16 +204,17 @@ impl Session {
         // The Ready, Enabled Entry Is the One Owning the Plugin's Streams.
         installed.sort_by_key(|entry| (entry.state != PluginState::Ready as i32, !enabled(entry)));
         if installed.is_empty() {
-            // A Bundle Identity Need Not Be a Valid Owner Name, So a New Entry Gets a Generated One.
-            let name = format!("plugin_{:032x}", rand::random::<u128>());
             let options = PluginsCreateOptions {
                 origin: None,
-                request_id: Some(format!("desktop-install-{name}")),
+                request_id: None,
                 sdk_version: None,
                 context: self.call_options()?,
             };
             let reply = self
-                .execute("Plugins.Create", self.client.plugins.create_with(name, placement, PluginValue { enabled: true }, options))
+                .execute(
+                    "Plugins.Create",
+                    self.client.plugins.create_with(entry_name(plugin), placement, PluginValue { enabled: true }, options),
+                )
                 .await?;
             let entry = reply.entry.ok_or_else(|| Status::data_loss("Install Plugin: Host Omitted Its Entry"))?;
             return self.plugin_ready(entry).await;
@@ -847,7 +849,20 @@ fn log_plugin_failure(entry: &PluginEntry, seen: &mut HashMap<String, (u64, mode
 // A Managed Entry Installed From a Bundle of This Plugin, Matched by Its Advertised Identity.
 fn serves(entry: &PluginEntry, plugin: &str) -> bool {
     managed_content(entry).is_some()
-        && (entry.description.as_ref().is_some_and(|description| description.id == plugin) || entry.name == plugin)
+        && (entry.description.as_ref().is_some_and(|description| description.id == plugin)
+            || entry.name == plugin
+            || entry.name == entry_name(plugin))
+}
+
+/// The Entry Name Serving a Bundle Identity.
+///
+/// Harmos keys stream ownership to the entry name, so a plugin reinstalled after its removal must
+/// come back under the same name to keep its streams. A bundle identity need not be a valid owner
+/// name, so the name is derived from its digest.
+fn entry_name(plugin: &str) -> String {
+    let digest = Sha256::digest(plugin.as_bytes());
+    let hex = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    format!("plugin_{hex}")
 }
 
 fn managed_content(entry: &PluginEntry) -> Option<&FileReference> {
