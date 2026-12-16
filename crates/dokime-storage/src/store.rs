@@ -70,6 +70,8 @@ static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 /// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
+/// An Awaited Write Forces a Flush After at Most This Wait, So a Longer Telemetry Flush Interval Never Slows It.
+const SAVED_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 const BUSY_BACKOFF_MS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
 
 /* === Macros === */
@@ -543,7 +545,7 @@ impl Store {
     pub(crate) fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
     }
-    /// Wait Until Storage Saved Everything Admitted Through `through`, Within One Flush Interval.
+    /// Wait Until Storage Saved Everything Admitted Through `through`, Flushing It if the Next Paced Flush Is Not Soon.
     pub(crate) async fn saved(&self, through: &StorageCursor) -> Result<()> {
         if through.sequence == 0 {
             return Ok(());
@@ -554,7 +556,7 @@ impl Store {
         };
         // Storage Paces Its Flushes on the Host's Clock; a Held Clock Must Not Strand a Write, So Wall Time Bounds the Wait.
         let storage = self.storage()?;
-        let bound = self.settings.write_flush_interval.saturating_mul(2);
+        let bound = self.settings.write_flush_interval.min(SAVED_WAIT);
         if tokio::time::timeout(bound, storage.wait_saved_after(&before)).await.is_err() {
             storage.flush_until(through).await?;
         }
