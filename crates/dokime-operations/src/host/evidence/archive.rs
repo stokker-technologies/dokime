@@ -280,7 +280,7 @@ async fn content(context: &Context, execution: &str, at: Option<ReadCut>) -> Res
 async fn inventory(
     context: &Context, cycle: &str, executions: &mut HashMap<String, ArchivedContent>, owned: &mut ArchivedContent,
 ) -> Result<()> {
-    for mut entry in crate::host::content::scoped_records(context, cycle, None).await? {
+    for mut entry in crate::host::content::scoped_records(context, Some(cycle), None).await? {
         let scope = entry.artifact.as_ref().and_then(|artifact| artifact.scope.as_ref());
         let Some(scope) = scope else {
             continue;

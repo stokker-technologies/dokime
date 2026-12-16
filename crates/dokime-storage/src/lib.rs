@@ -28,6 +28,7 @@ mod gate;
 mod history;
 mod import;
 mod ipc;
+mod live_series;
 mod outcome;
 pub mod persisted;
 mod plot_kinds;

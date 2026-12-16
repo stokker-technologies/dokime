@@ -69,6 +69,9 @@ message SnapshotsWatchResponse {
   .harmos.model.v1.ReadCut resolved_at = 90;
   bool opening = 91;
   .harmos.model.v1.Failure resync_required = 92;
+  // How Long the Watch's Plots Trail Their Sources: the Read Time of a Refresh That Outlasted Its Interval, or Since a
+  // Refresh Still Unanswered Began; Zero While Refreshes Keep Up. A Page Without Updates Only Reports It.
+  uint64 behind_ms = 93;
 }
 
 // === Resources === //

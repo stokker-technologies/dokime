@@ -206,13 +206,16 @@ export function isNotFound(error: unknown): boolean {
 }
 
 export function isHostReopen(error: unknown): boolean {
-  const failure = error as { kind?: unknown; detail?: { code?: unknown; message?: unknown } } | null;
+  const failure = error as { detail?: { message?: unknown } } | null;
   return (
-    failure?.kind === "grpc" &&
-    failure.detail?.code === 4 &&
-    typeof failure.detail.message === "string" &&
-    failure.detail.message.endsWith("Reopen After Its Deadline")
+    isHostDeadline(error) && typeof failure?.detail?.message === "string" && failure.detail.message.endsWith("Reopen After Its Deadline")
   );
+}
+
+/** A host read that outlasted its deadline: slowness the caller retries, never a failure to report. */
+export function isHostDeadline(error: unknown): boolean {
+  const failure = error as { kind?: unknown; detail?: { code?: unknown } } | null;
+  return failure?.kind === "grpc" && failure.detail?.code === 4;
 }
 
 /** Keep native RPC failures usable by UI code that displays Error.message. */

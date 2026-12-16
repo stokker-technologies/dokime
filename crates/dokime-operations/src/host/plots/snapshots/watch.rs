@@ -148,7 +148,10 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
             at: request.at,
             page: request.page,
         };
-        let mut pacer = Pacer::start(context.host.store().storage_settings().previews.refresh_interval);
+        let storage = context.host.store().storage_settings();
+        let mut pacer = Pacer::start(storage.previews.refresh_interval);
+        // Data Lags a Plot by Up to a Write Flush and a Refresh Interval in Normal Operation; Only More Is Behind.
+        let slack = storage.previews.refresh_interval + storage.write_flush_interval;
         // Keep the Query State off the Watch's Inline Future and Poll Stack.
         let first = Box::pin(list::handle(context, selection.clone())).await?;
         let context = context.clone();
@@ -158,6 +161,8 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                 let mut page = first;
                 let mut opening = true;
                 let mut observed = BTreeMap::new();
+                // A Refresh Outlasting the Normal Lag Leaves the Plots Behind by Its Read Time, Reported With Its Page.
+                let mut trailing = Duration::ZERO;
                 loop {
                     let cut = page.resolved_at.clone();
                     let token = page.next_page_token;
@@ -176,6 +181,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         resolved_at: cut.clone(),
                         opening,
                         resync_required: None,
+                        behind_ms: trailing.as_millis() as u64,
                     };
                     if sender.send(Ok(response)).await.is_err() {
                         return;
@@ -213,10 +219,24 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         selection.page.get_or_insert_default().page_token.clear();
                     }
                     let query = time::Instant::now();
-                    // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It.
-                    let read = tokio::select! {
-                        _ = sender.closed() => return,
-                        read = Box::pin(list::handle(&context, selection.clone())) => read,
+                    // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It. A Read Outlasting
+                    // the Read Deadline Is Slowness, Not a Failure: Each Deadline It Outlasts Says How Far Behind the Plots Are.
+                    let mut read = Box::pin(list::read(&context, selection.clone()));
+                    let mut notices = time::interval_at(query + context.settings.read_timeout, context.settings.read_timeout);
+                    let read = loop {
+                        tokio::select! {
+                            _ = sender.closed() => return,
+                            read = &mut read => break read,
+                            _ = notices.tick() => {
+                                let notice = SnapshotsWatchResponse {
+                                    behind_ms: query.elapsed().as_millis() as u64,
+                                    ..Default::default()
+                                };
+                                if sender.send(Ok(notice)).await.is_err() {
+                                    return;
+                                }
+                            }
+                        }
                     };
                     page = match read {
                         Ok(page) => page,
@@ -235,6 +255,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         }
                     };
                     let elapsed = query.elapsed();
+                    trailing = if elapsed > slack { elapsed } else { Duration::ZERO };
                     if elapsed > pacer.interval {
                         tracing::info!(
                             plots = selection.requests.len(),

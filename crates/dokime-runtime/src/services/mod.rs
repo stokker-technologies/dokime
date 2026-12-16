@@ -360,6 +360,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         captures: Arc::new(Captures::new(host.settings.capture.clone(), sources.clone())),
         follows: Arc::new(Follows::new(host.settings.capture.clone(), sources)),
         views: Arc::default(),
+        artifacts: Arc::default(),
     });
     host.executions.bind_context(&context)?;
     host.executions

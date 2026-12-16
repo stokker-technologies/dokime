@@ -83,11 +83,13 @@ class SnapshotsWatchResponse(_message.Message, metaclass=GeneratedProtocolMessag
     RESOLVED_AT_FIELD_NUMBER: _ClassVar[int]
     OPENING_FIELD_NUMBER: _ClassVar[int]
     RESYNC_REQUIRED_FIELD_NUMBER: _ClassVar[int]
+    BEHIND_MS_FIELD_NUMBER: _ClassVar[int]
     updates: _containers.RepeatedCompositeFieldContainer[PlotStreamUpdate]
     resolved_at: _position_pb2.ReadCut
     opening: bool
     resync_required: _failure_pb2.Failure
-    def __init__(self, updates: _Optional[_Iterable[_Union[PlotStreamUpdate, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ...) -> None: ...
+    behind_ms: int
+    def __init__(self, updates: _Optional[_Iterable[_Union[PlotStreamUpdate, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ..., behind_ms: _Optional[int] = ...) -> None: ...
 
 @final
 class ContourGrid(_message.Message, metaclass=GeneratedProtocolMessageType):
