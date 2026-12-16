@@ -112,55 +112,57 @@ struct PlotRead<'a> {
 /// Spanning Pages Is Continued, and Any Other Cut Asks a Later `at` Read to Resynchronize.
 #[tracing::instrument(name = "plot.operation", skip_all)]
 pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
-    host::complete(ID, context.settings.read_timeout, async {
-        views::continuation(request.page.as_ref(), request.at.as_ref())?;
-        let key = format!(
-            "plots/{}",
-            views::hex(&paging::bytes(&SnapshotsListRequest {
-                requests: request.requests.clone(),
-                ..Default::default()
-            }))
-        );
-        let executions =
-            request.requests.iter().map(|request| projection::execution_scope(request.scope.as_ref())).collect::<Result<BTreeSet<_>>>()?;
-        let scope = if executions.len() == 1 {
-            Scope::Execution(executions.first().unwrap()).identifier()?
-        } else {
-            Scope::Root(&context.host.identity().backend_id).identifier()?
+    host::complete(ID, context.settings.read_timeout, read(context, request)).await
+}
+
+/// Read One Page Without a Deadline, for a Watch That Reports a Slow Read as How Far Behind It Is.
+pub(super) async fn read(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
+    views::continuation(request.page.as_ref(), request.at.as_ref())?;
+    let key = format!(
+        "plots/{}",
+        views::hex(&paging::bytes(&SnapshotsListRequest {
+            requests: request.requests.clone(),
+            ..Default::default()
+        }))
+    );
+    let executions =
+        request.requests.iter().map(|request| projection::execution_scope(request.scope.as_ref())).collect::<Result<BTreeSet<_>>>()?;
+    let scope = if executions.len() == 1 {
+        Scope::Execution(executions.first().unwrap()).identifier()?
+    } else {
+        Scope::Root(&context.host.identity().backend_id).identifier()?
+    };
+    let (saved, cut, view) = views::resolve(context, scope, &key, request.at.as_ref(), async {
+        let reply = SnapshotsListResponse {
+            envelopes: snapshots(
+                &context.host.store(),
+                request.requests,
+                context.settings.page_items,
+                context.host.now_ns(),
+                &context.host.identity().epoch,
+                Some(context.settings.message_bytes),
+            )
+            .await?,
+            ..Default::default()
         };
-        let (saved, cut, view) = views::resolve(context, scope, &key, request.at.as_ref(), async {
-            let reply = SnapshotsListResponse {
-                envelopes: snapshots(
-                    &context.host.store(),
-                    request.requests,
-                    context.settings.page_items,
-                    context.host.now_ns(),
-                    &context.host.identity().epoch,
-                    Some(context.settings.message_bytes),
-                )
-                .await?,
-                ..Default::default()
-            };
-            Ok(reply)
-        })
-        .await?;
-        let (envelopes, next_page_token) =
-            views::page(saved.envelopes, &cut, request.page.as_ref(), context.settings.page_items, context.settings.message_bytes)?;
-        if let Some(view) = view
-            && !next_page_token.is_empty()
-        {
-            view.retain(context);
-        }
-        host::bounded_reply(
-            context,
-            SnapshotsListResponse {
-                envelopes,
-                resolved_at: Some(cut),
-                next_page_token,
-            },
-        )
+        Ok(reply)
     })
-    .await
+    .await?;
+    let (envelopes, next_page_token) =
+        views::page(saved.envelopes, &cut, request.page.as_ref(), context.settings.page_items, context.settings.message_bytes)?;
+    if let Some(view) = view
+        && !next_page_token.is_empty()
+    {
+        view.retain(context);
+    }
+    host::bounded_reply(
+        context,
+        SnapshotsListResponse {
+            envelopes,
+            resolved_at: Some(cut),
+            next_page_token,
+        },
+    )
 }
 
 /// Serve Plot Responses at Their Cut, or at the Accepted Frontier While Their Execution Takes Data.
@@ -502,6 +504,9 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
     let (after, through) =
         store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
+    // An Open Execution's Time Series Fold Only the Rows Saved Since Their Live Series Last Read.
+    let live = cut.state == ExecutionState::Open;
+    let field_bounds = |stream: &str, field: &str| store.numeric_bounds(execution, stream, field, through);
     let (start_ns, end_ns) = if let Some(viewport) =
         request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip))
     {
@@ -519,7 +524,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             if sources.len() > 1 {
                 let mut bounds = None::<(i64, i64)>;
                 for (stream, field) in sources {
-                    if let Some((start, end)) = store.numeric_bounds(execution, &stream, &field, through)? {
+                    if let Some((start, end)) = field_bounds(&stream, &field)? {
                         bounds = Some(bounds.map_or((start, end), |(from, to)| (from.min(start), to.max(end))));
                     }
                 }
@@ -534,7 +539,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                             .is_some_and(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
                 });
                 let (stream, field) = sources.pop().unwrap_or_else(|| source(own.unwrap_or(&fields[0])));
-                store.numeric_bounds(execution, &stream, &field, through)?
+                field_bounds(&stream, &field)?
             }
         }
         .unwrap_or((0, 0));
@@ -792,7 +797,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             payload.bucket_width_s = None;
             count
         } else {
-            let (column, mut summary, count) = store.sampled_time_series_window(window, technique, display)?;
+            let (column, mut summary, count) =
+                match live.then(|| store.live_time_series_window(window, technique, display)).transpose()?.flatten() {
+                    Some(read) => read,
+                    None => store.sampled_time_series_window(window, technique, display)?,
+                };
             summary.series_id = field.clone();
             summary.window = payload.bucket_window;
             payload.summaries.push(summary);

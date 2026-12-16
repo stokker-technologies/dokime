@@ -19,8 +19,9 @@ pub mod growing;
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::num::NonZeroUsize;
+use std::sync::Mutex;
 
 // Third Party Imports
 use arrow_array::{Array, BinaryArray, StringArray, StructArray};
@@ -56,9 +57,18 @@ use dokime_storage::{ExecutionState, Store, StoredArtifact};
 
 /* === Constants === */
 
+/// Scopes Whose Artifacts This Host Keeps Listed at Once; Each New One Forgets the Least Recently Listed.
+const LISTED_SCOPES: usize = 16;
+
+/// Each Artifact Record's Marker Sits Under This Prefix, Its Cycle and Its Owning Execution.
+const MARKERS: &str = "content/scope/";
+
 /* === Macros === */
 
 /* === Type Aliases === */
+
+/// A Listed Scope's Marker Prefix With Each Artifact's Newest Record Sequence and Record.
+type Listed = (String, BTreeMap<String, (String, StoredArtifact)>);
 
 /* === Structs === */
 
@@ -74,11 +84,53 @@ pub(crate) struct ArtifactCommit {
     mutation: String,
 }
 
+/// What This Host Knows of Its Artifacts Without Reading Storage: the Newest Record of Each in the Scopes Listed Lately,
+/// Kept Current by Every Commit and Forgotten by a Scope Deletion, and the Size of Each Growing Artifact It Writes.
+#[derive(Default)]
+pub struct Catalog {
+    /// The Listed Scopes, Least Recently Listed First.
+    listed: tokio::sync::Mutex<VecDeque<Listed>>,
+    live: Mutex<HashMap<String, u64>>,
+}
+
 /* === Enums === */
 
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Catalog {
+    /// Forgets Every Listed Scope, So the Next Listing Reads Its Records From Storage Again.
+    pub(crate) async fn forget(&self) {
+        self.listed.lock().await.clear();
+    }
+
+    /// Records a Growing Artifact's Size, or Forgets It Once `None` Closes It.
+    pub(crate) fn grown(&self, artifact: &str, length: Option<u64>) {
+        let Ok(mut live) = self.live.lock() else { return };
+        match length {
+            Some(length) => live.insert(artifact.to_owned(), length),
+            None => live.remove(artifact),
+        };
+    }
+
+    /// The Size of a Growing Artifact This Host Writes.
+    pub(crate) fn size(&self, artifact: &str) -> Option<u64> {
+        self.live.lock().ok()?.get(artifact).copied()
+    }
+
+    /// Keeps Each Listed Scope Holding `marker` Current With Its Committed Record.
+    async fn committed(&self, marker: &str, stored: &StoredArtifact) {
+        let mut listed = self.listed.lock().await;
+        let Some((artifact, sequence)) = marker.strip_prefix(MARKERS).and_then(|key| key.rsplit_once('/')) else { return };
+        for (_, records) in listed.iter_mut().filter(|(prefix, _)| artifact.starts_with(prefix.as_str())) {
+            // An Artifact's Later Records Supersede Its Earlier Ones; a Replaced Record Keeps Its Sequence.
+            if records.get(artifact).is_none_or(|(newest, _)| newest.as_str() <= sequence) {
+                records.insert(artifact.to_owned(), (sequence.to_owned(), stored.clone()));
+            }
+        }
+    }
+}
 
 /* === Public Functions === */
 
@@ -248,36 +300,35 @@ pub async fn artifact(context: &Context, identifier: &str) -> Result<StoredArtif
     Err(Error::NotFound("Read Artifact: Select a Committed Artifact Identifier".into()))
 }
 
-/// The Newest Record of Every Artifact.
-pub async fn artifact_records(context: &Context) -> Result<Vec<StoredArtifact>> {
-    let (entries, _) = administration::scan(context, "content/artifact/", None).await?;
-    // Records Are Only Ever Added; the Scan Orders Them by Key, So the Last Record of Each Artifact Is Its Newest.
-    let mut newest = BTreeMap::new();
-    for entry in entries {
-        let Some((artifact, _)) = entry.key.strip_prefix("content/artifact/").and_then(|key| key.split_once('/')) else {
-            return Err(Error::Precondition(
-                "Open Artifact Storage: Select a Fresh Storage Root; This Root Keeps Artifacts Without Their Record Sequence".into(),
-            ));
-        };
-        newest.insert(artifact.to_owned(), ArtifactCommit::decode(entry.payload.as_slice())?.stored);
-    }
-    newest.into_values().map(|payload| decode_artifact(&payload)).collect()
-}
-
-/// The Newest Record of Every Artifact in `cycle`, or Only Those `execution` Owns, Read in One Scan of Their Scope Markers.
-pub(crate) async fn scoped_records(context: &Context, cycle: &str, execution: Option<&str>) -> Result<Vec<StoredArtifact>> {
-    let prefix = match execution {
-        Some(execution) => format!("content/scope/{cycle}/{execution}/"),
-        None => format!("content/scope/{cycle}/"),
+/// The Newest Record of Every Artifact, Those of `cycle` or Only Those `execution` Owns: Read Once in a Scan of Their
+/// Scope Markers, Then Kept Listed, So a Listing Costs What It Shows, Never the Scope's History.
+pub(crate) async fn scoped_records(context: &Context, cycle: Option<&str>, execution: Option<&str>) -> Result<Vec<StoredArtifact>> {
+    let prefix = match (cycle, execution) {
+        (Some(cycle), Some(execution)) => format!("{cycle}/{execution}/"),
+        (Some(cycle), None) => format!("{cycle}/"),
+        (None, _) => String::new(),
     };
-    let (markers, _) = administration::scan(context, &prefix, None).await?;
-    // Each Record Has a Marker Carrying It; the Scan Orders Them by Key, So an Artifact's Last Marker Is Its Newest Record.
-    let mut newest = BTreeMap::new();
-    for marker in markers {
-        let Some((artifact, _)) = marker.key.rsplit_once('/') else { continue };
-        newest.insert(artifact.to_owned(), marker.payload);
+    // Holding the Listed Scopes While Scanning Keeps a Commit Landing Meanwhile From Being Lost: It Applies Afterwards.
+    let mut listed = context.artifacts.listed.lock().await;
+    let held = match listed.iter().position(|(scope, _)| *scope == prefix) {
+        Some(index) => listed.remove(index).unwrap(),
+        None => {
+            let (markers, _) = administration::scan(context, &format!("{MARKERS}{prefix}"), None).await?;
+            // Each Record Has a Marker Carrying It; the Scan Orders Them by Key, So an Artifact's Last Marker Is Its Newest Record.
+            let mut records = BTreeMap::new();
+            for marker in markers {
+                let Some((artifact, sequence)) = marker.key.strip_prefix(MARKERS).and_then(|key| key.rsplit_once('/')) else { continue };
+                records.insert(artifact.to_owned(), (sequence.to_owned(), decode_artifact(&marker.payload)?));
+            }
+            (prefix, records)
+        }
+    };
+    let records = held.1.values().map(|(_, stored)| stored.clone()).collect();
+    listed.push_back(held);
+    if listed.len() > LISTED_SCOPES {
+        listed.pop_front();
     }
-    newest.into_values().map(|payload| decode_artifact(&payload)).collect()
+    Ok(records)
 }
 
 pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequest) -> Result<ArtifactsCreateResponse> {
@@ -446,7 +497,7 @@ pub(crate) fn record_key(identifier: &str, sequence: u32) -> String {
 fn scope_key(stored: &StoredArtifact, sequence: &str) -> String {
     let scope = stored.request.as_ref().and_then(|request| request.scope.clone()).unwrap_or_default();
     let artifact = stored.artifact.as_ref().map_or("", |artifact| artifact.artifact_id.as_str());
-    format!("content/scope/{}/{}/{artifact}/{sequence}", scope.cycle_id.unwrap_or_default(), scope.execution_id.unwrap_or_default())
+    format!("{MARKERS}{}/{}/{artifact}/{sequence}", scope.cycle_id.unwrap_or_default(), scope.execution_id.unwrap_or_default())
 }
 
 /// Adds or Replaces the Artifact Record at `key` With Its Scope Marker in One Mutation; Returns the Record It Replaced.
@@ -530,20 +581,29 @@ pub(crate) async fn commit(
         mutation: Some(mutation),
         items: items(&object)?,
     };
-    let response = match context.storage::<Mutate>(native.clone()).await {
-        Err(source) if files::transfer::expired(&source) => {
-            let mutation = files::transfer::mutation(context, key, request_id).await?;
-            saved.window = mutation.window.to_string();
-            saved.mutation = mutation.key.to_string();
-            native.items = items(&Administration { payload: saved.encode_to_vec(), ..object })?;
-            native.mutation = Some(mutation);
-            context.storage::<Mutate>(native).await?
+    let mutated = async {
+        match context.storage::<Mutate>(native.clone()).await {
+            Err(source) if files::transfer::expired(&source) => {
+                let mutation = files::transfer::mutation(context, key, request_id).await?;
+                saved.window = mutation.window.to_string();
+                saved.mutation = mutation.key.to_string();
+                native.items = items(&Administration { payload: saved.encode_to_vec(), ..object })?;
+                native.mutation = Some(mutation);
+                context.storage::<Mutate>(native).await
+            }
+            response => response,
         }
-        response => response?,
-    };
-    if matches!(response.outcome, CompoundOutcome::Conflict { .. }) {
-        return Err(Error::Conflict("Record Artifact: Refresh the Artifact Before Saving".into()));
     }
+    .await;
+    let response = match mutated {
+        Ok(response) if !matches!(response.outcome, CompoundOutcome::Conflict { .. }) => response,
+        failed => {
+            // A Failed Commit May Still Have Landed, So Listings Read Its Scope Again.
+            context.artifacts.forget().await;
+            return Err(failed.err().unwrap_or_else(|| Error::Conflict("Record Artifact: Refresh the Artifact Before Saving".into())));
+        }
+    };
+    context.artifacts.committed(&marker.key, stored).await;
     context.host.signal_change();
     response.receipt.ok_or_else(|| Error::Precondition("Record Artifact: Return Its Durable Receipt".into()))
 }
