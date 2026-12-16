@@ -326,23 +326,16 @@ impl Backend {
     /// Truncate an Outgrown WAL Off the Writer's Path: Hold New Reads Until the In-Flight Ones End, Then Take One
     /// Writer Turn for the Checkpoint. The Writer Only Starts It and Never Waits on Readers.
     fn drain(&self) {
-        if !self.gate.start_drain() {
+        let Some(mut drain) = self.gate.start_drain() else {
             return;
-        }
-        let (gate, state) = (self.gate.clone(), self.state.clone());
+        };
+        let state = self.state.clone();
         task::spawn(async move {
-            let held = task::spawn_blocking({
-                let gate = gate.clone();
-                move || gate.hold()
-            })
-            .await
-            .unwrap_or(false);
-            if !held {
+            let Ok((true, mut drain)) = task::spawn_blocking(move || (drain.hold(), drain)).await else {
                 return;
-            }
+            };
             let state = state.lock_owned().await;
-            let truncated = task::spawn_blocking(move || state.check().is_ok() && truncate_wal(&state.connection)).await.unwrap_or(false);
-            gate.finish(truncated);
+            drain.truncated = task::spawn_blocking(move || state.check().is_ok() && truncate_wal(&state.connection)).await.unwrap_or(false);
         });
     }
 
@@ -1095,11 +1088,19 @@ mod tests {
         }
         assert!(rows > 2, "the WAL outgrew its limit before reads overlapped");
 
-        // The Drain Holds New Reads and Waits for the Last Snapshot; Once It Ends the Writer Truncates the Log.
+        // The Drain Holds a New Session While the Last Snapshot Lasts; Pooled Reads Pass, as They May Be Its Own.
+        let waiting = tokio::task::spawn_blocking({
+            let store = store.clone();
+            move || store.read_session().map(drop)
+        });
+        store.gate.await_held(1);
+        drop(store.reader().unwrap());
+
+        // Once the Snapshot Ends the Writer Truncates the Log and the Held Session Enters.
         drop(held);
         store.gate.await_drains(1);
         assert!(wal(&store) <= LIMIT);
-        store.read_session().unwrap();
+        waiting.await.unwrap().unwrap();
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1120,7 +1121,7 @@ mod tests {
 
         // No Drain Holds Reads Again While the Read It Gave Up On Lasts.
         write(&backend, rows).await;
-        assert_eq!(store.gate.drains(), 1);
+        assert!(store.gate.stalled());
 
         // Once It Ends, the Next Write Drains and Truncates.
         drop((long, fresh));
