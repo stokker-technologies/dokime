@@ -25,7 +25,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   check_generated:
-    name: Check / ${{ matrix.work }} (${{ matrix.platform }})
+    name: ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:

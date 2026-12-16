@@ -177,17 +177,24 @@ impl Store {
         Ok(())
     }
 
-    /// Admit One Interval Batch Row, Expanded Into Its Samples; Returns How Many It Held.
-    pub async fn append_interval(&self, execution: &str, stream: &str, payload: &[u8], sequence: u64) -> Result<u64> {
+    /// Admit a Stream's Consecutive Interval Batch Rows, Expanded Into Their Samples, in One Append; Returns How Many
+    /// They Held. A Backlog of Windows Then Costs One Write, Not One per Window.
+    pub async fn append_intervals(&self, execution: &str, stream: &str, payloads: &[&[u8]], sequence: u64) -> Result<u64> {
         let codec = self.codec(&*self.reader()?, execution, stream)?;
-        let interval = codec.interval(payload)?;
-        let last = i128::from(interval.start_ns) + (interval.count as i128 - 1) * i128::from(interval.period_ns);
-        i64::try_from(last).map_err(|_| Error::Data("keep interval sample times before 2262"))?;
-        let times = (0..interval.count as u64)
-            .map(|index| interval.start_ns.wrapping_add(index.wrapping_mul(interval.period_ns) as i64))
-            .collect::<Vec<_>>();
-        self.append_values(execution, stream, sequence, &times, &interval.values).await?;
-        Ok(interval.count as u64)
+        let mut times = Vec::new();
+        let mut parts = Vec::with_capacity(payloads.len());
+        for payload in payloads {
+            let interval = codec.interval(payload)?;
+            let last = i128::from(interval.start_ns) + (interval.count as i128 - 1) * i128::from(interval.period_ns);
+            i64::try_from(last).map_err(|_| Error::Data("keep interval sample times before 2262"))?;
+            times.extend(
+                (0..interval.count as u64).map(|index| interval.start_ns.wrapping_add(index.wrapping_mul(interval.period_ns) as i64)),
+            );
+            parts.push(interval.values);
+        }
+        let values = arrow_select::concat::concat(&parts.iter().map(AsRef::as_ref).collect::<Vec<_>>())?;
+        self.append_values(execution, stream, sequence, &times, &values).await?;
+        Ok(times.len() as u64)
     }
 
     /// Admit Samples Given as Encoded Rows of Their Streams' Frozen Messages, as Tools and Tests Write Them.

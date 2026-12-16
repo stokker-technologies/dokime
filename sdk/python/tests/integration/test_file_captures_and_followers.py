@@ -137,7 +137,7 @@ class FileCapturesStory(IsolatedAsyncioTestCase):
             [
                 CapturesCopyRequest(source=Source.plugin("/etc/device/config.toml").message, output="config.toml"),
                 CapturesStreamRequest(source=LOGS.message, output="logs", interval_ms=1000),
-                SettingsListRequest(name="poll_interval"),
+                SettingsListRequest(),
                 CapturesMirrorRequest(source=LOGS.newest().message, output="latest", interval_ms=250),
             ],
         )

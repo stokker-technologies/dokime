@@ -29,7 +29,7 @@ env:
   GIT_CONFIG_VALUE_0: 'true'
 jobs:
   check:
-    name: Check / ${{ matrix.work }} (${{ matrix.platform }})
+    name: ${{ matrix.work }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
@@ -90,7 +90,7 @@ jobs:
       MISE_ENABLE_TOOLS: aqua:bufbuild/buf,aqua:anchore/syft,cargo:https://github.com/stokker-technologies/harmos,aqua:koalaman/shellcheck,aqua:nextest-rs/nextest/cargo-nextest,aqua:taiki-e/cargo-llvm-cov,git-cliff,github:CycloneDX/cyclonedx-rust-cargo,github:EmbarkStudios/cargo-about,github:bnjbvr/cargo-machete,github:rust-secure-code/cargo-auditable,go,go:github.com/rhysd/actionlint/cmd/actionlint,node,pnpm,powershell,protoc,python,rust,sccache,taplo,uv,aqua:EmbarkStudios/cargo-deny,aqua:rustsec/rustsec/cargo-audit,cmake,ninja,pipx:clang-format,dotnet
       CI_PROFILE: ${{ inputs.profile }}
       CI_PLATFORM: ${{ matrix.platform }}
-      CI_CACHE_PROFILE: test
+      CI_CACHE_PROFILE: check
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.matrix) }}

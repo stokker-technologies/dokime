@@ -209,7 +209,8 @@ class Context(operations.Context):
     async def _interval_ms(self, interval_ms: int, interval_setting: str) -> int:
         if not interval_setting:
             return interval_ms
-        value = (await self._host.plugins.settings.list(name=interval_setting)).value.values.get(interval_setting)
+        # The Request Names a Plugin Entry, Never a Setting: Omitted, It Selects the Calling Plugin.
+        value = (await self._transport.settings()).value.values.get(interval_setting)
         if value is None or value.WhichOneof("value") != "duration":
             raise ValueError(f"Read Setting {interval_setting}: Configure a Duration in the Plugin Settings")
         return value.duration.ToMilliseconds()

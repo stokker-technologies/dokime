@@ -59,6 +59,7 @@ struct Reading {
 struct Probe {
     sampled: Notify,
     looping: bool,
+    stubborn: bool,
 }
 
 /* === Enums === */
@@ -102,6 +103,11 @@ async fn wait(context: &Context) -> dokime::Result<()> {
     } else {
         context.sleep(SLEEP).await?;
     }
+    if probe.stubborn {
+        // A Step That Ignores Stop Ends Only When the Host Cancels It After the Stop Grace.
+        context.cancelled().await;
+        return Ok(());
+    }
     if context.stop_requested() {
         context.sleep(SLEEP).await?;
     }
@@ -126,7 +132,9 @@ async fn evaluate(context: &Context) -> dokime::Result<bool> {
 #[test]
 fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
     credentials::run(Box::pin(async {
-        for (action, looping) in [("stop", false), ("cancel", false), ("complete", false), ("stop", true)] {
+        for (action, looping, stubborn) in
+            [("stop", false, false), ("cancel", false, false), ("complete", false, false), ("stop", true, false), ("stop", false, true)]
+        {
             // Start a Real Host With a Manually Advanced Execution Clock.
             let root = credentials::tempdir()?;
             let clock = ManualClock {
@@ -203,7 +211,11 @@ fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
             };
             let plugin = Plugin {
                 id: "wait_fixture".into(),
-                state: State::new(Probe { sampled: Notify::new(), looping }),
+                state: State::new(Probe {
+                    sampled: Notify::new(),
+                    looping,
+                    stubborn,
+                }),
                 suites: vec![Suite {
                     id: "wait_fixture.suite".into(),
                     label: "Waits".into(),
@@ -234,20 +246,21 @@ fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
                 "cancel" => Termination::Cancelled,
                 _ => Termination::Completed,
             };
+            let settled = action != "cancel" && !stubborn;
             assert_eq!(snapshot.state, ExecutionState::Sealed);
             assert_eq!(snapshot.execution.termination, termination as i32);
             assert_eq!(clock.now_ns(), if action == "complete" { SLEEP.as_nanos() as i64 } else { 0 });
             assert_eq!(snapshot.records("wait_fixture.suite.wait.before").len(), 1);
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.after").len(), usize::from(action != "cancel"));
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.evaluated").len(), usize::from(action != "cancel"));
+            assert_eq!(snapshot.records("wait_fixture.suite.wait.after").len(), usize::from(settled));
+            assert_eq!(snapshot.records("wait_fixture.suite.wait.evaluated").len(), usize::from(settled));
             assert_eq!(snapshot.records("wait_fixture.suite.wait.cleanup").len(), 1);
             assert_eq!(snapshot.records("wait_fixture.suite.wait.later_result").len(), usize::from(action == "complete"));
-            if action != "cancel" {
+            if settled {
                 let after = RecordsAppendRequest::decode(snapshot.records("wait_fixture.suite.wait.after")[0].payload.as_slice())?;
                 let after = Reading::decode(after.payload.as_slice())?;
                 assert_eq!(after.value, if action == "complete" { SLEEP.as_secs() } else { 0 });
             }
-            assert_eq!(snapshot.evidence.iter().any(|row| row.kind == "criterion:wait_fixture.suite.wait.evaluate"), action != "cancel");
+            assert_eq!(snapshot.evidence.iter().any(|row| row.kind == "criterion:wait_fixture.suite.wait.evaluate"), settled);
             assert!(!snapshot.samples.is_empty());
             assert!(host.streams_closed(&execution)?);
             let cases = dokime_operations::host::cases::list::handle(

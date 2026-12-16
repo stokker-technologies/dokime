@@ -643,7 +643,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             sample_failures: host.inner.sample_failures.clone(),
             binding,
             resources,
-            cancellation,
+            cancellation: cancellation.clone(),
             controller: controller.map(Arc::new),
         };
         states.push(RunState::Initializing);
@@ -651,117 +651,137 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         let mut initialization_started = template.initialize.is_none();
         let mut sampling = false;
         let mut evaluated = Vec::new();
-        let result: Result<()> = async {
-            if dispatch.cancellation.is_cancelled() {
-                return Err(Error::Cancelled);
-            }
-            if let Some(operation) = &template.initialize {
-                initialization_started = true;
-                dispatch
-                    .invoke::<_, ExecutionsInitializeResponse>(
-                        operation,
-                        ExecutionsInitializeRequest {
-                            execution: execution.clone(),
-                            test_case: Some(case.clone()),
-                            origin: Some(origin.clone()),
-                        },
-                    )
-                    .await?;
-            }
-            // The Plugin Has Registered the Unit, So the Host May Now Grant Its Stream Windows.
-            sampling = true;
-            for (binding, streams) in &active.bindings {
-                if let Err(source) = binding.start_samples(streams).await {
-                    let error = samples_settlement("Start Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error).await?;
-                    return Err(error);
+        // Stop Winds the Run Down; Work Still Running After the Stop Grace Is Cancelled So the Run Always Ends.
+        let result: Result<()> = {
+            let run = async {
+                if dispatch.cancellation.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                if let Some(operation) = &template.initialize {
+                    initialization_started = true;
+                    dispatch
+                        .invoke::<_, ExecutionsInitializeResponse>(
+                            operation,
+                            ExecutionsInitializeRequest {
+                                execution: execution.clone(),
+                                test_case: Some(case.clone()),
+                                origin: Some(origin.clone()),
+                            },
+                        )
+                        .await?;
+                }
+                // The Plugin Has Registered the Unit, So the Host May Now Grant Its Stream Windows.
+                sampling = true;
+                for (binding, streams) in &active.bindings {
+                    if let Err(source) = binding.start_samples(streams).await {
+                        let error = samples_settlement("Start Execution Samples", &source, streams);
+                        dispatch.resources.failure("streams", &error).await?;
+                        return Err(error);
+                    }
+                }
+                states.push(RunState::Stepping);
+                host.set_run_phase(&execution, "stepping")?;
+                while let Some((index, mut command)) = control.next(case, &dispatch.cancellation).await? {
+                    let step = &case.steps[index];
+                    host.signal_change();
+                    let identifier = step
+                        .metadata
+                        .as_ref()
+                        .ok_or_else(|| Error::Invalid("Materialize Steps with Identifiers".into()))?
+                        .identifier
+                        .clone();
+                    dispatch.resources.step = identifier.clone();
+                    let position = dispatch.resources.evidence("step:start", Vec::new(), None).await?;
+                    if let Some(command) = &mut command {
+                        command.phase = ExecutionCommandPhase::Running as i32;
+                        command.attempt_id = Some(format!("{execution}/{position}"));
+                        let now = host.now_ns();
+                        command.updated_at = Some(Timestamp {
+                            seconds: now.div_euclid(1_000_000_000),
+                            nanos: now.rem_euclid(1_000_000_000) as i32,
+                        });
+                        dokime_operations::host::executions::commands::save(&dispatch.resources.context, command).await?;
+                    }
+                    host.signal_change();
+                    let result = dispatch
+                        .invoke::<_, StepsExecuteResponse>(
+                            &step.operation,
+                            StepsExecuteRequest {
+                                execution: execution.clone(),
+                                step: identifier,
+                                test_case: Some(case.clone()),
+                                origin: Some(origin.clone()),
+                            },
+                        )
+                        .await;
+                    dispatch.resources.evidence("step:end", Vec::new(), None).await?;
+                    if let Err(error) = &result {
+                        dispatch.resources.failure("step", error).await?;
+                    }
+                    if let Some(mut command) = command {
+                        command.phase =
+                            if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Failed } as i32;
+                        command.detail = result.as_ref().err().map(ToString::to_string);
+                        let now = host.now_ns();
+                        command.updated_at = Some(Timestamp {
+                            seconds: now.div_euclid(1_000_000_000),
+                            nanos: now.rem_euclid(1_000_000_000) as i32,
+                        });
+                        dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
+                    }
+                    control.complete_step(index)?;
+                    host.signal_change();
+                    result?;
+                }
+                dispatch.resources.step.clear();
+                // Criteria Read Settled Streams: Every Granted Window Is Committed Before Evaluation.
+                for (binding, streams) in &active.bindings {
+                    if let Err(source) = binding.stop_samples().await {
+                        let error = samples_settlement("Stop Execution Samples", &source, streams);
+                        dispatch.resources.failure("streams", &error).await?;
+                        return Err(error);
+                    }
+                }
+                sampling = false;
+                states.push(RunState::Evaluating);
+                host.set_run_phase(&execution, "evaluating")?;
+                for criterion in &case.criteria {
+                    let identifier = criterion
+                        .metadata
+                        .as_ref()
+                        .ok_or_else(|| Error::Invalid("Materialize Criteria with Identifiers".into()))?
+                        .identifier
+                        .clone();
+                    let response: CriteriaEvaluateResponse = dispatch
+                        .invoke(
+                            &criterion.operation,
+                            CriteriaEvaluateRequest {
+                                execution: execution.clone(),
+                                criterion: identifier.clone(),
+                                test_case: Some(case.clone()),
+                                origin: Some(origin.clone()),
+                            },
+                        )
+                        .await?;
+                    dispatch.resources.evidence(&format!("criterion:{identifier}"), response.encode_to_vec(), None).await?;
+                    evaluated.push(response.passed);
+                }
+                Ok(())
+            };
+            tokio::pin!(run);
+            tokio::select! {
+                biased;
+                result = &mut run => result,
+                Ok(()) = async {
+                    control.stopped().await?;
+                    tokio::time::sleep(crate::STOP_GRACE).await;
+                    Ok::<_, Error>(())
+                } => {
+                    cancellation.cancel();
+                    run.await.map_err(|error| if matches!(error, Error::Cancelled) { Error::StopGraceElapsed } else { error })
                 }
             }
-            states.push(RunState::Stepping);
-            host.set_run_phase(&execution, "stepping")?;
-            while let Some((index, mut command)) = control.next(case, &dispatch.cancellation).await? {
-                let step = &case.steps[index];
-                host.signal_change();
-                let identifier =
-                    step.metadata.as_ref().ok_or_else(|| Error::Invalid("Materialize Steps with Identifiers".into()))?.identifier.clone();
-                dispatch.resources.step = identifier.clone();
-                let position = dispatch.resources.evidence("step:start", Vec::new(), None).await?;
-                if let Some(command) = &mut command {
-                    command.phase = ExecutionCommandPhase::Running as i32;
-                    command.attempt_id = Some(format!("{execution}/{position}"));
-                    let now = host.now_ns();
-                    command.updated_at = Some(Timestamp {
-                        seconds: now.div_euclid(1_000_000_000),
-                        nanos: now.rem_euclid(1_000_000_000) as i32,
-                    });
-                    dokime_operations::host::executions::commands::save(&dispatch.resources.context, command).await?;
-                }
-                host.signal_change();
-                let result = dispatch
-                    .invoke::<_, StepsExecuteResponse>(
-                        &step.operation,
-                        StepsExecuteRequest {
-                            execution: execution.clone(),
-                            step: identifier,
-                            test_case: Some(case.clone()),
-                            origin: Some(origin.clone()),
-                        },
-                    )
-                    .await;
-                dispatch.resources.evidence("step:end", Vec::new(), None).await?;
-                if let Err(error) = &result {
-                    dispatch.resources.failure("step", error).await?;
-                }
-                if let Some(mut command) = command {
-                    command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Failed } as i32;
-                    command.detail = result.as_ref().err().map(ToString::to_string);
-                    let now = host.now_ns();
-                    command.updated_at = Some(Timestamp {
-                        seconds: now.div_euclid(1_000_000_000),
-                        nanos: now.rem_euclid(1_000_000_000) as i32,
-                    });
-                    dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
-                }
-                control.complete_step(index)?;
-                host.signal_change();
-                result?;
-            }
-            dispatch.resources.step.clear();
-            // Criteria Read Settled Streams: Every Granted Window Is Committed Before Evaluation.
-            for (binding, streams) in &active.bindings {
-                if let Err(source) = binding.stop_samples().await {
-                    let error = samples_settlement("Stop Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error).await?;
-                    return Err(error);
-                }
-            }
-            sampling = false;
-            states.push(RunState::Evaluating);
-            host.set_run_phase(&execution, "evaluating")?;
-            for criterion in &case.criteria {
-                let identifier = criterion
-                    .metadata
-                    .as_ref()
-                    .ok_or_else(|| Error::Invalid("Materialize Criteria with Identifiers".into()))?
-                    .identifier
-                    .clone();
-                let response: CriteriaEvaluateResponse = dispatch
-                    .invoke(
-                        &criterion.operation,
-                        CriteriaEvaluateRequest {
-                            execution: execution.clone(),
-                            criterion: identifier.clone(),
-                            test_case: Some(case.clone()),
-                            origin: Some(origin.clone()),
-                        },
-                    )
-                    .await?;
-                dispatch.resources.evidence(&format!("criterion:{identifier}"), response.encode_to_vec(), None).await?;
-                evaluated.push(response.passed);
-            }
-            Ok(())
-        }
-        .await;
+        };
         if let Some(mut command) = control.take_pending()? {
             command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted } as i32;
             dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
@@ -770,6 +790,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             Ok(()) if control.stop_requested()? => Termination::Stopped,
             Ok(()) => Termination::Completed,
             Err(Error::Cancelled) => Termination::Cancelled,
+            Err(Error::StopGraceElapsed) => Termination::Stopped,
             Err(Error::Plugin(_)) => Termination::Failed,
             Err(_) => Termination::Interrupted,
         };

@@ -17,6 +17,8 @@
 // Standard Library Imports
 #include <cctype>
 #include <cstdint>
+#include <iostream>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -81,6 +83,31 @@ inline std::string label(const DataExpression &value) {
   if (value.has_aggregate() && value.aggregate().has_input())
     return label(value.aggregate().input());
   return "Value";
+}
+
+/// Warns about a card whose identity an earlier card already claims, naming both cards' sections.
+inline void warn_duplicate_cards(const dokime::Document &document) {
+  std::map<std::string, std::string> claimed;
+  std::vector<const model::Section *> pending;
+  for (auto section = document.sections().rbegin(); section != document.sections().rend(); ++section)
+    pending.push_back(&*section);
+  while (!pending.empty()) {
+    const auto *section = pending.back();
+    pending.pop_back();
+    for (const auto &card : section->cards()) {
+      const auto &identity = card.metadata().identifier();
+      if (identity.empty())
+        continue;
+      const auto [first, inserted] = claimed.emplace(identity, section->metadata().label());
+      if (!inserted) {
+        const auto &title = card.metadata().label().empty() ? identity : card.metadata().label();
+        std::cerr << "Give Card \"" << title << "\" in Section \"" << section->metadata().label()
+                  << "\" a Distinct Title or ID: a Card in Section \"" << first->second << "\" Already Uses \"" << identity << "\"\n";
+      }
+    }
+    for (auto child = section->sections().rbegin(); child != section->sections().rend(); ++child)
+      pending.push_back(&*child);
+  }
 }
 
 template <class Message> void assign(Message &message, DataExpression *(Message::*field)(), const std::optional<Expression> &value) {
@@ -347,6 +374,7 @@ struct Document {
     *message.mutable_metadata() = detail::metadata(label, id);
     for (const auto &section : sections)
       *message.add_sections() = section;
+    detail::warn_duplicate_cards(message);
     return message;
   }
 };
