@@ -34,6 +34,23 @@ export type TextHighlightToken = {
   text: string;
 };
 
+/** One find hit: a half-open character range on a zero-based line. */
+export type TextFindMatch = {
+  line: number;
+  start: number;
+  end: number;
+};
+
+export type TextFindMark = "active" | "match" | "none";
+
+export type TextFindRange = {
+  start: number;
+  end: number;
+  mark: Exclude<TextFindMark, "none">;
+};
+
+export type TextMarkedToken = TextHighlightToken & { mark: TextFindMark };
+
 /* === Public Functions === */
 
 /** Append decoded text, keeping only the newest `TEXT_FILE_BUFFER_MAX_CHARS`. */
@@ -97,6 +114,52 @@ export function highlightTextLine(line: string, language: TextArtifactLanguage):
     return highlightLogLine(line);
   }
   return [{ kind: "plain", text: line }];
+}
+
+/** Every non-overlapping occurrence of `query` in `lines`, in reading order. */
+export function findTextMatches(lines: readonly string[], query: string, matchCase: boolean): TextFindMatch[] {
+  if (!query) {
+    return [];
+  }
+  const pattern = new RegExp(query.replace(/[\\^$.*+?()[\]{}|]/gu, "\\$&"), matchCase ? "gu" : "giu");
+  const matches: TextFindMatch[] = [];
+  lines.forEach((line, index) => {
+    for (const match of line.matchAll(pattern)) {
+      const start = match.index ?? 0;
+      matches.push({ line: index, start, end: start + match[0].length });
+    }
+  });
+  return matches;
+}
+
+/** Split highlighted tokens at find ranges, so each piece carries its find mark. */
+export function markTextTokens(tokens: readonly TextHighlightToken[], ranges: readonly TextFindRange[]): TextMarkedToken[] {
+  if (!ranges.length) {
+    return tokens.map((token) => ({ ...token, mark: "none" }));
+  }
+  const marked: TextMarkedToken[] = [];
+  let offset = 0;
+  for (const token of tokens) {
+    const tokenEnd = offset + token.text.length;
+    let cursor = offset;
+    for (const range of ranges) {
+      if (range.end <= cursor || range.start >= tokenEnd) {
+        continue;
+      }
+      const start = Math.max(range.start, cursor);
+      const end = Math.min(range.end, tokenEnd);
+      if (start > cursor) {
+        marked.push({ kind: token.kind, text: token.text.slice(cursor - offset, start - offset), mark: "none" });
+      }
+      marked.push({ kind: token.kind, text: token.text.slice(start - offset, end - offset), mark: range.mark });
+      cursor = end;
+    }
+    if (cursor < tokenEnd) {
+      marked.push({ kind: token.kind, text: token.text.slice(cursor - offset), mark: "none" });
+    }
+    offset = tokenEnd;
+  }
+  return marked;
 }
 
 /* === Private Functions === */
