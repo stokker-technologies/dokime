@@ -63,11 +63,11 @@ const SPILL: &str = "spill";
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 9;
-/// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
-/// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
+/// The Evidence Store and the Native Backend Write the Same Database Through Their Own Connections. Each Waits for
+/// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 /// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
 const BUSY_BACKOFF_MS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
