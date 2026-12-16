@@ -45,7 +45,8 @@ crate::native::unary!(CapturesMirrorRequest, CapturesMirrorResponse, context, "d
 
 /* === Public Functions === */
 
-/// Copies the Current Selection, Then Every New or Changed File Whole as a New Artifact Each Interval Until Stopped.
+/// Copies the Current Selection, Then Every New or Changed File Whole Each Interval Until Stopped, Keeping One Artifact per
+/// File That Holds Its Latest Version.
 pub async fn handle(context: &Context, request: CapturesMirrorRequest) -> Result<CapturesMirrorResponse> {
     let interval = super::interval(ID, request.interval_ms)?;
     let capture = Capture::open(context, ID, request.source, request.output, Mode::Mirror).await?;

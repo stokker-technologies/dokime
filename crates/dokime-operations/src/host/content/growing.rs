@@ -175,7 +175,7 @@ pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &s
         upload: Some(upload.clone()),
     };
     let key = record_key(&artifact.artifact_id, 0);
-    commit(context, &key, owner, None, &stored, &format!("{}/record", request.request_id)).await?;
+    commit(context, &key, owner, None, None, &stored, &format!("{}/record", request.request_id)).await?;
     Ok(GrowingArtifact {
         context: context.clone(),
         request,
@@ -323,7 +323,7 @@ async fn complete(
     };
     {
         let _guard = context.administration.lock().await;
-        commit(context, &record_key(&artifact.artifact_id, 1), owner, None, &stored, &record).await?;
+        commit(context, &record_key(&artifact.artifact_id, 1), owner, None, None, &stored, &record).await?;
     }
     Ok(artifact)
 }

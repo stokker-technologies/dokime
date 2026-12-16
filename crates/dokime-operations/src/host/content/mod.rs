@@ -37,7 +37,7 @@ use harmos_query::transform::{
 };
 use harmos_runtime::Identifier;
 use harmos_runtime::storage::{
-    ObjectDefinition,
+    ObjectDefinition, ObjectVersionToken,
     query::{FileSelection, ObjectSelection, ObjectVersions},
 };
 use prost::Message;
@@ -318,7 +318,7 @@ pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequ
     if stored.request.as_ref().map(crate::host::paging::bytes) != Some(crate::host::paging::bytes(&request)) {
         return Err(Error::Conflict("Create Artifact: Use a New Request ID for Changed Content or Metadata".into()));
     }
-    let mut receipt = commit(context, &key, scope, saved, &stored, &request.request_id).await?;
+    let mut receipt = commit(context, &key, scope, saved, None, &stored, &request.request_id).await?;
     receipt.request_id = request.request_id;
     Ok(ArtifactsCreateResponse {
         artifact: stored.artifact,
@@ -351,7 +351,72 @@ pub(crate) async fn restore_artifact(context: &Context, mut stored: StoredArtifa
         metadata.upload_id = upload;
         metadata.state = ArtifactState::Complete as i32;
     }
-    commit(context, &key, artifact_scope(&scope)?, None, &stored, request_id).await.map(|_| ())
+    commit(context, &key, artifact_scope(&scope)?, None, None, &stored, request_id).await.map(|_| ())
+}
+
+/// Records `file` as the Whole Content of the Execution Artifact Named `filename`, Keeping Only Its Latest Version.
+///
+/// Each name has one artifact: its first version adds the record, a later one replaces the record and its scope marker in
+/// one mutation, so readers always see one complete version, and only then deletes the file it replaced. A failed record
+/// deletes the new file instead.
+pub(crate) async fn overwrite(
+    context: &Context, scope: ArtifactScope, filename: &str, content_type: &str, file: FileReference,
+) -> Result<ArtifactMetadata> {
+    let mut request = ArtifactsCreateRequest {
+        file: Some(file.clone()),
+        scope: Some(scope),
+        filename: filename.into(),
+        content_type: content_type.into(),
+        request_id: format!("overwrite/{filename}"),
+        metadata: None,
+    };
+    let owner = owner(context, &mut request)?;
+    let identifier = artifact_identifier(&owner, &request.request_id);
+    let key = record_key(&identifier, 0);
+    let version = format!("{}/{}", request.request_id, uuid::Uuid::now_v7());
+    let artifact = ArtifactMetadata {
+        artifact_id: identifier,
+        upload_id: file.metadata.as_ref().map(|metadata| metadata.id.clone()).unwrap_or_default(),
+        scope: request.scope.clone(),
+        filename: request.filename.clone(),
+        content_type: Some(request.content_type.clone()),
+        size_bytes: file.length,
+        sha256: crate::host::views::hex(&file.sha256),
+        state: ArtifactState::Complete as i32,
+        created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+    };
+    let stored = StoredArtifact {
+        request: Some(request),
+        artifact: Some(artifact.clone()),
+        upload: None,
+    };
+    let recorded = async {
+        let _guard = context.administration.lock().await;
+        let selected = stored.artifact.as_ref().and_then(|artifact| artifact.scope.clone()).unwrap_or_default();
+        crate::host::evidence::require_open(context, selected.cycle_id.as_deref(), selected.execution_id.as_deref(), "Overwrite Artifact")
+            .await?;
+        let (saved, revision) = administration::message::<ArtifactCommit>(context, &key).await?;
+        if revision.is_empty() {
+            commit(context, &key, owner, None, None, &stored, &version).await?;
+            return Ok(None);
+        }
+        let bytes = NonZeroUsize::new(context.settings.message_bytes).unwrap();
+        let (_, marker, _) = administration::get_object::<Administration>(context, &scope_key(&stored, "0"), None).await?;
+        let expected = [crate::lifecycle::io::token(&revision, bytes)?, crate::lifecycle::io::token(&marker, bytes)?];
+        commit(context, &key, owner, None, Some(expected), &stored, &version).await?;
+        Ok(decode_artifact(&saved.stored)?.request.and_then(|request| request.file))
+    }
+    .await;
+    let (released, failure) = match recorded {
+        Ok(replaced) => (replaced, None),
+        Err(error) => (Some(file), Some(error)),
+    };
+    if let Some(released) = released
+        && let Err(error) = files::delete::release(context, released, &format!("{version}/release")).await
+    {
+        tracing::warn!(artifact = %artifact.artifact_id, %error, "Overwrite Artifact: Release the File It No Longer Records");
+    }
+    failure.map_or(Ok(artifact), Err)
 }
 
 /* === Private Functions === */
@@ -388,10 +453,11 @@ fn scope_key(stored: &StoredArtifact, sequence: &str) -> String {
     format!("content/scope/{}/{}/{artifact}/{sequence}", scope.cycle_id.unwrap_or_default(), scope.execution_id.unwrap_or_default())
 }
 
-/// Adds One Artifact Record With the Scope Marker Carrying It and Signals the Runtime Change; Replaying Its Saved Commit
-/// Returns the Original Receipt.
+/// Adds One Artifact Record With the Scope Marker Carrying It, or Replaces Both at Their `expected` Revisions, and Signals
+/// the Runtime Change; Replaying Its Saved Commit Returns the Original Receipt.
 pub(crate) async fn commit(
-    context: &Context, key: &str, scope: Identifier, saved: Option<ArtifactCommit>, stored: &StoredArtifact, request_id: &str,
+    context: &Context, key: &str, scope: Identifier, saved: Option<ArtifactCommit>, expected: Option<[ObjectVersionToken; 2]>,
+    stored: &StoredArtifact, request_id: &str,
 ) -> Result<Receipt> {
     let mut saved = match saved {
         Some(saved) => saved,
@@ -417,9 +483,16 @@ pub(crate) async fn commit(
     let items = |object: &Administration| {
         [object, &marker]
             .into_iter()
-            .map(|object| persisted::catalog().encode(object, bound).map(MutationItem::Create))
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))
+            .enumerate()
+            .map(|(index, object)| {
+                let value =
+                    persisted::catalog().encode(object, bound).map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))?;
+                Ok(match &expected {
+                    Some(expected) => MutationItem::Set { expected: expected[index].clone(), value },
+                    None => MutationItem::Create(value),
+                })
+            })
+            .collect::<Result<Vec<_>>>()
     };
     let object = Administration {
         key: key.to_owned(),
