@@ -185,7 +185,7 @@ impl Settings {
                 query_bytes: self.telemetry_query_bytes,
                 write_flush_interval: Duration::from_millis(self.storage_flush_interval_ms),
                 write_flush_bytes: self.storage_flush_bytes,
-                previews: storage_defaults().previews,
+                ..storage_defaults()
             },
             capture: CaptureSettings {
                 maximum_files: self.capture_files.get(),

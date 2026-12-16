@@ -212,10 +212,10 @@ fn plugin_captures_device_files() -> Result<(), Box<dyn error::Error>> {
                 expected(&[("window/device.log", b"late\n"), ("window/fresh.log", b"fresh\n")])
             );
 
-            // Mirror the Newest Report, Storing Both Versions of the Rewritten File While the Result Reports the Newest
+            // Mirror the Newest Report; the Rewritten File Keeps One Artifact Holding Its Latest Version
             let mirrored = run(&client, "capture.capture.mirror", device, reports).await?;
             assert_eq!(record::<Captured>(&client, &mirrored).await?, Captured { files: 1, bytes: 4, gaps: 0 });
-            assert_eq!(artifacts(&client, &mirrored).await?, expected(&[("mirror/b.txt", b"b1\n"), ("mirror/b.txt", b"b22\n")]));
+            assert_eq!(artifacts(&client, &mirrored).await?, expected(&[("mirror/b.txt", b"b22\n")]));
 
             // The Log Observer Records Only the Error the Device Wrote While It Sampled
             let watched = run(&client, "capture.capture.watch", device, reports).await?;

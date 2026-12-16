@@ -311,6 +311,37 @@ fn an_idle_growing_artifact_renews_its_writer_and_still_closes() -> Proof {
 }
 
 #[test]
+fn a_continued_artifact_keeps_every_byte_across_a_close_and_a_lost_writer() -> Proof {
+    credentials::run_paused(Box::pin(async {
+        // A Source's Artifact Closes, Then Its Next Bytes Continue It Rather Than Starting Another
+        let root = credentials::tempdir()?;
+        let host = Host::open(root.path(), settings(), operations()).await?;
+        admit(&host)?;
+        let context = host.assembly.as_ref().unwrap().context.clone();
+        let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"first\n").await?;
+        let first = artifact.close().await?;
+        let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"kept\n").await?;
+
+        // Storage Gives Up on the Idle Writer; Continuing Closes It With Its Durable Bytes and Carries Them Forward
+        tokio::time::pause();
+        tokio::time::advance(growing::renewal_interval() * 4).await;
+        tokio::time::resume();
+        assert!(growing::writer_lost(&artifact.append(b"lost\n").await.err().ok_or("Refuse the Abandoned Writer")?));
+        drop(artifact);
+        let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
+        artifact.append(b"more\n").await?;
+        let closed = artifact.close().await?;
+        assert_eq!((closed.artifact_id, closed.size_bytes), (first.artifact_id, 16));
+        assert_eq!(listed(&host, "execution").await?.len(), 1);
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
+
+#[test]
 fn settling_closes_an_artifact_storage_abandoned() -> Proof {
     credentials::run_paused(Box::pin(async {
         // Let Storage Abandon an Idle Growing Artifact's Upload

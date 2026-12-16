@@ -20,14 +20,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 // Third Party Imports
+use harmos_protocol::model::FileMetadata;
 use prost::Message;
 use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior};
+use uuid::Uuid;
 
 // Local Imports
 use crate::host::Context;
-use crate::host::content::growing::{self, GrowingArtifact};
+use crate::host::content::{
+    self,
+    growing::{self, GrowingArtifact},
+};
 use crate::host::files::sources::{self, Change, Chunk, Cursor, Source, SourceFile};
+use crate::host::files::transfer::Production;
 use crate::{Error, Result};
 use dokime_protocol::host::files::{CapturesCopyResponse, CapturesStopResponse};
 use dokime_protocol::model::{ArtifactScope, CaptureGap, CaptureGapReason, CapturedArtifact};
@@ -62,11 +68,14 @@ pub(crate) struct Capture {
 struct Tracked {
     /// Stream: Where the File Was Read Up To; None Reads It From the Start.
     cursor: Option<Cursor>,
-    /// Stream: The One Growing Artifact Its Bytes Append To.
+    /// Stream: The Open Writer of the One Artifact Its Bytes Append To; None While Retired or After Its Writer Was Lost.
     artifact: Option<GrowingArtifact>,
     /// Stream: When Its Bytes Last Appended, So a Rotated File Left Quiet Closes Its Artifact.
     grown: Option<Instant>,
-    /// Mirror: The Listing of the Last Version Copied Whole.
+    /// Stream: Whether Its Artifact Was Retired; a Retired File Written Again Keeps Its Writer, So Its Bytes Are Copied
+    /// Forward at Most Once.
+    retired: bool,
+    /// Mirror: The Listing of the Version Its Artifact Holds.
     copied: Option<SourceFile>,
 }
 
@@ -78,7 +87,7 @@ pub(crate) enum Mode {
     Copy,
     /// New Bytes of Every Selected File Appended to One Growing Artifact per File.
     Stream,
-    /// Every New or Changed Selected File Whole, as a New Artifact per Version.
+    /// Every New or Changed Selected File Whole, Replacing Its One Artifact With Its Latest Version.
     Mirror,
 }
 
@@ -231,7 +240,9 @@ impl Capture {
             }
         }
         closed.sort_by(|a, b| a.artifact.cmp(&b.artifact));
-        self.artifacts.extend(closed);
+        for artifact in closed {
+            self.report(artifact);
+        }
         CapturesStopResponse {
             artifacts: self.artifacts,
             gaps: self.gaps,
@@ -277,7 +288,8 @@ impl Capture {
         for file in listing {
             let taken = match self.mode {
                 Mode::Stream => self.stream(&file, last).await,
-                Mode::Copy | Mode::Mirror => self.version(&file).await,
+                Mode::Copy => self.version(&file).await,
+                Mode::Mirror => self.mirror(&file).await,
             };
             if let Err(error) = taken {
                 if last {
@@ -289,7 +301,12 @@ impl Capture {
         if self.mode == Mode::Stream && !last {
             let renewal = growing::renewal_interval();
             for path in rotated {
-                let quiet = self.files.get(&path).and_then(|tracked| tracked.grown).is_some_and(|grown| grown.elapsed() >= renewal);
+                let quiet = self
+                    .files
+                    .get(&path)
+                    .filter(|tracked| !tracked.retired)
+                    .and_then(|tracked| tracked.grown)
+                    .is_some_and(|grown| grown.elapsed() >= renewal);
                 if quiet && let Err(error) = self.retire(&path).await {
                     failure.get_or_insert(error);
                 }
@@ -328,22 +345,19 @@ impl Capture {
         let tracked = self.files.entry(path.to_owned()).or_default();
         let artifact = match &mut tracked.artifact {
             Some(artifact) => artifact,
-            None => tracked.artifact.insert(open(&self.context, &self.execution, name).await?),
+            None => tracked.artifact.insert(continued(&self.context, &self.execution, name).await?),
         };
         artifact.append(data).await?;
         tracked.grown = Some(Instant::now());
         Ok(())
     }
-    // Copies a New or Changed File Whole as Its Own Complete Artifact; a Change Mid-Copy Ends That Version Early.
+    // Copies a File Whole as Its Own Complete Artifact; a Change Mid-Copy Ends It Early.
     async fn version(&mut self, file: &SourceFile) -> Result<()> {
-        if self.files.get(&file.path).and_then(|tracked| tracked.copied.as_ref()) == Some(file) {
-            return Ok(());
-        }
         let name = sources::artifact_name(self.action, &self.output, &file.path)?;
         let limit = self.limit();
         let mut artifact = None;
         let mut cursor: Option<Cursor> = None;
-        let copied = loop {
+        loop {
             let chunk = match self.read(file, cursor.as_ref()).await {
                 Ok(chunk) => chunk,
                 Err(error) => {
@@ -360,7 +374,7 @@ impl Capture {
                 if let Some(cursor) = &cursor {
                     self.gap(&name, cursor.offset, sources::reason(change)).await;
                 }
-                break false;
+                break;
             }
             let artifact = match &mut artifact {
                 Some(artifact) => artifact,
@@ -370,40 +384,93 @@ impl Capture {
             let read = chunk.data.len() as u64;
             cursor = Some(chunk.cursor);
             if read < limit {
-                break true;
+                break;
             }
-        };
+        }
         if let Some(artifact) = artifact {
             self.close(artifact).await?;
         }
-        if copied && self.mode == Mode::Mirror {
-            self.files.entry(file.path.clone()).or_default().copied = Some(file.clone());
+        Ok(())
+    }
+    // Copies a New or Changed File Whole, Then Records It as the File's One Artifact in Place of Its Previous Version; a
+    // Change or Failure Mid-Copy Keeps the Previous Version and the Next Pass Copies the File Again.
+    async fn mirror(&mut self, file: &SourceFile) -> Result<()> {
+        if self.files.get(&file.path).and_then(|tracked| tracked.copied.as_ref()) == Some(file) {
+            return Ok(());
         }
+        let name = sources::artifact_name(self.action, &self.output, &file.path)?;
+        let limit = self.limit();
+        let mut chunk = self.read(file, None).await?;
+        // A File Gone Before Its First Byte Is Simply Not Selected.
+        if chunk.change.is_some() {
+            return Ok(());
+        }
+        let context = self.context.clone();
+        let scope = scope(&self.execution);
+        let metadata = FileMetadata {
+            id: String::new(),
+            scope: Some(content::artifact_scope(&scope)?.to_string()),
+            media_type: sources::media_type(&name).into(),
+            expected_length: None,
+            expected_sha256: None,
+        };
+        let mut production = Production::create(&context, self.action, &format!("mirror/{}", Uuid::now_v7()), metadata).await?;
+        let mut changed = false;
+        let produced = async {
+            loop {
+                production.append(&chunk.data).await?;
+                if (chunk.data.len() as u64) < limit {
+                    return Ok(());
+                }
+                chunk = self.read(file, Some(&chunk.cursor)).await?;
+                if chunk.change.is_some() {
+                    changed = true;
+                    return Err(Error::Cancelled(format!("{}: Copy the Changed File on the Next Pass", self.action)));
+                }
+            }
+        }
+        .await;
+        let published = match production.finish(produced).await {
+            Ok(published) => published,
+            Err(_) if changed => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let artifact = content::overwrite(&context, scope, &name, sources::media_type(&name), published).await?;
+        // The Result Holds Each File's One Artifact at Its Latest Size.
+        self.artifacts.retain(|captured| captured.artifact != artifact.filename);
+        self.artifacts.push(CapturedArtifact {
+            artifact: artifact.filename,
+            size_bytes: artifact.size_bytes,
+        });
+        self.files.entry(file.path.clone()).or_default().copied = Some(file.clone());
         Ok(())
     }
     async fn close(&mut self, artifact: GrowingArtifact) -> Result<()> {
         let closed = artifact.close().await?;
-        // A Mirror Reports Only Each File's Newest Version, So Its Result Stays Bounded However Long It Runs; the
-        // Execution's Artifacts Keep Every Version.
-        if self.mode == Mode::Mirror {
-            self.artifacts.retain(|captured| captured.artifact != closed.filename);
-        }
-        self.artifacts.push(CapturedArtifact {
+        self.report(CapturedArtifact {
             artifact: closed.filename,
             size_bytes: closed.size_bytes,
         });
         Ok(())
     }
-    // Closes a Stream File's Artifact and Keeps Its Cursor, So Its Next Bytes Open a New Artifact.
+    // The Result Holds Each Artifact Once, at Its Latest Size.
+    fn report(&mut self, artifact: CapturedArtifact) {
+        self.artifacts.retain(|captured| captured.artifact != artifact.artifact);
+        self.artifacts.push(artifact);
+    }
+    // Closes a Stream File's Artifact So a Quiet File Holds No Writer, and Keeps Its Cursor; Its Next Bytes Continue the
+    // Same Artifact.
     async fn retire(&mut self, path: &str) -> Result<()> {
-        let Some(artifact) = self.files.get_mut(path).and_then(|tracked| tracked.artifact.take()) else { return Ok(()) };
+        let Some(tracked) = self.files.get_mut(path) else { return Ok(()) };
+        let Some(artifact) = tracked.artifact.take() else { return Ok(()) };
+        tracked.retired = true;
         match self.close(artifact).await {
             Err(error) => self.lost(path, error).await,
             closed => closed,
         }
     }
-    // A Writer Storage Expired or Fenced Is Gone for Good: Its Artifact Is Dropped and a Gap Marks the Cursor, Where the
-    // File's Next Artifact Continues; Any Other Failure Is Returned.
+    // A Writer Storage Expired or Fenced Is Gone for Good: It Is Dropped and a Gap Marks the Cursor, Where the File's Next
+    // Bytes Continue the Same Artifact After Its Durable Bytes; Any Other Failure Is Returned.
     async fn lost(&mut self, path: &str, error: Error) -> Result<()> {
         if !growing::writer_lost(&error) {
             return Err(error);
@@ -411,13 +478,13 @@ impl Capture {
         let Some(tracked) = self.files.get_mut(path) else { return Err(error) };
         tracked.artifact = None;
         let offset = tracked.cursor.as_ref().map_or(0, |cursor| cursor.offset);
-        tracing::warn!(execution = %self.execution, path, %error, "Streamed Artifact Lost Its Writer; Continuing in a New Artifact");
+        tracing::warn!(execution = %self.execution, path, %error, "Streamed Artifact Lost Its Writer; Continuing It in a New Upload");
         let name = sources::artifact_name(self.action, &self.output, path)?;
         self.gap(&name, offset, CaptureGapReason::Interrupted).await;
         Ok(())
     }
-    // A Stream File Vanishes Once: It Is Forgotten and Its Artifact Closes, So If It Appears Again It Starts a New
-    // Artifact From 0.
+    // A Stream File Vanishes Once: It Is Forgotten and Its Artifact Closes, So If It Appears Again Its Bytes From 0
+    // Continue the Same Artifact After the Vanished Gap.
     async fn vanished(&mut self, path: &str) -> Result<()> {
         let Some(tracked) = self.files.remove(path) else { return Ok(()) };
         if let Some(cursor) = tracked.cursor {
@@ -487,12 +554,20 @@ async fn stopped(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
+// A Stream File's One Artifact, Continued When the Execution Already Records It.
+async fn continued(context: &Context, execution: &str, name: &str) -> Result<GrowingArtifact> {
+    growing::continue_artifact(context, scope(execution), name, sources::media_type(name)).await
+}
+
 async fn open(context: &Context, execution: &str, name: &str) -> Result<GrowingArtifact> {
-    let scope = ArtifactScope {
+    growing::open_artifact(context, scope(execution), name, sources::media_type(name)).await
+}
+
+fn scope(execution: &str) -> ArtifactScope {
+    ArtifactScope {
         execution_id: Some(execution.to_owned()),
         ..Default::default()
-    };
-    growing::open_artifact(context, scope, name, sources::media_type(name)).await
+    }
 }
 
 /* === Tests === */

@@ -36,10 +36,11 @@ use dokime::plugin::State;
 use dokime::templates::{Context as StepContext, Step, Template};
 use dokime::{Plugin, Suite};
 use dokime_operations::host::content::{artifacts, growing};
-use dokime_operations::host::files::{captures, follows};
+use dokime_operations::host::files::{self, captures, follows};
 use dokime_operations::host::{ClientSettings, Context};
 use dokime_operations::{Clock, Error as HostError, Resources};
-use dokime_protocol::host::content::ArtifactsListRequest;
+use dokime_protocol::host::FilesGetRequest;
+use dokime_protocol::host::content::{ArtifactsGetRequest, ArtifactsListRequest};
 use dokime_protocol::host::files::{
     CapturesCopyRequest, CapturesMirrorRequest, CapturesStopRequest, CapturesStreamRequest, FollowedChunk, FollowsCloseRequest,
     FollowsOpenRequest, FollowsReadRequest,
@@ -185,7 +186,7 @@ async fn listed(context: &Context, execution: &str) -> Proof<Vec<ArtifactMetadat
         ..Default::default()
     };
     let mut artifacts = artifacts::list::handle(context, request).await?.artifacts;
-    // The Controlled Clock Stands Still, So Versions of One Name Order by Size; Results Prove Creation Order.
+    // The Controlled Clock Stands Still, So Artifacts of One Name Order by Size; Results Prove Creation Order.
     artifacts.sort_by_key(|artifact| (artifact.filename.clone(), artifact.size_bytes));
     Ok(artifacts)
 }
@@ -308,7 +309,7 @@ fn a_stream_appends_new_bytes_across_truncation_replacement_and_new_files() -> P
 }
 
 #[test]
-fn a_stream_closes_a_rotated_log_without_waiting_for_the_stop() -> Proof {
+fn a_stream_closes_a_vanished_log_without_waiting_for_the_stop_and_continues_it_when_it_returns() -> Proof {
     credentials::run(Box::pin(async {
         // Stream a Log That Grows, Then Rotates Away
         let root = credentials::tempdir()?;
@@ -333,7 +334,12 @@ fn a_stream_closes_a_rotated_log_without_waiting_for_the_stop() -> Proof {
         })
         .await?;
         assert_eq!(shape(&closed), vec![("device/rotated.log", 5, ArtifactState::Complete)]);
+
+        // The Log Written Again Continues the Same Artifact After the Gap
+        fs::write(&path, b"again\n")?;
+        listed_until(&context, "execution", |artifacts| artifacts.first().is_some_and(|artifact| artifact.size_bytes == 11)).await?;
         let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
+        assert_eq!(shape(&listed(&context, "execution").await?), vec![("device/rotated.log", 11, ArtifactState::Complete)]);
         assert_eq!(stopped.artifacts.len(), 1);
         assert_eq!(stopped.gaps, vec![gap("device/rotated.log", 5, CaptureGapReason::Vanished)]);
         drop(context);
@@ -343,7 +349,7 @@ fn a_stream_closes_a_rotated_log_without_waiting_for_the_stop() -> Proof {
 }
 
 #[test]
-fn a_stream_closes_a_quiet_log_once_a_newer_one_grows_and_reopens_it_on_new_bytes() -> Proof {
+fn a_stream_closes_a_quiet_log_once_a_newer_one_grows_and_continues_it_on_new_bytes() -> Proof {
     credentials::run_paused(Box::pin(async {
         // Stream a Device Log, Then Rotate to a Newer One
         let root = credentials::tempdir()?;
@@ -376,17 +382,13 @@ fn a_stream_closes_a_quiet_log_once_a_newer_one_grows_and_reopens_it_on_new_byte
             vec![("device/first.log", 7, ArtifactState::Complete), ("device/second.log", 7, ArtifactState::Growing)]
         );
 
-        // New Bytes in the Rotated Log Continue From Its Cursor in a New Artifact
+        // New Bytes in the Rotated Log Continue Its One Artifact From Its Cursor
         append(&path("first.log"), b"late\n")?;
-        listed_until(&context, "execution", |artifacts| artifacts.len() == 3).await?;
+        listed_until(&context, "execution", |artifacts| artifacts.first().is_some_and(|artifact| artifact.size_bytes == 12)).await?;
         let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
         assert_eq!(
             shape(&listed(&context, "execution").await?),
-            vec![
-                ("device/first.log", 5, ArtifactState::Complete),
-                ("device/first.log", 7, ArtifactState::Complete),
-                ("device/second.log", 7, ArtifactState::Complete),
-            ]
+            vec![("device/first.log", 12, ArtifactState::Complete), ("device/second.log", 7, ArtifactState::Complete)]
         );
         assert!(stopped.gaps.is_empty());
         drop(context);
@@ -434,7 +436,7 @@ fn a_stream_past_the_file_limit_keeps_following_the_newest_logs() -> Proof {
 }
 
 #[test]
-fn a_mirror_keeps_every_version_of_the_newest_file_and_reports_the_newest() -> Proof {
+fn a_mirror_keeps_one_artifact_per_file_holding_its_latest_version() -> Proof {
     credentials::run(Box::pin(async {
         // Mirror the Newest Log; Its Current Version Is Copied Before the Call Returns
         let root = credentials::tempdir()?;
@@ -449,26 +451,30 @@ fn a_mirror_keeps_every_version_of_the_newest_file_and_reports_the_newest() -> P
             interval_ms: INTERVAL_MS,
         };
         let capture = captures::mirror::handle(&context, request).await?.capture_id;
-        assert_eq!(shape(&listed(&context, "execution").await?), vec![("mirror/first.log", 3, ArtifactState::Complete)]);
+        let first = listed(&context, "execution").await?;
+        assert_eq!(shape(&first), vec![("mirror/first.log", 3, ArtifactState::Complete)]);
+        let name = first[0].artifact_id.clone();
+        let replaced = artifacts::get::handle(&context, ArtifactsGetRequest { name: name.clone(), at: None }).await?.file;
 
-        // A Changed Log Becomes a New Complete Version Under the Same Name
+        // A Log Rewritten Twice Keeps Its One Artifact, Which Holds the Last Version; the Replaced Bytes Are Released
         replace(&device.path().join("first.log"), b"version 2\n", start + Duration::from_secs(1))?;
-        listed_until(&context, "execution", |artifacts| artifacts.len() == 2).await?;
+        listed_until(&context, "execution", |artifacts| artifacts[0].size_bytes == 10).await?;
+        replace(&device.path().join("first.log"), b"third version\n", start + Duration::from_secs(2))?;
+        let latest = listed_until(&context, "execution", |artifacts| artifacts[0].size_bytes == 14).await?;
+        assert_eq!(shape(&latest), vec![("mirror/first.log", 14, ArtifactState::Complete)]);
+        assert_eq!(latest[0].artifact_id, name);
+        assert!(replaced.is_some());
+        assert!(files::get::handle(&context, FilesGetRequest { file: replaced, at: None }).await.is_err());
 
-        // A Newer Log Takes Over the Selection
-        replace(&device.path().join("second.log"), b"second\n", start + Duration::from_secs(2))?;
+        // A Newer Log Takes Over the Selection; the Older One Keeps Its Last Version
+        replace(&device.path().join("second.log"), b"second\n", start + Duration::from_secs(3))?;
         let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
-        let versions = listed(&context, "execution").await?;
         assert_eq!(
-            shape(&versions),
-            vec![
-                ("mirror/first.log", 3, ArtifactState::Complete),
-                ("mirror/first.log", 10, ArtifactState::Complete),
-                ("mirror/second.log", 7, ArtifactState::Complete),
-            ]
+            shape(&listed(&context, "execution").await?),
+            vec![("mirror/first.log", 14, ArtifactState::Complete), ("mirror/second.log", 7, ArtifactState::Complete)]
         );
         let reported = stopped.artifacts.iter().map(|artifact| (artifact.artifact.as_str(), artifact.size_bytes)).collect::<Vec<_>>();
-        assert_eq!(reported, vec![("mirror/first.log", 10), ("mirror/second.log", 7)]);
+        assert_eq!(reported, vec![("mirror/first.log", 14), ("mirror/second.log", 7)]);
         assert!(stopped.gaps.is_empty());
         drop(context);
         host.shutdown().await?;

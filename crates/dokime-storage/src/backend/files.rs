@@ -506,7 +506,14 @@ mod tests {
             epoch: Identifier::new("epoch").unwrap(),
         };
         let settings = BackendSettings::small();
-        let backend = Backend::new(directory.path().join("uploads.sqlite"), history, settings, Execution::default()).unwrap();
+        let backend = Backend::new(
+            directory.path().join("uploads.sqlite"),
+            history,
+            settings,
+            Execution::default(),
+            standalone_gate(&directory.path().join("uploads.sqlite")),
+        )
+        .unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
             id: Identifier::new("discarded-upload").unwrap(),
@@ -568,7 +575,14 @@ mod tests {
             epoch: Identifier::new("epoch").unwrap(),
         };
         let settings = BackendSettings::small();
-        let backend = Backend::new(directory.path().join("uploads.sqlite"), history, settings, Execution::default()).unwrap();
+        let backend = Backend::new(
+            directory.path().join("uploads.sqlite"),
+            history,
+            settings,
+            Execution::default(),
+            standalone_gate(&directory.path().join("uploads.sqlite")),
+        )
+        .unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
             id: Identifier::new("view").unwrap(),
@@ -654,7 +668,7 @@ mod tests {
             epoch: Identifier::new("epoch").unwrap(),
         };
         let settings = BackendSettings::small();
-        let backend = Backend::new(&path, history.clone(), settings, Execution::default()).unwrap();
+        let backend = Backend::new(&path, history.clone(), settings, Execution::default(), standalone_gate(&path)).unwrap();
         backend.create_session().await.unwrap();
         let metadata = FileMetadata {
             id: Identifier::new("upload").unwrap(),
@@ -683,7 +697,7 @@ mod tests {
         drop(backend);
 
         // Recover Only the Durable Prefix and Fence the Old Writer.
-        let backend = Backend::new(&path, history, settings, Execution::default()).unwrap();
+        let backend = Backend::new(&path, history, settings, Execution::default(), standalone_gate(&path)).unwrap();
         backend.create_session().await.unwrap();
         assert_eq!(
             backend
