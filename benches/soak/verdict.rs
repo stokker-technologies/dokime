@@ -1,0 +1,191 @@
+/* ***
+ *
+ * Dokime
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * ***
+ */
+
+// The Soak's Pass or Fail: Lost Samples, Lost Log Bytes, Execution Failures and Reads That Slow With Run Age
+
+/* === Modules === */
+
+/* === Re-Exports === */
+
+/* === Imports === */
+
+// Standard Library Imports
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+// Third Party Imports
+use prost::Message;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+// Local Imports
+use super::READ_TIMEOUT;
+use super::load::{Observed, Recorder};
+use dokime_protocol::model::{ArtifactMetadata, CaptureGap};
+use dokime_storage::Store;
+
+/* === Constants === */
+
+/// How Much Slower a Read May Run in the Run's Last Quarter Than in Its First Before the Soak Fails.
+const GROWTH: f64 = 3.0;
+/// The Share of a Stream's Declared Rate Its Stored Samples Must Reach.
+const RATE_FLOOR: f64 = 0.9;
+/// Evidence That Names Lost Samples, Lost Capture Bytes or a Failed Execution.
+const LOSS: [&str; 5] = ["streams:gap", "capture:gap", "execution:failure", "streams:failure", "cleanup:failure"];
+
+/* === Macros === */
+
+/* === Type Aliases === */
+
+/* === Structs === */
+
+/* === Enums === */
+
+/* === Traits === */
+
+/* === Implementations === */
+
+/* === Public Functions === */
+
+/// Fail on Stream and Capture Gaps and Failure Evidence, Read From the Closed Host's Root.
+pub fn evidence(recorder: &Recorder, storage: &Path, execution: &str) -> Value {
+    let read = Store::open(storage).and_then(|store| store.evidence_of_kinds(execution, &LOSS, i64::MAX as u64));
+    let evidence = match read {
+        Ok(evidence) => evidence,
+        Err(error) => {
+            recorder.fail("Loss Evidence Unreadable", error.to_string());
+            return json!({ "error": error.to_string() });
+        }
+    };
+    let mut missed = BTreeMap::<String, u64>::new();
+    let gaps = evidence.iter().filter(|evidence| evidence.kind == "streams:gap").collect::<Vec<_>>();
+    for gap in &gaps {
+        let payload = serde_json::from_slice::<Value>(&gap.payload).unwrap_or_default();
+        let stream = payload["stream"].as_str().unwrap_or("Unknown Stream").to_owned();
+        *missed.entry(stream).or_default() += payload["missed"].as_u64().unwrap_or_default();
+    }
+    let summary = missed.iter().map(|(stream, missed)| format!("{stream} Missed {missed}")).collect::<Vec<_>>().join(", ");
+    for _ in &gaps {
+        recorder.fail("Stream Gaps", summary.clone());
+    }
+    let mut captures = 0;
+    for evidence in &evidence {
+        let text = String::from_utf8_lossy(&evidence.payload).into_owned();
+        match evidence.kind.as_str() {
+            "capture:gap" => {
+                captures += 1;
+                let gap = CaptureGap::decode(evidence.payload.as_slice()).map_or(text, |gap| format!("{gap:?}"));
+                recorder.fail("Capture Gaps", gap);
+            }
+            "streams:gap" => {}
+            kind => recorder.fail("Execution Failure", format!("{kind}: {text}")),
+        }
+    }
+    json!({ "stream_gaps": gaps.len(), "missed": missed, "capture_gaps": captures })
+}
+
+/// Fail When a Stream Stored Fewer Samples per Second Than It Declares.
+pub fn rate(recorder: &Recorder, stream: &str, rows: u64, seconds: f64, declared_hz: f64) -> Value {
+    let stored_hz = rows as f64 / seconds;
+    if stored_hz.is_nan() || stored_hz < declared_hz * RATE_FLOOR {
+        recorder.fail(
+            "Stored Rate Below Declared",
+            format!("{stream}: {stored_hz:.1}/s Stored of {declared_hz}/s Declared Over {seconds:.0} s"),
+        );
+    }
+    json!({ "stored_hz": stored_hz, "declared_hz": declared_hz })
+}
+
+/// Fail on Each Device Log Whose Stored Artifact Differs From Its Source File in Length or Hash.
+pub fn artifacts(recorder: &Recorder, sources: &Path, stored: &[ArtifactMetadata]) -> Value {
+    let mut compared = Vec::new();
+    let entries = fs::read_dir(sources).map(|entries| entries.flatten().map(|entry| entry.path()).collect::<Vec<_>>()).unwrap_or_default();
+    let mut logs = entries.into_iter().filter(|path| path.extension().is_some_and(|extension| extension == "log")).collect::<Vec<_>>();
+    logs.sort();
+    if logs.is_empty() {
+        recorder.fail("Artifact Mismatch", format!("No Device Logs in {}", sources.display()));
+    }
+    for path in logs {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let bytes = fs::read(&path).unwrap_or_default();
+        let sha256 = hex(&Sha256::digest(&bytes));
+        let candidates =
+            stored.iter().filter(|artifact| artifact.filename.rsplit(['/', '\\']).next() == Some(name.as_str())).collect::<Vec<_>>();
+        let matched =
+            candidates.iter().any(|artifact| artifact.size_bytes == bytes.len() as u64 && artifact.sha256.eq_ignore_ascii_case(&sha256));
+        let sizes = candidates.iter().map(|artifact| artifact.size_bytes).collect::<Vec<_>>();
+        if !matched {
+            recorder.fail("Artifact Mismatch", format!("{name}: Stored {sizes:?} B, Source {} B", bytes.len()));
+        }
+        compared.push(json!({
+            "file": name,
+            "source_bytes": bytes.len(),
+            "source_sha256": sha256,
+            "stored": candidates.iter().map(|artifact| json!({ "filename": artifact.filename, "bytes": artifact.size_bytes, "sha256": artifact.sha256 })).collect::<Vec<_>>(),
+            "matched": matched,
+        }));
+    }
+    json!(compared)
+}
+
+/// Fail on Any Read Whose Median Latency in the Run's Last Quarter Exceeds `GROWTH` Times Its First Quarter's.
+pub fn growth(recorder: &Recorder, run_s: f64) -> Value {
+    let latencies = recorder.latencies();
+    let mut labels = BTreeMap::<&str, (Vec<f64>, Vec<f64>)>::new();
+    for (label, at, ms) in &latencies {
+        // A Failed or Timed-Out Read Counts as the Full Timeout, Never as a Skipped Sample.
+        let ms = if ms.is_nan() { READ_TIMEOUT.as_secs_f64() * 1000.0 } else { *ms };
+        let windows = labels.entry(label).or_default();
+        if *at < run_s / 4.0 {
+            windows.0.push(ms);
+        } else if *at >= run_s * 0.75 && *at <= run_s {
+            windows.1.push(ms);
+        }
+    }
+    let mut table = serde_json::Map::new();
+    for (label, (mut early, mut late)) in labels {
+        if early.len() < 3 || late.len() < 3 {
+            continue;
+        }
+        let (Some(early_ms), Some(late_ms)) = (median(&mut early), median(&mut late)) else { continue };
+        let ratio = late_ms / early_ms.max(f64::EPSILON);
+        if ratio > GROWTH {
+            recorder.fail("Latency Growth", format!("{label}: Median {early_ms:.0} ms Early, {late_ms:.0} ms Late (x{ratio:.1})"));
+        }
+        table.insert(label.to_owned(), json!({ "early_ms": early_ms, "late_ms": late_ms, "ratio": ratio }));
+    }
+    Value::Object(table)
+}
+
+/// The Named Failures, Passing Only When There Are None.
+pub fn summary(observed: &Observed) -> Value {
+    let failures = observed
+        .failures
+        .iter()
+        .map(|(reason, failure)| json!({ "reason": reason, "count": failure.count, "first_s": failure.first_s, "detail": failure.detail }))
+        .collect::<Vec<_>>();
+    json!({ "passed": failures.is_empty(), "growth_limit": GROWTH, "rate_floor": RATE_FLOOR, "failures": failures })
+}
+
+/* === Private Functions === */
+
+fn median(values: &mut [f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    Some(values[values.len() / 2])
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/* === Tests === */

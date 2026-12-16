@@ -56,8 +56,6 @@ use dokime_storage::{ExecutionState, Store, StoredArtifact};
 
 /* === Constants === */
 
-const SCOPES_INDEXED: &str = "content/scopes-indexed";
-
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -266,31 +264,20 @@ pub async fn artifact_records(context: &Context) -> Result<Vec<StoredArtifact>> 
     newest.into_values().map(|payload| decode_artifact(&payload)).collect()
 }
 
-/// The Newest Record of Every Artifact in `cycle`, or Only Those `execution` Owns, Found Through Their Scope Markers.
+/// The Newest Record of Every Artifact in `cycle`, or Only Those `execution` Owns, Read in One Scan of Their Scope Markers.
 pub(crate) async fn scoped_records(context: &Context, cycle: &str, execution: Option<&str>) -> Result<Vec<StoredArtifact>> {
     let prefix = match execution {
         Some(execution) => format!("content/scope/{cycle}/{execution}/"),
         None => format!("content/scope/{cycle}/"),
     };
     let (markers, _) = administration::scan(context, &prefix, None).await?;
-    let mut records = Vec::with_capacity(markers.len());
+    // Each Record Has a Marker Carrying It; the Scan Orders Them by Key, So an Artifact's Last Marker Is Its Newest Record.
+    let mut newest = BTreeMap::new();
     for marker in markers {
-        records.push(artifact(context, marker.key.rsplit('/').next().unwrap_or_default()).await?);
+        let Some((artifact, _)) = marker.key.rsplit_once('/') else { continue };
+        newest.insert(artifact.to_owned(), marker.payload);
     }
-    Ok(records)
-}
-
-/// Gives Every Artifact a Root Saved Before Scope Markers Its Marker, Once and Additively, So Scoped Lists Find It.
-pub(crate) async fn index_scopes(context: &Context, records: &[StoredArtifact]) -> Result<()> {
-    let root = Scope::Root(&context.host.identity().backend_id).identifier()?;
-    if !administration::message::<()>(context, SCOPES_INDEXED).await?.1.is_empty() {
-        return Ok(());
-    }
-    for stored in records {
-        let scope = stored.request.as_ref().and_then(|request| request.scope.as_ref()).cloned().unwrap_or_default();
-        administration::retain(context, &scope_key(stored), artifact_scope(&scope)?, &()).await?;
-    }
-    administration::retain(context, SCOPES_INDEXED, root, &()).await
+    newest.into_values().map(|payload| decode_artifact(&payload)).collect()
 }
 
 pub async fn attach_artifact(context: &Context, mut request: ArtifactsCreateRequest) -> Result<ArtifactsCreateResponse> {
@@ -393,14 +380,15 @@ pub(crate) fn record_key(identifier: &str, sequence: u32) -> String {
     format!("content/artifact/{identifier}/{sequence}")
 }
 
-/// Each Artifact's Marker Sits Under Its Cycle and Owning Execution, So a Scope Lists Its Artifacts by Prefix.
-fn scope_key(stored: &StoredArtifact) -> String {
+/// Each Record's Marker Sits Under Its Artifact's Cycle and Owning Execution, Numbered Like the Record, So a Scope Lists
+/// Its Artifacts' Records by Prefix.
+fn scope_key(stored: &StoredArtifact, sequence: &str) -> String {
     let scope = stored.request.as_ref().and_then(|request| request.scope.clone()).unwrap_or_default();
     let artifact = stored.artifact.as_ref().map_or("", |artifact| artifact.artifact_id.as_str());
-    format!("content/scope/{}/{}/{artifact}", scope.cycle_id.unwrap_or_default(), scope.execution_id.unwrap_or_default())
+    format!("content/scope/{}/{}/{artifact}/{sequence}", scope.cycle_id.unwrap_or_default(), scope.execution_id.unwrap_or_default())
 }
 
-/// Adds One Artifact Record, the First With Its Scope Marker, and Signals the Runtime Change; Replaying Its Saved Commit
+/// Adds One Artifact Record With the Scope Marker Carrying It and Signals the Runtime Change; Replaying Its Saved Commit
 /// Returns the Original Receipt.
 pub(crate) async fn commit(
     context: &Context, key: &str, scope: Identifier, saved: Option<ArtifactCommit>, stored: &StoredArtifact, request_id: &str,
@@ -421,15 +409,14 @@ pub(crate) async fn commit(
         key: Identifier::new(saved.mutation.clone()).map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))?,
     };
     let bound = NonZeroUsize::new(context.settings.message_bytes).unwrap();
-    let first = stored.artifact.as_ref().is_some_and(|artifact| key == record_key(&artifact.artifact_id, 0));
-    let marker = first.then(|| Administration {
-        key: scope_key(stored),
+    let marker = Administration {
+        key: scope_key(stored, key.rsplit('/').next().unwrap_or_default()),
         scope: scope.clone(),
-        payload: Vec::new(),
-    });
+        payload: saved.stored.clone(),
+    };
     let items = |object: &Administration| {
-        std::iter::once(object)
-            .chain(&marker)
+        [object, &marker]
+            .into_iter()
             .map(|object| persisted::catalog().encode(object, bound).map(MutationItem::Create))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|source| Error::Invalid(format!("Record Artifact: {source}")))

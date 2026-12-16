@@ -140,20 +140,21 @@ fn client_browses_catalog() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .plugins
                     .clone();
-            // Read the Retained Catalog Before Reconnecting Its Provider
-            let retained =
+            // Views Live in Host Memory, So a Cut From Before the Restart Asks to Resynchronize
+            let suites_client =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .suites
-                    .list_with(
-                        String::new(),
-                        SuitesListOptions {
-                            at: suites.resolved_at.clone(),
-                            ..Default::default()
-                        },
-                    )
-                    .await?;
-            assert_eq!(retained.values, suites.values);
-            assert_eq!(retained.resolved_at, suites.resolved_at);
+                    .clone();
+            let stale = suites_client
+                .list_with(
+                    String::new(),
+                    SuitesListOptions {
+                        at: suites.resolved_at.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await;
+            assert!(stale.is_err_and(|error| error.to_string().contains("Resynchronize")));
             let restarted = plugins.restart("thermal", plugins.get("thermal").await?.entry.unwrap().revision).await?;
             super::support::plugin_state(&plugins, restarted, harmos_protocol::host::PluginState::Ready).await?;
             assert_eq!(

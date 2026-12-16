@@ -21,7 +21,7 @@
 use serde_json::{Value, json};
 
 // Local Imports
-use super::Sample;
+use super::{DISTANCE_HZ, Sample, TELEMETRY_HZ};
 
 /* === Constants === */
 
@@ -112,8 +112,8 @@ pub fn row(sample: &Sample) -> Vec<f64> {
         sample.statistics_telemetry_ms,
         sample.records_ms,
         sample.execution_ms,
-        lag(sample.telemetry_rows, 1000.0),
-        lag(sample.distance_rows, 10.0),
+        lag(sample.telemetry_rows, TELEMETRY_HZ),
+        lag(sample.distance_rows, DISTANCE_HZ),
         sample.database_bytes as f64,
         sample.wal_bytes as f64,
         sample.retained_views as f64,

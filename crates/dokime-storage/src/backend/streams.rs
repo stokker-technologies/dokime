@@ -75,6 +75,11 @@ impl Files {
         self.previews.advance(connection, &self.root, file, batch, last)
     }
 
+    /// Start Building a Closed Sample Chunk's Preview Pyramids, Saved by [`Files::sync`].
+    pub(super) fn preview_chunk(&mut self, chunk: i64, batch: &RecordBatch) {
+        self.previews.chunk(chunk, batch);
+    }
+
     /// The Stream File of a Source in This Scope, Created on First Use.
     pub(super) fn file(&mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef) -> Result<i64> {
         self.open(connection, source, scope, schema)
@@ -84,17 +89,17 @@ impl Files {
     ///
     /// The bytes are durable only after [`Files::sync`], which the same transaction runs before it commits.
     pub(super) fn append(
-        &mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef, batch: &RecordBatch,
+        &mut self, connection: &Connection, source: &str, scope: Option<&str>, schema: SchemaRef, encoded: &ipc::Encoded,
     ) -> Result<(i64, BatchIndex)> {
-        let file = self.open(connection, source, scope, schema.clone())?;
+        let file = self.open(connection, source, scope, schema)?;
         let writer = self.open.get_mut(&file).expect("opened stream files stay open");
         self.touched.entry(file).or_insert_with(|| writer.checkpoint());
-        let encoded = ipc::encode(&schema, batch).map_err(product)?;
-        let index = writer.write(&encoded).map_err(product)?;
+        let index = writer.write(encoded).map_err(product)?;
         Ok((file, index))
     }
 
-    /// Make Every Appended Batch Durable and Record Each File's New Committed End in the Open Transaction.
+    /// Make Every Appended Batch Durable and Record Each File's New Committed End and Closed Chunks' Preview Pyramids,
+    /// Built Meanwhile, in the Open Transaction.
     pub(super) fn sync(&mut self, connection: &Connection) -> Result<()> {
         for file in self.touched.keys() {
             let writer = self.open.get_mut(file).expect("touched stream files stay open");
@@ -107,7 +112,7 @@ impl Files {
                 )
                 .map_err(db)?;
         }
-        Ok(())
+        self.previews.save(connection)
     }
 
     /// Settle a Write's Appends: After a Commit They Join Each File's Committed Prefix; After a Failure Each File Is
