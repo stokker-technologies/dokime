@@ -55,7 +55,7 @@
   let selectedProfile = $state<string | null>(null);
   let statusRevision = -1;
   const recoverable = $derived(storageRecoveryAvailable(error, localAttempt, launch?.localBackendAvailable ?? false));
-  const phases = $derived(
+  const phases = $derived<readonly string[]>(
     reset
       ? RESET_PHASES
       : phase && phase !== "starting"
