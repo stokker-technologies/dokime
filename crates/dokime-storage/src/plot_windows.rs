@@ -243,7 +243,9 @@ impl Store {
     }
     /// A Sealed Field's Exact Full-Range Ranks, Ranked Once; None While Its Execution Is Open.
     fn sealed_ranks(&self, window: NumericWindow<'_>) -> Result<Option<Ranks>> {
-        if !self.sealed(window.execution)? {
+        let sealed =
+            self.reader()?.query_row("SELECT state=2 FROM executions WHERE id=?1", [window.execution], |row| row.get(0)).optional()?;
+        if sealed != Some(true) {
             return Ok(None);
         }
         let key =
@@ -260,9 +262,6 @@ impl Store {
             *ranked = Some(postcard::to_allocvec(&Ranks { median, percentiles })?);
         }
         Ok(Some(postcard::from_bytes(ranked.as_deref().unwrap_or_default())?))
-    }
-    fn sealed(&self, execution: &str) -> Result<bool> {
-        Ok(self.reader()?.query_row("SELECT state=2 FROM executions WHERE id=?1", [execution], |row| row.get(0)).optional()? == Some(true))
     }
     /// Retain a Sealed Execution's Ranked Fields So Reads After a Restart Need Not Rank Them Again.
     pub fn retain_ranks(&self, execution: &str) -> Result<()> {
@@ -337,12 +336,8 @@ impl Store {
         histogram(&selected.moments, &selected.median, selected.grid.as_ref(), bins)
     }
     /// The Window's Exact Quartiles, Tukey Whiskers and First `maximum_outliers` Outliers in Row Order, as the Library's
-    /// Box Summary, From One Pass; Only a Window Beyond the Query Budget Is Read Again for Its Whiskers. While Its
-    /// Execution Is Open, a Window Selecting Every Value Is Estimated Instead, and Flagged True.
-    pub fn box_window(&self, window: NumericWindow<'_>, maximum_outliers: usize) -> Result<(PlotBoxSummary, bool)> {
-        if let Some(estimate) = self.live_box(window)? {
-            return Ok((estimate, true));
-        }
+    /// Box Summary, From One Pass; Only a Window Beyond the Query Budget Is Read Again for Its Whiskers.
+    pub fn box_window(&self, window: NumericWindow<'_>, maximum_outliers: usize) -> Result<PlotBoxSummary> {
         let budget = self.storage_settings().query_bytes.get() / 2;
         let (mut totals, mut next) = (Totals::default(), 0);
         let mut ranked = Ranked::new(budget);
@@ -373,14 +368,12 @@ impl Store {
             })?,
         }
         whiskers.outliers.sort_by(f64::total_cmp);
-        Ok((boxed(&summary, [q1, median, q3], whiskers)?, false))
+        boxed(&summary, [q1, median, q3], whiskers)
     }
     /// An Open Execution's Whole-Field Box From the Field's Envelope, So a Refresh Reads Only the Rows Saved Since:
     /// Count and Extremes Exact, Quartiles and Whiskers Within One Fine Histogram Bin, Outliers Listed at the Seal.
-    fn live_box(&self, window: NumericWindow<'_>) -> Result<Option<PlotBoxSummary>> {
-        if self.sealed(window.execution)? {
-            return Ok(None);
-        }
+    /// None for a Window the Envelope Cannot Serve, Which Reads Its Rows Instead.
+    pub fn live_box_window(&self, window: NumericWindow<'_>) -> Result<Option<PlotBoxSummary>> {
         let Some(envelope) = self.envelope(window)? else { return Ok(None) };
         let summary = NumericSummary::of(envelope.totals())?;
         let (Some(grid), Some(min), Some(max)) = (envelope.grid(), scalar::number(&summary.min), scalar::number(&summary.max)) else {

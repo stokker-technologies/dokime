@@ -884,7 +884,7 @@ async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Res
             assert!((summary.std.unwrap() - whole.std.unwrap()).abs() < 1e-9 && summary.count == whole.count && summary.median.is_none());
         }
         // A Live Whole-Run Box Keeps Its Count and Extremes Exact and Its Quartiles Within One Fine Bin Until the Seal.
-        let (summary, estimated) = live.box_window(numeric_at(live.accepted_frontier("execution")?), 8)?;
+        let summary = live.live_box_window(numeric_at(live.accepted_frontier("execution")?))?.unwrap();
         let mut values = rows[..saved].iter().map(|row| Row::decode(row.row.as_slice()).unwrap().value).collect::<Vec<_>>();
         values.sort();
         let exact = |value: u64| {
@@ -892,10 +892,7 @@ async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Res
                 kind: Some(value::Kind::UnsignedInteger(value)),
             })
         };
-        assert_eq!(
-            (estimated, summary.count, &summary.min, &summary.max),
-            (true, saved as u64, &exact(values[0]), &exact(values[saved - 1]))
-        );
+        assert_eq!((summary.count, &summary.min, &summary.max), (saved as u64, &exact(values[0]), &exact(values[saved - 1])));
         for (quartile, rank) in [(summary.q1, 0.25), (summary.median, 0.5), (summary.q3, 0.75)] {
             let Some(value::Kind::Number(quartile)) = quartile.and_then(|quartile| quartile.kind) else { unreachable!() };
             assert!((quartile - values[(rank * (saved - 1) as f64) as usize] as f64).abs() <= 1.0 && summary.outliers.is_empty());
@@ -1143,8 +1140,7 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     // A Window Within the Query Budget and One Beyond It Both Equal the Library.
     for query_bytes in [storage_defaults().query_bytes.get(), 256 * 1024] {
         let (_root, store) = open(query_bytes).await?;
-        let (summary, estimated) = store.box_window(window, 8)?;
-        assert!(!estimated);
+        let summary = store.box_window(window, 8)?;
         let actual = (
             (summary.count, summary.min),
             (summary.q1, summary.median, summary.q3),

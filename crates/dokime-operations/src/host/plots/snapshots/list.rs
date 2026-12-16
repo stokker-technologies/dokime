@@ -624,7 +624,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     histograms.push(histogram);
                     count
                 } else if kind == PlotKind::BoxPlot {
-                    let (mut summary, _) = store.box_window(group_window, group_display.saturating_sub(1))?;
+                    let mut summary = store.box_window(group_window, group_display.saturating_sub(1))?;
                     summary.key = format!("{field}/{label}");
                     summary.label = label.clone();
                     let count = summary.count;
@@ -663,7 +663,10 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             histograms.push(histogram);
             count
         } else if kind == PlotKind::BoxPlot {
-            let (mut summary, estimated) = store.box_window(window, display.saturating_sub(1))?;
+            let (mut summary, estimated) = match live.then(|| store.live_box_window(window)).transpose()?.flatten() {
+                Some(estimate) => (estimate, true),
+                None => (store.box_window(window, display.saturating_sub(1))?, false),
+            };
             summary.key = field.clone();
             summary.label = if estimated { format!("{field} (Estimated Until Sealed)") } else { field.clone() };
             if estimated {

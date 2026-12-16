@@ -334,12 +334,17 @@ impl Store {
         }
         let Some(settled) = self.settled(&plan, window, folded.settled)? else { return Ok(None) };
         let mut tail = empty(settled);
-        self.numeric_batches(NumericWindow { after: folded.settled, ..window }, |batch, column| {
+        let read = self.numeric_batches(NumericWindow { after: folded.settled, ..window }, |batch, column| {
             stream_windows::visit_numbers(batch, column, |position, time, value| {
                 (if position <= settled { &mut *folded } else { &mut tail }).push(position, time, value);
                 Ok(())
             })
-        })?;
+        });
+        // A Read Failing Partway Leaves Rows Folded Twice Over, So the Next Read Folds Anew.
+        if let Err(error) = read {
+            series.folded = None;
+            return Err(error);
+        }
         (folded.settled, folded.through) = (settled, window.through);
         tail.totals.merge(&folded.totals);
         tail.histogram.merge(&folded.histogram);
@@ -374,12 +379,17 @@ impl Store {
                 bins: NonZeroUsize::MIN,
             };
             let grids = &mut series.grids;
-            self.numeric_batches(window, |batch, column| {
+            let read = self.numeric_batches(window, |batch, column| {
                 stream_windows::visit_numbers(batch, column, |position, time, value| {
                     grids.iter_mut().for_each(|grid| grid.push(position, time, value));
                     Ok(())
                 })
-            })?;
+            });
+            // A Read Failing Partway Leaves Rows Pushed Twice Over, So Its Grids Are Gathered Anew.
+            if let Err(error) = read {
+                series.grids.clear();
+                return Err(error);
+            }
         }
         (series.bounds, series.through) = (bounds, Some(through));
         Ok(true)
