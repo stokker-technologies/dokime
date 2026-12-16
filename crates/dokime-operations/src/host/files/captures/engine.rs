@@ -17,7 +17,6 @@
 
 // Standard Library Imports
 use std::collections::{BTreeMap, BTreeSet};
-use std::mem;
 use std::time::Duration;
 
 // Third Party Imports
@@ -65,6 +64,8 @@ struct Tracked {
     cursor: Option<Cursor>,
     /// Stream: The One Growing Artifact Its Bytes Append To.
     artifact: Option<GrowingArtifact>,
+    /// Stream: When Its Bytes Last Appended, So a Rotated File Left Quiet Closes Its Artifact.
+    grown: Option<Instant>,
     /// Mirror: The Listing of the Last Version Copied Whole.
     copied: Option<SourceFile>,
 }
@@ -177,9 +178,24 @@ impl Capture {
             _ => {}
         }
     }
+    // Every Growing Artifact Renews at Once, So Slow Storage Never Queues One Writer Past Its Session Behind Another.
     async fn renew(&mut self) {
-        for artifact in self.files.values_mut().filter_map(|tracked| tracked.artifact.as_mut()) {
-            if let Err(error) = artifact.keep_alive().await {
+        let mut renewing = tokio::task::JoinSet::new();
+        for (path, tracked) in &mut self.files {
+            let Some(mut artifact) = tracked.artifact.take() else { continue };
+            let path = path.clone();
+            renewing.spawn(async move {
+                let renewed = artifact.keep_alive().await;
+                (path, artifact, renewed)
+            });
+        }
+        while let Some(joined) = renewing.join_next().await {
+            let Ok((path, artifact, renewed)) = joined else { continue };
+            let Some(tracked) = self.files.get_mut(&path) else { continue };
+            tracked.artifact = Some(artifact);
+            if let Err(error) = renewed
+                && let Err(error) = self.lost(&path, error).await
+            {
                 tracing::warn!(execution = %self.execution, %error, "Renew Streamed Artifact; Storage May Abandon It While Its Source Is Quiet");
             }
         }
@@ -190,18 +206,28 @@ impl Capture {
         }
         // Every Stream File Closes at Once, So a Long Rotation Never Waits Out Its Writers' Sessions One by One.
         let mut closing = tokio::task::JoinSet::new();
-        for artifact in mem::take(&mut self.files).into_values().filter_map(|tracked| tracked.artifact) {
-            closing.spawn(artifact.close());
+        for (path, tracked) in &mut self.files {
+            let Some(artifact) = tracked.artifact.take() else { continue };
+            let path = path.clone();
+            closing.spawn(async move { (path, artifact.close().await) });
         }
         let mut closed = Vec::new();
-        while let Some(result) = closing.join_next().await {
-            match result.map_err(|error| Error::Invalid(format!("Close Streamed Artifact: {error}"))).and_then(|closed| closed) {
+        while let Some(joined) = closing.join_next().await {
+            let (path, result) = match joined {
+                Ok(joined) => joined,
+                Err(error) => (String::new(), Err(Error::Invalid(format!("Close Streamed Artifact: {error}")))),
+            };
+            match result {
                 Ok(artifact) => closed.push(CapturedArtifact {
                     artifact: artifact.filename,
                     size_bytes: artifact.size_bytes,
                 }),
                 // Sealing Closes an Artifact Left Growing With Every Byte It Holds.
-                Err(error) => tracing::warn!(execution = %self.execution, %error, "Close Streamed Artifact"),
+                Err(error) => {
+                    if let Err(error) = self.lost(&path, error).await {
+                        tracing::warn!(execution = %self.execution, %error, "Close Streamed Artifact");
+                    }
+                }
             }
         }
         closed.sort_by(|a, b| a.artifact.cmp(&b.artifact));
@@ -230,18 +256,23 @@ impl Capture {
             for path in gone {
                 if left.contains(&path) {
                     // An Older File the Limit Left Out Is Done With, So It Is Forgotten Rather Than Tracked for the Rest of the Run.
-                    if let Some(artifact) = self.files.remove(&path).and_then(|tracked| tracked.artifact) {
-                        self.close(artifact).await?;
-                    }
+                    self.retire(&path).await?;
+                    self.files.remove(&path);
                 } else if self.source.newest {
-                    if let Some(artifact) = self.files.get_mut(&path).and_then(|tracked| tracked.artifact.take()) {
-                        self.close(artifact).await?;
-                    }
+                    self.retire(&path).await?;
                 } else {
                     self.vanished(&path).await?;
                 }
             }
         }
+        // A File Older Than the Newest Listed One Has Rotated Out; It Closes Once Quiet, While a Lone Quiet File Keeps Renewing.
+        let modified = |file: &SourceFile| file.modified.as_ref().map(|at| (at.seconds, at.nanos));
+        let newest = listing.iter().filter_map(modified).max();
+        let rotated = listing
+            .iter()
+            .filter(|file| modified(file).is_some_and(|at| Some(at) < newest))
+            .map(|file| file.path.clone())
+            .collect::<Vec<_>>();
         let mut failure = None;
         for file in listing {
             let taken = match self.mode {
@@ -253,6 +284,15 @@ impl Capture {
                     self.interrupted(vec![file.path.clone()]).await;
                 }
                 failure.get_or_insert(error);
+            }
+        }
+        if self.mode == Mode::Stream && !last {
+            let renewal = growing::renewal_interval();
+            for path in rotated {
+                let quiet = self.files.get(&path).and_then(|tracked| tracked.grown).is_some_and(|grown| grown.elapsed() >= renewal);
+                if quiet && let Err(error) = self.retire(&path).await {
+                    failure.get_or_insert(error);
+                }
             }
         }
         failure.map_or(Ok(()), Err)
@@ -270,19 +310,29 @@ impl Capture {
                 _ => {}
             }
             let read = chunk.data.len() as u64;
-            let tracked = self.files.entry(file.path.clone()).or_default();
-            if !chunk.data.is_empty() {
-                let artifact = match &mut tracked.artifact {
-                    Some(artifact) => artifact,
-                    None => tracked.artifact.insert(open(&self.context, &self.execution, &name).await?),
-                };
-                artifact.append(&chunk.data).await?;
+            if !chunk.data.is_empty()
+                && let Err(error) = self.append(&file.path, &name, &chunk.data).await
+            {
+                // The Cursor Stays Put Until an Append Lands, So the Lost Writer's Replacement Takes the Same Bytes.
+                self.lost(&file.path, error).await?;
+                self.append(&file.path, &name, &chunk.data).await?;
             }
-            tracked.cursor = Some(chunk.cursor);
+            self.files.entry(file.path.clone()).or_default().cursor = Some(chunk.cursor);
             if !last || read < limit {
                 return Ok(());
             }
         }
+    }
+    // Appends to the Stream File's Artifact, Opening One When It Has None.
+    async fn append(&mut self, path: &str, name: &str, data: &[u8]) -> Result<()> {
+        let tracked = self.files.entry(path.to_owned()).or_default();
+        let artifact = match &mut tracked.artifact {
+            Some(artifact) => artifact,
+            None => tracked.artifact.insert(open(&self.context, &self.execution, name).await?),
+        };
+        artifact.append(data).await?;
+        tracked.grown = Some(Instant::now());
+        Ok(())
     }
     // Copies a New or Changed File Whole as Its Own Complete Artifact; a Change Mid-Copy Ends That Version Early.
     async fn version(&mut self, file: &SourceFile) -> Result<()> {
@@ -342,6 +392,28 @@ impl Capture {
             artifact: closed.filename,
             size_bytes: closed.size_bytes,
         });
+        Ok(())
+    }
+    // Closes a Stream File's Artifact and Keeps Its Cursor, So Its Next Bytes Open a New Artifact.
+    async fn retire(&mut self, path: &str) -> Result<()> {
+        let Some(artifact) = self.files.get_mut(path).and_then(|tracked| tracked.artifact.take()) else { return Ok(()) };
+        match self.close(artifact).await {
+            Err(error) => self.lost(path, error).await,
+            closed => closed,
+        }
+    }
+    // A Writer Storage Expired or Fenced Is Gone for Good: Its Artifact Is Dropped and a Gap Marks the Cursor, Where the
+    // File's Next Artifact Continues; Any Other Failure Is Returned.
+    async fn lost(&mut self, path: &str, error: Error) -> Result<()> {
+        if !growing::writer_lost(&error) {
+            return Err(error);
+        }
+        let Some(tracked) = self.files.get_mut(path) else { return Err(error) };
+        tracked.artifact = None;
+        let offset = tracked.cursor.as_ref().map_or(0, |cursor| cursor.offset);
+        tracing::warn!(execution = %self.execution, path, %error, "Streamed Artifact Lost Its Writer; Continuing in a New Artifact");
+        let name = sources::artifact_name(self.action, &self.output, path)?;
+        self.gap(&name, offset, CaptureGapReason::Interrupted).await;
         Ok(())
     }
     // A Stream File Vanishes Once: It Is Forgotten and Its Artifact Closes, So If It Appears Again It Starts a New

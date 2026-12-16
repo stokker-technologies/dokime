@@ -184,7 +184,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         }
         assert!(tail.is_sorted() && tail.iter().all(|sequence| (120..180).contains(sequence)), "{tail:?}");
 
-        // Saved Samples and the Prompt Reach the Overview Without Writing Views.
+        // Saved Samples and the Prompt Reach the Overview, and No Read Writes a View.
         let views = || -> rusqlite::Result<i64> {
             let database = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
             database.query_row("SELECT COUNT(*) FROM storage_rows WHERE item LIKE 'view:%'", [], |row| row.get(0))
@@ -192,7 +192,6 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         let counts = |frame: OverviewWatchResponse| frame.overview.unwrap().evidence_counts.unwrap();
         let mut overview = overview::watch::handle(context, OverviewWatchRequest::default()).await?;
         let opened = counts(overview.next().await.unwrap()?);
-        let written = views()?;
         host.store.create(&Execution {
             identifier: "quiet".into(),
             ..execution.clone()
@@ -225,9 +224,8 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
             next = counts(overview.next().await.unwrap()?);
         }
         assert_eq!((next.prompts, next.telemetry), (opened.prompts + 1, opened.telemetry + 1000));
-        assert_eq!(views()?, written);
         overview::get::handle(context, OverviewGetRequest::default()).await?;
-        assert!(views()? > written, "Count Retained Views Where Reads Write Them");
+        assert_eq!(views()?, 0, "Reads Hold Their Views in Memory, Never in Storage");
         drop(overview);
 
         // Closing the Execution Ends Both Watches Without Sending Any Sample Again.

@@ -98,7 +98,7 @@ pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<
                             ..overview
                         })
                     };
-                    // Frames Are Never Retained, So a Long Watch Writes No View Files.
+                    // Frames Are Never Held, So a Long Watch Never Evicts Paged Reads.
                     (overview, cut, _) = match get::resolve(&context, None, current).await {
                         Ok(frame) => frame,
                         Err(error) => {

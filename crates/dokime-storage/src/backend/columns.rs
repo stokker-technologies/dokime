@@ -21,7 +21,8 @@ use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StringArray, Tim
 use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::SchemaRef;
 use harmos_query::columnar::{self, ColumnKind, ColumnSource, ScanEvidence};
-use rusqlite::{Connection, params};
+use rayon::prelude::*;
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 // Local Imports
@@ -99,12 +100,8 @@ fn split(batch: &RecordBatch, settings: BackendSettings) -> Result<Vec<RecordBat
     let mut pending = Vec::new();
     pending.push(0..batch.num_rows());
     while let Some(range) = pending.pop() {
-        let mut part = batch.slice(range.start, range.len());
-        if part.get_array_memory_size() > settings.chunk_bytes.get() {
-            let indices = (0..part.num_rows()).map(|row| row as u64).collect::<Vec<_>>();
-            part = columnar::take(&part, &indices)?;
-        }
-        if part.num_rows() > settings.chunk_rows.get() || part.get_array_memory_size() > settings.chunk_bytes.get() {
+        let part = batch.slice(range.start, range.len());
+        if part.num_rows() > settings.chunk_rows.get() || bytes(&part) > settings.chunk_bytes.get() {
             if range.len() == 1 {
                 return Err(exhausted());
             }
@@ -135,10 +132,11 @@ fn store_chunk(
         files.advance_previews(connection, file, batch, last)?;
     }
     super::index::maintain(connection, source, &flat)?;
-    if batch.num_rows() >= settings.chunk_rows.get() {
-        return insert(connection, files, source, file, scope.as_deref(), batch, None);
+    let level = (batch.num_rows() < settings.chunk_rows.get()).then_some(0);
+    insert(connection, files, source, file, scope.as_deref(), batch, encode_batch(batch)?, level)?;
+    if level.is_none() {
+        return Ok(());
     }
-    insert(connection, files, source, file, scope.as_deref(), batch, Some(0))?;
     merge(connection, files, source, file, scope.as_deref(), settings)
 }
 
@@ -161,8 +159,10 @@ fn merge(
         if tail.len() < TIER || tail.iter().any(|(_, level, schema, inline)| !inline || *schema != tail[0].2 || *level != tail[0].1) {
             return Ok(());
         }
-        let batches =
-            tail.iter().rev().map(|(chunk, ..)| load(connection, files.root(), *chunk, whole, usize::MAX)).collect::<Result<Vec<_>>>()?;
+        // Waiting Chunks Verify and Decode in Parallel; Only Reading Their Rows Needs the Connection.
+        let waiting = tail.iter().rev().map(|(chunk, ..)| stored(connection, *chunk)).collect::<Result<Vec<_>>>()?;
+        let root = files.root();
+        let batches = waiting.into_par_iter().map(|chunk| chunk.decode(root, whole, usize::MAX)).collect::<Result<Vec<_>>>()?;
         let merged = arrow_select::concat::concat_batches(&batches[0].schema(), &batches)
             .map_err(|source| Error::backend("Merge Arrow Chunks", BackendFailure::Corrupt, source))?;
         for (chunk, ..) in &tail {
@@ -170,20 +170,25 @@ fn merge(
             connection.execute("DELETE FROM arrow_chunks WHERE id=?1", [chunk]).map_err(db)?;
         }
         if merged.num_rows() < settings.chunk_rows.get() && merged.get_array_memory_size() <= settings.chunk_bytes.get() {
-            insert(connection, files, source, file, scope, &merged, Some(tail[0].1 + 1))?;
+            insert(connection, files, source, file, scope, &merged, encode_batch(&merged)?, Some(tail[0].1 + 1))?;
             continue;
         }
-        for part in split(&merged, settings)? {
-            insert(connection, files, source, file, scope, &part, None)?;
+        let parts = split(&merged, settings)?;
+        // Closed Parts Encode in Parallel; Only Appending Their Bytes Needs the Writer.
+        let encoded = parts.par_iter().map(encode_batch).collect::<Result<Vec<_>>>()?;
+        for (part, encoded) in parts.iter().zip(encoded) {
+            insert(connection, files, source, file, scope, part, encoded, None)?;
         }
         return Ok(());
     }
 }
 
-/// Catalog One Chunk, Kept in Its Stream File or, While It Waits to Merge at a Level, in the Catalog Row Itself.
+/// Catalog One Chunk and Its `encoded` Bytes, Kept in Its Stream File or, While It Waits to Merge at a Level, in the
+/// Catalog Row Itself.
+#[allow(clippy::too_many_arguments)]
 fn insert(
     connection: &Connection, files: &mut super::streams::Files, source: &ColumnSource, file: i64, scope: Option<&str>, batch: &RecordBatch,
-    level: Option<u64>,
+    encoded: crate::ipc::Encoded, level: Option<u64>,
 ) -> Result<()> {
     let flat = columnar::flatten(batch)?;
     let positions = positions(&flat)?;
@@ -192,10 +197,10 @@ fn insert(
     connection.execute("INSERT OR IGNORE INTO arrow_schemas(data) VALUES(?1)", [&schema]).map_err(db)?;
     let schema: i64 = connection.query_row("SELECT id FROM arrow_schemas WHERE data=?1", [&schema], |row| row.get(0)).map_err(db)?;
     let (block, data) = if level.is_some() {
-        let (block, data) = crate::ipc::encode(&batch.schema(), batch).map_err(product)?.inline();
+        let (block, data) = encoded.inline();
         (block, Some(data))
     } else {
-        let (stored, block) = files.append(connection, &text(source)?, scope, batch.schema(), batch)?;
+        let (stored, block) = files.append(connection, &text(source)?, scope, batch.schema(), &encoded)?;
         debug_assert_eq!(stored, file);
         (block, None)
     };
@@ -222,6 +227,9 @@ fn insert(
         )
         .map_err(db)?;
     let chunk = connection.last_insert_rowid();
+    if level.is_none() && source.schema.id.as_str().starts_with(crate::telemetry::layout::PREFIX) {
+        files.preview_chunk(chunk, batch);
+    }
     for (field, column) in flat.schema().fields().iter().zip(flat.columns()) {
         let range = column
             .as_any()
@@ -241,11 +249,24 @@ fn insert(
         connection
             .execute(
                 "INSERT INTO arrow_columns VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                params![chunk, field.name(), column.get_array_memory_size() as i64, range.0, range.1, time.0, time.1],
+                params![chunk, field.name(), bytes_of(column.as_ref()) as i64, range.0, range.1, time.0, time.1],
             )
             .map_err(db)?;
     }
     Ok(())
+}
+
+fn encode_batch(batch: &RecordBatch) -> Result<crate::ipc::Encoded> {
+    crate::ipc::encode(&batch.schema(), batch).map_err(product)
+}
+
+/// The Bytes a Batch's Rows Hold, Counting Only the Selected Part of Sliced Buffers.
+fn bytes(batch: &RecordBatch) -> usize {
+    batch.columns().iter().map(|column| bytes_of(column.as_ref())).sum()
+}
+
+fn bytes_of(column: &dyn Array) -> usize {
+    column.to_data().get_slice_memory_size().unwrap_or_else(|_| column.get_array_memory_size())
 }
 
 /// Every Column of a Stored Chunk.
@@ -262,26 +283,39 @@ fn whole(schema: SchemaRef) -> Result<Projection> {
 fn load(
     connection: &Connection, root: &std::path::Path, chunk: i64, select: impl FnOnce(SchemaRef) -> Result<Projection>, maximum: usize,
 ) -> Result<RecordBatch> {
-    let (schema, block, file, data): (Vec<u8>, Vec<u8>, i64, Option<Vec<u8>>) = connection
+    stored(connection, chunk)?.decode(root, select, maximum)
+}
+
+/// One Chunk's Catalog Row: Its Schema, Batch Index, Stream File and, While It Waits to Merge, Its Bytes.
+fn stored(connection: &Connection, chunk: i64) -> Result<Stored> {
+    connection
         .query_row(
             "SELECT s.data,c.block,c.file,c.data FROM arrow_chunks c JOIN arrow_schemas s ON s.id=c.schema WHERE c.id=?1",
             [chunk],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok(Stored(row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
-        .map_err(db)?;
-    let projection = select(from_ipc(&schema)?.schema())?;
-    let index = decode::<BatchIndex>(&block)?;
-    let Some(data) = data else {
-        return super::streams::read(root, file, &index, &projection, maximum);
-    };
-    if Sha256::digest(&data).as_slice() != index.sha256 {
-        return Err(Error::backend(
-            "Read Arrow Chunk",
-            BackendFailure::Corrupt,
-            std::io::Error::other("chunk digest differs from catalog"),
-        ));
+        .map_err(db)
+}
+
+struct Stored(Vec<u8>, Vec<u8>, i64, Option<Vec<u8>>);
+
+impl Stored {
+    fn decode(self, root: &std::path::Path, select: impl FnOnce(SchemaRef) -> Result<Projection>, maximum: usize) -> Result<RecordBatch> {
+        let Self(schema, block, file, data) = self;
+        let projection = select(from_ipc(&schema)?.schema())?;
+        let index = decode::<BatchIndex>(&block)?;
+        let Some(data) = data else {
+            return super::streams::read(root, file, &index, &projection, maximum);
+        };
+        if Sha256::digest(&data).as_slice() != index.sha256 {
+            return Err(Error::backend(
+                "Read Arrow Chunk",
+                BackendFailure::Corrupt,
+                std::io::Error::other("chunk digest differs from catalog"),
+            ));
+        }
+        crate::ipc::decode_query_buffer(&arrow_buffer::Buffer::from_vec(data), &index, &projection, maximum).map_err(product)
     }
-    crate::ipc::decode_query_buffer(&arrow_buffer::Buffer::from_vec(data), &index, &projection, maximum).map_err(product)
 }
 
 pub(super) fn read_chunk(state: &State, chunk: i64, metadata: &[&str], values: &[String], maximum: usize) -> Result<RecordBatch> {
@@ -306,6 +340,14 @@ fn product(source: crate::Error) -> Error {
 
 pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, cancel: &Cancellation, history: bool) -> Result<ArrowPage> {
     cancel.check()?;
+    // One Read Transaction Sees a Page's Chunks Whole; a Merge Committing Between Its Statements Would Delete Them.
+    // An Index Build Already Scans Inside Its Own Transaction.
+    let _page = state
+        .connection
+        .is_autocommit()
+        .then(|| Transaction::new_unchecked(&state.connection, TransactionBehavior::Deferred))
+        .transpose()
+        .map_err(db)?;
     state.snapshot(snapshot)?;
     let after = read.position(snapshot)?;
     let schema = match rows::find_schema(&state.connection, &read.source.schema, snapshot.at.sequence)? {

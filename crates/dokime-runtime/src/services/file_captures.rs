@@ -35,7 +35,7 @@ use crate::{CaptureSettings, ControlledClock, Host, HostSettings, PlacementSetti
 use dokime::plugin::State;
 use dokime::templates::{Context as StepContext, Step, Template};
 use dokime::{Plugin, Suite};
-use dokime_operations::host::content::artifacts;
+use dokime_operations::host::content::{artifacts, growing};
 use dokime_operations::host::files::{captures, follows};
 use dokime_operations::host::{ClientSettings, Context};
 use dokime_operations::{Clock, Error as HostError, Resources};
@@ -336,6 +336,59 @@ fn a_stream_closes_a_rotated_log_without_waiting_for_the_stop() -> Proof {
         let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
         assert_eq!(stopped.artifacts.len(), 1);
         assert_eq!(stopped.gaps, vec![gap("device/rotated.log", 5, CaptureGapReason::Vanished)]);
+        drop(context);
+        host.shutdown().await?;
+        Ok(())
+    }))
+}
+
+#[test]
+fn a_stream_closes_a_quiet_log_once_a_newer_one_grows_and_reopens_it_on_new_bytes() -> Proof {
+    credentials::run_paused(Box::pin(async {
+        // Stream a Device Log, Then Rotate to a Newer One
+        let root = credentials::tempdir()?;
+        let device = credentials::tempdir()?;
+        let path = |name: &str| device.path().join(name);
+        fs::write(path("first.log"), b"")?;
+        let host = Host::open(root.path(), settings(), operations()).await?;
+        let context = execution(&host, "execution")?;
+        let request = CapturesStreamRequest {
+            source: logs(device.path()),
+            output: "device".into(),
+            interval_ms: INTERVAL_MS,
+        };
+        let capture = captures::stream::handle(&context, request).await?.capture_id;
+        append(&path("first.log"), b"rotate\n")?;
+        replace(&path("second.log"), b"second\n", SystemTime::now() + Duration::from_secs(60))?;
+        listed_until(&context, "execution", |artifacts| artifacts.len() == 2 && artifacts.iter().all(|artifact| artifact.size_bytes == 7))
+            .await?;
+
+        // Once Quiet for a Renewal Interval, the Rotated Log Closes While the Newest Keeps Growing
+        tokio::time::pause();
+        tokio::time::advance(growing::renewal_interval()).await;
+        tokio::time::resume();
+        let rotated = listed_until(&context, "execution", |artifacts| {
+            artifacts.first().is_some_and(|artifact| artifact.state() == ArtifactState::Complete)
+        })
+        .await?;
+        assert_eq!(
+            shape(&rotated),
+            vec![("device/first.log", 7, ArtifactState::Complete), ("device/second.log", 7, ArtifactState::Growing)]
+        );
+
+        // New Bytes in the Rotated Log Continue From Its Cursor in a New Artifact
+        append(&path("first.log"), b"late\n")?;
+        listed_until(&context, "execution", |artifacts| artifacts.len() == 3).await?;
+        let stopped = captures::stop::handle(&context, CapturesStopRequest { capture_id: capture }).await?;
+        assert_eq!(
+            shape(&listed(&context, "execution").await?),
+            vec![
+                ("device/first.log", 5, ArtifactState::Complete),
+                ("device/first.log", 7, ArtifactState::Complete),
+                ("device/second.log", 7, ArtifactState::Complete),
+            ]
+        );
+        assert!(stopped.gaps.is_empty());
         drop(context);
         host.shutdown().await?;
         Ok(())

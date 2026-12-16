@@ -144,13 +144,13 @@ async fn watch_upload(
                         completion: None,
                         resolved_at: None,
                     },
-                    Some(Event::Progress(progress)) if progress.phase == FilePhase::Finished => FilesWatchResponse {
-                        data: None,
-                        completion: Some(FileCompletion { bytes: progress.length }),
-                        resolved_at: None,
-                    },
-                    Some(Event::Progress(progress)) if progress.phase == FilePhase::Abandoned => {
-                        return Err(Error::Precondition(format!("{ID}: Upload Was Abandoned")));
+                    // An Abandoned Upload Keeps the Bytes It Accepted, So the Viewer Completes on Them Like a Finished One.
+                    Some(Event::Progress(progress)) if matches!(progress.phase, FilePhase::Finished | FilePhase::Abandoned) => {
+                        FilesWatchResponse {
+                            data: None,
+                            completion: Some(FileCompletion { bytes: progress.length }),
+                            resolved_at: None,
+                        }
                     }
                     _ => continue,
                 };

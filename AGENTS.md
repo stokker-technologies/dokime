@@ -11,6 +11,12 @@
 - Breaking changes are encouraged if they leader to cleaner, more idiomatic or streamlined code.
 - There must be no unjustified increase in project complexity - a reduction in managed lines of code is always a win.
 
+## Machine Resources
+
+- Every process makes maximal use of the machine: spread work across all CPU cores, and use the GPU wherever it fits (rendering, plotting, bulk numeric work).
+- Long work such as report production, sealing, finalization, exports and plot reads runs in parallel and never queues behind one thread, lock or connection while cores sit idle.
+- Interactive views stay live: background work never holds a resource that a view's read waits on.
+
 ## API Style
 
 - Build public APIs, in every language and SDK, as standalone values composed together: constructors or initializers with named fields, with collections passed in. Never use fluent setter chains or builders nested inside one another.

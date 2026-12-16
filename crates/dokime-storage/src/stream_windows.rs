@@ -25,9 +25,9 @@ use harmos_query::transform::{FieldPath, FieldPathExecution};
 
 // Local Imports
 use crate::telemetry::aggregates::{self, Numeric, Values};
-use crate::telemetry::previews;
+use crate::telemetry::previews::{self, Bucket};
 use crate::{Error, Result, Store};
-use harmos_query::{OrderedSummary, Point};
+use harmos_query::Point;
 
 /* === Constants === */
 
@@ -64,11 +64,13 @@ pub struct NumericWindow<'a> {
     pub bins: NonZeroUsize,
 }
 
-/// Fixed-Width Display Bins of a Window Read From Its Rows.
+/// Fixed-Width Display Bins of a Window, Filled From Its Rows or Time Buckets.
 pub(crate) struct WindowBins {
     start_ns: i64,
     width: i128,
-    bins: Vec<Option<OrderedSummary>>,
+    bins: Vec<Option<Bucket>>,
+    /// Values of Buckets Split Across Bins Beyond Their Edge and Extreme Values, Counted in Their First Value's Bin.
+    uncounted: Vec<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -150,6 +152,20 @@ impl Store {
     }
 
     pub fn numeric_bins(&self, window: NumericWindow<'_>) -> Result<Vec<NumericBin>> {
+        let bounds = self.envelope(window)?.as_ref().and_then(previews::bounds);
+        self.display_bins(window, bounds)
+    }
+
+    /// A Window's Display Bins, Its Unbounded Ends Narrowed to the Field's Value `bounds`.
+    pub(crate) fn display_bins(&self, window: NumericWindow<'_>, bounds: Option<(i64, i64)>) -> Result<Vec<NumericBin>> {
+        let window = match bounds {
+            Some((start, end)) => {
+                let start_ns = if window.start_ns == i64::MIN { start } else { window.start_ns };
+                let end_ns = if window.end_ns == i64::MAX { end.max(start_ns) } else { window.end_ns };
+                NumericWindow { start_ns, end_ns, ..window }
+            }
+            None => window,
+        };
         if let Some(bins) = self.preview_bins(window)? {
             return Ok(bins);
         }
@@ -169,23 +185,63 @@ impl WindowBins {
             start_ns: window.start_ns,
             width: ((span + window.bins.get() as i128 - 1) / window.bins.get() as i128).max(1),
             bins: vec![None; window.bins.get()],
+            uncounted: vec![0; window.bins.get()],
         })
+    }
+
+    pub(crate) fn width(&self) -> i128 {
+        self.width
     }
 
     /// Merge One Value Into Its Bin; Values Outside the Window Belong to No Bin.
     pub(crate) fn push(&mut self, position: u64, time: i64, value: f64) -> Result<()> {
-        let point = Point { time_ns: time, position, value };
-        let index = usize::try_from((i128::from(time) - i128::from(self.start_ns)) / self.width).ok();
-        match index.and_then(|index| self.bins.get_mut(index)) {
-            Some(Some(bin)) => bin.push(point),
-            Some(empty) => *empty = Some(OrderedSummary::new(point)),
-            None => (),
-        }
+        self.point(Point { time_ns: time, position, value });
         Ok(())
     }
 
+    fn point(&mut self, point: Point) {
+        let index = usize::try_from((i128::from(point.time_ns) - i128::from(self.start_ns)) / self.width).ok();
+        match index.and_then(|index| self.bins.get_mut(index)) {
+            Some(Some(bin)) => bin.merge(&Bucket::new(point)),
+            Some(empty) => *empty = Some(Bucket::new(point)),
+            None => (),
+        }
+    }
+
+    /// Merge a Bucket Into Its Bin; One Spanning Several Bins Puts Its Edge and Extreme Values in Theirs.
+    pub(crate) fn merge(&mut self, bucket: &Bucket) {
+        let index = |time: i64| usize::try_from((i128::from(time) - i128::from(self.start_ns)) / self.width).ok();
+        let first = index(bucket.first.time_ns);
+        if first != index(bucket.last.time_ns) {
+            let mut points = [bucket.first, bucket.min, bucket.max, bucket.last];
+            points.sort_by_key(|point| point.position);
+            let mut split = 0;
+            for (at, point) in points.iter().enumerate() {
+                if at == 0 || points[at - 1].position != point.position {
+                    self.point(*point);
+                    split += 1;
+                }
+            }
+            if let Some(uncounted) = first.and_then(|first| self.uncounted.get_mut(first)) {
+                *uncounted += bucket.count - split;
+            }
+            return;
+        }
+        match first.and_then(|first| self.bins.get_mut(first)) {
+            Some(Some(bin)) => bin.merge(bucket),
+            Some(empty) => *empty = Some(*bucket),
+            None => (),
+        }
+    }
+
     pub(crate) fn finish(self) -> Vec<NumericBin> {
-        self.bins.iter().flatten().map(previews::bin).collect()
+        let counted = |(bin, uncounted): (&Option<Bucket>, &u64)| {
+            bin.as_ref().map(|bin| NumericBin {
+                count: bin.count + uncounted,
+                ..previews::bin(bin)
+            })
+        };
+        self.bins.iter().zip(&self.uncounted).filter_map(counted).collect()
     }
 }
 

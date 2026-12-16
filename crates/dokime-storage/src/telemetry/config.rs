@@ -46,8 +46,9 @@ pub struct StorageSettings {
 
 #[derive(Clone, Copy, Debug)]
 pub struct PreviewSettings {
-    pub bucket_count: NonZeroUsize,
-    pub bucket_interval: Duration,
+    /// The Least Time Buckets a Closed Chunk's Finest Preview Level Splits Its Span Into, So a Display of Up to This
+    /// Many Bins Merges Chunk Buckets Instead of Reading Rows.
+    pub chunk_buckets: NonZeroUsize,
     /// The Most Fine Value Bins a Field's Histogram Keeps; a Plot's Bins Rebin Them Within One Fine Width.
     pub histogram_bins: NonZeroUsize,
     /// The Least Time From One Live Plot Page's Start to the Next; Changes in Between Coalesce Into One Page.
@@ -77,8 +78,7 @@ pub fn storage_defaults() -> StorageSettings {
         write_flush_bytes: NonZeroUsize::new(1024 * 1024).unwrap(),
         query_bytes: NonZeroUsize::new(64 * 1024 * 1024).unwrap(),
         previews: PreviewSettings {
-            bucket_count: NonZeroUsize::new(256).unwrap(),
-            bucket_interval: Duration::from_millis(1),
+            chunk_buckets: NonZeroUsize::new(1024).unwrap(),
             histogram_bins: NonZeroUsize::new(4096).unwrap(),
             refresh_interval: Duration::from_millis(200),
         },
