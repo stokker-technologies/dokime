@@ -1683,7 +1683,7 @@ async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()>
 
     // One Batch Row Becomes Three Samples at Its Start Plus Whole Periods.
     let first = interval(1_000, 10, &[7, 8, u64::MAX], &["a", "b", "c"]);
-    assert_eq!(store.append_interval("execution", "readings", &first, 1).await?, 3);
+    assert_eq!(store.append_intervals("execution", "readings", &[&first], 1).await?, 3);
     store.flush().await?;
     let base = store.accepted_frontier("execution")? - 3;
     let expected = vec![
@@ -1693,13 +1693,13 @@ async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()>
     ];
     assert_eq!(observed(store.sample_window(window(base + 3))?), expected);
 
-    // A Malformed Batch Admits Nothing; the Next Batch Continues Positions and Sequence.
+    // A Malformed Batch Admits Nothing; the Next Batches Continue Positions and Sequence as One Append.
     let short = interval(1_030, 10, &[9, 10], &["d"]);
-    assert!(store.append_interval("execution", "readings", &short, 4).await.is_err());
+    assert!(store.append_intervals("execution", "readings", &[&short], 4).await.is_err());
     store.flush().await?;
     assert_eq!(store.accepted_frontier("execution")?, base + 3);
-    let second = interval(1_030, 10, &[9, 10], &["d", "e"]);
-    assert_eq!(store.append_interval("execution", "readings", &second, 4).await?, 2);
+    let [second, third] = [interval(1_030, 10, &[9], &["d"]), interval(1_040, 10, &[10], &["e"])];
+    assert_eq!(store.append_intervals("execution", "readings", &[&second, &third], 4).await?, 2);
 
     // Saved Rows Read Back Unchanged Across Reopening.
     store.flush().await?;
@@ -1737,7 +1737,7 @@ async fn interval_batches_of_many_streams_keep_every_sample() -> Result<()> {
         let stream = format!("level.stream_{index:03}");
         store.open_stream("execution", &stream)?;
         let payload = interval(index * 1_000, 1_000, &values, &labels);
-        assert_eq!(store.append_interval("execution", &stream, &payload, 1).await?, 20_000);
+        assert_eq!(store.append_intervals("execution", &stream, &[&payload], 1).await?, 20_000);
     }
     store.flush().await?;
     assert_eq!(store.read("execution")?.samples.len(), 128 * 20_000);
