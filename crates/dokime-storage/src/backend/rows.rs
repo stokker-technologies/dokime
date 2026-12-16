@@ -405,33 +405,67 @@ fn append_samples_in(state: &mut State, values: &[StoredRow]) -> Result<StorageC
     state.cursor()
 }
 
-/// Commit Immutable Columns and Their Replay Receipt in One Durable Transaction.
-pub(super) fn append_sample_columns(state: &mut State, append: &SampleAppend) -> Result<MutationReceipt> {
-    let result = append_sample_columns_in(state, append);
+/// Commit a Group of Immutable Column Appends and Their Replay Receipts in One Durable Transaction.
+pub(super) fn append_sample_columns(state: &mut State, appends: &[Arc<SampleAppend>]) -> Result<StorageCursor> {
+    let result = append_sample_columns_in(state, appends);
     state.streams.settle(result.is_ok());
     result
 }
 
-fn append_sample_columns_in(state: &mut State, append: &SampleAppend) -> Result<MutationReceipt> {
+fn append_sample_columns_in(state: &mut State, appends: &[Arc<SampleAppend>]) -> Result<StorageCursor> {
     state.check()?;
-    state.history.check(&append.first.history)?;
-    state.history.check(&append.through.history)?;
+    let through = appends.last().ok_or_else(|| conflict("Append Sample Columns: Supply a Nonempty Group"))?.through.sequence;
     let writing = Instant::now();
     let tx = state.connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
-    let prior: Option<Vec<u8>> = tx
-        .query_row("SELECT data FROM storage_mutations WHERE id=?1", [text(&append.mutation().mutation)?], |row| row.get(0))
-        .optional()
-        .map_err(db)?;
-    if let Some(prior) = prior {
-        let receipt = decode(&prior)?;
-        append.replay(&receipt)?;
-        return Ok(receipt);
+    let mut saved = meta(&tx, "saved")?;
+    for append in appends {
+        append_columns(&tx, &state.history, &mut state.streams, state.settings, append, &mut saved)?;
+    }
+    save(&tx, saved.max(through))?;
+    let writing_ns = u64::try_from(writing.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    let commit_started = Instant::now();
+    // Stream Bytes Are Durable Before the Catalog That Indexes Them Commits.
+    state.streams.sync(&tx)?;
+    tx.commit().map_err(db)?;
+    let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    let mut work = state.work();
+    work.synchronous_commits += 1;
+    work.synchronous_commit_ns += commit_ns;
+    work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
+    work.writing_ns += writing_ns;
+    work.maximum_writing_ns = work.maximum_writing_ns.max(writing_ns);
+    drop(work);
+    state.cursor()
+}
+
+fn append_columns(
+    tx: &Connection, history: &StoreHistory, streams: &mut streams::Files, settings: BackendSettings, append: &SampleAppend,
+    saved: &mut u64,
+) -> Result<()> {
+    history.check(&append.first.history)?;
+    history.check(&append.through.history)?;
+    // A Committed Append Replays: an Identified One Against Its Receipt, Ingestion Against Its Range.
+    if append.first.sequence <= *saved {
+        if let Some(header) = append.mutation() {
+            let prior: Option<Vec<u8>> = tx
+                .query_row("SELECT data FROM storage_mutations WHERE id=?1", [text(&header.mutation)?], |row| row.get(0))
+                .optional()
+                .map_err(db)?;
+            return append.replay(&decode(&prior.ok_or_else(|| conflict("Append Sample Columns: Replay a Committed Append"))?)?);
+        }
+        let last: Option<u64> = tx
+            .query_row("SELECT last FROM storage_compound_ranges WHERE first=?1", [integer(append.first.sequence)?], |row| unsigned(row, 0))
+            .optional()
+            .map_err(db)?;
+        if last != Some(append.through.sequence) {
+            return Err(conflict("Append Sample Columns: Replay a Committed Append"));
+        }
+        return Ok(());
     }
     let input = append.batch.data.as_record_batch();
     let count = input.num_rows();
     if count == 0
         || append.first.sequence == 0
-        || append.first.sequence <= meta(&tx, "saved")?
         || append.first.sequence.checked_add(count as u64 - 1) != Some(append.through.sequence)
     {
         return Err(conflict("Append Sample Columns: Preserve Its Complete Ordered Admission"));
@@ -443,8 +477,8 @@ fn append_sample_columns_in(state: &mut State, append: &SampleAppend) -> Result<
     let mut arrays = Vec::<ArrayRef>::with_capacity(template.num_columns());
     for field in template.fields() {
         let array: ArrayRef = match field.name().as_str() {
-            "store" => Arc::new(StringArray::from_iter_values(iter::repeat_n(state.history.store.as_str(), count))),
-            "epoch" => Arc::new(StringArray::from_iter_values(iter::repeat_n(state.history.epoch.as_str(), count))),
+            "store" => Arc::new(StringArray::from_iter_values(iter::repeat_n(history.store.as_str(), count))),
+            "epoch" => Arc::new(StringArray::from_iter_values(iter::repeat_n(history.epoch.as_str(), count))),
             "position" => Arc::new(UInt64Array::from_iter_values(append.first.sequence..=append.through.sequence)),
             "scope" if append.scope.is_some() => {
                 Arc::new(StringArray::from_iter(iter::repeat_n(append.scope.as_ref().map(Identifier::as_str), count)))
@@ -479,30 +513,18 @@ fn append_sample_columns_in(state: &mut State, append: &SampleAppend) -> Result<
         kind: ColumnKind::Stream,
         schema: append.schema.key.clone(),
     };
-    sample_ranges(&tx, &source, &batch)?;
-    columns::store(&tx, &mut state.streams, &source, &batch, state.settings)?;
+    sample_ranges(tx, &source, &batch)?;
+    columns::store(tx, streams, &source, &batch, settings)?;
     tx.execute(
         "INSERT INTO storage_compound_ranges VALUES(?1,?2)",
         params![integer(append.first.sequence)?, integer(append.through.sequence)?],
     )
     .map_err(db)?;
-    let receipt = append.receipt();
-    save_mutation_receipt(&tx, &receipt)?;
-    save(&tx, append.through.sequence)?;
-    let writing_ns = u64::try_from(writing.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let commit_started = Instant::now();
-    // Stream Bytes Are Durable Before the Catalog That Indexes Them Commits.
-    state.streams.sync(&tx)?;
-    tx.commit().map_err(db)?;
-    let commit_ns = u64::try_from(commit_started.elapsed().as_nanos()).unwrap_or(u64::MAX);
-    let mut work = state.work();
-    work.synchronous_commits += 1;
-    work.synchronous_commit_ns += commit_ns;
-    work.maximum_synchronous_commit_ns = work.maximum_synchronous_commit_ns.max(commit_ns);
-    work.writing_ns += writing_ns;
-    work.maximum_writing_ns = work.maximum_writing_ns.max(writing_ns);
-    drop(work);
-    Ok(receipt)
+    if let Some(receipt) = append.receipt() {
+        save_mutation_receipt(tx, &receipt)?;
+    }
+    *saved = append.through.sequence;
+    Ok(())
 }
 
 /// Index Contiguous Identities; Sample Payloads and Metadata Stay in Arrow.

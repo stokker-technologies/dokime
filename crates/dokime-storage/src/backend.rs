@@ -570,9 +570,9 @@ impl StorageBackend for Backend {
     fn append_samples(&self, values: StorageBatch<StoredRow>) -> StorageFuture<'_, StorageCursor> {
         Box::pin(self.call(move |state| rows::append_samples(state, values.as_slice())))
     }
-    fn append_sample_columns<'a>(&'a self, append: &'a SampleAppend) -> StorageFuture<'a, MutationReceipt> {
-        let append = append.clone();
-        Box::pin(self.call(move |state| rows::append_sample_columns(state, &append)))
+    fn append_sample_columns<'a>(&'a self, appends: &'a [Arc<SampleAppend>]) -> StorageFuture<'a, StorageCursor> {
+        let appends = appends.to_vec();
+        Box::pin(self.call(move |state| rows::append_sample_columns(state, &appends)))
     }
     fn append_file_references(&self, values: StorageBatch<FileReference>) -> StorageFuture<'_, StorageCursor> {
         Box::pin(self.call(move |state| rows::append_file_references(state, values.as_slice())))

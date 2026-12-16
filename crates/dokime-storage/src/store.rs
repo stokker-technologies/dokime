@@ -106,8 +106,6 @@ pub struct Store {
     /// The Last Saved Position Each Source of an Execution Published in This Process, Until the Execution Closes.
     pub(crate) published: Arc<Mutex<BTreeMap<String, BTreeMap<String, u64>>>>,
     /// Names This Process's Sample Appends, So a Mutation Never Repeats Another Process's.
-    pub(crate) session: Arc<str>,
-    pub(crate) mutations: Arc<std::sync::atomic::AtomicU64>,
     pub(crate) identity: Arc<str>,
     pub(crate) cancelled: Option<Arc<AtomicBool>>,
 
@@ -329,8 +327,6 @@ impl Store {
             targets: Arc::default(),
             admitted: Arc::default(),
             published: Arc::default(),
-            session: Uuid::now_v7().simple().to_string().into(),
-            mutations: Arc::default(),
             identity: identity.into(),
             cancelled: None,
             summaries: None,
@@ -396,8 +392,6 @@ impl Store {
             targets: self.targets.clone(),
             admitted: self.admitted.clone(),
             published: self.published.clone(),
-            session: self.session.clone(),
-            mutations: self.mutations.clone(),
             identity: self.identity.clone(),
             cancelled: Some(cancelled.clone()),
             summaries: Some(self.summaries.clone().unwrap_or_else(|| Arc::new(Mutex::new(BTreeMap::new())))),
