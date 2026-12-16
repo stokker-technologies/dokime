@@ -23,6 +23,7 @@ use std::time::Duration;
 use harmos_operations::storage::watch_file_production_response::Event;
 use harmos_operations::storage::{GetFileProduction, GetFileProductionRequest, WatchFileProduction, WatchFileProductionRequest};
 use harmos_protocol::model::{FileMetadata, FileReference, Upload, UploadState};
+use harmos_runtime::Identifier;
 use harmos_runtime::operations::{StreamSettings, native_stream};
 use harmos_runtime::storage::{FilePhase, StoragePolicy};
 use prost::Message;
@@ -32,11 +33,13 @@ use uuid::Uuid;
 
 // Local Imports
 use crate::host::Context;
-use crate::host::content::{artifact_identifier, artifact_records, artifact_scope, commit, owner, record_key};
-use crate::host::files::{transfer, uploads};
+use crate::host::content::{artifact_identifier, artifact_records, artifact_scope, commit, owner, record, record_key};
+use crate::host::files::{self, transfer, uploads};
 use crate::{Error, Result};
 use dokime_protocol::host::content::ArtifactsCreateRequest;
-use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest, UploadsResumeRequest};
+use dokime_protocol::host::files::{
+    UploadsAppendRequest, UploadsCreateRequest, UploadsDeleteRequest, UploadsPublishRequest, UploadsResumeRequest,
+};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState, CaptureGap, CaptureGapReason};
 use dokime_storage::{Evidence, ExecutionState, StoredArtifact};
 
@@ -57,6 +60,8 @@ pub struct GrowingArtifact {
     request: ArtifactsCreateRequest,
     artifact: ArtifactMetadata,
     upload: Upload,
+    /// Prefix of This Upload's Request Identities; Each Upload of a Continued Artifact Has Its Own.
+    writes: String,
     chunk_bytes: usize,
     digest: Sha256,
     length: u64,
@@ -83,7 +88,7 @@ impl GrowingArtifact {
                 upload: Some(self.upload.clone()),
                 offset: self.length,
                 data: data.to_vec(),
-                request_id: format!("{}/append/{}", self.request.request_id, self.length),
+                request_id: format!("{}/append/{}", self.writes, self.length),
             };
             let response = uploads::append::handle(&self.context, request).await?;
             self.upload = response.upload.ok_or_else(|| Error::Precondition("Append Artifact: Return Its Live Upload".into()))?;
@@ -104,7 +109,7 @@ impl GrowingArtifact {
         self.renewals += 1;
         let request = UploadsResumeRequest {
             upload: Some(self.upload.clone()),
-            request_id: format!("{}/renew/{}", self.request.request_id, self.renewals),
+            request_id: format!("{}/renew/{}", self.writes, self.renewals),
         };
         let response = uploads::resume::handle(&self.context, request).await?;
         self.upload = response.upload.ok_or_else(|| Error::Precondition("Renew Artifact: Return Its Live Upload".into()))?;
@@ -119,11 +124,11 @@ impl GrowingArtifact {
             upload: Some(self.upload),
             length: self.length,
             sha256: self.digest.finalize().to_vec(),
-            request_id: format!("{}/publish", self.request.request_id),
+            request_id: format!("{}/publish", self.writes),
         };
         let file = uploads::publish::handle(&self.context, request).await?;
         let file = file.upload.ok_or_else(|| Error::Precondition("Close Artifact: Return Its Published File".into()))?;
-        complete(&self.context, self.request, self.artifact, file).await
+        complete(&self.context, self.request, self.artifact, file, &format!("{}/close", self.writes)).await
     }
 }
 
@@ -131,62 +136,98 @@ impl GrowingArtifact {
 
 /// Starts an Unpublished Upload and Adds Its Growing Record, Visible at Once With Its Current Size.
 pub async fn open_artifact(context: &Context, scope: ArtifactScope, filename: &str, content_type: &str) -> Result<GrowingArtifact> {
-    let execution = scope.execution_id.clone().ok_or_else(|| Error::Invalid("Open Artifact: Select Its Execution".into()))?;
+    let request_id = format!("growing/{}", Uuid::now_v7());
+    open(context, scope, filename, content_type, request_id.clone(), request_id).await
+}
+
+/// Opens the Execution's One Growing Artifact Named `filename`, So Later Bytes of a Source Never Split Across Artifacts.
+///
+/// A recorded artifact continues: its bytes so far are copied into a new upload before its record moves there, so readers
+/// always see every byte, then its previous file is released. One whose writer storage gave up on closes with its durable
+/// bytes first.
+pub async fn continue_artifact(context: &Context, scope: ArtifactScope, filename: &str, content_type: &str) -> Result<GrowingArtifact> {
     let mut request = ArtifactsCreateRequest {
         file: None,
-        scope: Some(scope),
+        scope: Some(scope.clone()),
         filename: filename.into(),
         content_type: content_type.into(),
-        request_id: format!("growing/{}", Uuid::now_v7()),
+        request_id: format!("continued/{filename}"),
         metadata: None,
     };
     let owner = owner(context, &mut request)?;
-    let _guard = context.administration.lock().await;
-    crate::host::evidence::require_open(context, None, Some(&execution), "Open Artifact").await?;
-    let created = uploads::create::derived(
-        context,
-        UploadsCreateRequest {
-            metadata: Some(FileMetadata {
-                id: String::new(),
-                scope: Some(owner.to_string()),
-                media_type: content_type.into(),
-                expected_length: None,
-                expected_sha256: None,
-            }),
-            request_id: format!("{}/create", request.request_id),
-        },
-    )
-    .await?;
-    let upload = created.upload.ok_or_else(|| Error::Precondition("Open Artifact: Return Its Live Upload".into()))?;
-    let artifact = ArtifactMetadata {
-        artifact_id: artifact_identifier(&owner, &request.request_id),
-        upload_id: upload.id.clone(),
-        scope: request.scope.clone(),
-        filename: request.filename.clone(),
-        content_type: Some(request.content_type.clone()),
-        size_bytes: 0,
-        sha256: String::new(),
-        state: ArtifactState::Growing as i32,
-        created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+    let identifier = artifact_identifier(&owner, &request.request_id);
+    let writes = format!("{}/{}", request.request_id, Uuid::now_v7());
+    let mut recorded = match super::artifact(context, &identifier).await {
+        Ok(recorded) => recorded,
+        Err(Error::NotFound(_)) => return open(context, scope, filename, content_type, request.request_id, writes).await,
+        Err(error) => return Err(error),
     };
-    let stored = StoredArtifact {
-        request: Some(request.clone()),
-        artifact: Some(artifact.clone()),
-        upload: Some(upload.clone()),
+    if recorded.upload.is_some() {
+        abandoned(context, recorded).await?;
+        recorded = super::artifact(context, &identifier).await?;
+    }
+    let (Some(mut request), Some(artifact)) = (recorded.request, recorded.artifact) else {
+        return Err(Error::Precondition("Continue Artifact: Restore Its Complete Record".into()));
     };
-    let key = record_key(&artifact.artifact_id, 0);
-    commit(context, &key, owner, None, &stored, &format!("{}/record", request.request_id)).await?;
-    Ok(GrowingArtifact {
+    let previous = request.file.take().ok_or_else(|| Error::Precondition("Continue Artifact: Restore Its Published File".into()))?;
+    let (upload, chunk_bytes) = start(context, &owner, content_type, &writes).await?;
+    let mut continued = GrowingArtifact {
         context: context.clone(),
         request,
-        artifact,
+        artifact: ArtifactMetadata {
+            upload_id: upload.id.clone(),
+            sha256: String::new(),
+            state: ArtifactState::Growing as i32,
+            ..artifact
+        },
         upload,
-        chunk_bytes: usize::try_from(created.chunk_bytes).unwrap_or(usize::MAX).max(1),
+        writes,
+        chunk_bytes,
         digest: Sha256::new(),
         length: 0,
         renewed: Instant::now(),
         renewals: 0,
-    })
+    };
+    let copied = async {
+        let mut reader = transfer::NativeReader::new(context, previous.clone(), None)?;
+        while let Some(data) = reader.next_chunk().await? {
+            continued.append(&data).await?;
+        }
+        // The Previous File Is Released Only Once Every Copied Byte Is Durable, So a Lost Writer Never Loses Them.
+        let durable = durable(context, &continued.upload, continued.length, |_| {});
+        crate::host::complete("Continue Artifact", context.settings.watch_timeout, durable).await?;
+        continued.artifact.size_bytes = continued.length;
+        let stored = StoredArtifact {
+            request: Some(continued.request.clone()),
+            artifact: Some(continued.artifact.clone()),
+            upload: Some(continued.upload.clone()),
+        };
+        let _guard = context.administration.lock().await;
+        crate::host::evidence::require_open(context, None, scope.execution_id.as_deref(), "Continue Artifact").await?;
+        let key = record_key(&continued.artifact.artifact_id, 1);
+        record(context, &key, owner, &stored, &format!("{}/record", continued.writes)).await
+    }
+    .await;
+    // Bytes Not Yet Recorded Leave the Previous File in Place; Once Recorded, the Previous File Is Released. A Failed Record
+    // May Still Have Landed, So the Upload Goes Only When the Record Does Not Name It.
+    let released = match copied {
+        Ok(_) => previous,
+        Err(error) if super::names(context, &identifier, &continued.upload.id).await => return Err(error),
+        Err(error) => {
+            let request = UploadsDeleteRequest {
+                upload: Some(continued.upload),
+                request_id: format!("{}/discard", continued.writes),
+            };
+            if let Err(cleanup) = uploads::delete::handle(context, request).await {
+                tracing::warn!(artifact = %identifier, error = %cleanup, "Continue Artifact: Remove Its Unrecorded Upload");
+            }
+            return Err(error);
+        }
+    };
+    if let Err(error) = files::delete::release(context, released, &format!("{}/release", continued.writes)).await {
+        tracing::warn!(artifact = %identifier, %error, "Continue Artifact: Release Its Previous File");
+    }
+    Ok(continued)
 }
 
 /// Closes Every Growing Artifact an Ending Execution Left Open With Its Durable Bytes, So Sealing Never Waits on One.
@@ -303,9 +344,78 @@ fn growing_state(artifact: &ArtifactMetadata) -> bool {
     artifact.state == ArtifactState::Growing as i32
 }
 
-// Adds the Complete Record That Supersedes the Growing One.
+// Starts an Upload and Adds the Growing Record Naming It.
+async fn open(
+    context: &Context, scope: ArtifactScope, filename: &str, content_type: &str, request_id: String, writes: String,
+) -> Result<GrowingArtifact> {
+    let execution = scope.execution_id.clone().ok_or_else(|| Error::Invalid("Open Artifact: Select Its Execution".into()))?;
+    let mut request = ArtifactsCreateRequest {
+        file: None,
+        scope: Some(scope),
+        filename: filename.into(),
+        content_type: content_type.into(),
+        request_id,
+        metadata: None,
+    };
+    let owner = owner(context, &mut request)?;
+    let _guard = context.administration.lock().await;
+    crate::host::evidence::require_open(context, None, Some(&execution), "Open Artifact").await?;
+    let (upload, chunk_bytes) = start(context, &owner, content_type, &writes).await?;
+    let artifact = ArtifactMetadata {
+        artifact_id: artifact_identifier(&owner, &request.request_id),
+        upload_id: upload.id.clone(),
+        scope: request.scope.clone(),
+        filename: request.filename.clone(),
+        content_type: Some(request.content_type.clone()),
+        size_bytes: 0,
+        sha256: String::new(),
+        state: ArtifactState::Growing as i32,
+        created_at: Some(crate::host::projection::timestamp(context.host.now_ns())),
+    };
+    let stored = StoredArtifact {
+        request: Some(request.clone()),
+        artifact: Some(artifact.clone()),
+        upload: Some(upload.clone()),
+    };
+    let key = record_key(&artifact.artifact_id, 0);
+    commit(context, &key, owner, None, None, &stored, &format!("{writes}/record")).await?;
+    Ok(GrowingArtifact {
+        context: context.clone(),
+        request,
+        artifact,
+        upload,
+        writes,
+        chunk_bytes,
+        digest: Sha256::new(),
+        length: 0,
+        renewed: Instant::now(),
+        renewals: 0,
+    })
+}
+
+// Starts an Unpublished Upload in the Owner's Scope, Returning It and Its Chunk Size.
+async fn start(context: &Context, owner: &Identifier, content_type: &str, writes: &str) -> Result<(Upload, usize)> {
+    let created = uploads::create::derived(
+        context,
+        UploadsCreateRequest {
+            metadata: Some(FileMetadata {
+                id: String::new(),
+                scope: Some(owner.to_string()),
+                media_type: content_type.into(),
+                expected_length: None,
+                expected_sha256: None,
+            }),
+            request_id: format!("{writes}/create"),
+        },
+    )
+    .await?;
+    let upload = created.upload.ok_or_else(|| Error::Precondition("Open Artifact: Return Its Live Upload".into()))?;
+    Ok((upload, usize::try_from(created.chunk_bytes).unwrap_or(usize::MAX).max(1)))
+}
+
+// Records the Complete Version That Supersedes the Growing One.
 async fn complete(
-    context: &Context, request: ArtifactsCreateRequest, artifact: ArtifactMetadata, file: FileReference,
+    context: &Context, request: ArtifactsCreateRequest, artifact: ArtifactMetadata, file: FileReference, record_id: &str,
 ) -> Result<ArtifactMetadata> {
     let scope = request.scope.as_ref().ok_or_else(|| Error::Precondition("Close Artifact: Restore Its Scope".into()))?;
     let owner = artifact_scope(scope)?;
@@ -315,7 +425,6 @@ async fn complete(
         state: ArtifactState::Complete as i32,
         ..artifact
     };
-    let record = format!("{}/close", request.request_id);
     let stored = StoredArtifact {
         request: Some(ArtifactsCreateRequest { file: Some(file), ..request }),
         artifact: Some(artifact.clone()),
@@ -323,7 +432,7 @@ async fn complete(
     };
     {
         let _guard = context.administration.lock().await;
-        commit(context, &record_key(&artifact.artifact_id, 1), owner, None, &stored, &record).await?;
+        record(context, &record_key(&artifact.artifact_id, 1), owner, &stored, record_id).await?;
     }
     Ok(artifact)
 }
@@ -375,7 +484,7 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
             }
         }
     };
-    complete(context, request, artifact, file).await
+    complete(context, request, artifact, file, &format!("{attempt}/close")).await
 }
 
 // Hashes the First `length` Durable Bytes of a Live Upload.

@@ -67,17 +67,22 @@ pub async fn read<T: StoredObject>(
     .await?;
     let Some(value) = response.value else { return Ok(None) };
     let value = persisted::catalog().decode::<T>(&value, bytes).map_err(|source| invalid("Read Lifecycle", source))?;
-    if response.revision.len() > bytes.get() {
-        return Err(Error::Bound("Read Lifecycle: Keep the Native Revision Within the Message Bound".into()));
-    }
-    let revision = Position::decode(response.revision.as_slice())?;
-    if revision.sequence == 0 || revision.encode_to_vec() != response.revision {
-        return Err(Error::Precondition("Read Lifecycle: Return Its Original Nonzero Object Revision".into()));
-    }
-    let revision: StorageCursor = revision.try_into().map_err(|source| invalid("Read Lifecycle", source))?;
-    let revision = ObjectVersionToken::new(revision);
+    let revision = token(&response.revision, bytes)?;
     let at = response.resolved_at.ok_or_else(|| Error::Precondition("Read Lifecycle: Return Its Issued Cut".into()))?;
     Ok(Some(Version { value, revision, at }))
+}
+
+/// The Version Token a Native Object Revision Names, So a Mutation Can Expect It.
+pub(crate) fn token(revision: &[u8], bytes: NonZeroUsize) -> Result<ObjectVersionToken> {
+    if revision.len() > bytes.get() {
+        return Err(Error::Bound("Read Lifecycle: Keep the Native Revision Within the Message Bound".into()));
+    }
+    let position = Position::decode(revision)?;
+    if position.sequence == 0 || position.encode_to_vec() != revision {
+        return Err(Error::Precondition("Read Lifecycle: Return Its Original Nonzero Object Revision".into()));
+    }
+    let position: StorageCursor = position.try_into().map_err(|source| invalid("Read Lifecycle", source))?;
+    Ok(ObjectVersionToken::new(position))
 }
 
 pub(super) fn encode<T: StoredObject>(value: &T, bytes: NonZeroUsize) -> Result<ObjectValue> {
