@@ -246,6 +246,7 @@ jobs:
     steps:
     - run: echo "Closed Review Cancels Earlier Validation Through Workflow Concurrency"
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Each dev Commit Gets Its Own Run: Queued dev Runs Waited Behind Each Other, and a Superseded Pending Run Left Its Commit Without CI.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !(github.event.action == 'closed' && github.event.pull_request.merged && startsWith(github.head_ref,
     'release/v')) }}
