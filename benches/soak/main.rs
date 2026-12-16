@@ -12,13 +12,19 @@
 //
 // cargo run --profile bench -p dokime-benches --bin soak -- --duration 4h
 //
+// While it runs, every plot stays watched and the sidebar is read as the desktop does. The run fails, in summary.json and its exit
+// code, on lost samples, lost log bytes, an execution failure, a sidebar timeout or reads that slow with run age. --quick is the
+// early warning: 20 minutes with 5 s log rotation, meant for a debug build.
+//
 // Writes samples.csv as it runs, then summary.json and report.html, under target/soak/<start> unless --output is given.
 
 /* === Modules === */
 
+mod load;
 mod probe;
 mod report;
 mod sync;
+mod verdict;
 
 /* === Re-Exports === */
 
@@ -46,21 +52,22 @@ use tonic::transport::{Channel, Endpoint};
 // Local Imports
 use dokime::{EvidenceScope, RecordScope, Value, record_scope};
 use dokime_client_internal::{
-    Client, ClientSettings, DocumentScope, DocumentsGetOptions, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState,
-    PluginsWatchOptions, RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions,
-    SelectionPlan, SelectionValues, StatusLogsListOptions,
+    Client, ClientSettings, DocumentScope, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState, PluginsWatchOptions,
+    RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions, SelectionPlan,
+    SelectionValues, StatusLogsListOptions, execution_outcome,
 };
 use dokime_operations::host::documents::plot;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest};
 use dokime_protocol::host::report_subject;
 use dokime_protocol::model::card::Body;
-use dokime_protocol::model::{origin, value};
+use dokime_protocol::model::{Termination, origin, value};
 use dokime_runtime::{CredentialNamespace, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess, process};
 use dokime_test_support::credentials::CredentialStore;
 use harmos_protocol::host::PluginState;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 use harmos_protocol::model::{PageRequest, StorageTransferSettings};
+use load::Recorder;
 use plugin_obc::suites::soak;
 use probe::Footprint;
 
@@ -69,6 +76,11 @@ use probe::Footprint;
 /// The Desktop's Live Plot Window and Point Budget.
 const WINDOW_S: f64 = 300.0;
 const POINTS: u64 = 2000;
+/// The Desktop's Client Read Timeout, `read_timeout` in crates/dokime-gui/src-tauri/src/connection/host.rs `desktop_settings`.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// The Soak Plugin's Declared Rates: Each Telemetry Channel Every 1 ms, Distance Every 100 ms.
+const TELEMETRY_HZ: f64 = 1000.0;
+const DISTANCE_HZ: f64 = 10.0;
 /// The Local Fabric Stand-In Every Soak Syncs To Unless Told Otherwise.
 const FABRIC: &str = "http://localhost:7443";
 /// The Longest a Sealed Execution May Take to Reach the Shared Store.
@@ -159,6 +171,11 @@ impl Options {
             fabric: Some(FABRIC.into()),
             fabric_plugin: binaries.join(format!("plugin-fabric{EXE_SUFFIX}")),
         };
+        // --quick Sets Early-Warning Defaults That Explicit Flags Still Override.
+        if env::args().any(|argument| argument == "--quick") {
+            options.duration = Duration::from_secs(20 * 60);
+            options.rotate_s = 5.0;
+        }
         let mut arguments = env::args().skip(1);
         while let Some(argument) = arguments.next() {
             let mut value = || arguments.next().ok_or_else(|| format!("Soak: Supply a Value for {argument}"));
@@ -173,6 +190,7 @@ impl Options {
                 "--fabric" => options.fabric = Some(value()?),
                 "--fabric-plugin" => options.fabric_plugin = PathBuf::from(value()?),
                 "--no-sync" => options.fabric = None,
+                "--quick" => {}
                 _ => return Err(format!("Soak: Unknown Argument {argument}").into()),
             }
         }
@@ -227,10 +245,15 @@ impl Host {
 
 fn main() -> Result<()> {
     let options = Options::parse()?;
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(soak(options))
+    let passed = tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(soak(options))?;
+    if !passed {
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
-async fn soak(options: Options) -> Result<()> {
+/// Soak, Report and Say Whether the Run Passed.
+async fn soak(options: Options) -> Result<bool> {
     let storage = options.output.join("storage");
     let device = soak::logs();
     fs::create_dir_all(&storage)?;
@@ -284,6 +307,9 @@ async fn soak(options: Options) -> Result<()> {
     let mut ended_early = None;
     let started = Instant::now();
     let mut snapshots = SnapshotsClient::new(channel.clone()).max_decoding_message_size(placement.message_bytes.get());
+    // The Desktop's Live Page Reads Beside the Probes for the Whole Run, Until the Execution Seals
+    let recorder = Recorder::new(started);
+    let load = load::start(&client, &snapshots, &scope, &live, &recorder);
     loop {
         let sample = Sample {
             elapsed_s: started.elapsed().as_secs_f64(),
@@ -315,6 +341,7 @@ async fn soak(options: Options) -> Result<()> {
         // A Run That Ended on Its Own (a Failed Step) Is Finalized at Once, So Its Summary Says Why
         if let Some(state) = ended(&client, &execution).await {
             println!("Soak | {:>6.0} s | The Execution Ended Before Stop (State {state})", started.elapsed().as_secs_f64());
+            recorder.fail("Execution Failure", format!("The Execution Ended Before Stop (State {state})"));
             ended_early = Some(state);
             break;
         }
@@ -328,21 +355,27 @@ async fn soak(options: Options) -> Result<()> {
     }
 
     // Stop as an Operator Would, Then Time Each Phase Until the Report Is Frozen
+    let run_s = started.elapsed().as_secs_f64();
     let stopping = Instant::now();
     let stop_s = match ended_early {
         Some(_) => None,
         None => {
             println!("Soak | Stopping {execution}");
-            client.executions.stop(execution.clone()).await?;
+            if let Err(error) = client.executions.stop(execution.clone()).await {
+                recorder.fail("Execution Failure", format!("Stop: {error}"));
+            }
             let stop_s = stopping.elapsed().as_secs_f64();
             println!("Soak | Stop Answered in {stop_s:.3} s");
             Some(stop_s)
         }
     };
+    let mut last_detail = None;
     let (mut closed_s, mut sealed_s, mut report_s, mut last, mut poll_failures) = (None, None, None, (-1, -1), 0u64);
     // A Slow or Failed Poll Is Counted and Retried; Only the Seal Guard Ends Finalization Early
     loop {
-        let detail = match client.executions.get(execution.clone()).await.map(|response| response.execution) {
+        let read = time::timeout(READ_TIMEOUT, client.executions.get(execution.clone())).await;
+        let read = read.map_err(|_| format!("Exceeded {READ_TIMEOUT:?}").into()).and_then(|read| read.map_err(Box::<dyn Error>::from));
+        let detail = match read.map(|response| response.execution) {
             Ok(Some(detail)) => detail,
             failed => {
                 poll_failures += 1;
@@ -350,6 +383,7 @@ async fn soak(options: Options) -> Result<()> {
                 println!("Soak | {:>8.3} s After Stop | Poll Failed: {reason}", stopping.elapsed().as_secs_f64());
                 if stopping.elapsed() > SEAL_GUARD {
                     println!("Soak | The Execution Did Not Seal Within {SEAL_GUARD:?}");
+                    recorder.fail("Execution Failure", format!("Not Sealed Within {SEAL_GUARD:?}"));
                     break;
                 }
                 time::sleep(POLL).await;
@@ -358,6 +392,7 @@ async fn soak(options: Options) -> Result<()> {
         };
         let state = detail.summary.as_ref().map(|summary| summary.state).unwrap_or_default();
         let report = detail.report.as_ref().map(|report| report.state).unwrap_or_default();
+        last_detail = Some(detail);
         let at = Some(stopping.elapsed().as_secs_f64());
         if last != (state, report) {
             last = (state, report);
@@ -376,6 +411,7 @@ async fn soak(options: Options) -> Result<()> {
         match sealed_s {
             None if stopping.elapsed() > SEAL_GUARD => {
                 println!("Soak | The Execution Did Not Seal Within {SEAL_GUARD:?}");
+                recorder.fail("Execution Failure", format!("Not Sealed Within {SEAL_GUARD:?}"));
                 break;
             }
             Some(sealed) if stopping.elapsed().as_secs_f64() - sealed > options.freeze_wait.as_secs_f64() => break,
@@ -383,6 +419,8 @@ async fn soak(options: Options) -> Result<()> {
         }
         time::sleep(POLL).await;
     }
+    // The Desktop Closes Its Page Once the Run Is Sealed
+    drop(load);
     // The Sealed Execution Reaches the Shared Store on a Later Sync Round
     let mut shared_s = None;
     if fabric.is_some() && sealed_s.is_some() {
@@ -436,6 +474,25 @@ async fn soak(options: Options) -> Result<()> {
     fs::write(output.join("host-logs.txt"), logs(&client).await.unwrap_or_else(|error| format!("Read Host Logs: {error}\n")))?;
     println!("Soak | Reading the Sealed Run");
     let sealed = read(&client, &mut snapshots, &scope, &live, &all, &telemetry, distance).await?;
+    // Every Device Log's Stored Bytes Against Its Source File, Once Capture Has Settled
+    let stored = load::timed(&recorder, "Artifacts/List", "Artifact Read", load::artifacts(&client, &execution)).await.unwrap_or_default();
+    let artifacts = verdict::artifacts(&recorder, &device, &stored);
+    // Stored Samples per Second Over the Execution's Own Span
+    let span_s = last_detail
+        .as_ref()
+        .and_then(|detail| Some(seconds(detail.finished_at.as_ref()?) - seconds(detail.started_at.as_ref()?)))
+        .filter(|span| *span > 0.0)
+        .unwrap_or(run_s);
+    let rates = json!({
+        telemetry.as_str(): verdict::rate(&recorder, &telemetry, sealed.telemetry_rows, span_s, TELEMETRY_HZ),
+        distance: verdict::rate(&recorder, distance, sealed.distance_rows, span_s, DISTANCE_HZ),
+    });
+    if let Some(execution_outcome::Attribution::NotEvaluated(outcome)) =
+        last_detail.as_ref().and_then(|detail| detail.outcome.as_ref()).and_then(|outcome| outcome.attribution.as_ref())
+        && outcome.termination == Termination::Failed as i32
+    {
+        recorder.fail("Execution Failure", format!("Outcome: {}", outcome.reason));
+    }
     let after = (probe::footprint(host.pid()).unwrap_or_default(), probe::footprint(plugin.id()).unwrap_or_default());
     drop(snapshots);
     drop(client);
@@ -447,6 +504,8 @@ async fn soak(options: Options) -> Result<()> {
         Some(error) => println!("Soak | Host Close Failed After {shutdown_s:.3} s: {error}; Restarting"),
         None => println!("Soak | Host Closed in {shutdown_s:.3} s; Restarting"),
     }
+    // Gaps and Failures Are Evidence, Read From the Closed Root Before the Restart Reopens It
+    let loss = verdict::evidence(&recorder, &storage, &execution);
     // Reopen the Sealed Root as the Desktop Does After a Restart; a Failed Reopen Is Reported, Not Fatal
     let reopening = Instant::now();
     let reopened = async {
@@ -473,7 +532,9 @@ async fn soak(options: Options) -> Result<()> {
         println!("Soak | Restart Failed: {error}");
         json!({ "error": error.to_string() })
     });
-    plugin.close().await?;
+    if let Err(error) = plugin.close().await {
+        println!("Soak | Plugin Close Failed: {error}");
+    }
     if let Some(mut fabric) = fabric {
         fabric.close().await?;
     }
@@ -489,7 +550,10 @@ async fn soak(options: Options) -> Result<()> {
     }
 
     let (storage_bytes, storage_files) = probe::tree(&storage);
+    let growth = verdict::growth(&recorder, run_s);
+    let verdict = verdict::summary(&recorder.take());
     let summary = json!({
+        "verdict": verdict,
         "duration_s": started.elapsed().as_secs_f64() - stopping.elapsed().as_secs_f64(),
         "interval_s": options.interval.as_secs_f64(),
         "channels": soak::CHANNELS,
@@ -526,6 +590,10 @@ async fn soak(options: Options) -> Result<()> {
             "failure": synced.failure,
             "failed_samples": samples.iter().filter(|sample| sample.sync_failed).count(),
         })),
+        "loss": loss,
+        "rates": rates,
+        "artifacts": artifacts,
+        "growth": growth,
         "storage": {
             "bytes": storage_bytes,
             "files": storage_files,
@@ -538,12 +606,21 @@ async fn soak(options: Options) -> Result<()> {
     fs::write(output.join("report.html"), report::html(&columns, &samples, &summary))?;
     println!("Soak | Report {}", output.join("report.html").display());
     drop(credentials);
-    Ok(())
+    for failure in verdict["failures"].as_array().into_iter().flatten() {
+        println!("Soak | Failed: {} x{}: {}", failure["reason"], failure["count"], failure["detail"]);
+    }
+    let passed = verdict["passed"].as_bool().unwrap_or_default();
+    println!("Soak | {}", if passed { "Passed" } else { "Failed" });
+    Ok(passed)
+}
+
+fn seconds(timestamp: &prost_types::Timestamp) -> f64 {
+    timestamp.seconds as f64 + f64::from(timestamp.nanos) / 1e9
 }
 
 /// The Execution's State Once It Has Closed; a Failed Read Counts as Still Running.
 async fn ended(client: &Client, execution: &str) -> Option<i32> {
-    let detail = client.executions.get(execution.to_owned()).await.ok()?.execution?;
+    let detail = time::timeout(READ_TIMEOUT, client.executions.get(execution.to_owned())).await.ok()?.ok()?.execution?;
     let state = detail.summary?.state;
     (state >= ExecutionState::Closed as i32).then_some(state)
 }
@@ -600,19 +677,7 @@ async fn read(
     let (records_ms, connection_records) = timed("List Connection Records", records(soak::CONNECTION.into())).await;
     let log_matches = records(soak::LOG_MATCHES.into()).await.unwrap_or_default();
     let (execution_ms, _) = timed("Read Execution", async { Ok(client.executions.get(execution.to_owned()).await?) }).await;
-    let (document_ms, document_frames) = timed("Read Document", async {
-        let (mut frames, mut options) = (0, DocumentsGetOptions::default());
-        loop {
-            let page = client.documents.get_with(document.clone(), "", options.clone()).await?;
-            frames += page.frames.len() as u64;
-            if page.next_page_token.is_empty() {
-                return Ok(frames);
-            }
-            options.page_token = Some(page.next_page_token);
-            options.at = page.resolved_at;
-        }
-    })
-    .await;
+    let (document_ms, document_frames) = timed("Read Document", load::document(client, document)).await;
     let (steps_ms, _) = timed("Read Steps", async { Ok(client.executions.steps(execution.to_owned()).await?) }).await;
     let synced = sync::status(client).await.unwrap_or_default();
     let health_events =
@@ -676,10 +741,10 @@ async fn logs(client: &Client) -> Result<String> {
     }
 }
 
-/// A Read's Latency, or NaN When It Fails: a Slow or Failed Read Is a Finding, Never the End of the Run.
+/// A Read's Latency, or NaN When It Fails or Outlasts the Desktop's Timeout: a Slow or Failed Read Is a Finding, Never the End of the Run.
 async fn timed<T>(label: &str, future: impl Future<Output = Result<T>>) -> (f64, Option<T>) {
     let started = Instant::now();
-    match future.await {
+    match time::timeout(READ_TIMEOUT, future).await.unwrap_or_else(|_| Err(format!("Exceeded {READ_TIMEOUT:?}").into())) {
         Ok(value) => (started.elapsed().as_secs_f64() * 1000.0, Some(value)),
         Err(error) => {
             println!("Soak | {label} Failed After {:.1} s: {error}", started.elapsed().as_secs_f64());

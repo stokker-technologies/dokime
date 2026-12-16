@@ -50,10 +50,12 @@ pub const ID: &str = "dokime.host.v1.files.Uploads/Create";
 pub async fn handle(context: &Context, mut request: UploadsCreateRequest) -> Result<UploadsCreateResponse> {
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         let _guard = context.administration.lock().await;
-        if request.metadata.as_ref().is_some_and(|metadata| {
-            ["view/", "temporary-evidence/", "prepared-report/"].iter().any(|prefix| metadata.id.starts_with(prefix))
-        }) {
-            return Err(Error::Invalid("Upload File: Choose an Evidence File ID Outside Reserved View, Archive and Report Names".into()));
+        if request
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| ["temporary-evidence/", "prepared-report/"].iter().any(|prefix| metadata.id.starts_with(prefix)))
+        {
+            return Err(Error::Invalid("Upload File: Choose an Evidence File ID Outside Reserved Archive and Report Names".into()));
         }
         let selected = request.metadata.as_ref().and_then(|metadata| metadata.scope.as_deref());
         let scope = scope(&context.host.identity().backend_id, context.caller.as_ref().map(|caller| caller.execution.as_str()), selected)?;

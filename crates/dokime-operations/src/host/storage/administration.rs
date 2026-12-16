@@ -34,7 +34,7 @@ use uuid::Uuid;
 use crate::host::Context;
 use crate::host::files::transfer;
 use crate::{Error, Result};
-use dokime_storage::persisted::{Administration, Entry, catalog};
+use dokime_storage::persisted::{Administration, catalog};
 
 /* === Constants === */
 
@@ -59,12 +59,9 @@ pub struct Snapshot {
 /* === Public Functions === */
 
 pub async fn read(context: &Context, key: &str, initial: &[u8], at: Option<ReadCut>) -> Result<Snapshot> {
-    read_in::<Administration>(context, key, initial, at).await
-}
-pub(crate) async fn read_in<O: Entry>(context: &Context, key: &str, initial: &[u8], at: Option<ReadCut>) -> Result<Snapshot> {
-    let (value, revision, resolved_at) = get_object::<O>(context, key, at).await?;
+    let (value, revision, resolved_at) = get_object::<Administration>(context, key, at).await?;
     Ok(Snapshot {
-        payload: value.map_or_else(|| initial.to_vec(), Entry::into_payload),
+        payload: value.map_or_else(|| initial.to_vec(), |value| value.payload),
         revision,
         resolved_at,
     })
@@ -90,15 +87,11 @@ pub(crate) async fn get_object<O: StoredObject>(
 pub async fn replace(
     context: &Context, key: &str, scope: Identifier, expected: Vec<u8>, request_id: &str, payload: Vec<u8>,
 ) -> Result<(Snapshot, Receipt)> {
-    replace_in::<Administration>(context, key, scope, expected, request_id, payload).await
-}
-pub(crate) async fn replace_in<O: Entry>(
-    context: &Context, key: &str, scope: Identifier, expected: Vec<u8>, request_id: &str, payload: Vec<u8>,
-) -> Result<(Snapshot, Receipt)> {
-    let (value, revision, receipt) = set_object(context, key, &O::new(key.into(), scope, payload), expected, request_id).await?;
+    let value = Administration { key: key.into(), scope, payload };
+    let (value, revision, receipt) = set_object(context, key, &value, expected, request_id).await?;
     Ok((
         Snapshot {
-            payload: value.into_payload(),
+            payload: value.payload,
             revision,
             resolved_at: None,
         },
@@ -136,10 +129,7 @@ pub(crate) async fn set_object<O: StoredObject>(
     }
 }
 pub async fn scan(context: &Context, prefix: &str, at: Option<ReadCut>) -> Result<(Vec<Administration>, Option<ReadCut>)> {
-    scan_in::<Administration>(context, prefix, at).await
-}
-pub async fn scan_in<O: Entry>(context: &Context, prefix: &str, at: Option<ReadCut>) -> Result<(Vec<O>, Option<ReadCut>)> {
-    let schema = ObjectDefinition::of::<O>().schema().map_err(|cause| invalid("List Administration", cause))?;
+    let schema = ObjectDefinition::of::<Administration>().schema().map_err(|cause| invalid("List Administration", cause))?;
     let mut at = at;
     let mut token = String::new();
     let mut entries = Vec::new();
@@ -193,11 +183,11 @@ pub async fn scan_in<O: Entry>(context: &Context, prefix: &str, at: Option<ReadC
                 if keys.is_null(index) || scopes.is_null(index) || values.is_null(index) {
                     return Err(Error::Precondition("List Administration: Restore Its Complete Object".into()));
                 }
-                entries.push(O::new(
-                    keys.value(index).into(),
-                    Identifier::new(scopes.value(index)).map_err(|cause| invalid("List Administration", cause))?,
-                    values.value(index).to_vec(),
-                ));
+                entries.push(Administration {
+                    key: keys.value(index).into(),
+                    scope: Identifier::new(scopes.value(index)).map_err(|cause| invalid("List Administration", cause))?,
+                    payload: values.value(index).to_vec(),
+                });
             }
         }
         token = response.next_page_token;
@@ -205,33 +195,27 @@ pub async fn scan_in<O: Entry>(context: &Context, prefix: &str, at: Option<ReadC
             break;
         }
     }
-    entries.sort_by(|left, right| left.key().cmp(right.key()));
+    entries.sort_by(|left, right| left.key.cmp(&right.key));
     Ok((entries, at))
 }
 pub async fn message<T: Message + Default>(context: &Context, key: &str) -> Result<(T, Vec<u8>)> {
-    message_in::<Administration, T>(context, key).await
-}
-pub async fn message_in<O: Entry, T: Message + Default>(context: &Context, key: &str) -> Result<(T, Vec<u8>)> {
     let initial = T::default().encode_to_vec();
-    let snapshot = read_in::<O>(context, key, &initial, None).await?;
+    let snapshot = read(context, key, &initial, None).await?;
     Ok((T::decode(snapshot.payload.as_slice())?, snapshot.revision))
 }
 
 /// Retain an Immutable Product Value, Returning the First Published Value on a Race.
 pub async fn retain<T: Message + Default>(context: &Context, key: &str, scope: Identifier, value: &T) -> Result<T> {
-    retain_in::<Administration, T>(context, key, scope, value).await
-}
-pub async fn retain_in<O: Entry, T: Message + Default>(context: &Context, key: &str, scope: Identifier, value: &T) -> Result<T> {
-    let (saved, revision) = message_in::<O, T>(context, key).await?;
+    let (saved, revision) = message::<T>(context, key).await?;
     if !revision.is_empty() {
         return Ok(saved);
     }
     let request_id = Uuid::now_v7().to_string();
     let payload = value.encode_to_vec();
-    match replace_in::<O>(context, key, scope, Vec::new(), &request_id, payload).await {
+    match replace(context, key, scope, Vec::new(), &request_id, payload).await {
         Ok((saved, _)) => Ok(T::decode(saved.payload.as_slice())?),
         Err(Error::Conflict(_)) => {
-            let (saved, revision) = message_in::<O, T>(context, key).await?;
+            let (saved, revision) = message::<T>(context, key).await?;
             if revision.is_empty() {
                 return Err(Error::Precondition(format!("Retain {key}: Restore Its Published Value")));
             }

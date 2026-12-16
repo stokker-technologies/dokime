@@ -32,7 +32,6 @@ use prost_reflect::DescriptorPool;
 use prost_reflect::Kind;
 use sha2::{Digest, Sha256};
 use tokio::task::JoinSet;
-use tracing::Instrument;
 use tracing::dispatcher;
 
 // Local Imports
@@ -109,7 +108,7 @@ struct PlotRead<'a> {
 
 /* === Public Functions === */
 
-/// Serve One Page. A Reply That Fits One Page Retains No View, So Live Refreshes Never Grow Storage: Only a Reply
+/// Serve One Page. A Reply That Fits One Page Holds No View, So Live Refreshes Never Evict Paged Reads: Only a Reply
 /// Spanning Pages Is Continued, and Any Other Cut Asks a Later `at` Read to Resynchronize.
 #[tracing::instrument(name = "plot.operation", skip_all)]
 pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<SnapshotsListResponse> {
@@ -150,7 +149,7 @@ pub async fn handle(context: &Context, request: SnapshotsListRequest) -> Result<
         if let Some(view) = view
             && !next_page_token.is_empty()
         {
-            view.retain(context).instrument(tracing::debug_span!("plot.retain")).await?;
+            view.retain(context);
         }
         host::bounded_reply(
             context,

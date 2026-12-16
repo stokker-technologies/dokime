@@ -7,7 +7,7 @@
  * ***
  */
 
-// Live Plot Pages Retain Views Only When a Later Read Needs Them
+// Live Plot Pages Hold Views Only When a Later Read Needs Them
 
 /* === Modules === */
 
@@ -16,14 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{
-    error,
-    num::NonZeroUsize,
-    ops::RangeInclusive,
-    path::Path,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{error, num::NonZeroUsize, ops::RangeInclusive, sync::Arc, time::Duration};
 
 // Third Party Imports
 use harmos_protocol::model::{Declarations, PageRequest, StreamDeclaration};
@@ -149,16 +142,6 @@ fn plots(prefix: &str, count: usize) -> Vec<PlotRequest> {
         .collect()
 }
 
-/// Retained View Files in the Storage Root, Not Counting Those a Retirement Deleted.
-fn views(root: &Path) -> Result<i64, Box<dyn error::Error>> {
-    let database = rusqlite::Connection::open(root.join("storage.sqlite3"))?;
-    Ok(database.query_row(
-        "SELECT COUNT(*) FROM storage_files WHERE id LIKE 'view/%' AND id NOT IN (SELECT id FROM deleted_files)",
-        [],
-        |row| row.get(0),
-    )?)
-}
-
 /* === Tests === */
 
 #[test]
@@ -197,7 +180,6 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         host.store.create(&execution())?;
         host.store.open_streams("execution", &["signal".into()])?;
         host.store.append_samples("execution", &samples(1..=10)).await?;
-        let base = views(root.path())?;
 
         // Watch Pages That Fit One Page Retain No View, Opening or Refreshing
         let request = SnapshotsWatchRequest {
@@ -211,7 +193,6 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         drop(frames);
         assert!(opening.opening && !refreshed.opening);
         assert_eq!((opening.updates.len(), refreshed.updates.len()), (1, 1));
-        assert_eq!(views(root.path())? - base, 0);
 
         // A Later Read at Their Cut Asks to Resynchronize
         let request = SnapshotsListRequest {
@@ -233,7 +214,6 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         drop(frames);
         assert_eq!((first.updates.len(), second.updates.len()), (PAGE_ITEMS, 1));
         assert_eq!(first.resolved_at, second.resolved_at);
-        assert_eq!(views(root.path())? - base, 1);
 
         // A List That Fits One Page Retains No View Either, So Its Cut Asks to Resynchronize
         let request = SnapshotsListRequest {
@@ -242,7 +222,6 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
             page: None,
         };
         let single = list::handle(&context, request).await?;
-        assert_eq!(views(root.path())? - base, 1);
         let request = SnapshotsListRequest {
             requests: plots("listed", 1),
             at: single.resolved_at.clone(),
@@ -259,7 +238,7 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
         };
         let first = list::handle(&context, request).await?;
         assert_eq!(first.envelopes.len(), PAGE_ITEMS);
-        let request = SnapshotsListRequest {
+        let continued = SnapshotsListRequest {
             requests: plots("paged", 3),
             at: first.resolved_at.clone(),
             page: Some(PageRequest {
@@ -267,13 +246,12 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
                 ..Default::default()
             }),
         };
-        let second = list::handle(&context, request).await?;
+        let second = list::handle(&context, continued.clone()).await?;
         assert_eq!(second.envelopes.iter().map(|envelope| envelope.plot_id.as_str()).collect::<Vec<_>>(), ["paged.2"]);
         assert!(second.next_page_token.is_empty());
         assert_eq!(second.resolved_at, first.resolved_at);
-        assert_eq!(views(root.path())? - base, 2);
 
-        // Retained Views Stay Bounded However Many Paged Reads Retain One
+        // Held Views Stay Bounded: Enough Newer Paged Reads Forget the Least Recently Used
         for round in 0..RETAINED_VIEWS {
             let request = SnapshotsListRequest {
                 requests: plots(&format!("rotated{round}"), 3),
@@ -282,11 +260,8 @@ fn live_plot_pages_retain_views_only_when_a_later_read_needs_them() -> Result<()
             };
             assert!(!list::handle(&context, request).await?.next_page_token.is_empty());
         }
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while views(root.path())? - base > RETAINED_VIEWS as i64 {
-            assert!(Instant::now() < deadline, "Retire the Oldest Retained Views");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        let forgotten = list::handle(&context, continued).await;
+        assert!(matches!(forgotten, Err(Error::Precondition(_))), "{forgotten:?}");
 
         // Stop the Host
         host.shutdown().await?;

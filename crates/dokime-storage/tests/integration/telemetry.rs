@@ -830,6 +830,63 @@ async fn live_statistics_equal_one_pass_over_the_same_rows() -> Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn whole_run_plots_keep_every_bin_across_many_chunks() -> Result<()> {
+    // Save Forty-Four Hours of One Sample per Second in Closed Chunks of 4096 Rows and a Tail
+    let root = tempfile::tempdir()?;
+    let settings = StorageSettings {
+        flush_rows: NonZeroUsize::new(4096).unwrap(),
+        ..storage_defaults()
+    };
+    let (store, _attached) = Store::open_attached_with(root.path(), settings).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let rows = 160_000_usize;
+    let samples = (0..rows)
+        .map(|index| Sample {
+            stream: "readings".into(),
+            source_ns: index as i64 * 1_000_000_000,
+            sequence: index as u64,
+            row: Row {
+                value: ((index * 7919) % 1009) as u64,
+                label: String::new(),
+            }
+            .encode_to_vec(),
+            ..Default::default()
+        })
+        .collect::<Vec<_>>();
+    for batch in samples.chunks(20_000) {
+        store.append_samples("execution", batch).await?;
+        store.flush().await?;
+    }
+    let through = store.accepted_frontier("execution")?;
+    let pyramids: i64 =
+        Connection::open(root.path().join("storage.sqlite3"))?
+            .query_row("SELECT COUNT(DISTINCT chunk) FROM chunk_buckets", [], |row| row.get(0))?;
+    assert!(pyramids >= 8);
+
+    // A Whole-Run Plot at 2500 Bins Draws Each Bin's First, Extreme and Last Values, in Time Order
+    let window = NumericWindow {
+        bins: NonZeroUsize::new(2500).unwrap(),
+        ..numeric_at(through)
+    };
+    let (column, summary, count) = store.time_series_window(window)?;
+    assert_eq!((summary.count, count), (rows as u64, rows as u64));
+    let bins = store.numeric_bins(window)?;
+    assert_eq!(bins.len(), 2500);
+    assert_eq!(bins.iter().map(|bin| bin.count).sum::<u64>(), rows as u64);
+    // Exact Bins Draw 9855 Points; Only Values Hidden in a Grid Cell Spanning Two Bins Can Be Missed (9648 Drawn).
+    assert!((9600..=9855).contains(&column.y.len()), "{} points", column.y.len());
+    let times = column.x.iter().map(|x| match x.kind {
+        Some(value::Kind::Number(seconds)) => seconds,
+        _ => f64::NAN,
+    });
+    assert!(times.collect::<Vec<_>>().windows(2).all(|pair| pair[0] < pair[1]));
+    let values = column.y.iter().filter_map(|y| y.value).collect::<Vec<_>>();
+    assert_eq!((values.iter().copied().fold(f64::MAX, f64::min), values.iter().copied().fold(f64::MIN, f64::max)), (0.0, 1008.0));
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     #[derive(Clone, PartialEq, Message)]
     struct Reading {

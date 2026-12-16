@@ -210,14 +210,11 @@ impl Store {
     /// A Window's Moments, Exact Median and, When Asked, Display Bins or Value Histogram: the Field's Incremental
     /// Statistics When the Window Selects Every Value, Whose Median Waits for the Seal, Otherwise One Pass Over It.
     fn selected(&self, window: NumericWindow<'_>, bins: bool, histogram: bool) -> Result<Selected> {
-        if let Some(mut envelope) = self.envelope(window)? {
-            if bins {
-                envelope.fit(window.bins.get(), &mut || Ok(()))?;
-            }
+        if let Some(envelope) = self.envelope(window)? {
             return Ok(Selected {
                 moments: NumericSummary::of(envelope.totals())?,
                 median: self.sealed_ranks(window)?.map(|ranks| ranks.median),
-                bins: if bins { envelope.buckets().map(previews::bin).collect() } else { Vec::new() },
+                bins: if bins { self.display_bins(window, previews::bounds(&envelope))? } else { Vec::new() },
                 grid: if histogram { envelope.grid().cloned() } else { None },
             });
         }

@@ -69,6 +69,7 @@ tempfile = { workspace = true }
 # Parsing
 
 # Concurrency
+rayon = { workspace = true }
 
 # Async
 tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

@@ -323,13 +323,17 @@ fn settling_closes_an_artifact_storage_abandoned() -> Proof {
         tokio::time::pause();
         tokio::time::advance(growing::renewal_interval() * 4).await;
         tokio::time::resume();
-        assert!(artifact.append(b"lost\n").await.is_err());
+        let refused = artifact.append(b"lost\n").await.err().ok_or("Refuse the Abandoned Writer")?;
+        assert!(growing::writer_lost(&refused), "{refused}");
         drop(artifact);
 
-        // Settling Still Closes It, So It No Longer Blocks Export, and Records Where Its Bytes Stop
+        // The Listing Still Shows the Bytes Storage Retained
+        assert_eq!(listed(&host, "execution").await?[0].size_bytes, 5);
+
+        // Settling Closes It With Those Bytes, So It No Longer Blocks Export, and Records Where Its Bytes Stop
         growing::settle(&context, "execution").await?;
         let closed = listed(&host, "execution").await?;
-        assert_eq!(closed[0].state, ArtifactState::Complete as i32);
+        assert_eq!((closed[0].state, closed[0].size_bytes), (ArtifactState::Complete as i32, 5));
         let gaps = host
             .execution("execution")?
             .evidence
