@@ -148,7 +148,10 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
             at: request.at,
             page: request.page,
         };
-        let mut pacer = Pacer::start(context.host.store().storage_settings().previews.refresh_interval);
+        let storage = context.host.store().storage_settings();
+        let mut pacer = Pacer::start(storage.previews.refresh_interval);
+        // Data Lags a Plot by Up to a Write Flush and a Refresh Interval in Normal Operation; Only More Is Behind.
+        let slack = storage.previews.refresh_interval + storage.write_flush_interval;
         // Keep the Query State off the Watch's Inline Future and Poll Stack.
         let first = Box::pin(list::handle(context, selection.clone())).await?;
         let context = context.clone();
@@ -158,7 +161,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                 let mut page = first;
                 let mut opening = true;
                 let mut observed = BTreeMap::new();
-                // A Refresh Outlasting Its Interval Leaves the Plots Behind by Its Read Time, Reported With Its Page.
+                // A Refresh Outlasting the Normal Lag Leaves the Plots Behind by Its Read Time, Reported With Its Page.
                 let mut trailing = Duration::ZERO;
                 loop {
                     let cut = page.resolved_at.clone();
@@ -252,7 +255,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         }
                     };
                     let elapsed = query.elapsed();
-                    trailing = if elapsed > pacer.interval { elapsed } else { Duration::ZERO };
+                    trailing = if elapsed > slack { elapsed } else { Duration::ZERO };
                     if elapsed > pacer.interval {
                         tracing::info!(
                             plots = selection.requests.len(),

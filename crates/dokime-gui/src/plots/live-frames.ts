@@ -97,16 +97,17 @@ export function plotWaitingLabel(state: Pick<LivePlotState, "waitingSince" | "he
   return `Waiting for Data \u00b7 ${seconds} s`;
 }
 
-/** Below a Second Behind, a Plot Keeps Its Behind State This Long, So Alternating Slow and Quick Refreshes Never Flicker. */
+/** Once Refreshes Keep Up, a Plot Keeps Its Behind State This Long, So Alternating Slow and Quick Refreshes Never Flicker. */
 const BEHIND_HOLD_MS = 5_000;
 
 /**
  * How far a plot trails its sources after the watch reported `behindMs` at
- * `now`: a second or more shows at once; it clears only once refreshes kept
- * up for a while.
+ * `now`. The host reports only lag beyond a refresh interval and a write
+ * flush, so any report shows at once; it clears only once refreshes kept up
+ * for a while.
  */
 export function behindState(previous: LivePlotState["behind"], behindMs: number, now: number): LivePlotState["behind"] {
-  if (behindMs >= 1_000) return { seconds: Math.round(behindMs / 1_000), at: now };
+  if (behindMs > 0) return { seconds: Math.max(1, Math.round(behindMs / 1_000)), at: now };
   return previous && now - previous.at < BEHIND_HOLD_MS ? previous : null;
 }
 

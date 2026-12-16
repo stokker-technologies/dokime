@@ -150,7 +150,7 @@ test("Slow Refreshes Read as a Steady Behind State, Never a Failure", () => {
   const behind = applyBehind(opened, ["plot"], 3_200, 0);
   assert.equal(staleFrame(behind.plot)?.label, "Behind by 3 s");
   // A Quick Refresh Between Slow Ones Keeps the State, and a New Frame Keeps Saying How Far Behind It Is.
-  const steady = applyBehind(applyDocumentPlotMessages(behind, [frame("plot", 2, "replace")]), ["plot"], 200, 1_000);
+  const steady = applyBehind(applyDocumentPlotMessages(behind, [frame("plot", 2, "replace")]), ["plot"], 0, 1_000);
   assert.deepEqual([steady.plot.status, staleFrame(steady.plot)?.label], ["live", "Behind by 3 s"]);
   const caughtUp = applyBehind(steady, ["plot"], 0, 6_000);
   assert.equal(staleFrame(caughtUp.plot), null);
