@@ -107,24 +107,22 @@ class WorkflowTests(unittest.TestCase):
             temporary.cleanup()
 
     def test_sdk_operations_install_pinned_tools_before_selected_tasks(self) -> None:
-        for language, operation, expected in (
-            ("csharp", "sdk-check", ["install", "restore", "check"]),
-            ("cpp", "sdk-check", ["install", "check"]),
-            ("csharp", "sdk-test", ["install", "restore", "build", "test"]),
-            ("cpp", "sdk-test", ["install", "build", "test"]),
+        for language, expected in (
+            ("csharp", ["install", "restore", "check", "build", "test"]),
+            ("cpp", ["install", "check", "build", "test"]),
         ):
             with (
                 patch.object(workflow.subprocess, "run", return_value=Mock(returncode=0)) as command,
                 patch.object(Path, "glob", side_effect=lambda _: iter([Path("target/sdk-cpp/dokime-cpp-fixture.tar.gz")])),
             ):
-                self.assertEqual(workflow.main([operation, "--language", language]), 0)
+                self.assertEqual(workflow.main(["sdk", "--language", language]), 0)
             observed = [
                 call.args[0][3] if call.args[0][3] == "install" else next(part for part in call.args[0][6:] if not part.startswith("--"))
                 for call in command.call_args_list
             ]
             self.assertEqual(observed, expected)
-            if language == "csharp" and operation == "sdk-test":
-                self.assertIn("--skip-deps", command.call_args_list[2].args[0])
+            if language == "csharp":
+                self.assertIn("--skip-deps", command.call_args_list[3].args[0])
             for call in command.call_args_list:
                 self.assertIs(call.kwargs["stdout"], workflow.sys.stdout)
                 self.assertIs(call.kwargs["stderr"], workflow.sys.stderr)
@@ -132,19 +130,21 @@ class WorkflowTests(unittest.TestCase):
 
     def test_cpp_workflow_selects_profile_and_reports_the_failing_step(self) -> None:
         for profile, preset in (("dev", "tests"), ("release", "release")):
-            for failure_at in range(3):
+            for failure_at in range(4):
                 results = [Mock(returncode=0) for _ in range(failure_at)] + [Mock(returncode=7)]
                 with (
                     patch.object(workflow.subprocess, "run", side_effect=results) as command,
                     patch.object(workflow.sys, "stderr", new_callable=io.StringIO) as stderr,
                     patch.object(Path, "glob", side_effect=lambda _: iter([Path("target/sdk-cpp/dokime-cpp-fixture.tar.gz")])),
                 ):
-                    self.assertEqual(workflow.main(["sdk-test", "--language", "cpp", "--profile", profile]), 7)
+                    self.assertEqual(workflow.main(["sdk", "--language", "cpp", "--profile", profile]), 7)
                 self.assertEqual(command.call_count, failure_at + 1)
                 if failure_at:
                     arguments = command.call_args.args[0]
-                    expected = ["--", "--preset", preset, "--sdk-package", str(Path("target/sdk-cpp/dokime-cpp-fixture.tar.gz").resolve())]
-                    if failure_at == 2:
+                    expected = ["--", "--preset", preset]
+                    if failure_at > 1:
+                        expected += ["--sdk-package", str(Path("target/sdk-cpp/dokime-cpp-fixture.tar.gz").resolve())]
+                    if failure_at == 3:
                         expected.append("--verbose")
                     self.assertEqual(arguments[7:], expected)
                     self.assertIn(subprocess.list2cmdline(arguments), stderr.getvalue())
@@ -537,9 +537,9 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotEqual(rust["restore-keys"], crates["restore-keys"])
             tests = native.default_caches(root, environment | {"CI_CACHE_PROFILE": "test"})["sccache"]
             self.assertNotEqual(tests["restore-keys"], crates["restore-keys"])
+            # A New Commit Reuses the Snapshot of Its Dependency Set Instead of Writing Another.
             following = native.default_caches(root, environment | {"GITHUB_SHA": "b" * 40})["sccache"]
-            self.assertNotEqual(following["key"], crates["key"])
-            self.assertEqual(following["restore-keys"], crates["restore-keys"])
+            self.assertEqual(following, crates)
             rerun = native.default_caches(root, environment | {"GITHUB_RUN_ID": "200", "GITHUB_RUN_ATTEMPT": "2"})["sccache"]
             self.assertEqual(rerun, crates)
 

@@ -431,10 +431,9 @@ def default_caches(workspace: Path, environment: Mapping[str, str]) -> dict[str,
     }
     if environment.get("COMPILER_CACHE_BACKEND") == "disk":
         profile = environment.get("CI_CACHE_PROFILE") or environment.get("PROFILE", "dev")
-        # Retire Empty Snapshots and Refresh Changed Source Without Invalidating Compatible Entries.
+        # One Snapshot per Dependency Set: a Per-Commit Key Wrote 2 GB per Platform and Profile on Every dev Push and Exhausted the Cache Budget.
         prefix = f"ci-v7-sccache-{platform}-{profile}-" + environment["RUST_TOOLCHAIN"] + "-"
-        revision = environment.get("GITHUB_SHA", "local")
-        caches["sccache"] = {"path": ".cache/sccache/", "key": prefix + digest("Cargo.lock") + "-" + revision, "restore-keys": prefix}
+        caches["sccache"] = {"path": ".cache/sccache/", "key": prefix + digest("Cargo.lock"), "restore-keys": prefix}
     if environment.get("CI_BENCH") == "true":
         layer = environment.get("CI_BENCH_LAYER", "build")
         prefix = f"ci-v6-baselines-{platform}-{layer}-"

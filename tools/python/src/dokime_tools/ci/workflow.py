@@ -23,7 +23,7 @@ from pathlib import Path
 from .. import policy
 from ..process import spawn_flags
 from ..release import guard
-from . import bindings, mirror, nightly_freshness, nightly_report, release_mode, required, review, transport
+from . import bindings, cache_prune, mirror, nightly_freshness, nightly_report, release_mode, required, review, transport
 from .matrices import SDK_LANGUAGES, SDKS
 
 # Type Checking Imports
@@ -58,8 +58,8 @@ def main(arguments: list[str] | None = None) -> int:
             "send",
             "receive",
             "summary",
-            "sdk-check",
-            "sdk-test",
+            "prune-caches",
+            "sdk",
         ),
     )
     parser.add_argument("--profile", choices=("dev", "release"), default="release")
@@ -75,6 +75,8 @@ def main(arguments: list[str] | None = None) -> int:
     if operation == "receive":
         transport.receive()
         return 0
+    if operation == "prune-caches":
+        return cache_prune.run()
     if operation == "summary":
         destination = os.environ.get("GITHUB_STEP_SUMMARY")
         if destination:
@@ -83,7 +85,7 @@ def main(arguments: list[str] | None = None) -> int:
             previous = summary.read_text(encoding="utf-8") if summary.exists() else ""
             summary.write_text(previous + text, encoding="utf-8", newline="\n")
         return 0
-    if operation in {"sdk-check", "sdk-test"}:
+    if operation == "sdk":
         if options.language is None:
             parser.error("Select SDK: Add --language csharp or cpp")
         language = "C#" if options.language == "csharp" else "C++"
@@ -104,10 +106,11 @@ def main(arguments: list[str] | None = None) -> int:
                 flush=True,
             )
             return result.returncode
-        commands = ["check"] if operation == "sdk-check" else ["build", "test"]
+        # One Job Checks, Builds and Tests Each SDK, So Its Native Dependencies Restore Once and Tests Never Wait on Product Builds.
+        commands = ["check", "build", "test"]
         if options.language == "csharp":
-            # The Check Job Verifies Frozen Generation, so Tests Restore and Build Without Regenerating.
-            commands = ["restore", "check"] if operation == "sdk-check" else ["restore", "build", "test"]
+            # Check Verifies Frozen Generation, so the Build Skips Regenerating.
+            commands = ["restore", *commands]
         for command in commands:
             skip = ["--skip-deps"] if options.language == "csharp" and command == "build" else []
             invocation = ["mise", "-C", f"sdk/{options.language}", "run", "--output", "interleave", *skip, command]
@@ -115,7 +118,7 @@ def main(arguments: list[str] | None = None) -> int:
                 preset = "release" if options.profile == "release" else "tests"
                 invocation += ["--", "--preset", preset]
                 # Tests Compile Against a Downloaded SDK Package When One Is Present, Otherwise Against the Sources.
-                packages = sorted(Path("target/sdk-cpp").glob("dokime-cpp-*.tar.gz")) if operation == "sdk-test" else []
+                packages = sorted(Path("target/sdk-cpp").glob("dokime-cpp-*.tar.gz")) if command != "check" else []
                 if len(packages) > 1:
                     raise RuntimeError("Test C++ SDK: Keep One SDK Package in target/sdk-cpp")
                 if packages:
