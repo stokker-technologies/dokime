@@ -310,10 +310,11 @@ impl Session {
         let mut watch = self.execute("Plugins.Watch", self.client.plugins.watch_with(options)).await?;
         while entry.state != PluginState::Ready as i32 {
             if matches!(PluginState::try_from(entry.state), Ok(PluginState::Unavailable | PluginState::Stopped)) {
+                // Harmos Reports Every Failed Activation; a Stopped Entry Without One Was Turned Off.
                 let mut failure = entry.failure.unwrap_or_else(|| model::Failure {
-                    code: "plugin_stopped".into(),
-                    message: "The plugin stopped before reporting readiness.".into(),
-                    action: "Restart Plugin".into(),
+                    code: "plugin_disabled".into(),
+                    message: "The plugin was turned off before it finished starting.".into(),
+                    action: "Turn the plugin on, then install the bundle again".into(),
                     plugin: entry.name.clone(),
                     ..Default::default()
                 });
