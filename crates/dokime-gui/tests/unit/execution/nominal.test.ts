@@ -482,7 +482,10 @@ test("Prompt Queue", () => {
   );
 
   // An Answer That Took a Declared Action Shows the Action's Label, Not Its Identifier
-  const continued = { ...listed("p5", "Set Up the Bench", { action: "0", responded_at: "2026-10-13T08:07:00Z" }), actions: [{ id: "0", label: "Continue" }] };
+  const continued = {
+    ...listed("p5", "Set Up the Bench", { action: "0", responded_at: "2026-10-13T08:07:00Z" }),
+    actions: [{ id: "0", label: "Continue" }],
+  };
   assert.equal(answeredPromptRequests([continued as unknown as PromptRequest])[0].answer, "Continue");
 });
 
