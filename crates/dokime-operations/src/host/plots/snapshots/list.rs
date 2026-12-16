@@ -504,9 +504,13 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
     let (after, through) =
         store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
-    // An Open Execution's Time Series Fold Only the Rows Saved Since Their Live Series Last Read.
+    // An Open Execution's Fields Fold Only the Rows Saved Since Their Live Series Last Read.
     let live = cut.state == ExecutionState::Open;
-    let field_bounds = |stream: &str, field: &str| store.numeric_bounds(execution, stream, field, through);
+    let field_bounds =
+        |stream: &str, field: &str| match live.then(|| store.live_bounds(execution, stream, field, through)).transpose()?.flatten() {
+            Some(bounds) => Ok::<_, Error>(bounds),
+            None => Ok(store.numeric_bounds(execution, stream, field, through)?),
+        };
     let (start_ns, end_ns) = if let Some(viewport) =
         request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip))
     {
