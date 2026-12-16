@@ -167,7 +167,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.update({"check", "build_product", "test", "build_docs", "package"})
     for language in classes & {"csharp", "cpp"}:
         languages.add(language)
-        selected.update({"check", "test", "build_docs"})
+        selected.update({"check", "build_docs"})
     if "package" in classes:
         selected.update({"check", "package"})
 

@@ -23,7 +23,7 @@ from unittest.mock import patch
 
 # Third Party Imports
 # Local Imports
-from dokime_tools.ci import impact, matrices, required
+from dokime_tools.ci import impact, required
 from dokime_tools.test import policy
 
 # Type Checking Imports
@@ -176,7 +176,8 @@ class ImpactTests(unittest.TestCase):
                     result = impact.plan(impact.classify([path]), event)
                     rows = result["check_matrix"]["include"] + result["test_matrix"]["include"]
                     self.assertLessEqual({row["language"] for row in rows}, impact.LANGUAGES)
-                    self.assertEqual(result["test"], event != "review" or language in matrices.SDK_LANGUAGES)
+                    # The SDK's Own Tests Run in Its Check Row, So a Review Selects No Product Tests.
+                    self.assertEqual(result["test"], event != "review")
 
     def test_diff_decoder_keeps_deletions_and_both_rename_sides(self) -> None:
         paths = impact.diff_paths(b"R100\0sdk/python/old.py\0sdk/cpp/new.cpp\0D\0README.md\0A\0file with space.py\0")
