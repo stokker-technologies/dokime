@@ -109,7 +109,7 @@ fn content(entry: &PluginEntry) -> FileReference {
 /* === Tests === */
 
 #[test]
-fn installing_a_newer_bundle_upgrades_the_plugin_in_place() -> Result<(), Box<dyn Error>> {
+fn installing_a_bundle_upgrades_or_reclaims_its_plugin_entry() -> Result<(), Box<dyn Error>> {
     dokime_gui::test_support::run(async {
         let executable = std::fs::read(dokime_gui::test_support::fixture("dokime-rust-thermal"))?;
         let root = dokime_gui::test_support::tempdir()?;
@@ -139,6 +139,13 @@ fn installing_a_newer_bundle_upgrades_the_plugin_in_place() -> Result<(), Box<dy
         assert_eq!(content(&restored), content(&second));
         assert_eq!(restored.state, PluginState::Ready as i32);
         assert_eq!(session.client().plugins.list().await?.entries.len(), 1);
+
+        // A Removed Plugin Installed Again Reclaims the Streams It Owned
+        session.client().plugins.delete(restored.name.clone(), restored.revision.clone()).await?;
+        let reinstalled = install(&session, bundle(&executable, "2.0.0")?).await?;
+        assert_eq!(reinstalled.name, first.name);
+        assert_eq!(reinstalled.state, PluginState::Ready as i32);
+        assert_eq!(reinstalled.declarations_digest, first.declarations_digest);
 
         owner.close().await?;
         Ok(())
