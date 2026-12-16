@@ -551,6 +551,7 @@ async fn soak(options: Options) -> Result<bool> {
 
     let (storage_bytes, storage_files) = probe::tree(&storage);
     let growth = verdict::growth(&recorder, run_s);
+    let wal = verdict::wal(&recorder, &samples, run_s);
     let verdict = verdict::summary(&recorder.take());
     let summary = json!({
         "verdict": verdict,
@@ -594,6 +595,7 @@ async fn soak(options: Options) -> Result<bool> {
         "rates": rates,
         "artifacts": artifacts,
         "growth": growth,
+        "wal": wal,
         "storage": {
             "bytes": storage_bytes,
             "files": storage_files,
