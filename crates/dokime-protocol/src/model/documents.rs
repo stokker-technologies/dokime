@@ -16,13 +16,14 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::BTreeMap;
 
 // Third Party Imports
 use prost::Message;
 use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports
-use crate::model::{DataExpression, Document, Section, data_expression, transform_expression};
+use crate::model::{DataExpression, Document, Metadata, Section, data_expression, transform_expression};
 
 /* === Constants === */
 
@@ -46,9 +47,36 @@ impl Document {
         }
         Ok(())
     }
+
+    /// Refuses a Card Whose Declared Identity an Earlier Card Already Claims, Naming Both Cards' Sections.
+    pub fn validate_card_identities(&self) -> Result<(), String> {
+        let mut claimed = BTreeMap::new();
+        let mut pending = self.sections.iter().rev().collect::<Vec<_>>();
+        while let Some(section) = pending.pop() {
+            let label = section.metadata.as_ref().map_or("", |metadata| metadata.label.as_str());
+            for metadata in
+                section.cards.iter().filter_map(|card| card.metadata.as_ref()).filter(|metadata| !metadata.identifier.is_empty())
+            {
+                if let Some(first) = claimed.insert(metadata.identifier.as_str(), label) {
+                    return Err(duplicate_card(metadata, first, label));
+                }
+            }
+            pending.extend(section.sections.iter().rev());
+        }
+        Ok(())
+    }
 }
 
 /* === Public Functions === */
+
+/// Names a Card That Shares Its Identity With an Earlier Card, by Title and Section, So Its Author Can Find Both.
+pub fn duplicate_card(card: &Metadata, first_section: &str, section: &str) -> String {
+    let title = if card.label.is_empty() { card.identifier.as_str() } else { card.label.as_str() };
+    format!(
+        "Give Card \"{title}\" in Section \"{section}\" a Distinct Title or ID: a Card in Section \"{first_section}\" Already Uses \"{}\"",
+        card.identifier
+    )
+}
 
 /* === Private Functions === */
 
@@ -107,6 +135,39 @@ fn row_local(expression: &DataExpression) -> bool {
 mod tests {
     use super::*;
     use crate::model::{Card, DocumentFilter, FieldReference, Metadata, SectionRepeat};
+
+    #[test]
+    fn card_identities_name_the_duplicate_and_both_sections() {
+        let card = |label: &str| Card {
+            metadata: Some(Metadata::new(label.to_lowercase(), label)),
+            ..Default::default()
+        };
+        let mut document = Document {
+            sections: vec![
+                Section {
+                    metadata: Some(Metadata::new("setup", "Setup")),
+                    cards: vec![card("Summary"), Card::default()],
+                    ..Default::default()
+                },
+                Section {
+                    metadata: Some(Metadata::new("results", "Results")),
+                    cards: vec![Card::default()],
+                    sections: vec![Section {
+                        metadata: Some(Metadata::new("point", "Point")),
+                        cards: vec![card("Records")],
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        document.validate_card_identities().unwrap();
+        document.sections[1].sections[0].cards.push(card("Summary"));
+        let error = document.validate_card_identities().unwrap_err();
+        assert!(error.contains("\"Summary\" in Section \"Point\""), "{error}");
+        assert!(error.contains("Section \"Setup\" Already Uses \"summary\""), "{error}");
+    }
 
     #[test]
     fn repeat_refuses_row_local_values_ordering_and_filters() {

@@ -69,6 +69,15 @@ var cards = new Dokime.Documents.Section("Values") { Cards = [line, new Records 
 if (cards[0].Plot.Traces.Count != 1 || cards[0].Layout.Columns != 6 || cards[0].Metadata.Identifier != "voltage" ||
     cards[1].Evidence != EvidenceCard.Records || cards[1].Metadata.Identifier != "records")
   throw new InvalidOperationException("Cards: Preserve Their Owned Plot, Layout and Evidence Kind");
+var point = new Dokime.Documents.Section("Point") { Cards = [new Dokime.Documents.Summary()] };
+var duplicated = new Dokime.Documents.Document("Report") { Sections = [new("Setup") { Cards = [new Dokime.Documents.Summary()] }, new("Results") { Sections = [point] }] };
+var standardError = Console.Error;
+var warnings = new StringWriter();
+Console.SetError(warnings);
+duplicated.ToMessage();
+Console.SetError(standardError);
+if (!warnings.ToString().Contains("\"Summary\" in Section \"Point\"") || !warnings.ToString().Contains("Section \"Setup\""))
+  throw new InvalidOperationException("Documents: Warn About Cards Sharing an Identity");
 
 var cells = new HeatStrip { Traces = [new(Expressions.Field("scan", "value"))], Cells = Expressions.Field("scan", "cell"), Facet = Expressions.Field("scan", "facet") };
 if (cells.ToMessage().Reduction != Reduction.Last)
