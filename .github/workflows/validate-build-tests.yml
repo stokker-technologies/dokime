@@ -30,7 +30,7 @@ env:
 jobs:
   build_tests:
     if: '!inputs.bench'
-    name: Build / Tests (${{ matrix.platform }})
+    name: Tests (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
@@ -135,7 +135,7 @@ jobs:
           outputs: '[{"archive":"target/ci/build-tests-{profile}-windows.tar.zst","paths":["target/build/{profile}/{target}/tests","target/build/{profile}/{target}/fixtures"]}]'
   build_bench:
     if: inputs.bench
-    name: Build / Bench (${{ matrix.platform }})
+    name: Bench (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
     steps:
