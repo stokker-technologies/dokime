@@ -406,7 +406,7 @@ mod tests {
     use harmos_storage::{FileMetadata, StorageBackend, StoreHistory, execution::Execution};
 
     use super::*;
-    use crate::backend::{Backend, BackendSettings};
+    use crate::backend::{Backend, BackendSettings, standalone_gate};
     use crate::persisted::Scope;
 
     #[tokio::test]
@@ -417,9 +417,14 @@ mod tests {
             epoch: Identifier::new("epoch").unwrap(),
         };
         let directory = tempfile::tempdir().unwrap();
-        let backend =
-            Backend::new(directory.path().join("storage.sqlite3"), history.clone(), BackendSettings::small(), Execution::default())
-                .unwrap();
+        let backend = Backend::new(
+            directory.path().join("storage.sqlite3"),
+            history.clone(),
+            BackendSettings::small(),
+            Execution::default(),
+            standalone_gate(&directory.path().join("storage.sqlite3")),
+        )
+        .unwrap();
         backend.create_session().await.unwrap();
         let scope = Scope::CycleSeal("cycle").identifier().unwrap();
         let metadata = FileMetadata {

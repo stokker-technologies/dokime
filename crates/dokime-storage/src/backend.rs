@@ -77,6 +77,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use tokio::{sync, task};
 
 // Local Imports
+use crate::gate::{self, ReadGate};
 
 /* === Constants === */
 
@@ -119,6 +120,8 @@ pub struct Backend {
     state: Arc<sync::Mutex<State>>,
     /// Read-Only Connections, So Snapshot Reads Never Queue Behind the Writer; Empty Without a Database File.
     readers: Arc<[Mutex<State>]>,
+    /// The Store's Read Gate; Writer Turns Start Its Drains.
+    gate: Arc<ReadGate>,
 }
 
 /// What the Writer and Its Readers Must See Alike.
@@ -191,6 +194,7 @@ impl Backend {
                 preview_interval: settings.flush_interval,
             },
             clock,
+            store.gate.clone(),
         )?;
         {
             let mut state =
@@ -221,7 +225,9 @@ impl Backend {
         ))
     }
 
-    fn new(path: impl AsRef<Path>, history: StoreHistory, settings: BackendSettings, clock: Execution) -> Result<Self> {
+    fn new(
+        path: impl AsRef<Path>, history: StoreHistory, settings: BackendSettings, clock: Execution, gate: Arc<ReadGate>,
+    ) -> Result<Self> {
         let path = path.as_ref();
         let mut lock_path = path.as_os_str().to_os_string();
         lock_path.push(".lock");
@@ -237,7 +243,7 @@ impl Backend {
         connection.busy_timeout(crate::store::WRITER_WAIT).map_err(db)?;
         // A Deferred Transaction That Turns Into a Write Fails as Busy Without Waiting While the Store Writes.
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
-        let mut backend = Self::connect(connection, history, settings, Some(lease), clock)?;
+        let mut backend = Self::connect(connection, history, settings, Some(lease), clock, gate)?;
         let readers = (0..READERS)
             .map(|_| {
                 let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db)?;
@@ -264,6 +270,7 @@ impl Backend {
 
     fn connect(
         mut connection: Connection, history: StoreHistory, settings: BackendSettings, lease: Option<File>, clock: Execution,
+        gate: Arc<ReadGate>,
     ) -> Result<Self> {
         let connection_path = connection.path().unwrap_or_default().to_owned();
         integer(settings.chunk_rows.get() as u64)?;
@@ -272,7 +279,7 @@ impl Backend {
         connection
             .execute_batch(&format!(
                 "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA journal_size_limit={}",
-                crate::store::WAL_LIMIT
+                gate.limit()
             ))
             .map_err(db)?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
@@ -303,14 +310,40 @@ impl Backend {
                 shared: Arc::default(),
             })),
             readers: Arc::new([]),
+            gate,
         })
     }
 
     async fn call<T: Send + 'static>(&self, action: impl FnOnce(&mut State) -> Result<T> + Send + 'static) -> Result<T> {
         let mut state = self.state.clone().lock_owned().await;
-        task::spawn_blocking(move || action(&mut state))
+        let done = task::spawn_blocking(move || action(&mut state))
             .await
-            .map_err(|source| Error::backend("SQLite worker", BackendFailure::Permanent, source))?
+            .map_err(|source| Error::backend("SQLite worker", BackendFailure::Permanent, source))?;
+        self.drain();
+        done
+    }
+
+    /// Truncate an Outgrown WAL Off the Writer's Path: Hold New Reads Until the In-Flight Ones End, Then Take One
+    /// Writer Turn for the Checkpoint. The Writer Only Starts It and Never Waits on Readers.
+    fn drain(&self) {
+        if !self.gate.start_drain() {
+            return;
+        }
+        let (gate, state) = (self.gate.clone(), self.state.clone());
+        task::spawn(async move {
+            let held = task::spawn_blocking({
+                let gate = gate.clone();
+                move || gate.hold()
+            })
+            .await
+            .unwrap_or(false);
+            if !held {
+                return;
+            }
+            let state = state.lock_owned().await;
+            let truncated = task::spawn_blocking(move || state.check().is_ok() && truncate_wal(&state.connection)).await.unwrap_or(false);
+            gate.finish(truncated);
+        });
     }
 
     /// Run a Snapshot Read on a Free Read-Only Connection.
@@ -318,8 +351,9 @@ impl Backend {
         if self.readers.is_empty() {
             return self.call(action).await;
         }
-        let readers = self.readers.clone();
+        let (readers, gate, nested) = (self.readers.clone(), self.gate.clone(), gate::nested());
         task::spawn_blocking(move || {
+            let _pass = gate.pooled(nested);
             let mut reader = match readers.iter().find_map(|reader| reader.try_lock().ok()) {
                 Some(reader) => reader,
                 None => readers[READ_TURN.fetch_add(1, Ordering::Relaxed) % readers.len()]
@@ -800,6 +834,22 @@ impl StorageBackend for Backend {
 
 /* === Private Functions === */
 
+/// A Gate for a Backend Opened Without a Store.
+#[cfg(test)]
+fn standalone_gate(database: &Path) -> Arc<ReadGate> {
+    ReadGate::new(database, &crate::storage_defaults())
+}
+
+/// Checkpoint and Truncate the WAL Without Waiting: the Gate Holds Every Reader, So Busy Means an Ungated Reader or
+/// the Store's Own Writer, and the Next Drain Retries.
+fn truncate_wal(connection: &Connection) -> bool {
+    if connection.busy_timeout(std::time::Duration::ZERO).is_err() {
+        return false;
+    }
+    let busy = connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get::<_, i64>(0));
+    connection.busy_timeout(crate::store::WRITER_WAIT).is_ok() && matches!(busy, Ok(0))
+}
+
 fn expiry(date: SystemTime) -> Result<(i64, u32)> {
     let elapsed = date
         .duration_since(UNIX_EPOCH)
@@ -983,3 +1033,99 @@ fn exhausted() -> Error {
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::Path, time::Duration};
+
+    use harmos_storage::{Identifier, StoreHistory, execution::Execution};
+    use rusqlite::params;
+
+    use super::{Backend, BackendSettings, db};
+    use crate::{StorageSettings, Store, storage_defaults};
+
+    const LIMIT: u64 = 1 << 20;
+
+    fn open(root: &Path, wal_drain_wait: Duration) -> (Store, Backend) {
+        let settings = StorageSettings {
+            wal_bytes: LIMIT,
+            wal_drain_wait,
+            ..storage_defaults()
+        };
+        let store = Store::open_with(root, settings).unwrap();
+        let history = StoreHistory {
+            store: Identifier::new("store").unwrap(),
+            epoch: Identifier::new("epoch").unwrap(),
+        };
+        let backend =
+            Backend::new(store.database.as_path(), history, BackendSettings::small(), Execution::default(), store.gate.clone()).unwrap();
+        (store, backend)
+    }
+
+    /// One Writer Turn Adding an Eighth of the WAL Limit.
+    async fn write(backend: &Backend, row: usize) {
+        let value = "x".repeat(LIMIT as usize / 8);
+        backend
+            .call(move |state| {
+                state.connection.execute("INSERT INTO storage_meta VALUES(?1,?2)", params![format!("row-{row}"), value]).map_err(db)?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
+    fn wal(store: &Store) -> u64 {
+        fs::metadata(format!("{}-wal", store.database.display())).map_or(0, |metadata| metadata.len())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn overlapping_reads_yield_so_an_outgrown_wal_truncates() {
+        // The Drain Wait Is a Hang Guard Only: Every Read Here Ends Promptly.
+        let root = tempfile::tempdir().unwrap();
+        let (store, backend) = open(root.path(), Duration::from_secs(3600));
+
+        // Each Write Lands While Two Snapshots Overlap, So SQLite Alone Never Finds an Instant to Restart the Log.
+        let mut held = store.read_session().unwrap();
+        let mut rows = 0;
+        while wal(&store) <= LIMIT {
+            let next = store.read_session().unwrap();
+            write(&backend, rows).await;
+            held = next;
+            rows += 1;
+        }
+        assert!(rows > 2, "the WAL outgrew its limit before reads overlapped");
+
+        // The Drain Holds New Reads and Waits for the Last Snapshot; Once It Ends the Writer Truncates the Log.
+        drop(held);
+        store.gate.await_drains(1);
+        assert!(wal(&store) <= LIMIT);
+        store.read_session().unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_long_read_makes_the_drain_give_up_without_holding_new_reads() {
+        let root = tempfile::tempdir().unwrap();
+        let (store, backend) = open(root.path(), Duration::ZERO);
+
+        // A Read Outlasting the Drain Wait Makes the Drain Give Up and Reopen the Gate.
+        let long = store.read_session().unwrap();
+        let mut rows = 0;
+        while wal(&store) <= LIMIT {
+            write(&backend, rows).await;
+            rows += 1;
+        }
+        store.gate.await_drains(1);
+        assert!(wal(&store) > LIMIT);
+        let fresh = store.read_session().unwrap();
+
+        // No Drain Holds Reads Again While the Read It Gave Up On Lasts.
+        write(&backend, rows).await;
+        assert_eq!(store.gate.drains(), 1);
+
+        // Once It Ends, the Next Write Drains and Truncates.
+        drop((long, fresh));
+        write(&backend, rows + 1).await;
+        store.gate.await_drains(2);
+        assert!(wal(&store) <= LIMIT);
+    }
+}

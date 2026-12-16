@@ -42,6 +42,10 @@ pub struct StorageSettings {
     pub write_flush_bytes: NonZeroUsize,
     pub query_bytes: NonZeroUsize,
     pub previews: PreviewSettings,
+    /// The WAL Size That Starts a Drain: New Reads Wait While the In-Flight Ones End and the Writer Truncates the Log.
+    pub wal_bytes: u64,
+    /// The Longest a Drain Holds New Reads Waiting for In-Flight Ones; Past It the Drain Gives Up Until They End.
+    pub wal_drain_wait: Duration,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -82,6 +86,10 @@ pub fn storage_defaults() -> StorageSettings {
             histogram_bins: NonZeroUsize::new(4096).unwrap(),
             refresh_interval: Duration::from_millis(200),
         },
+        wal_bytes: 64 << 20,
+        // Pooled Reads Are Single Queries of Tens of Milliseconds; a Quarter Second Covers Them, While a Read Held
+        // Longer (a Report Capture or Archive) Is Better Left Running Than Waited On.
+        wal_drain_wait: Duration::from_millis(250),
     }
 }
 

@@ -19,6 +19,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::num::NonZeroUsize;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicUsize;
@@ -44,6 +45,7 @@ use tokio::sync::watch::{self, Receiver, Sender};
 use uuid::Uuid;
 
 // Local Imports
+use crate::gate::{self, Pass, ReadGate};
 use crate::telemetry::aggregates::SummaryReads;
 use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
 use crate::{StorageSettings, expressions, frozen, records, telemetry};
@@ -65,8 +67,6 @@ pub(crate) const FORMAT_VERSION: i32 = 9;
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
-/// Bytes a WAL Keeps After a Checkpoint; Without It a Burst of Writes Leaves a WAL That Size Until Close Checkpoints It.
-pub(crate) const WAL_LIMIT: u64 = 64 << 20;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 /// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
@@ -125,6 +125,16 @@ pub struct Store {
     /// Evidence and Lifecycle Changes; Samples Never Signal It.
     pub(crate) evidence: Sender<u64>,
     pub(crate) tally: Sender<Tally>,
+    /// Admits Every Read Transaction, So the Writer Can Restart an Outgrown WAL; the Native Backend Shares It.
+    pub(crate) gate: Arc<ReadGate>,
+    /// A Read Session's Gate Entry; Declared Last So It Leaves After the Session's Snapshot Ends.
+    pass: Option<Arc<Pass>>,
+}
+
+/// A Pooled Read Connection, Admitted Through the Read Gate for as Long as It Is Held.
+pub(crate) struct Reader<'a> {
+    connection: MutexGuard<'a, Connection>,
+    _pass: Option<Pass>,
 }
 
 /// Evidence Rows by Kind and Saved Samples, Kept as They Commit So Counting Them Never Reads the Store.
@@ -192,6 +202,19 @@ impl Drop for ReadCancellation {
         self.interrupt.interrupt();
     }
 }
+impl Deref for Reader<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.connection
+    }
+}
+
+impl DerefMut for Reader<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.connection
+    }
+}
+
 impl Store {
     pub fn identity(&self) -> &str {
         &self.identity
@@ -231,7 +254,8 @@ impl Store {
             connection.execute_batch("COMMIT")?;
         }
         connection.execute_batch(&format!(
-            "PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL; PRAGMA journal_size_limit={WAL_LIMIT};"
+            "PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL; PRAGMA journal_size_limit={};",
+            settings.wal_bytes
         ))?;
         // Empty the Folder Instead of Replacing It: Windows Keeps a Deleted Folder's Name Until Its Delete Completes.
         let spill = root.join(SPILL);
@@ -289,6 +313,7 @@ impl Store {
                 Ok(Mutex::new(reader))
             })
             .collect::<Result<Arc<[_]>>>()?;
+        let gate = ReadGate::new(&database, &settings);
         let store = Self {
             connection: Arc::new(Mutex::new(connection)),
             storage: Arc::default(),
@@ -316,6 +341,8 @@ impl Store {
             changed: watch::channel(0).0,
             evidence: watch::channel(0).0,
             tally: watch::channel(tally).0,
+            gate,
+            pass: None,
         };
         Ok(store)
     }
@@ -335,17 +362,19 @@ impl Store {
         Ok(connection)
     }
     /// A Connection for Reads of Committed State; a Read Session Keeps Its Own Snapshot.
-    pub(crate) fn reader(&self) -> Result<MutexGuard<'_, Connection>> {
+    pub(crate) fn reader(&self) -> Result<Reader<'_>> {
         let Some(readers) = &self.readers else {
-            return self.lock();
+            return Ok(Reader { connection: self.lock()?, _pass: None });
         };
-        if let Some(reader) = readers.iter().find_map(|reader| reader.try_lock().ok()) {
-            return Ok(reader);
-        }
-        let index = READ_TURN.fetch_add(1, Ordering::Relaxed) % readers.len();
-        wait_lock(&readers[index])
+        let pass = self.gate.pooled(gate::nested());
+        let connection = match readers.iter().find_map(|reader| reader.try_lock().ok()) {
+            Some(reader) => reader,
+            None => wait_lock(&readers[READ_TURN.fetch_add(1, Ordering::Relaxed) % readers.len()])?,
+        };
+        Ok(Reader { connection, _pass: Some(pass) })
     }
     pub fn read_session(&self) -> Result<(Self, ReadCancellation)> {
+        let pass = Arc::new(self.gate.session());
         let connection = Connection::open_with_flags(self.database.as_path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         // A Deferred Transaction Takes Its Snapshot at the First Read, So Read Now to Pin the Session's Cut.
         connection.execute_batch("BEGIN")?;
@@ -379,6 +408,8 @@ impl Store {
             changed: self.changed.clone(),
             evidence: self.evidence.clone(),
             tally: self.tally.clone(),
+            gate: self.gate.clone(),
+            pass: Some(pass),
         };
         Ok((session, ReadCancellation { cancelled, interrupt }))
     }
@@ -489,6 +520,8 @@ impl Store {
     ///
     /// A single-threaded runtime cannot run the read while its only thread waits for it, so reads there are refused.
     pub(crate) fn block<T>(&self, future: impl std::future::Future<Output = T>) -> Result<T> {
+        // A Session's Storage Reads Nest in Its Own Gate Entry, So They Pass a Drain That Waits on That Entry.
+        let _nested = self.pass.as_ref().map(|_| gate::Nested::new());
         match tokio::runtime::Handle::try_current() {
             Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread => {
                 Err(Error::Invalid("Read Samples: Read From a Multi-Threaded Runtime or a Blocking Task".into()))
