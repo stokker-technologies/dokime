@@ -21,6 +21,7 @@ mod recovery;
 mod rows;
 mod snapshots;
 mod streams;
+pub(crate) use streams::DIRECTORY as STREAMS;
 
 /* === Re-Exports === */
 

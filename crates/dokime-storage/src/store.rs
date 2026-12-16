@@ -60,7 +60,7 @@ use dokime_protocol::model::origin;
 /// One Database Holds Dokime's Tables and the Native Storage Backend's.
 pub const DATABASE: &str = "storage.sqlite3";
 /// Query Spill Files Live Beside the Data They Read; the Folder Is Emptied at Every Open.
-const SPILL: &str = "spill";
+pub(crate) const SPILL: &str = "spill";
 /// Evidence (the Database, Stream Files and Spill) Lives in Its Own Folder; the Root Keeps Identity, Settings and Plugins.
 pub const EVIDENCE: &str = "evidence";
 /// The Host Identity, Kept at the Root So Credentials Stay Bound to It Across Evidence Resets.

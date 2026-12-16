@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+mod earlier;
 mod installation;
 pub(crate) mod plugin_folder;
 
@@ -144,6 +145,7 @@ impl Host {
             Err(fs::TryLockError::Error(error)) => return Err(root_error(error)),
         }
         let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
+        earlier::adopt(root)?;
         let store = Store::open_with(root, settings.storage)?;
         content::validate_store(&store)?;
         let changed = watch::channel(0).0;

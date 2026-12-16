@@ -96,6 +96,13 @@ pub(crate) struct Folders {
     backed: BTreeMap<String, Vec<u8>>,
 }
 
+/// A Plugin Entry an Earlier Root's Plugin Registry Held.
+pub(super) struct Adopted {
+    pub name: String,
+    pub entry: PluginEntry,
+    pub settings: Option<SettingValues>,
+}
+
 /* === Enums === */
 
 /* === Traits === */
@@ -405,6 +412,74 @@ impl Host {
 }
 
 /* === Public Functions === */
+
+/// Keep Each Adopted Entry as the Folders Would: a Bundle in the Plugins Folder Under Its Old Name, a Remote Address,
+/// or Only the Saved Choices of a Shipped Bundle. The Earlier Unpacked Plugins Go; Harmos Unpacks Bundles Again.
+pub(super) fn adopt(
+    root: &Path, settings: &dokime_storage::settings::Settings, adopted: Vec<Adopted>,
+    stored: impl Fn(u64, &[u8]) -> Result<Option<Vec<u8>>>,
+) -> Result<()> {
+    let folder = root.join(FOLDER);
+    fs::create_dir_all(&folder)?;
+    let mut saved: BTreeMap<String, Saved> = settings.get(SAVED)?.unwrap_or_default();
+    for Adopted { name, entry, settings } in adopted {
+        let enabled = entry.value.as_ref().is_none_or(|value| value.enabled);
+        match entry.placement.and_then(|placement| placement.kind) {
+            Some(plugin_placement::Kind::Managed(managed)) => {
+                let length = managed.content.as_ref().map_or(0, |content| content.length);
+                let Some(bytes) = stored(length, &managed.sha256)? else {
+                    tracing::warn!(plugin = %name, "Move Plugin: Its Bundle Is Gone; Install It Again");
+                    continue;
+                };
+                let identity = match bundle::read(&bytes) {
+                    Ok(opened) => opened.manifest().identity.name.clone(),
+                    Err(error) => {
+                        tracing::warn!(plugin = %name, %error, "Move Plugin: Its Bundle Is Unreadable; Install It Again");
+                        continue;
+                    }
+                };
+                if entry.origin == INSTALLATION_ORIGIN {
+                    // The Installation Folder Still Ships This Bundle; Keep Only the Choices Made About It.
+                    saved.insert(bundle::entry_name(&identity), Saved { enabled, settings, ..Saved::default() });
+                    continue;
+                }
+                let file = format!("{}.{EXTENSION}", file_stem(&identity));
+                let partial = folder.join(format!(".{file}.partial"));
+                fs::write(&partial, &bytes)?;
+                fs::rename(&partial, folder.join(&file))?;
+                saved.insert(
+                    name,
+                    Saved {
+                        bundle: Some(file),
+                        enabled,
+                        settings,
+                        ..Saved::default()
+                    },
+                );
+            }
+            Some(plugin_placement::Kind::Remote(remote)) => {
+                saved.insert(
+                    name,
+                    Saved {
+                        address: Some(remote.url),
+                        enabled,
+                        settings,
+                        ..Saved::default()
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    settings.save(SAVED, &saved)?;
+    for unpacked in fs::read_dir(&folder)? {
+        let unpacked = unpacked?;
+        if unpacked.file_type()?.is_dir() && unpacked.file_name() != UNPACKED {
+            fs::remove_dir_all(unpacked.path())?;
+        }
+    }
+    Ok(())
+}
 
 /* === Private Functions === */
 
