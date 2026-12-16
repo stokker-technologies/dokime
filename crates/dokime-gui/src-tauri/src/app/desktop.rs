@@ -474,18 +474,13 @@ pub async fn desktop_artifact_deliver(
         .await
         .map_err(|error| prepare(error.to_string()))?
         .map_err(prepare)?;
-    let staged = tempfile::Builder::new()
-        .prefix(".dokime-")
-        .suffix(&format!("-{filename}"))
-        .tempfile_in(directory)
-        .map_err(|error| prepare(error.to_string()))?
-        .into_temp_path();
-    // The Download API Creates Its Own Output File; Keep The Unique Name And Cleanup Guard.
-    fs::remove_file(&staged).map_err(|error| prepare(error.to_string()))?;
+    // Each Open Gets Its Own Folder So The File Keeps Its Real Name And Extension For The Viewer.
+    let folder = tempfile::Builder::new().prefix("open-").tempdir_in(directory).map_err(|error| prepare(error.to_string()))?;
+    let staged = folder.path().join(&filename);
 
-    // Stream and Verify Beside the Chosen Destination or in the Open Cache
+    // Stream and Verify Into the Open Cache
     let verified = content::fetch_verified(&lease, &request.source, &staged, protocol::FRAME_BYTES as usize).await?;
-    let cleanup = staged;
+    let cleanup = folder;
     ensure_document_session(&session, &generation).map_err(prepare)?;
 
     // Open the Verified Cache File
@@ -505,7 +500,7 @@ pub async fn desktop_artifact_deliver(
     .await
     .map_err(|error| open(error.to_string()))?
     .map_err(open)?;
-    cleanup.keep().map_err(|error| open(error.to_string()))?;
+    let _ = cleanup.keep();
     Ok(Some(Delivered { path, origin: verified.report_origin() }))
 }
 
