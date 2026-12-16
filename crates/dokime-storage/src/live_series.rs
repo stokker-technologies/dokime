@@ -21,7 +21,8 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 // Third Party Imports
-use harmos_query::{Number, Point, Totals};
+use harmos_query::{Grid as Histogram, Number, Point, Totals};
+use prost::Message;
 
 // Local Imports
 use crate::plot_windows;
@@ -29,7 +30,7 @@ use crate::stream_windows::{self, WindowBins};
 use crate::telemetry::aggregates::NumericSummary;
 use crate::telemetry::previews::{self, Bucket};
 use crate::{Error, NumericWindow, Result, Store};
-use dokime_protocol::host::plots::{PlotColumn, PlotSeriesSummary};
+use dokime_protocol::host::plots::{PlotColumn, PlotHistogramSeries, PlotSeriesSummary};
 use dokime_protocol::model::Downsample;
 
 /* === Constants === */
@@ -63,6 +64,16 @@ struct Series {
     bounds: Option<(i64, i64)>,
     grids: Vec<Grid>,
     reads: u64,
+    folded: Option<Folded>,
+}
+
+/// A Projected Field's Totals and Value Histogram Over Its Rows Through `settled`, Which No Later Row Can Change.
+struct Folded {
+    settled: u64,
+    through: u64,
+    totals: Totals,
+    histogram: Histogram,
+    bounds: Option<(i64, i64)>,
 }
 
 /// Power-of-Two Time Cells Holding Every Value From `floor` On; With `totals`, Each Cell Also Totals Its Values.
@@ -109,6 +120,14 @@ impl LiveSeries {
     /// Release an Execution's Series Once It Stops Taking Data.
     pub(crate) fn forget(&mut self, execution: &str) {
         self.series.retain(|(identifier, _, _), _| identifier != execution);
+    }
+}
+
+impl Folded {
+    fn push(&mut self, position: u64, time: i64, value: Number) {
+        self.totals.push(position, value);
+        self.histogram.push(value.float());
+        self.bounds = Some(self.bounds.map_or((time, time), |(first, last)| (first.min(time), last.max(time))));
     }
 }
 
@@ -166,6 +185,20 @@ impl Store {
     /// A Live Field's Source-Time Bounds Through `through`, After Folding the Rows Saved Since Its Series Last Read;
     /// None When Another Read Already Advanced It Past `through`, Which Then Reads the Rows Itself.
     pub fn live_bounds(&self, execution: &str, stream: &str, field: &str, through: u64) -> Result<Option<Option<(i64, i64)>>> {
+        let window = NumericWindow {
+            execution,
+            stream,
+            field,
+            after: 0,
+            through,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+            bins: NonZeroUsize::MIN,
+        };
+        // A Projected Field's Bounds Follow Its Projection, So Only Its Fold May Serve Them.
+        if self.has_projection(window)? {
+            return Ok(self.fold(window)?.map(|folded| folded.bounds));
+        }
         let shared = self.live_series(execution, stream, field)?;
         let mut series = lock(&shared)?;
         Ok(self.advance(&mut series, execution, stream, field, through)?.then_some(series.bounds))
@@ -256,6 +289,69 @@ impl Store {
         Ok(Some((plot_windows::binned(&bins.finish(), boolean), plot_windows::summary(&moments, &None, boolean)?, count)))
     }
 
+    /// A Live Histogram of a Projected Field Over Every Row, Such as Values at Filtered Records, From Its Fold. Equal
+    /// to a Full Read but for the Median, Which Waits for the Seal. None for a Window Narrower Than the Field, a Step,
+    /// a Field a Fold Cannot Follow or a Cut Behind Its Series.
+    pub fn live_histogram_window(&self, window: NumericWindow<'_>, bins: usize) -> Result<Option<PlotHistogramSeries>> {
+        let whole = NumericWindow {
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+            ..window
+        };
+        let Some(folded) =
+            self.fold(whole)?.filter(|folded| folded.bounds.is_none_or(|(first, last)| window.start_ns <= first && window.end_ns >= last))
+        else {
+            return Ok(None);
+        };
+        Ok(Some(plot_windows::histogram(&NumericSummary::of(&folded.totals)?, &None, Some(&folded.histogram), bins)?))
+    }
+
+    /// A Projected Field's Rows Through `window.through`, Folded From the Rows Saved Since Its Series Last Read; Rows
+    /// Not Yet Settled Are Read Again Each Time. None for a Field a Fold Cannot Follow or a Cut Behind Its Series.
+    fn fold(&self, window: NumericWindow<'_>) -> Result<Option<Folded>> {
+        if window.after != 0 || !self.has_projection(window)? {
+            return Ok(None);
+        }
+        let plan = self.projection.lock().map_err(|_| Error::Data("restart after the plot projection lock failed"))?.clone();
+        let Some(plan) = plan else { return Ok(None) };
+        // One Series per Expression and Filters.
+        let mut key = plan.fields.get(window.field).map(Message::encode_to_vec).unwrap_or_default();
+        plan.filters.iter().for_each(|filter| key.extend(filter.encode_to_vec()));
+        let field = key.iter().fold(format!("{}/", window.field), |field, byte| field + &format!("{byte:02x}"));
+        let shared = self.live_series(window.execution, window.stream, &field)?;
+        let mut series = lock(&shared)?;
+        let resolution = self.storage_settings().previews.histogram_bins.get();
+        let empty = |settled| Folded {
+            settled,
+            through: settled,
+            totals: Totals::default(),
+            histogram: Histogram::new(resolution),
+            bounds: None,
+        };
+        let folded = series.folded.get_or_insert_with(|| empty(0));
+        if window.through < folded.through {
+            return Ok(None);
+        }
+        let Some(settled) = self.settled(&plan, window, folded.settled)? else { return Ok(None) };
+        let mut tail = empty(settled);
+        let read = self.numeric_batches(NumericWindow { after: folded.settled, ..window }, |batch, column| {
+            stream_windows::visit_numbers(batch, column, |position, time, value| {
+                (if position <= settled { &mut *folded } else { &mut tail }).push(position, time, value);
+                Ok(())
+            })
+        });
+        // A Read Failing Partway Leaves Rows Folded Twice Over, So the Next Read Folds Anew.
+        if let Err(error) = read {
+            series.folded = None;
+            return Err(error);
+        }
+        (folded.settled, folded.through) = (settled, window.through);
+        tail.totals.merge(&folded.totals);
+        tail.histogram.merge(&folded.histogram);
+        tail.bounds = [tail.bounds, folded.bounds].into_iter().flatten().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)));
+        Ok(Some(tail))
+    }
+
     fn live_series(&self, execution: &str, stream: &str, field: &str) -> Result<Shared> {
         let mut live = self.live.lock().map_err(|_| Error::Data("restart after the live series cache failed"))?;
         Ok(live.shared((execution.into(), stream.into(), field.into())))
@@ -283,12 +379,17 @@ impl Store {
                 bins: NonZeroUsize::MIN,
             };
             let grids = &mut series.grids;
-            self.numeric_batches(window, |batch, column| {
+            let read = self.numeric_batches(window, |batch, column| {
                 stream_windows::visit_numbers(batch, column, |position, time, value| {
                     grids.iter_mut().for_each(|grid| grid.push(position, time, value));
                     Ok(())
                 })
-            })?;
+            });
+            // A Read Failing Partway Leaves Rows Pushed Twice Over, So Its Grids Are Gathered Anew.
+            if let Err(error) = read {
+                series.grids.clear();
+                return Err(error);
+            }
         }
         (series.bounds, series.through) = (bounds, Some(through));
         Ok(true)
