@@ -357,7 +357,29 @@ public sealed record Document(string Label)
   {
     var document = new global::Dokime.Document { Metadata = Labels.Metadata(Label, Id) };
     document.Sections.Add(Sections.Select(section => section.ToMessage()));
+    WarnDuplicateCards(document.Sections);
     return document;
+  }
+
+  private static void WarnDuplicateCards(IEnumerable<global::Dokime.Section> sections)
+  {
+    var claimed = new Dictionary<string, string>();
+    var pending = new Stack<global::Dokime.Section>(sections.Reverse());
+    while (pending.TryPop(out var section))
+    {
+      foreach (var card in section.Cards.Where(card => card.Metadata is { Identifier.Length: > 0 }))
+      {
+        var identity = card.Metadata.Identifier;
+        if (!claimed.TryAdd(identity, section.Metadata?.Label ?? ""))
+        {
+          var title = card.Metadata.Label.Length > 0 ? card.Metadata.Label : identity;
+          Console.Error.WriteLine(
+            $"Give Card \"{title}\" in Section \"{section.Metadata?.Label}\" a Distinct Title or ID: a Card in Section \"{claimed[identity]}\" Already Uses \"{identity}\"");
+        }
+      }
+      foreach (var child in section.Sections.Reverse())
+        pending.Push(child);
+    }
   }
 
   public static implicit operator global::Dokime.Document(Document document) => document.ToMessage();

@@ -73,6 +73,7 @@ use dokime_protocol::model::EvidenceScope;
 use dokime_protocol::model::PlotFilter;
 use dokime_protocol::model::Section;
 use dokime_protocol::model::card;
+use dokime_protocol::model::duplicate_card;
 use dokime_storage::persisted::Scope;
 use dokime_storage::{Execution, ExecutionCut, ExecutionState, Store};
 
@@ -305,6 +306,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
     }
     let mut document = saved.document.ok_or_else(|| Error::Precondition("Get Document: Resynchronize Its Declaration".into()))?;
     let mut expansion_frames = saved.frames;
+    let duplicates = distinct_cards(&mut document);
     if !request.card_ids.is_empty() {
         select_cards(&mut document, &request.card_ids)?;
         expansion_frames.clear();
@@ -342,7 +344,6 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
     let mut sections = document.sections.iter().rev().map(|section| (None, section)).collect::<Vec<_>>();
     let mut ordinal = 0;
     let mut section_count = 0;
-    let mut identities = BTreeSet::new();
     while let Some((parent, section)) = sections.pop() {
         let section_ordinal = ordinal;
         let node_id = section.metadata.as_ref().map_or(format!("section-{ordinal}"), |metadata| metadata.identifier.clone());
@@ -366,17 +367,9 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
         })));
         ordinal += 1;
         section_count += 1;
-        for (index, card) in section.cards.iter().enumerate() {
-            let id = card
-                .metadata
-                .as_ref()
-                .filter(|metadata| !metadata.identifier.is_empty())
-                .map_or(format!("card-{section_ordinal}-{index}"), |metadata| metadata.identifier.clone());
-            if !identities.insert(id.clone()) {
-                return Err(Error::Invalid("Get Document: Give Every Card a Distinct Identity".into()));
-            }
-            let mut metadata = card.metadata.clone().unwrap_or_default();
-            metadata.identifier = id.clone();
+        for card in &section.cards {
+            let metadata = card.metadata.clone().unwrap_or_default();
+            let id = metadata.identifier.clone();
             let body = match card.body.as_ref() {
                 Some(card::Body::Markdown(value)) => document_card_body::Kind::Markdown(value.clone()),
                 Some(card::Body::Table(table)) => document_card_body::Kind::Table(DocumentTable { row_count: table.rows.len() as u64 }),
@@ -420,12 +413,11 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
         }
         sections.extend(section.sections.iter().rev().map(|child| (Some(section_ordinal), child)));
     }
-    if request.card_ids.iter().any(|id| !identities.contains(id)) {
-        return Err(Error::Invalid("Get Document: Select Card IDs from This Document".into()));
-    }
     // Define All Summary Sources Before Binding or Layout.
     for (id, metadata, card) in &cards {
-        if let Some(card::Body::Summary(summary)) = &card.body {
+        if let Some(card::Body::Summary(summary)) = &card.body
+            && !duplicates.contains_key(id)
+        {
             frames.push(frame(document_frame_frame::Kind::GroupDefinition(DocumentSummaryGroupDefinition {
                 card_id: id.clone(),
                 ordinal: 0,
@@ -481,6 +473,21 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
     if !request.structure_only {
         for (id, metadata, card) in cards {
             if !request.card_ids.is_empty() && !request.card_ids.contains(&id) {
+                continue;
+            }
+            if let Some(message) = duplicates.get(&id) {
+                frames.push(frame(document_frame_frame::Kind::Binding(DocumentBinding {
+                    source_id: id.clone(),
+                    metadata: Some(metadata),
+                    result: Some(DocumentBindingResult {
+                        kind: Some(document_binding_result::Kind::Failure(DocumentCardFailure {
+                            code: "duplicate_card_identity".into(),
+                            message: message.clone(),
+                            budget: None,
+                        })),
+                    }),
+                })));
+                frames.push(frame(document_frame_frame::Kind::CardComplete(id)));
                 continue;
             }
             let mut binding = document_binding_result::Kind::Literal(true);
@@ -601,6 +608,38 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
     completion.frame_count = frames.len() as u64 + 1;
     frames.push(frame(document_frame_frame::Kind::Completion(completion)));
     Ok(DocumentsGetResponse { frames, ..Default::default() })
+}
+
+/// Gives Every Card an Identity Before Selection: an Unnamed Card Takes Its Position, and a Card Whose Identity an
+/// Earlier Card Already Claims Takes a Positional One and a Failure Naming Both, So One Bad Card Never Hides the Rest.
+fn distinct_cards(document: &mut Document) -> BTreeMap<String, String> {
+    let mut claimed = BTreeMap::<String, String>::new();
+    let mut duplicates = BTreeMap::new();
+    let mut ordinal = 0;
+    let mut sections = document.sections.iter_mut().rev().collect::<Vec<_>>();
+    while let Some(Section { metadata, cards, sections: children, .. }) = sections.pop() {
+        let section_ordinal = ordinal;
+        let label = metadata.as_ref().map(|metadata| metadata.label.clone()).unwrap_or_default();
+        ordinal += 1 + cards.len();
+        for (index, card) in cards.iter_mut().enumerate() {
+            let metadata = card.metadata.get_or_insert_default();
+            let position = format!("card-{section_ordinal}-{index}");
+            if metadata.identifier.is_empty() {
+                metadata.identifier = position.clone();
+            }
+            if let Some(first) = claimed.get(&metadata.identifier) {
+                let message = duplicate_card(metadata, first, &label);
+                metadata.identifier = std::iter::once(position.clone())
+                    .chain((1..).map(|n| format!("{position}-{n}")))
+                    .find(|id| !claimed.contains_key(id))
+                    .unwrap_or(position);
+                duplicates.insert(metadata.identifier.clone(), message);
+            }
+            claimed.insert(metadata.identifier.clone(), label.clone());
+        }
+        sections.extend(children.iter_mut().rev());
+    }
+    duplicates
 }
 
 fn select_cards(document: &mut Document, card_ids: &[String]) -> Result<()> {
@@ -981,6 +1020,48 @@ mod tests {
         };
         assert_eq!(tile.value.as_ref().unwrap().kind, Some(value::Kind::UnsignedInteger(u64::MAX)));
         assert!(full.frames.iter().any(|frame| matches!(frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()), Some(document_frame_frame::Kind::Binding(binding)) if matches!(binding.result.as_ref().and_then(|result| result.kind.as_ref()), Some(document_binding_result::Kind::Plot(_))))));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn duplicate_cards_fail_alone() {
+        let (_root, store, mut saved, request) = fixture().await;
+        let section = &mut saved.document.as_mut().unwrap().sections[0];
+        let mut duplicate = section.cards[0].clone();
+        duplicate.metadata.as_mut().unwrap().label = "Readings".into();
+        section.cards.push(duplicate);
+        let full = response_prepared(&request, saved.clone(), &store).unwrap();
+        assert!(results(&full, "table").iter().any(|frame| matches!(
+            frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()),
+            Some(document_frame_frame::Kind::TableRow(_))
+        )));
+        let duplicate = results(&full, "card-0-3");
+        let failure = duplicate
+            .iter()
+            .find_map(|frame| match frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()) {
+                Some(document_frame_frame::Kind::Binding(binding)) => match binding.result.as_ref().and_then(|result| result.kind.as_ref())
+                {
+                    Some(document_binding_result::Kind::Failure(failure)) => Some(failure.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("duplicate card failure");
+        assert_eq!(failure.code, "duplicate_card_identity");
+        assert!(failure.message.contains("\"Readings\"") && failure.message.contains("\"table\""), "{}", failure.message);
+        assert!(!duplicate.iter().any(|frame| matches!(
+            frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()),
+            Some(document_frame_frame::Kind::TableRow(_))
+        )));
+        let selected = response_prepared(
+            &DocumentsGetRequest {
+                card_ids: vec!["card-0-3".into()],
+                ..request
+            },
+            saved,
+            &store,
+        )
+        .unwrap();
+        assert_eq!(results(&selected, "card-0-3"), duplicate);
     }
 
     #[tokio::test(flavor = "multi_thread")]

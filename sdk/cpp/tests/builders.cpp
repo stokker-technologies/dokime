@@ -13,6 +13,8 @@
 #include "dokime/plugin.hpp"
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <iostream>
+#include <sstream>
 using dokime::CONTOUR_RENDER_BANDS;
 using dokime::REDUCTION_MAX;
 using dokime::REDUCTION_MEAN;
@@ -71,6 +73,20 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   REQUIRE(grid.metadata().label() == "value");
   REQUIRE(grid.grid().frame().stream().field() == "timestamp");
   REQUIRE(grid.reduction() == REDUCTION_MAX);
+}
+
+TEST_CASE("Documents Warn About Cards Sharing an Identity") {
+  using namespace dokime::documents;
+  const Section setup{.label = "Setup", .cards = {Summary{}}};
+  const Section point{.label = "Point", .cards = {Summary{}}};
+  const Document duplicated{.label = "Report", .sections = {setup, Section{.label = "Results", .sections = {point}}}};
+  std::ostringstream warnings;
+  auto *standard_error = std::cerr.rdbuf(warnings.rdbuf());
+  const dokime::Document converted = duplicated;
+  std::cerr.rdbuf(standard_error);
+  REQUIRE(converted.sections_size() == 2);
+  REQUIRE(warnings.str().find("\"Summary\" in Section \"Point\"") != std::string::npos);
+  REQUIRE(warnings.str().find("Section \"Setup\"") != std::string::npos);
 }
 
 TEST_CASE("Traces Carry Their Own Axis and Colour") {
