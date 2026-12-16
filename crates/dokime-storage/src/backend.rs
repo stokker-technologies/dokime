@@ -1089,6 +1089,7 @@ mod tests {
         assert!(rows > 2, "the WAL outgrew its limit before reads overlapped");
 
         // The Drain Holds a New Session While the Last Snapshot Lasts; Pooled Reads Pass, as They May Be Its Own.
+        store.gate.await_closed();
         let waiting = tokio::task::spawn_blocking({
             let store = store.clone();
             move || store.read_session().map(drop)

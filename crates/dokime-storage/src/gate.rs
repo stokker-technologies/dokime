@@ -184,6 +184,12 @@ impl ReadGate {
         self.await_turns(|turns| turns.drains >= count);
     }
 
+    /// Wait Until a Drain Has Closed the Gate; the Writer Spawns It, So It May Not Have Run Yet.
+    #[cfg(test)]
+    pub(crate) fn await_closed(&self) {
+        self.await_turns(|turns| turns.closed.is_some());
+    }
+
     #[cfg(test)]
     pub(crate) fn await_held(&self, count: u32) {
         self.await_turns(|turns| turns.held >= count);
