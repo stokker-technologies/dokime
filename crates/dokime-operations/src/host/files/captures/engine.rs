@@ -68,10 +68,13 @@ pub(crate) struct Capture {
 struct Tracked {
     /// Stream: Where the File Was Read Up To; None Reads It From the Start.
     cursor: Option<Cursor>,
-    /// Stream: The One Growing Artifact Its Bytes Append To.
+    /// Stream: The Open Writer of the One Artifact Its Bytes Append To; None While Retired or After Its Writer Was Lost.
     artifact: Option<GrowingArtifact>,
     /// Stream: When Its Bytes Last Appended, So a Rotated File Left Quiet Closes Its Artifact.
     grown: Option<Instant>,
+    /// Stream: Whether Its Artifact Was Retired; a Retired File Written Again Keeps Its Writer, So Its Bytes Are Copied
+    /// Forward at Most Once.
+    retired: bool,
     /// Mirror: The Listing of the Version Its Artifact Holds.
     copied: Option<SourceFile>,
 }
@@ -237,7 +240,9 @@ impl Capture {
             }
         }
         closed.sort_by(|a, b| a.artifact.cmp(&b.artifact));
-        self.artifacts.extend(closed);
+        for artifact in closed {
+            self.report(artifact);
+        }
         CapturesStopResponse {
             artifacts: self.artifacts,
             gaps: self.gaps,
@@ -296,7 +301,12 @@ impl Capture {
         if self.mode == Mode::Stream && !last {
             let renewal = growing::renewal_interval();
             for path in rotated {
-                let quiet = self.files.get(&path).and_then(|tracked| tracked.grown).is_some_and(|grown| grown.elapsed() >= renewal);
+                let quiet = self
+                    .files
+                    .get(&path)
+                    .filter(|tracked| !tracked.retired)
+                    .and_then(|tracked| tracked.grown)
+                    .is_some_and(|grown| grown.elapsed() >= renewal);
                 if quiet && let Err(error) = self.retire(&path).await {
                     failure.get_or_insert(error);
                 }
@@ -335,7 +345,7 @@ impl Capture {
         let tracked = self.files.entry(path.to_owned()).or_default();
         let artifact = match &mut tracked.artifact {
             Some(artifact) => artifact,
-            None => tracked.artifact.insert(open(&self.context, &self.execution, name).await?),
+            None => tracked.artifact.insert(continued(&self.context, &self.execution, name).await?),
         };
         artifact.append(data).await?;
         tracked.grown = Some(Instant::now());
@@ -396,10 +406,7 @@ impl Capture {
             return Ok(());
         }
         let context = self.context.clone();
-        let scope = ArtifactScope {
-            execution_id: Some(self.execution.clone()),
-            ..Default::default()
-        };
+        let scope = scope(&self.execution);
         let metadata = FileMetadata {
             id: String::new(),
             scope: Some(content::artifact_scope(&scope)?.to_string()),
@@ -440,22 +447,30 @@ impl Capture {
     }
     async fn close(&mut self, artifact: GrowingArtifact) -> Result<()> {
         let closed = artifact.close().await?;
-        self.artifacts.push(CapturedArtifact {
+        self.report(CapturedArtifact {
             artifact: closed.filename,
             size_bytes: closed.size_bytes,
         });
         Ok(())
     }
-    // Closes a Stream File's Artifact and Keeps Its Cursor, So Its Next Bytes Open a New Artifact.
+    // The Result Holds Each Artifact Once, at Its Latest Size.
+    fn report(&mut self, artifact: CapturedArtifact) {
+        self.artifacts.retain(|captured| captured.artifact != artifact.artifact);
+        self.artifacts.push(artifact);
+    }
+    // Closes a Stream File's Artifact So a Quiet File Holds No Writer, and Keeps Its Cursor; Its Next Bytes Continue the
+    // Same Artifact.
     async fn retire(&mut self, path: &str) -> Result<()> {
-        let Some(artifact) = self.files.get_mut(path).and_then(|tracked| tracked.artifact.take()) else { return Ok(()) };
+        let Some(tracked) = self.files.get_mut(path) else { return Ok(()) };
+        let Some(artifact) = tracked.artifact.take() else { return Ok(()) };
+        tracked.retired = true;
         match self.close(artifact).await {
             Err(error) => self.lost(path, error).await,
             closed => closed,
         }
     }
-    // A Writer Storage Expired or Fenced Is Gone for Good: Its Artifact Is Dropped and a Gap Marks the Cursor, Where the
-    // File's Next Artifact Continues; Any Other Failure Is Returned.
+    // A Writer Storage Expired or Fenced Is Gone for Good: It Is Dropped and a Gap Marks the Cursor, Where the File's Next
+    // Bytes Continue the Same Artifact After Its Durable Bytes; Any Other Failure Is Returned.
     async fn lost(&mut self, path: &str, error: Error) -> Result<()> {
         if !growing::writer_lost(&error) {
             return Err(error);
@@ -463,13 +478,13 @@ impl Capture {
         let Some(tracked) = self.files.get_mut(path) else { return Err(error) };
         tracked.artifact = None;
         let offset = tracked.cursor.as_ref().map_or(0, |cursor| cursor.offset);
-        tracing::warn!(execution = %self.execution, path, %error, "Streamed Artifact Lost Its Writer; Continuing in a New Artifact");
+        tracing::warn!(execution = %self.execution, path, %error, "Streamed Artifact Lost Its Writer; Continuing It in a New Upload");
         let name = sources::artifact_name(self.action, &self.output, path)?;
         self.gap(&name, offset, CaptureGapReason::Interrupted).await;
         Ok(())
     }
-    // A Stream File Vanishes Once: It Is Forgotten and Its Artifact Closes, So If It Appears Again It Starts a New
-    // Artifact From 0.
+    // A Stream File Vanishes Once: It Is Forgotten and Its Artifact Closes, So If It Appears Again Its Bytes From 0
+    // Continue the Same Artifact After the Vanished Gap.
     async fn vanished(&mut self, path: &str) -> Result<()> {
         let Some(tracked) = self.files.remove(path) else { return Ok(()) };
         if let Some(cursor) = tracked.cursor {
@@ -539,12 +554,20 @@ async fn stopped(stop: &mut watch::Receiver<bool>) {
     let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
+// A Stream File's One Artifact, Continued When the Execution Already Records It.
+async fn continued(context: &Context, execution: &str, name: &str) -> Result<GrowingArtifact> {
+    growing::continue_artifact(context, scope(execution), name, sources::media_type(name)).await
+}
+
 async fn open(context: &Context, execution: &str, name: &str) -> Result<GrowingArtifact> {
-    let scope = ArtifactScope {
+    growing::open_artifact(context, scope(execution), name, sources::media_type(name)).await
+}
+
+fn scope(execution: &str) -> ArtifactScope {
+    ArtifactScope {
         execution_id: Some(execution.to_owned()),
         ..Default::default()
-    };
-    growing::open_artifact(context, scope, name, sources::media_type(name)).await
+    }
 }
 
 /* === Tests === */

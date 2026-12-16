@@ -395,21 +395,17 @@ pub(crate) async fn overwrite(
         let selected = stored.artifact.as_ref().and_then(|artifact| artifact.scope.clone()).unwrap_or_default();
         crate::host::evidence::require_open(context, selected.cycle_id.as_deref(), selected.execution_id.as_deref(), "Overwrite Artifact")
             .await?;
-        let (saved, revision) = administration::message::<ArtifactCommit>(context, &key).await?;
-        if revision.is_empty() {
-            commit(context, &key, owner, None, None, &stored, &version).await?;
-            return Ok(None);
-        }
-        let bytes = NonZeroUsize::new(context.settings.message_bytes).unwrap();
-        let (_, marker, _) = administration::get_object::<Administration>(context, &scope_key(&stored, "0"), None).await?;
-        let expected = [crate::lifecycle::io::token(&revision, bytes)?, crate::lifecycle::io::token(&marker, bytes)?];
-        commit(context, &key, owner, None, Some(expected), &stored, &version).await?;
-        Ok(decode_artifact(&saved.stored)?.request.and_then(|request| request.file))
+        let replaced = record(context, &key, owner, &stored, &version).await?;
+        Ok(replaced.and_then(|replaced| replaced.request).and_then(|request| request.file))
     }
     .await;
+    // A Failed Record May Still Have Landed, So the New File Goes Only When the Record Does Not Name It.
     let (released, failure) = match recorded {
         Ok(replaced) => (replaced, None),
-        Err(error) => (Some(file), Some(error)),
+        Err(error) => {
+            let named = names(context, &artifact.artifact_id, &artifact.upload_id).await;
+            ((!named).then_some(file), Some(error))
+        }
     };
     if let Some(released) = released
         && let Err(error) = files::delete::release(context, released, &format!("{version}/release")).await
@@ -451,6 +447,37 @@ fn scope_key(stored: &StoredArtifact, sequence: &str) -> String {
     let scope = stored.request.as_ref().and_then(|request| request.scope.clone()).unwrap_or_default();
     let artifact = stored.artifact.as_ref().map_or("", |artifact| artifact.artifact_id.as_str());
     format!("content/scope/{}/{}/{artifact}/{sequence}", scope.cycle_id.unwrap_or_default(), scope.execution_id.unwrap_or_default())
+}
+
+/// Adds or Replaces the Artifact Record at `key` With Its Scope Marker in One Mutation; Returns the Record It Replaced.
+pub(crate) async fn record(
+    context: &Context, key: &str, scope: Identifier, stored: &StoredArtifact, request_id: &str,
+) -> Result<Option<StoredArtifact>> {
+    let (saved, revision) = administration::message::<ArtifactCommit>(context, key).await?;
+    if revision.is_empty() {
+        commit(context, key, scope, None, None, stored, request_id).await?;
+        return Ok(None);
+    }
+    let replaced = decode_artifact(&saved.stored)?;
+    let bytes = NonZeroUsize::new(context.settings.message_bytes).unwrap();
+    let sequence = key.rsplit('/').next().unwrap_or_default();
+    let (_, marker, _) = administration::get_object::<Administration>(context, &scope_key(stored, sequence), None).await?;
+    let expected = [crate::lifecycle::io::token(&revision, bytes)?, crate::lifecycle::io::token(&marker, bytes)?];
+    commit(context, key, scope, None, Some(expected), stored, request_id).await?;
+    Ok(Some(replaced))
+}
+
+/// Whether an Artifact's Newest Record Names Content `id`; One That Cannot Be Read Counts as Naming It, So Cleanup After a
+/// Failed Record Never Deletes What the Record May Have Kept.
+pub(crate) async fn names(context: &Context, identifier: &str, id: &str) -> bool {
+    match artifact(context, identifier).await {
+        Ok(stored) => {
+            let file = stored.request.and_then(|request| request.file).and_then(|file| file.metadata).is_some_and(|file| file.id == id);
+            file || stored.upload.is_some_and(|upload| upload.id == id)
+        }
+        Err(Error::NotFound(_)) => false,
+        Err(_) => true,
+    }
 }
 
 /// Adds One Artifact Record With the Scope Marker Carrying It, or Replaces Both at Their `expected` Revisions, and Signals
