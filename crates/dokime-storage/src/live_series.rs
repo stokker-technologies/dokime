@@ -63,8 +63,6 @@ struct Series {
     bounds: Option<(i64, i64)>,
     grids: Vec<Grid>,
     reads: u64,
-    /// Rows Folded Since the Series Began, So Tests Can See a Refresh Read Only What Changed.
-    folded: u64,
 }
 
 /// Power-of-Two Time Cells Holding Every Value From `floor` On; With `totals`, Each Cell Also Totals Its Values.
@@ -72,6 +70,8 @@ struct Series {
 struct Grid {
     width: i64,
     floor: i64,
+    /// The Source Time the Grid's Last Window Spanned.
+    span: i64,
     totals: bool,
     cells: BTreeMap<i64, Cell>,
     read: u64,
@@ -154,6 +154,7 @@ impl Grid {
         Self {
             width,
             floor,
+            span: self.span,
             totals: self.totals,
             cells,
             read,
@@ -203,6 +204,7 @@ impl Store {
         let mut cut = Grid {
             width,
             floor: window.start_ns,
+            span: 0,
             totals: !whole,
             cells: BTreeMap::new(),
             read: 0,
@@ -259,36 +261,36 @@ impl Store {
         Ok(live.shared((execution.into(), stream.into(), field.into())))
     }
 
-    /// Fold a Series' Rows Saved Through `through`; False When It Already Folded Later Rows.
+    /// Fold a Series' Rows Saved Through `through` Into Its Grids; False When It Already Folded Later Rows. Rows
+    /// Spanning More Source Time Than a Grid's Window, as After a Pause in Reads, Drop That Grid So It Is Gathered Anew.
     fn advance(&self, series: &mut Series, execution: &str, stream: &str, field: &str, through: u64) -> Result<bool> {
-        let Some(folded) = series.through else {
-            series.bounds = self.numeric_bounds(execution, stream, field, through)?;
-            series.through = Some(through);
-            return Ok(true);
-        };
-        if through <= folded {
+        let folded = series.through.unwrap_or_default();
+        if series.through.is_some() && through <= folded {
             return Ok(through == folded);
         }
-        let window = NumericWindow {
-            execution,
-            stream,
-            field,
-            after: folded,
-            through,
-            start_ns: i64::MIN,
-            end_ns: i64::MAX,
-            bins: NonZeroUsize::MIN,
-        };
-        let Series { bounds, grids, folded: rows, .. } = series;
-        self.numeric_batches(window, |batch, column| {
-            stream_windows::visit_numbers(batch, column, |position, time, value| {
-                *bounds = Some(bounds.map_or((time, time), |(start, end)| (start.min(time), end.max(time))));
-                *rows += 1;
-                grids.iter_mut().for_each(|grid| grid.push(position, time, value));
-                Ok(())
-            })
-        })?;
-        series.through = Some(through);
+        let bounds = self.numeric_bounds(execution, stream, field, through)?;
+        let gap = bounds.zip(series.bounds).map_or(0, |((_, last), (_, before))| last.saturating_sub(before));
+        series.grids.retain(|grid| gap <= grid.span);
+        if !series.grids.is_empty() {
+            let window = NumericWindow {
+                execution,
+                stream,
+                field,
+                after: folded,
+                through,
+                start_ns: i64::MIN,
+                end_ns: i64::MAX,
+                bins: NonZeroUsize::MIN,
+            };
+            let grids = &mut series.grids;
+            self.numeric_batches(window, |batch, column| {
+                stream_windows::visit_numbers(batch, column, |position, time, value| {
+                    grids.iter_mut().for_each(|grid| grid.push(position, time, value));
+                    Ok(())
+                })
+            })?;
+        }
+        (series.bounds, series.through) = (bounds, Some(through));
         Ok(true)
     }
 
@@ -317,7 +319,7 @@ impl Store {
             }
         };
         let grid = &mut series.grids[index];
-        grid.read = read;
+        (grid.read, grid.span) = (read, window.end_ns.saturating_sub(window.start_ns));
         // A Sliding Window Keeps Twice Its Span of Cells, So Its Grid Stays as Small as the Window.
         let keep = window.start_ns.saturating_sub(window.end_ns.saturating_sub(window.start_ns)).div_euclid(width) * width;
         if keep > grid.floor {
@@ -331,6 +333,7 @@ impl Store {
         let mut grid = Grid {
             width,
             floor,
+            span: 0,
             totals,
             cells: BTreeMap::new(),
             read,
