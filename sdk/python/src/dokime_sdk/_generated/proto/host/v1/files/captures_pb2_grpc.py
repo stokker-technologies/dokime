@@ -89,7 +89,7 @@ class CapturesServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Mirror(self, request, context):
-        """Add a complete execution artifact for every new or changed source file, keeping every version, until the capture stops.
+        """Copy every new or changed source file whole into its one complete execution artifact, keeping only its latest version, until the capture stops.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

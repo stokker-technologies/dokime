@@ -19,6 +19,7 @@
 
 // Third Party Imports
 use harmos_operations::storage::{DeleteFile, DeleteFileRequest};
+use harmos_protocol::model::{FileReference, Receipt};
 use harmos_runtime::storage;
 use harmos_runtime::storage::StagedFile;
 
@@ -54,23 +55,29 @@ pub async fn handle(context: &Context, request: FilesDeleteRequest) -> Result<Fi
         if crate::host::content::retained(context, &file).await? {
             return Err(Error::Precondition(format!("{ID}: Retain Content Attached to Execution Evidence")));
         }
-        let file = storage::FileReference::try_from(file).map_err(|cause| Error::Invalid(format!("{ID}: {cause}")))?;
-        let file = StagedFile {
-            history: file.position.history,
-            id: file.metadata.id,
-        };
-        let mutation = transfer::mutation(context, ID, &request.request_id).await?;
-        let native = DeleteFileRequest { file: Some(file), mutation: None };
-        let response = transfer::write(context, ID, &request.request_id, mutation, |mutation| {
-            context.storage::<DeleteFile>(DeleteFileRequest {
-                mutation: Some(mutation),
-                ..native.clone()
-            })
-        })
-        .await?;
-        Ok(FilesDeleteResponse { receipt: response.receipt })
+        let receipt = release(context, file, &request.request_id).await?;
+        Ok(FilesDeleteResponse { receipt })
     })
     .await
+}
+
+/// Deletes a Published File and Releases Its Bytes; the Caller Decides Nothing Still Needs It.
+pub(crate) async fn release(context: &Context, file: FileReference, request_id: &str) -> Result<Option<Receipt>> {
+    let file = storage::FileReference::try_from(file).map_err(|cause| Error::Invalid(format!("{ID}: {cause}")))?;
+    let file = StagedFile {
+        history: file.position.history,
+        id: file.metadata.id,
+    };
+    let mutation = transfer::mutation(context, ID, request_id).await?;
+    let native = DeleteFileRequest { file: Some(file), mutation: None };
+    let response = transfer::write(context, ID, request_id, mutation, |mutation| {
+        context.storage::<DeleteFile>(DeleteFileRequest {
+            mutation: Some(mutation),
+            ..native.clone()
+        })
+    })
+    .await?;
+    Ok(response.receipt)
 }
 
 /* === Private Functions === */

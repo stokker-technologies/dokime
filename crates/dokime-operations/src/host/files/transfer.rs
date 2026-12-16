@@ -194,6 +194,16 @@ impl NativeReader {
         })
     }
 
+    /// The Next Bounded Chunk in Order; None Past the End.
+    pub(crate) async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>> {
+        if self.offset >= self.length {
+            return Ok(None);
+        }
+        let data = self.fetch().await?;
+        self.offset += data.len() as u64;
+        Ok(Some(data))
+    }
+
     async fn fetch(&self) -> Result<Vec<u8>> {
         let max_bytes = chunk_bytes(&self.context).await? as u64;
         let response = self

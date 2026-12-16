@@ -24,6 +24,7 @@ mod evidence_positions;
 mod execution;
 mod expressions;
 mod frozen;
+mod gate;
 mod history;
 mod import;
 mod ipc;

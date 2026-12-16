@@ -7,7 +7,8 @@
  * ***
  */
 
-// The Soak's Pass or Fail: Lost Samples, Lost Log Bytes, Execution Failures and Reads That Slow With Run Age
+// The Soak's Pass or Fail: Lost Samples, Lost Log Bytes, Execution Failures, Reads That Slow With Run Age and a WAL That
+// Stops Returning to Its Limit
 
 /* === Modules === */
 
@@ -26,10 +27,10 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use super::READ_TIMEOUT;
 use super::load::{Observed, Recorder};
+use super::{READ_TIMEOUT, Sample};
 use dokime_protocol::model::{ArtifactMetadata, CaptureGap};
-use dokime_storage::Store;
+use dokime_storage::{Store, storage_defaults};
 
 /* === Constants === */
 
@@ -39,6 +40,10 @@ const GROWTH: f64 = 3.0;
 const RATE_FLOOR: f64 = 0.9;
 /// Evidence That Names Lost Samples, Lost Capture Bytes or a Failed Execution.
 const LOSS: [&str; 5] = ["streams:gap", "capture:gap", "execution:failure", "streams:failure", "cleanup:failure"];
+
+/// How Many Times Its Limit the WAL May Reach Late in the Run: Drains Truncate It Within a Few Writer Turns, So Only a
+/// WAL That Stopped Returning to Its Limit Grows Past This.
+const WAL_SLACK: u64 = 4;
 
 /* === Macros === */
 
@@ -162,6 +167,16 @@ pub fn growth(recorder: &Recorder, run_s: f64) -> Value {
         table.insert(label.to_owned(), json!({ "early_ms": early_ms, "late_ms": late_ms, "ratio": ratio }));
     }
     Value::Object(table)
+}
+
+/// Fail When the WAL's Largest Size in the Run's Last Quarter Exceeds `WAL_SLACK` Times the Host's Limit.
+pub fn wal(recorder: &Recorder, samples: &[Sample], run_s: f64) -> Value {
+    let limit = storage_defaults().wal_bytes;
+    let late = samples.iter().filter(|sample| sample.elapsed_s >= run_s * 0.75).map(|sample| sample.wal_bytes).max().unwrap_or_default();
+    if late > limit * WAL_SLACK {
+        recorder.fail("WAL Growth", format!("Largest WAL {} MB in the Last Quarter, Limit {} MB", late >> 20, limit >> 20));
+    }
+    json!({ "late_max_bytes": late, "limit_bytes": limit, "slack": WAL_SLACK })
 }
 
 /// The Named Failures, Passing Only When There Are None.

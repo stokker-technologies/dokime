@@ -16,7 +16,7 @@ mod catalog;
 pub mod cycle;
 pub mod deletion;
 pub mod execution;
-mod io;
+pub(crate) mod io;
 mod mutations;
 pub mod rows;
 pub mod seal;

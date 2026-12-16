@@ -32,7 +32,7 @@ service Captures {
   rpc Stream(.dokime.host.v1.files.CapturesStreamRequest) returns (.dokime.host.v1.files.CapturesStreamResponse) {
     option (harmos.model.v1.callers) = PLUGINS;
   }
-  // Add a complete execution artifact for every new or changed source file, keeping every version, until the capture stops.
+  // Copy every new or changed source file whole into its one complete execution artifact, keeping only its latest version, until the capture stops.
   rpc Mirror(.dokime.host.v1.files.CapturesMirrorRequest) returns (.dokime.host.v1.files.CapturesMirrorResponse) {
     option (harmos.model.v1.callers) = PLUGINS;
   }
