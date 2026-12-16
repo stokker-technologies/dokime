@@ -32,7 +32,7 @@ use harmos_runtime::config::ManagedStorageSettings;
 use harmos_runtime::operations;
 use harmos_runtime::operations::Lane;
 use harmos_runtime::plugin::grpc::{IntervalLag, PlacementSettings};
-use harmos_runtime::plugin::manager::{self, Manager, PluginManagerSettings, PluginStateSettings};
+use harmos_runtime::plugin::manager::{Manager, PluginManagerSettings, PluginStateSettings};
 use harmos_runtime::state::Never;
 use harmos_runtime::storage::Cursor;
 use harmos_runtime::storage::{
@@ -113,7 +113,7 @@ pub(super) async fn launch(
     // Storage Paces Its Flushes and Bounds Its Backend Calls on Wall Time, So a Held or Jumping Scheduler Clock Never
     // Strands a Queued Write or Expires a Call in Flight.
     let paced = clock::Clock::real_at(crate::clock::date(source.now_ns()));
-    let catalog = manager::catalog().extend(persisted::catalog());
+    let catalog = persisted::catalog();
     let (backends, lease) = Backend::open_with_execution(store, catalog.clone(), paced.clone())?;
     let storage = StorageManager::with_catalog(
         catalog,
@@ -165,7 +165,6 @@ pub(super) async fn launch(
             bundle: Default::default(),
             entries: capacity,
             create_receipts: capacity,
-            registry_bytes: bytes,
             command_capacity: capacity,
             retained_cuts: capacity,
             watch_capacity: capacity,
