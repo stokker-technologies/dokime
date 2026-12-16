@@ -78,6 +78,18 @@ impl RunControl {
     pub(crate) fn stop_requested(&self) -> Result<bool> {
         Ok(lock(&self.state)?.stopping)
     }
+    /// Resolve Once the Operator Has Asked the Run to Stop.
+    pub(crate) async fn stopped(&self) -> Result<()> {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.stop_requested()? {
+                return Ok(());
+            }
+            changed.await;
+        }
+    }
     pub(crate) fn is_running(&self) -> Result<bool> {
         let state = lock(&self.state)?;
         Ok(!state.phase.is_empty() && state.phase != "queued")
