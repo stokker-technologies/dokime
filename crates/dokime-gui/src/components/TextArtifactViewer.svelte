@@ -1,22 +1,12 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { Clipboard, Download, FileText, RefreshCw } from "lucide-svelte";
-  import { untrack } from "svelte";
-  import type { ConnectedSession } from "../app/native-session/session";
-  import { failureOf } from "../lib/notification-details";
-  import { isHostReopen } from "../lib/rpc/errors";
-  import ErrorCard from "./ErrorCard.svelte";
-  import Button from "./ui/Button.svelte";
-  import DialogContent from "./ui/DialogContent.svelte";
-  import Switch from "./ui/Switch.svelte";
-  import { buttonVariants } from "./ui/button-variants";
+  import { CaseSensitive, ChevronDown, ChevronUp, Clipboard, Download, FileText, RefreshCw, Search } from "lucide-svelte";
+  import { tick, untrack } from "svelte";
   import { followNativeArtifact, openNativeArtifactWindows } from "@/lib/api/native-content";
-  import { formatArtifactSize } from "@/lib/artifact-tree";
-  import { artifactLabel } from "@/lib/dashboard";
   import {
-    advanceFollowCursor,
     type ArtifactFollowCursor,
+    advanceFollowCursor,
     connectingFollowCursor,
     followTailOffset,
     pageArtifact,
@@ -24,18 +14,33 @@
   import {
     appendBoundedText,
     detectTextArtifactLanguage,
+    findTextMatches,
     formatTextArtifactContent,
     highlightTextLine,
+    markTextTokens,
     shouldFollowArtifact,
     TEXT_FILE_BUFFER_MAX_CHARS,
     TEXT_FILE_FOLLOW_TAIL_BYTES,
     TEXT_FILE_PREVIEW_BUDGET_BYTES,
+    type TextFindMark,
+    type TextFindRange,
     type TextHighlightKind,
-    type TextHighlightToken,
+    type TextMarkedToken,
   } from "@/lib/artifact-text";
+  import { formatArtifactSize } from "@/lib/artifact-tree";
+  import { artifactLabel } from "@/lib/dashboard";
   import type { NativeStream } from "@/lib/rpc/transport";
   import type { ArtifactFollowEvent, ArtifactIdentity, ArtifactRecord } from "@/lib/types";
-  import { occurrenceKeys } from "@/lib/utils";
+  import { cn, occurrenceKeys } from "@/lib/utils";
+  import type { ConnectedSession } from "../app/native-session/session";
+  import { failureOf } from "../lib/notification-details";
+  import { isHostReopen } from "../lib/rpc/errors";
+  import ErrorCard from "./ErrorCard.svelte";
+  import Button from "./ui/Button.svelte";
+  import { buttonVariants } from "./ui/button-variants";
+  import DialogContent from "./ui/DialogContent.svelte";
+  import { inputClass } from "./ui/input-style";
+  import Switch from "./ui/Switch.svelte";
 
   type TextViewerArtifact = Pick<
     ArtifactRecord,
@@ -87,8 +92,19 @@
     return cursor?.identity != null && cursor.phase === "producing";
   }
 
-  function tokenSignature(token: TextHighlightToken): string {
-    return `${token.kind}:${token.text}`;
+  function tokenSignature(token: TextMarkedToken): string {
+    return `${token.kind}:${token.mark}:${token.text}`;
+  }
+
+  function markClassName(mark: TextFindMark): string {
+    switch (mark) {
+      case "active":
+        return "rounded-xs bg-orange-400 text-black outline outline-orange-600 dark:bg-orange-500";
+      case "match":
+        return "rounded-xs bg-amber-200 dark:bg-amber-500/40";
+      default:
+        return "";
+    }
   }
 
   function tokenClassName(kind: TextHighlightKind): string {
@@ -126,6 +142,10 @@
   let copyStatus = $state<"idle" | "copied" | "failed">("idle");
   let wrap = $state(true);
   let codePane: HTMLElement | undefined = $state();
+  let findInput: HTMLInputElement | undefined = $state();
+  let findQuery = $state("");
+  let matchCase = $state(false);
+  let findCursor = $state(0);
   // Keep The Accepted Follow Position Across Follow Toggles.
   let acceptedCursor: ArtifactFollowCursor | null = null;
   let previousRead: { fileKey: string; generation: number; session: ConnectedSession | null } | undefined;
@@ -280,14 +300,70 @@
   const description = $derived(artifact ? [artifact.path, formatArtifactSize(artifact.size_bytes)].filter(Boolean).join(" · ") : "");
   const language = $derived(detectTextArtifactLanguage(artifact));
   const displayText = $derived(formatTextArtifactContent(text, artifact));
-  const lines = $derived(occurrenceKeys(displayText.split("\n"), (line) => line));
+  const textLines = $derived(displayText.split("\n"));
+  const lines = $derived(occurrenceKeys(textLines, (line) => line));
+  const matches = $derived(findTextMatches(textLines, findQuery, matchCase));
+  // A growing or refreshed buffer can shrink the match list under the cursor.
+  const activeMatch = $derived(matches.length ? Math.min(findCursor, matches.length - 1) : -1);
+  const findRanges = $derived.by(() => {
+    const byLine = new Map<number, TextFindRange[]>();
+    matches.forEach((match, index) => {
+      const ranges = byLine.get(match.line) ?? [];
+      ranges.push({ start: match.start, end: match.end, mark: index === activeMatch ? "active" : "match" });
+      byLine.set(match.line, ranges);
+    });
+    return byLine;
+  });
+  const findSummary = $derived(!findQuery ? "" : matches.length ? `${activeMatch + 1} of ${matches.length}` : "No Matches");
   const downloadClass = buttonVariants({ size: "icon-sm", variant: "outline" });
 
   $effect(() => {
-    if (follow && codePane && displayText) {
+    // Stepping through matches holds the view; clearing the find resumes the tail.
+    if (follow && codePane && displayText && !matches.length) {
       codePane.scrollTop = codePane.scrollHeight;
     }
   });
+
+  async function revealActiveMatch() {
+    await tick();
+    codePane?.querySelector('[data-find-mark="active"]')?.scrollIntoView({ block: "center", inline: "nearest" });
+  }
+
+  function searchFor(query: string) {
+    findQuery = query;
+    findCursor = 0;
+    void revealActiveMatch();
+  }
+
+  function stepMatch(direction: 1 | -1) {
+    if (!matches.length) {
+      return;
+    }
+    findCursor = (activeMatch + direction + matches.length) % matches.length;
+    void revealActiveMatch();
+  }
+
+  function focusFind() {
+    findInput?.focus();
+    findInput?.select();
+  }
+
+  function handleViewerKeydown(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      focusFind();
+    } else if (event.key === "F3" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "g")) {
+      event.preventDefault();
+      stepMatch(event.shiftKey ? -1 : 1);
+    }
+  }
+
+  function handleFindKeydown(event: KeyboardEvent) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      stepMatch(event.shiftKey ? -1 : 1);
+    }
+  }
 
   async function copyText() {
     try {
@@ -300,7 +376,17 @@
 </script>
 
 <Dialog.Root {open} {onOpenChange}>
-  <DialogContent class="max-h-[min(92vh,--spacing(232))] w-[min(96vw,--spacing(368))] max-w-none overflow-hidden p-0 sm:max-w-none">
+  <DialogContent
+    class="max-h-[min(92vh,--spacing(232))] w-[min(96vw,--spacing(368))] max-w-none overflow-hidden p-0 sm:max-w-none"
+    onkeydown={handleViewerKeydown}
+    onEscapeKeydown={(event) => {
+      // Escape in a filled find field clears the find before it closes the viewer.
+      if (findQuery && document.activeElement === findInput) {
+        event.preventDefault();
+        searchFor("");
+      }
+    }}
+  >
     <div data-slot="dialog-header" class="flex flex-col gap-2 border-b px-4 py-3 pr-12">
       <div class="flex min-w-0 items-start justify-between gap-3">
         <div class="min-w-0">
@@ -310,6 +396,58 @@
           >
         </div>
         <div class="flex shrink-0 items-center gap-2">
+          <search class="relative flex items-center">
+            <Search aria-hidden="true" class="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
+            <input
+              bind:this={findInput}
+              aria-label="Find"
+              class={cn(inputClass, "h-7 w-56 pr-16 pl-7 text-xs md:text-xs")}
+              data-testid="text-artifact-find"
+              placeholder="Find"
+              spellcheck="false"
+              type="search"
+              value={findQuery}
+              oninput={(event) => searchFor(event.currentTarget.value)}
+              onkeydown={handleFindKeydown}
+            >
+            <span
+              aria-live="polite"
+              class="pointer-events-none absolute right-2 text-xs tabular-nums text-muted-foreground"
+              data-testid="text-artifact-find-count"
+              >{findSummary}</span
+            >
+          </search>
+          <Button
+            aria-label="Previous Match"
+            disabled={!matches.length}
+            size="icon-sm"
+            title="Previous Match (Shift+Enter)"
+            variant="outline"
+            onclick={() => stepMatch(-1)}
+            ><ChevronUp /></Button
+          >
+          <Button
+            aria-label="Next Match"
+            disabled={!matches.length}
+            size="icon-sm"
+            title="Next Match (Enter)"
+            variant="outline"
+            onclick={() => stepMatch(1)}
+            ><ChevronDown /></Button
+          >
+          <Button
+            aria-label="Match Case"
+            aria-pressed={matchCase}
+            size="icon-sm"
+            title="Match Case"
+            variant={matchCase ? "default" : "outline"}
+            onclick={() => {
+              matchCase = !matchCase;
+              findCursor = 0;
+              void revealActiveMatch();
+            }}
+            ><CaseSensitive /></Button
+          >
           {#if streamed}
             <div class="flex items-center gap-2">
               <Switch
@@ -396,8 +534,15 @@
                 {index + 1}
               </span>
               <code class={wrap ? "block min-h-5 whitespace-pre-wrap break-words px-3" : "block min-h-5 whitespace-pre px-3"}
-                >{#each occurrenceKeys(highlightTextLine(line, language), tokenSignature) as { key, value: token } (key)}
-                  <span class={tokenClassName(token.kind)}>{token.text}</span>
+                >{#each occurrenceKeys(
+                  markTextTokens(highlightTextLine(line, language), findRanges.get(index) ?? []),
+                  tokenSignature,
+                ) as { key, value: token } (key)}
+                  <span
+                    class={cn(tokenClassName(token.kind), markClassName(token.mark))}
+                    data-find-mark={token.mark === "none" ? undefined : token.mark}
+                    >{token.text}</span
+                  >
                 {/each}</code
               >
             </div>
