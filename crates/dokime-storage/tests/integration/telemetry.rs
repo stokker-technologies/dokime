@@ -883,6 +883,23 @@ async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Res
             // Merging Cells as the Run Grows Rounds the Spread Differently Only in Its Last Digits.
             assert!((summary.std.unwrap() - whole.std.unwrap()).abs() < 1e-9 && summary.count == whole.count && summary.median.is_none());
         }
+        // A Live Whole-Run Box Keeps Its Count and Extremes Exact and Its Quartiles Within One Fine Bin Until the Seal.
+        let (summary, estimated) = live.box_window(numeric_at(live.accepted_frontier("execution")?), 8)?;
+        let mut values = rows[..saved].iter().map(|row| Row::decode(row.row.as_slice()).unwrap().value).collect::<Vec<_>>();
+        values.sort();
+        let exact = |value: u64| {
+            Some(model::Value {
+                kind: Some(value::Kind::UnsignedInteger(value)),
+            })
+        };
+        assert_eq!(
+            (estimated, summary.count, &summary.min, &summary.max),
+            (true, saved as u64, &exact(values[0]), &exact(values[saved - 1]))
+        );
+        for (quartile, rank) in [(summary.q1, 0.25), (summary.median, 0.5), (summary.q3, 0.75)] {
+            let Some(value::Kind::Number(quartile)) = quartile.and_then(|quartile| quartile.kind) else { unreachable!() };
+            assert!((quartile - values[(rank * (saved - 1) as f64) as usize] as f64).abs() <= 1.0 && summary.outliers.is_empty());
+        }
     }
 
     // A Cut Behind the Series Reads Its Rows Instead.
@@ -892,6 +909,96 @@ async fn live_plots_fold_new_rows_into_what_one_read_of_every_row_draws() -> Res
         ..numeric(10)
     };
     assert!(live.live_time_series_window(window, Downsample::Unspecified, 1)?.is_none());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_histograms_at_filtered_records_fold_new_records_into_what_one_read_draws() -> Result<()> {
+    // Declare Status Records Labelled Kept or Dropped, Each Sampling the Readings at Its Instant.
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    let contracts = RecordContracts {
+        records: vec![RecordContract {
+            metadata: Some(Metadata {
+                identifier: "status".into(),
+                ..Default::default()
+            }),
+            message: "fixture.Row".into(),
+        }],
+    };
+    catalog.sections.push(Default::default());
+    let section = catalog.sections.last_mut().unwrap();
+    section.r#type = "dokime.model.v1.RecordContracts".into();
+    section.payload = contracts.encode_to_vec();
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    store.open_stream("execution", "readings")?;
+    let sampled = FieldReference::new("readings").field("value").at("status");
+    let request = PlotRequest {
+        x_expression: Some(sampled.clone()),
+        filters: vec![PlotFilter {
+            expression: Some(sampled.detail("label")),
+            operator: FilterOperator::Eq as i32,
+            value: Some(model::Value {
+                kind: Some(value::Kind::Text("kept".into())),
+            }),
+        }],
+        ..Default::default()
+    };
+    for step in 1..=6_u64 {
+        // Each Step Saves Its Records Before the Readings Reaching Them, So Its Last Record Waits to Settle, and
+        // Widens the Value Range So the Histogram Re-Bins.
+        let indexes = (step - 1) * 20..step * 20;
+        for index in indexes.clone() {
+            let label = if index % 3 == 0 { "dropped" } else { "kept" };
+            let payload = RecordsAppendRequest {
+                payload: Row { value: index, label: label.into() }.encode_to_vec(),
+                ..Default::default()
+            };
+            let evidence = Evidence {
+                kind: "record:status".into(),
+                source_ns: index as i64 * 10_000_000 + 5_000_000,
+                payload: payload.encode_to_vec(),
+                ..Default::default()
+            };
+            store.append("execution", evidence).await?;
+        }
+        let mut rows = fixture::samples(20);
+        for (row, index) in rows.iter_mut().zip(indexes) {
+            (row.source_ns, row.sequence) = (index as i64 * 10_000_000, index);
+            row.row = Row {
+                value: (index * 7919) % 1009 * step,
+                label: String::new(),
+            }
+            .encode_to_vec();
+        }
+        store.append_samples("execution", &rows).await?;
+        store.flush().await?;
+
+        // The Live Bounds and Histogram Equal One Read of Every Record, but for the Median, Which Waits for the Seal.
+        let cut = store.cut("execution")?;
+        let selected = store.plot_selection(&cut, &request)?;
+        let Some(data_expression::Kind::Stream(field)) = &selected.request.x_expression.as_ref().unwrap().kind else { unreachable!() };
+        let (start_ns, end_ns) = store.live_bounds("execution", "", &field.field, cut.frontier)?.unwrap().unwrap();
+        assert_eq!(Some((start_ns, end_ns)), store.numeric_bounds("execution", "", &field.field, cut.frontier)?);
+        let window = NumericWindow {
+            stream: "",
+            field: &field.field,
+            start_ns,
+            end_ns,
+            ..numeric_at(cut.frontier)
+        };
+        let (live, full) = (store.live_histogram_window(window, 12)?.unwrap(), store.histogram_window(window, 12)?);
+        let (statistics, whole) = (live.statistics.clone().unwrap(), full.statistics.clone().unwrap());
+        assert_eq!((&live.bins, live.count, &statistics.min, &statistics.max), (&full.bins, full.count, &whole.min, &whole.max));
+        assert!((statistics.std - whole.std).abs() < 1e-9 && statistics.mean == whole.mean && statistics.median.is_none());
+        assert_eq!(live.count, (0..step * 20).filter(|index| index % 3 != 0).count() as u64);
+
+        // A Cut Behind the Series Reads Its Rows Instead.
+        assert!(store.live_histogram_window(NumericWindow { through: 1, ..window }, 12)?.is_none());
+    }
     Ok(())
 }
 
@@ -1036,7 +1143,8 @@ async fn box_summaries_equal_the_library_from_one_pass() -> Result<()> {
     // A Window Within the Query Budget and One Beyond It Both Equal the Library.
     for query_bytes in [storage_defaults().query_bytes.get(), 256 * 1024] {
         let (_root, store) = open(query_bytes).await?;
-        let summary = store.box_window(window, 8)?;
+        let (summary, estimated) = store.box_window(window, 8)?;
+        assert!(!estimated);
         let actual = (
             (summary.count, summary.min),
             (summary.q1, summary.median, summary.q3),
