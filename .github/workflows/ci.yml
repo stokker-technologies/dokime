@@ -62,7 +62,7 @@ jobs:
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       test_matrix: ${{ steps.impact.outputs.test_matrix }}
   check:
-    name: Check / Product
+    name: Check
     uses: ./.github/workflows/validate-check.yml
     with:
       channel: ci
@@ -72,7 +72,7 @@ jobs:
     needs:
     - impact
   build_product:
-    name: Build / Product
+    name: Build
     uses: ./.github/workflows/validate-build-product.yml
     with:
       channel: ci
@@ -81,7 +81,7 @@ jobs:
     needs:
     - impact
   build_tests:
-    name: Build / Tests
+    name: Build
     uses: ./.github/workflows/validate-build-tests.yml
     with:
       channel: ci
@@ -91,13 +91,13 @@ jobs:
     - impact
     - build_product
   bench_micro:
-    name: Bench / Micro
+    name: Bench
     uses: ./.github/workflows/validate-bench-micro.yml
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.bench_micro == 'true'
     needs:
     - impact
   build_python:
-    name: Build / SDK / Python
+    name: Build
     uses: ./.github/workflows/validate-build-python.yml
     with:
       channel: ci
@@ -106,7 +106,7 @@ jobs:
     needs:
     - impact
   build_docs:
-    name: Build / Docs
+    name: Build
     uses: ./.github/workflows/validate-build-docs.yml
     with:
       channel: ci
@@ -115,7 +115,7 @@ jobs:
     needs:
     - impact
   check_generated:
-    name: Check / Generated
+    name: Check
     uses: ./.github/workflows/validate-check-generated.yml
     with:
       channel: ci
@@ -125,7 +125,8 @@ jobs:
     - build_python
     if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.check_generated == 'true'
   test:
-    name: Test / Product
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Test' }}
     uses: ./.github/workflows/validate-test.yml
     with:
       channel: ci
@@ -148,7 +149,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.impact.outputs.test_matrix) }}
   package:
-    name: Package / Product
+    name: Package
     uses: ./.github/workflows/validate-package.yml
     with:
       channel: ci

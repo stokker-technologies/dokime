@@ -78,7 +78,7 @@ jobs:
     if: github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/heads/release/v')
   check:
     if: needs.plan.outputs.product == 'true'
-    name: Check / Product
+    name: Check
     uses: ./.github/workflows/validate-check.yml
     with:
       channel: nightly
@@ -88,7 +88,7 @@ jobs:
     - plan
   build_product:
     if: needs.plan.outputs.product == 'true'
-    name: Build / Product
+    name: Build
     uses: ./.github/workflows/validate-build-product.yml
     with:
       channel: nightly
@@ -97,7 +97,7 @@ jobs:
     - plan
   build_tests:
     if: needs.plan.outputs.product == 'true'
-    name: Build / Tests
+    name: Build
     uses: ./.github/workflows/validate-build-tests.yml
     with:
       channel: nightly
@@ -107,7 +107,7 @@ jobs:
     - build_product
   build_bench:
     if: needs.plan.outputs.product == 'true'
-    name: Build / Bench
+    name: Build
     uses: ./.github/workflows/validate-build-tests.yml
     needs:
     - plan
@@ -116,7 +116,8 @@ jobs:
       profile: release
       bench: true
   bench:
-    name: Bench / Desktop / ${{ matrix.variant.name }} (${{ matrix.platform }})
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Bench' }}
     uses: ./.github/workflows/validate-test.yml
     needs:
     - build_bench
@@ -152,7 +153,8 @@ jobs:
       minutes: 120
       suite: ${{ matrix.variant.suite }}
   bench_plugins:
-    name: Bench / Plugins / ${{ matrix.language.name }} (${{ matrix.platform }})
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Bench' }}
     uses: ./.github/workflows/validate-test.yml
     needs:
     - build_bench
@@ -181,7 +183,8 @@ jobs:
       minutes: 120
       suite: plugins-bench-${{ matrix.language.id }}
   bench_storage:
-    name: Bench / Storage (${{ matrix.platform }})
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Bench' }}
     uses: ./.github/workflows/validate-test.yml
     needs:
     - build_bench
@@ -207,14 +210,14 @@ jobs:
       minutes: 120
       suite: storage-bench
   bench_micro:
-    name: Bench / Micro
+    name: Bench
     uses: ./.github/workflows/validate-bench-micro.yml
     needs:
     - freshness
     if: needs.freshness.outputs.build == 'true'
   build_python:
     if: needs.plan.outputs.product == 'true'
-    name: Build / SDK / Python
+    name: Build
     uses: ./.github/workflows/validate-build-python.yml
     with:
       channel: nightly
@@ -223,7 +226,7 @@ jobs:
     - plan
   build_docs:
     if: needs.plan.outputs.build_docs == 'true'
-    name: Build / Docs
+    name: Build
     uses: ./.github/workflows/validate-build-docs.yml
     with:
       channel: nightly
@@ -265,7 +268,7 @@ jobs:
         docker build --file sites/docs/Dockerfile --build-arg "REVISION=$GITHUB_SHA" --tag "$IMAGE" target/docs/image
         docker push "$IMAGE"
   check_generated:
-    name: Check / Generated
+    name: Check
     uses: ./.github/workflows/validate-check-generated.yml
     with:
       channel: nightly
@@ -274,7 +277,8 @@ jobs:
     - build_python
   test:
     if: needs.plan.outputs.product == 'true'
-    name: Test / Product
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Test' }}
     uses: ./.github/workflows/validate-test.yml
     with:
       channel: nightly
@@ -296,7 +300,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.test_matrix) }}
   test_host:
-    name: Test / Host / System / Execution (${{ matrix.platform }})
+    # Naming the Matrix Keeps GitHub From Appending Every Matrix Value to the Check Name.
+    name: ${{ matrix.platform && 'Test' }}
     uses: ./.github/workflows/validate-test.yml
     needs:
     - build_tests
@@ -424,7 +429,7 @@ jobs:
           bootstrap: '["mise run ci:prerequisites -- --gui-packages"]'
           inputs: 0,1,2,3,4
   package:
-    name: Package / Product
+    name: Package
     uses: ./.github/workflows/validate-package.yml
     with:
       channel: nightly
