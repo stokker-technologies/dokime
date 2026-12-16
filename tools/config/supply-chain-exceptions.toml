@@ -57,9 +57,9 @@ package = "chrono"
 version = "0.4.45"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Reviewed 2026-11-17: RUSTSEC-2026-0543 marks all chrono versions unmaintained and lists no patched release. cargo update -p chrono retains 0.4.45 as the latest compatible release. dokime-storage and harmos-query/harmos-storage consume arrow-array 60.1.0, which requires chrono 0.4.40 or newer. Accept this exact version while the Arrow owners replace chrono with a maintained alternative; upgrade the dependency chain when that replacement is available. Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0543.html."
+reason = "Re-reviewed 2026-12-16: the advisory still lists no patched version and covers all chrono releases, including 0.4.46; arrow-array 60 still requires chrono. Renewed one week. Reviewed 2026-11-17: RUSTSEC-2026-0543 marks all chrono versions unmaintained and lists no patched release. cargo update -p chrono retains 0.4.45 as the latest compatible release. dokime-storage and harmos-query/harmos-storage consume arrow-array 60.1.0, which requires chrono 0.4.40 or newer. Accept this exact version while the Arrow owners replace chrono with a maintained alternative; upgrade the dependency chain when that replacement is available. Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0543.html."
 owner = "orchestrator"
-expires = 2026-12-17
+expires = 2026-12-23
 
 [[advisory]]
 ecosystem = "cargo"
@@ -68,9 +68,9 @@ package = "proc-macro-error"
 version = "1.0.4"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Reviewed 2026-11-16: RustSec reports no patched proc-macro-error version. dokime-gui -> tauri 2.12.5 -> gtk 0.18.2 -> glib 0.18.5 -> glib-macros 0.18.5 -> proc-macro-error, and gtk 0.18.2 -> gtk3-macros 0.18.2 -> proc-macro-error. Latest stable tauri 2.12.6 still requires gtk 0.18; gtk 0.19.0 uses maintained glib 0.22 but cannot satisfy that requirement. Tauri 3.0.0-alpha.6 offers an optional GTK4 path, requiring a separate desktop runtime migration. Upgrade when the stable desktop stack adopts maintained GTK bindings; proc-macro-error itself has no fixed upstream version."
+reason = "Re-reviewed 2026-12-16: tauri 2.13.1 (2026-12-13) now requires gtk ^0.19 and webkit2gtk ^3, which reach the fixed, maintained glib 0.22; Dokime still pins tauri 2.12.5, and moving the desktop to tauri 2.13 is its own upgrade. Renewed one week for that upgrade. Reviewed 2026-11-16: RustSec reports no patched proc-macro-error version. dokime-gui -> tauri 2.12.5 -> gtk 0.18.2 -> glib 0.18.5 -> glib-macros 0.18.5 -> proc-macro-error, and gtk 0.18.2 -> gtk3-macros 0.18.2 -> proc-macro-error. Latest stable tauri 2.12.6 still requires gtk 0.18; gtk 0.19.0 uses maintained glib 0.22 but cannot satisfy that requirement. Tauri 3.0.0-alpha.6 offers an optional GTK4 path, requiring a separate desktop runtime migration. Upgrade when the stable desktop stack adopts maintained GTK bindings; proc-macro-error itself has no fixed upstream version."
 owner = "orchestrator"
-expires = 2026-12-16
+expires = 2026-12-23
 
 [[advisory]]
 ecosystem = "cargo"
@@ -152,9 +152,9 @@ package = "zbus_names"
 version = "4.3.4"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Reviewed 2026-11-16: RustSec reports no patched zbus_names version; the maintained replacement is zbus 6's names module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zbus_names 4.3.4; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zbus_names 4.3.4. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
+reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zbus_names version; the maintained replacement is zbus 6's names module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zbus_names 4.3.4; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zbus_names 4.3.4. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
 owner = "orchestrator"
-expires = 2026-12-16
+expires = 2026-12-23
 
 [[advisory]]
 ecosystem = "cargo"
@@ -163,9 +163,9 @@ package = "zvariant"
 version = "5.15.0"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Reviewed 2026-11-16: RustSec reports no patched zvariant version; the maintained replacement is zbus 6's wire module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
+reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant version; the maintained replacement is zbus 6's wire module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
 owner = "orchestrator"
-expires = 2026-12-16
+expires = 2026-12-23
 
 [[advisory]]
 ecosystem = "cargo"
@@ -174,9 +174,9 @@ package = "zvariant_derive"
 version = "5.15.0"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Reviewed 2026-11-16: RustSec reports no patched zvariant_derive version; the maintained replacement is zbus 6's derive macros. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
+reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant_derive version; the maintained replacement is zbus 6's derive macros. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
 owner = "orchestrator"
-expires = 2026-12-16
+expires = 2026-12-23
 
 [[advisory]]
 ecosystem = "cargo"
@@ -185,6 +185,6 @@ package = "glib"
 version = "0.18.5"
 fixed = ">=0.20.0"
 category = "unsound"
-reason = "Reviewed 2026-11-16: RUSTSEC-2024-0429 is fixed in glib >=0.20.0. dokime-gui -> tauri 2.12.5 -> gtk 0.18.2 -> glib 0.18.5, also through webkit2gtk. Latest stable tauri 2.12.6 still requires gtk 0.18, which requires glib 0.18; the upstream 0.18 branch retains the unsound iterator. gtk 0.19.0 uses fixed glib 0.22 but cannot satisfy that stable requirement. Tauri 3.0.0-alpha.6 offers an optional GTK4 path, requiring a separate desktop runtime migration. Renewed by the owner on 2026-11-16 for the stable Tauri 2 stack: the fixed GLib is reachable only through the Tauri 3 prerelease migration."
+reason = "Re-reviewed 2026-12-16: tauri 2.13.1 (2026-12-13) now requires gtk ^0.19 and webkit2gtk ^3, which reach the fixed, maintained glib 0.22; Dokime still pins tauri 2.12.5, and moving the desktop to tauri 2.13 is its own upgrade. Renewed one week for that upgrade. Reviewed 2026-11-16: RUSTSEC-2024-0429 is fixed in glib >=0.20.0. dokime-gui -> tauri 2.12.5 -> gtk 0.18.2 -> glib 0.18.5, also through webkit2gtk. Latest stable tauri 2.12.6 still requires gtk 0.18, which requires glib 0.18; the upstream 0.18 branch retains the unsound iterator. gtk 0.19.0 uses fixed glib 0.22 but cannot satisfy that stable requirement. Tauri 3.0.0-alpha.6 offers an optional GTK4 path, requiring a separate desktop runtime migration. Renewed by the owner on 2026-11-16 for the stable Tauri 2 stack: the fixed GLib is reachable only through the Tauri 3 prerelease migration."
 owner = "orchestrator"
-expires = 2026-12-16
+expires = 2026-12-23
