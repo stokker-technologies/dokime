@@ -12,6 +12,7 @@
 
 # Standard Library Imports
 import re
+import warnings
 from collections.abc import Iterable
 
 # Third Party Imports
@@ -52,7 +53,7 @@ class Document:
             if not isinstance(section, Section):
                 raise TypeError("Document sections require Section values")
             self.message.sections.add().CopyFrom(section.message)
-        _distinct_cards(self.message.sections)
+        _warn_duplicate_cards(self.message.sections)
 
     @property
     def label(self) -> str:
@@ -138,7 +139,7 @@ def metadata(label: str) -> Metadata:
 # === Private Functions === #
 
 
-def _distinct_cards(sections: Iterable[SectionMessage]) -> None:
+def _warn_duplicate_cards(sections: Iterable[SectionMessage]) -> None:
     claimed: dict[str, str] = {}
     pending = list(reversed(list(sections)))
     while pending:
@@ -149,10 +150,12 @@ def _distinct_cards(sections: Iterable[SectionMessage]) -> None:
                 continue
             if identity in claimed:
                 title = card.metadata.label or identity
-                raise ValueError(
+                message = (
                     f'Give Card "{title}" in Section "{section.metadata.label}" a Distinct Title or ID: '
                     f'a Card in Section "{claimed[identity]}" Already Uses "{identity}"'
                 )
+                warnings.warn(message, UserWarning, stacklevel=3)
+                continue
             claimed[identity] = section.metadata.label
         pending.extend(reversed(section.sections))
 

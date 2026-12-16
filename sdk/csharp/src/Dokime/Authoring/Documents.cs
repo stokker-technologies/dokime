@@ -357,11 +357,11 @@ public sealed record Document(string Label)
   {
     var document = new global::Dokime.Document { Metadata = Labels.Metadata(Label, Id) };
     document.Sections.Add(Sections.Select(section => section.ToMessage()));
-    DistinctCards(document.Sections);
+    WarnDuplicateCards(document.Sections);
     return document;
   }
 
-  private static void DistinctCards(IEnumerable<global::Dokime.Section> sections)
+  private static void WarnDuplicateCards(IEnumerable<global::Dokime.Section> sections)
   {
     var claimed = new Dictionary<string, string>();
     var pending = new Stack<global::Dokime.Section>(sections.Reverse());
@@ -373,7 +373,7 @@ public sealed record Document(string Label)
         if (!claimed.TryAdd(identity, section.Metadata?.Label ?? ""))
         {
           var title = card.Metadata.Label.Length > 0 ? card.Metadata.Label : identity;
-          throw new ArgumentException(
+          Console.Error.WriteLine(
             $"Give Card \"{title}\" in Section \"{section.Metadata?.Label}\" a Distinct Title or ID: a Card in Section \"{claimed[identity]}\" Already Uses \"{identity}\"");
         }
       }

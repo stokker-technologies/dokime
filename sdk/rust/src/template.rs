@@ -438,7 +438,9 @@ impl Composed {
             let mut message = document.transcode_to_dynamic();
             qualify_streams(&mut message, &qualified);
             *document = message.transcode_to().map_err(|error| Error::Invalid(format!("Qualify Document Streams: {error}")))?;
-            document.validate_card_identities().map_err(Error::Invalid)?;
+            if let Err(warning) = document.validate_card_identities() {
+                tracing::warn!("{warning}");
+            }
         }
         for (stream, _, _) in &mut self.producers {
             *stream = plugin_member(plugin, stream);

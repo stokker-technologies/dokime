@@ -59,12 +59,7 @@ pub async fn handle(resources: &Resources, request: DocumentsAppendPartsRequest)
     };
     let (mut document, cut) = resources.context.host.current_document(&scope, &request.document)?;
     replay(&resources.store, &cut, &mut document)?;
-    // Refuse Only the Part That Introduces a Duplicate, So a Document Already Carrying One Keeps Accepting Parts.
-    let distinct = document.validate_card_identities().is_ok();
     apply(&mut document, &request)?;
-    if distinct {
-        document.validate_card_identities().map_err(|error| Error::Invalid(format!("Append Document Parts: {error}")))?;
-    }
     if document.encoded_len() > resources.context.settings.message_bytes {
         return Err(Error::Bound("Append Document Parts: Keep the Document Within the Configured Message Bound".into()));
     }

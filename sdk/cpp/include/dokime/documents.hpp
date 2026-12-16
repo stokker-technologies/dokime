@@ -17,9 +17,9 @@
 // Standard Library Imports
 #include <cctype>
 #include <cstdint>
+#include <iostream>
 #include <map>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -85,8 +85,8 @@ inline std::string label(const DataExpression &value) {
   return "Value";
 }
 
-/// Refuses a card whose identity an earlier card already claims, naming both cards' sections.
-inline void distinct_cards(const dokime::Document &document) {
+/// Warns about a card whose identity an earlier card already claims, naming both cards' sections.
+inline void warn_duplicate_cards(const dokime::Document &document) {
   std::map<std::string, std::string> claimed;
   std::vector<const model::Section *> pending;
   for (auto section = document.sections().rbegin(); section != document.sections().rend(); ++section)
@@ -101,9 +101,8 @@ inline void distinct_cards(const dokime::Document &document) {
       const auto [first, inserted] = claimed.emplace(identity, section->metadata().label());
       if (!inserted) {
         const auto &title = card.metadata().label().empty() ? identity : card.metadata().label();
-        throw std::invalid_argument("Give Card \"" + title + "\" in Section \"" + section->metadata().label() +
-                                    "\" a Distinct Title or ID: a Card in Section \"" + first->second + "\" Already Uses \"" + identity +
-                                    "\"");
+        std::cerr << "Give Card \"" << title << "\" in Section \"" << section->metadata().label()
+                  << "\" a Distinct Title or ID: a Card in Section \"" << first->second << "\" Already Uses \"" << identity << "\"\n";
       }
     }
     for (auto child = section->sections().rbegin(); child != section->sections().rend(); ++child)
@@ -375,7 +374,7 @@ struct Document {
     *message.mutable_metadata() = detail::metadata(label, id);
     for (const auto &section : sections)
       *message.add_sections() = section;
-    detail::distinct_cards(message);
+    detail::warn_duplicate_cards(message);
     return message;
   }
 };
