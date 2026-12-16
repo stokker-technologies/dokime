@@ -130,7 +130,7 @@ export function answeredPrompts(records: readonly Pick<HubRecord, "record_type" 
       const promptId = String(record.details.prompt_id ?? "");
       const request = requests.get(promptId);
       return {
-        answer: responseText(record, request?.details.fields),
+        answer: responseText(record, request?.details.fields, request?.details.actions),
         at: record.timestamp,
         promptId,
         question: typeof request?.details.title === "string" ? request.details.title : promptId,
@@ -142,11 +142,11 @@ export function answeredPrompts(records: readonly Pick<HubRecord, "record_type" 
 /** The answered prompts among a host's prompt list, oldest first, each read back from its own response. */
 export function answeredPromptRequests(prompts: readonly PromptRequest[]): AnsweredPrompt[] {
   return prompts
-    .flatMap(({ correlation_id, fields, response, title }) =>
+    .flatMap(({ actions, correlation_id, fields, response, title }) =>
       response
         ? [
             {
-              answer: answerText(response.values, response.action, fields),
+              answer: answerText(response.values, response.action, fields, actions),
               at: response.responded_at,
               promptId: correlation_id,
               question: title,
@@ -173,18 +173,18 @@ function answeredFirst(left: AnsweredPrompt, right: AnsweredPrompt): number {
   return Date.parse(left.at) - Date.parse(right.at);
 }
 
-function responseText(record: Pick<HubRecord, "record_type" | "details">, fields: unknown): string {
+function responseText(record: Pick<HubRecord, "record_type" | "details">, fields: unknown, actions: unknown): string {
   if (record.record_type === "prompt.response.expired") {
     return "Expired";
   }
   if (record.record_type === "prompt.response.cancelled") {
     return "Cancelled";
   }
-  return answerText(record.details.values, record.details.action, fields);
+  return answerText(record.details.values, record.details.action, fields, actions);
 }
 
-/** A response's values under their field labels or, without any, the action it took. */
-function answerText(values: unknown, action: unknown, fields: unknown): string {
+/** A response's values under their field labels or, without any, the label of the action it took. */
+function answerText(values: unknown, action: unknown, fields: unknown, actions: unknown): string {
   const labels = new Map(
     (Array.isArray(fields) ? fields : []).flatMap((field) =>
       isObject(field) && typeof field.name === "string"
@@ -197,6 +197,10 @@ function answerText(values: unknown, action: unknown, fields: unknown): string {
     return entries.map(([name, value]) => `${labels.get(name) ?? name}: ${answerValue(value)}`).join(" · ");
   }
   const named = String(action ?? "");
+  const declared = (Array.isArray(actions) ? actions : []).find((item) => isObject(item) && item.id === named);
+  if (isObject(declared) && typeof declared.label === "string" && declared.label) {
+    return declared.label;
+  }
   return named ? named.charAt(0).toUpperCase() + named.slice(1).replaceAll(/[_-]+/g, " ") : "Answered";
 }
 
