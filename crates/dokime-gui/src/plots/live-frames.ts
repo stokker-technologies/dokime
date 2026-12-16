@@ -41,6 +41,8 @@ export type LivePlotState = {
   waitingSince?: number | null;
   /** When the watch last said so; each keepalive moves it and re-renders the wait. */
   heardAt?: number | null;
+  /** How far the plot trails its sources, in whole seconds, and when that was last reported; null while it keeps up. */
+  behind?: { seconds: number; at: number } | null;
 };
 
 export type LivePlotStateMap = Record<string, LivePlotState>;
@@ -95,16 +97,48 @@ export function plotWaitingLabel(state: Pick<LivePlotState, "waitingSince" | "he
   return `Waiting for Data \u00b7 ${seconds} s`;
 }
 
+/** Below a Second Behind, a Plot Keeps Its Behind State This Long, So Alternating Slow and Quick Refreshes Never Flicker. */
+const BEHIND_HOLD_MS = 5_000;
+
 /**
- * The marker of a drawn plot whose frame is stale, or `null` while it is
- * current. A plot that drew a frame keeps it through a failed refresh, so the
- * failure reads as a compact marker instead of replacing the plot.
+ * How far a plot trails its sources after the watch reported `behindMs` at
+ * `now`: a second or more shows at once; it clears only once refreshes kept
+ * up for a while.
  */
-export function staleFrame(state: Pick<LivePlotState, "payload" | "status" | "error">): { label: string; detail: string } | null {
-  if (!state.payload || (state.status !== "reconnecting" && state.status !== "error")) return null;
+export function behindState(previous: LivePlotState["behind"], behindMs: number, now: number): LivePlotState["behind"] {
+  if (behindMs >= 1_000) return { seconds: Math.round(behindMs / 1_000), at: now };
+  return previous && now - previous.at < BEHIND_HOLD_MS ? previous : null;
+}
+
+/** The plots of one watch after it reported `behindMs` at `now`; an unchanged plot keeps its state. */
+export function applyBehind(current: LivePlotStateMap, plotIds: readonly string[], behindMs: number, now: number): LivePlotStateMap {
+  let next = current;
+  for (const id of plotIds) {
+    const plot = next[id];
+    if (!plot) continue;
+    const behind = behindState(plot.behind, behindMs, now);
+    if (behind !== (plot.behind ?? null)) next = { ...next, [id]: { ...plot, behind } };
+  }
+  return next;
+}
+
+/**
+ * The marker of a drawn plot whose frame is stale or behind, or `null` while
+ * it is current. A plot that drew a frame keeps it through a failed refresh,
+ * so the failure reads as a compact marker instead of replacing the plot; slow
+ * refreshes read as how far the plot trails, never as a failure.
+ */
+export function staleFrame(
+  state: Pick<LivePlotState, "payload" | "status" | "error" | "behind">,
+): { label: string; detail: string } | null {
+  if (!state.payload) return null;
+  if (state.status === "reconnecting" || state.status === "error") {
+    return { label: state.status === "reconnecting" ? "Stale · Retrying" : "Stale", detail: state.error ?? "The plot stopped refreshing." };
+  }
+  if (!state.behind) return null;
   return {
-    label: state.status === "reconnecting" ? "Stale · Retrying" : "Stale",
-    detail: state.error ?? "The plot stopped refreshing.",
+    label: `Behind by ${state.behind.seconds} s`,
+    detail: "Refreshes take longer than their interval; the plot shows the newest data read so far and keeps refreshing.",
   };
 }
 
@@ -144,6 +178,7 @@ export function applyPlotMessages(current: LivePlotState, messages: readonly Plo
       summaryInFlight: !message.payload.summaries?.length,
       waitingSince: null,
       heardAt: null,
+      behind: next.behind ?? null,
     };
   }
   return next;

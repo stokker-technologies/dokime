@@ -8,7 +8,7 @@ import type { PlotWindow } from "@/features/cycle/plot-window-state";
 import { fetchNativePlotPayloads, type NativePlotStream, openNativePlotStream } from "@/lib/api/native-plots";
 import { NativeApiLimitError } from "@/lib/api/native-values";
 import { failureOf } from "@/lib/notification-details";
-import { isHostReopen } from "@/lib/rpc/errors";
+import { isHostDeadline, isHostReopen } from "@/lib/rpc/errors";
 import { toast } from "@/lib/notifications";
 import { cutKey, type Wire } from "@/lib/rpc/canonical";
 import { summaryInFlight } from "@/lib/statistics";
@@ -16,8 +16,10 @@ import type { DocumentViewPlot, PlotPayloadStreamMessage } from "@/lib/types";
 import { summaryWindowStore } from "@/stores/summary-window-store";
 import { displayPointBudget, livePointBudget, plotRequestForDocumentPlot } from "./live-data";
 import {
+  applyBehind,
   applyDocumentPlotMessages,
   applyPendingNotice,
+  behindState,
   emptyLivePlotState,
   type LivePlotState,
   type LivePlotStateMap,
@@ -288,6 +290,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
       }
       let reopenTimer: number | null = null;
       let reopenDelayMs = RECONNECT_INITIAL_MS;
+      let frameAt = Date.now();
       const received = new Set<string>();
       let awaitingRefresh = true;
       onRefreshChange?.({ refreshing: true, ...(viewChanged ? { updatedAt: null } : {}) });
@@ -444,12 +447,31 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
        * A failed watch keeps the last frame on screen and reopens with
        * backoff; only an admission refusal is terminal, since no retry changes it.
        */
+      // The Watch's Plots Trail Their Sources by `behindMs`: a Steady State on Each Plot, Queued Frames Included.
+      const markBehind = (behindMs: number) => {
+        const ids = activePlots.map((plot) => plot.plot_id);
+        const now = Date.now();
+        for (const id of ids) {
+          const state = queued[id];
+          if (state) {
+            queued[id] = { ...state, behind: behindState(state.behind, behindMs, now) };
+          }
+        }
+        commit((current) => applyBehind(current, ids, behindMs, now));
+      };
+
       const markStreamError = (error: unknown) => {
         if (!active || !nativeSession.identity.isCurrent()) {
           return;
         }
         clearScheduledFlush();
         flush();
+        // A Read Past Its Deadline Is Slowness: the Plots Keep Their Frames and Say How Far Behind They Are.
+        if (isHostDeadline(error)) {
+          markBehind(Date.now() - frameAt);
+          scheduleReopen();
+          return;
+        }
         const terminal = error instanceof NativeApiLimitError;
         reportRefreshFailure(error);
         commit((current) => ({
@@ -534,6 +556,8 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
                   updates.push(update);
                 }
               }
+              frameAt = Date.now();
+              markBehind(message.behindMs ?? 0);
               enqueue(updates);
             }
           } finally {

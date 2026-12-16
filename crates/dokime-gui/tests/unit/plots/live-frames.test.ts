@@ -25,7 +25,7 @@ import { SnapshotsWatchResponseSchema as WatchFrameSchema } from "@generated/hos
 import { PlotStreamKind } from "@generated/host/model";
 import { mapNativePlotWatchPage } from "@/lib/api/native-plots";
 import type { PlotPayloadStreamMessage } from "@/lib/types";
-import { applyDocumentPlotMessages, applyPendingNotice, emptyLivePlotState } from "@/plots/live-frames";
+import { applyBehind, applyDocumentPlotMessages, applyPendingNotice, emptyLivePlotState, staleFrame } from "@/plots/live-frames";
 
 /* === Re-Exports === */
 
@@ -134,11 +134,25 @@ test("The Native Decoder Preserves an Ordered Revision and Payload-Free Keepaliv
       updates: [{ kind: PlotStreamKind.UNSPECIFIED, envelope: { plotId: "healthy" } }],
     }),
   );
-  assert.deepEqual(pending, { updates: [{ kind: "pending", plot_id: "healthy" }] });
+  assert.deepEqual(pending, { updates: [{ kind: "pending", plot_id: "healthy" }], behindMs: 0 });
   assert.deepEqual(mapNativePlotWatchPage(create(WatchFrameSchema, { resyncRequired: { code: "resync_required" } })), {
     updates: [],
     resync: true,
+    behindMs: 0,
   });
+  assert.deepEqual(mapNativePlotWatchPage(create(WatchFrameSchema, { behindMs: 3_200n })), { updates: [], behindMs: 3_200 });
   assert.throws(() => mapNativePlotWatchPage(create(WatchFrameSchema)));
   assert.throws(() => mapNativePlotWatchPage(create(WatchFrameSchema, { updates: [{}] })));
+});
+
+test("Slow Refreshes Read as a Steady Behind State, Never a Failure", () => {
+  const opened = applyDocumentPlotMessages({ plot: emptyLivePlotState() }, [frame("plot", 1)]);
+  const behind = applyBehind(opened, ["plot"], 3_200, 0);
+  assert.equal(staleFrame(behind.plot)?.label, "Behind by 3 s");
+  // A Quick Refresh Between Slow Ones Keeps the State, and a New Frame Keeps Saying How Far Behind It Is.
+  const steady = applyBehind(applyDocumentPlotMessages(behind, [frame("plot", 2, "replace")]), ["plot"], 200, 1_000);
+  assert.deepEqual([steady.plot.status, staleFrame(steady.plot)?.label], ["live", "Behind by 3 s"]);
+  const caughtUp = applyBehind(steady, ["plot"], 0, 6_000);
+  assert.equal(staleFrame(caughtUp.plot), null);
+  assert.equal(applyBehind(caughtUp, ["plot"], 0, 7_000), caughtUp);
 });

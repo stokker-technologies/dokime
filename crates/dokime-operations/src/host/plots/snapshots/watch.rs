@@ -30,7 +30,7 @@ use tonic::Status;
 // Local Imports
 use super::list;
 use crate::{
-    Result,
+    Error, Result,
     host::{self, Context, Output, evidence::selection},
 };
 use dokime_protocol::host::plots::PlotRequest;
@@ -158,6 +158,8 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                 let mut page = first;
                 let mut opening = true;
                 let mut observed = BTreeMap::new();
+                // A Refresh Outlasting Its Interval Leaves the Plots Behind by Its Read Time, Reported With Its Page.
+                let mut trailing = Duration::ZERO;
                 loop {
                     let cut = page.resolved_at.clone();
                     let token = page.next_page_token;
@@ -176,6 +178,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         resolved_at: cut.clone(),
                         opening,
                         resync_required: None,
+                        behind_ms: trailing.as_millis() as u64,
                     };
                     if sender.send(Ok(response)).await.is_err() {
                         return;
@@ -214,9 +217,20 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                     }
                     let query = time::Instant::now();
                     // A Client Closing Its Watch Cancels the Read in Flight; Nobody Is Left to Receive It.
-                    let read = tokio::select! {
-                        _ = sender.closed() => return,
-                        read = Box::pin(list::handle(&context, selection.clone())) => read,
+                    let read = loop {
+                        let read = tokio::select! {
+                            _ = sender.closed() => return,
+                            read = Box::pin(list::handle(&context, selection.clone())) => read,
+                        };
+                        // A Read Past Its Deadline Is Slowness, Not a Failure: the Watch Says How Far Behind It Is and Reads Again.
+                        let Err(Error::Deadline(_)) = read else { break read };
+                        let notice = SnapshotsWatchResponse {
+                            behind_ms: query.elapsed().as_millis() as u64,
+                            ..Default::default()
+                        };
+                        if sender.send(Ok(notice)).await.is_err() {
+                            return;
+                        }
                     };
                     page = match read {
                         Ok(page) => page,
@@ -235,6 +249,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         }
                     };
                     let elapsed = query.elapsed();
+                    trailing = if elapsed > pacer.interval { elapsed } else { Duration::ZERO };
                     if elapsed > pacer.interval {
                         tracing::info!(
                             plots = selection.requests.len(),
