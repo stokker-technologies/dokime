@@ -161,8 +161,11 @@ def rust(
         if name == DESKTOP and (observations / "observations.json").is_file():
             rows.extend({"bench": name, **row} for row in desktop_bench.rows(observations / "observations.json"))
         if peak is not None:
-            # A Selection Runs Its Own Process, So Its Peak Is Named After the Benchmark Groups It Measured.
-            groups = sorted({row["case"].split("/")[0] for row in rows[start:] if row["metric"] == "time"})
+            # A Selection Runs Its Own Process, So Its Peak Is Named After the Benchmark Groups It Measured, or
+            # After Its Cases When It Reports No Timings (the Plugins Bench Runs One SDK Language per Selection).
+            measured = rows[start:]
+            timed = [row for row in measured if row["metric"] == "time"] or measured
+            groups = sorted({row["case"].split("/")[0] for row in timed})
             case = "/".join([*groups, "process"]) if len(groups) == 1 else "process"
             rows.append({"bench": name, "case": case, "metric": "resident_peak", "unit": "bytes", "value": peak})
     if not executed:
