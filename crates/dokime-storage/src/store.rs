@@ -117,6 +117,8 @@ pub struct Store {
     pub(crate) statistics: Arc<Mutex<StatisticsCache>>,
     /// Sealed Ranks Cover Immutable Values, So Unlike Summaries the Host Store Shares Them.
     pub(crate) ranks: Arc<Mutex<crate::plot_windows::RankCache>>,
+    /// Open Executions' Live Plot Series, Shared by the Host Store and Its Read Sessions Until the Execution Closes.
+    pub(crate) live: Arc<Mutex<crate::live_series::LiveSeries>>,
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
@@ -336,6 +338,7 @@ impl Store {
             summaries: None,
             statistics: Arc::new(Mutex::new(HashMap::new())),
             ranks: Arc::default(),
+            live: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
             frozen: Arc::default(),
             changed: watch::channel(0).0,
@@ -403,6 +406,7 @@ impl Store {
             summaries: Some(self.summaries.clone().unwrap_or_else(|| Arc::new(Mutex::new(BTreeMap::new())))),
             statistics: self.statistics.clone(),
             ranks: self.ranks.clone(),
+            live: self.live.clone(),
             verified: self.verified.clone(),
             frozen: self.frozen.clone(),
             changed: self.changed.clone(),
@@ -667,6 +671,10 @@ impl Store {
             .lock()
             .map_err(|_| Error::Invalid("Close Execution: Restart After the Statistics Cache Failed".into()))?
             .retain(|(identifier, _, _, _), _| identifier != execution);
+        self.live
+            .lock()
+            .map_err(|_| Error::Invalid("Close Execution: Restart After the Live Series Cache Failed".into()))?
+            .forget(execution);
         Ok(())
     }
     pub fn seal(&self, execution: &str, at: Timestamp) -> Result<()> {

@@ -502,6 +502,13 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
     let (after, through) =
         store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
+    // An Open Execution's Fields Fold Only the Rows Saved Since Their Live Series Last Read.
+    let live = cut.state == ExecutionState::Open;
+    let field_bounds =
+        |stream: &str, field: &str| match live.then(|| store.live_bounds(execution, stream, field, through)).transpose()?.flatten() {
+            Some(bounds) => Ok::<_, Error>(bounds),
+            None => Ok(store.numeric_bounds(execution, stream, field, through)?),
+        };
     let (start_ns, end_ns) = if let Some(viewport) =
         request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip))
     {
@@ -519,7 +526,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             if sources.len() > 1 {
                 let mut bounds = None::<(i64, i64)>;
                 for (stream, field) in sources {
-                    if let Some((start, end)) = store.numeric_bounds(execution, &stream, &field, through)? {
+                    if let Some((start, end)) = field_bounds(&stream, &field)? {
                         bounds = Some(bounds.map_or((start, end), |(from, to)| (from.min(start), to.max(end))));
                     }
                 }
@@ -534,7 +541,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                             .is_some_and(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
                 });
                 let (stream, field) = sources.pop().unwrap_or_else(|| source(own.unwrap_or(&fields[0])));
-                store.numeric_bounds(execution, &stream, &field, through)?
+                field_bounds(&stream, &field)?
             }
         }
         .unwrap_or((0, 0));
@@ -792,7 +799,11 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             payload.bucket_width_s = None;
             count
         } else {
-            let (column, mut summary, count) = store.sampled_time_series_window(window, technique, display)?;
+            let (column, mut summary, count) =
+                match live.then(|| store.live_time_series_window(window, technique, display)).transpose()?.flatten() {
+                    Some(read) => read,
+                    None => store.sampled_time_series_window(window, technique, display)?,
+                };
             summary.series_id = field.clone();
             summary.window = payload.bucket_window;
             payload.summaries.push(summary);

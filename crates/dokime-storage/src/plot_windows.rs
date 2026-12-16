@@ -155,7 +155,7 @@ impl Store {
         }
         Ok((column, summary, count))
     }
-    fn boolean_window(&self, window: NumericWindow<'_>) -> Result<bool> {
+    pub(crate) fn boolean_window(&self, window: NumericWindow<'_>) -> Result<bool> {
         let field = FieldPath::from(format!("payload.{}", window.field).as_str());
         if !self.has_projection(window)? {
             let codec = self.codec(&*self.reader()?, window.execution, window.stream)?;
@@ -490,7 +490,7 @@ pub(crate) fn summary(moments: &NumericSummary, median: &Option<ScalarValue>, bo
 }
 
 /// A Series Drawn Through Each Bin's First, Extreme and Last Values in Time Order; Booleans Keep Their Edges.
-fn binned(bins: &[NumericBin], boolean: bool) -> PlotColumn {
+pub(crate) fn binned(bins: &[NumericBin], boolean: bool) -> PlotColumn {
     let mut points = Vec::with_capacity(bins.len() * if boolean { 2 } else { 4 });
     for bin in bins {
         let mut extrema = [(bin.first_ns, bin.first), (bin.min_ns, bin.min), (bin.max_ns, bin.max), (bin.last_ns, bin.last)];
