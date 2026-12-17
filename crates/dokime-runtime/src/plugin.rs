@@ -35,7 +35,7 @@ use harmos_protocol::plugin::instance_client::InstanceClient;
 use harmos_protocol::plugin::{InstanceGetRequest, InstanceGetResponse};
 use harmos_runtime::bundle::validate_launch;
 use harmos_runtime::operations::ProtobufOperation;
-use harmos_runtime::plugin::grpc::{GrpcPluginPolicy, GrpcPluginSettings, Managed, Started, StartupOutput};
+use harmos_runtime::plugin::grpc::{GrpcPluginPolicy, GrpcPluginSettings, Managed, OutputTail, Started};
 use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
@@ -139,7 +139,7 @@ impl PluginProcess {
         managed.environment.extend(environment.iter().map(|(name, value)| (name.into(), Some(value.into()))));
         let owner = managed.executable.display().to_string();
         let started = managed
-            .start(&owner, StartupOutput::default(), settings.plugin_load, STOP_GRACE)
+            .start(&owner, OutputTail::default(), settings.plugin_load, STOP_GRACE)
             .await
             .map_err(|source| Error::Invalid(format!("Start Plugin: {source}")))?;
         Ok(Self {
