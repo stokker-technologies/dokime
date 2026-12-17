@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 // Third Party Imports
 use tokio::task::JoinSet;
 use tokio::time;
+use tonic::Code;
 use tonic::transport::Channel;
 
 // Local Imports
@@ -206,6 +207,10 @@ async fn watch(mut snapshots: SnapshotsClient<Channel>, requests: Vec<PlotReques
                     }
                 }
                 Ok(Ok(None)) => break false,
+                // The Host Ends Every Watch at Its Deadline and Asks for a Reopen, as the Desktop Does at Once.
+                Ok(Err(error)) if error.code() == Code::DeadlineExceeded && error.message().ends_with("Reopen After Its Deadline") => {
+                    break true;
+                }
                 Ok(Err(error)) => {
                     recorder.fail("Plot Watch Failed", format!("{label}: {error}"));
                     break false;
