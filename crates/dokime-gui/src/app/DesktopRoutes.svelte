@@ -311,14 +311,7 @@
       <NewCycleDialog {session} open={creating} onOpenChange={(open) => (creating = open)} onCreated={openCycle} />
     </div>
   {:else if category === "library" && parts.length === 1}
-    <LibrarySurface
-      {session}
-      {active}
-      label={presentation.brand.label}
-      appendTo={optionalSearch(location, "appendTo")}
-      {openCycle}
-      {addCases}
-    />
+    <LibrarySurface {session} {active} appendTo={optionalSearch(location, "appendTo")} {openCycle} {addCases} />
   {:else if historyTarget}
     {#key pathname}
       <HistoryDetailSurface {session} target={historyTarget} onOpenCycle={(id) => openHistory({ kind: "cycle", id })} />

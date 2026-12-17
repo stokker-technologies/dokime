@@ -18,10 +18,8 @@
   import type { NotificationFailure } from "../../lib/notification-details";
   import type { RuntimeInstalledPluginRecord } from "../settings/installed-plugins/installed-plugin-contracts";
   import CatalogIdentifier from "./CatalogIdentifier.svelte";
-  import SuiteProvenance from "./SuiteProvenance.svelte";
 
   let {
-    brandLabel,
     suites,
     plugins,
     failure,
@@ -29,7 +27,6 @@
     onRetry,
     onOpen,
   }: {
-    brandLabel: string;
     suites: TestSuiteEntry[];
     plugins: RuntimeInstalledPluginRecord[];
     failure?: NotificationFailure;
@@ -38,7 +35,6 @@
     onOpen: (value: OpenTemplate) => void;
   } = $props();
 
-  const provider = $derived(new Map(plugins.map((plugin) => [plugin.plugin_id, plugin])));
   const waiting = $derived(plugins.filter((plugin) => ["failed", "connecting", "unavailable"].includes(plugin.status)));
   const catalogFailure = $derived(waiting.some((plugin) => plugin.plugin_id === failure?.plugin) ? undefined : failure);
   const hasFeedback = $derived(waiting.length > 0 || Boolean(catalogFailure));
@@ -70,22 +66,18 @@
   suiteId: string | null,
 )}
   {#each sortableColumns as column (column.key)}
-    {#if column.key === "tags"}
-      <th scope="col" class="w-48 px-2 font-medium">Suite</th>
-    {/if}
     {@const order = suiteId ? orders[suiteId] : undefined}
     {#if suiteId}
       <SortableTableHeader
-        class={`px-2 first:pl-4 ${column.width}`}
+        class={`px-2 first:pl-4 last:pr-4 ${column.width}`}
         label={column.label}
         direction={order?.column === column.key ? order.direction : undefined}
         onclick={() => changeOrder(suiteId, column.key)}
       />
     {:else}
-      <th scope="col" class={`px-2 first:pl-4 font-medium ${column.width}`}>{column.label}</th>
+      <th scope="col" class={`px-2 first:pl-4 last:pr-4 font-medium ${column.width}`}>{column.label}</th>
     {/if}
   {/each}
-  <th scope="col" class="w-64 px-2 pr-4 font-medium">Source</th>
 {/snippet}
 
 <Tooltip.Provider>
@@ -102,9 +94,11 @@
       )}
       <TablePanel
         title={suite.name}
-        description={[`${suite.members.length} Templates`, suite.description].filter(Boolean).join(" · ")}
+        description={[`${suite.members.length} ${suite.members.length === 1 ? "Template" : "Templates"}`, suite.description]
+          .filter(Boolean)
+          .join(" · ")}
         collapsed={!(index === 0 && hasFeedback)}
-        columnCount={5}
+        columnCount={3}
         rowCount={ordered.length}
         empty="No Templates Match"
         failure={index === 0 && hasFeedback ? feedback : undefined}
@@ -133,9 +127,7 @@
                 <CatalogIdentifier value={template.identifier} />
               {/if}
             </td>
-            <td class="truncate px-2">{suite.name}</td>
-            <td class="px-2"><SuiteTags tags={template.tags} /></td>
-            <td class="px-2 pr-4"><SuiteProvenance plugin={provider.get(suite.source)} source={suite.source} {brandLabel} /></td>
+            <td class="px-2 pr-4"><SuiteTags tags={template.tags} /></td>
           </tr>
         {/each}
       </TablePanel>
@@ -143,7 +135,7 @@
       <TablePanel
         title="Templates"
         description="Templates available in the connected host's suites."
-        columnCount={5}
+        columnCount={3}
         rowCount={0}
         empty="No Templates Match"
         {loading}

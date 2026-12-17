@@ -61,5 +61,5 @@
       {/if}
     </svelte:element>
   {/if}
-  <div class={cn("min-w-0", (title || description || actions) && "mt-3")}>{@render children()}</div>
+  <div class={cn("min-w-0", (title || description || actions) && "mt-3", collapsible && "pl-6")}>{@render children()}</div>
 </svelte:element>
