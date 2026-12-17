@@ -531,10 +531,12 @@ class DocumentSection(_message.Message, metaclass=GeneratedProtocolMessageType):
     NODE_ID_FIELD_NUMBER: _ClassVar[int]
     METADATA_FIELD_NUMBER: _ClassVar[int]
     REPEAT_FIELD_NUMBER: _ClassVar[int]
+    COLLAPSED_FIELD_NUMBER: _ClassVar[int]
     node_id: str
     metadata: _metadata_pb2.Metadata
     repeat: DocumentRepeat
-    def __init__(self, node_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., repeat: _Optional[_Union[DocumentRepeat, _Mapping]] = ...) -> None: ...
+    collapsed: bool
+    def __init__(self, node_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., repeat: _Optional[_Union[DocumentRepeat, _Mapping]] = ..., collapsed: _Optional[bool] = ...) -> None: ...
 
 @final
 class DocumentSectionIdentity(_message.Message, metaclass=GeneratedProtocolMessageType):

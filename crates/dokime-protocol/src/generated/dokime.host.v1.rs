@@ -6526,6 +6526,8 @@ pub struct DocumentSection {
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
     #[prost(message, optional, tag = "3")]
     pub repeat: ::core::option::Option<DocumentRepeat>,
+    #[prost(bool, tag = "4")]
+    pub collapsed: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
