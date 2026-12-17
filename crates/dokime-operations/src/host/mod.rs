@@ -124,6 +124,7 @@ pub struct Context {
     pub captures: Arc<files::captures::Captures>,
     pub follows: Arc<files::follows::Follows>,
     pub views: Arc<views::Retained>,
+    pub artifacts: Arc<content::Catalog>,
 }
 #[derive(Clone, Debug)]
 pub struct Progress {

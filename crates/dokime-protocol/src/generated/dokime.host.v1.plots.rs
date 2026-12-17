@@ -40,6 +40,8 @@ pub struct SnapshotsWatchResponse {
     pub opening: bool,
     #[prost(message, optional, tag = "92")]
     pub resync_required: ::core::option::Option<::harmos_protocol::model::Failure>,
+    #[prost(uint64, tag = "93")]
+    pub behind_ms: u64,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

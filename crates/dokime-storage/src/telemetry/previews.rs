@@ -181,28 +181,31 @@ impl Store {
         }
     }
 
-    /// A Bounded Window's Display Bins: Closed Chunks' Pyramid Buckets and Every Other Chunk's Rows Fold Into One
-    /// Power-of-Two Time Grid of [`CELLS_PER_BIN`] Cells per Bin, Which Then Fills Exactly the Requested Bins, So the
-    /// Bins Never Depend on How Rows Were Chunked. A Chunk Only Coarser Than the Grid Puts Its Buckets in the Bins
-    /// Directly; One Coarser Than a Bin (a Deep Zoom) Is Read From Its Rows.
+    /// A Bounded Window's Display Bins, Filled From Its [`Store::preview_cells`] at [`cell`] Width.
     pub(crate) fn preview_bins(&self, window: NumericWindow<'_>) -> Result<Option<Vec<NumericBin>>> {
         if window.start_ns == i64::MIN || window.end_ns == i64::MAX || self.has_projection(window)? {
             return Ok(None);
         }
         let mut bins = WindowBins::new(&window)?;
-        let width = bins.width().min(i128::from(i64::MAX)) as i64;
-        let cell = 1_i64 << (width / CELLS_PER_BIN).max(1).ilog2();
+        self.preview_cells(window, cell(bins.width()))?.values().for_each(|bucket| bins.merge(bucket));
+        Ok(Some(bins.finish()))
+    }
+
+    /// A Bounded Window's Values Gathered Into Power-of-Two Time Cells of `cell` Nanoseconds: Closed Chunks Inside the
+    /// Window Give Their Pyramid Level Finer Than a Cell, and Every Other Chunk Its Rows, So the Cells Never Depend on
+    /// How Rows Were Chunked.
+    pub(crate) fn preview_cells(&self, window: NumericWindow<'_>, cell: i64) -> Result<BTreeMap<i64, Bucket>> {
         let chunks = {
             let connection = self.reader()?;
             let Some(file) = self.stream_file(&connection, window.execution, window.stream)? else {
-                return Ok(Some(Vec::new()));
+                return Ok(BTreeMap::new());
             };
             connection
                 .prepare_cached(
                     "SELECT c.first,c.last,c.start_ns,c.end_ns,(SELECT p.payload FROM chunk_buckets p WHERE p.chunk=c.id AND p.field=?4 \
-                    AND p.width<=?6 ORDER BY p.width<=?5 DESC,p.width DESC LIMIT 1) FROM arrow_chunks c WHERE c.file=?1 AND c.last>?2 AND c.first<=?3 ORDER BY c.first",
+                    AND p.width<=?5 ORDER BY p.width DESC LIMIT 1) FROM arrow_chunks c WHERE c.file=?1 AND c.last>?2 AND c.first<=?3 ORDER BY c.first",
                 )?
-                .query_map(params![file, window.after as i64, window.through as i64, window.field, cell, width], |row| {
+                .query_map(params![file, window.after as i64, window.through as i64, window.field, cell], |row| {
                     Ok((row.get::<_, i64>(0)? as u64, row.get::<_, i64>(1)? as u64, row.get(2)?, row.get(3)?, row.get(4)?))
                 })?
                 .collect::<std::result::Result<Vec<(u64, u64, Option<i64>, Option<i64>, Option<Vec<u8>>)>, _>>()?
@@ -230,14 +233,10 @@ impl Store {
             .par_iter()
             .map(|payload| postcard::from_bytes::<Vec<Bucket>>(payload).map_err(|_| Error::Corrupt("chunk preview differs")))
             .collect::<Result<Vec<_>>>()?;
+        // A Level No Coarser Than a Cell Keeps Each Bucket Within One Cell.
         let mut cells = BTreeMap::<i64, Bucket>::new();
         for bucket in decoded.into_iter().flatten() {
-            let ordinal = bucket.first.time_ns.div_euclid(cell);
-            if ordinal == bucket.last.time_ns.div_euclid(cell) {
-                gather(&mut cells, ordinal, bucket);
-            } else {
-                bins.merge(&bucket);
-            }
+            gather(&mut cells, bucket.first.time_ns.div_euclid(cell), bucket);
         }
         for (after, through) in gaps.into_iter().filter(|(after, through)| after < through) {
             self.numeric_values(NumericWindow { after, through, ..window }, |position, time_ns, value| {
@@ -245,8 +244,7 @@ impl Store {
                 Ok(())
             })?;
         }
-        cells.values().for_each(|bucket| bins.merge(bucket));
-        Ok(Some(bins.finish()))
+        Ok(cells)
     }
 
     pub(crate) fn has_projection(&self, window: NumericWindow<'_>) -> Result<bool> {
@@ -283,6 +281,11 @@ pub(crate) fn open(settings: PreviewSettings, field: &str, cut: StorageCursor, p
 /// The Earliest and Latest Source Times of an Envelope's Values.
 pub(crate) fn bounds(envelope: &Envelope) -> Option<(i64, i64)> {
     Some((envelope.buckets().next()?.first.time_ns, envelope.buckets().last()?.last.time_ns))
+}
+
+/// The Power-of-Two Time Cell Width for Display Bins of `width` Nanoseconds, [`CELLS_PER_BIN`] or More per Bin.
+pub(crate) fn cell(width: i128) -> i64 {
+    1_i64 << (width.min(i128::from(i64::MAX)) as i64 / CELLS_PER_BIN).max(1).ilog2()
 }
 
 /// One Display Bin: Its Time Span, Count, Extremes and Edge Values.
@@ -353,7 +356,7 @@ pub(crate) fn numeric_fields(batch: &RecordBatch) -> Result<Vec<String>> {
 /* === Private Functions === */
 
 /// Merge a Bucket Into Its Grid Cell.
-fn gather(cells: &mut BTreeMap<i64, Bucket>, ordinal: i64, bucket: Bucket) {
+pub(crate) fn gather(cells: &mut BTreeMap<i64, Bucket>, ordinal: i64, bucket: Bucket) {
     match cells.entry(ordinal) {
         Entry::Occupied(mut cell) => cell.get_mut().merge(&bucket),
         Entry::Vacant(cell) => _ = cell.insert(bucket),

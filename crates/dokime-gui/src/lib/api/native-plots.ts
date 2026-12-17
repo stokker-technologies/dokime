@@ -48,8 +48,10 @@ export type NativePlotStreamUpdate = PlotPayloadStreamMessage | NativePlotPendin
 /**
  * One Complete Dirty Set, Or Payload-Free Keepalive Notices. A resync is the
  * host's last frame of a watch that asks the client to reopen it at once.
+ * `behindMs` is how long the watch's plots trail their sources; a page
+ * without updates only reports it.
  */
-export type NativePlotStreamMessage = { updates: NativePlotStreamUpdate[]; resync?: true };
+export type NativePlotStreamMessage = { updates: NativePlotStreamUpdate[]; resync?: true; behindMs?: number };
 
 export interface NativePlotStream extends AsyncIterable<NativePlotStreamMessage> {
   cancel(): Promise<void>;
@@ -195,12 +197,16 @@ export async function openNativePlotStream(
  */
 export function mapNativePlotWatchPage(frame: PlotWatchPage, plotTypes?: PlotTypes): NativePlotStreamMessage {
   if (frame.resyncRequired) {
-    return { updates: [], resync: true };
+    return { updates: [], resync: true, behindMs: 0 };
   }
-  if (frame.updates.length === 0) {
+  const behindMs = Number(frame.behindMs);
+  if (frame.updates.length === 0 && behindMs === 0) {
     throw new Error("Native plot revision has no updates.");
   }
-  return { updates: frame.updates.map((update) => mapNativePlotStreamUpdate(update, plotTypes?.get(update.envelope?.plotId ?? ""))) };
+  return {
+    updates: frame.updates.map((update) => mapNativePlotStreamUpdate(update, plotTypes?.get(update.envelope?.plotId ?? ""))),
+    behindMs,
+  };
 }
 
 function mapNativePlotStreamUpdate(frame: PlotStreamUpdate, plotType?: DocumentPlotType | null): NativePlotStreamUpdate {
