@@ -3312,9 +3312,9 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "684532ee68ac0c7e6e13c223e58f901c478637eb472b40e57bffe5c39ea39efc"
+checksum = "ab3badda8b7415fc74cb18c01a65bc645a587a1dd0cd50cfbbce69778ae8ebda"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3335,9 +3335,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cbadc26ea8ac21759686cc2d93c08b0616ddb8d7f49de3415881eed61a39cc0"
+checksum = "f73f5efc24b74256fcb02d9c2e07e3bcbe3387d7ed87ad07f865ba9c569e6e84"
 dependencies = [
  "harmos-protocol",
  "harmos-sdk-derive",
@@ -3355,9 +3355,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52b3ec5f405410f91bc0bfe88ba9ba909d5fa8d3390a5619e96802086a88e262"
+checksum = "1cdf376aac5bb6dcdd587517ebef708c16c94a062f6d58546a7e8652055aa51d"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -3382,9 +3382,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cd91f03a0d5f80d6812f0f7fc2f0685a553be477e51ab43a1c13ef51ae3fbdec"
+checksum = "ffc046d330204cccdcfbebd52220d1ee1a42986d91bed0c6d5946d2c7defbc38"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -3401,9 +3401,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa235c58b8900a4b6a29ce6ca198ab70f2e3c6495f5c13c3b3e8e7f35edd79ac"
+checksum = "9867dcf584b228ba989b47331b4ea7f962fc429172e1c3350154e2aa5e486cb5"
 dependencies = [
  "globset",
  "prost",
@@ -3419,9 +3419,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-query"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "553f995f7af2c68de9b889def48a6d8b18f2247f25438cd875115379c964e52e"
+checksum = "7514a4abef508a6b6f44a1942b9848e82574289aa33d03f2bcbef559b22d7c6b"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -3443,9 +3443,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7adbe2572758e4a8ccfa226682c5b2efab9865c3e5bb38d566234e9aa781c4f2"
+checksum = "919187dcb94a73d44f57a4a7cb0937fae6eaf22bdc991f88ca7b88edc9c4fe03"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3485,9 +3485,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77bdb41c1110d05dacc0a1cb9c9feb1147bb7ac605be8f6ac5517daeaf2355d3"
+checksum = "98a19da797b52120d2638669ab0e1da0e13a63bb0581c2e7f73e12a074508862"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -3498,9 +3498,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb0fa89ff148345351d63a347042e35b59ff48df9e63675b47a4115014161ef7"
+checksum = "d1174c9925147aea128b6ac3a3dec851796cb6f7bb0c911ebf9c32a6512a8db7"
 dependencies = [
  "arrow-array",
  "arrow-data",
