@@ -37,7 +37,7 @@
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
   import { seriesLegendColumns, seriesLegendRows } from "../lib/statistics";
-  import { deepenedTrace, recoloredTrace, retargetedTrace, traceField } from "./traces";
+  import { deepenedTrace, recoloredTrace, retargetedTrace, traceField, traceKey } from "./traces";
 
   let { rows = [], legend }: { rows?: StatsSummaryRow[]; legend?: SeriesLegend } = $props();
   const columns = $derived([
@@ -61,9 +61,8 @@
   let expanded = $state.raw<string | null>(null);
   let saving = $state(false);
 
-  /** The host keys an unsplit series by its trace's label, else by the field it plots. */
   function traceIndex(key: string): number {
-    return editor ? editor.traces.findIndex((trace) => (trace.y.label || traceField(trace.y)) === key) : -1;
+    return editor ? editor.traces.findIndex((trace) => traceKey(trace) === key) : -1;
   }
 
   async function save(traces: DocumentTrace[] | null) {
@@ -85,9 +84,9 @@
       return;
     }
     const traces = editor.traces.flatMap((current, position) => (position !== index ? [current] : trace ? [trace] : []));
-    const field = trace ? traceField(trace.y) : null;
-    if (expanded !== null && field) {
-      expanded = field;
+    const key = trace ? traceKey(trace) : null;
+    if (expanded !== null && key) {
+      expanded = key;
     }
     void save(traces);
   }
@@ -95,7 +94,7 @@
   function add() {
     const trace = editor?.added();
     if (editor && trace) {
-      expanded = traceField(trace.y);
+      expanded = traceKey(trace);
       void save([...editor.traces, trace]);
     }
   }
@@ -190,8 +189,11 @@
                 label="Value"
                 size="sm"
                 disabled={saving}
-                value={row.key}
-                options={editor.choices.map((choice) => ({ ...choice, disabled: choice.value !== row.key && shown.has(choice.value) }))}
+                value={traceField(trace.y) ?? ""}
+                options={editor.choices.map((choice) => ({
+                  ...choice,
+                  disabled: choice.value !== traceField(trace.y) && shown.has(choice.value),
+                }))}
                 onChange={(field) => replace(index, retargetedTrace(trace, field))}
               />
               {#if editor.axes}

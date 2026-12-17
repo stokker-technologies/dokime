@@ -89,6 +89,7 @@ import { plotInteractionContext } from "@/plots/plot-interaction";
 import { NO_NUMERIC_SAMPLES, plotPlaceholderText, plotUnavailableText, STREAM_ERROR, WAITING_FOR_SAMPLES } from "@/plots/plot-placeholder";
 import { promptMarkerLabel, promptMarkers } from "@/plots/prompt-markers";
 import { DEFAULT_PLOT_MAX_POINTS, m4Indices } from "@/plots/reduce";
+import { withTraces } from "@/plots/traces";
 import { heldViewport } from "@/plots/viewport";
 import { summaryWindowStore } from "@/stores/summary-window-store";
 import LivePlotProbe from "./LivePlotProbe.svelte";
@@ -659,11 +660,16 @@ test("A Large Document Uses Independent Bounded Watches", async () => {
   assert.equal(Object.values(view.states()).filter((state) => state.status === "live").length, 65);
   assert.equal(view.button().disabled, false);
   const retained = view.states()["plot-64"].payload;
+  // A Changed Plot Leaves Its Run for a Watch of Its Own; Its Siblings Keep Streaming.
   await updatePlots(async () => summaryWindowStore.getState().setSummaryWindow("plot-0", { from: 0, to: 1 }));
   assert.equal(refreshFixture.watch.mock.calls.length, 10);
   assert.deepEqual(
+    refreshFixture.watch.mock.calls[9][1].map((request: { plotId: string }) => request.plotId),
+    ["plot-0"],
+  );
+  assert.deepEqual(
     view.streams.map((stream) => stream.cancel.mock.calls.length),
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
   );
   assert.equal(view.states()["plot-64"].payload, retained);
   await updatePlots(async () =>
@@ -671,6 +677,58 @@ test("A Large Document Uses Independent Bounded Watches", async () => {
   );
   await view.advance();
   assert.equal(view.states()["plot-64"].revision, 2);
+});
+
+test("A Trace Edit Reads Only Its Plot and Drops a Removed Trace at Once", async () => {
+  const view = await mountPlotView(["pulse", "current"]);
+  const column = (field: string) => ({ label: "", kind: { case: "stream" as const, value: { identifier: "pulse", field } } });
+  const traced = (fields: string[]) =>
+    view.plots.map((plot) => ({
+      ...(plot.plot_id === "pulse"
+        ? withTraces(
+            plot,
+            fields.map((field) => ({ y: column(field), axis: "left" as const })),
+          )
+        : plot),
+      display_points: 100,
+    }));
+  await view.runtimeUpdate(traced(["voltage", "current"]));
+  const opened = refreshFixture.watch.mock.calls.length;
+  const frames = [
+    {
+      ...streamMessage(
+        "snapshot",
+        1,
+        hostFrame(
+          [0, 1],
+          [
+            [2, 3],
+            [4, 5],
+          ],
+          { keys: ["current", "voltage"] },
+        ),
+      ),
+      plot_id: "pulse",
+    },
+    { ...streamMessage("snapshot", 1, hostFrame([0, 1], [[2, 3]])), plot_id: "current" },
+  ];
+  await updatePlots(async () => view.streams.at(-1)?.push(...frames.map((frame) => ({ ...frame, kind: "snapshot" as const }))));
+  await view.advance();
+  const sibling = view.states().current;
+
+  // Removing a Trace Opens One Watch for Its Plot, Keeps the Sibling's Frame and Shows the Remaining Series.
+  await view.runtimeUpdate(traced(["voltage"]));
+  assert.equal(refreshFixture.watch.mock.calls.length, opened + 1);
+  assert.deepEqual(
+    refreshFixture.watch.mock.calls[opened][1].map((request: { plotId: string }) => request.plotId),
+    ["pulse"],
+  );
+  assert.equal(view.states().current, sibling);
+  assert.deepEqual(
+    view.states().pulse.payload?.series.map((series) => series.key),
+    ["voltage"],
+  );
+  assert.deepEqual(view.states().pulse.payload?.cartesian?.series[0].y, [4, 5]);
 });
 
 test("Only Plots Near the Viewport Watch, Whatever the Document's Length", async () => {

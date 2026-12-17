@@ -27,6 +27,11 @@ export function traceField(expression: DocumentDataExpression): string | null {
   return source.case === "stream" || source.case === "record" ? source.value.field : null;
 }
 
+/** The key the host gives a trace's series: its label, else the field it plots. */
+export function traceKey(trace: DocumentTrace): string | null {
+  return trace.y.label || traceField(trace.y);
+}
+
 /** The plot as it reads with `traces` shown in place of its own. */
 export function withTraces(plot: DocumentViewPlot, traces: DocumentTrace[]): DocumentViewPlot {
   return {
