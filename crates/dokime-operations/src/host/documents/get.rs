@@ -733,7 +733,8 @@ mod tests {
     };
     use dokime_protocol::model::{
         Aggregate, AggregateExpression, Card, DataExpression, Document, Downsample, FieldReference, Import, Metadata, Origin, Plot,
-        PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis, Value, card, data_expression, origin, value,
+        PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis, TransformExpression, Value, card, data_expression,
+        origin, transform_expression, value,
     };
     use dokime_storage::{Evidence, Execution, Sample, Store};
     use harmos_protocol::model::{Declarations, StreamDeclaration};
@@ -1108,5 +1109,43 @@ mod tests {
         trace.y.as_mut().unwrap().label.clear();
         assert_eq!(plot.trace_choices, vec![trace.y.clone().unwrap()]);
         assert_eq!(plot.document_traces, vec![trace]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn transformed_traces_offer_their_source_fields() {
+        let (_root, store, mut saved, request) = fixture().await;
+        let column = DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Stream(FieldReference {
+                identifier: "readings".into(),
+                field: "value".into(),
+            })),
+        };
+        let scaled = Trace {
+            y: Some(DataExpression {
+                label: String::new(),
+                kind: Some(data_expression::Kind::Transform(Box::new(TransformExpression {
+                    input: Some(Box::new(column.clone())),
+                    kind: Some(transform_expression::Kind::Scale(1000.0)),
+                }))),
+            }),
+            ..Default::default()
+        };
+        saved.preferences.get_mut("signal").unwrap().traces = vec![scaled];
+        let response = response_prepared(&request, saved, &store).unwrap();
+        let plot = response
+            .frames
+            .iter()
+            .find_map(|frame| match frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()) {
+                Some(document_frame_frame::Kind::Binding(binding)) => match binding.result.as_ref().and_then(|result| result.kind.as_ref())
+                {
+                    Some(document_binding_result::Kind::Plot(plot)) => Some(plot.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("plot binding");
+        // A Scaled Trace Still Lets the Viewer Add the Other Columns of Its Stream.
+        assert_eq!(plot.trace_choices, vec![column]);
     }
 }

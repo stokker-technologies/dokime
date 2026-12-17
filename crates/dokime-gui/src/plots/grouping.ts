@@ -310,7 +310,8 @@ function labelSeries({ plot, series }: { plot: DocumentViewPlot; series: PlotPay
 }
 
 function fieldLabel(key: string, plot: DocumentViewPlot): string {
-  return FIELD_LABELS[key] ?? (plot.y.length === 1 && key === plot.y[0] ? plot.title : columnLabel(key));
+  const single = plot.y.length ? plot.y.length === 1 && key === plot.y[0] : plot.y_expressions?.length === 1;
+  return FIELD_LABELS[key] ?? (single ? plot.title : columnLabel(key));
 }
 
 /** How a stream column reads to an operator. */

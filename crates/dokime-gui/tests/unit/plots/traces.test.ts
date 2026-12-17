@@ -96,3 +96,20 @@ test("Depth Reads a Column of the Trace's Own Stream and Drawing Flat Clears It"
   assert.equal(deepenedTrace(deep, null).z, null);
   assert.ok(!sameTraces([trace], [deep]));
 });
+
+test("Scaled record traces add, colour and deepen from their own record", () => {
+  const reading = (field: string): DocumentDataExpression => ({
+    label: "",
+    kind: { case: "record", value: { identifier: "move", field } },
+  });
+  const scaled: DocumentTrace = {
+    y: { label: "", kind: { case: "transform", value: { input: reading("z"), kind: { case: "scale", value: 1000 } } } },
+    axis: "left",
+  } as DocumentTrace;
+  const added = addedTrace([scaled], [reading("z"), reading("x")]);
+  assert.ok(added);
+  assert.equal(traceField(added.y), "x");
+  assert.equal(added.y.kind.case, "transform");
+  assert.deepEqual(recoloredTrace(scaled, "x").color, reading("x"));
+  assert.deepEqual(deepenedTrace(scaled, "x").z, reading("x"));
+});
