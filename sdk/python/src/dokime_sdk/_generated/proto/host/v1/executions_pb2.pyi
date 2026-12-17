@@ -476,7 +476,6 @@ class ExecutionControls(_message.Message, metaclass=GeneratedProtocolMessageType
     CAN_STOP_FIELD_NUMBER: _ClassVar[int]
     MODE_FIELD_NUMBER: _ClassVar[int]
     CAN_START_FIELD_NUMBER: _ClassVar[int]
-    CAN_RERUN_FIELD_NUMBER: _ClassVar[int]
     CAN_CANCEL_FIELD_NUMBER: _ClassVar[int]
     CAN_INSPECT_FIELD_NUMBER: _ClassVar[int]
     CAN_EXPORT_FIELD_NUMBER: _ClassVar[int]
@@ -488,11 +487,10 @@ class ExecutionControls(_message.Message, metaclass=GeneratedProtocolMessageType
     can_stop: bool
     mode: ExecutionMode
     can_start: bool
-    can_rerun: bool
     can_cancel: bool
     can_inspect: bool
     can_export: bool
-    def __init__(self, request_id: _Optional[str] = ..., paused: _Optional[bool] = ..., stop_requested: _Optional[bool] = ..., can_pause: _Optional[bool] = ..., can_resume: _Optional[bool] = ..., can_stop: _Optional[bool] = ..., mode: _Optional[_Union[ExecutionMode, str]] = ..., can_start: _Optional[bool] = ..., can_rerun: _Optional[bool] = ..., can_cancel: _Optional[bool] = ..., can_inspect: _Optional[bool] = ..., can_export: _Optional[bool] = ...) -> None: ...
+    def __init__(self, request_id: _Optional[str] = ..., paused: _Optional[bool] = ..., stop_requested: _Optional[bool] = ..., can_pause: _Optional[bool] = ..., can_resume: _Optional[bool] = ..., can_stop: _Optional[bool] = ..., mode: _Optional[_Union[ExecutionMode, str]] = ..., can_start: _Optional[bool] = ..., can_cancel: _Optional[bool] = ..., can_inspect: _Optional[bool] = ..., can_export: _Optional[bool] = ...) -> None: ...
 
 @final
 class ExecutionOutcomeCounts(_message.Message, metaclass=GeneratedProtocolMessageType):

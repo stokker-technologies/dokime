@@ -305,7 +305,6 @@ message ExecutionControls {
   bool can_stop = 6;
   .dokime.host.v1.ExecutionMode mode = 7;
   bool can_start = 8;
-  bool can_rerun = 9;
   bool can_cancel = 10;
   bool can_inspect = 11;
   bool can_export = 12;

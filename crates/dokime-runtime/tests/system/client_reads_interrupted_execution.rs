@@ -148,7 +148,7 @@ fn client_reads_interrupted_execution() -> Result<(), Box<dyn Error>> {
         assert!(matches!(recovered.outcome.as_ref().unwrap().attribution.as_ref(),
                         Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Interrupted as i32));
         let controls = recovered.controls.as_ref().unwrap();
-        assert!(controls.can_rerun && controls.can_inspect && controls.can_export);
+        assert!(controls.can_inspect && controls.can_export);
         assert!(!controls.can_start && !controls.can_cancel);
         assert_eq!(
             Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?

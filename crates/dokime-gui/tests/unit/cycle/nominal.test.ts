@@ -32,7 +32,7 @@ import {
   isUnstartedExecution,
   reportDownloadState,
   reportFilename,
-  rowOffersRunAgain,
+  offersNewExecution,
   selectedCycleRow,
   type CycleCase,
   type CycleSelection,
@@ -279,11 +279,11 @@ test("Execution Controls", () => {
     promptWaiting: false,
     status: "running",
     stopping: false,
+    newest: true,
     ...patch,
   });
   const running = {
     canStart: true,
-    canRerun: true,
     canCancel: true,
     canInspect: true,
     canExport: true,
@@ -305,7 +305,7 @@ test("Execution Controls", () => {
       }),
     );
     assert.equal(settled.phase, "sealed");
-    assert.deepEqual(settled.actions, ["Re-Run"]);
+    assert.deepEqual(settled.actions, ["New Execution"]);
     assert.equal(settled.detail, reportState === "failed" ? "fixture failure" : null);
   }
 
@@ -359,11 +359,12 @@ test("Execution Controls", () => {
   // A Stop in Flight Offers Nothing Further
   assert.equal(executionControlState(input({ controls: running, stopping: true })).line, "Stopping · saving evidence");
 
-  // An Ended Attempt Offers Re-Run
-  assert.deepEqual(executionControlState(input({ status: "passed", controls: running })).actions, ["Re-Run"]);
+  // The Newest Ended Execution Offers New Execution; An Earlier One Is History
+  assert.deepEqual(executionControlState(input({ status: "passed", controls: running })).actions, ["New Execution"]);
+  assert.deepEqual(executionControlState(input({ status: "passed", controls: running, newest: false })).actions, []);
   assert.equal(executionControlState(input({ status: "failed" })).phase, "sealed");
 
-  // Missing Plugins Preserve The Terminal State And Offer No New Attempt
+  // Missing Plugins Preserve The Terminal State And Offer No New Execution
   for (const status of ["passed", "failed", "interrupted", "stopped"] as const) {
     const unavailable = executionControlState(input({ pluginAvailable: false, status }));
     assert.equal(unavailable.phase, "sealed");
@@ -372,7 +373,9 @@ test("Execution Controls", () => {
   }
 
   // A Pending Catalog Does Not Assert Absence; Running Controls Remain Available
-  assert.deepEqual(executionControlState(input({ pluginAvailable: undefined, status: "passed", controls: running })).actions, ["Re-Run"]);
+  assert.deepEqual(executionControlState(input({ pluginAvailable: undefined, status: "passed", controls: running })).actions, [
+    "New Execution",
+  ]);
   assert.deepEqual(executionControlState(input({ controls: running, pluginAvailable: false })).actions, ["Stop"]);
 
   // The Cycle Names The Executions Waiting On Input
@@ -425,17 +428,16 @@ test("Label Editing", () => {
 });
 
 test("Execution Rows", () => {
-  // A Rerun Appends a Distinct Row While the Old Selection Still Names Its Evidence
+  // A New Execution of a Case Appends a Plain Row While the Old Selection Still Names Its Evidence
   const first = execution({ case_id: "first", test_execution_id: "one", attempt_index: 0 });
   const second = execution({ case_id: "second", test_execution_id: "two", attempt_index: 1 });
-  const rerun = execution({ case_id: "first", test_execution_id: "three", attempt_index: 2 });
-  const rows = buildCycleExecutionRows(cases("first", "second"), [rerun, second, first]);
+  const again = execution({ case_id: "first", test_execution_id: "three", attempt_index: 2 });
+  const rows = buildCycleExecutionRows(cases("first", "second"), [again, second, first]);
 
   assert.deepEqual(
     rows.map((row) => row.key),
     ["one", "two", "three"],
   );
-  assert.equal(rows[2].rerunOf, 1);
   assert.equal(rows[0].newest, false);
   assert.equal(rows[2].newest, true);
   assert.equal(selectedCycleRow(rows, { executionId: "one" })?.execution, first);
@@ -452,7 +454,7 @@ test("Execution Rows", () => {
   assert.equal(selectedCycleRow(placeholders, { executionId: "removed" }), null);
   assert.equal(selectedCycleRow(placeholders, {}), null);
 
-  // Run Again Is Offered on the Newest Ended Attempt and the Ended Cycle
+  // New Execution Is Offered on the Newest Ended Execution of a Case
   const attempts = buildCycleExecutionRows(cases("first", "second", "third"), [
     execution({
       case_id: "first",
@@ -465,7 +467,7 @@ test("Execution Rows", () => {
   ]);
 
   assert.deepEqual(
-    attempts.map((row) => [row.key, rowOffersRunAgain(row)]),
+    attempts.map((row) => [row.key, offersNewExecution(row)]),
     [
       ["one", false],
       ["two", false],

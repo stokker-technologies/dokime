@@ -4,7 +4,7 @@
   import type { ConnectedSession } from "../../app/native-session/session";
   import { storeState } from "../../stores/store-state";
   import { selectionStore } from "../../stores/selection-store";
-  import { appendCaseAttemptOptions, cycleDetailQueryOptions, cyclePromptQueryOptions } from "./cycle-queries";
+  import { newExecutionOptions, cycleDetailQueryOptions, cyclePromptQueryOptions } from "./cycle-queries";
   import type { CycleSelection } from "./cycle-workspace-model";
   import CycleSidebarCasesView from "./CycleSidebarCasesView.svelte";
 
@@ -28,7 +28,7 @@
   const prompts = createQuery(() => cyclePromptQueryOptions(session.identity, cycleId), client);
   const append = createMutation(() => {
     const { identity, queryClient } = session;
-    return appendCaseAttemptOptions(() => identity, queryClient, cycleId);
+    return newExecutionOptions(() => identity, queryClient, cycleId);
   }, client);
   const follow = storeState(selectionStore, (state) => state.followActive);
   const inputNeeded = $derived(
@@ -44,5 +44,5 @@
   followActive={follow()}
   live
   onSelect={select}
-  actions={{ addCases, rerunCase: append.mutateAsync }}
+  actions={{ addCases, newExecution: append.mutateAsync }}
 />

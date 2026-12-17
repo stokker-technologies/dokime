@@ -127,7 +127,7 @@ export function createCycleCommands(session: () => ConnectedSession, cycleId: ()
     stopExecution: createMutation(() => options().stopExecution, client),
     cancelExecution: createMutation(() => options().cancelExecution, client),
     startExecution: createMutation(() => options().startExecution, client),
-    appendAttempt: createMutation(() => options().appendAttempt, client),
+    newExecution: createMutation(() => options().newExecution, client),
     sealCycle: createMutation(() => options().sealCycle, client),
     updatePolicy: createMutation(() => options().updatePolicy, client),
   };
@@ -198,7 +198,7 @@ function cycleCommandOptions(identity: () => SessionIdentity, queryClient: Query
       mutationFn: (executionId: string) => startNativeTestExecution(identity(), executionId),
       onSettled: invalidateAll,
     },
-    appendAttempt: appendCaseAttemptOptions(identity, queryClient, cycleId),
+    newExecution: newExecutionOptions(identity, queryClient, cycleId),
     sealCycle: {
       mutationFn: () => sealNativeTestCycle(identity(), cycleId),
       onSettled: invalidateAll,
@@ -211,7 +211,7 @@ function cycleCommandOptions(identity: () => SessionIdentity, queryClient: Query
   };
 }
 
-export function appendCaseAttemptOptions(identity: () => SessionIdentity, client: QueryClient, cycleId: string) {
+export function newExecutionOptions(identity: () => SessionIdentity, client: QueryClient, cycleId: string) {
   return {
     mutationFn: (caseId: string) => appendNativeCaseAttempt(identity(), cycleId, caseId),
     onSettled: () => invalidateWorkflowResourceQueries(client),

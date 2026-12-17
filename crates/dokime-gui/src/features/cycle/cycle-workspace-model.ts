@@ -60,7 +60,7 @@ const SEALED_CASE_STATES: ReadonlySet<CaseState> = new Set(["passed", "failed", 
 
 const ACTIVE_EXECUTION_STATUSES: ReadonlySet<TestExecution["status"]> = new Set(["running", "waiting_for_prompt", "finalizing"]);
 
-/** The execution states an attempt ends in, and so the ones Run Again follows. */
+/** The execution states an execution ends in, and so the ones New Execution follows. */
 const TERMINAL_EXECUTION_STATUSES: ReadonlySet<TestExecution["status"]> = new Set([
   "passed",
   "failed",
@@ -96,8 +96,8 @@ export type CycleCase = {
 /**
  * One row of the cycle list: one execution, in cycle order.
  *
- * A re-run is a new execution appended to the cycle, so it is a new row at the
- * end rather than a choice inside an existing one. A case the runtime has not
+ * Every execution is a row of its own, the first of a case and any later one
+ * alike; a new execution of a case is a new row at the end. A case the runtime has not
  * materialized an execution for still needs a row to show its parameters and
  * offer Run Case; that row has no execution and is keyed by its case.
  */
@@ -108,8 +108,6 @@ export type CycleExecutionRow = {
   execution: TestExecution | null;
   /** One-based position in the cycle list. */
   ordinal: number;
-  /** The ordinal of the earlier execution of the same case this one re-runs. */
-  rerunOf: number | null;
   /** The newest row of its case, which is the one carrying the case's actions. */
   newest: boolean;
 };
@@ -145,7 +143,7 @@ export type NodeMenuItem =
   | "Follow Active"
   | "Archive"
   | "Unarchive"
-  | "Re-Run";
+  | "New Execution";
 
 /** The page bar's Download Report button as it stands. */
 export type ReportDownloadState = {
@@ -218,18 +216,24 @@ export function isTerminalExecutionStatus(status: TestExecution["status"]): bool
   return TERMINAL_EXECUTION_STATUSES.has(status);
 }
 
+/** How New Execution reports itself, wherever it is offered. */
+export const NEW_EXECUTION_REPORT = { done: "New Execution Ready to Start", failed: "New Execution Could Not Be Added" } as const;
+
+/** Why New Execution is refused outside an Active cycle. */
+export const NEW_EXECUTION_REFUSAL = "Only Active Cycles Accept New Executions";
+
 /**
- * Whether `row` offers Run Again: the newest attempt of its case, sealed. An
- * earlier attempt is history, and the case's actions live on its newest row.
+ * Whether `row` offers New Execution: the newest execution of its case, ended.
+ * An earlier execution is history, and the case's actions live on its newest row.
  */
-export function rowOffersRunAgain(row: CycleExecutionRow): boolean {
+export function offersNewExecution(row: CycleExecutionRow): boolean {
   return row.newest && row.execution !== null && isTerminalExecutionStatus(row.execution.status);
 }
 
 /**
  * The cycle's cases in plan order, each with what the runtime says about it.
  *
- * State, attempt count, rerun and action eligibility come from the plan's case
+ * State, attempt count and action eligibility come from the plan's case
  * projection — one RPC, the runtime's own statement — and are never rederived
  * from the executions.
  */
@@ -258,9 +262,8 @@ export function buildCycleCases(plan: TestCyclePlan | null): CycleCase[] {
  * The cycle list: every execution in cycle order, then the cases with none.
  *
  * `attempt_index` is the execution's position in the cycle, live and frozen
- * alike, so ordering by it puts a re-run after everything already created. An
- * execution re-runs the previous execution of its case; the runtime states no
- * other linkage. Executions of a case the plan does not carry are not listed.
+ * alike, so ordering by it puts a new execution after everything already
+ * created. Executions of a case the plan does not carry are not listed.
  */
 export function buildCycleExecutionRows(cases: readonly CycleCase[], executions: readonly TestExecution[]): CycleExecutionRow[] {
   const byId = new Map(cases.map((item) => [item.caseId, item]));
@@ -286,7 +289,6 @@ export function buildCycleExecutionRows(cases: readonly CycleCase[], executions:
       key: execution.test_execution_id,
       newest: true,
       ordinal: rows.length + 1,
-      rerunOf: earlier?.ordinal ?? null,
     };
     rows.push(row);
     previous.set(owner.caseId, row);
@@ -301,7 +303,6 @@ export function buildCycleExecutionRows(cases: readonly CycleCase[], executions:
       key: `case:${owner.caseId}`,
       newest: true,
       ordinal: rows.length + 1,
-      rerunOf: null,
     });
   }
   return rows;
@@ -350,7 +351,7 @@ export function nodeMenuGroups(kind: "cycle" | "execution", archived: boolean): 
   const archive: NodeMenuItem = archived ? "Unarchive" : "Archive";
   return kind === "cycle"
     ? [["Rerun Cycle", "Add Cases", "Follow Active"], ["Settings"], ["Seal Cycle", archive]]
-    : [["Start Execution", "Re-Run"], ["Settings"], [archive, "Delete Case"]];
+    : [["Start Execution", "New Execution"], ["Settings"], [archive, "Delete Case"]];
 }
 
 /**
