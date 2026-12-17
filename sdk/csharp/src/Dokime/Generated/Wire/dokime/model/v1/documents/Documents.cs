@@ -30,48 +30,49 @@ namespace Dokime;
             "cGxvdHMucHJvdG8aHGRva2ltZS9tb2RlbC92MS9zY2FsYXIucHJvdG8idwoI",
             "RG9jdW1lbnQSNQoIbWV0YWRhdGEYASABKAsyGS5kb2tpbWUubW9kZWwudjEu",
             "TWV0YWRhdGFSCG1ldGFkYXRhEjQKCHNlY3Rpb25zGAIgAygLMhguZG9raW1l",
-            "Lm1vZGVsLnYxLlNlY3Rpb25SCHNlY3Rpb25zItsBCgdTZWN0aW9uEjUKCG1l",
+            "Lm1vZGVsLnYxLlNlY3Rpb25SCHNlY3Rpb25zIvkBCgdTZWN0aW9uEjUKCG1l",
             "dGFkYXRhGAEgASgLMhkuZG9raW1lLm1vZGVsLnYxLk1ldGFkYXRhUghtZXRh",
             "ZGF0YRIrCgVjYXJkcxgCIAMoCzIVLmRva2ltZS5tb2RlbC52MS5DYXJkUgVj",
             "YXJkcxI0CghzZWN0aW9ucxgDIAMoCzIYLmRva2ltZS5tb2RlbC52MS5TZWN0",
             "aW9uUghzZWN0aW9ucxI2CgZyZXBlYXQYBCABKAsyHi5kb2tpbWUubW9kZWwu",
-            "djEuU2VjdGlvblJlcGVhdFIGcmVwZWF0IqkBCg1TZWN0aW9uUmVwZWF0EjUK",
-            "BXZhbHVlGAEgASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9u",
-            "UgV2YWx1ZRIlCg5sYWJlbF90ZW1wbGF0ZRgCIAEoCVINbGFiZWxUZW1wbGF0",
-            "ZRI6CghvcmRlcl9ieRgDIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhw",
-            "cmVzc2lvblIHb3JkZXJCeSKjAwoEQ2FyZBI1CghtZXRhZGF0YRgBIAEoCzIZ",
-            "LmRva2ltZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRhdGESHAoIbWFya2Rv",
-            "d24YAiABKAlIAFIIbWFya2Rvd24SKwoEcGxvdBgDIAEoCzIVLmRva2ltZS5t",
-            "b2RlbC52MS5QbG90SABSBHBsb3QSLgoFdGFibGUYBCABKAsyFi5kb2tpbWUu",
-            "bW9kZWwudjEuVGFibGVIAFIFdGFibGUSOwoIZXZpZGVuY2UYBSABKA4yHS5k",
-            "b2tpbWUubW9kZWwudjEuRXZpZGVuY2VDYXJkSABSCGV2aWRlbmNlEjQKB3N1",
-            "bW1hcnkYBiABKAsyGC5kb2tpbWUubW9kZWwudjEuU3VtbWFyeUgAUgdzdW1t",
-            "YXJ5EjMKBmxheW91dBgHIAEoCzIbLmRva2ltZS5tb2RlbC52MS5DYXJkTGF5",
-            "b3V0UgZsYXlvdXQSOQoHZmlsdGVycxgIIAMoCzIfLmRva2ltZS5tb2RlbC52",
-            "MS5Eb2N1bWVudEZpbHRlclIHZmlsdGVyc0IGCgRib2R5IlAKCkNhcmRMYXlv",
-            "dXQSGAoHY29sdW1ucxgBIAEoDVIHY29sdW1ucxISCgRyb3dzGAIgASgNUgRy",
-            "b3dzEhQKBW9yZGVyGAMgASgRUgVvcmRlciI2CgVUYWJsZRItCgRyb3dzGAEg",
-            "AygLMhkuZG9raW1lLm1vZGVsLnYxLlRhYmxlUm93UgRyb3dzIpgBCghUYWJs",
-            "ZVJvdxI6CgVjZWxscxgBIAMoCzIkLmRva2ltZS5tb2RlbC52MS5UYWJsZVJv",
-            "dy5DZWxsc0VudHJ5UgVjZWxscxpQCgpDZWxsc0VudHJ5EhAKA2tleRgBIAEo",
-            "CVIDa2V5EiwKBXZhbHVlGAIgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZhbHVl",
-            "UgV2YWx1ZToCOAEiPQoHU3VtbWFyeRIyCgV0aWxlcxgBIAMoCzIcLmRva2lt",
-            "ZS5tb2RlbC52MS5TdW1tYXJ5VGlsZVIFdGlsZXMijwEKC1N1bW1hcnlUaWxl",
-            "EjUKCG1ldGFkYXRhGAEgASgLMhkuZG9raW1lLm1vZGVsLnYxLk1ldGFkYXRh",
-            "UghtZXRhZGF0YRI1CgV2YWx1ZRgCIAEoCzIfLmRva2ltZS5tb2RlbC52MS5E",
-            "YXRhRXhwcmVzc2lvblIFdmFsdWUSEgoEdW5pdBgDIAEoCVIEdW5pdCqoAgoM",
-            "RXZpZGVuY2VDYXJkEh0KGUVWSURFTkNFX0NBUkRfVU5TUEVDSUZJRUQQABIX",
-            "ChNFVklERU5DRV9DQVJEX1NURVBTEAESGgoWRVZJREVOQ0VfQ0FSRF9DUklU",
-            "RVJJQRACEh4KGkVWSURFTkNFX0NBUkRfVFJBQ0VBQklMSVRZEAMSFwoTRVZJ",
-            "REVOQ0VfQ0FSRF9OT1RFUxAEEhkKFUVWSURFTkNFX0NBUkRfUkVDT1JEUxAF",
-            "EhsKF0VWSURFTkNFX0NBUkRfQVJUSUZBQ1RTEAYSFwoTRVZJREVOQ0VfQ0FS",
-            "RF9NRURJQRAHEhgKFEVWSURFTkNFX0NBUkRfSEVBTFRIEAgSIAocRVZJREVO",
-            "Q0VfQ0FSRF9TVFJFQU1fQ09OVEVYVBAJQgmqAgZEb2tpbWViBnByb3RvMw=="));
+            "djEuU2VjdGlvblJlcGVhdFIGcmVwZWF0EhwKCWNvbGxhcHNlZBgFIAEoCFIJ",
+            "Y29sbGFwc2VkIqkBCg1TZWN0aW9uUmVwZWF0EjUKBXZhbHVlGAEgASgLMh8u",
+            "ZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNzaW9uUgV2YWx1ZRIlCg5sYWJl",
+            "bF90ZW1wbGF0ZRgCIAEoCVINbGFiZWxUZW1wbGF0ZRI6CghvcmRlcl9ieRgD",
+            "IAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIHb3JkZXJC",
+            "eSKjAwoEQ2FyZBI1CghtZXRhZGF0YRgBIAEoCzIZLmRva2ltZS5tb2RlbC52",
+            "MS5NZXRhZGF0YVIIbWV0YWRhdGESHAoIbWFya2Rvd24YAiABKAlIAFIIbWFy",
+            "a2Rvd24SKwoEcGxvdBgDIAEoCzIVLmRva2ltZS5tb2RlbC52MS5QbG90SABS",
+            "BHBsb3QSLgoFdGFibGUYBCABKAsyFi5kb2tpbWUubW9kZWwudjEuVGFibGVI",
+            "AFIFdGFibGUSOwoIZXZpZGVuY2UYBSABKA4yHS5kb2tpbWUubW9kZWwudjEu",
+            "RXZpZGVuY2VDYXJkSABSCGV2aWRlbmNlEjQKB3N1bW1hcnkYBiABKAsyGC5k",
+            "b2tpbWUubW9kZWwudjEuU3VtbWFyeUgAUgdzdW1tYXJ5EjMKBmxheW91dBgH",
+            "IAEoCzIbLmRva2ltZS5tb2RlbC52MS5DYXJkTGF5b3V0UgZsYXlvdXQSOQoH",
+            "ZmlsdGVycxgIIAMoCzIfLmRva2ltZS5tb2RlbC52MS5Eb2N1bWVudEZpbHRl",
+            "clIHZmlsdGVyc0IGCgRib2R5IlAKCkNhcmRMYXlvdXQSGAoHY29sdW1ucxgB",
+            "IAEoDVIHY29sdW1ucxISCgRyb3dzGAIgASgNUgRyb3dzEhQKBW9yZGVyGAMg",
+            "ASgRUgVvcmRlciI2CgVUYWJsZRItCgRyb3dzGAEgAygLMhkuZG9raW1lLm1v",
+            "ZGVsLnYxLlRhYmxlUm93UgRyb3dzIpgBCghUYWJsZVJvdxI6CgVjZWxscxgB",
+            "IAMoCzIkLmRva2ltZS5tb2RlbC52MS5UYWJsZVJvdy5DZWxsc0VudHJ5UgVj",
+            "ZWxscxpQCgpDZWxsc0VudHJ5EhAKA2tleRgBIAEoCVIDa2V5EiwKBXZhbHVl",
+            "GAIgASgLMhYuZG9raW1lLm1vZGVsLnYxLlZhbHVlUgV2YWx1ZToCOAEiPQoH",
+            "U3VtbWFyeRIyCgV0aWxlcxgBIAMoCzIcLmRva2ltZS5tb2RlbC52MS5TdW1t",
+            "YXJ5VGlsZVIFdGlsZXMijwEKC1N1bW1hcnlUaWxlEjUKCG1ldGFkYXRhGAEg",
+            "ASgLMhkuZG9raW1lLm1vZGVsLnYxLk1ldGFkYXRhUghtZXRhZGF0YRI1CgV2",
+            "YWx1ZRgCIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIF",
+            "dmFsdWUSEgoEdW5pdBgDIAEoCVIEdW5pdCqoAgoMRXZpZGVuY2VDYXJkEh0K",
+            "GUVWSURFTkNFX0NBUkRfVU5TUEVDSUZJRUQQABIXChNFVklERU5DRV9DQVJE",
+            "X1NURVBTEAESGgoWRVZJREVOQ0VfQ0FSRF9DUklURVJJQRACEh4KGkVWSURF",
+            "TkNFX0NBUkRfVFJBQ0VBQklMSVRZEAMSFwoTRVZJREVOQ0VfQ0FSRF9OT1RF",
+            "UxAEEhkKFUVWSURFTkNFX0NBUkRfUkVDT1JEUxAFEhsKF0VWSURFTkNFX0NB",
+            "UkRfQVJUSUZBQ1RTEAYSFwoTRVZJREVOQ0VfQ0FSRF9NRURJQRAHEhgKFEVW",
+            "SURFTkNFX0NBUkRfSEVBTFRIEAgSIAocRVZJREVOQ0VfQ0FSRF9TVFJFQU1f",
+            "Q09OVEVYVBAJQgmqAgZEb2tpbWViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.ExpressionsReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.EvidenceCard), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Document), global::Dokime.Document.Parser, new[]{ "Metadata", "Sections" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Section), global::Dokime.Section.Parser, new[]{ "Metadata", "Cards", "Sections", "Repeat" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Section), global::Dokime.Section.Parser, new[]{ "Metadata", "Cards", "Sections", "Repeat", "Collapsed" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.SectionRepeat), global::Dokime.SectionRepeat.Parser, new[]{ "Value", "LabelTemplate", "OrderBy" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Card), global::Dokime.Card.Parser, new[]{ "Metadata", "Markdown", "Plot", "Table", "Evidence", "Summary", "Layout", "Filters" }, new[]{ "Body" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.CardLayout), global::Dokime.CardLayout.Parser, new[]{ "Columns", "Rows", "Order" }, null, null, null, null),
@@ -373,6 +374,7 @@ namespace Dokime;
       cards_ = other.cards_.Clone();
       sections_ = other.sections_.Clone();
       repeat_ = other.repeat_ != null ? other.repeat_.Clone() : null;
+      collapsed_ = other.collapsed_;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -428,6 +430,18 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "collapsed" field.</summary>
+    public const int CollapsedFieldNumber = 5;
+    private bool collapsed_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Collapsed {
+      get { return collapsed_; }
+      set {
+        collapsed_ = value;
+      }
+    }
+
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -447,6 +461,7 @@ namespace Dokime;
       if(!cards_.Equals(other.cards_)) return false;
       if(!sections_.Equals(other.sections_)) return false;
       if (!object.Equals(Repeat, other.Repeat)) return false;
+      if (Collapsed != other.Collapsed) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -458,6 +473,7 @@ namespace Dokime;
       hash ^= cards_.GetHashCode();
       hash ^= sections_.GetHashCode();
       if (repeat_ != null) hash ^= Repeat.GetHashCode();
+      if (Collapsed != false) hash ^= Collapsed.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -486,6 +502,10 @@ namespace Dokime;
         output.WriteRawTag(34);
         output.WriteMessage(Repeat);
       }
+      if (Collapsed != false) {
+        output.WriteRawTag(40);
+        output.WriteBool(Collapsed);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -506,6 +526,10 @@ namespace Dokime;
         output.WriteRawTag(34);
         output.WriteMessage(Repeat);
       }
+      if (Collapsed != false) {
+        output.WriteRawTag(40);
+        output.WriteBool(Collapsed);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -523,6 +547,9 @@ namespace Dokime;
       size += sections_.CalculateSize(_repeated_sections_codec);
       if (repeat_ != null) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Repeat);
+      }
+      if (Collapsed != false) {
+        size += 1 + 1;
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -549,6 +576,9 @@ namespace Dokime;
           Repeat = new global::Dokime.SectionRepeat();
         }
         Repeat.MergeFrom(other.Repeat);
+      }
+      if (other.Collapsed != false) {
+        Collapsed = other.Collapsed;
       }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
@@ -591,6 +621,10 @@ namespace Dokime;
             input.ReadMessage(Repeat);
             break;
           }
+          case 40: {
+            Collapsed = input.ReadBool();
+            break;
+          }
         }
       }
     #endif
@@ -630,6 +664,10 @@ namespace Dokime;
               Repeat = new global::Dokime.SectionRepeat();
             }
             input.ReadMessage(Repeat);
+            break;
+          }
+          case 40: {
+            Collapsed = input.ReadBool();
             break;
           }
         }

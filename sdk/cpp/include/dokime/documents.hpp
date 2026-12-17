@@ -347,10 +347,13 @@ struct Section {
   std::vector<Card> cards;
   std::vector<Section> sections;
   std::optional<Repeat> repeat;
+  /// Starts the section closed; readers can still open and close every section.
+  bool collapsed = false;
 
   operator model::Section() const {
     model::Section message;
     *message.mutable_metadata() = detail::metadata(label, id);
+    message.set_collapsed(collapsed);
     message.mutable_cards()->Assign(cards.begin(), cards.end());
     for (const auto &section : sections)
       *message.add_sections() = section;
