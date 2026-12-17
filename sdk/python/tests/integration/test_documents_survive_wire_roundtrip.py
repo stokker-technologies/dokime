@@ -64,6 +64,11 @@ class DocumentStory(unittest.TestCase):
             self.assertEqual(card.plot.filters[0].expression.transform.detail, "event")
             self.assertEqual(card.plot.filters[0].value.text, event)
 
+    def test_collapsed_sections_roundtrip(self) -> None:
+        document = Document("Report", sections=[Section("Open"), Section("Closed", collapsed=True)]).message
+        reopened = type(document).FromString(document.SerializeToString())
+        self.assertEqual([section.collapsed for section in reopened.sections], [False, True])
+
     def test_heat_strip_document_roundtrips_every_reducer(self) -> None:
         samples = Stream("example.samples")
         for reduction in (

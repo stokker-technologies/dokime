@@ -313,6 +313,8 @@ message DocumentSection {
   string node_id = 1;
   .dokime.model.v1.Metadata metadata = 2;
   .dokime.host.v1.DocumentRepeat repeat = 3;
+  // The section starts closed.
+  bool collapsed = 4;
 }
 
 // DocumentSectionIdentity value owned by this resource.

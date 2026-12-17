@@ -30,7 +30,7 @@ const DOCUMENTS_EXPANDED_NODES = 4_096;
 
 /* === Types === */
 export type DeclaredNode =
-  | { type: "section"; node_id: string; metadata?: Metadata; repeat: boolean; children: DeclaredNode[] }
+  | { type: "section"; node_id: string; metadata?: Metadata; repeat: boolean; collapsed: boolean; children: DeclaredNode[] }
   | Extract<DocumentViewNode, { type: "card" }>;
 
 export interface CaptureAssembly {
@@ -91,7 +91,7 @@ export function assembleCapture(capture: CaptureAssembly): DocumentViewPayload {
       if (capture.pendingRepeats?.has(id)) {
         if (!node.metadata) throw new Error("Pending section metadata is missing");
         if (++count > DOCUMENTS_EXPANDED_NODES) throw new Error("Captured document expansion exceeds its budget");
-        result.push({ type: "section", node_id: id, metadata: node.metadata, loading: true, children: [] });
+        result.push({ type: "section", node_id: id, metadata: node.metadata, collapsed: node.collapsed, loading: true, children: [] });
         continue;
       }
       const failedSection = capture.sections.get(id);
@@ -106,6 +106,7 @@ export function assembleCapture(capture: CaptureAssembly): DocumentViewPayload {
           type: "section",
           node_id: id,
           metadata: failedSection.metadata,
+          collapsed: node.collapsed,
           unavailable: failed,
           children: [],
         });
@@ -128,6 +129,7 @@ export function assembleCapture(capture: CaptureAssembly): DocumentViewPayload {
           type: "section",
           node_id: instance.node_id,
           metadata: section.metadata,
+          collapsed: node.collapsed,
           children,
         });
       }

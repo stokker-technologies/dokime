@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
   import type { Snippet } from "svelte";
-  import type { DocumentViewCard, DocumentViewNode, DocumentViewPayload, Metadata } from "../../lib/types";
+  import type { DocumentViewCard, DocumentViewNode, DocumentViewPayload, DocumentViewSectionNode, Metadata } from "../../lib/types";
 
   export type DocumentBlockChrome = "normal" | "embedded" | "flat";
   export type DocumentSectionChrome = "plain" | "grouped";
@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts">
+  import { ChevronRight } from "lucide-svelte";
   import {
     documentCardForPlacement,
     documentCardLayoutAttributes,
@@ -61,18 +62,32 @@
   const nodes = $derived(visibleNodes(document?.layout.nodes ?? []));
   const sectionHeading = "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2";
   const descriptionStyle = "text-sm text-muted-foreground [overflow-wrap:anywhere]";
+  /** Sections the reader opened or closed, by node id; the rest keep the author's starting state. */
+  let toggled = $state<Record<string, boolean>>({});
+
+  function isOpen(node: DocumentViewSectionNode): boolean {
+    return toggled[node.node_id] ?? !node.collapsed;
+  }
+
+  function toggle(node: DocumentViewSectionNode): void {
+    toggled[node.node_id] = !isOpen(node);
+  }
 
   function visibleNodes(nodes: DocumentViewNode[]): DocumentViewNode[] {
     return nodes.filter((node) => documentNodeHasCards(node, cardMap, cardFilter));
   }
 
-  function sameTitleCard(node: Extract<DocumentViewNode, { type: "section" }>): DocumentViewCard | null {
+  function sameTitleCard(node: DocumentViewSectionNode): DocumentViewCard | null {
     const child = node.children[0];
     if (node.children.length !== 1 || child.type !== "card") {
       return null;
     }
     const card = documentCardForPlacement(cardMap, child);
-    return card && normalizedLabel(node.metadata.label) === normalizedLabel(card.title) ? card : null;
+    if (!card || normalizedLabel(node.metadata.label) !== normalizedLabel(card.title)) {
+      return null;
+    }
+    // A Flat Card Has No Header to Toggle, So a Section That Starts Closed Keeps Its Own.
+    return node.collapsed && cardChrome(card) === "flat" ? null : card;
   }
 </script>
 
@@ -84,12 +99,35 @@
   {/if}
 {/snippet}
 
+<!-- The Heading Itself Toggles Its Section; the Title Text Inherits the Heading's Scale. -->
+{#snippet disclosure(
+  node: DocumentViewSectionNode,
+  bodyId: string,
+)}
+  <button
+    type="button"
+    class="flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 text-left"
+    aria-expanded={isOpen(node)}
+    aria-controls={bodyId}
+    onclick={() => toggle(node)}
+  >
+    <ChevronRight
+      aria-hidden="true"
+      class={cn("size-4 shrink-0 text-muted-foreground transition-transform", isOpen(node) && "rotate-90")}
+    />
+    <span class="min-w-0 truncate">{node.metadata.label}</span>
+  </button>
+{/snippet}
+
 {#snippet cardBlock(
   card: DocumentViewCard,
   parent: Metadata | null,
-  foldedSectionId?: string,
+  folded?: DocumentViewSectionNode,
 )}
   {@const chrome = cardChrome(card)}
+  {@const foldedSectionId = folded?.metadata.identifier}
+  {@const open = !folded || isOpen(folded)}
+  {@const bodyId = `document-card-body-${card.card_id}`}
   {@const useCardAction = cardAction && (hasCardAction?.(card) ?? true)}
   {@const spans = documentCardLayoutAttributes(card.layout)}
   <section
@@ -107,7 +145,11 @@
       <header class={cn("grid min-w-0 gap-1", chrome === "embedded" && "px-1")}>
         {#if useCardAction || foldedSectionId !== undefined}
           <div class={sectionHeading}>
-            <h5 class="truncate text-sm font-semibold">{card.title}</h5>
+            {#if folded}
+              <h5 class="min-w-0 text-sm font-semibold">{@render disclosure(folded, bodyId)}</h5>
+            {:else}
+              <h5 class="truncate text-sm font-semibold">{card.title}</h5>
+            {/if}
             <div class="-my-0.5 flex items-center">
               {#if useCardAction && cardAction}
                 {@render cardAction(card)}
@@ -120,16 +162,19 @@
           <h5 class="truncate text-sm font-semibold">{card.title}</h5>
         {/if}
         {#if card.metadata?.description}
-          <p class={descriptionStyle}>{card.metadata.description}</p>
+          <p class={cn(descriptionStyle, folded && "pl-6")}>{card.metadata.description}</p>
         {/if}
       </header>
     {/if}
-    <div class="grid min-w-0 gap-3">
-      {#if card.refreshing}
-        <p role="status" class="text-xs text-muted-foreground">Refreshing…</p>
-      {/if}
-      {@render renderCard(card, parent)}
-    </div>
+    <!-- A Closed Section Mounts None of Its Content, So Large Documents Only Read What Is Open. -->
+    {#if open}
+      <div id={bodyId} class="grid min-w-0 gap-3">
+        {#if card.refreshing}
+          <p role="status" class="text-xs text-muted-foreground">Refreshing…</p>
+        {/if}
+        {@render renderCard(card, parent)}
+      </div>
+    {/if}
   </section>
 {/snippet}
 
@@ -146,11 +191,13 @@
     {@const folded = sameTitleCard(node)}
     {#if folded}
       {#if cardFilter(folded)}
-        {@render cardBlock(folded, node.metadata, node.metadata.identifier)}
+        {@render cardBlock(folded, node.metadata, node)}
       {/if}
     {:else}
       {@const children = visibleNodes(node.children)}
       {@const chrome = sectionChrome === "plain" && node.metadata.tags?.includes("chrome:grouped") ? "grouped" : sectionChrome}
+      {@const open = isOpen(node)}
+      {@const bodyId = `document-section-body-${node.node_id}`}
       {#if children.length || node.unavailable || node.loading}
         <section
           class={cn(
@@ -163,14 +210,16 @@
         >
           <header class="grid min-w-0 gap-1">
             <div class={sectionHeading}>
-              <h4 class="document-section-title truncate">{node.metadata.label}</h4>
+              <h4 class="document-section-title min-w-0">{@render disclosure(node, bodyId)}</h4>
               {@render sectionControl(node.metadata.identifier)}
             </div>
             {#if node.metadata.description}
-              <p class={descriptionStyle}>{node.metadata.description}</p>
+              <p class={cn(descriptionStyle, "pl-6")}>{node.metadata.description}</p>
             {/if}
           </header>
-          {#if node.unavailable}
+          {#if !open}
+            <!-- Closed: Nothing Below the Header Mounts. -->
+          {:else if node.unavailable}
             <ErrorCard failure={failureOf(node.unavailable, node.metadata.label)} {onRetry} />
           {:else if node.loading}
             <p role="status" class="text-sm text-muted-foreground">Loading…</p>
@@ -178,7 +227,7 @@
             {#if node.refreshing}
               <p role="status" class="text-xs text-muted-foreground">Refreshing…</p>
             {/if}
-            <div class="document-grid grid min-w-0 grid-cols-1 gap-3 md:grid-cols-12">
+            <div id={bodyId} class="document-grid grid min-w-0 grid-cols-1 gap-3 md:grid-cols-12">
               {#each children as child (layoutNodeKey(child))}
                 {@render layoutNode(child, node.metadata)}
               {/each}

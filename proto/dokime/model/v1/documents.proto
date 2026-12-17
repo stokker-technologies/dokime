@@ -35,6 +35,8 @@ message Section {
   repeated .dokime.model.v1.Card cards = 2;
   repeated .dokime.model.v1.Section sections = 3;
   .dokime.model.v1.SectionRepeat repeat = 4;
+  // Starts the section closed; readers can still open and close every section.
+  bool collapsed = 5;
 }
 
 // SectionRepeat value owned by this resource.

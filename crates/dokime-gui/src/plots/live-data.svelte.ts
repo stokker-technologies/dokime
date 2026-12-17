@@ -8,11 +8,11 @@ import type { PlotWindow } from "@/features/cycle/plot-window-state";
 import { fetchNativePlotPayloads, type NativePlotStream, openNativePlotStream } from "@/lib/api/native-plots";
 import { NativeApiLimitError } from "@/lib/api/native-values";
 import { failureOf } from "@/lib/notification-details";
-import { isHostDeadline, isHostReopen } from "@/lib/rpc/errors";
 import { toast } from "@/lib/notifications";
 import { cutKey, type Wire } from "@/lib/rpc/canonical";
+import { isHostDeadline, isHostReopen } from "@/lib/rpc/errors";
 import { summaryInFlight } from "@/lib/statistics";
-import type { DocumentViewPlot, PlotPayloadStreamMessage } from "@/lib/types";
+import type { DocumentViewPlot, PlotCartesianFrame, PlotPayloadStreamMessage } from "@/lib/types";
 import { summaryWindowStore } from "@/stores/summary-window-store";
 import { displayPointBudget, livePointBudget, plotRequestForDocumentPlot } from "./live-data";
 import {
@@ -26,6 +26,7 @@ import {
   type LivePlotStates,
 } from "./live-frames";
 import { DEFAULT_PLOT_MAX_POINTS } from "./reduce";
+import { traceKey } from "./traces";
 
 const HIDDEN_PLOT_STREAM_FLUSH_MS = 1_000;
 /** One Watch's Plots: About a Viewport's Rows, So Scrolling Opens and Closes Runs at Its Edges. */
@@ -130,8 +131,16 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
 
   let previousDataKey: string | null = null;
   let previousWindowKey: string | null = null;
+  /** Each plot's data key and its key without traces, as last requested; a plot whose key moved reads again. */
+  let previousPlotKeys = new Map<string, { data: string; shape: string }>();
   const refreshFailures = new Set<string>();
-  const groups = new Map<string, { dispose: () => void; reschedule: () => void }>();
+  /**
+   * One watch per group. A watch owns the plots whose request it still serves:
+   * a plot whose request changes leaves its watch for a watch of its own, so
+   * the other plots keep streaming and only the changed plot reads again.
+   */
+  const groups = new Map<number, { dispose: () => void; reschedule: () => void; owned: Set<string>; keys: ReadonlyMap<string, string> }>();
+  let nextGroup = 0;
   const pending = new Set<string>();
   let painting = untrack(() => renderActive);
   let visiblePanels = untrack(() => visible);
@@ -211,7 +220,6 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
     }
 
     const selectedPlots = shownPlots;
-    const selectedGroups = shownGroups;
     const { windows, widths, heights } = measurements;
     const dataChanged = previousDataKey !== requestDataKey;
     if (dataChanged) {
@@ -220,6 +228,21 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
     previousDataKey = requestDataKey;
     const viewChanged = previousWindowKey !== scopeWindowKey;
     previousWindowKey = scopeWindowKey;
+    // Only a plot whose own request moved starts over; a trace edit keeps the series still shown.
+    const plotKeys = new Map(
+      requestPlots.map((plot) => [
+        plot.plot_id,
+        { data: `${documentPlotRequestKey(plot)}|${scopeWindowKey}`, shape: `${documentPlotShapeKey(plot)}|${scopeWindowKey}` },
+      ]),
+    );
+    const changed = new Map<string, "traces" | "data">();
+    for (const [id, key] of plotKeys) {
+      const previous = previousPlotKeys.get(id);
+      if (previous && previous.data !== key.data) {
+        changed.set(id, previous.shape === key.shape ? "traces" : "data");
+      }
+    }
+    previousPlotKeys = plotKeys;
 
     const testCycleId = requestScope?.cycleId;
     if (!enabled || !testCycleId || selectedPlots.length === 0 || !requestVisible) {
@@ -245,40 +268,56 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
       return;
     }
 
-    const desired = new Map<string, { plots: DocumentViewPlot[]; requests: PlotRequest[] }>();
-    for (const plots of selectedGroups) {
-      const requests = plots.map((plot) => {
-        const width = widths[plot.plot_id];
-        const budget = budgets[plot.plot_id];
-        const maximum = displayPointBudget(plot.display_points) || DEFAULT_PLOT_MAX_POINTS;
-        return plotRequestForDocumentPlot(plot, {
-          scope: requestScope,
-          windowS,
-          maxPoints: budget,
-          summaryWindow: windows[plot.plot_id] ?? null,
-          // A Width-Sized Budget Already Fits The Panel; Widths Above The Point Ceiling Do Not Change The Served Selection.
-          panelWidth: budget == null && (!automatic || (width && width * 4 < maximum)) ? (width ?? undefined) : undefined,
-          panelHeight: plot.plot_type === "contour" ? heights[plot.plot_id] : undefined,
-        });
+    const desired = new Map<string, { plot: DocumentViewPlot; request: PlotRequest; key: string }>();
+    for (const plot of selectedPlots) {
+      const width = widths[plot.plot_id];
+      const budget = budgets[plot.plot_id];
+      const maximum = displayPointBudget(plot.display_points) || DEFAULT_PLOT_MAX_POINTS;
+      const request = plotRequestForDocumentPlot(plot, {
+        scope: requestScope,
+        windowS,
+        maxPoints: budget,
+        summaryWindow: windows[plot.plot_id] ?? null,
+        // A Width-Sized Budget Already Fits The Panel; Widths Above The Point Ceiling Do Not Change The Served Selection.
+        panelWidth: budget == null && (!automatic || (width && width * 4 < maximum)) ? (width ?? undefined) : undefined,
+        panelHeight: plot.plot_type === "contour" ? heights[plot.plot_id] : undefined,
       });
-      desired.set(cutKey([nativeSession.identity.generation, requests, refreshKey]), { plots, requests });
+      desired.set(plot.plot_id, { plot, request, key: cutKey([nativeSession.identity.generation, request, refreshKey]) });
     }
-    for (const [key, group] of groups) {
-      if (desired.has(key)) {
+    // A Watch Keeps Each Plot Whose Request Is Unchanged; One Left With None Closes.
+    for (const [id, group] of groups) {
+      for (const plotId of group.owned) {
+        if (desired.get(plotId)?.key !== group.keys.get(plotId)) {
+          group.owned.delete(plotId);
+        }
+      }
+      if (group.owned.size === 0) {
+        group.dispose();
+        groups.delete(id);
+      }
+    }
+    const owned = new Set([...groups.values()].flatMap((group) => [...group.owned]));
+    if (requestPlots.length !== Object.keys(model).length || Object.keys(model).some((id) => !plotKeys.has(id))) {
+      commit((current) => Object.fromEntries(Object.entries(current).filter(([id]) => plotKeys.has(id))));
+    }
+    // Plots No Watch Serves Join New Runs of One Kind, Bounded So Off-Screen Analyses Cannot Delay the First Charts.
+    const runs: DocumentViewPlot[][] = [];
+    for (const { plot } of desired.values()) {
+      if (owned.has(plot.plot_id)) {
         continue;
       }
-      group.dispose();
-      groups.delete(key);
-    }
-    if (dataChanged) {
-      commit((current) => Object.fromEntries(Object.entries(current).filter(([id]) => requestPlots.some((plot) => plot.plot_id === id))));
-    }
-    for (const [key, group] of desired) {
-      if (groups.has(key)) {
-        continue;
+      const last = runs.at(-1);
+      if (!last || last.length === WATCH_PLOTS || last[0].plot_type !== plot.plot_type) {
+        runs.push([plot]);
+      } else {
+        last.push(plot);
       }
-      const activePlots = group.plots;
-      const requests = group.requests;
+    }
+    for (const activePlots of runs) {
+      const requests = activePlots.map((plot) => (desired.get(plot.plot_id) as { request: PlotRequest }).request);
+      const keys = new Map(activePlots.map((plot) => [plot.plot_id, (desired.get(plot.plot_id) as { key: string }).key]));
+      const groupOwned = new Set(keys.keys());
+      const ownedPlots = () => activePlots.filter((plot) => groupOwned.has(plot.plot_id));
       let flushFrame: number | null = null;
       let flushTimer: number | null = null;
       const controller = new AbortController();
@@ -298,7 +337,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
       const reportRefreshFailure = (error: unknown, plotId = "stream") => {
         received.clear();
         awaitingRefresh = false;
-        for (const plot of activePlots) {
+        for (const plot of ownedPlots()) {
           pending.delete(plot.plot_id);
         }
         onRefreshChange?.({ refreshing: pending.size > 0 });
@@ -314,7 +353,9 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
         ...current,
         ...Object.fromEntries(
           activePlots.map((plot) => {
-            const currentPlot = dataChanged ? emptyLivePlotState() : (current[plot.plot_id] ?? emptyLivePlotState());
+            const retained = current[plot.plot_id] ?? emptyLivePlotState();
+            const change = changed.get(plot.plot_id);
+            const currentPlot = change === "data" ? emptyLivePlotState() : change === "traces" ? withShownTraces(retained, plot) : retained;
             return [
               plot.plot_id,
               {
@@ -388,8 +429,10 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
           return;
         }
         reopenDelayMs = RECONNECT_INITIAL_MS;
-        const next = applyDocumentPlotMessages({ ...model, ...queued }, messages);
-        for (const message of messages) {
+        // A plot that left this watch for a new request no longer takes its frames.
+        const served = messages.filter((message) => groupOwned.has(message.plot_id));
+        const next = applyDocumentPlotMessages({ ...model, ...queued }, served);
+        for (const message of served) {
           const plotState = next[message.plot_id];
           if (!plotState) {
             continue;
@@ -404,9 +447,9 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
             refreshFailures.delete("stream");
             received.add(message.plot_id);
             // The Opening Revision Completes Once Every Plot Arrived; Later Revisions Carry Only Plots Whose Data Changed.
-            if (!awaitingRefresh || activePlots.every((plot) => received.has(plot.plot_id))) {
+            if (!awaitingRefresh || ownedPlots().every((plot) => received.has(plot.plot_id))) {
               awaitingRefresh = false;
-              for (const plot of activePlots) {
+              for (const plot of ownedPlots()) {
                 pending.delete(plot.plot_id);
               }
               queuedUpdatedAt = Date.now();
@@ -435,7 +478,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
         commit((current) => ({
           ...current,
           ...Object.fromEntries(
-            activePlots.map((plot) => [
+            ownedPlots().map((plot) => [
               plot.plot_id,
               { ...(current[plot.plot_id] ?? emptyLivePlotState()), summaryInFlight: summaryInFlight("ended") },
             ]),
@@ -449,7 +492,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
        */
       // The Watch's Plots Trail Their Sources by `behindMs`: a Steady State on Each Plot, Queued Frames Included.
       const markBehind = (behindMs: number) => {
-        const ids = activePlots.map((plot) => plot.plot_id);
+        const ids = ownedPlots().map((plot) => plot.plot_id);
         const now = Date.now();
         for (const id of ids) {
           const state = queued[id];
@@ -477,7 +520,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
         commit((current) => ({
           ...current,
           ...Object.fromEntries(
-            activePlots.map((plot) => [
+            ownedPlots().map((plot) => [
               plot.plot_id,
               {
                 ...(current[plot.plot_id] ?? emptyLivePlotState()),
@@ -508,7 +551,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
         // The reopened watch resends snapshots from its own revision origin.
         commit((current) => ({
           ...current,
-          ...Object.fromEntries(activePlots.map((plot) => [plot.plot_id, { ...current[plot.plot_id], revision: 0 }])),
+          ...Object.fromEntries(ownedPlots().map((plot) => [plot.plot_id, { ...current[plot.plot_id], revision: 0 }])),
         }));
         void consumeStream();
       };
@@ -548,6 +591,9 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
               // Decode The Whole Revision Before Scheduling Its One Shared Commit.
               const updates: PlotPayloadStreamMessage[] = [];
               for (const update of message.updates) {
+                if (!groupOwned.has(update.plot_id)) {
+                  continue;
+                }
                 if (update.kind === "pending") {
                   reopenDelayMs = RECONNECT_INITIAL_MS;
                   const now = Date.now();
@@ -601,7 +647,7 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
           commit((current) => ({
             ...current,
             ...Object.fromEntries(
-              activePlots.map((plot) => [
+              ownedPlots().map((plot) => [
                 plot.plot_id,
                 {
                   ...(current[plot.plot_id] ?? emptyLivePlotState()),
@@ -622,14 +668,16 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
         void readSnapshot();
       }
 
-      groups.set(key, {
+      groups.set(nextGroup++, {
+        owned: groupOwned,
+        keys,
         reschedule: () => {
           clearScheduledFlush();
           scheduleFlush();
         },
         dispose: () => {
           active = false;
-          for (const plot of activePlots) {
+          for (const plot of ownedPlots()) {
             pending.delete(plot.plot_id);
           }
           controller.abort();
@@ -655,6 +703,34 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
 
 function documentPlotRequestKey(plot: DocumentViewPlot): string {
   return cutKey({ ...plotRequestForDocumentPlot(plot, { scope: null }), maxPoints: displayPointBudget(plot.display_points) });
+}
+
+/** The plot's request key with its traces left out: equal keys differ only in which traces they plot. */
+function documentPlotShapeKey(plot: DocumentViewPlot): string {
+  return documentPlotRequestKey({ ...plot, y: [], y_expressions: [], color_expressions: [], z_expression: null });
+}
+
+/** The retained frame narrowed to the series `plot` still shows, so a removed trace leaves at once. */
+function withShownTraces(state: LivePlotState, plot: DocumentViewPlot): LivePlotState {
+  const payload = state.payload;
+  const keys = new Set((plot.traces ?? []).map(traceKey));
+  if (!payload || keys.size === 0) {
+    return state;
+  }
+  const kept = payload.series.flatMap((series, index) => (keys.has(series.key) ? [index] : []));
+  const cartesian =
+    payload.cartesian && payload.cartesian.series.length === payload.series.length
+      ? { ...payload.cartesian, series: kept.map((index) => (payload.cartesian as PlotCartesianFrame).series[index]) }
+      : payload.cartesian;
+  return {
+    ...state,
+    payload: {
+      ...payload,
+      series: kept.map((index) => payload.series[index]),
+      cartesian,
+      summaries: payload.summaries?.filter((summary) => keys.has(summary.series_id)),
+    },
+  };
 }
 
 function isAbortError(value: unknown): boolean {
