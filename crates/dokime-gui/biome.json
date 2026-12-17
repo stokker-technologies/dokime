@@ -45,7 +45,7 @@
       }
     },
     {
-      "includes": ["src/components/MediaGalleryCard.svelte", "src/components/MediaGalleryView.svelte"],
+      "includes": ["src/components/MediaGalleryCard.svelte", "src/components/MediaPreviewDialog.svelte"],
       "linter": {
         "rules": {
           "a11y": {
