@@ -93,7 +93,7 @@ function projectTracePage(events: Wire<Event>[], at: Wire<Position>, dropped: bi
       .map((event) => ({
         record_id: `trace-${event.sequence}`,
         record_type: "log",
-        source: event.target,
+        source: traceSource(event),
         level: logSeverity(event.level),
         message: event.message,
         timestamp: timestampIso(event.observedAt) ?? "",
@@ -102,6 +102,12 @@ function projectTracePage(events: Wire<Event>[], at: Wire<Position>, dropped: bi
       })),
   };
 }
+/** A plugin's forwarded output names the plugin it came from, not the host module that forwarded it. */
+export function traceSource(event: Pick<Wire<Event>, "target" | "fields">): string {
+  const plugin = event.fields.plugin;
+  return event.target.startsWith("harmos::plugin::std") && plugin ? plugin : event.target;
+}
+
 function logLevel(level: string): TraceLevel {
   switch (level.toLowerCase()) {
     case "trace":
