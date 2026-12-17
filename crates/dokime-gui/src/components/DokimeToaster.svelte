@@ -28,7 +28,7 @@
   closeButton
   offset={{ bottom: "calc(var(--status-bar-height) + var(--shell-gap))", right: "var(--shell-gap)" }}
   position="bottom-right"
-  style="--width: 28rem"
+  style="--width: min(36rem, calc(100vw - 2 * var(--shell-gap)))"
   {theme}
   toastOptions={{ unstyled: true, classes }}
 />
