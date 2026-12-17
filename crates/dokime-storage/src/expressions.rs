@@ -19,6 +19,7 @@
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
+    iter,
     num::NonZeroU32,
     result,
     sync::Arc,
@@ -123,6 +124,52 @@ impl Projection {
 }
 
 impl Store {
+    /// The Position Through Which a Live Projected Field's Rows Are Settled After `after`: a Sampled Stream's Later
+    /// Rows Could Still Change Any Row From Its Latest Saved Row On, or Past the Window's End. None When a Fold Cannot
+    /// Follow the Field: a Group, Another Source Joined Unsampled, Record Intervals or Aggregates.
+    pub(crate) fn settled(&self, plan: &Projection, window: NumericWindow<'_>, after: u64) -> Result<Option<u64>> {
+        let reference = reference(window.stream, window.field, false);
+        let expression = plan.fields.get(window.field).unwrap_or(&reference);
+        let inputs = iter::once(expression).chain(plan.filters.iter().filter_map(|filter| filter.expression.as_ref()));
+        let (source, mut sources) = (plan.source()?, BTreeMap::<Binding, BTreeSet<String>>::new());
+        for input in inputs {
+            if plan.grouping.is_some() || !foldable(input) {
+                return Ok(None);
+            }
+            collect(input, &mut sources, 0)?;
+        }
+        let mut horizon = window.end_ns;
+        for (binding, _) in sources {
+            match binding {
+                (base, None) if base == source => (),
+                ((false, stream), Some(field)) if !field.is_empty() && stream != plan.stream => {
+                    let bounds = match self.live_bounds(window.execution, &stream, &field, window.through)? {
+                        Some(bounds) => bounds,
+                        None => self.numeric_bounds(window.execution, &stream, &field, window.through)?,
+                    };
+                    horizon = horizon.min(bounds.map_or(i64::MIN, |(_, last)| last.saturating_sub(1)));
+                }
+                _ => return Ok(None),
+            }
+        }
+        let mut settled = window.through;
+        let selection = BatchSelection {
+            after,
+            end_ns: i64::MAX,
+            ..BatchSelection::from(window)
+        };
+        self.source_batches(&plan.cut, &source, selection, &[], |batch| {
+            let times = storage_column::<TimestampNanosecondArray>(&batch, "source_time")?.values();
+            for (time, position) in times.iter().zip(storage_column::<UInt64Array>(&batch, "position")?.values()) {
+                if *time > horizon {
+                    settled = settled.min(position.saturating_sub(1));
+                }
+            }
+            Ok(true)
+        })?;
+        Ok(Some(settled))
+    }
+
     pub(crate) fn constant_expression(&self, cut: &ExecutionCut, expression: &DataExpression) -> Result<ScalarValue> {
         let evaluation = Evaluation {
             store: self,
@@ -740,6 +787,17 @@ fn align(store: &Store, cut: &ExecutionCut, base: &Table, right: &Table, name: &
         }
     }
     Ok(output.finish()?)
+}
+/// Whether Each Row's Value Depends Only on Its Own Row and Rows Sampled at Its Instant.
+fn foldable(expression: &DataExpression) -> bool {
+    match expression.kind.as_ref() {
+        Some(Kind::Stream(_) | Kind::Record(_)) => true,
+        Some(Kind::Transform(t)) => {
+            use transform_expression::Kind::{At, Detail, Offset, Scale};
+            matches!(t.kind, Some(At(_) | Detail(_) | Offset(_) | Scale(_))) && t.input.as_deref().is_none_or(foldable)
+        }
+        _ => false,
+    }
 }
 fn collect_intervals(expression: &DataExpression, pairs: &mut BTreeSet<(String, String)>) {
     match expression.kind.as_ref() {

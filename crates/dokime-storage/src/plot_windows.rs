@@ -332,7 +332,8 @@ impl Store {
         if bins == 0 {
             return Err(Error::Data("supply at least one histogram bin"));
         }
-        histogram(&self.selected(window, false, true)?, bins)
+        let selected = self.selected(window, false, true)?;
+        histogram(&selected.moments, &selected.median, selected.grid.as_ref(), bins)
     }
     /// The Window's Exact Quartiles, Tukey Whiskers and First `maximum_outliers` Outliers in Row Order, as the Library's
     /// Box Summary, From One Pass; Only a Window Beyond the Query Budget Is Read Again for Its Whiskers.
@@ -367,18 +368,25 @@ impl Store {
             })?,
         }
         whiskers.outliers.sort_by(f64::total_cmp);
-        Ok(PlotBoxSummary {
-            count: summary.count,
-            min: Some(scalar::wire(&summary.min)?),
-            max: Some(scalar::wire(&summary.max)?),
-            q1: Some(number(q1)),
-            median: Some(number(median)),
-            q3: Some(number(q3)),
-            lower_whisker: whiskers.lower.unwrap_or_default(),
-            upper_whisker: whiskers.upper.unwrap_or_default(),
-            outliers: whiskers.outliers,
-            ..Default::default()
-        })
+        boxed(&summary, [q1, median, q3], whiskers)
+    }
+    /// An Open Execution's Whole-Field Box From the Field's Envelope, So a Refresh Reads Only the Rows Saved Since:
+    /// Count and Extremes Exact, Quartiles and Whiskers Within One Fine Histogram Bin, Outliers Listed at the Seal.
+    /// None for a Window the Envelope Cannot Serve, Which Reads Its Rows Instead.
+    pub fn live_box_window(&self, window: NumericWindow<'_>) -> Result<Option<PlotBoxSummary>> {
+        let Some(envelope) = self.envelope(window)? else { return Ok(None) };
+        let summary = NumericSummary::of(envelope.totals())?;
+        let (Some(grid), Some(min), Some(max)) = (envelope.grid(), scalar::number(&summary.min), scalar::number(&summary.max)) else {
+            return Ok(None);
+        };
+        let [Some(q1), Some(median), Some(q3)] = [25, 50, 75].map(|percentile| grid.percentile(percentile)) else { return Ok(None) };
+        // Each Fine Bin Stands for Its Values by Its Edges, Clamped to the Field's Extremes.
+        let mut whiskers = Whiskers::new(q1, q3, 0);
+        for bin in grid.bins(grid.resolution()).into_iter().filter(|bin| bin.count > 0) {
+            whiskers.push(bin.lower.max(min));
+            whiskers.push(bin.upper.min(max));
+        }
+        Ok(Some(boxed(&summary, [q1, median, q3], whiskers)?))
     }
     fn numeric_order_statistics(&self, window: NumericWindow<'_>, percentiles: &[u8]) -> Result<(ScalarValue, BTreeMap<u8, ScalarValue>)> {
         let statistics = [Aggregate::Median].into_iter().chain(percentiles.iter().copied().map(Aggregate::Percentile)).collect::<Vec<_>>();
@@ -513,9 +521,10 @@ pub(crate) fn binned(bins: &[NumericBin], boolean: bool) -> PlotColumn {
     }
 }
 
-fn histogram(selected: &Selected, bins: usize) -> Result<PlotHistogramSeries> {
-    let summary = &selected.moments;
-    let Some(grid) = selected.grid.as_ref().filter(|_| summary.count > 0) else {
+pub(crate) fn histogram(
+    summary: &NumericSummary, median: &Option<ScalarValue>, grid: Option<&Grid>, bins: usize,
+) -> Result<PlotHistogramSeries> {
+    let Some(grid) = grid.filter(|_| summary.count > 0) else {
         return Ok(Default::default());
     };
     Ok(PlotHistogramSeries {
@@ -531,12 +540,27 @@ fn histogram(selected: &Selected, bins: usize) -> Result<PlotHistogramSeries> {
         count: summary.count,
         statistics: Some(PlotHistogramStatistics {
             mean: Some(scalar::wire(&summary.average)?),
-            median: wired(&selected.median)?,
+            median: wired(median)?,
             std: summary.standard_deviation,
             rms: summary.rms,
             min: Some(scalar::wire(&summary.min)?),
             max: Some(scalar::wire(&summary.max)?),
         }),
+        ..Default::default()
+    })
+}
+
+fn boxed(summary: &NumericSummary, [q1, median, q3]: [f64; 3], whiskers: Whiskers) -> Result<PlotBoxSummary> {
+    Ok(PlotBoxSummary {
+        count: summary.count,
+        min: Some(scalar::wire(&summary.min)?),
+        max: Some(scalar::wire(&summary.max)?),
+        q1: Some(number(q1)),
+        median: Some(number(median)),
+        q3: Some(number(q3)),
+        lower_whisker: whiskers.lower.unwrap_or_default(),
+        upper_whisker: whiskers.upper.unwrap_or_default(),
+        outliers: whiskers.outliers,
         ..Default::default()
     })
 }

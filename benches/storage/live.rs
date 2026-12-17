@@ -36,11 +36,13 @@ use super::{boundary, publication, report, reports};
 use dokime_client_internal::ExecutionOutcome;
 use dokime_operations::host::documents::plot;
 use dokime_operations::host::plots::snapshots::list;
-use dokime_protocol::documents::{TimeSeries, Trace};
+use dokime_protocol::documents::{BoxPlot, Histogram, TimeSeries, Trace};
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
 use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest, SnapshotsWatchRequest};
-use dokime_protocol::model::{Document, EvidenceScope, FieldReference, Termination, card::Body};
+use dokime_protocol::model::{
+    Document, DocumentFilter, EvidenceScope, FieldReference, FilterOperator, Termination, Value, card::Body, value,
+};
 use dokime_runtime::services;
 use dokime_storage::{Attached, StorageSettings, Store, storage_defaults};
 
@@ -245,7 +247,9 @@ pub(super) fn benchmark(criterion: &mut Criterion, executor: &Runtime, times: &r
     group.sampling_mode(SamplingMode::Flat);
     let mut live = None;
     for minutes in MINUTES {
-        for (case, requests) in [("window", requests(Some(WINDOW_S))), ("all", requests(None)), ("streams", streams_plot())] {
+        let kinds = kinds_plots();
+        let cases = [("window", requests(Some(WINDOW_S))), ("all", requests(None)), ("streams", streams_plot())];
+        for (case, requests) in cases.into_iter().chain(kinds.into_iter().map(|(case, plot)| (case, vec![plot]))) {
             boundary(
                 &format!("Live Plot Refresh, {minutes} min ({case})"),
                 "open execution: three 1 kHz telemetry streams, eight 10 Hz status streams, Wi-Fi scans and records saved every 5 s; one Snapshots.List of the document's 15 plots at the desktop's point budget over a 300 s window or all samples, or of one time series drawing the three telemetry streams over a 300 s window; 5 s more capture before each refresh, excluded",
@@ -370,6 +374,40 @@ fn signal_plots(signals: Range<usize>, refresh: usize) -> Vec<PlotRequest> {
             }
         })
         .collect()
+}
+
+/// One Whole-Run Plot of Each Live Distribution Kind: a Histogram, a Box Plot and a Histogram at Filtered Records.
+fn kinds_plots() -> [(&'static str, PlotRequest); 3] {
+    let scope = EvidenceScope {
+        execution_id: Some("execution".into()),
+        cycle_id: Some("cycle".into()),
+        ..Default::default()
+    };
+    let value = || FieldReference::new("telemetry.0").field("value");
+    let odd = DocumentFilter {
+        expression: Some(value().at("reading").detail("value")),
+        operator: FilterOperator::Ge as i32,
+        value: Some(Value { kind: Some(value::Kind::Number(1.0)) }),
+    };
+    let histogram = Histogram { x: Some(value()), ..Default::default() };
+    let spread = BoxPlot {
+        traces: vec![Trace::new(value())],
+        ..Default::default()
+    };
+    let at = Histogram {
+        x: Some(value().at("reading")),
+        filters: vec![odd],
+        ..Default::default()
+    };
+    [("histogram", histogram.into()), ("box", spread.into()), ("at-record", at.into())].map(|(case, declared)| {
+        let request = PlotRequest {
+            plot_id: Some(case.into()),
+            max_points: Some(POINTS),
+            panel_width: Some(640),
+            ..plot::request(&declared, scope.clone()).unwrap()
+        };
+        (case, request)
+    })
 }
 
 /// Retained View Files in the Root.

@@ -504,9 +504,13 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     let bins = NonZeroUsize::new(request.panel_width.map(|width| width as usize).unwrap_or(display / 4).min(display / 4).max(1)).unwrap();
     let (after, through) =
         store.step_range(execution, request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(), cut.frontier)?;
-    // An Open Execution's Time Series Fold Only the Rows Saved Since Their Live Series Last Read.
+    // An Open Execution's Fields Fold Only the Rows Saved Since Their Live Series Last Read.
     let live = cut.state == ExecutionState::Open;
-    let field_bounds = |stream: &str, field: &str| store.numeric_bounds(execution, stream, field, through);
+    let field_bounds =
+        |stream: &str, field: &str| match live.then(|| store.live_bounds(execution, stream, field, through)).transpose()?.flatten() {
+            Some(bounds) => Ok::<_, Error>(bounds),
+            None => Ok(store.numeric_bounds(execution, stream, field, through)?),
+        };
     let (start_ns, end_ns) = if let Some(viewport) =
         request.viewport.as_ref().filter(|_| matches!(kind, PlotKind::TimeSeries | PlotKind::Unspecified | PlotKind::HeatStrip))
     {
@@ -575,6 +579,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         ..Default::default()
     };
     let mut examined = 0;
+    let mut warnings = Vec::new();
     let mut histograms = Vec::new();
     let mut boxes = Vec::new();
     for field in fields {
@@ -649,15 +654,26 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                 .unwrap_or(bins.get())
                 .min(display)
                 .max(1);
-            let mut histogram = store.histogram_window(window, count)?;
+            let mut histogram = match live.then(|| store.live_histogram_window(window, count)).transpose()?.flatten() {
+                Some(histogram) => histogram,
+                None => store.histogram_window(window, count)?,
+            };
             histogram.key = field.clone();
             let count = histogram.count;
             histograms.push(histogram);
             count
         } else if kind == PlotKind::BoxPlot {
-            let mut summary = store.box_window(window, display.saturating_sub(1))?;
+            let (mut summary, estimated) = match live.then(|| store.live_box_window(window)).transpose()?.flatten() {
+                Some(estimate) => (estimate, true),
+                None => (store.box_window(window, display.saturating_sub(1))?, false),
+            };
             summary.key = field.clone();
-            summary.label = field.clone();
+            summary.label = if estimated { format!("{field} (Estimated Until Sealed)") } else { field.clone() };
+            if estimated {
+                warnings.push(format!(
+                    "{field}: Live Quartiles and Whiskers Lie Within One Histogram Bin; Outliers and Exact Values Follow the Seal"
+                ));
+            }
             let count = summary.count;
             boxes.push(summary);
             count
@@ -1019,7 +1035,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             resolution_nanos: if bucketed { resolution } else { 0 },
         }),
         payload: Some(payload),
-        warnings: Vec::new(),
+        warnings,
     })
 }
 
@@ -1632,8 +1648,8 @@ mod tests {
         assert!((4.0..4.01).contains(&percentile), "{percentile}");
 
         // Check Histograms of Streams and of Status Events Bin Only Finite Samples
-        // A Filtered Selection Ranks Its Own Rows; the Open Stream's Full History Waits for Its Seal.
-        for (payload, count, median) in [(&histogram, 5, None), (&sampled, 4, number(2.0)), (&lost_histogram, 0, None)] {
+        // An Open Execution's Full-History Median Waits for Its Seal, Filtered or Not.
+        for (payload, count, median) in [(&histogram, 5, None), (&sampled, 4, None), (&lost_histogram, 0, None)] {
             let Some(plot_analysis_result::Kind::Histogram(analysis)) = payload.analysis.clone().and_then(|analysis| analysis.result?.kind)
             else {
                 panic!("expected a histogram");
