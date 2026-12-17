@@ -89,6 +89,9 @@ pub enum Error {
 
     #[error("Export Evidence: Check the Archive Destination: {0}")]
     Zip(#[from] zip::result::ZipError),
+
+    #[error("Read Host Settings: Fix or Remove {path}: {reason}")]
+    Settings { path: String, reason: String },
 }
 
 /* === Traits === */

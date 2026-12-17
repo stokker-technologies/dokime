@@ -186,7 +186,7 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
 
         // Saved Samples and the Prompt Reach the Overview, and No Read Writes a View.
         let views = || -> rusqlite::Result<i64> {
-            let database = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
+            let database = rusqlite::Connection::open(root.path().join("evidence/storage.sqlite3"))?;
             database.query_row("SELECT COUNT(*) FROM storage_rows WHERE item LIKE 'view:%'", [], |row| row.get(0))
         };
         let counts = |frame: OverviewWatchResponse| frame.overview.unwrap().evidence_counts.unwrap();
@@ -219,8 +219,9 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
                 },
             )
             .await?;
+        // Samples Reach Storage on the Flush Interval, So the Prompt Can Show Before the Last of Them.
         let mut next = counts(overview.next().await.unwrap()?);
-        while next.prompts == opened.prompts {
+        while next.prompts == opened.prompts || next.telemetry < opened.telemetry + 1000 {
             next = counts(overview.next().await.unwrap()?);
         }
         assert_eq!((next.prompts, next.telemetry), (opened.prompts + 1, opened.telemetry + 1000));

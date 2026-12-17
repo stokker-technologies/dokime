@@ -168,6 +168,7 @@ async fn preview_clearing_never_deletes_another_execution_owner() -> Proof {
     let execution = lifecycle::read::<Execution>(operations, "first", None, fixture.bytes).await?.ok_or("Read Closed First Execution")?;
     let (schema, _) = bindings::schema::<Reading>()?;
     let partial = Source::Records(RecordSelection {
+        any_revision: false,
         schema,
         scope: Some(Scope::Execution("first").identifier()?),
         item: Some(Identifier::new("reading")?),

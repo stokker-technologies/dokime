@@ -22,7 +22,6 @@ installer = [
   "image/bmp",
   "image/ico",
   "dep:rustls",
-  "dep:sha2",
   "dep:tar",
   "dep:tauri-bundler",
   "dep:tauri-utils",
@@ -50,7 +49,7 @@ thiserror = { workspace = true, optional = true }
 # Utilities
 handlebars = { workspace = true, optional = true }
 semver = { workspace = true }
-sha2 = { workspace = true, optional = true }
+sha2 = { workspace = true }
 spdx = { workspace = true }
 time = { workspace = true, optional = true }
 

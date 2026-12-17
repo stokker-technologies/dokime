@@ -68,8 +68,6 @@ export const commands = {
   desktopSessionStatus: () => invoke<DesktopSessionSnapshot>("desktop_session_status"),
   /** Open the failed owned start's log; the shell supplies the path. */
   desktopOpenBackendLog: () => invoke<null>("desktop_open_backend_log"),
-  /** Development only: delete the owned backend's storage and restart it. */
-  desktopResetLocalStorage: (directory: string) => invoke<DesktopSessionSnapshot>("desktop_reset_local_storage", { directory }),
   desktopStorageBackupDestination: (choose = false) =>
     invoke<StorageBackupDestination | null>("desktop_storage_backup_destination", { choose }),
   desktopBackupResetLocalStorage: (directory: string, archive: string) =>

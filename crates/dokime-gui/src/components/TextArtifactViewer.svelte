@@ -19,10 +19,12 @@
     highlightTextLine,
     markTextTokens,
     shouldFollowArtifact,
+    TEXT_ENCODINGS,
     TEXT_FILE_BUFFER_MAX_CHARS,
     TEXT_FILE_FOLLOW_TAIL_BYTES,
     TEXT_FILE_PREVIEW_BUDGET_BYTES,
     type TextFindMark,
+    type TextEncoding,
     type TextFindRange,
     type TextHighlightKind,
     type TextMarkedToken,
@@ -40,6 +42,7 @@
   import { buttonVariants } from "./ui/button-variants";
   import DialogContent from "./ui/DialogContent.svelte";
   import { inputClass } from "./ui/input-style";
+  import SelectField from "./ui/SelectField.svelte";
   import Switch from "./ui/Switch.svelte";
 
   type TextViewerArtifact = Pick<
@@ -141,6 +144,8 @@
   let generation = $state(0);
   let copyStatus = $state<"idle" | "copied" | "failed">("idle");
   let wrap = $state(true);
+  // The Encoding Choice Carries Across Files, Since One Tool Tends To Write Them All.
+  let encoding = $state<TextEncoding>("utf-8");
   let codePane: HTMLElement | undefined = $state();
   let findInput: HTMLInputElement | undefined = $state();
   let findQuery = $state("");
@@ -148,7 +153,7 @@
   let findCursor = $state(0);
   // Keep The Accepted Follow Position Across Follow Toggles.
   let acceptedCursor: ArtifactFollowCursor | null = null;
-  let previousRead: { fileKey: string; generation: number; session: ConnectedSession | null } | undefined;
+  let previousRead: { fileKey: string; generation: number; session: ConnectedSession | null; encoding: TextEncoding } | undefined;
 
   $effect(() => {
     const key = fileKey;
@@ -156,23 +161,25 @@
     const connection = session;
     const following = follow;
     const file = artifactId;
+    const decoding = encoding;
     if (!open || !file) {
       previousRead = undefined;
       return;
     }
     const last = previousRead;
-    if (last?.fileKey !== key || last.generation !== revision || last.session !== connection) {
+    // A New Encoding Rereads From Scratch, So No Text Mixes Two Decodings.
+    if (last?.fileKey !== key || last.generation !== revision || last.session !== connection || last.encoding !== decoding) {
       acceptedCursor = null;
       text = "";
       truncated = false;
       status = { kind: "loading" };
       copyStatus = "idle";
     }
-    previousRead = { fileKey: key, generation: revision, session: connection };
-    return untrack(() => readFile(connection, file, following));
+    previousRead = { fileKey: key, generation: revision, session: connection, encoding: decoding };
+    return untrack(() => readFile(connection, file, following, decoding));
   });
 
-  function readFile(connection: ConnectedSession | null, artifactId: string, following: boolean) {
+  function readFile(connection: ConnectedSession | null, artifactId: string, following: boolean, decoding: TextEncoding) {
     const controller = new AbortController();
     const signal = controller.signal;
     let stream: NativeStream<ArtifactFollowEvent> | null = null;
@@ -184,7 +191,7 @@
       if (signal.aborted) {
         return;
       }
-      text = new TextDecoder().decode(page.data).slice(0, TEXT_FILE_BUFFER_MAX_CHARS);
+      text = new TextDecoder(decoding).decode(page.data).slice(0, TEXT_FILE_BUFFER_MAX_CHARS);
       truncated = page.startOffset > 0 || page.stop !== "complete";
       if (page.stop === "stalled") {
         status = {
@@ -207,7 +214,7 @@
         text = "";
         truncated = false;
       }
-      const decoder = new TextDecoder();
+      const decoder = new TextDecoder(decoding);
       for (;;) {
         const subscription = await followNativeArtifact(connected.identity, artifactId, {
           identity: cursor.identity,
@@ -448,6 +455,16 @@
             }}
             ><CaseSensitive /></Button
           >
+          <SelectField
+            label="Encoding"
+            class="h-7 text-xs"
+            size="sm"
+            value={encoding}
+            options={TEXT_ENCODINGS}
+            onChange={(next) => {
+              encoding = next;
+            }}
+          />
           {#if streamed}
             <div class="flex items-center gap-2">
               <Switch

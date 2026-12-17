@@ -84,6 +84,7 @@ pub async fn handle(context: &Context, request: NotesWatchRequest) -> Result<Out
             .submit_native::<WatchRows>(
                 WatchRowsRequest {
                     source: Some(Source::Objects(ObjectSelection {
+                        any_revision: false,
                         schema: Some(schema),
                         key: None,
                         versions: ObjectVersions::Revisions,

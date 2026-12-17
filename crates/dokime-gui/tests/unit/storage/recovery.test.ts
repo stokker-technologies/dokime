@@ -31,7 +31,7 @@ const fixture = vi.hoisted(() => ({
   state: { phase: "failed", error: { kind: "startup", message: "fixture", diagnostics: null } } as {
     phase: string;
     error: unknown;
-    reset?: false | "reset" | "backup";
+    reset?: boolean;
   },
   destination: vi.fn(),
   reset: vi.fn(),
@@ -49,7 +49,6 @@ const fixture = vi.hoisted(() => ({
 
 function resetContext(overrides: Partial<StorageResetContext> = {}): StorageResetContext {
   return {
-    development: true,
     desktop: true,
     ownership: "owned_local",
     directory: "/home/operator/.local/share/com.stokker.dokime/data",
@@ -86,21 +85,31 @@ function renderConnection() {
       snapshot: () => fixture.state as SessionState,
       select: fixture.select,
       disconnect: async () => {},
+      backupAndResetLocalStorage: fixture.reset,
     },
     launch: { localBackendAvailable: true, target: null, expectedBackendId: null, error: null },
     onSettings: () => {},
   });
 }
 
-test("Unavailable Host Recovery Cannot Open a Picker or Mutate Storage", async () => {
+test("Recovery Backs Up to the Picked Archive", async () => {
   const { container } = renderConnection();
   const trigger = container.querySelector<HTMLButtonElement>('[data-action="backup-reset"]');
   assert.ok(trigger);
-  assert.equal(trigger.disabled, true);
+  assert.equal(trigger.disabled, false);
   await fireEvent.click(trigger);
-  assert.equal(fixture.destination.mock.calls.length, 0);
+  await waitFor(() => assert.deepEqual(fixture.reset.mock.calls, [["/fixture/data", "/fixture/archive.zip"]]));
+  assert.deepEqual(fixture.destination.mock.calls, [[true]]);
+});
+
+test("Cancelling the Archive Picker Leaves Storage Untouched", async () => {
+  fixture.destination.mockResolvedValue(null);
+  const { container } = renderConnection();
+  const trigger = container.querySelector<HTMLButtonElement>('[data-action="backup-reset"]');
+  assert.ok(trigger);
+  await fireEvent.click(trigger);
+  await waitFor(() => assert.equal(fixture.destination.mock.calls.length, 1));
   assert.equal(fixture.reset.mock.calls.length, 0);
-  assert.equal(document.querySelector('[role="dialog"]'), null);
 });
 
 test("Another Backend's Folder Never Offers Recovery", async () => {
@@ -127,24 +136,21 @@ test("A Saved Archive Remains Visible After Restart Fails", async () => {
   assert.ok(container.querySelector('[title="/fixture/archive.zip"]'));
 });
 
-test("Reset Progress Includes Archive and Reinstallation Phases", async () => {
-  fixture.state = { phase: "connecting", reset: "backup", error: null };
-  fixture.status.mockResolvedValue({ statusRevision: 2, phase: "reinstalling", connection: { endpoint: null } });
+test("Reset Progress Includes the Archive Phase", async () => {
+  fixture.state = { phase: "connecting", reset: true, error: null };
+  fixture.status.mockResolvedValue({ statusRevision: 2, phase: "deleting", connection: { endpoint: null } });
   const { container } = renderConnection();
   await waitFor(() =>
     assert.deepEqual(
       [...container.querySelectorAll("li[data-state]")].map((step) => step.getAttribute("data-state")),
-      ["done", "done", "done", "active", "waiting"],
+      ["done", "done", "active", "waiting"],
     ),
   );
 });
 
 test("Storage Reset", () => {
-  // A Development Desktop That Owns Its Backend Offers the Reset
+  // A Desktop That Owns Its Backend Offers the Reset
   assert.equal(storageResetAvailable(resetContext()), true);
-
-  // An Installer Build Never Offers the Reset
-  assert.equal(storageResetAvailable(resetContext({ development: false })), false);
 
   // A Browser Build Never Offers the Reset
   assert.equal(storageResetAvailable(resetContext({ desktop: false })), false);

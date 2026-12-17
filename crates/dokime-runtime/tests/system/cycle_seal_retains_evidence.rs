@@ -271,7 +271,7 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             assert!(sealed.report_file.is_some() && sealed.evidence_file.is_some());
             let execution = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions.remove(0);
             assert!(matches!(execution.outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
-            let database = Connection::open(root.path().join("storage.sqlite3"))?;
+            let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
             let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             assert_eq!((reports, archives), (1, 1));
@@ -297,7 +297,7 @@ fn cycle_seal_retries_persistence_failure_after_reopening_host() -> Result<(), B
             let name = cycle.cycle_id;
 
             // Fail the First Retained Report Write and Prove the Existing Fatal Latch.
-            let database = Connection::open(root.path().join("storage.sqlite3"))?;
+            let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
             database.execute_batch("CREATE TRIGGER refuse_seal_report BEFORE INSERT ON storage_files WHEN NEW.id LIKE 'prepared-report/cycle-seal/%' BEGIN SELECT RAISE(ABORT,'Injected Report Publication Failure'); END;")?;
             client.cycles.seal(name.clone()).await?;
             // The Refused Write Latches Native Storage, So the Seal Outcome Cannot Be Saved Until Restart.
@@ -353,7 +353,7 @@ fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), B
             }
 
             // Fail Archive Publication After the Attempt Report Has Been Materialized.
-            let database = Connection::open(root.path().join("storage.sqlite3"))?;
+            let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
             database.execute_batch("CREATE TRIGGER refuse_seal_archive BEFORE INSERT ON storage_files WHEN NEW.id LIKE 'temporary-evidence/%' BEGIN SELECT RAISE(ABORT,'Injected Archive Publication Failure'); END;")?;
             client.cycles.seal(name.clone()).await?;
             // The Refused Write Latches Native Storage, So the Seal Outcome Cannot Be Saved Until Restart.

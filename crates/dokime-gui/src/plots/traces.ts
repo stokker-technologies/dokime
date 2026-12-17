@@ -21,10 +21,10 @@ export type TraceEditor = {
   depth: boolean;
 };
 
-/** The stream column a trace plots, through any aggregate or transform. */
+/** The stream or record field a trace plots, through any aggregate or transform. */
 export function traceField(expression: DocumentDataExpression): string | null {
   const source = expressionSource(expression).kind;
-  return source.case === "stream" ? source.value.field : null;
+  return source.case === "stream" || source.case === "record" ? source.value.field : null;
 }
 
 /** The plot as it reads with `traces` shown in place of its own. */
@@ -44,22 +44,14 @@ export function retargetedTrace(trace: DocumentTrace, field: string): DocumentTr
   return { ...trace, y: retargeted(trace.y, field) };
 }
 
-/** `trace` coloured by `field` of its own stream, or uncoloured for `null`, keeping its scale. */
+/** `trace` coloured by `field` of its own stream or record, or uncoloured for `null`, keeping its scale. */
 export function recoloredTrace(trace: DocumentTrace, field: string | null): DocumentTrace {
-  const source = expressionSource(trace.y);
-  if (!field || source.kind.case !== "stream") {
-    return { ...trace, color: null };
-  }
-  return { ...trace, color: { label: "", kind: { case: "stream", value: { ...source.kind.value, field } } } };
+  return { ...trace, color: field ? sibling(trace, field) : null };
 }
 
-/** `trace` given depth from `field` of its own stream, or flat again for `null`. */
+/** `trace` given depth from `field` of its own stream or record, or flat again for `null`. */
 export function deepenedTrace(trace: DocumentTrace, field: string | null): DocumentTrace {
-  const source = expressionSource(trace.y);
-  if (!field || source.kind.case !== "stream") {
-    return { ...trace, z: null };
-  }
-  return { ...trace, z: { label: "", kind: { case: "stream", value: { ...source.kind.value, field } } } };
+  return { ...trace, z: field ? sibling(trace, field) : null };
 }
 
 /** A copy of the last trace on the first choice no trace plots yet, or `null` when every choice is shown. */
@@ -90,10 +82,16 @@ export function sameTraces(left: readonly DocumentTrace[], right: readonly Docum
   );
 }
 
+/** `field` read from the stream or record that `trace` plots, or `null` when it reads neither. */
+function sibling(trace: DocumentTrace, field: string): DocumentDataExpression | null {
+  const source = expressionSource(trace.y);
+  return source.kind.case === "stream" || source.kind.case === "record" ? retargeted({ ...source, label: "" }, field) : null;
+}
+
 function retargeted(expression: DocumentDataExpression, field: string): DocumentDataExpression {
   const kind = expression.kind;
-  if (kind.case === "stream") {
-    return { ...expression, label: "", kind: { case: "stream", value: { ...kind.value, field } } };
+  if (kind.case === "stream" || kind.case === "record") {
+    return { ...expression, label: "", kind: { ...kind, value: { ...kind.value, field } } } as DocumentDataExpression;
   }
   if ((kind.case === "aggregate" || kind.case === "transform") && kind.value.input) {
     const value = { ...kind.value, input: retargeted(kind.value.input, field) };
