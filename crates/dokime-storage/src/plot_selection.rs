@@ -203,6 +203,15 @@ impl Store {
         let mut labels = BTreeMap::new();
         let mut projected = BTreeSet::new();
         let mut direct = BTreeMap::new();
+        // An Unlabelled Value Reads as the Field It Plots; a Name Another Trace Already Shows Gains Its Source.
+        let mut taken = request
+            .y_expressions
+            .iter()
+            .filter_map(|expression| match expression.kind.as_ref() {
+                Some(data_expression::Kind::Stream(reference)) if reference.identifier == request.stream => Some(reference.field.clone()),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
         let grid_bindings = selected.grid.iter_mut().flat_map(|grid| {
             grid.row
                 .iter_mut()
@@ -220,7 +229,11 @@ impl Store {
             .chain(selected.series_by_expression.iter_mut())
             .chain(grid_bindings)
         {
-            let label = expression.label.clone();
+            let label = if expression.label.is_empty() {
+                fallback_label(expression, &mut taken, fields.len() + 1)
+            } else {
+                expression.label.clone()
+            };
             let input = match expression.kind.as_mut() {
                 Some(data_expression::Kind::Aggregate(a)) => {
                     a.input.as_deref_mut().ok_or(Error::Data("supply the plot aggregate input"))?
@@ -238,7 +251,7 @@ impl Store {
             }
             fields.insert(key.clone(), input.clone());
             projected.insert(key.clone());
-            labels.insert(key.clone(), if label.is_empty() { format!("Value {}", fields.len()) } else { label });
+            labels.insert(key.clone(), label);
             *input = expressions::reference(&request.stream, &key, false);
         }
         if let Some(stream) = &selected.z_stream
@@ -283,6 +296,20 @@ pub(crate) fn compare_groups(left: &str, right: &str) -> Ordering {
         _ => left.cmp(right),
     }
 }
+/// The name of the field `expression` plots, qualified by its source when another value already reads that way.
+fn fallback_label(expression: &DataExpression, taken: &mut BTreeSet<String>, ordinal: usize) -> String {
+    let Some((reference, _)) = reference(expression) else {
+        return format!("Value {ordinal}");
+    };
+    let field = if reference.field.is_empty() { reference.identifier.clone() } else { reference.field.clone() };
+    let label = [field.clone(), format!("{} {field}", reference.identifier)]
+        .into_iter()
+        .find(|label| !taken.contains(label))
+        .unwrap_or_else(|| format!("{field} {ordinal}"));
+    taken.insert(label.clone());
+    label
+}
+
 pub(crate) fn reference(expression: &DataExpression) -> Option<(&FieldReference, bool)> {
     match expression.kind.as_ref()? {
         data_expression::Kind::Stream(reference) => Some((reference, false)),

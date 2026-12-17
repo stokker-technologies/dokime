@@ -18,6 +18,7 @@
 // Standard Library Imports
 
 // Third Party Imports
+use prost::Message;
 
 // Local Imports
 use crate::host::plots::snapshots::list::numeric;
@@ -36,6 +37,7 @@ use dokime_protocol::model::PlotFftOptions;
 use dokime_protocol::model::PlotFilter;
 use dokime_protocol::model::PlotHistogramOptions;
 use dokime_protocol::model::PlotKind;
+use dokime_protocol::model::RecordContracts;
 use dokime_storage::{ExecutionCut, Store};
 
 use dokime_protocol::model::data_expression;
@@ -110,37 +112,48 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
     Ok(request)
 }
 
-/// The numeric scalar columns of a traced plot's stream, which a viewer can add as traces.
+/// The numeric scalar fields of the stream or record a traced plot's first trace reads, which a viewer can add as traces.
 pub fn trace_choices(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<Vec<DataExpression>> {
-    let stream = plot.traces.iter().find_map(|trace| match trace.y.as_ref()?.kind.as_ref()? {
-        data_expression::Kind::Stream(reference) => Some(reference.identifier.as_str()),
-        data_expression::Kind::Aggregate(aggregate) => match aggregate.input.as_ref()?.kind.as_ref()? {
-            data_expression::Kind::Stream(reference) => Some(reference.identifier.as_str()),
-            _ => None,
-        },
-        _ => None,
-    });
-    let Some(stream) = stream.filter(|_| TRACED.iter().any(|kind| *kind as i32 == plot.kind)) else {
+    let source = plot.traces.iter().find_map(|trace| source(trace.y.as_ref()?));
+    let Some((reference, record)) = source.filter(|_| TRACED.iter().any(|kind| *kind as i32 == plot.kind)) else {
         return Ok(Vec::new());
     };
     let catalog = store.frozen_catalog(&cut.execution.catalog)?;
-    let row = catalog
-        .declarations
-        .streams
-        .iter()
-        .find(|declaration| declaration.id == stream)
+    let message = if record {
+        let mut message = None;
+        for section in catalog.declarations.sections.iter().filter(|section| section.r#type == "dokime.model.v1.RecordContracts") {
+            message = RecordContracts::decode(section.payload.as_slice())?
+                .records
+                .into_iter()
+                .find(|contract| contract.metadata.as_ref().is_some_and(|metadata| metadata.identifier == reference.identifier))
+                .map(|contract| contract.message)
+                .or(message);
+        }
+        message
+    } else {
+        catalog
+            .declarations
+            .streams
+            .iter()
+            .find(|declaration| declaration.id == reference.identifier)
+            .map(|declaration| declaration.row.clone())
+    };
+    let row = message
         .zip(catalog.pool.as_ref().and_then(|pool| pool.as_ref().ok()))
-        .and_then(|(declaration, pool)| pool.get_message_by_name(&declaration.row));
+        .and_then(|(message, pool)| pool.get_message_by_name(&message));
     Ok(row
         .iter()
         .flat_map(|row| row.fields())
         .filter(|field| !field.is_list() && !field.is_map() && numeric(&field.kind()))
-        .map(|field| DataExpression {
-            label: String::new(),
-            kind: Some(data_expression::Kind::Stream(FieldReference {
-                identifier: stream.to_owned(),
+        .map(|field| {
+            let reference = FieldReference {
+                identifier: reference.identifier.clone(),
                 field: field.name().to_owned(),
-            })),
+            };
+            DataExpression {
+                label: String::new(),
+                kind: Some(if record { data_expression::Kind::Record(reference) } else { data_expression::Kind::Stream(reference) }),
+            }
         })
         .collect())
 }
@@ -193,6 +206,17 @@ pub fn presentation(store: &Store, cut: &ExecutionCut, plot: &Plot) -> Result<Pl
 }
 
 /* === Private Functions === */
+
+/// The stream or record field an expression reads through its aggregates and transforms, and whether it is a record.
+fn source(expression: &DataExpression) -> Option<(&FieldReference, bool)> {
+    match expression.kind.as_ref()? {
+        data_expression::Kind::Stream(reference) => Some((reference, false)),
+        data_expression::Kind::Record(reference) => Some((reference, true)),
+        data_expression::Kind::Aggregate(aggregate) => source(aggregate.input.as_deref()?),
+        data_expression::Kind::Transform(transform) => source(transform.input.as_deref()?),
+        _ => None,
+    }
+}
 
 /* === Tests === */
 

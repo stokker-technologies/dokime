@@ -1835,7 +1835,7 @@ mod tests {
             };
             let payload = snapshots_at(&reader, &cut, vec![request], 1000, 0, "epoch").await.unwrap().remove(0).payload.unwrap();
             let labels = payload.series.iter().map(|series| (series.key.as_str(), series.raw_points)).collect::<Vec<_>>();
-            assert_eq!(labels, [("Value 1", 301), ("value", 300)]);
+            assert_eq!(labels, [("other value", 301), ("value", 300)]);
             let frame = payload.frame.unwrap();
             let last = |column: &PlotColumn| match column.x.last().and_then(|value| value.kind.clone()) {
                 Some(value::Kind::Number(time)) => (time, column.y.last().unwrap().value.unwrap()),

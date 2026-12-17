@@ -61,9 +61,9 @@
   let expanded = $state.raw<string | null>(null);
   let saving = $state(false);
 
-  /** The host keys an unsplit series by the column its trace plots. */
+  /** The host keys an unsplit series by its trace's label, else by the field it plots. */
   function traceIndex(key: string): number {
-    return editor ? editor.traces.findIndex((trace) => traceField(trace.y) === key) : -1;
+    return editor ? editor.traces.findIndex((trace) => (trace.y.label || traceField(trace.y)) === key) : -1;
   }
 
   async function save(traces: DocumentTrace[] | null) {
