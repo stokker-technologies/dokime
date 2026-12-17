@@ -53,6 +53,9 @@ use dokime_storage::{Backend, BackendLease, persisted};
 
 /* === Constants === */
 
+/// Full-Size Messages the Host Prepares at Once Before a Response Waits.
+const PREPARED_MESSAGES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
+
 const PAIRING_LABEL_BYTES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
 /* === Macros === */
@@ -201,7 +204,8 @@ pub(super) async fn launch(
             .plugins(plugins.clone())
             .grpc_plugin_settings(plugin_settings(placement));
         setup.settings().operation_settings(operations::Settings {
-            preparation_bytes: Some(bytes),
+            // Responses Prepare Concurrently; One Full-Size Message Must Never Need the Whole Budget.
+            preparation_bytes: Some(bytes.saturating_mul(PREPARED_MESSAGES)),
             ..Default::default()
         });
         setup.catalog(harmos_operations::host_catalog(), Lane::default());
