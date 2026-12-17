@@ -4,6 +4,6 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Dokime" Version="[0.1.23]" />
+    <PackageReference Include="Dokime" Version="[0.1.24]" />
   </ItemGroup>
 </Project>
