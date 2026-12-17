@@ -35,7 +35,7 @@ use harmos_protocol::plugin::instance_client::InstanceClient;
 use harmos_protocol::plugin::{InstanceGetRequest, InstanceGetResponse};
 use harmos_runtime::bundle::validate_launch;
 use harmos_runtime::operations::ProtobufOperation;
-use harmos_runtime::plugin::grpc::{GrpcPluginPolicy, GrpcPluginSettings, Managed, Started, OutputTail};
+use harmos_runtime::plugin::grpc::{GrpcPluginPolicy, GrpcPluginSettings, Managed, OutputTail, Started};
 use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
