@@ -18,7 +18,8 @@
 // Standard Library Imports
 use std::{
     env::{self, consts::EXE_SUFFIX},
-    future,
+    ffi::OsStr,
+    fs, future,
     io::{self, Write},
     path::{Path, PathBuf},
     process::Stdio,
@@ -115,7 +116,10 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
         };
         println!("{endpoint}");
         println!("Data Root: {}", root.path().display());
-        if let Some(executable) = desktop_executable(&env::current_exe()?, args.no_desktop) {
+        let installs = env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)).map(PathBuf::from);
+        let search = env::var_os("PATH").unwrap_or_default();
+        if let Some(executable) = desktop_executable(&env::current_exe()?, &search, installs.as_deref(), args.no_desktop) {
+            eprintln!("Desktop: {}", executable.display());
             let mut command = process::command(executable);
             command
                 .args(["--endpoint", &endpoint, "--shutdown-stdin"])
@@ -124,7 +128,7 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
                 .stdin(Stdio::piped());
             desktop = Some(Command::from(command).kill_on_drop(true).spawn()?);
         } else if !args.no_desktop {
-            eprintln!("Desktop Unavailable: No Existing CLI Desktop Locator; Started the Host Only");
+            eprintln!("Desktop Unavailable: No Installed Desktop Beside the CLI, on PATH or Under LOCALAPPDATA; Started the Host Only");
         }
         io::stdout().flush()?;
         loop {
@@ -177,12 +181,22 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
 
 /* === Private Functions === */
 
-fn desktop_executable(cli: &Path, no_desktop: bool) -> Option<PathBuf> {
+// Find an Installed Desktop of Any Distribution Identifier: Beside the CLI, on PATH, Then Under LOCALAPPDATA.
+fn desktop_executable(cli: &Path, search: &OsStr, installs: Option<&Path>, no_desktop: bool) -> Option<PathBuf> {
     if no_desktop {
         return None;
     }
-    let desktop = cli.parent()?.join(format!("dokime-gui{EXE_SUFFIX}"));
-    desktop.is_file().then_some(desktop)
+    let name = format!("dokime-gui{EXE_SUFFIX}");
+    let installed = installs.and_then(|installs| fs::read_dir(installs).ok()).into_iter().flatten().flatten().map(|entry| entry.path());
+    let mut installed: Vec<_> = installed.filter(|directory| directory.join("distribution.json").is_file()).collect();
+    installed.sort();
+    cli.parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(env::split_paths(search))
+        .chain(installed)
+        .map(|directory| directory.join(&name))
+        .find(|desktop| desktop.is_file())
 }
 
 async fn close_desktop(desktop: &mut Child) -> io::Result<()> {
@@ -202,7 +216,7 @@ async fn close_desktop(desktop: &mut Child) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{env::consts::EXE_SUFFIX, fs};
+    use std::{env::consts::EXE_SUFFIX, fs, path::Path};
 
     use tempfile::tempdir;
 
@@ -210,19 +224,29 @@ mod tests {
     use crate::Result;
 
     #[test]
-    fn desktop_lookup_obeys_no_desktop_and_uses_only_the_cli_sibling() -> Result<()> {
+    fn desktop_lookup_prefers_the_cli_sibling_then_path_then_installs() -> Result<()> {
         let root = tempdir()?;
-        let bin = root.path().join("bin");
-        fs::create_dir(&bin)?;
+        let [bin, path, installs] = ["bin", "path", "installs"].map(|name| root.path().join(name));
+        let branded = installs.join("com.example.testhub");
+        let foreign = installs.join("com.example.other");
+        for directory in [&bin, &path, &branded, &foreign] {
+            fs::create_dir_all(directory)?;
+        }
+        let desktop = |directory: &Path| directory.join(format!("dokime-gui{EXE_SUFFIX}"));
         let cli = bin.join(format!("dokime{EXE_SUFFIX}"));
+        let search = path.clone().into_os_string();
+        let lookup = |no_desktop| desktop_executable(&cli, &search, Some(&installs), no_desktop);
         fs::write(root.path().join(format!("dokime-gui{EXE_SUFFIX}")), b"other location")?;
-        assert!(desktop_executable(&cli, false).is_none());
-        let sibling = bin.join(format!("dokime-gui{EXE_SUFFIX}"));
-        fs::write(&sibling, b"desktop fixture")?;
-        assert_eq!(desktop_executable(&cli, false), Some(sibling.clone()));
-        assert!(desktop_executable(&cli, true).is_none());
-        fs::remove_file(sibling)?;
-        assert!(desktop_executable(&cli, false).is_none());
+        fs::write(desktop(&foreign), b"no distribution")?;
+        assert!(lookup(false).is_none());
+        fs::write(desktop(&branded), b"installed desktop")?;
+        fs::write(branded.join("distribution.json"), b"{}")?;
+        assert_eq!(lookup(false), Some(desktop(&branded)));
+        fs::write(desktop(&path), b"desktop on path")?;
+        assert_eq!(lookup(false), Some(desktop(&path)));
+        fs::write(desktop(&bin), b"desktop fixture")?;
+        assert_eq!(lookup(false), Some(desktop(&bin)));
+        assert!(lookup(true).is_none());
         Ok(())
     }
 }
