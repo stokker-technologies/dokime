@@ -298,16 +298,24 @@ pub(crate) fn compare_groups(left: &str, right: &str) -> Ordering {
 }
 /// The name of the field `expression` plots, qualified by its source when another value already reads that way.
 fn fallback_label(expression: &DataExpression, taken: &mut BTreeSet<String>, ordinal: usize) -> String {
-    let Some((reference, _)) = reference(expression) else {
-        return format!("Value {ordinal}");
-    };
-    let field = if reference.field.is_empty() { reference.identifier.clone() } else { reference.field.clone() };
-    let label = [field.clone(), format!("{} {field}", reference.identifier)]
-        .into_iter()
-        .find(|label| !taken.contains(label))
-        .unwrap_or_else(|| format!("{field} {ordinal}"));
+    let named = labelled_source(expression).map(|reference| {
+        let field = if reference.field.is_empty() { reference.identifier.clone() } else { reference.field.clone() };
+        (format!("{} {field}", reference.identifier), field)
+    });
+    let (qualified, field) = named.unwrap_or_else(|| ("constant".to_owned(), "constant".to_owned()));
+    let label = [field.clone(), qualified].into_iter().find(|label| !taken.contains(label)).unwrap_or_else(|| format!("{field} {ordinal}"));
     taken.insert(label.clone());
     label
+}
+
+/// The stream or record field an expression reads through every aggregate and transform, sampling included.
+fn labelled_source(expression: &DataExpression) -> Option<&FieldReference> {
+    match expression.kind.as_ref()? {
+        data_expression::Kind::Stream(reference) | data_expression::Kind::Record(reference) => Some(reference),
+        data_expression::Kind::Aggregate(aggregate) => labelled_source(aggregate.input.as_deref()?),
+        data_expression::Kind::Transform(transform) => labelled_source(transform.input.as_deref()?),
+        _ => None,
+    }
 }
 
 pub(crate) fn reference(expression: &DataExpression) -> Option<(&FieldReference, bool)> {
@@ -333,3 +341,42 @@ pub(crate) fn source(expression: &DataExpression) -> Option<(bool, String)> {
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::fallback_label;
+    use dokime_protocol::model::{
+        AtExpression, DataExpression, FieldReference, TransformExpression, data_expression, transform_expression,
+    };
+    use std::collections::BTreeSet;
+
+    fn column(stream: &str, field: &str) -> DataExpression {
+        DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Stream(FieldReference {
+                identifier: stream.into(),
+                field: field.into(),
+            })),
+        }
+    }
+
+    #[test]
+    fn unlabelled_values_read_as_their_fields() {
+        let sampled = DataExpression {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Transform(Box::new(TransformExpression {
+                input: Some(Box::new(column("environment", "light_lux"))),
+                kind: Some(transform_expression::Kind::At(AtExpression {
+                    record_type: "move".into(),
+                    within_s: None,
+                })),
+            }))),
+        };
+        let mut taken = BTreeSet::from(["temperature".to_owned()]);
+
+        // A Sampled Value Still Names Its Field, and a Name Already Shown Gains Its Source.
+        assert_eq!(fallback_label(&sampled, &mut taken, 1), "light_lux");
+        assert_eq!(fallback_label(&column("other", "temperature"), &mut taken, 2), "other temperature");
+        assert_eq!(fallback_label(&column("other", "temperature"), &mut taken, 3), "temperature 3");
+    }
+}
