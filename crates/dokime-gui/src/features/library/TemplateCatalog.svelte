@@ -94,7 +94,9 @@
       )}
       <TablePanel
         title={suite.name}
-        description={[`${suite.members.length} ${suite.members.length === 1 ? "Template" : "Templates"}`, suite.description].filter(Boolean).join(" · ")}
+        description={[`${suite.members.length} ${suite.members.length === 1 ? "Template" : "Templates"}`, suite.description]
+          .filter(Boolean)
+          .join(" · ")}
         collapsed={!(index === 0 && hasFeedback)}
         columnCount={3}
         rowCount={ordered.length}
