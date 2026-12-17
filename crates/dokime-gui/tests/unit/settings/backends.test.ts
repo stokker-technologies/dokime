@@ -189,7 +189,7 @@ test("Unavailable Host Recovery Preserves the Failure Without Announcing Success
       "desktop_backup_reset_local_storage",
       { directory: "/fixture/data", archive: "/fixture/saved.zip" },
     ]);
-    assert.deepEqual(states[0], { phase: "connecting", reset: "backup" });
+    assert.deepEqual(states[0], { phase: "connecting", reset: true });
     assert.deepEqual(owner.snapshot(), { phase: "failed", error: failure });
     assert.equal(announce.mock.calls.length, 0);
     assert.equal(fixture.identity.mock.calls.length, 0);
@@ -265,6 +265,7 @@ const disconnected: SessionOwner = {
   subscribe: () => () => {},
   select: fixture.select,
   disconnect: async () => {},
+  backupAndResetLocalStorage: async () => {},
 };
 
 test("Backend Loading Stays in the Table's Status Slot", () => {

@@ -141,7 +141,7 @@ async fn controlled_receipts_survive_reopen_until_their_execution_clock_expires_
         let (backends, _expired_lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), clock)?;
         backends.primary.create_session().await?;
         assert!(backends.primary.list_mutation_receipts(limits).await?.is_empty());
-        let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+        let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
         let count: i64 = connection.query_row("SELECT count(*) FROM storage_mutations", [], |row| row.get(0))?;
         assert_eq!(count, 0);
         backends.primary.delete_session().await?;
@@ -321,7 +321,7 @@ async fn receipt_recovery_stops_at_memory_bounds_and_prunes_with_retention() -> 
         ..limits
     };
     assert_eq!(primary.list_mutation_receipts(full).await?, vec![newest.clone(), middle.clone(), oldest.clone()]);
-    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+    let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let count: i64 = connection.query_row("SELECT count(*) FROM storage_mutations", [], |row| row.get(0))?;
     assert_eq!(count, 3);
 

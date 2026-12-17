@@ -124,7 +124,7 @@ async fn reads_stay_live_while_a_write_waits_on_the_shared_database() -> Result<
         ..Default::default()
     };
     store.create(&execution("first"))?;
-    let other = rusqlite::Connection::open(root.path().join("storage.sqlite3"))
+    let other = rusqlite::Connection::open(root.path().join("evidence/storage.sqlite3"))
         .map_err(|error| dokime_storage::Error::Invalid(error.to_string()))?;
     other.execute_batch("BEGIN IMMEDIATE").map_err(|error| dokime_storage::Error::Invalid(error.to_string()))?;
 

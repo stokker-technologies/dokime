@@ -215,6 +215,7 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
         let response = context
             .storage::<ListRows>(ListRowsRequest {
                 source: Some(Source::Objects(ObjectSelection {
+                    any_revision: false,
                     schema: Some(schema.clone()),
                     key: None,
                     versions: ObjectVersions::Revisions,

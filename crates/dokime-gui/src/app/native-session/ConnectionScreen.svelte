@@ -8,14 +8,16 @@
   import BackendsTable from "../../features/settings/BackendsTable.svelte";
   import { type Brand, defaultBrand } from "../../lib/brand";
   import { commands } from "../../lib/desktop/commands";
+  import type { StorageBackupDestination } from "../../lib/desktop/session";
   import { DESKTOP_SESSION_STATUS_EVENT, type DesktopLaunch, type DesktopSessionSnapshot } from "../../lib/desktop/session";
   import { formatDecimal } from "../../lib/format";
   import { failureOf } from "../../lib/notification-details";
+  import { toast } from "../../lib/notifications";
   import BrandMark from "../../shell/BrandMark.svelte";
   import { startupDiagnostics, storageRecoveryArchive, storageRecoveryAvailable } from "./errors";
   import { sessionState, type SessionOwner } from "./session-state.svelte";
 
-  const RESET_PHASES = ["stopping", "archiving", "deleting", "reinstalling", "starting"] as const;
+  const RESET_PHASES = ["stopping", "archiving", "deleting", "starting"] as const;
   let {
     brand = defaultBrand,
     launch,
@@ -33,8 +35,7 @@
   const latestConnection = sessionState(() => owner);
   const connection = $derived(latestConnection());
   const busy = $derived(connection.phase === "connecting");
-  const reset = $derived(connection.phase === "connecting" && connection.reset !== false);
-  const backingUp = $derived(connection.phase === "connecting" && connection.reset === "backup");
+  const reset = $derived(connection.phase === "connecting" && connection.reset);
   const error = $derived(connection.phase === "failed" ? connection.error : (launchError ?? launch?.error));
   const diagnostics = $derived(startupDiagnostics(error));
   const archive = $derived(storageRecoveryArchive(error));
@@ -55,13 +56,7 @@
   let selectedProfile = $state<string | null>(null);
   let statusRevision = -1;
   const recoverable = $derived(storageRecoveryAvailable(error, localAttempt, launch?.localBackendAvailable ?? false));
-  const phases = $derived(
-    reset
-      ? RESET_PHASES.filter((step) => backingUp || step !== "archiving")
-      : phase && phase !== "starting"
-        ? ["starting", phase]
-        : ["starting"],
-  );
+  const phases = $derived<readonly string[]>(reset ? RESET_PHASES : phase && phase !== "starting" ? ["starting", phase] : ["starting"]);
   const phaseIndex = $derived(
     reset && phase === null ? 0 : reset && phase && !phases.includes(phase) ? phases.length - 1 : phase ? phases.indexOf(phase) : -1,
   );
@@ -123,6 +118,21 @@
     void owner.select({ kind: "owned_local" });
   }
 
+  async function backupAndReset() {
+    let destination: StorageBackupDestination | null;
+    try {
+      destination = await commands.desktopStorageBackupDestination(true);
+    } catch (failure: unknown) {
+      toast.error(failureOf(failure, "The Backup Location Could Not Be Chosen"));
+      return;
+    }
+    if (!destination) {
+      return;
+    }
+    localAttempt = true;
+    await owner.backupAndResetLocalStorage(destination.directory, destination.archive);
+  }
+
   function retry() {
     if (localAttempt || diagnostics) {
       void owner.select({ kind: "owned_local" });
@@ -160,8 +170,6 @@
         return "Deleting Local Storage";
       case "starting":
         return "Starting Backend";
-      case "reinstalling":
-        return "Reinstalling Plugins";
       default:
         return "Starting Backend";
     }
@@ -253,17 +261,10 @@
     {/if}
     {#if !busy && recoverable}
       <div class="grid gap-3">
-        <Button
-          variant="destructive"
-          disabled
-          title="The Host Must Preserve Plugins, Settings, Identity and Secrets Before Recovery Is Available"
-          data-action="backup-reset"
-        >
-          Back Up and Reset
-        </Button>
+        <Button variant="destructive" onclick={() => void backupAndReset()} data-action="backup-reset">Back Up and Reset</Button>
         <p class="text-sm text-muted-foreground">
-          Recovery is unavailable until the host can preserve plugins, settings, identity and secrets. Preserve this folder and select a
-          fresh storage root.
+          Saves this data folder to a zip archive, then starts the backend on empty evidence storage. Plugins, settings, identity and
+          secrets are kept.
         </p>
       </div>
     {/if}

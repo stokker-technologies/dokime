@@ -27,7 +27,7 @@ use harmos_domain::schema::graph;
 use harmos_operations::execution::grpc::Dynamic;
 use harmos_query::arrow::ArrowBatch;
 use harmos_storage::writes::DecodedBatch;
-use harmos_storage::{Identifier, MutationId, RecordInput, SchemaKey, StorageManager, StreamInput};
+use harmos_storage::{Identifier, RecordInput, SchemaKey, StorageManager, StreamInput};
 use rusqlite::{OptionalExtension, params};
 
 // Local Imports
@@ -163,15 +163,8 @@ impl Store {
                 schema: target.key.clone(),
                 data: ArrowBatch::try_new(batch)?,
             };
-            let mutation = MutationId {
-                window: storage.mutation_window()?.id,
-                key: identifier(&format!(
-                    "samples-{}-{}",
-                    self.session,
-                    self.mutations.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                ))?,
-            };
-            let through = storage.append_sample_batch(&mutation, Some(&scope), &batch).await?;
+            // Telemetry Never Replays Across Restarts, So It Stores No Mutation Receipts.
+            let through = storage.append_sample_batch(None, Some(&scope), &batch).await?;
             self.admitted(execution, stream, through.sequence, count as u64)?;
         }
         Ok(())

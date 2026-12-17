@@ -25,7 +25,6 @@ use std::{
 };
 
 // Third Party Imports
-use prost::Message;
 use tonic::transport::Endpoint;
 use uuid::Uuid;
 
@@ -44,21 +43,18 @@ use dokime_storage::Store;
 
 /* === Structs === */
 
-#[derive(Clone, PartialEq, Message)]
+#[derive(serde::Deserialize)]
 struct AccessPointer {
-    #[prost(string, tag = "5")]
     key_slot: String,
 }
 
-#[derive(Clone, PartialEq, Message)]
+#[derive(serde::Deserialize)]
 struct SecretPointer {
-    #[prost(message, repeated, tag = "2")]
     entries: Vec<SecretSlot>,
 }
 
-#[derive(Clone, PartialEq, Message)]
+#[derive(serde::Deserialize)]
 struct SecretSlot {
-    #[prost(string, tag = "2")]
     slot: String,
 }
 
@@ -88,7 +84,7 @@ fn concurrent_hosts_remove_native_credentials_across_processes() {
                             .await
                             .unwrap();
                         let store = Store::open(root.path()).unwrap();
-                        let pointer: AccessPointer = store.administration("access").unwrap().unwrap();
+                        let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
                         let name = format!("{}:{}", store.identity(), pointer.key_slot);
                         assert!(
                             !Entry::new(&super::support::namespace().service("access"), &name).unwrap().get_password().unwrap().is_empty()
@@ -126,7 +122,7 @@ fn failed_live_story_removes_its_access_credential() {
             let root = super::support::tempdir().unwrap();
             let _process = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &[]).await.unwrap();
             let store = Store::open(root.path()).unwrap();
-            let pointer: AccessPointer = store.administration("access").unwrap().unwrap();
+            let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
             let host_id = fs::read_to_string(root.path().join("backend-id")).unwrap();
             let name = format!("{host_id}:{}", pointer.key_slot);
             let credential = Entry::new(&super::support::namespace().service("access"), &name).unwrap();
@@ -177,12 +173,12 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                     )
                     .await?;
                 let store = Store::open(root.path())?;
-                let pointer: AccessPointer = store.administration("access")?.ok_or("Read Access Credential: Missing Publication")?;
+                let pointer: AccessPointer = store.host_settings().get("access")?.ok_or("Read Access Credential: Missing Publication")?;
                 let host_id = fs::read_to_string(root.path().join("backend-id"))?;
                 let access_account = format!("{host_id}:{}", pointer.key_slot);
                 let entry = Entry::new(&super::support::namespace().service("access"), &access_account)?;
                 assert!(!entry.get_password()?.is_empty());
-                let pointer: SecretPointer = store.administration("secrets")?.ok_or("Read Secret Credential: Missing Publication")?;
+                let pointer: SecretPointer = store.host_settings().get("secrets")?.ok_or("Read Secret Credential: Missing Publication")?;
                 let secret_account = format!("{host_id}:{}", pointer.entries.first().ok_or("Read Secret Credential: Missing Slot")?.slot);
                 let secret = Entry::new(&super::support::namespace().service("shared-secrets"), &secret_account)?;
                 assert_eq!(secret.get_password()?, value);
@@ -192,7 +188,7 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                 let nested = root.path().join("nested");
                 let child = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&nested, &[]).await?;
                 let store = Store::open(&nested)?;
-                let pointer: AccessPointer = store.administration("access")?.ok_or("Read Nested Credential: Missing Publication")?;
+                let pointer: AccessPointer = store.host_settings().get("access")?.ok_or("Read Nested Credential: Missing Publication")?;
                 let nested_host_id = fs::read_to_string(nested.join("backend-id"))?;
                 let nested_account = format!("{nested_host_id}:{}", pointer.key_slot);
                 let nested_entry = Entry::new(&super::support::namespace().service("access"), &nested_account)?;
@@ -205,8 +201,8 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                 if fails {
                     // The Durable Write Intent Also Owns Cleanup Without a Published Pointer.
                     let store = Store::open(root.path())?;
-                    store.delete_administration("access")?;
-                    store.delete_administration("secrets")?;
+                    store.host_settings().delete("access")?;
+                    store.host_settings().delete("secrets")?;
                     assert!(!entry.get_password()?.is_empty());
                     assert!(!secret.get_password()?.is_empty());
                 }
@@ -292,9 +288,9 @@ fn copied_roots_never_remove_the_original_credentials() -> Result<(), Box<dyn Er
             server.close().await?;
             let store = Store::open(root.path())?;
             let host_id = store.identity().to_owned();
-            let access: AccessPointer = store.administration("access")?.ok_or("Read Access Credential: Missing Publication")?;
+            let access: AccessPointer = store.host_settings().get("access")?.ok_or("Read Access Credential: Missing Publication")?;
             let access = Entry::new(&super::support::namespace().service("access"), &format!("{host_id}:{}", access.key_slot))?;
-            let pointer: SecretPointer = store.administration("secrets")?.ok_or("Read Secret Credential: Missing Publication")?;
+            let pointer: SecretPointer = store.host_settings().get("secrets")?.ok_or("Read Secret Credential: Missing Publication")?;
             let slot = &pointer.entries.first().ok_or("Read Secret Credential: Missing Slot")?.slot;
             let secret = Entry::new(&super::support::namespace().service("shared-secrets"), &format!("{host_id}:{slot}"))?;
             drop(store);

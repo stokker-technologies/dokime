@@ -36,7 +36,6 @@ use std::{
 use harmos_protocol::model;
 use prost::Message;
 use prost_reflect::ReflectMessage;
-use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, mpsc::Receiver};
 use tokio::task::JoinSet;
 use tokio_stream::wrappers::ReceiverStream;
@@ -213,7 +212,12 @@ impl Session {
             let reply = self
                 .execute(
                     "Plugins.Create",
-                    self.client.plugins.create_with(entry_name(plugin), placement, PluginValue { enabled: true }, options),
+                    self.client.plugins.create_with(
+                        dokime_packaging::bundle::entry_name(plugin),
+                        placement,
+                        PluginValue { enabled: true },
+                        options,
+                    ),
                 )
                 .await?;
             let entry = reply.entry.ok_or_else(|| Status::data_loss("Install Plugin: Host Omitted Its Entry"))?;
@@ -852,7 +856,7 @@ fn serves(entry: &PluginEntry, plugin: &str) -> bool {
     managed_content(entry).is_some()
         && (entry.description.as_ref().is_some_and(|description| description.id == plugin)
             || entry.name == plugin
-            || entry.name == entry_name(plugin))
+            || entry.name == dokime_packaging::bundle::entry_name(plugin))
 }
 
 /// The Entry Name Serving a Bundle Identity.
@@ -860,12 +864,6 @@ fn serves(entry: &PluginEntry, plugin: &str) -> bool {
 /// Harmos keys stream ownership to the entry name, so a plugin reinstalled after its removal must
 /// come back under the same name to keep its streams. A bundle identity need not be a valid owner
 /// name, so the name is derived from its digest.
-fn entry_name(plugin: &str) -> String {
-    let digest = Sha256::digest(plugin.as_bytes());
-    let hex = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    format!("plugin_{hex}")
-}
-
 fn managed_content(entry: &PluginEntry) -> Option<&FileReference> {
     match entry.placement.as_ref()?.kind.as_ref()? {
         plugin_placement::Kind::Managed(managed) => managed.content.as_ref(),

@@ -103,7 +103,12 @@ fn source<T: StoredObject>(key: Option<ObjectKey>, versions: ObjectVersions) -> 
     let schema = ObjectDefinition::of::<T>()
         .schema()
         .map_err(|source| Error::Invalid(format!("Read Lifecycle Rows: Restore Their Schema: {source}")))?;
-    Ok(Source::Objects(ObjectSelection { schema: Some(schema), key, versions }))
+    Ok(Source::Objects(ObjectSelection {
+        schema: Some(schema),
+        key,
+        versions,
+        any_revision: false,
+    }))
 }
 
 /* === Tests === */

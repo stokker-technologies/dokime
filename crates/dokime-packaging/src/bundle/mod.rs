@@ -292,6 +292,17 @@ pub fn inspect(path: &Path) -> Result<Value> {
     Ok(serde_json::to_value(bundle.manifest())?)
 }
 
+/// The Plugin Entry Name a Bundle Identity Runs As, So a Plugin Always Returns Under the Same Owner Name.
+///
+/// Identities may hold characters an operation owner cannot, so the name is `plugin_` and the hex of the first
+/// 16 bytes of the identity's SHA-256.
+pub fn entry_name(identity: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(identity.as_bytes());
+    let hex = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    format!("plugin_{hex}")
+}
+
 /// Read and Verify a Bundle Against the Current Product Compatibility Policy.
 pub fn open(path: &Path) -> Result<Bundle> {
     read(&fs::read(path)?)

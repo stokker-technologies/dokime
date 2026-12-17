@@ -18,13 +18,10 @@
 // Standard Library Imports
 
 // Third Party Imports
-use prost::Message;
 
 // Local Imports
 use crate::{Error, Result, host::Context};
-use dokime_storage::persisted::Scope;
 
-use dokime_protocol::host::ApplicationSettings;
 use dokime_protocol::host::SettingsSetRequest;
 use dokime_protocol::host::SettingsSetResponse;
 
@@ -50,20 +47,18 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
     crate::host::complete(ID, context.settings.mutation_timeout, async {
         let value = request.value.as_ref().ok_or_else(|| Error::Invalid("Set Settings: Supply the Whole Writable Value".into()))?;
         crate::host::settings::preferences::validate(value)?;
-        let (snapshot, receipt) = crate::host::storage::administration::replace(
+        let (value, revision, receipt) = crate::host::settings::saved::replace(
             context,
-            "preferences",
-            Scope::Root(&context.host.identity().backend_id).identifier()?,
-            request.expected_revision,
+            crate::host::settings::preferences::KEY,
+            &request.expected_revision,
+            value.clone(),
             &request.request_id,
-            value.encode_to_vec(),
-        )
-        .await?;
+        )?;
         context.host.signal_change();
         context.sync.wake();
         Ok(SettingsSetResponse {
-            value: Some(ApplicationSettings::decode(snapshot.payload.as_slice())?),
-            revision: snapshot.revision,
+            value: Some(value),
+            revision,
             receipt: Some(receipt),
         })
     })
