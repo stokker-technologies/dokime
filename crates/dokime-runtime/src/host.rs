@@ -78,6 +78,9 @@ use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, St
 
 /* === Constants === */
 
+/// The File Whose Lock Makes One Host the Root's Owner.
+const LEASE: &str = "local.lock";
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -137,8 +140,7 @@ impl Host {
         }
         let root_error = |source| Error::RootIo { path: root.to_path_buf(), source };
         fs::create_dir_all(root).map_err(root_error)?;
-        let lease =
-            OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("local.lock")).map_err(root_error)?;
+        let lease = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join(LEASE)).map_err(root_error)?;
         match lease.try_lock() {
             Ok(()) => (),
             Err(fs::TryLockError::WouldBlock) => return Err(Error::OccupiedRoot(root.to_path_buf())),
@@ -146,6 +148,7 @@ impl Host {
         }
         let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
         earlier::adopt(root)?;
+        refuse_foreign(root)?;
         let store = Store::open_with(root, settings.storage)?;
         content::validate_store(&store)?;
         let changed = watch::channel(0).0;
@@ -662,6 +665,23 @@ impl Host {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// A Root Without Evidence Yet Holds Only What a Host Puts There; Anything Else Is Another Program's Folder.
+fn refuse_foreign(root: &Path) -> Result<()> {
+    if root.join(crate::layout::EVIDENCE).join(crate::layout::DATABASE).exists() {
+        return Ok(());
+    }
+    let known = [crate::layout::EVIDENCE, LEASE].iter().chain(crate::layout::KEPT.iter());
+    let known: Vec<&str> = known.copied().collect();
+    let root_error = |source| Error::RootIo { path: root.to_path_buf(), source };
+    for entry in fs::read_dir(root).map_err(root_error)? {
+        let name = entry.map_err(root_error)?.file_name();
+        if !known.iter().any(|known| name == *known) {
+            return Err(dokime_storage::Error::Incompatible(root.display().to_string()).into());
+        }
+    }
+    Ok(())
+}
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
     mutex.lock().map_err(|_| Error::Invalid("Restart the Host After Its State Lock Failed".into()))
