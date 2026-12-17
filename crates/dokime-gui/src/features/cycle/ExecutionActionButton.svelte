@@ -1,11 +1,11 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Ban, Pause, Play, RotateCcw, Square } from "lucide-svelte";
+  import { Ban, Pause, Play, Plus, Square } from "lucide-svelte";
   import Button from "../../components/ui/Button.svelte";
   import type { ExecutionAction } from "./control-model";
   import type { ExecutionActions } from "./execution-actions";
 
-  const icons = { Cancel: Ban, Pause, "Re-Run": RotateCcw, Resume: Play, Start: Play, Stop: Square };
+  const icons = { Cancel: Ban, Pause, "New Execution": Plus, Resume: Play, Start: Play, Stop: Square };
   let { action, actions }: { action: ExecutionAction; actions: ExecutionActions } = $props();
   const disabled = $derived(actions.disabled(action));
   const Icon = $derived(icons[action]);
@@ -20,5 +20,5 @@
   variant={action === "Start" ? "default" : action === "Stop" ? "danger" : "outline"}
 >
   <Icon data-icon="inline-start" />
-  {action === "Start" || action === "Re-Run" ? action : `${action} Execution`}
+  {action === "Start" || action === "New Execution" ? action : `${action} Execution`}
 </Button>

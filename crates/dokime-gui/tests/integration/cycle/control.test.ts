@@ -197,7 +197,7 @@ test("Entry Header Menu Invokes Start and Delete and Respects Refusals", async (
     archive: null,
     onStart: start,
     onDeleteCase: remove,
-    onRerun: null,
+    onNewExecution: null,
     onSettings: null,
   };
   const view = render(NodeMenu, { menu });

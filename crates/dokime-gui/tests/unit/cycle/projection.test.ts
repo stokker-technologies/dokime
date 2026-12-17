@@ -162,7 +162,14 @@ test("Not-Run Executions Retain Their Sealed State and Outcome", () => {
   assert.equal(execution.sealed, true);
   assert.equal(execution.controls?.canStart, false);
   assert.equal(
-    executionControlState({ ...execution, controls: execution.controls, progress: null, promptWaiting: false, stopping: false }).phase,
+    executionControlState({
+      ...execution,
+      controls: execution.controls,
+      progress: null,
+      promptWaiting: false,
+      stopping: false,
+      newest: false,
+    }).phase,
     "sealed",
   );
 });
@@ -194,6 +201,7 @@ test("Planned Execution Retains Host Start Capability", () => {
       progress: null,
       promptWaiting: false,
       stopping: false,
+      newest: true,
     });
     assert.equal(state.actions.includes("Start"), canStart);
     assert.equal(state.detail !== null, !canStart);

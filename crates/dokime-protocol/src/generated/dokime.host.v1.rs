@@ -3320,8 +3320,6 @@ pub struct ExecutionControls {
     pub mode: i32,
     #[prost(bool, tag = "8")]
     pub can_start: bool,
-    #[prost(bool, tag = "9")]
-    pub can_rerun: bool,
     #[prost(bool, tag = "10")]
     pub can_cancel: bool,
     #[prost(bool, tag = "11")]

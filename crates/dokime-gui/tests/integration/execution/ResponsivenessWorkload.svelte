@@ -106,7 +106,6 @@
       case: { caseId: "case", templateId: "template" } as never,
       execution,
       ordinal: 1,
-      rerunOf: null,
       newest: true,
     }}
     live

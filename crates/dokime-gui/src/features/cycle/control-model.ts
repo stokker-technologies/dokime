@@ -15,8 +15,8 @@
  * lifecycle actions that state admits, always in the same order in the same
  * slot. An execution that has not started offers Start when the host admits
  * it; one that runs offers Pause or Resume and Stop; one whose last step has completed is
- * finalizing — it saves its evidence and offers nothing until it ends; an
- * sealed one offers Re-Run. Stop is the only destructive action. The cycle
+ * finalizing — it saves its evidence and offers nothing until it ends; the
+ * newest execution of its case, once sealed, offers New Execution. Stop is the only destructive action. The cycle
  * states the member running now and offers Seal Cycle while it is Active; it
  * names the executions waiting on input and links to them, because their
  * prompts are answered there. Pure, so the mapping is testable away
@@ -41,7 +41,7 @@ import { executionStatusLabel, isTerminalExecutionStatus, isUnstartedExecution }
 /* === Types === */
 
 /** One lifecycle action of the execution's Control card, in card order. */
-export type ExecutionAction = "Start" | "Cancel" | "Pause" | "Resume" | "Stop" | "Re-Run";
+export type ExecutionAction = "Start" | "Cancel" | "Pause" | "Resume" | "Stop" | "New Execution";
 
 export type ExecutionPhase = "unstarted" | "queued" | "running" | "waiting" | "paused" | "stopping" | "finalizing" | "sealed";
 
@@ -68,6 +68,8 @@ export type ExecutionControlInput = {
   promptWaiting: boolean;
   /** Whether this page's own Stop is in flight. */
   stopping: boolean;
+  /** Whether this is the newest execution of its case, which carries the case's actions. */
+  newest: boolean;
 };
 
 /** The cycle's Control card. */
@@ -138,7 +140,7 @@ export function executionControlState(input: ExecutionControlInput): ExecutionCo
       };
     }
     return {
-      actions: controls?.canRerun ? ["Re-Run"] : [],
+      actions: input.newest ? ["New Execution"] : [],
       detail: input.report?.state === "failed" ? input.report.failure : null,
       line: `Sealed · ${executionStatusLabel(status)}${input.report?.state === "failed" ? " · Report Failed" : ""}`,
       phase: "sealed",

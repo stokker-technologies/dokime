@@ -408,18 +408,6 @@ impl Host {
     pub async fn submit_execution_command(&self, request: CommandsCreateRequest) -> Result<ExecutionCommandReceipt> {
         self.executions.submit_execution_command(request).await
     }
-    pub async fn rerun(&self, execution: &str) -> Result<Cycle> {
-        if !self.capabilities(execution)?.rerun {
-            return Err(Error::Invalid("Rerun Execution: Select a Sealed PluginRun Execution".into()));
-        }
-        let origin = self
-            .store
-            .cut(execution)?
-            .execution
-            .origin
-            .ok_or_else(|| Error::Invalid("Rerun Execution: Supply Its Frozen Origin".into()))?;
-        self.start_cycle(vec![origin]).await
-    }
     pub async fn export_execution(&self, execution: &str) -> Result<Vec<u8>> {
         if !self.capabilities(execution)?.export {
             return Err(Error::Invalid("Export Execution: Seal the Execution Before Exporting Evidence".into()));

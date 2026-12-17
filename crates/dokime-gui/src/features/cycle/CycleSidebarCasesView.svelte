@@ -8,7 +8,7 @@
     Circle,
     LoaderCircle,
     Minus,
-    RotateCcw,
+    Plus,
     Square,
     TriangleAlert,
     Unplug,
@@ -23,7 +23,9 @@
     cycleState,
     executionStatusLabel,
     isFollowing,
-    rowOffersRunAgain,
+    NEW_EXECUTION_REFUSAL,
+    NEW_EXECUTION_REPORT,
+    offersNewExecution,
     sealedCaseCount,
     selectedCycleRow,
     type CycleExecutionRow,
@@ -42,7 +44,7 @@
 
   export type CycleSidebarActions = {
     addCases: () => void;
-    rerunCase: (caseId: string) => Promise<string | null | undefined>;
+    newExecution: (caseId: string) => Promise<string | null | undefined>;
   };
 
   export type CycleSidebarCasesViewProps = {
@@ -63,7 +65,7 @@
   type Glyph = { icon: IconComponent; tone: GlyphTone; spin?: boolean; label: string };
 
   /**
-   * The one row grid: chevron, glyph, label, Run Again, ordinal. Every
+   * The one row grid: chevron, glyph, label, New Execution, ordinal. Every
    * row uses it, so every trailing column sits on the same x.
    */
   const ROW_GRID =
@@ -188,18 +190,19 @@
     }
   });
 
-  async function rerun(row: CycleExecutionRow) {
+  async function newExecution(row: CycleExecutionRow) {
     if (!actions) {
       return;
     }
+    const report = NEW_EXECUTION_REPORT;
     try {
-      const created = await actions.rerunCase(row.case.caseId);
+      const created = await actions.newExecution(row.case.caseId);
       if (created) {
         onSelect({ executionId: created });
       }
-      toast.success("New Attempt Ready to Start");
+      toast.success(report.done);
     } catch (error: unknown) {
-      toast.error(failureOf(error, "Case Re-Run Failed"));
+      toast.error(failureOf(error, report.failed));
     }
   }
 
@@ -301,9 +304,8 @@
   {@const isFollowingRow = following && row.execution?.test_execution_id === activeExecutionId}
   {@const waiting = row.execution && inputNeeded?.has(row.execution.test_execution_id)}
   {@const glyph = waiting ? { icon: BellRing, label: "Waiting for Input", tone: "warning" as const } : rowGlyph(row)}
-  {@const label = row.rerunOf === null ? row.case.label : `${row.case.label} · Re-Run of #${row.rerunOf}`}
   <li
-    aria-label={`${label}, ${glyph.label}`}
+    aria-label={`${row.case.label}, ${glyph.label}`}
     aria-level={2}
     aria-selected={selected}
     class="group/row grid min-w-0 [&:focus-visible>div]:ring-2 [&:focus-visible>div]:ring-ring"
@@ -311,7 +313,6 @@
     data-execution-status={row.execution?.status}
     data-following={isFollowingRow || undefined}
     data-level="case"
-    data-rerun-of={row.rerunOf ?? undefined}
     data-window-row={index}
     role="treeitem"
     tabindex={selected ? 0 : -1}
@@ -328,25 +329,22 @@
         data-tree-select
         onclick={() => onSelect(cycleRowSelection(row))}
         tabindex={-1}
-        title={label}
+        title={row.case.label}
       >
         {row.case.label}
-        {#if row.rerunOf !== null}
-          <span class="text-xs text-muted-foreground"> Re-Run of #{row.rerunOf}</span>
-        {/if}
       </Button>
-      {#if live && rowOffersRunAgain(row)}
+      {#if live && offersNewExecution(row)}
         <Button
-          aria-label={`Run Again ${row.case.label}`}
+          aria-label={`New Execution of ${row.case.label}`}
           class="size-[var(--tree-action-width)]"
           disabled={!active}
-          onclick={() => rerun(row)}
+          onclick={() => newExecution(row)}
           size="icon-sm"
           tabindex={-1}
-          title={active ? "Append New Attempt" : "Only Active Cycles Accept New Attempts"}
+          title={active ? "New Execution" : NEW_EXECUTION_REFUSAL}
           variant="ghost"
         >
-          <RotateCcw />
+          <Plus />
         </Button>
       {:else}
         <span aria-hidden="true"></span>

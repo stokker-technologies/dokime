@@ -247,7 +247,7 @@ test("Container Seal Controls", () => {
   assert.deepEqual(cycleControlState({ phase: "seal_failed", running: null }).actions, ["Retry Seal", "Archive"]);
 });
 
-test("Sealed Execution Without Its Plugin Has No New Attempt Button", () => {
+test("Sealed Execution Without Its Plugin Has No New Execution Button", () => {
   const state = executionControlState({
     controls: null,
     pluginAvailable: false,
@@ -255,6 +255,7 @@ test("Sealed Execution Without Its Plugin Has No New Attempt Button", () => {
     promptWaiting: false,
     status: "passed",
     stopping: false,
+    newest: true,
   });
   const actions = state.actions.length
     ? createRawSnippet(() => ({
@@ -552,10 +553,18 @@ test("Imported and Unevaluated Outcomes Never Gain Run Capabilities", () => {
     "passed",
   );
   assert.equal(projectExecutionStatus(ExecutionState.OPEN, undefined, undefined, LiveExecutionState.CLEANING_UP), "finalizing");
-  const state = executionControlState({ status: "planned", controls: null, progress: null, promptWaiting: false, stopping: false });
+  const state = executionControlState({
+    status: "planned",
+    controls: null,
+    progress: null,
+    promptWaiting: false,
+    stopping: false,
+    newest: false,
+  });
   assert.deepEqual(state.actions, []);
   assert.deepEqual(
-    executionControlState({ status: "passed", controls: null, progress: null, promptWaiting: false, stopping: false }).actions,
+    executionControlState({ status: "passed", controls: null, progress: null, promptWaiting: false, stopping: false, newest: false })
+      .actions,
     [],
   );
   assert.throws(() => projectExecutionStatus(ExecutionState.SEALED), /Outcome Attribution/);
