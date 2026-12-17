@@ -31,7 +31,7 @@
   import { SvelteSet } from "svelte/reactivity";
   import { type ArtifactTreeFolder, buildArtifactTree, formatArtifactSize, isLocalFileHref } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
-  import { isMediaArtifact } from "../lib/media";
+  import { mediaArtifactKind } from "../lib/media";
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
   import { cn } from "../lib/utils";
@@ -49,12 +49,7 @@
   let downloadError = $state<{ artifactId: string; message: string } | null>(null);
   const tree = $derived.by(() => {
     // Each Artifact Stays Listed, So Mirrored Versions of One File Show Side by Side.
-    const visible = new Map<string, ArtifactTreeInput>();
-    for (const artifact of artifacts) {
-      if (!isMediaArtifact(artifact)) {
-        visible.set(artifact.artifact_id, artifact);
-      }
-    }
+    const visible = new Map(artifacts.map((artifact) => [artifact.artifact_id, artifact]));
     return buildArtifactTree([...visible.values()], runDir);
   });
   const count = $derived(folderFileCount(tree));
@@ -78,17 +73,12 @@
     }
   }
 
-  function fileIcon(mediaType?: string | null) {
-    const normalized = mediaType?.toLowerCase() ?? "";
-    if (normalized.startsWith("image/")) {
-      return Image;
+  function fileIcon(artifact: ArtifactTreeFile) {
+    const kind = mediaArtifactKind(artifact);
+    if (kind) {
+      return kind === "image" ? Image : kind === "video" ? FileVideo : FileAudio;
     }
-    if (normalized.startsWith("video/")) {
-      return FileVideo;
-    }
-    if (normalized.startsWith("audio/")) {
-      return FileAudio;
-    }
+    const normalized = artifact.media_type?.toLowerCase() ?? "";
     return normalized.includes("html") || normalized.includes("text") ? FileText : Boxes;
   }
 
@@ -175,7 +165,7 @@
   {@const title = [artifact.fileName, label, artifact.description, artifact.displayPath, details].filter(Boolean).join("\n")}
   {@const fileOpenError = openError?.artifactId === artifact.artifact_id ? openError.message : null}
   {@const fileDownloadError = downloadError?.artifactId === artifact.artifact_id ? downloadError.message : null}
-  {@const Icon = fileIcon(artifact.media_type)}
+  {@const Icon = fileIcon(artifact)}
   <div class="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-1" style:padding-left={`${level * 16 + 28}px`}>
     {#snippet fileLabel()}
       <Icon class="shrink-0" size={16} />
@@ -223,7 +213,7 @@
     {#if actions && canTransfer}
       <span class="flex items-center gap-1">
         {#if onPreview}
-          <!-- Rows Open As Text; The Default App Stays One Click Away For Binary Files. -->
+          <!-- Rows Open A Preview; The Default App Stays One Click Away. -->
           <Button
             aria-label={fileOpenError ? `Retry Open ${label}` : `Open ${label} in Default App`}
             class={downloadClass}

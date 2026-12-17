@@ -22,7 +22,8 @@ import type { EvidenceScope } from "@generated/host/model";
 // Local Imports
 import type { Wire } from "@/lib/rpc/canonical";
 import type { ArtifactLifecycle } from "@/lib/types";
-import type { MediaArtifactKind } from "../lib/media";
+import { artifactDisplayPath } from "../lib/artifact-tree";
+import { type MediaArtifactKind, mediaArtifactKind } from "../lib/media";
 
 /* === Re-Exports === */
 
@@ -73,6 +74,25 @@ export function artifactContentKey(artifact: MediaGalleryArtifact): string {
     artifact.stream_state ?? "",
     artifact.scope?.executionId ?? "",
   ].join("\u0000");
+}
+
+/** The Gallery Value For a Media Artifact, or Null When It Is Not Media. */
+export function resolveMediaArtifact(
+  artifact: MediaGalleryArtifact,
+  runDir: string | null | undefined,
+  previewUrl: string | undefined,
+  native: boolean,
+): ResolvedMediaGalleryArtifact | null {
+  const kind = mediaArtifactKind(artifact);
+  if (!kind) return null;
+  return {
+    ...artifact,
+    kind,
+    displayPath: artifactDisplayPath(artifact, runDir),
+    href: artifact.href ?? artifact.downloadHref ?? previewUrl ?? null,
+    downloadHref: artifact.downloadHref ?? artifact.href ?? null,
+    nativeTransfer: native && !artifact.href && !artifact.downloadHref,
+  };
 }
 
 export function mediaBlobType(artifact: MediaGalleryArtifact): string | null {

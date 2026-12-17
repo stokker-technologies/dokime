@@ -648,6 +648,20 @@ test("Media Cards and Tree Share Live Uploads", () => {
   assert.equal(tree.folders[0].files.find((file) => file.artifact_id === "image")?.fileName, name);
 });
 
+test("Artifact Tree Lists Media and Previews It on Click", async () => {
+  const onPreview = vi.fn();
+  const actions = { open: vi.fn(), download: vi.fn() };
+  const media = ["capture.png", "recording.wav", "clip.webm"].map((name) => ({ artifact_id: name, label: name, path: `media/${name}` }));
+  const { getByText, getByRole, unmount } = render(ArtifactTreeView, { artifacts: media, emptyMessage: "", actions, onPreview });
+  onTestFinished(unmount);
+  await fireEvent.click(getByRole("button", { name: /media/ }));
+  for (const name of ["capture.png", "recording.wav", "clip.webm"]) {
+    getByText(name);
+  }
+  await fireEvent.click(getByText("clip.webm"));
+  assert.equal(onPreview.mock.calls[0]?.[0].artifact_id, "clip.webm");
+});
+
 test("Native Media Loads Only the Current Preview", async () => {
   const artifact = { artifact_id: "image", label: "Image", path: "media/image.png", media_type: "image/png" };
   let completePending!: (url: string) => void;
