@@ -97,6 +97,7 @@
 
 <script lang="ts">
   import { untrack } from "svelte";
+  import Badge from "../ui/Badge.svelte";
   import { getPlotInteraction } from "../../plots/plot-interaction";
   import PlotDispatcher from "../../plots/PlotDispatcher.svelte";
   import PlotSettingsDialog from "../../plots/PlotSettingsDialog.svelte";
@@ -251,14 +252,9 @@
         <PlotDispatcher {plot} {resetKey} {viewportMode} />
       {/if}
       {#if plot.stale}
-        <span
-          role="status"
-          class="absolute right-3 bottom-0.5 rounded-full border border-warning/40 bg-warning/10 px-1.5 text-[10px] leading-3 text-warning"
-          title={plot.stale.detail}
-          data-plot-stale
-        >
+        <Badge role="status" variant="warning" class="absolute right-3 bottom-2" title={plot.stale.detail} data-plot-stale>
           {plot.stale.label}
-        </span>
+        </Badge>
       {/if}
     </div>
   {:else}
