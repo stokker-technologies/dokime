@@ -251,7 +251,7 @@ impl Store {
             return Err(Error::Incompatible(root.display().to_string()));
         }
         let evidence = root.join(EVIDENCE);
-        if !evidence.join(DATABASE).exists() {
+        if root.is_dir() && !evidence.join(DATABASE).exists() {
             for entry in fs::read_dir(root)? {
                 let name = entry?.file_name();
                 if !HOST_ENTRIES.iter().any(|known| name == *known) {
@@ -259,8 +259,8 @@ impl Store {
                 }
             }
         }
-        let host_settings = Arc::new(Settings::open(root)?);
         fs::create_dir_all(&evidence)?;
+        let host_settings = Arc::new(Settings::open(root)?);
         let database = evidence.join(DATABASE);
         let exists = database.exists();
         let occupied = fs::read_dir(&evidence)?.next().transpose()?.is_some();
