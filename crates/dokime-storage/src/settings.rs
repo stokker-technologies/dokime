@@ -59,6 +59,7 @@ pub mod message {
 /* === Imports === */
 
 // Standard Library Imports
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -91,6 +92,8 @@ pub const FILE: &str = "settings.toml";
 pub struct Settings {
     path: PathBuf,
     write: Arc<Mutex<()>>,
+    /// The Request That Last Replaced Each Setting, So Its Retry Is Answered Without Being Refused as Stale.
+    requests: Arc<Mutex<HashMap<String, String>>>,
 }
 
 /// A Protocol Message Saved Whole as One Setting, Written Through Its Reflected Field Names.
@@ -120,6 +123,7 @@ impl Settings {
         let settings = Self {
             path: root.join(FILE),
             write: Arc::default(),
+            requests: Arc::default(),
         };
         settings.document()?;
         Ok(settings)
@@ -151,16 +155,25 @@ impl Settings {
     }
 
     /// Saves the Setting Only While the Saved Revision Still Matches; Returns the New Revision.
-    pub fn replace<T: Serialize>(&self, key: &str, expected: &[u8], value: &T) -> Result<Option<Vec<u8>>> {
+    ///
+    /// A non-empty request id that last replaced this setting is a retry: it returns the current revision
+    /// without writing, whatever revision it expected.
+    pub fn replace<T: Serialize>(&self, key: &str, expected: &[u8], value: &T, request_id: &str) -> Result<Option<Vec<u8>>> {
         let value = self.value(key, value)?;
         let _write = self.write.lock().map_err(|_| self.invalid("A Previous Write Panicked".into()))?;
         let mut document = self.document()?;
-        if document.get(key).map(revision).unwrap_or_default() != expected {
+        let current = document.get(key).map(revision).unwrap_or_default();
+        let mut requests = self.requests.lock().map_err(|_| self.invalid("A Previous Write Panicked".into()))?;
+        if !request_id.is_empty() && requests.get(key).is_some_and(|last| last == request_id) {
+            return Ok(Some(current));
+        }
+        if current != expected {
             return Ok(None);
         }
         let saved = revision(&value);
         document.insert(key.into(), value);
         self.write(&document)?;
+        requests.insert(key.into(), request_id.into());
         Ok(Some(saved))
     }
 
@@ -257,8 +270,9 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let revision = settings.replace("secret", &[], &entry).unwrap().unwrap();
-        assert!(settings.replace("secret", &[], &entry).unwrap().is_none());
+        let revision = settings.replace("secret", &[], &entry, "first").unwrap().unwrap();
+        assert!(settings.replace("secret", &[], &entry, "second").unwrap().is_none());
+        assert_eq!(settings.replace("secret", &[], &entry, "first").unwrap(), Some(revision.clone()));
         assert_eq!(settings.revised::<Entry>("secret").unwrap(), (Some(entry), revision));
         let text = fs::read_to_string(root.path().join(FILE)).unwrap();
         assert!(text.contains("label = \"Bench Token\""), "{text}");

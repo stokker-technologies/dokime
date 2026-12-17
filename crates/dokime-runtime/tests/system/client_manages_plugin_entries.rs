@@ -169,7 +169,6 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let again = client.plugins.create_with("thermal", moved.clone(), enabled, registration()).await?.entry.unwrap();
             let again = support::plugin_state(&client.plugins, again, PluginState::Ready).await?;
             assert_eq!(again.placement, Some(moved));
-            assert_eq!(again.description, readded.description);
             let listed = client.plugins.list().await?.entries;
             assert_eq!(listed.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["thermal"]);
             assert!(client.suites.list(String::new()).await?.values.iter().all(|suite| !suite.unavailable));

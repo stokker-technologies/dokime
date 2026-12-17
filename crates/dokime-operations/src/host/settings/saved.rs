@@ -48,7 +48,7 @@ pub fn read<T: ReflectMessage + Default>(context: &Context, key: &str) -> Result
 }
 
 /// Save the Whole Setting at Its Expected Revision; Repeating an Applied Save Answers as Applied.
-pub fn replace<T: ReflectMessage + Default + PartialEq + Clone>(
+pub fn replace<T: ReflectMessage + Default + Clone>(
     context: &Context, key: &str, expected: &[u8], value: T, request_id: &str,
 ) -> Result<(T, Vec<u8>, Receipt)> {
     let receipt = Receipt {
@@ -58,11 +58,8 @@ pub fn replace<T: ReflectMessage + Default + PartialEq + Clone>(
     };
     let store = context.host.store();
     let settings = store.host_settings();
-    if let Some(revision) = settings.replace(key, expected, &Reflected(value.clone()))? {
-        return Ok((value, revision, receipt));
-    }
-    let (current, revision) = read::<T>(context, key)?;
-    if current == value {
+    if let Some(revision) = settings.replace(key, expected, &Reflected(value.clone()), request_id)? {
+        let (current, _) = read::<T>(context, key)?;
         return Ok((current, revision, receipt));
     }
     Err(Error::Conflict(format!("Set {key}: Refresh Its Revision Before Saving")))

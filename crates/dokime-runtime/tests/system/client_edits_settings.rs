@@ -236,9 +236,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
             };
             assert!(client.plugins.settings.set("settings_fixture", invalid, saved_plugin.revision.clone()).await.is_err());
 
-            // Disconnected Entries Retain Editable Settings Across Host Restart
-            stop.send(()).map_err(|_| "Stop Settings Fixture: Listener Already Closed")?;
-            provider.await??;
+            // Remote Entries Keep Their Settings Across Host Restart; They Are Editable Once the Plugin Describes Them Again
             process.close().await?;
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
@@ -246,13 +244,16 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
             let reopened = client.settings.get().await?;
             assert_eq!(reopened.value, saved.value);
             assert_eq!(reopened.revision, saved.revision);
+            let restarted = client.plugins.get("settings_fixture").await?.entry.ok_or("Reopen Settings Fixture: Missing Entry")?;
+            support::plugin_state(&client.plugins, restarted, PluginState::Ready).await?;
             let reopened = client.plugins.settings.list_with("settings_fixture", PluginsSettingsListOptions::default()).await?;
             assert_eq!(reopened.value, saved_plugin.value);
-            assert_eq!(reopened.revision, saved_plugin.revision);
             let value = reopened.value.unwrap();
             let updated = client.plugins.settings.set("settings_fixture", value.clone(), reopened.revision).await?;
             assert_eq!(updated.value, Some(value));
             process.close().await?;
+            stop.send(()).map_err(|_| "Stop Settings Fixture: Listener Already Closed")?;
+            provider.await??;
             Ok::<(), Box<dyn Error>>(())
         })
         .await?

@@ -141,17 +141,24 @@ impl Host {
         let Some(assembly) = self.assembly.as_ref().map(Arc::downgrade) else { return };
         let idle = Self { assembly: None, ..self.clone() };
         let watched = self.executions.spawn(async move {
+            // Changes Only Wake the Loop to Notice Shutdown; Scans Keep Their Own Pace However Busy the Host Is.
             let mut changes = idle.changes();
+            let mut scans = tokio::time::interval(SCAN);
+            scans.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            scans.tick().await;
             loop {
-                tokio::select! {
-                    _ = tokio::time::sleep(SCAN) => {}
-                    _ = changes.changed() => continue,
-                }
-                let Some(assembly) = assembly.upgrade() else { break };
-                let host = Self { assembly: Some(assembly), ..idle.clone() };
-                if host.is_shutting_down() {
+                let scan = tokio::select! {
+                    _ = scans.tick() => true,
+                    _ = changes.changed() => false,
+                };
+                if idle.is_shutting_down() {
                     break;
                 }
+                let Some(assembly) = assembly.upgrade() else { break };
+                if !scan {
+                    continue;
+                }
+                let host = Self { assembly: Some(assembly), ..idle.clone() };
                 if let Err(error) = host.scan_plugin_folders(&mut folders, false).await {
                     host.report_plugin_admission_failure(&host.plugins_folder(), error);
                 }
