@@ -199,6 +199,8 @@ export type DocumentViewSectionNode = {
   type: "section";
   node_id: string;
   metadata: Metadata;
+  /** The author starts this section closed; readers open and close every section. */
+  collapsed?: boolean;
   unavailable?: string;
   loading?: boolean;
   refreshing?: boolean;

@@ -362,6 +362,7 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                     node_id,
                     metadata: Some(metadata),
                     repeat: None,
+                    collapsed: section.collapsed,
                 })),
             }),
         })));
@@ -730,6 +731,7 @@ mod tests {
     use dokime_protocol::host::plots::PlotSettingsValue;
     use dokime_protocol::host::{
         DocumentFrame, DocumentScope, DocumentsGetRequest, DocumentsGetResponse, document_binding_result, document_frame_frame,
+        document_layout_node_node,
     };
     use dokime_protocol::model::{
         Aggregate, AggregateExpression, Card, DataExpression, Document, Downsample, FieldReference, Import, Metadata, Origin, Plot,
@@ -1063,6 +1065,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(results(&selected, "card-0-3"), duplicate);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn collapsed_sections_reach_their_layout_node() {
+        let (_root, store, mut saved, request) = fixture().await;
+        saved.document.as_mut().unwrap().sections[0].collapsed = true;
+        let response = response_prepared(&request, saved, &store).unwrap();
+        let collapsed = response
+            .frames
+            .iter()
+            .filter_map(|frame| match frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()) {
+                Some(document_frame_frame::Kind::LayoutNode(node)) => match node.node.as_ref().and_then(|node| node.kind.as_ref()) {
+                    Some(document_layout_node_node::Kind::Section(section)) => Some(section.collapsed),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(collapsed.first(), Some(&true));
     }
 
     #[tokio::test(flavor = "multi_thread")]

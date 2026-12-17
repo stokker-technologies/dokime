@@ -259,6 +259,7 @@ function mapNativeLayout(nodes: readonly DocumentLayoutNode[]): DeclaredNode[] {
             metadata: metadataFromNative(kind.value.metadata, kind.value.nodeId),
             node_id: kind.value.nodeId,
             repeat: Boolean(kind.value.repeat),
+            collapsed: kind.value.collapsed,
             children: mapNodes(node.ordinal.toString()),
           };
         case "placement":

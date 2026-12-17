@@ -206,6 +206,8 @@ pub struct Section {
     pub cards: Vec<model::Card>,
     pub sections: Vec<Section>,
     pub repeat: Option<Repeat>,
+    /// Starts the section closed; readers can still open and close every section.
+    pub collapsed: bool,
 }
 
 /// Repeats a section once per distinct value, labelled from the template.
@@ -312,6 +314,7 @@ impl From<Section> for model::Section {
                 label_template: repeat.label_template,
                 order_by: repeat.order_by,
             }),
+            collapsed: section.collapsed,
         }
     }
 }

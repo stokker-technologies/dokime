@@ -331,10 +331,15 @@ public sealed record Section(string Label)
   {
     get; init;
   }
+  /// <summary>Starts the Section Closed; Readers Can Still Open and Close Every Section.</summary>
+  public bool Collapsed
+  {
+    get; init;
+  }
 
   public global::Dokime.Section ToMessage()
   {
-    var section = new global::Dokime.Section { Metadata = Labels.Metadata(Label, Id) };
+    var section = new global::Dokime.Section { Metadata = Labels.Metadata(Label, Id), Collapsed = Collapsed };
     section.Cards.Add(Cards.Select(card => card.ToCard()));
     section.Sections.Add(Sections.Select(child => child.ToMessage()));
     if (Repeat is { } repeat)
