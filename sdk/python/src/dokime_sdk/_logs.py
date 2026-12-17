@@ -10,7 +10,7 @@ import inspect
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, TextIO, cast, overload
 
 # Third Party Imports
 from google.protobuf.message import Message
@@ -32,20 +32,30 @@ if TYPE_CHECKING:
 
 _CURRENT: ContextVar["_Buffer | None"] = ContextVar("dokime_execution_logs", default=None)
 
+# The Host Stamps Each Line's Time and Plugin; the Line Carries the Level and Logger It Would Otherwise Lose.
+_FORMAT = "%(levelname)s %(name)s: %(message)s"
+
 # === Types === #
 
 # === Classes === #
 
 
 class _Handler(logging.StreamHandler):
+    """Every Record Reaches the Host Log Through Standard Error at Once; an Execution's Records Also Become Its Evidence.
+
+    Logger levels decide what is logged: the plugin's own package from INFO, libraries from Python's WARNING default.
+    Writing at once keeps a record that a crash or kill would otherwise lose from an unflushed execution buffer.
+    """
+
+    def __init__(self, stream: TextIO | None = None) -> None:
+        super().__init__(stream)
+        self.setFormatter(logging.Formatter(_FORMAT))
+
     def emit(self, record: logging.LogRecord) -> None:
+        super().emit(record)
         buffer = _CURRENT.get()
-        if buffer is None or not buffer.execution:
-            # Unscoped Diagnostics Keep Python's Warning Threshold, So Library Debug Output Stays Quiet.
-            if record.levelno >= logging.WARNING:
-                super().emit(record)
-            return
-        buffer.records.append(record)
+        if buffer is not None and buffer.execution:
+            buffer.records.append(record)
 
 
 class _Buffer:

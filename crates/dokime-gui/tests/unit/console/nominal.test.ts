@@ -17,7 +17,7 @@ import { afterEach, beforeEach, test, vi } from "vitest";
 
 // Local Imports
 import type { HubRecord } from "@/lib/types";
-import type { TraceLevel, TracePage } from "@/lib/api/native-logs";
+import { type TraceLevel, type TracePage, traceSource } from "@/lib/api/native-logs";
 import { fixedRowWindow } from "@/lib/row-window";
 import {
   type ConsoleBuffer,
@@ -346,4 +346,12 @@ test("Buffer Retention", () => {
   const keys = [...recent.getState().buffers.keys()];
   assert.equal(keys.length, RETAINED_BUFFERS);
   assert.ok(!keys.includes("trace"));
+});
+
+test("Plugin Output Source", () => {
+  // A Plugin's Forwarded Output Names the Plugin; Every Other Event Keeps Its Module
+  const output = { target: "harmos::plugin::stderr", fields: { plugin: "acme.thermal" } };
+  assert.equal(traceSource(output), "acme.thermal");
+  assert.equal(traceSource({ target: "harmos::plugin::stdout", fields: {} }), "harmos::plugin::stdout");
+  assert.equal(traceSource({ target: "harmos::plugin", fields: { plugin: "plugin_0f" } }), "harmos::plugin");
 });

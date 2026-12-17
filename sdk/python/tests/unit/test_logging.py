@@ -153,9 +153,23 @@ class LoggingTests(IsolatedAsyncioTestCase):
     async def test_unscoped_logging_goes_to_plugin_diagnostics(self) -> None:
         output = io.StringIO()
         handler = _logs._Handler(output)
-        record = logging.LogRecord("example", logging.WARNING, "", 0, "Store the Token", (), None)
-        handler.emit(record)
-        self.assertEqual(output.getvalue(), "Store the Token\n")
+        for level, text in ((logging.INFO, "Connected"), (logging.WARNING, "Store the Token")):
+            handler.emit(logging.LogRecord("example", level, "", 0, text, (), None))
+        self.assertEqual(output.getvalue(), "INFO example: Connected\nWARNING example: Store the Token\n")
+
+    async def test_execution_logging_also_reaches_plugin_diagnostics_at_once(self) -> None:
+        output = io.StringIO()
+        handler = _logs._Handler(output)
+        transport = RecordingTransport()
+
+        async def execute() -> None:
+            handler.emit(logging.LogRecord("example", logging.ERROR, "", 0, "Probe Lost", (), None))
+            # Written Before the Buffer Flushes, So a Crash Here Still Leaves the Line in the Host Log.
+            self.assertEqual(output.getvalue(), "ERROR example: Probe Lost\n")
+            self.assertEqual(transport.evidence, [])
+
+        await _logs.run(self.context(transport), execute)
+        self.assertEqual([value.message for value in transport.evidence if isinstance(value, LogsAppendRequest)], ["Probe Lost"])
 
 
 # === Public Functions === #
