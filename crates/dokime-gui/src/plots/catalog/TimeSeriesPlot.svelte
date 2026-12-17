@@ -9,7 +9,8 @@
   import CartesianPlot from "../CartesianPlot.svelte";
   import type { PlotCardSpec, PlotViewportMode } from "../types";
 
-  const badges = { line: undefined, line_points: "Line Points", points: "Points", step: "Step" };
+  // The Header Already Counts Points, So Only a Step Style Needs Saying.
+  const badges = { line: undefined, line_points: undefined, points: undefined, step: "Step" };
 
   let {
     actions,
