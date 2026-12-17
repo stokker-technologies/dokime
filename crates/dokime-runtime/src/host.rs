@@ -58,7 +58,7 @@ use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_operations::host::plugins::pages;
 use dokime_operations::host::settings;
-use dokime_operations::host::{cycles, executions};
+use dokime_operations::host::{PluginEdit, PluginSource, cycles, executions};
 use dokime_packaging::bundle;
 use dokime_protocol::host::backend::SyncStatus;
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, NoteWritable, NotesCreateRequest, OperatorNote};
@@ -77,9 +77,6 @@ use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
 
 /* === Constants === */
-
-/// The File Whose Lock Makes One Host the Root's Owner.
-const LEASE: &str = "local.lock";
 
 /* === Macros === */
 
@@ -115,7 +112,7 @@ pub struct Host {
     pub(crate) executions: ExecutionManager,
     pub(crate) prompts: Arc<PromptManager>,
     changed: Sender<u64>,
-    root_lease: RootLease,
+    pub(crate) root_lease: RootLease,
     pub(crate) assembly: Option<Arc<Assembly>>,
 }
 
@@ -140,7 +137,13 @@ impl Host {
         }
         let root_error = |source| Error::RootIo { path: root.to_path_buf(), source };
         fs::create_dir_all(root).map_err(root_error)?;
-        let lease = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join(LEASE)).map_err(root_error)?;
+        let lease = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join(dokime_storage::LEASE))
+            .map_err(root_error)?;
         match lease.try_lock() {
             Ok(()) => (),
             Err(fs::TryLockError::WouldBlock) => return Err(Error::OccupiedRoot(root.to_path_buf())),
@@ -148,7 +151,6 @@ impl Host {
         }
         let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
         earlier::adopt(root)?;
-        refuse_foreign(root)?;
         let store = Store::open_with(root, settings.storage)?;
         content::validate_store(&store)?;
         let changed = watch::channel(0).0;
@@ -259,12 +261,21 @@ impl Host {
             .operations
             .call_protobuf::<Create>(PluginsCreateRequest {
                 name: name.clone(),
-                placement: Some(placement),
+                placement: Some(placement.clone()),
                 value: Some(PluginValue { enabled: true }),
                 request_id: Uuid::now_v7().to_string(),
                 origin,
             })
             .await?;
+        // A Remote Entry Returns After a Restart From Its Saved Address; Development Executables Are Not Kept.
+        if let Some(plugin_placement::Kind::Remote(remote)) = placement.kind {
+            let source = PluginSource::Remote(remote.url);
+            self.record_plugin(PluginEdit::Placed {
+                name: name.clone(),
+                source,
+                enabled: true,
+            })?;
+        }
         self.await_plugin_ready(&name).await?;
         Ok(name)
     }
@@ -652,36 +663,25 @@ impl Host {
                 result = Err(dokime_storage::Error::from(source).into());
             }
         }
-        // Release the Root Once Owned Work Has Settled, Whatever Handles Remain. Unlock Before Closing: the
-        // System Releases a Lock Left on a Closed Handle Only Eventually, So the Next Owner Could Find It Held.
-        if let Some(lease) = lock(&self.root_lease)?.take()
-            && let Err(source) = lease.unlock()
-        {
-            result = Err(Error::Invalid(format!("Release the Root Lease: {source}")));
+        // Release the Root Once Owned Work Has Settled, Whatever Handles Remain.
+        if let Err(error) = release_root(&self.root_lease) {
+            result = Err(error);
         }
         result
     }
 }
 /* === Public Functions === */
 
-/* === Private Functions === */
-
-/// A Root Without Evidence Yet Holds Only What a Host Puts There; Anything Else Is Another Program's Folder.
-fn refuse_foreign(root: &Path) -> Result<()> {
-    if root.join(crate::layout::EVIDENCE).join(crate::layout::DATABASE).exists() {
-        return Ok(());
-    }
-    let known = [crate::layout::EVIDENCE, LEASE].iter().chain(crate::layout::KEPT.iter());
-    let known: Vec<&str> = known.copied().collect();
-    let root_error = |source| Error::RootIo { path: root.to_path_buf(), source };
-    for entry in fs::read_dir(root).map_err(root_error)? {
-        let name = entry.map_err(root_error)?.file_name();
-        if !known.iter().any(|known| name == *known) {
-            return Err(dokime_storage::Error::Incompatible(root.display().to_string()).into());
-        }
+/// Release the Root Lease Now, Whatever Handles Remain. Unlock Before Closing: the System Releases a Lock
+/// Left on a Closed Handle Only Eventually, So the Next Owner Could Find It Held.
+pub(crate) fn release_root(lease: &RootLease) -> Result<()> {
+    if let Some(lease) = lock(lease)?.take() {
+        lease.unlock().map_err(|source| Error::Invalid(format!("Release the Root Lease: {source}")))?;
     }
     Ok(())
 }
+
+/* === Private Functions === */
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
     mutex.lock().map_err(|_| Error::Invalid("Restart the Host After Its State Lock Failed".into()))

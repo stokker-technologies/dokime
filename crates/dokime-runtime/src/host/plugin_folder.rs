@@ -21,7 +21,7 @@ use std::{
     fmt::Display,
     fs, io,
     path::{Path, PathBuf},
-    sync::Weak,
+    sync::{Arc, Weak},
     time::{Duration, SystemTime},
 };
 
@@ -42,7 +42,7 @@ use dokime_packaging::{bundle, installation};
 /* === Constants === */
 
 /// The Host Root's Plugin Bundles: Adding a Bundle Installs It, Removing It Uninstalls It.
-pub const FOLDER: &str = "plugins";
+pub use dokime_storage::PLUGINS as FOLDER;
 /// Where Harmos Unpacks Verified Bundles Inside the Plugins Folder; Disposable and Reused Across Starts.
 pub(crate) const UNPACKED: &str = ".installed";
 /// The `settings.toml` Table Holding Each Entry's Saved State, Keyed by Entry Name.
@@ -131,19 +131,24 @@ impl Host {
                 Vec::new()
             }
         };
-        for name in installed {
+        for (name, path) in installed {
             if let Err(error) = self.await_plugin_ready(&name).await {
-                self.report_plugin_admission_failure(&self.plugins_folder(), format!("Start {name}: {error}"));
+                self.report_plugin_admission_failure(&path, format!("Start {name}: {error}"));
             }
         }
-        let host = self.clone();
+        // Follow the Folders Only While a Host Is Assembled: Holding the Assembly Between Scans Would Keep the
+        // Root, Its Backend and Its Plugins Alive After the Last Caller Dropped Its Host.
+        let Some(assembly) = self.assembly.as_ref().map(Arc::downgrade) else { return };
+        let idle = Self { assembly: None, ..self.clone() };
         let watched = self.executions.spawn(async move {
-            let mut changes = host.changes();
-            while !host.is_shutting_down() {
+            let mut changes = idle.changes();
+            loop {
                 tokio::select! {
                     _ = tokio::time::sleep(SCAN) => {}
                     _ = changes.changed() => continue,
                 }
+                let Some(assembly) = assembly.upgrade() else { break };
+                let host = Self { assembly: Some(assembly), ..idle.clone() };
                 if host.is_shutting_down() {
                     break;
                 }
@@ -157,8 +162,8 @@ impl Host {
         }
     }
 
-    /// Bring the Live Entries in Line With the Folders; Returns the Enabled Entries It Installed.
-    async fn scan_plugin_folders(&self, folders: &mut Folders, starting: bool) -> Result<Vec<String>> {
+    /// Bring the Live Entries in Line With the Folders; Returns the Enabled Entries It Installed and Their Bundles.
+    async fn scan_plugin_folders(&self, folders: &mut Folders, starting: bool) -> Result<Vec<(String, PathBuf)>> {
         let context = self.plugin_context("Scan the Plugins Folder")?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
         let saved = self.saved_plugins()?;
@@ -199,7 +204,7 @@ impl Host {
                 }
             };
             match self.install_plugin(name, source, &entry, wanted.origin).await {
-                Ok(()) if entry.enabled => installed.push(name.clone()),
+                Ok(()) if entry.enabled => installed.push((name.clone(), wanted.path.clone())),
                 Ok(()) => {}
                 Err(error) => self.report_plugin_admission_failure(&wanted.path, error),
             }
@@ -374,7 +379,7 @@ impl Host {
         self.root.join(FOLDER)
     }
 
-    fn plugin_context(&self, action: &str) -> Result<std::sync::Arc<Context>> {
+    fn plugin_context(&self, action: &str) -> Result<Arc<Context>> {
         self.executions
             .inner
             .context

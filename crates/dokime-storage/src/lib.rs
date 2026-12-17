@@ -60,7 +60,7 @@ pub use plot_selection::{PlotGroup, PlotSelection};
 pub use query::{ExecutionCut, StatisticsRead};
 pub use report::Report;
 pub use resource_values::ResourceValue;
-pub use store::{DATABASE, EVIDENCE, IDENTITY, ReadCancellation, Store, Tally};
+pub use store::{DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};
 pub use stream_windows::{NumericBin, NumericWindow, SampleWindow};
 pub use telemetry::{
     BatchSelection,

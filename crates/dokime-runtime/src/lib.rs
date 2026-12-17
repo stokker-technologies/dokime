@@ -27,11 +27,9 @@ pub mod services;
 
 /// What a Host Root Holds: Identity, Settings, Plugins and Logs That Outlive the Evidence Folder.
 pub mod layout {
-    pub use crate::host::plugin_folder::FOLDER as PLUGINS;
     pub use dokime_storage::settings::FILE as SETTINGS;
-    pub use dokime_storage::{DATABASE, EVIDENCE, IDENTITY};
+    pub use dokime_storage::{DATABASE, EVIDENCE, IDENTITY, LOGS, PLUGINS};
 
-    pub const LOGS: &str = "logs";
     /// Everything a Storage Reset Keeps; the Rest of the Root Is Evidence.
     pub const KEPT: [&str; 4] = [IDENTITY, SETTINGS, PLUGINS, LOGS];
 }

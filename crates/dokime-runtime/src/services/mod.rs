@@ -68,6 +68,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 // Local Imports
+use crate::host::RootLease;
 use crate::{Error, Host, HostSettings, Result};
 use composition::Application;
 use dokime_operations::host;
@@ -158,6 +159,14 @@ pub struct Server {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl Drop for Assembly {
+    fn drop(&mut self) {
+        if let Err(error) = crate::host::release_root(&self.root_lease) {
+            tracing::error!(%error, "Release the Root With Its Last Host");
+        }
+    }
+}
 
 impl Server {
     pub fn endpoint(&self) -> SocketAddr {
@@ -310,6 +319,8 @@ pub(crate) struct Assembly {
     pub close_timeout: Duration,
     pub backend_lease: BackendLease,
     pub client_watches: Arc<ClientWatches>,
+    /// Released With the Last Assembled Host, So Background Work Holding a Bare Host Handle Never Keeps the Root.
+    pub root_lease: RootLease,
 }
 
 pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings) -> Result<Assembly> {
@@ -407,6 +418,7 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         close_timeout: settings.mutation_timeout,
         backend_lease,
         client_watches,
+        root_lease: host.root_lease.clone(),
     })
 }
 

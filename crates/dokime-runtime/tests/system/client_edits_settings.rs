@@ -177,7 +177,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
 
             // Save a Revision-Checked Product Preference and Replay Its Receipt
             let schema = client.settings.schema().await?.schema.unwrap();
-            assert_eq!(Path::new(&schema.bootstrap_paths.unwrap().storage), root.path());
+            assert_eq!(Path::new(&schema.bootstrap_paths.unwrap().storage), root.path().join("evidence"));
             let before = client.settings.get().await?;
             let mut value = before.value.clone().unwrap();
             value.report.as_mut().unwrap().plot_points = 321;

@@ -65,6 +65,14 @@ pub(crate) const SPILL: &str = "spill";
 pub const EVIDENCE: &str = "evidence";
 /// The Host Identity, Kept at the Root So Credentials Stay Bound to It Across Evidence Resets.
 pub const IDENTITY: &str = "backend-id";
+/// The Folder of Plugin Bundles a Host Installs.
+pub const PLUGINS: &str = "plugins";
+/// The Folder of the Host's Own Logs.
+pub const LOGS: &str = "logs";
+/// The File Whose Lock Makes One Host the Root's Owner.
+pub const LEASE: &str = "local.lock";
+/// Everything a Root Holds Beside Its Evidence; Anything Else Is Another Program's Folder.
+pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
 pub(crate) const FORMAT_VERSION: i32 = 9;
@@ -242,8 +250,16 @@ impl Store {
         if root.join(DATABASE).exists() {
             return Err(Error::Incompatible(root.display().to_string()));
         }
-        let host_settings = Arc::new(Settings::open(root)?);
         let evidence = root.join(EVIDENCE);
+        if !evidence.join(DATABASE).exists() {
+            for entry in fs::read_dir(root)? {
+                let name = entry?.file_name();
+                if !HOST_ENTRIES.iter().any(|known| name == *known) {
+                    return Err(Error::Incompatible(root.display().to_string()));
+                }
+            }
+        }
+        let host_settings = Arc::new(Settings::open(root)?);
         fs::create_dir_all(&evidence)?;
         let database = evidence.join(DATABASE);
         let exists = database.exists();

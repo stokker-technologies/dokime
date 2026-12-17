@@ -157,7 +157,8 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let saved = client.plugins.get("thermal").await?.entry.unwrap();
             eprintln!("Plugin Registration: Await Retained Entry Offline");
             let saved = support::plugin_state(&client.plugins, saved, PluginState::Offline).await?;
-            assert_eq!(saved.description, readded.description);
+            // settings.toml keeps the address only; the description returns once the plugin reconnects.
+            assert_eq!(saved.placement, readded.placement);
 
             // Starting the Plugin Again Reuses Its Entry at Its New Address and Brings It Back Online
             eprintln!("Plugin Registration: Starting the Plugin Again Reuses Its Entry at Its New Address and Brings It Back Online");
@@ -168,6 +169,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let again = client.plugins.create_with("thermal", moved.clone(), enabled, registration()).await?.entry.unwrap();
             let again = support::plugin_state(&client.plugins, again, PluginState::Ready).await?;
             assert_eq!(again.placement, Some(moved));
+            assert_eq!(again.description, readded.description);
             let listed = client.plugins.list().await?.entries;
             assert_eq!(listed.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["thermal"]);
             assert!(client.suites.list(String::new()).await?.values.iter().all(|suite| !suite.unavailable));
