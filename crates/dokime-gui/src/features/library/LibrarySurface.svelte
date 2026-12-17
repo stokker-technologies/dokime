@@ -19,14 +19,12 @@
   let {
     session,
     active,
-    label,
     appendTo,
     openCycle,
     addCases,
   }: {
     session: ConnectedSession;
     active: ActiveCycleState;
-    label: string;
     appendTo?: string;
     openCycle: (cycleId: string) => void;
     addCases: (cycleId: string) => void;
@@ -82,7 +80,6 @@
     <ErrorCard failure={failureOf(active.error, "Open Cycles Unavailable")} />
   {/if}
   <TemplateCatalog
-    brandLabel={label}
     suites={suites.data ?? []}
     plugins={plugins.data ?? []}
     failure={suites.error ? failureOf(suites.error, "Could Not Load Suites") : undefined}
