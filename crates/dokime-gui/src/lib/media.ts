@@ -56,10 +56,6 @@ export function mediaArtifactKind(artifactOrPath: MediaArtifactCandidate | strin
   return null;
 }
 
-export function isMediaArtifact(artifactOrPath: MediaArtifactCandidate | string, mediaType?: string | null): boolean {
-  return mediaArtifactKind(artifactOrPath, mediaType) !== null;
-}
-
 /* === Private Functions === */
 
 function artifactExtension(path: string): string {

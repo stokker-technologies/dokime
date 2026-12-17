@@ -96,3 +96,63 @@ export function mediaPreviews(
     },
   };
 }
+
+export type MediaActions = ReturnType<typeof mediaActions>;
+
+type ActionError = { artifactId: string; failure: NotificationFailure };
+
+/** Native Open and Download, One at a Time, Keeping the Last Failure of Each. */
+export function mediaActions(getTransfers: () => MediaTransfers | undefined) {
+  let openingId = $state<string | null>(null);
+  let downloadingId = $state<string | null>(null);
+  let openError = $state<ActionError | null>(null);
+  let downloadError = $state<ActionError | null>(null);
+
+  return {
+    get openingId() {
+      return openingId;
+    },
+    get downloadingId() {
+      return downloadingId;
+    },
+    busy(id: string) {
+      return openingId === id || downloadingId === id;
+    },
+    openError(id: string) {
+      return openError?.artifactId === id ? openError.failure : null;
+    },
+    downloadError(id: string) {
+      return downloadError?.artifactId === id ? downloadError.failure : null;
+    },
+    async open(artifact: MediaGalleryArtifact) {
+      const transfers = getTransfers();
+      if (!transfers || openingId || downloadingId) {
+        return;
+      }
+      openingId = artifact.artifact_id;
+      openError = null;
+      try {
+        await transfers.open(artifact);
+      } catch (error: unknown) {
+        openError = { artifactId: artifact.artifact_id, failure: failureOf(error, "Artifact Action Failed") };
+      } finally {
+        openingId = null;
+      }
+    },
+    async download(artifact: MediaGalleryArtifact) {
+      const transfers = getTransfers();
+      if (!transfers || downloadingId) {
+        return;
+      }
+      downloadingId = artifact.artifact_id;
+      downloadError = null;
+      try {
+        await transfers.download(artifact);
+      } catch (error: unknown) {
+        downloadError = { artifactId: artifact.artifact_id, failure: failureOf(error, "Artifact Action Failed") };
+      } finally {
+        downloadingId = null;
+      }
+    },
+  };
+}
