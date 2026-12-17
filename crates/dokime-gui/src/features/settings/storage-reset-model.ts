@@ -27,10 +27,5 @@ export type StorageResetContext = {
 
 /** Whether Settings offers the Back Up and Reset at all. */
 export function storageResetAvailable(context: StorageResetContext): boolean {
-  return (
-    context.desktop &&
-    context.ownership === "owned_local" &&
-    typeof context.directory === "string" &&
-    context.directory.length > 0
-  );
+  return context.desktop && context.ownership === "owned_local" && typeof context.directory === "string" && context.directory.length > 0;
 }

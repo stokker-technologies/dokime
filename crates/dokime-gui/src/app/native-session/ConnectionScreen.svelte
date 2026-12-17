@@ -56,13 +56,7 @@
   let selectedProfile = $state<string | null>(null);
   let statusRevision = -1;
   const recoverable = $derived(storageRecoveryAvailable(error, localAttempt, launch?.localBackendAvailable ?? false));
-  const phases = $derived<readonly string[]>(
-    reset
-      ? RESET_PHASES
-      : phase && phase !== "starting"
-        ? ["starting", phase]
-        : ["starting"],
-  );
+  const phases = $derived<readonly string[]>(reset ? RESET_PHASES : phase && phase !== "starting" ? ["starting", phase] : ["starting"]);
   const phaseIndex = $derived(
     reset && phase === null ? 0 : reset && phase && !phases.includes(phase) ? phases.length - 1 : phase ? phases.indexOf(phase) : -1,
   );

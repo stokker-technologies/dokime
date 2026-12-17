@@ -135,7 +135,8 @@
       description="Saves the data folder to a zip archive, then restarts the backend on empty evidence storage. Plugins, settings, identity and secrets are kept."
     >
       <Button onclick={() => void backupAndReset()} size="sm" variant="destructive" data-action="backup-reset">
-        <Archive data-icon="inline-start" /> Back Up and Reset
+        <Archive data-icon="inline-start" />
+        Back Up and Reset
       </Button>
     </SettingsRow>
   </SettingsCard>
