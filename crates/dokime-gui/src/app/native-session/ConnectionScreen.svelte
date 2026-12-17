@@ -8,6 +8,7 @@
   import BackendsTable from "../../features/settings/BackendsTable.svelte";
   import { type Brand, defaultBrand } from "../../lib/brand";
   import { commands } from "../../lib/desktop/commands";
+  import type { StorageBackupDestination } from "../../lib/desktop/session";
   import { DESKTOP_SESSION_STATUS_EVENT, type DesktopLaunch, type DesktopSessionSnapshot } from "../../lib/desktop/session";
   import { formatDecimal } from "../../lib/format";
   import { failureOf } from "../../lib/notification-details";
@@ -124,7 +125,7 @@
   }
 
   async function backupAndReset() {
-    let destination;
+    let destination: StorageBackupDestination | null;
     try {
       destination = await commands.desktopStorageBackupDestination(true);
     } catch (failure: unknown) {

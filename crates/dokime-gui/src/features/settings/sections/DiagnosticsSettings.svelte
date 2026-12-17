@@ -7,6 +7,7 @@
   import ErrorCard from "../../../components/ErrorCard.svelte";
   import Button from "../../../components/ui/Button.svelte";
   import { commands } from "../../../lib/desktop/commands";
+  import type { StorageBackupDestination } from "../../../lib/desktop/session";
   import { collectDiagnosticsBundle, diagnosticsBundleSupported } from "../../../lib/api/native-diagnostics";
   import { saveNativeDiagnosticsBundle } from "../../../lib/api/native-document-delivery";
   import { openLocalPath } from "../../../lib/desktop-open";
@@ -44,7 +45,7 @@
   let busy = $state(false);
 
   async function backupAndReset() {
-    let destination;
+    let destination: StorageBackupDestination | null;
     try {
       destination = await commands.desktopStorageBackupDestination(true);
     } catch (failure: unknown) {
