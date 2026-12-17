@@ -1416,6 +1416,8 @@ pub struct Section {
     pub sections: ::prost::alloc::vec::Vec<Section>,
     #[prost(message, optional, tag = "4")]
     pub repeat: ::core::option::Option<SectionRepeat>,
+    #[prost(bool, tag = "5")]
+    pub collapsed: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

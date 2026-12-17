@@ -113,8 +113,9 @@ class Section:
         sections: Iterable["Section"] = (),
         id: str | None = None,
         repeat: Repeat | None = None,
+        collapsed: bool = False,
     ) -> None:
-        self.message = SectionMessage(metadata=metadata(label))
+        self.message = SectionMessage(metadata=metadata(label), collapsed=collapsed)
         if id is not None:
             self.message.metadata.identifier = id
         for item in cards:

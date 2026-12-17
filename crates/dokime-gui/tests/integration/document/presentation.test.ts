@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 
 // Third Party Imports
 import { render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { test } from "vitest";
 
 // Local Imports
@@ -81,4 +82,23 @@ test("Document Sections Share One Heading Scale Across Every Chrome", async () =
 test("Execution Sections Use the Document Heading Scale", () => {
   const { container: host } = render(ExecutionSectionCard, { title: "Report" });
   assert.ok(host.querySelector("section[aria-labelledby] > header > h2.document-section-title"));
+});
+
+test("Document Sections Open and Close, Mounting Only Open Content", async () => {
+  const sections = documentView.layout.nodes.map((node, index) => ({ ...node, collapsed: index === 1 }));
+  const { container: host } = render(DocumentLayoutFixture, { document: { ...documentView, layout: { nodes: sections } } });
+  const toggles = [...host.querySelectorAll<HTMLButtonElement>("[data-section-id] > header button[aria-expanded]")];
+  assert.deepEqual(
+    toggles.map((toggle) => toggle.getAttribute("aria-expanded")),
+    ["true", "false"],
+  );
+  assert.equal(host.querySelectorAll(".document-grid").length, 1);
+  toggles[1].click();
+  await tick();
+  assert.equal(toggles[1].getAttribute("aria-expanded"), "true");
+  assert.equal(host.querySelectorAll(".document-grid").length, 2);
+  toggles[0].click();
+  await tick();
+  assert.equal(toggles[0].getAttribute("aria-expanded"), "false");
+  assert.equal(host.querySelector('[data-section-id="section-0"] .document-grid'), null);
 });

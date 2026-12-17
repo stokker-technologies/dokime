@@ -53,11 +53,13 @@ class Section(_message.Message, metaclass=GeneratedProtocolMessageType):
     CARDS_FIELD_NUMBER: _ClassVar[int]
     SECTIONS_FIELD_NUMBER: _ClassVar[int]
     REPEAT_FIELD_NUMBER: _ClassVar[int]
+    COLLAPSED_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
     cards: _containers.RepeatedCompositeFieldContainer[Card]
     sections: _containers.RepeatedCompositeFieldContainer[Section]
     repeat: SectionRepeat
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., cards: _Optional[_Iterable[_Union[Card, _Mapping]]] = ..., sections: _Optional[_Iterable[_Union[Section, _Mapping]]] = ..., repeat: _Optional[_Union[SectionRepeat, _Mapping]] = ...) -> None: ...
+    collapsed: bool
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., cards: _Optional[_Iterable[_Union[Card, _Mapping]]] = ..., sections: _Optional[_Iterable[_Union[Section, _Mapping]]] = ..., repeat: _Optional[_Union[SectionRepeat, _Mapping]] = ..., collapsed: _Optional[bool] = ...) -> None: ...
 
 @final
 class SectionRepeat(_message.Message, metaclass=GeneratedProtocolMessageType):
