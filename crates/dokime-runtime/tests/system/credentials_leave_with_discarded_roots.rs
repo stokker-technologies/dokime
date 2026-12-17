@@ -25,7 +25,6 @@ use std::{
 };
 
 // Third Party Imports
-use prost::Message;
 use tonic::transport::Endpoint;
 use uuid::Uuid;
 
