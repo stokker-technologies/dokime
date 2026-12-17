@@ -18,6 +18,7 @@ import { render } from "@testing-library/svelte";
 import { onTestFinished, test, vi } from "vitest";
 
 // Local Imports
+import { openDocumentSections } from "../document/open-sections";
 import PlotCardDocument from "./PlotCardDocument.svelte";
 
 /* === Re-Exports === */
@@ -42,6 +43,7 @@ test("Desktop and Frozen Documents Share Section Headings and Single Plot Cards"
   const { container: host, rerender } = render(PlotCardDocument);
   for (const frozen of [false, true]) {
     await rerender({ frozen });
+    await openDocumentSections(host);
     assert.equal(host.querySelectorAll("h4.document-section-title").length, 2);
     assert.equal(host.querySelectorAll("article.plot-card.border").length, 2);
     assert.equal(host.querySelectorAll('table[aria-label="Trace Statistics"]').length, 2);

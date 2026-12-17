@@ -21,6 +21,7 @@ import { test } from "vitest";
 // Local Imports
 import type { DocumentViewCard, DocumentViewPayload } from "@/lib/types";
 import DocumentLayoutFixture from "./DocumentLayoutFixture.svelte";
+import { openDocumentSections } from "./open-sections";
 import ExecutionSectionCard from "../../../src/features/cycle/ExecutionSectionCard.svelte";
 
 /* === Re-Exports === */
@@ -71,6 +72,8 @@ test("Document Sections Share One Heading Scale Across Every Chrome", async () =
   const { container: host, rerender } = render(DocumentLayoutFixture, { document: documentView, headingsOnly: true });
   for (const sectionChrome of ["plain", "grouped"] as const) {
     await rerender({ document: documentView, headingsOnly: true, sectionChrome });
+    // Plot Sections Start Closed; Open Each to Draw Its Plots.
+    await openDocumentSections(host);
     const headings = host.querySelectorAll("[data-section-id] > header .document-section-title");
     assert.equal(headings.length, 2);
     assert.equal(headings[0].tagName, "H4");
@@ -84,21 +87,47 @@ test("Execution Sections Use the Document Heading Scale", () => {
   assert.ok(host.querySelector("section[aria-labelledby] > header > h2.document-section-title"));
 });
 
-test("Document Sections Open and Close, Mounting Only Open Content", async () => {
-  const sections = documentView.layout.nodes.map((node, index) => ({ ...node, collapsed: index === 1 }));
-  const { container: host } = render(DocumentLayoutFixture, { document: { ...documentView, layout: { nodes: sections } } });
+test("Plot Sections Start Closed and Open Without Drawing Closed Content", async () => {
+  const text = { ...cards[0], card_id: "notes", kind: "table", title: "Notes" } as DocumentViewCard;
+  const nodes = [
+    {
+      type: "section",
+      node_id: "plots",
+      metadata: { identifier: "plots", label: "Plots" },
+      children: [{ type: "card", card_id: "signal", layout }],
+    },
+    {
+      type: "section",
+      node_id: "text",
+      metadata: { identifier: "text", label: "Text" },
+      children: [{ type: "card", card_id: "notes", layout }],
+    },
+    {
+      type: "section",
+      node_id: "closed",
+      metadata: { identifier: "closed", label: "Closed" },
+      collapsed: true,
+      children: [{ type: "card", card_id: "position", layout }],
+    },
+  ] as const;
+  const view = {
+    ...documentView,
+    cards: [...cards, text],
+    layout: { nodes: nodes.map((node) => ({ ...node, children: [...node.children] })) },
+  };
+  const { container: host } = render(DocumentLayoutFixture, { document: view });
   const toggles = [...host.querySelectorAll<HTMLButtonElement>("[data-section-id] > header button[aria-expanded]")];
   assert.deepEqual(
     toggles.map((toggle) => toggle.getAttribute("aria-expanded")),
-    ["true", "false"],
+    ["false", "true", "false"],
   );
   assert.equal(host.querySelectorAll(".document-grid").length, 1);
-  toggles[1].click();
-  await tick();
-  assert.equal(toggles[1].getAttribute("aria-expanded"), "true");
-  assert.equal(host.querySelectorAll(".document-grid").length, 2);
   toggles[0].click();
   await tick();
-  assert.equal(toggles[0].getAttribute("aria-expanded"), "false");
-  assert.equal(host.querySelector('[data-section-id="section-0"] .document-grid'), null);
+  assert.equal(toggles[0].getAttribute("aria-expanded"), "true");
+  assert.ok(host.querySelector('[data-section-id="plots"] .document-grid'));
+  toggles[1].click();
+  await tick();
+  assert.equal(toggles[1].getAttribute("aria-expanded"), "false");
+  assert.equal(host.querySelector('[data-section-id="text"] .document-grid'), null);
 });

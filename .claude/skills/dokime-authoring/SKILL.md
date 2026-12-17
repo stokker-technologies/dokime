@@ -209,8 +209,9 @@ every template record in the plugin's `records` too. Plugin start refuses a
 Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),
 `Summary`, `Records`, `Section` and `Document` from the same module, as in the
 API Style example above; `Section(cards=[...])` takes plots and cards directly.
-Readers can open and close every section; `Section("Raw Data", collapsed=True)` starts
-one closed, and a closed section loads nothing until it is opened.
+Readers can open and close every section. Sections holding plots start closed, and
+`Section("Raw Data", collapsed=True)` starts any other one closed; a closed section
+loads nothing until it is opened.
 Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
 `Request[Reply]` names its reply model and `Request[None]` replies with nothing. A
 handler annotates its `Request` class and returns that reply. Call the plugin's own

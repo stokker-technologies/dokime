@@ -99,8 +99,13 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
     return groups;
   });
   // Only Runs Near the Viewport Watch, So a Refresh Costs What Is Drawn; Others Keep Their Frames Until Shown.
+  // A Plot That Is Not Mounted, Such as One in a Closed Section, Leaves Its Run's Watch Entirely.
   const shownGroups = $derived(
-    requestGroups.filter((group) => typeof IntersectionObserver === "undefined" || group.some((plot) => visible[plot.plot_id] === true)),
+    typeof IntersectionObserver === "undefined"
+      ? requestGroups
+      : requestGroups
+          .filter((group) => group.some((plot) => visible[plot.plot_id] === true))
+          .map((group) => group.filter((plot) => visible[plot.plot_id] !== undefined)),
   );
   const shownPlots = $derived(shownGroups.flat());
   const shownKey = $derived(shownPlots.map((plot) => plot.plot_id).join(";"));
@@ -284,14 +289,17 @@ export function createLivePlotPayloads(options: () => LivePlotOptions, getSessio
       });
       desired.set(plot.plot_id, { plot, request, key: cutKey([nativeSession.identity.generation, request, refreshKey]) });
     }
-    // A Watch Keeps Each Plot Whose Request Is Unchanged; One Left With None Closes.
+    // A Watch Keeps Each Plot Whose Request Is Unchanged; One Left With None Closes. A Plot That Left the Page,
+    // Such as One in a Section the Reader Closed, Closes Its Watch so the Host Stops Serving It; the Rest Rejoin New Runs.
     for (const [id, group] of groups) {
+      let unmounted = false;
       for (const plotId of group.owned) {
         if (desired.get(plotId)?.key !== group.keys.get(plotId)) {
           group.owned.delete(plotId);
+          unmounted ||= !desired.has(plotId);
         }
       }
-      if (group.owned.size === 0) {
+      if (group.owned.size === 0 || unmounted) {
         group.dispose();
         groups.delete(id);
       }

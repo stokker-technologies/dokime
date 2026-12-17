@@ -770,6 +770,15 @@ test("Only Plots Near the Viewport Watch, Whatever the Document's Length", async
   await updatePlots(async () => summaryWindowStore.getState().setVisible(ids[64], false));
   assert.equal(view.streams[1].cancel.mock.calls.length, 1);
   assert.equal(view.states()[ids[64]].payload, sibling.payload);
+
+  // A Plot That Unmounts, as in a Closed Section, Leaves the Host's Watch; Its Run's Other Plots Watch Again Without It.
+  // (plot-0 Already Moved to a Watch of Its Own When Its Summary Window Changed.)
+  await updatePlots(async () => summaryWindowStore.getState().setVisible(ids[1], null));
+  assert.equal(view.streams[0].cancel.mock.calls.length, 1);
+  assert.deepEqual(
+    refreshFixture.watch.mock.calls.at(-1)?.[1].map((request: { plotId: string }) => request.plotId),
+    ids.slice(2, 8),
+  );
 });
 
 test("Refresh Failure", async () => {
