@@ -27,6 +27,19 @@ export const TEXT_FILE_BUFFER_MAX_CHARS = GUI_FILE_BUFFER_CHARS;
 
 export type TextArtifactLanguage = "json" | "log" | "text";
 
+/** Encodings the viewer decodes with; every artifact opens as text, so a wrong pick or a binary file simply reads as noise. */
+export const TEXT_ENCODINGS = [
+  { value: "utf-8", label: "UTF-8" },
+  { value: "utf-16le", label: "UTF-16 LE" },
+  { value: "utf-16be", label: "UTF-16 BE" },
+  { value: "windows-1252", label: "Western (Windows-1252)" },
+  { value: "iso-8859-2", label: "Central European (ISO-8859-2)" },
+  { value: "shift_jis", label: "Japanese (Shift JIS)" },
+  { value: "gbk", label: "Chinese (GBK)" },
+] as const;
+
+export type TextEncoding = (typeof TEXT_ENCODINGS)[number]["value"];
+
 export type TextHighlightKind = "boolean" | "key" | "level" | "null" | "number" | "plain" | "punctuation" | "string" | "timestamp";
 
 export type TextHighlightToken = {
@@ -61,25 +74,6 @@ export function appendBoundedText(current: string, addition: string): string {
 
 export function shouldFollowArtifact(artifact: Pick<ArtifactRecord, "stream_state"> | null | undefined): boolean {
   return artifact?.stream_state === "streaming";
-}
-
-export function isPreviewableTextArtifact(artifact: Pick<ArtifactRecord, "content_kind" | "media_type" | "path">): boolean {
-  if (artifact.content_kind === "text") {
-    return true;
-  }
-  const mediaType = artifact.media_type?.toLowerCase() ?? "";
-  if (mediaType === "text/html") {
-    return false;
-  }
-  if (
-    mediaType.startsWith("text/") ||
-    mediaType === "application/json" ||
-    mediaType === "application/x-ndjson" ||
-    mediaType === "application/xml"
-  ) {
-    return true;
-  }
-  return /\.(log|txt|jsonl?|csv|md|toml|ya?ml|xml)$/iu.test(artifact.path);
 }
 
 export function detectTextArtifactLanguage(artifact: Pick<ArtifactRecord, "media_type" | "path"> | null | undefined): TextArtifactLanguage {

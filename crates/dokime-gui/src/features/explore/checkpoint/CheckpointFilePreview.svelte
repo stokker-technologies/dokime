@@ -4,7 +4,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import Button from "@/components/ui/Button.svelte";
   import { checkpointKey } from "@/lib/api/native-checkpoints";
-  import { mapContentKind } from "@/lib/api/native-content-projection";
   import { ARTIFACT_WINDOW_BYTES } from "@/lib/artifact-paging";
   import type { Wire } from "@/lib/rpc/canonical";
   import { readCheckpointArtifact } from "../explore-data-source";
@@ -15,7 +14,6 @@
 
   let { checkpoint, connection, artifact }: CheckpointProps & { artifact: Wire<ArtifactMetadata> } = $props();
   let offset = $state(0);
-  const kind = $derived(mapContentKind(artifact.contentType, artifact.filename));
   const query = createQuery(
     () => {
       const { session } = connection;
@@ -49,9 +47,9 @@
         of {file.observedSizeBytes.toLocaleString()}
       </span>
     </header>
-    <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs">{kind === "text"
-          ? new TextDecoder().decode(file.data)
-          : Array.from(file.data, (byte) => byte.toString(16).padStart(2, "0")).join(" ")}</pre>
+    <pre
+      class="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-xs"
+    >{new TextDecoder().decode(file.data)}</pre>
     <div class="flex flex-wrap gap-2">
       <Button
         size="sm"
