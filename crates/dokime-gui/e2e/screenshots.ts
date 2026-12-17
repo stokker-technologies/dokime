@@ -67,6 +67,11 @@ const environment = {
   DOKIME_TEST_HUB_OPERATOR: "Bench Operator",
   RUST_LOG: process.env.RUST_LOG ?? "info,dokime_runtime=debug,dokime_operations::host::files::transfer=debug",
 };
+/** Opens Every Closed Document Section, in the Page and Any Embedded Saved Report. */
+const OPEN_SECTIONS = `
+  for (const doc of [document, document.querySelector('#screenshot-report')?.contentDocument].filter(Boolean)) {
+    doc.querySelectorAll('[data-section-id] > header button[aria-expanded="false"]').forEach((toggle) => toggle.click());
+  }`;
 let session!: Session;
 let backend: Awaited<ReturnType<typeof startBackend>>;
 let cleanup: (() => Promise<void>) | undefined;
@@ -102,7 +107,11 @@ async function capture(scene: string, ready: () => unknown | Promise<unknown>, p
       session.execute("return document.documentElement.classList.contains('dark') === arguments[0]", [theme === "dark"]),
     );
     await prepare(theme);
-    await until(`${scene} ready`, ready);
+    await until(`${scene} ready`, async () => {
+      // Plot Sections Start Closed; Screenshots Show Them Open, in the Interface and the Saved Report.
+      await session.execute(OPEN_SECTIONS);
+      return ready();
+    });
     if (["cycle", "plots", "touch"].includes(scene)) {
       await until("populated trace statistics", () =>
         session.execute(`
@@ -148,6 +157,7 @@ async function capture(scene: string, ready: () => unknown | Promise<unknown>, p
       await until("loaded signal maps", () =>
         session.execute(`
         const doc = document.querySelector('#screenshot-report')?.contentDocument ?? document;
+        doc.querySelectorAll('[data-section-id] > header button[aria-expanded="false"]').forEach((toggle) => toggle.click());
         const maps = doc.querySelector('[data-section-id="obc.benchmark.plots.maps"]');
         maps?.scrollIntoView({block:'start'});
         return !!maps?.querySelector('[data-testid="contour-plot"]') &&
