@@ -95,11 +95,9 @@ impl Earlier {
         Ok(None)
     }
 
-    /// Clear the Rows `settings.toml` Now Holds and Move the Database and Stream Files Into the Evidence Folder.
-    pub fn finish(self, moved: &[&str]) -> Result<()> {
-        for key in moved {
-            self.connection.execute("DELETE FROM administration WHERE id=?1", [key])?;
-        }
+    /// Move the Database and Stream Files Into the Evidence Folder, Unchanged; the Rows `settings.toml` Now Holds Stay
+    /// Unread.
+    pub fn finish(self) -> Result<()> {
         // The Checkpoint Left the Write-Ahead Files Empty and the Lock File Holds Nothing, So Only the Database Moves.
         drop(self.connection);
         for suffix in ["-wal", "-shm", ".lock"] {

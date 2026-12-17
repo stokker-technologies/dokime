@@ -414,7 +414,7 @@ impl Host {
 /* === Public Functions === */
 
 /// Keep Each Adopted Entry as the Folders Would: a Bundle in the Plugins Folder Under Its Old Name, a Remote Address,
-/// or Only the Saved Choices of a Shipped Bundle. The Earlier Unpacked Plugins Go; Harmos Unpacks Bundles Again.
+/// or Only the Saved Choices of a Shipped Bundle.
 pub(super) fn adopt(
     root: &Path, settings: &dokime_storage::settings::Settings, adopted: Vec<Adopted>,
     stored: impl Fn(u64, &[u8]) -> Result<Option<Vec<u8>>>,
@@ -472,6 +472,12 @@ pub(super) fn adopt(
         }
     }
     settings.save(SAVED, &saved)?;
+    Ok(())
+}
+
+/// Remove the Plugins an Earlier Root Unpacked Beside Its Bundles; Harmos Unpacks Bundles Again Under `.installed`.
+pub(super) fn clear_unpacked(root: &Path) -> Result<()> {
+    let folder = root.join(FOLDER);
     for unpacked in fs::read_dir(&folder)? {
         let unpacked = unpacked?;
         if unpacked.file_type()?.is_dir() && unpacked.file_name() != UNPACKED {

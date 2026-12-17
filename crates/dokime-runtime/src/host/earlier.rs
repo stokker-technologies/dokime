@@ -167,7 +167,9 @@ pub(super) fn adopt(root: &Path) -> Result<()> {
         }
     }
     plugin_folder::adopt(root, &settings, adopted, |length, sha256| Ok(earlier.file(length, sha256)?))?;
-    earlier.finish(&[SECRETS, SECRET_KEY_SLOTS, ACCESS, ACCESS_KEY_SLOTS])?;
+    // Until Here the Earlier Root Is Untouched Apart From New Files; a Failure Leaves It Readable by the Earlier Release.
+    earlier.finish()?;
+    plugin_folder::clear_unpacked(root)?;
     Ok(())
 }
 
@@ -190,8 +192,8 @@ fn invalid(part: &str, source: impl std::fmt::Display) -> Error {
 mod tests {
     use super::*;
 
-    #[test]
-    fn earlier_roots_move_their_catalogs_into_settings_and_their_database_into_evidence() {
+    /// An Earlier Root in Its Original Layout, With This Payload as Its Secret Catalog.
+    fn earlier_root(secrets: &[u8]) -> (tempfile::TempDir, String) {
         let root = tempfile::tempdir().unwrap();
         // A Fresh Store, Moved Back to the Root, Is a Root in the Earlier Layout.
         drop(dokime_storage::Store::open(root.path()).unwrap());
@@ -201,10 +203,25 @@ mod tests {
             std::fs::rename(evidence.join(&name), root.path().join(&name)).unwrap();
         }
         std::fs::remove_dir(&evidence).unwrap();
+        let database = rusqlite::Connection::open(root.path().join(dokime_storage::DATABASE)).unwrap();
+        database.execute("INSERT INTO administration VALUES(?1,?2)", rusqlite::params![SECRETS, secrets]).unwrap();
         let identity = std::fs::read_to_string(root.path().join(dokime_storage::IDENTITY)).unwrap();
+        (root, identity)
+    }
+
+    #[test]
+    fn a_failed_move_leaves_the_earlier_root_in_place() {
+        let (root, _) = earlier_root(&[0xff, 0xff, 0xff]);
+        assert!(adopt(root.path()).is_err());
+        assert!(root.path().join(dokime_storage::DATABASE).is_file());
+        assert!(!root.path().join(dokime_storage::EVIDENCE).exists());
+    }
+
+    #[test]
+    fn earlier_roots_move_their_catalogs_into_settings_and_their_database_into_evidence() {
         let secrets = Secrets {
             generation: 3,
-            host_id: identity.clone(),
+            host_id: String::new(),
             entries: vec![SecretSlot {
                 metadata: Some(Metadata {
                     identifier: "api-token".into(),
@@ -213,9 +230,7 @@ mod tests {
                 slot: "slot-1".into(),
             }],
         };
-        let database = rusqlite::Connection::open(root.path().join(dokime_storage::DATABASE)).unwrap();
-        database.execute("INSERT INTO administration VALUES(?1,?2)", rusqlite::params![SECRETS, secrets.encode_to_vec()]).unwrap();
-        drop(database);
+        let (root, identity) = earlier_root(&secrets.encode_to_vec());
         adopt(root.path()).unwrap();
         let settings = Settings::open(root.path()).unwrap();
         let saved: serde_json::Value = settings.get(SECRETS).unwrap().unwrap();
