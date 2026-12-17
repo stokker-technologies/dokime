@@ -62,6 +62,7 @@ impl Host {
                 ("events", "Records", EvidenceCard::Records),
                 ("artifacts", "Artifacts", EvidenceCard::Artifacts),
                 ("media", "Media", EvidenceCard::Media),
+                ("traceability", "Traceability", EvidenceCard::Traceability),
             ]
             .into_iter()
             .map(|(id, label, kind)| Section {

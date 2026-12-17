@@ -116,7 +116,8 @@ export function createLiveDocumentSurface(
     const { identity } = session();
     const at = scope;
     return {
-      enabled: traceabilityShown,
+      // Every Execution Page Shows Its Traceability, Whether or Not the Document Authors a Card for It.
+      enabled: traceabilityShown || Boolean(executionId),
       queryFn: () => fetchNativeTraceability(identity, at),
       queryKey: [...workflowQueryKeys.traceability(at), identity.generation],
       gcTime: GUI_EVIDENCE_GC_MS,
