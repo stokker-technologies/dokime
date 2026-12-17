@@ -15,8 +15,8 @@
  * decision, so they never disagree. The host admits Start for an unstarted
  * attempt and Cancel for active work. Pause or Resume and Stop belong to a
  * running attempt; Stop is the only destructive action. Once the last step settles the card says it is
- * finalizing and offers nothing until the execution seals; a sealed execution
- * offers Re-Run, which appends a new attempt and selects it. The card exists
+ * finalizing and offers nothing until the execution seals; the newest sealed
+ * execution of a case offers New Execution, which adds one and selects it. The card exists
  * only while live: a file has nothing to command.
  */
 
@@ -26,12 +26,12 @@ import { toast } from "@/lib/notifications";
 import type { PromptRequest, TestExecution } from "@/lib/types";
 import { type ExecutionAction, type ExecutionControlState, executionControlState } from "./control-model";
 import type { createCycleCommands } from "./cycle-queries";
-import { type CycleExecutionRow, caseActionTooltip } from "./cycle-workspace-model";
+import { type CycleExecutionRow, caseActionTooltip, NEW_EXECUTION_REPORT } from "./cycle-workspace-model";
 
 const REPORTS: Record<ExecutionAction, { done: string; failed: string }> = {
   Cancel: { done: "Execution Cancelled", failed: "Execution Could Not Be Cancelled" },
   Pause: { done: "Execution Pause Requested", failed: "Execution Control Failed" },
-  "Re-Run": { done: "New Attempt Ready to Start", failed: "Case Re-Run Failed" },
+  "New Execution": NEW_EXECUTION_REPORT,
   Resume: { done: "Execution Resume Requested", failed: "Execution Control Failed" },
   Start: { done: "Execution Started", failed: "Execution Could Not Start" },
   Stop: { done: "Execution Stopped and Evidence Saved", failed: "Execution Control Failed" },
@@ -80,6 +80,7 @@ export function executionActions(
     promptWaiting: prompts.some((prompt) => prompt.scope?.executionId === execution.test_execution_id),
     status: execution.status,
     stopping: commands.stopExecution.isPending,
+    newest: row.newest,
   });
   const id = execution.test_execution_id;
   const commandOf = (action: ExecutionAction): { pending: boolean; run: () => Promise<unknown> } => {
@@ -94,11 +95,11 @@ export function executionActions(
         return { pending: commands.resumeExecution.isPending, run: () => commands.resumeExecution.mutateAsync(id) };
       case "Stop":
         return { pending: commands.stopExecution.isPending, run: () => commands.stopExecution.mutateAsync(id) };
-      case "Re-Run":
+      case "New Execution":
         return {
-          pending: commands.appendAttempt.isPending,
+          pending: commands.newExecution.isPending,
           run: async () => {
-            const created = await commands.appendAttempt.mutateAsync(execution.case_id);
+            const created = await commands.newExecution.mutateAsync(execution.case_id);
             if (created) {
               onSelectExecution(created);
             }

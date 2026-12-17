@@ -58,13 +58,12 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             host.next_prompt(&execution).await?;
             let active = host.capabilities(&execution)?;
             assert!(active.cancel && active.inspect);
-            assert!(!active.start && !active.rerun && !active.export);
-            assert!(host.rerun(&execution).await.is_err());
+            assert!(!active.start && !active.export);
             assert!(host.start_execution(&execution).await.is_err());
             host.cancel(&execution)?;
             cycle.wait().await?;
             let sealed = host.capabilities(&execution)?;
-            assert!(sealed.rerun && sealed.inspect && sealed.export);
+            assert!(sealed.inspect && sealed.export);
             assert!(!sealed.start && !sealed.cancel);
             assert!(host.start_execution(&execution).await.is_err());
             assert!(host.cancel(&execution).unwrap_err().to_string().to_lowercase().contains("cancel"));
@@ -89,9 +88,10 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             assert_eq!(reexported[0]["identifier"], execution);
             tester.shutdown().await?;
 
-            // Rerun Creates New Evidence and Preserves the Earlier Execution
+            // Running the Same Origin Again Creates New Evidence and Preserves the Earlier Execution
             let before = host.execution(&execution)?;
-            let cycle = host.rerun(&execution).await?;
+            let origin = before.execution.origin.clone().expect("plugin runs freeze their origin");
+            let cycle = host.start_cycle(vec![origin]).await?;
             assert_ne!(cycle.executions[0], execution);
             let prompt = host.next_prompt(&cycle.executions[0]).await?;
             super::support::answer(&host, &cycle.executions[0], prompt)?;

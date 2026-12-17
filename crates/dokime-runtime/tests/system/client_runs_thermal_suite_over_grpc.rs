@@ -497,7 +497,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 record_ids.push(record.record_id.clone());
                 let detail = client.executions.get(id.clone()).await?.execution.unwrap();
                 let controls = detail.controls.unwrap();
-                assert!(controls.can_rerun && controls.can_export && controls.can_inspect);
+                assert!(controls.can_export && controls.can_inspect);
                 assert!(!controls.can_start && !controls.can_cancel);
                 assert_eq!(detail.cycle_counts.unwrap().evaluated_count, 2);
             }

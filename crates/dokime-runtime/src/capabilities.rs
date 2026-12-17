@@ -35,7 +35,6 @@ use dokime_storage::{ExecutionCut, ExecutionState};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExecutionCapabilities {
     pub start: bool,
-    pub rerun: bool,
     pub cancel: bool,
     pub inspect: bool,
     pub export: bool,
@@ -57,7 +56,6 @@ impl ExecutionManager {
         Ok(ExecutionCapabilities {
             // Starting Also Refuses a Sealed or Sealing Cycle, Checked When the Start Is Admitted.
             start: can_start(&cut, active),
-            rerun: plugin_run && cut.state == ExecutionState::Sealed && !active,
             cancel: plugin_run && running,
             inspect: true,
             export: cut.state == ExecutionState::Sealed,

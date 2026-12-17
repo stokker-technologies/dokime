@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Archive, ArchiveRestore, Check, Ellipsis, LockKeyhole, Play, Plus, Repeat, RotateCcw, Settings2, Trash2 } from "lucide-svelte";
+  import { Archive, ArchiveRestore, Check, Ellipsis, LockKeyhole, Play, Plus, Repeat, Settings2, Trash2 } from "lucide-svelte";
   import { buttonVariants } from "../../components/ui/button-variants";
   import { cn } from "../../lib/utils";
   import { nodeMenuGroups, type NodeMenuItem } from "./cycle-workspace-model";
@@ -30,8 +30,8 @@
           return { Icon: Play, label: item, action: menu.onStart, title: menu.startRefusal };
         case "Delete Case":
           return { Icon: Trash2, label: item, action: menu.onDeleteCase, title: menu.deleteRefusal, destructive: true };
-        case "Re-Run":
-          return { Icon: RotateCcw, label: item, action: menu.onRerun, refusal: menu.rerunRefusal };
+        case "New Execution":
+          return { Icon: Plus, label: item, action: menu.onNewExecution, refusal: menu.newExecutionRefusal };
       }
     } else {
       switch (item) {

@@ -31,10 +31,10 @@ export type ExecutionMenu = {
   deleteRefusal?: string;
   /** `null` for a case that has not run, which has no execution to archive. */
   archive: ArchiveAction | null;
-  /** Re-Run the execution's case; `null` while the execution is not sealed. */
-  onRerun: (() => void) | null;
-  /** Why the runtime refuses the re-run, when it does. */
-  rerunRefusal?: string;
+  /** Adds a new execution of the case; `null` unless this is its newest execution and it has ended. */
+  onNewExecution: (() => void) | null;
+  /** Why a new execution is refused, when it is. */
+  newExecutionRefusal?: string;
   /** Opens the execution's Settings; `null` for a case that has not run. */
   onSettings: (() => void) | null;
 };

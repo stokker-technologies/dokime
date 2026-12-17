@@ -160,7 +160,7 @@
   <NodeActionCluster
     {commands}
     {focus}
-    menu={pluginAvailable === false ? { ...menu, onRerun: null, rerunRefusal: "Plugin Unavailable" } : menu}
+    menu={pluginAvailable === false ? { ...menu, onNewExecution: null, newExecutionRefusal: "Plugin Unavailable" } : menu}
     {primary}
     subject={reportSubject}
     reportSealed={execution?.sealed === true}

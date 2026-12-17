@@ -50,6 +50,9 @@
     isActiveExecutionStatus,
     isCycleArchivable,
     isTerminalExecutionStatus,
+    NEW_EXECUTION_REFUSAL,
+    NEW_EXECUTION_REPORT,
+    offersNewExecution,
     selectedCycleRow,
   } from "./cycle-workspace-model";
   import CycleEvidencePane from "./CycleEvidencePane.svelte";
@@ -224,16 +227,16 @@
             commands.archiveExecution.mutateAsync({ archived, executionId: execution.test_execution_id }),
           )
         : null,
-      onRerun: terminal
+      onNewExecution: offersNewExecution(row)
         ? () =>
-            run({ done: "New Attempt Ready to Start", failed: "Case Re-Run Failed" }, async () => {
-              const created = await commands.appendAttempt.mutateAsync(row.case.caseId);
+            run(NEW_EXECUTION_REPORT, async () => {
+              const created = await commands.newExecution.mutateAsync(row.case.caseId);
               if (created) {
                 selectExecution(created);
               }
             })
         : null,
-      rerunRefusal: phase === "active" ? undefined : "Only Active Cycles Accept New Attempts",
+      newExecutionRefusal: phase === "active" ? undefined : NEW_EXECUTION_REFUSAL,
       onSettings: execution
         ? () => {
             settingsOpen = true;
