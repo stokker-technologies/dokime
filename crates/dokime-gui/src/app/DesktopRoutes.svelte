@@ -314,7 +314,6 @@
     <LibrarySurface
       {session}
       {active}
-      label={presentation.brand.label}
       appendTo={optionalSearch(location, "appendTo")}
       {openCycle}
       {addCases}
