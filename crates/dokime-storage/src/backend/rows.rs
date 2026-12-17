@@ -464,10 +464,7 @@ fn append_columns(
     }
     let input = append.batch.data.as_record_batch();
     let count = input.num_rows();
-    if count == 0
-        || append.first.sequence == 0
-        || append.first.sequence.checked_add(count as u64 - 1) != Some(append.through.sequence)
-    {
+    if count == 0 || append.first.sequence == 0 || append.first.sequence.checked_add(count as u64 - 1) != Some(append.through.sequence) {
         return Err(conflict("Append Sample Columns: Preserve Its Complete Ordered Admission"));
     }
     let original =
