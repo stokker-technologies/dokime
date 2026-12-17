@@ -588,7 +588,6 @@ test("Live Artifact Tree", async () => {
     artifact_id: "f1399950-a652-422c-8e3b-59405391b2e4",
     label: "device.log",
     path: "artifacts/logs/sub/device.log",
-    content_kind: "text",
     stream_state: "streaming",
     size_bytes: 3,
   };

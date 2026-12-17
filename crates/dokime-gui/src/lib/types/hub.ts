@@ -127,7 +127,6 @@ export type ArtifactRecord = {
   href?: string | null;
   downloadHref?: string | null;
   media_type?: string | null;
-  content_kind?: "text" | "binary" | "media" | "unknown" | null;
   stream_state?: ArtifactLifecycle | null;
   description?: string | null;
   size_bytes?: number | null;

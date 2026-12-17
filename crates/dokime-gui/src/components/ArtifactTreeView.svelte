@@ -15,9 +15,20 @@
 </script>
 
 <script lang="ts">
-  import { Boxes, ChevronDown, ChevronRight, Download, FileAudio, FileText, FileVideo, Folder, FolderOpen, Image } from "lucide-svelte";
+  import {
+    Boxes,
+    ChevronDown,
+    ChevronRight,
+    Download,
+    ExternalLink,
+    FileAudio,
+    FileText,
+    FileVideo,
+    Folder,
+    FolderOpen,
+    Image,
+  } from "lucide-svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { isPreviewableTextArtifact } from "../lib/artifact-text";
   import { type ArtifactTreeFolder, buildArtifactTree, formatArtifactSize, isLocalFileHref } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
   import { isMediaArtifact } from "../lib/media";
@@ -171,7 +182,7 @@
       <span class="min-w-0 truncate">{artifact.fileName}</span>
       <span class="text-xs tabular-nums text-muted-foreground">{details}</span>
     {/snippet}
-    {#if actions && onPreview && isPreviewableTextArtifact(artifact)}
+    {#if actions && onPreview}
       <Button
         variant="plain"
         size="inline"
@@ -211,6 +222,20 @@
 
     {#if actions && canTransfer}
       <span class="flex items-center gap-1">
+        {#if onPreview}
+          <!-- Rows Open As Text; The Default App Stays One Click Away For Binary Files. -->
+          <Button
+            aria-label={fileOpenError ? `Retry Open ${label}` : `Open ${label} in Default App`}
+            class={downloadClass}
+            disabled={pending}
+            size="icon-sm"
+            title={fileOpenError ?? "Open in Default App"}
+            variant="ghost"
+            onclick={() => transfer("open", artifact)}
+          >
+            <ExternalLink size={14} />
+          </Button>
+        {/if}
         <Button
           aria-label={fileDownloadError ? `Retry Download ${label}` : `Download ${label}`}
           class={downloadClass}

@@ -63,7 +63,6 @@ export function mapArtifactMetadata(metadata: ArtifactMetadata, overrides?: Nati
     href: null,
     downloadHref: null,
     media_type: contentType ?? null,
-    content_kind: mapContentKind(contentType, filename),
     stream_state: mapArtifactState(metadata.state),
     description: overrides?.description ?? null,
     size_bytes: safeNumber(metadata.sizeBytes, "Artifact Metadata size"),
@@ -73,22 +72,6 @@ export function mapArtifactMetadata(metadata: ArtifactMetadata, overrides?: Nati
     created_at: timestampIso(metadata.createdAt) ?? nowIso(),
     scope: overrides?.scope ?? scope,
   };
-}
-
-/** How a viewer reads an artifact's bytes, from its content type and filename. */
-export function mapContentKind(contentType: string | undefined, filename: string): "text" | "binary" | "media" | "unknown" {
-  const normalized = contentType?.toLowerCase() ?? "";
-  if (
-    normalized.startsWith("text/") ||
-    ["application/json", "application/ndjson", "application/xml"].includes(normalized) ||
-    /\.(csv|jsonl?|log|md|toml|txt|xml|ya?ml)$/iu.test(filename)
-  ) {
-    return "text";
-  }
-  if (normalized.startsWith("image/") || normalized.startsWith("audio/") || normalized.startsWith("video/")) {
-    return "media";
-  }
-  return "binary";
 }
 
 /* === Private Functions === */
