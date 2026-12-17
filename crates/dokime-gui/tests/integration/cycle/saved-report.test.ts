@@ -22,6 +22,7 @@ import Metric from "@/components/Metric.svelte";
 import StatsSummaryTable from "@/plots/StatsSummaryTable.svelte";
 import { render } from "@testing-library/svelte";
 import DocumentLayoutFixture from "../document/DocumentLayoutFixture.svelte";
+import { openDocumentSections } from "../document/open-sections";
 import { type CompletedDocument, mapNativeDocument } from "@/lib/api/native-documents";
 import { NativeIntegerValue } from "@/lib/api/native-values";
 import { nativeValueToJson } from "@/lib/host/values";
@@ -311,9 +312,10 @@ test("Desktop and Report Summary Values Share Ungrouped Decimal Formatting", () 
   }
 });
 
-test("Plot Cards Without a Declared Span Stack One per Row", () => {
+test("Plot Cards Without a Declared Span Stack One per Row", async () => {
   const view = mapNativeDocument(thermalDocument(100));
   const { container: host } = render(DocumentLayoutFixture, { document: view });
+  await openDocumentSections(host);
   const span = (element: Element | null | undefined) =>
     ["base", "sm", "md", "lg", "xl"].map((size) => element?.getAttribute(`data-col-span-${size}`));
   const children = (sectionId: string) => [...(host.querySelector(`[data-section-id="${sectionId}"] > .document-grid`)?.children ?? [])];

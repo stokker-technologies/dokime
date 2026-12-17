@@ -83,6 +83,8 @@ export class ReportBrowser {
                   return false;
                 }
                 report.scrollIntoView({block:'start'});
+                // Plot Sections Start Closed; Open Them Before Looking for Plots.
+                report.querySelectorAll('[data-section-id] > header button[aria-expanded="false"]').forEach((toggle) => toggle.click());
                 const plot = report.querySelector('[data-plot-id]:has(.uplot canvas)');
                 if (!plot) return false;
                 const columns = [...plot.querySelectorAll('thead th')];

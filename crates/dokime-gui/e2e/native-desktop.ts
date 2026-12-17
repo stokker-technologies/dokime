@@ -181,6 +181,8 @@ async function execute() {
   );
   await until("Captured Plot Data in the Authored Document", () =>
     desktop.execute(`
+      // Plot Sections Start Closed; Open Them Before Looking for Plots.
+      document.querySelectorAll('[data-section-id] > header button[aria-expanded="false"]').forEach((toggle) => toggle.click());
       const plot = document.querySelector('[data-plot-viewport]');
       plot?.scrollIntoView({block: 'center'});
       return Boolean(plot?.querySelector('.plot-card canvas'));`),

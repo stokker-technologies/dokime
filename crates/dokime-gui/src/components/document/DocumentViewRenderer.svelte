@@ -66,7 +66,15 @@
   let toggled = $state<Record<string, boolean>>({});
 
   function isOpen(node: DocumentViewSectionNode): boolean {
-    return toggled[node.node_id] ?? !node.collapsed;
+    return toggled[node.node_id] ?? !startsClosed(node);
+  }
+
+  /** Sections the author closed, and every section holding plots: a plot draws and reads only once its section opens. */
+  function startsClosed(node: DocumentViewSectionNode): boolean {
+    return (
+      Boolean(node.collapsed) ||
+      node.children.some((child) => child.type === "card" && documentCardForPlacement(cardMap, child)?.kind === "plots")
+    );
   }
 
   function toggle(node: DocumentViewSectionNode): void {
@@ -87,7 +95,7 @@
       return null;
     }
     // A Flat Card Has No Header to Toggle, So a Section That Starts Closed Keeps Its Own.
-    return node.collapsed && cardChrome(card) === "flat" ? null : card;
+    return startsClosed(node) && cardChrome(card) === "flat" ? null : card;
   }
 </script>
 
