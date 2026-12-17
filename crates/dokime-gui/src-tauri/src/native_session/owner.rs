@@ -15,7 +15,7 @@
 
 // Standard Library Imports
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
 };
@@ -258,14 +258,24 @@ impl DesktopSession {
         })
     }
 
-    pub async fn reset_local_storage(&self, _confirmed: &Path, _root: StorageRoot) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
-        Err(reset_failure("Back Up and Reset is unavailable until the host can preserve installed plugins, settings, identity and secrets independently of the evidence schema. Preserve this root for backup and select a fresh one.".into()))
-    }
-
+    /// Stop the Owned Backend, Archive Its Storage Root, Empty It and Start It Again.
     pub async fn backup_and_reset_local_storage(
-        &self, _root: StorageRoot, _destination: PathBuf,
+        &self, root: StorageRoot, destination: PathBuf,
     ) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
-        Err(reset_failure("Back Up and Reset is unavailable until the host can preserve installed plugins, settings, identity and secrets independently of the evidence schema. Preserve this root for backup and select a fresh one.".into()))
+        // Only a Desktop That Owns a Local Backend Owns Its Storage Root.
+        self.backend().map_err(|_| DesktopSessionError::StorageReset {
+            reason: StorageResetReason::NotOwned,
+            message: "This desktop does not own a local backend".into(),
+        })?;
+        let revision = self.begin(false)?;
+        let owner = self.clone();
+        let result = tokio::spawn(async move { owner.recover(revision, root, destination).await })
+            .await
+            .map_err(|error| reset_failure(error.to_string()))?;
+        if let Err(error) = &result {
+            self.fail(revision, error);
+        }
+        result
     }
     pub async fn disconnect(&self) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
         self.stop(false).await
@@ -331,6 +341,48 @@ impl DesktopSession {
         })
         .await
         .map_err(|error| DesktopSessionError::Shutdown { message: error.to_string() })?
+    }
+    async fn recover(&self, revision: u64, root: StorageRoot, destination: PathBuf) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
+        let mut resources = self.0.transition.lock().await;
+        self.current(revision)?;
+
+        // Stop the Owned Host So Nothing Holds the Root
+        self.report_phase(revision, "stopping");
+        resources.shutdown(&self.0.abandon).await?;
+        self.current(revision)?;
+
+        // Archive, Then Empty the Root Off the Async Workers
+        let owner = self.clone();
+        let archive = tokio::task::spawn_blocking(move || {
+            owner.report_phase(revision, "archiving");
+            let archive = root.archive(&destination, |bytes| owner.report_archived(revision, bytes))?;
+            owner.current(revision)?;
+            owner.report_phase(revision, "deleting");
+            root.clear()?;
+            Ok::<_, DesktopSessionError>(archive)
+        })
+        .await
+        .map_err(|error| reset_failure(error.to_string()))??;
+        let archive = archive.display().to_string();
+        {
+            let mut state = self.0.state.lock().expect("desktop owner poisoned");
+            if state.revision == revision {
+                state.archive = Some(archive.clone());
+                self.publish_status(&mut state);
+            }
+        }
+
+        // Start on the Empty Root; a Failure Still Names the Saved Archive
+        self.establish(revision, BackendSelection::OwnedLocal, &mut resources)
+            .await
+            .map_err(|error| DesktopSessionError::Archived { archive, error: Box::new(error) })
+    }
+    fn report_archived(&self, revision: u64, bytes: u64) {
+        let mut state = self.0.state.lock().expect("desktop owner poisoned");
+        if state.revision == revision {
+            state.archived = Some(bytes);
+            self.publish_status(&mut state);
+        }
     }
     async fn select_owned(&self, revision: u64, selection: BackendSelection) -> Result<DesktopSessionSnapshot, DesktopSessionError> {
         let mut resources = self.0.transition.lock().await;

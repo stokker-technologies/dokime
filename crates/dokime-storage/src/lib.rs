@@ -11,7 +11,6 @@
 
 /* === Modules === */
 
-mod administration;
 mod attached;
 mod backend;
 mod client_reads;
@@ -19,6 +18,7 @@ mod content;
 mod content_name;
 mod cycles;
 mod document_values;
+pub mod earlier;
 mod error;
 mod evidence_positions;
 mod execution;
@@ -39,6 +39,7 @@ mod records;
 mod report;
 mod resource_values;
 mod scalar;
+pub mod settings;
 mod store;
 mod stream_windows;
 mod telemetry;
@@ -59,7 +60,7 @@ pub use plot_selection::{PlotGroup, PlotSelection};
 pub use query::{ExecutionCut, StatisticsRead};
 pub use report::Report;
 pub use resource_values::ResourceValue;
-pub use store::{ReadCancellation, Store, Tally};
+pub use store::{DATABASE, EVIDENCE, HOST_ENTRIES, IDENTITY, LEASE, LOGS, PLUGINS, ReadCancellation, Store, Tally};
 pub use stream_windows::{NumericBin, NumericWindow, SampleWindow};
 pub use telemetry::{
     BatchSelection,

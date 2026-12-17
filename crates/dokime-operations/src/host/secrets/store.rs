@@ -43,6 +43,7 @@ use dokime_protocol::host::SecretsImportRequest;
 use dokime_protocol::host::SecretsSetRequest;
 use dokime_protocol::model::Metadata as ProtocolMetadata;
 use dokime_storage::Store;
+use dokime_storage::settings::Settings;
 
 /* === Constants === */
 
@@ -58,32 +59,28 @@ const DOCUMENT_BYTES: usize = 524288;
 
 /* === Structs === */
 
-#[derive(Clone, PartialEq, Message)]
+/// The Secret Names and Their Protected Slots, Saved in `settings.toml`; Values Stay in the Credential Store.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Catalog {
-    #[prost(uint64, tag = "1")]
     generation: u64,
-
-    #[prost(string, tag = "3")]
     host_id: String,
-
-    #[prost(message, repeated, tag = "2")]
     entries: Vec<Slot>,
 }
 
-#[derive(Clone, PartialEq, Message)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Slot {
-    #[prost(message, optional, tag = "1")]
+    #[serde(with = "dokime_storage::settings::message::option")]
     metadata: Option<ProtocolMetadata>,
-
-    #[prost(string, tag = "2")]
     slot: String,
 }
 
-#[derive(Clone, PartialEq, Message)]
+/// Protected Slots Written but Not Yet Published or Removed, So Cleanup Finds Them After a Crash.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct KeySlots {
-    #[prost(string, tag = "1")]
     host_id: String,
-    #[prost(string, repeated, tag = "2")]
     slots: Vec<String>,
 }
 
@@ -136,11 +133,11 @@ pub(crate) enum Reply {
 
 /* === Public Functions === */
 
-pub fn remove_root_secrets(store: &Store, namespace: &CredentialNamespace) -> Result<()> {
-    let catalog: Catalog = store.administration("secrets")?.unwrap_or_default();
-    let journal: KeySlots = store.administration("secret-key-slots")?.unwrap_or_default();
+pub fn remove_root_secrets(settings: &Settings, identity: &str, namespace: &CredentialNamespace) -> Result<()> {
+    let catalog: Catalog = settings.get("secrets")?.unwrap_or_default();
+    let journal: KeySlots = settings.get("secret-key-slots")?.unwrap_or_default();
     // A Copied Root Names Another Root's Credentials; Never Delete Those.
-    if [&catalog.host_id, &journal.host_id].into_iter().any(|host| !host.is_empty() && host != store.identity()) {
+    if [&catalog.host_id, &journal.host_id].into_iter().any(|host| !host.is_empty() && host != identity) {
         return Err(Error::Precondition(
             "Remove Root Secrets: The Root's Secret Catalog Belongs to Another Backend; Remove Credentials From the Original Root".into(),
         ));
@@ -158,13 +155,13 @@ pub fn remove_root_secrets(store: &Store, namespace: &CredentialNamespace) -> Re
             Err(_) => return Err(unavailable()),
         }
     }
-    store.delete_administration("secret-key-slots")?;
-    store.delete_administration("secrets")?;
+    settings.delete("secret-key-slots")?;
+    settings.delete("secrets")?;
     Ok(())
 }
 
 pub fn register_redactions(context: &Context) -> Result<()> {
-    let catalog: Catalog = context.host.store().administration("secrets")?.unwrap_or_default();
+    let catalog: Catalog = context.host.store().host_settings().get("secrets")?.unwrap_or_default();
     for slot in &catalog.entries {
         if let Some(metadata) = &slot.metadata {
             lookup(context, &catalog, &metadata.identifier)?;
@@ -192,12 +189,12 @@ pub(crate) async fn perform(context: &Context, action: Action) -> Result<Reply> 
 
 /// The Catalog Generation a Write Must Name; Plugins, Which Never See Revisions, Write Against the Current One.
 pub(crate) fn generation(store: &Store) -> Result<Vec<u8>> {
-    let catalog: Catalog = store.administration("secrets")?.unwrap_or_default();
+    let catalog: Catalog = store.host_settings().get("secrets")?.unwrap_or_default();
     Ok(catalog.generation.to_be_bytes().to_vec())
 }
 
 pub(crate) fn availability(store: &Store, identifier: &str) -> Result<bool> {
-    let catalog: Catalog = store.administration("secrets")?.unwrap_or_default();
+    let catalog: Catalog = store.host_settings().get("secrets")?.unwrap_or_default();
     Ok(catalog.entries.iter().any(|slot| slot.metadata.as_ref().is_some_and(|metadata| metadata.identifier == identifier)))
 }
 
@@ -265,7 +262,7 @@ fn lookup(context: &Context, catalog: &Catalog, id: &str) -> Result<Zeroizing<St
     Ok(result)
 }
 fn snapshot(context: &Context, catalog: &Catalog, cleanup_pending: bool, plugins: &[PluginEntry]) -> Result<SecretSnapshot> {
-    let journal: KeySlots = context.host.store().administration("secret-key-slots")?.unwrap_or_default();
+    let journal: KeySlots = context.host.store().host_settings().get("secret-key-slots")?.unwrap_or_default();
     let cleanup_pending = cleanup_pending || journal.slots.iter().any(|slot| !catalog.entries.iter().any(|entry| &entry.slot == slot));
     let mut uses: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for plugin in plugins {
@@ -339,7 +336,7 @@ fn decode(data: &[u8]) -> Result<Document> {
 }
 fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Reply> {
     let store = context.host.store();
-    let saved: Option<Catalog> = store.administration("secrets")?;
+    let saved: Option<Catalog> = store.host_settings().get("secrets")?;
     let previous = saved.clone().unwrap_or_default();
     let (changes, removed, generation) = match action {
         Action::List => return Ok(Reply::Snapshot(snapshot(context, &previous, false, plugins)?)),
@@ -537,7 +534,7 @@ fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Rep
     next.generation =
         previous.generation.checked_add(1).ok_or_else(|| invalid("Back Up Secret Storage Before Resetting an Exhausted Generation"))?;
     // Own Every Native Slot Durably Before Writing Any Protected Value.
-    let mut journal: KeySlots = store.administration("secret-key-slots")?.unwrap_or_default();
+    let mut journal: KeySlots = store.host_settings().get("secret-key-slots")?.unwrap_or_default();
     if (!journal.host_id.is_empty() && journal.host_id != next.host_id)
         || (!previous.host_id.is_empty() && previous.host_id != next.host_id)
     {
@@ -548,7 +545,7 @@ fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Rep
     journal.slots.extend(staged.iter().map(|(slot, _)| slot.clone()));
     journal.slots.sort();
     journal.slots.dedup();
-    store.save_administration("secret-key-slots", &journal)?;
+    store.host_settings().save("secret-key-slots", &journal)?;
     for (slot, secret) in &staged {
         let written = entry(context, slot)?.set_password(secret);
         let confirmed = written.is_ok()
@@ -561,7 +558,7 @@ fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Rep
         }
     }
     // Catalog Publication Follows Secure Writes; Uncertain Commits Retain the Secure Values.
-    if !store.compare_administration("secrets", saved.as_ref(), &next)? {
+    if !store.host_settings().compare("secrets", saved.as_ref(), &next)? {
         for (slot, _) in &staged {
             let _ = entry(context, slot)?.delete_credential();
         }
@@ -581,7 +578,7 @@ fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Rep
         cleanup_pending = true;
         true
     });
-    if let Err(error) = store.save_administration("secret-key-slots", &journal) {
+    if let Err(error) = store.host_settings().save("secret-key-slots", &journal) {
         cleanup_pending = true;
         tracing::warn!(%error, "Record Secret Credential Cleanup: Retained Its Earlier Write Intents");
     }
@@ -594,7 +591,7 @@ fn run(context: &Context, action: Action, plugins: &[PluginEntry]) -> Result<Rep
 mod tests {
     use super::{Catalog, CredentialNamespace, KeySlots, Slot, remove_root_secrets};
     use crate::Error;
-    use dokime_storage::Store;
+    use dokime_storage::settings::Settings;
 
     /// Refusals Never Reach the Native Store; a Process-Unique Namespace Still Keeps the Tests Off Real Entries.
     fn namespace() -> CredentialNamespace {
@@ -605,25 +602,26 @@ mod tests {
     fn a_copied_root_never_removes_the_original_roots_credentials() {
         // A Copy Without Its Identity File Opens Under a New Backend Identity.
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path()).unwrap();
+        let settings = Settings::open(root.path()).unwrap();
+        let identity = "00000000-0000-7000-8000-000000000002";
         let catalog = Catalog {
             generation: 1,
             host_id: "00000000-0000-7000-8000-000000000001".into(),
             entries: vec![Slot { metadata: None, slot: "slot".into() }],
         };
-        store.save_administration("secrets", &catalog).unwrap();
-        let refused = remove_root_secrets(&store, &namespace()).unwrap_err();
+        settings.save("secrets", &catalog).unwrap();
+        let refused = remove_root_secrets(&settings, identity, &namespace()).unwrap_err();
         assert!(matches!(refused, Error::Precondition(_)), "{refused}");
-        assert_eq!(store.administration::<Catalog>("secrets").unwrap(), Some(catalog));
+        assert_eq!(settings.get::<Catalog>("secrets").unwrap(), Some(catalog));
 
         // A Journal From Another Backend Is Refused Even Without Catalog Entries.
-        store.delete_administration("secrets").unwrap();
+        settings.delete("secrets").unwrap();
         let journal = KeySlots {
             host_id: "00000000-0000-7000-8000-000000000001".into(),
             slots: vec!["slot".into()],
         };
-        store.save_administration("secret-key-slots", &journal).unwrap();
-        assert!(matches!(remove_root_secrets(&store, &namespace()), Err(Error::Precondition(_))));
-        assert_eq!(store.administration::<KeySlots>("secret-key-slots").unwrap(), Some(journal));
+        settings.save("secret-key-slots", &journal).unwrap();
+        assert!(matches!(remove_root_secrets(&settings, identity, &namespace()), Err(Error::Precondition(_))));
+        assert_eq!(settings.get::<KeySlots>("secret-key-slots").unwrap(), Some(journal));
     }
 }

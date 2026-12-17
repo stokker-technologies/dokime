@@ -157,7 +157,8 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let saved = client.plugins.get("thermal").await?.entry.unwrap();
             eprintln!("Plugin Registration: Await Retained Entry Offline");
             let saved = support::plugin_state(&client.plugins, saved, PluginState::Offline).await?;
-            assert_eq!(saved.description, readded.description);
+            // settings.toml keeps the address only; the description returns once the plugin reconnects.
+            assert_eq!(saved.placement, readded.placement);
 
             // Starting the Plugin Again Reuses Its Entry at Its New Address and Brings It Back Online
             eprintln!("Plugin Registration: Starting the Plugin Again Reuses Its Entry at Its New Address and Brings It Back Online");

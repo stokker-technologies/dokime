@@ -159,11 +159,14 @@ impl StorageRoot {
         Ok(destination)
     }
 
+    /// Delete the Evidence, Keeping What Outlives It: Identity, Settings, Plugins and Logs.
+    ///
+    /// Anything else at the root, such as an older layout's database beside `backend-id`, is evidence too.
     pub fn clear(&self) -> Result<(), Error> {
         // Prove No Backend Holds the Store
         let lease = self.lease("resetting")?;
 
-        // Delete the Contents
+        // Delete the Evidence
         let entries = match std::fs::read_dir(&self.data) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -171,7 +174,7 @@ impl StorageRoot {
         };
         for entry in entries {
             let entry = entry.map_err(|error| failure(&self.data, &error))?;
-            if entry.file_name() == LEASE {
+            if entry.file_name() == LEASE || dokime_runtime::layout::KEPT.iter().any(|kept| entry.file_name() == *kept) {
                 continue;
             }
             // The entry's own type: a link is removed, never followed.

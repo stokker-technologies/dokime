@@ -141,7 +141,7 @@ async fn snapshot_reads_stay_live_while_the_writer_waits_on_the_database() -> St
     backend.create_session().await?;
     let at = backend.get_saved_position().await?;
     let snapshot = backend.create_snapshot(&at).await?;
-    let other = rusqlite::Connection::open(root.path().join("storage.sqlite3"))?;
+    let other = rusqlite::Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     other.execute_batch("BEGIN IMMEDIATE")?;
 
     // A Backend Write Now Waits for the Lock While Holding the Writer; Snapshot Reads Must Not Queue Behind It.
@@ -702,7 +702,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     }
     storage.append_samples(mixed).await?;
     storage.flush().await?;
-    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+    let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let deleted_chunks = {
         let mut query = connection.prepare(
             "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream
@@ -808,7 +808,7 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
 
     let settings = storage.settings().clone();
     storage.close().await?;
-    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+    let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let chunks: i64 = connection.query_row("SELECT count(*) FROM storage_file_chunks WHERE id='scoped-file'", [], |row| row.get(0))?;
     assert_eq!(chunks, 0);
     assert!(!deleted_chunks.is_empty());
@@ -1097,15 +1097,15 @@ async fn superseded_backend_roots_are_refused_without_changing_their_values() ->
     let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
     backends.primary.create_session().await?;
     backends.primary.delete_session().await?;
-    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+    let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let prior = vec![1u8, 2, 3, 4];
     connection.execute("UPDATE storage_meta SET value=?1 WHERE name='format'", ["dokime.scoped-objects.v1"])?;
     connection.execute("INSERT INTO storage_meta VALUES('preserved',?1)", [&prior])?;
     assert!(Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default()).is_err());
     drop(store);
-    let database = fs::read(root.path().join("storage.sqlite3"))?;
+    let database = fs::read(root.path().join("evidence/storage.sqlite3"))?;
     assert!(matches!(Store::open(root.path()), Err(dokime_storage::Error::Incompatible(_))));
-    assert_eq!(fs::read(root.path().join("storage.sqlite3"))?, database);
+    assert_eq!(fs::read(root.path().join("evidence/storage.sqlite3"))?, database);
     let saved: Vec<u8> = connection.query_row("SELECT value FROM storage_meta WHERE name='preserved'", [], |row| row.get(0))?;
     assert_eq!(saved, prior);
     Ok(())
@@ -1157,6 +1157,7 @@ async fn object_identities_stay_unique_when_their_scope_changes() -> StoryResult
         let retained = backend.retain_snapshot(&snapshot, Some(&scope)).await?;
         let image = backend.open_retained_snapshot(&retained).await?;
         let selected = ObjectSelection {
+            any_revision: false,
             schema: Some(schema.key.clone()),
             key: None,
             versions: ObjectVersions::Revisions,
@@ -1329,7 +1330,7 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     backend.append_samples(StorageBatch::new(more.clone())).await?;
     expected.extend(more);
     let streams = || -> StoryResult<Vec<std::path::PathBuf>> {
-        let mut files = fs::read_dir(root.path().join("telemetry"))?
+        let mut files = fs::read_dir(root.path().join("evidence/telemetry"))?
             .map(|entry| Ok(entry?.path()))
             .filter(|path| {
                 path.as_ref().is_ok_and(|path: &std::path::PathBuf| path.file_name().unwrap().to_string_lossy().starts_with("stream-"))
@@ -1340,7 +1341,7 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     };
     let files = streams()?;
     assert_eq!(files.len(), 1);
-    let connection = Connection::open(root.path().join("storage.sqlite3"))?;
+    let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let (chunks, end): (i64, i64) =
         connection.query_row("SELECT (SELECT COUNT(*) FROM arrow_chunks),(SELECT end FROM storage_stream_files)", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
@@ -1391,6 +1392,7 @@ async fn record_page_progress() -> StoryResult {
     let at = backend.append_records(StorageBatch::new(expected.clone())).await?;
     let snapshot = backend.create_snapshot(&at).await?;
     let selection = RecordSelection {
+        any_revision: false,
         schema: schema.key,
         scope: Some(Identifier::new("execution")?),
         item: None,
@@ -1500,7 +1502,7 @@ async fn recovery_compaction_bounds_snapshots_and_entries_and_restores_the_same_
     let saved = backends.primary.get_saved_position().await?;
     backends.state.create_recovery_session().await?;
     backends.state.compact_recovery().await?;
-    let database = Connection::open(root.path().join("storage.sqlite3"))?;
+    let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let mut expected = 0_u64;
     for cycle in 0..16_u64 {
         // Snapshot the Prefix, Leaving One Durable Entry Beyond Its Frontier.
@@ -1618,7 +1620,7 @@ async fn native_writes_wait_for_an_evidence_commit_in_the_shared_database() -> S
     backends.primary.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
 
     // Another Writer Holds the Database's Write Lock; the Native Append Waits for Its Commit Instead of Failing as Busy.
-    let writer = Connection::open(root.path().join("storage.sqlite3"))?;
+    let writer = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     writer.execute_batch("BEGIN IMMEDIATE; INSERT INTO administration VALUES('held', X'00');")?;
     let release = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(300));
@@ -1648,7 +1650,7 @@ async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResu
     backends.primary.create_session().await?;
     let schema = schema(backends.primary.get_history())?;
     backends.primary.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
-    let catalog = Connection::open(root.path().join("storage.sqlite3"))?;
+    let catalog = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     catalog.execute_batch(
         "CREATE TRIGGER reject_arrow BEFORE INSERT ON arrow_chunks BEGIN SELECT RAISE(ABORT,'injected commit failure'); END;",
     )?;
@@ -1672,7 +1674,8 @@ async fn failed_native_catalog_commit_does_not_publish_arrow_rows() -> StoryResu
     assert_eq!(reopened.primary.list_samples(&snapshot, &selection(&schema.key, "first")?, page).await?, expected);
     // The Refused Write Left Nothing Behind: One Chunk, Kept in the Catalog, and No Arrow File.
     let chunks: i64 =
-        Connection::open(root.path().join("storage.sqlite3"))?.query_row("SELECT count(*) FROM arrow_chunks", [], |row| row.get(0))?;
+        Connection::open(root.path().join("evidence/storage.sqlite3"))?
+            .query_row("SELECT count(*) FROM arrow_chunks", [], |row| row.get(0))?;
     assert_eq!(chunks, 1);
     assert!(!root.path().join("storage.arrow").exists());
     reopened.primary.delete_snapshot(&snapshot).await?;

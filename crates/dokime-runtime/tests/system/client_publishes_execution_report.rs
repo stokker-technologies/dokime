@@ -248,7 +248,7 @@ fn client_publishes_execution_report() -> Result<(), Box<dyn Error>> {
 
 /// Count an Execution's Published Reports Retained in Native Storage.
 fn published(root: &std::path::Path, execution: &str) -> Result<i64, Box<dyn Error>> {
-    let database = rusqlite::Connection::open(root.join("storage.sqlite3"))?;
+    let database = rusqlite::Connection::open(root.join("evidence/storage.sqlite3"))?;
     Ok(database.query_row(
         "SELECT COUNT(DISTINCT item) FROM storage_rows WHERE kind=1 AND item LIKE ?1",
         [format!("published-report/{execution}/%")],

@@ -24,6 +24,15 @@ pub mod process;
 mod prompts;
 mod run_control;
 pub mod services;
+
+/// What a Host Root Holds: Identity, Settings, Plugins and Logs That Outlive the Evidence Folder.
+pub mod layout {
+    pub use dokime_storage::settings::FILE as SETTINGS;
+    pub use dokime_storage::{DATABASE, EVIDENCE, IDENTITY, LOGS, PLUGINS};
+
+    /// Everything a Storage Reset Keeps; the Rest of the Root Is Evidence.
+    pub const KEPT: [&str; 4] = [IDENTITY, SETTINGS, PLUGINS, LOGS];
+}
 mod streams;
 
 /* === Re-Exports === */

@@ -54,6 +54,18 @@ struct SnapshotHeader {
 /* === Traits === */
 
 /* === Implementations === */
+impl harmos_storage::StorageLayout for RecoveryBackend {
+    fn format(&self) -> harmos_storage::StorageFormat {
+        crate::backend::layout_format("dokime.storage.recovery")
+    }
+    fn open_outcome(&self) -> harmos_storage::OpenOutcome {
+        harmos_storage::OpenOutcome::Current
+    }
+    fn layout_fingerprint(&self) -> harmos_storage::StorageFuture<'_, harmos_storage::LayoutFingerprint> {
+        self.0.layout_fingerprint()
+    }
+}
+
 impl StateBackend for RecoveryBackend {
     fn get_history(&self) -> &StoreHistory {
         &self.0.history

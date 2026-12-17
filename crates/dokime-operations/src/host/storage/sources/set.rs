@@ -19,14 +19,11 @@
 use std::collections::BTreeSet;
 
 // Third Party Imports
-use prost::Message;
 
 // Local Imports
 use crate::{Error, Result, host::Context};
 use dokime_protocol::host::storage::SourcesSetRequest;
 use dokime_protocol::host::storage::SourcesSetResponse;
-use dokime_protocol::host::storage::StorageSources;
-use dokime_storage::persisted::Scope;
 
 /* === Constants === */
 
@@ -53,19 +50,12 @@ pub async fn handle(context: &Context, request: SourcesSetRequest) -> Result<Sou
         if value.sources.iter().any(|source| source.identifier.is_empty() || !identifiers.insert(&source.identifier)) {
             return Err(Error::Invalid("Set Storage Sources: Supply Unique Identifiers".into()));
         }
-        let (snapshot, receipt) = crate::host::storage::administration::replace(
-            context,
-            "storage-sources",
-            Scope::Root(&context.host.identity().backend_id).identifier()?,
-            request.expected_revision,
-            &request.request_id,
-            value.encode_to_vec(),
-        )
-        .await?;
+        let (value, revision, receipt) =
+            crate::host::settings::saved::replace(context, super::KEY, &request.expected_revision, value.clone(), &request.request_id)?;
         context.host.signal_change();
         Ok(SourcesSetResponse {
-            value: Some(StorageSources::decode(snapshot.payload.as_slice())?),
-            revision: snapshot.revision,
+            value: Some(value),
+            revision,
             receipt: Some(receipt),
         })
     })

@@ -11,7 +11,9 @@
 
 /* === Modules === */
 
+mod earlier;
 mod installation;
+pub(crate) mod plugin_folder;
 
 /* === Re-Exports === */
 
@@ -56,7 +58,7 @@ use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_operations::host::plugins::pages;
 use dokime_operations::host::settings;
-use dokime_operations::host::{cycles, executions};
+use dokime_operations::host::{PluginEdit, PluginSource, cycles, executions};
 use dokime_packaging::bundle;
 use dokime_protocol::host::backend::SyncStatus;
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, NoteWritable, NotesCreateRequest, OperatorNote};
@@ -101,6 +103,8 @@ pub struct HostSettings {
 
 #[derive(Clone)]
 pub struct Host {
+    /// The Host Root: Identity, `settings.toml`, the Plugins Folder and the Evidence Folder.
+    pub(crate) root: PathBuf,
     pub(crate) store: Store,
     pub(crate) settings: HostSettings,
     pub(crate) plugins: Arc<Mutex<HashMap<String, PluginEntry>>>,
@@ -108,7 +112,7 @@ pub struct Host {
     pub(crate) executions: ExecutionManager,
     pub(crate) prompts: Arc<PromptManager>,
     changed: Sender<u64>,
-    root_lease: RootLease,
+    pub(crate) root_lease: RootLease,
     pub(crate) assembly: Option<Arc<Assembly>>,
 }
 
@@ -124,7 +128,7 @@ impl Host {
         process::own_descendants()?;
         let mut host = Self::open_store(root, settings)?;
         host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root, &operations)).await?));
-        host.reconcile_installation_plugins().await;
+        host.start_plugin_folders().await;
         Ok(host)
     }
     fn open_store(root: &Path, settings: HostSettings) -> Result<Self> {
@@ -133,14 +137,20 @@ impl Host {
         }
         let root_error = |source| Error::RootIo { path: root.to_path_buf(), source };
         fs::create_dir_all(root).map_err(root_error)?;
-        let lease =
-            OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join("local.lock")).map_err(root_error)?;
+        let lease = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(root.join(dokime_storage::LEASE))
+            .map_err(root_error)?;
         match lease.try_lock() {
             Ok(()) => (),
             Err(fs::TryLockError::WouldBlock) => return Err(Error::OccupiedRoot(root.to_path_buf())),
             Err(fs::TryLockError::Error(error)) => return Err(root_error(error)),
         }
         let root_lease: RootLease = Arc::new(Mutex::new(Some(lease)));
+        earlier::adopt(root)?;
         let store = Store::open_with(root, settings.storage)?;
         content::validate_store(&store)?;
         let changed = watch::channel(0).0;
@@ -148,6 +158,7 @@ impl Host {
         let prompts = Arc::new(PromptManager::new(store.clone(), settings.clock.clone(), changed.clone()));
         let executions = ExecutionManager::new(store.clone(), settings.clone(), prompts.clone(), changed.clone(), root_lease.clone())?;
         Ok(Self {
+            root: root.to_owned(),
             store,
             settings,
             plugins,
@@ -250,12 +261,21 @@ impl Host {
             .operations
             .call_protobuf::<Create>(PluginsCreateRequest {
                 name: name.clone(),
-                placement: Some(placement),
+                placement: Some(placement.clone()),
                 value: Some(PluginValue { enabled: true }),
                 request_id: Uuid::now_v7().to_string(),
                 origin,
             })
             .await?;
+        // A Remote Entry Returns After a Restart From Its Saved Address; Development Executables Are Not Kept.
+        if let Some(plugin_placement::Kind::Remote(remote)) = placement.kind {
+            let source = PluginSource::Remote(remote.url);
+            self.record_plugin(PluginEdit::Placed {
+                name: name.clone(),
+                source,
+                enabled: true,
+            })?;
+        }
         self.await_plugin_ready(&name).await?;
         Ok(name)
     }
@@ -643,17 +663,23 @@ impl Host {
                 result = Err(dokime_storage::Error::from(source).into());
             }
         }
-        // Release the Root Once Owned Work Has Settled, Whatever Handles Remain. Unlock Before Closing: the
-        // System Releases a Lock Left on a Closed Handle Only Eventually, So the Next Owner Could Find It Held.
-        if let Some(lease) = lock(&self.root_lease)?.take()
-            && let Err(source) = lease.unlock()
-        {
-            result = Err(Error::Invalid(format!("Release the Root Lease: {source}")));
+        // Release the Root Once Owned Work Has Settled, Whatever Handles Remain.
+        if let Err(error) = release_root(&self.root_lease) {
+            result = Err(error);
         }
         result
     }
 }
 /* === Public Functions === */
+
+/// Release the Root Lease Now, Whatever Handles Remain. Unlock Before Closing: the System Releases a Lock
+/// Left on a Closed Handle Only Eventually, So the Next Owner Could Find It Held.
+pub(crate) fn release_root(lease: &RootLease) -> Result<()> {
+    if let Some(lease) = lock(lease)?.take() {
+        lease.unlock().map_err(|source| Error::Invalid(format!("Release the Root Lease: {source}")))?;
+    }
+    Ok(())
+}
 
 /* === Private Functions === */
 

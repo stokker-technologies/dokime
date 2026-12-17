@@ -7,7 +7,7 @@
  * ***
  */
 
-/* Visibility of the Disabled Development Recovery Control. */
+/* Visibility of the Local Storage Back Up and Reset. */
 
 /* === Local Imports === */
 
@@ -16,8 +16,6 @@ import type { BackendOwnership } from "@/lib/desktop/session";
 /* === Types === */
 
 export type StorageResetContext = {
-  /** Whether the frontend is served by the development server. */
-  development: boolean;
   /** Whether this window runs inside the desktop shell. */
   desktop: boolean;
   ownership: BackendOwnership | null | undefined;
@@ -27,13 +25,7 @@ export type StorageResetContext = {
 
 /* === Public Functions === */
 
-/** Whether the Development card offers the reset at all. */
+/** Whether Settings offers the Back Up and Reset at all. */
 export function storageResetAvailable(context: StorageResetContext): boolean {
-  return (
-    context.development &&
-    context.desktop &&
-    context.ownership === "owned_local" &&
-    typeof context.directory === "string" &&
-    context.directory.length > 0
-  );
+  return context.desktop && context.ownership === "owned_local" && typeof context.directory === "string" && context.directory.length > 0;
 }

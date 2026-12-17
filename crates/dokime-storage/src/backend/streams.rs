@@ -34,7 +34,7 @@ use harmos_storage::{Error, Result};
 /* === Constants === */
 
 /// Stream Files Live Beside the Database, With the Store's Telemetry.
-const DIRECTORY: &str = "telemetry";
+pub(crate) const DIRECTORY: &str = "telemetry";
 
 /* === Macros === */
 

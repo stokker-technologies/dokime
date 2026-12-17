@@ -597,9 +597,8 @@ fn library_trace_snapshot_watch_and_verified_diagnostics() -> Result<(), Box<dyn
 fn failed_story_cleanup() {
     #[derive(Debug)]
     struct StoryFailure;
-    #[derive(Clone, PartialEq, prost::Message)]
+    #[derive(serde::Deserialize)]
     struct AccessPointer {
-        #[prost(string, tag = "5")]
         key_slot: String,
     }
     let path = Arc::new(Mutex::new(PathBuf::new()));
@@ -616,7 +615,7 @@ fn failed_story_cleanup() {
             );
             owner.select(dokime_gui::native_session::BackendSelection::OwnedLocal).await.unwrap();
             let store = dokime_storage::Store::open(root.path()).unwrap();
-            let pointer: AccessPointer = store.administration("access").unwrap().unwrap();
+            let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
             let name = format!("{}:{}", store.identity(), pointer.key_slot);
             assert!(
                 !credentials::Entry::new(&dokime_gui::test_support::credentials().service("access"), &name)

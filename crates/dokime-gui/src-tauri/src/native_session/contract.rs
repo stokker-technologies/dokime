@@ -90,7 +90,6 @@ pub enum DesktopSessionError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StorageResetReason {
-    DevelopmentOnly,
     NotOwned,
     BackendRunning,
     OutsideRoot,

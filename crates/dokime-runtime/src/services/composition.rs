@@ -32,7 +32,7 @@ use harmos_runtime::config::ManagedStorageSettings;
 use harmos_runtime::operations;
 use harmos_runtime::operations::Lane;
 use harmos_runtime::plugin::grpc::{IntervalLag, PlacementSettings};
-use harmos_runtime::plugin::manager::{self, Manager, PluginManagerSettings, PluginStateSettings};
+use harmos_runtime::plugin::manager::{Manager, PluginManagerSettings, PluginStateSettings};
 use harmos_runtime::state::Never;
 use harmos_runtime::storage::Cursor;
 use harmos_runtime::storage::{
@@ -52,6 +52,9 @@ use dokime_operations::native::Binding;
 use dokime_storage::{Backend, BackendLease, persisted};
 
 /* === Constants === */
+
+/// Full-Size Messages the Host Prepares at Once Before a Response Waits.
+const PREPARED_MESSAGES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 
 const PAIRING_LABEL_BYTES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
 
@@ -113,7 +116,7 @@ pub(super) async fn launch(
     // Storage Paces Its Flushes and Bounds Its Backend Calls on Wall Time, So a Held or Jumping Scheduler Clock Never
     // Strands a Queued Write or Expires a Call in Flight.
     let paced = clock::Clock::real_at(crate::clock::date(source.now_ns()));
-    let catalog = manager::catalog().extend(persisted::catalog());
+    let catalog = persisted::catalog();
     let (backends, lease) = Backend::open_with_execution(store, catalog.clone(), paced.clone())?;
     let storage = StorageManager::with_catalog(
         catalog,
@@ -153,7 +156,7 @@ pub(super) async fn launch(
         PluginManagerSettings {
             namespace: store.identity().to_owned(),
             state: PluginStateSettings { max_bytes: bytes },
-            directory: root.canonicalize()?.join("plugins"),
+            directory: root.canonicalize()?.join(crate::host::plugin_folder::FOLDER).join(crate::host::plugin_folder::UNPACKED),
             target: dokime_packaging::bundle::native_target().into(),
             placement: PlacementSettings {
                 reconnect_delay: placement.reconnect_delay,
@@ -165,7 +168,6 @@ pub(super) async fn launch(
             bundle: Default::default(),
             entries: capacity,
             create_receipts: capacity,
-            registry_bytes: bytes,
             command_capacity: capacity,
             retained_cuts: capacity,
             watch_capacity: capacity,
@@ -202,7 +204,8 @@ pub(super) async fn launch(
             .plugins(plugins.clone())
             .grpc_plugin_settings(plugin_settings(placement));
         setup.settings().operation_settings(operations::Settings {
-            preparation_bytes: Some(bytes),
+            // Responses Prepare Concurrently; One Full-Size Message Must Never Need the Whole Budget.
+            preparation_bytes: Some(bytes.saturating_mul(PREPARED_MESSAGES)),
             ..Default::default()
         });
         setup.catalog(harmos_operations::host_catalog(), Lane::default());
