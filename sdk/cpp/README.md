@@ -79,19 +79,16 @@ public:
     return ctx.records<&ConfirmationTestTemplate::confirm>(confirmation).last();
   }
   static dokime::templates::Template definition() {
-    auto value = dokime::templates::Template::from<ConfirmationTestTemplate>();
-    value.records = {confirmation};
-    value.steps = {dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm")};
-    value.criteria = {dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed")};
-    return value;
+    auto confirm = dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm");
+    auto confirmed = dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed");
+    return dokime::templates::Template::from<ConfirmationTestTemplate>({}, {.steps = {confirm}, .criteria = {confirmed}, .records = {confirmation}});
   }
 };
 
 class CaptureSuite : public dokime::Suite {
 public:
   static dokime::Suite definition() {
-    auto value = dokime::Suite::from<CaptureSuite>();
-    value.templates = {ConfirmationTestTemplate::definition()};
+    auto value = dokime::Suite::from<CaptureSuite>({}, {.templates = {ConfirmationTestTemplate::definition()}});
     return value;
   }
 };
