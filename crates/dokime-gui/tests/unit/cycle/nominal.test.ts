@@ -12,37 +12,33 @@
 
 // Standard Library Imports
 import assert from "node:assert/strict";
-
-// Third Party Imports
-import { executionControlState, inputNeededLabel, progressCount } from "@/features/cycle/control-model";
 import { render } from "@testing-library/svelte";
 import { test } from "vitest";
-// Local Imports
-import SettingsFields from "@/features/cycle/SettingsFields.svelte";
-import { cycleSettingsReadOnly } from "@/features/cycle/settings-fields";
+// Third Party Imports
+import { executionControlState, inputNeededLabel, progressCount } from "@/features/cycle/control-model";
 import {
-  CYCLE_STATE_LABELS,
   archiveRefusal,
   buildCycleExecutionRows,
+  CYCLE_STATE_LABELS,
+  type CycleCase,
+  type CycleSelection,
   cycleRowSelection,
   cycleState,
   followSelection,
   isCycleArchivable,
   isFollowing,
   isUnstartedExecution,
+  offersNewExecution,
   reportDownloadState,
   reportFilename,
-  offersNewExecution,
   selectedCycleRow,
-  type CycleCase,
-  type CycleSelection,
 } from "@/features/cycle/cycle-workspace-model";
 import {
-  RECONNECT_MAX_MS,
   documentRetry,
   documentRetryDelay,
   evidencePaneState,
   isBusyRefusal,
+  RECONNECT_MAX_MS,
 } from "@/features/cycle/document-query-model";
 import {
   CLOSED_LABEL_DRAFT,
@@ -52,15 +48,18 @@ import {
   refuseLabel,
   updateLabelText,
 } from "@/features/cycle/label-editor-model";
+// Local Imports
+import SettingsFields from "@/features/cycle/SettingsFields.svelte";
+import { cycleSettingsReadOnly } from "@/features/cycle/settings-fields";
 import CycleStatusPill from "@/features/cycles-home/CycleStatusPill.svelte";
-import { archivedCycleGroups, groupCycleRows, type CycleRow } from "@/features/cycles-home/cycles-model";
+import { archivedCycleGroups, type CycleRow, groupCycleRows } from "@/features/cycles-home/cycles-model";
 import { EMPTY_TITLE_ERROR, initialNewCycleForm, newCycleFormError, newCycleRequest } from "@/features/cycles-home/new-cycle-form";
 import { sameFrontiers } from "@/lib/api/native-documents";
-import { RECORD_TAIL, appendRecordTail } from "@/lib/api/native-evidence";
+import { appendRecordTail, RECORD_TAIL } from "@/lib/api/native-evidence";
 import { failureOf } from "@/lib/notification-details";
+import { ROW_WINDOW_THRESHOLD, rowWindow } from "@/lib/row-window";
 import { defaultCycleLabel } from "@/lib/time-format";
 import type { HubRecord } from "@/lib/types";
-import { ROW_WINDOW_THRESHOLD, rowWindow } from "@/lib/row-window";
 import { focusPresentation } from "@/shell/focus-mode";
 
 /* === Re-Exports === */
@@ -563,9 +562,9 @@ test("Focus Keeps Controls", () => {
 });
 
 test("Evidence Pane", () => {
-  const busy = Object.assign(new Error("document resolver is busy"), {
+  const busy = Object.assign(new Error("Read Document: Storage Unavailable"), {
     kind: "grpc",
-    detail: { code: 8, message: "document resolver is busy", details: [] },
+    detail: { code: 14, message: "Read Document: Storage Unavailable", details: [] },
   });
   const failed = Object.assign(new Error("document scope is unknown"), {
     kind: "grpc",
@@ -576,7 +575,7 @@ test("Evidence Pane", () => {
     detail: { code: 8, message: "document artifact source budget exhausted", details: [] },
   });
 
-  // Busy Refusals Are Recognized by Wording or Bridge Kind, Not by Status Alone
+  // Busy Refusals Are an Unavailable Host or a Busy Bridge, Never a Message's Wording
   assert.ok(isBusyRefusal(busy));
   assert.ok(isBusyRefusal({ kind: "busy" }));
   assert.ok(!isBusyRefusal(failed));
