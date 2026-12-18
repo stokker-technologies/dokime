@@ -98,11 +98,10 @@ async function close(instance: Session) {
 async function owned() {
   const root = join(work, "owned");
   await mkdir(root, { recursive: true });
-  const local = await startSession(root, undefined, evidence, undefined, { startLocal: false });
+  // The Desktop Starts Its Own Backend as It Opens.
+  const local = await startSession(root, undefined, evidence);
   sessions.push(local);
   desktop = local;
-  await until("Local Host Startup Control", () => local.exists("button", "Start Local Backend"));
-  await local.clickNamed("button", "Start Local Backend");
   await local.connected();
   const status = await invoke(local, "desktop_session_status");
   assert.equal(status.ownership, "owned_local");
