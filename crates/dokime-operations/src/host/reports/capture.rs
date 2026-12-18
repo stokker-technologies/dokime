@@ -96,15 +96,6 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
     };
     tracing::debug!(phase = "resolve_cut", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let phase = Instant::now();
-    // The Report Reads Only the Session and Revision; Store-Wide Overview Counts Would Scale With History.
-    let overview = host::backend::OverviewGetResponse {
-        overview: Some(host::backend::RuntimeShellSnapshot {
-            session_id: context.host.identity().epoch,
-            revision: *context.host.changes().borrow(),
-            ..Default::default()
-        }),
-        resolved_at: None,
-    };
     let mut capture = host::ReportCapture {
         report: Some(host::ReportMetadata {
             test_cycle_id: cycle.clone(),
@@ -114,7 +105,6 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             origin: host::ReportOrigin::Current as i32,
             ..Default::default()
         }),
-        overview: Some(overview),
         cycle: Some(
             crate::host::cycles::get::handle(
                 context,

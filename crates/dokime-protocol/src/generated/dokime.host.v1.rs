@@ -10936,8 +10936,6 @@ pub struct ReportCapture {
     pub appearance: ::core::option::Option<BackendAppearanceResponse>,
     #[prost(message, repeated, tag = "7")]
     pub notes: ::prost::alloc::vec::Vec<evidence::NotesListResponse>,
-    #[prost(message, repeated, tag = "8")]
-    pub health: ::prost::alloc::vec::Vec<evidence::HealthEventsListResponse>,
     #[prost(message, repeated, tag = "9")]
     pub records: ::prost::alloc::vec::Vec<evidence::RecordsListResponse>,
     #[prost(message, repeated, tag = "10")]
@@ -10946,8 +10944,6 @@ pub struct ReportCapture {
     pub files: ::prost::alloc::vec::Vec<ReportFile>,
     #[prost(message, repeated, tag = "12")]
     pub suites: ::prost::alloc::vec::Vec<SuitesGetResponse>,
-    #[prost(message, optional, tag = "13")]
-    pub overview: ::core::option::Option<backend::OverviewGetResponse>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
