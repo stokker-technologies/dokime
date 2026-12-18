@@ -60,9 +60,6 @@
       get live() {
         return options.live;
       },
-      get snapshot() {
-        return options.snapshot;
-      },
       get scope() {
         return options.scope;
       },

@@ -2,7 +2,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import type { Snippet } from "svelte";
-  import type { HubLiveState, PromptRequest, TestCyclePlan } from "../../lib/types";
+  import type { PromptRequest, TestCyclePlan } from "../../lib/types";
   import PageChrome from "../../shell/PageChrome.svelte";
   import CycleEvidenceView, { isCycleEvidenceCard } from "./CycleEvidenceView.svelte";
   import { answeredPromptQueryOptions } from "./cycle-queries";
@@ -22,7 +22,6 @@
     pageActions,
     plan,
     prompts,
-    snapshot,
   }: {
     context: LiveCycleContext;
     cycleId: string;
@@ -32,7 +31,6 @@
     pageActions: Snippet;
     plan: TestCyclePlan;
     prompts: PromptRequest[];
-    snapshot: HubLiveState | null;
   } = $props();
   const session = () => context.session;
   const plotWindow = createPlotWindow();
@@ -44,9 +42,6 @@
     },
     execution: null,
     live: true,
-    get snapshot() {
-      return snapshot;
-    },
     get scope() {
       return { cycleId };
     },

@@ -64,17 +64,6 @@ export type OperatorNote = {
   scope?: Wire<EvidenceScope> | null;
 };
 
-export type HealthItem = {
-  health_id: string;
-  level: Severity;
-  title: string;
-  message?: string | null;
-  details: JsonObject;
-  related_artifact_id?: string | null;
-  created_at: string;
-  scope?: Wire<EvidenceScope> | null;
-};
-
 export type ExecutionResultSummary = {
   outcome: ExecutionOutcome;
   headline?: string | null;
@@ -154,7 +143,6 @@ export type HubSnapshot = {
   telemetry: Record<string, TelemetryStream>;
   pending_prompts: PromptRequest[];
   notes: OperatorNote[];
-  health: HealthItem[];
   result_summary?: ExecutionResultSummary | null;
   traceability?: TraceabilitySnapshot | null;
   artifacts: ArtifactRecord[];
@@ -182,7 +170,6 @@ export type HubRevisionSet = {
   records: number;
   artifacts: number;
   notes: number;
-  health: number;
   result_summary: number;
   traceability: number;
   contracts: number;

@@ -15,12 +15,11 @@
       },
       execution: null,
       live: false,
-      snapshot: null,
       scope: {},
       parameters: { case: null, execution: null },
       noteElapsedStart: null,
     },
-    { artifacts: [], notes: [], health: [], records: [], traceability: null },
+    { artifacts: [], notes: [], records: [], traceability: null },
   );
 </script>
 

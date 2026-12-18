@@ -60,7 +60,6 @@ export async function invalidateWorkflowResourceQueries(queryClient: QueryClient
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.executionDetails() }),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.prompts() }),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.notes() }),
-    queryClient.invalidateQueries({ queryKey: workflowQueryKeys.health() }),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.traceability() }),
   ]);
 }
@@ -79,7 +78,6 @@ export async function invalidateRuntimeProjectionQueries(queryClient: QueryClien
     ),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.prompts() }, keepActiveRefetch),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.notes() }, keepActiveRefetch),
-    queryClient.invalidateQueries({ queryKey: workflowQueryKeys.health() }, keepActiveRefetch),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.traceability() }, keepActiveRefetch),
   ]);
 }

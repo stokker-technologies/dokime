@@ -8,7 +8,7 @@
   import OperatorNotesContent from "../../components/document/OperatorNotesContent.svelte";
   import { createExecutionProgress } from "../../app/live/execution-progress.svelte";
   import type { LiveExecutionProgress } from "../../app/live/execution-progress";
-  import type { HubLiveState, PromptRequest, TestCyclePlan } from "../../lib/types";
+  import type { PromptRequest, TestCyclePlan } from "../../lib/types";
   import type { FocusMode } from "../../shell/focus-mode";
   import PageChrome from "../../shell/PageChrome.svelte";
   import { answeredPromptQueryOptions, type createCycleCommands, executionDetailQueryOptions } from "./cycle-queries";
@@ -35,7 +35,6 @@
     focus,
     plan,
     row,
-    snapshot,
     titlePrefix,
     label,
     onRename,
@@ -51,7 +50,6 @@
     focus: FocusMode;
     plan: TestCyclePlan;
     row: CycleExecutionRow;
-    snapshot: HubLiveState | null;
     titlePrefix: string;
     label: string;
     onRename: ((label: string) => Promise<unknown>) | null;
@@ -87,9 +85,6 @@
       return execution;
     },
     live: true,
-    get snapshot() {
-      return snapshot;
-    },
     get scope() {
       return scope;
     },

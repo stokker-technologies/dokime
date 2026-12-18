@@ -129,7 +129,6 @@
     }),
   );
   const selectedStatus = $derived(selected?.execution?.status);
-  const snapshot = $derived(runtime.data ?? null);
   const confirmPending = $derived(commands.sealCycle.isPending);
   let previousActive: string | null = null;
   let previousSelected: FollowState["previousSelected"] = null;
@@ -331,7 +330,6 @@
       {plan}
       {prompts}
       {row}
-      {snapshot}
       menu={executionMenu(row)}
       label={row.case.label}
       titlePrefix={`Execution ${row.ordinal} · `}
@@ -345,7 +343,7 @@
   {@const cycle = plan.test_cycle}
   {@const description = typeof cycle.metadata.description === "string" ? cycle.metadata.description : ""}
   <div class="grid min-h-0">
-    <CycleEvidencePane {context} {cycleId} hasExecutions={executions.length > 0} {plan} prompts={cyclePrompts} {snapshot}>
+    <CycleEvidencePane {context} {cycleId} hasExecutions={executions.length > 0} {plan} prompts={cyclePrompts}>
       {#snippet pageActions()}
         <NodeActionCluster
           {commands}

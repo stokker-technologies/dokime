@@ -24,8 +24,6 @@ class EvidenceCard(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     EVIDENCE_CARD_RECORDS: _ClassVar[EvidenceCard]
     EVIDENCE_CARD_ARTIFACTS: _ClassVar[EvidenceCard]
     EVIDENCE_CARD_MEDIA: _ClassVar[EvidenceCard]
-    EVIDENCE_CARD_HEALTH: _ClassVar[EvidenceCard]
-    EVIDENCE_CARD_STREAM_CONTEXT: _ClassVar[EvidenceCard]
 EVIDENCE_CARD_UNSPECIFIED: EvidenceCard
 EVIDENCE_CARD_STEPS: EvidenceCard
 EVIDENCE_CARD_CRITERIA: EvidenceCard
@@ -34,8 +32,6 @@ EVIDENCE_CARD_NOTES: EvidenceCard
 EVIDENCE_CARD_RECORDS: EvidenceCard
 EVIDENCE_CARD_ARTIFACTS: EvidenceCard
 EVIDENCE_CARD_MEDIA: EvidenceCard
-EVIDENCE_CARD_HEALTH: EvidenceCard
-EVIDENCE_CARD_STREAM_CONTEXT: EvidenceCard
 
 @final
 class Document(_message.Message, metaclass=GeneratedProtocolMessageType):

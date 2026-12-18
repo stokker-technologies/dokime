@@ -7,7 +7,7 @@
  * ***
  */
 
-/* Native notes and health adapters for the original routed UI. */
+/* Native note adapters for the original routed UI. */
 
 /* === External Imports === */
 
@@ -15,12 +15,12 @@
 
 import { cutKey, required } from "@/lib/rpc/canonical";
 import type { EvidenceScope } from "@generated/host/model";
-import { type NativeHealthItem, type NativeOperatorNote, mapNativeHealth, mapNativeNote } from "@/lib/api/native-annotation-projection";
+import { type NativeOperatorNote, mapNativeNote } from "@/lib/api/native-annotation-projection";
 
 import * as rpc from "@/lib/host/client";
 import type { Wire } from "@/lib/rpc/canonical";
 import type { SessionIdentity } from "@/lib/rpc/transport";
-import type { CommandReceipt, HealthItem, OperatorNote } from "@/lib/types";
+import type { CommandReceipt, OperatorNote } from "@/lib/types";
 import { NATIVE_MAX_PAGES, NATIVE_SMALL_PAGE_SIZE, NativeApiLimitError, nowIso, timestampIso } from "@/lib/api/native-values";
 
 /* === Types === */
@@ -43,26 +43,6 @@ export async function fetchNativeNotes(session: SessionIdentity, scope: Wire<Evi
     at = cut;
     items.push(...reply.notes);
     if (!reply.nextPageToken) return items.map(mapNativeNote);
-    if (tokens.has(reply.nextPageToken)) throw new NativeApiLimitError("Read Annotations", "Repeated Page Token");
-    pageToken = reply.nextPageToken;
-    tokens.add(pageToken);
-  }
-  throw new NativeApiLimitError("Read Annotations", "Page Budget Reached");
-}
-
-export async function fetchNativeHealth(session: SessionIdentity, scope: Wire<EvidenceScope>): Promise<HealthItem[]> {
-  const selection = annotationSelection(scope);
-  const items: NativeHealthItem[] = [];
-  let pageToken = "";
-  let at: Parameters<typeof rpc.evidenceHealthEventsList>[1]["at"];
-  const tokens = new Set<string>();
-  for (let index = 0; index < NATIVE_MAX_PAGES; index++) {
-    const reply = await rpc.evidenceHealthEventsList(session, { selection, at, page: { pageSize: NATIVE_SMALL_PAGE_SIZE, pageToken } });
-    const cut = required(reply.resolvedAt, "Read Annotation Cut");
-    if (at && cutKey(at) !== cutKey(cut)) throw new Error("Read Annotations: Retained Cut Changed");
-    at = cut;
-    items.push(...reply.events);
-    if (!reply.nextPageToken) return items.map(mapNativeHealth);
     if (tokens.has(reply.nextPageToken)) throw new NativeApiLimitError("Read Annotations", "Repeated Page Token");
     pageToken = reply.nextPageToken;
     tokens.add(pageToken);

@@ -32,9 +32,6 @@
         return started;
       },
       live: false,
-      get snapshot() {
-        return source.runtimeShell;
-      },
       get scope() {
         const cycleId = plan?.test_cycle.test_cycle_id;
         return executionId ? { cycleId, executionId } : row ? { cycleId, caseId: row.case.caseId } : { cycleId };
@@ -55,9 +52,6 @@
       },
       get notes() {
         return source.notes;
-      },
-      get health() {
-        return source.health;
       },
       get records() {
         return source.records;

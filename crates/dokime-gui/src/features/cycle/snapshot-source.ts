@@ -14,7 +14,6 @@
 import type {
   ArtifactRecord,
   DocumentViewPayload,
-  HealthItem,
   HubLiveState,
   HubRecord,
   OperatorNote,
@@ -39,7 +38,6 @@ export type CycleSnapshotSource = {
   runtimeShell: HubLiveState | null;
   records: HubRecord[];
   notes: OperatorNote[];
-  health: HealthItem[];
   artifacts: ArtifactRecord[];
   /** The artifacts one attempt produced, as the live execution artifact read returns them. */
   executionArtifacts: (executionId: string | null) => ArtifactRecord[];

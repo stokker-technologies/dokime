@@ -116,7 +116,7 @@ test("Page Sections", () => {
   assert.equal(executionSectionOf("criteria"), "steps-criteria");
   assert.equal(executionSectionOf("notes"), "notes");
   assert.equal(executionSectionOf("traceability"), "traceability");
-  for (const kind of ["plots", "overview", "table", "health"]) {
+  for (const kind of ["plots", "overview", "table"]) {
     assert.equal(executionSectionOf(kind as CardKind), "report", kind);
   }
 

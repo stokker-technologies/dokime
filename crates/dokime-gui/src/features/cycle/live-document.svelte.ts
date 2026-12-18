@@ -2,7 +2,7 @@
 import type { EvidenceScope } from "@generated/host/model";
 import { createQuery } from "@tanstack/svelte-query";
 import type { ConnectedSession } from "../../app/native-session/session";
-import { fetchNativeHealth, fetchNativeNotes } from "../../lib/api/native-annotations";
+import { fetchNativeNotes } from "../../lib/api/native-annotations";
 import { fetchNativeExecutionArtifacts, followNativeArtifactSize } from "../../lib/api/native-content";
 import type { ArtifactRecord } from "../../lib/types";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
@@ -62,9 +62,6 @@ export function createLiveDocumentSurface(
     get notes() {
       return notes.data ?? [];
     },
-    get health() {
-      return health.data ?? [];
-    },
     get records() {
       return records.data?.records ?? [];
     },
@@ -85,7 +82,6 @@ export function createLiveDocumentSurface(
   const cards = $derived(surfaceCards(surface.sections));
   const shows = (...kinds: string[]) => cards.some((card) => kinds.includes(card.kind));
   const notesShown = $derived(shows("notes"));
-  const healthShown = $derived(shows("health"));
   const traceabilityShown = $derived(shows("traceability"));
   const client = () => session().queryClient;
   const files = createQuery(() => {
@@ -106,15 +102,6 @@ export function createLiveDocumentSurface(
       enabled: notesShown && Boolean(at.cycleId),
       queryFn: () => fetchNativeNotes(identity, at),
       queryKey: [...workflowQueryKeys.notes(), identity.generation, at],
-    };
-  }, client);
-  const health = createQuery(() => {
-    const { identity } = session();
-    const at = scope;
-    return {
-      enabled: healthShown && Boolean(at.cycleId),
-      queryFn: () => fetchNativeHealth(identity, at),
-      queryKey: [...workflowQueryKeys.health(), identity.generation, at],
     };
   }, client);
   const traceability = createQuery(() => {

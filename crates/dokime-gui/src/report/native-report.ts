@@ -19,7 +19,7 @@ import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
 
 // Local Imports
 import type { CycleSnapshotSource } from "@/features/cycle/snapshot-source";
-import { mapNativeHealth, mapNativeNote } from "@/lib/api/native-annotation-projection";
+import { mapNativeNote } from "@/lib/api/native-annotation-projection";
 import { mapArtifactMetadata } from "@/lib/api/native-content-projection";
 import { assembleDocument, mapNativeDocument } from "@/lib/api/native-documents";
 import { mapNativeExecution } from "@/lib/api/native-execution-projection";
@@ -153,17 +153,15 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     "Open Report Traceability",
   );
   const notes = capture.notes.flatMap((reply) => reply.notes).map(mapNativeNote);
-  const health = capture.health.flatMap((reply) => reply.events).map(mapNativeHealth);
   const overview = required(capture.overview?.overview, "Open Report Overview");
   const runtimeShell = mapRuntimeShell([{ ...overview, cycleSummaries: [cycle] }], cycle.cycleId);
   return {
     generatedAt: timestampIso(metadata.generatedAt),
     plan,
     executions,
-    runtimeShell: { ...runtimeShell, records, notes, health, artifacts },
+    runtimeShell: { ...runtimeShell, records, notes, artifacts },
     records,
     notes,
-    health,
     artifacts,
     document: (id) => documents.get(id) ?? null,
     executionArtifacts: (id) => (id === null ? [] : artifacts.filter((artifact) => artifact.scope?.executionId === id)),

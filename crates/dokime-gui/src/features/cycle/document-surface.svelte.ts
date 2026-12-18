@@ -31,8 +31,6 @@ import type {
   DocumentViewCard,
   DocumentViewPayload,
   DocumentViewSection,
-  HealthItem,
-  HubLiveState,
   HubRecord,
   OperatorNote,
   TestExecution,
@@ -50,7 +48,6 @@ export type DocumentSurfaceOptions = {
   document: DocumentViewPayload | null | undefined;
   execution: TestExecution | null;
   live: boolean;
-  snapshot: HubLiveState | null;
   scope: Wire<EvidenceScope>;
   /** The parameter scopes a plot resolves an expression against. */
   parameters: {
@@ -68,7 +65,6 @@ export type DocumentSurfaceOptions = {
 export type DocumentEvidence = {
   artifacts: ArtifactRecord[];
   notes: OperatorNote[];
-  health: HealthItem[];
   records: HubRecord[];
   /** How many records the source counts, where it holds only the newest of them. */
   recordTotal?: number;
@@ -94,11 +90,9 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
   const sections = $derived(orderedDocumentSections(options.document));
   const artifacts = $derived(uniqueArtifacts(evidence.artifacts));
   const notes = $derived(scopedNotes(evidence.notes, scope, options.noteElapsedStart));
-  const health = $derived(evidence.health.filter((item) => scopeVisibleIn(item.scope, scope)));
   const records = $derived(evidence.records.filter((record) => scopeVisibleIn(record.scope, scope)));
   const stepRecords = $derived(executionRecords(options.execution, "step"));
   const criterionRecords = $derived(executionRecords(options.execution, "criterion"));
-  const streams = $derived(options.snapshot ? Object.values(options.snapshot.telemetry) : []);
   // Each Scope's Parameters Keep Their Identity While Other Execution Fields Change.
   const caseParameters = $derived(options.parameters.case);
   const executionParameters = $derived(options.parameters.execution);
@@ -117,9 +111,6 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
     get notes() {
       return notes;
     },
-    get health() {
-      return health;
-    },
     get records() {
       return records;
     },
@@ -134,9 +125,6 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
     },
     get criterionRecords() {
       return criterionRecords;
-    },
-    get streams() {
-      return streams;
     },
     get traceability() {
       return evidence.traceability;

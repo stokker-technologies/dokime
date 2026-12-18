@@ -32,7 +32,6 @@ const options: DocumentSurfaceOptions = {
     layout: { nodes: ["plots", "records"].map((card_id) => ({ type: "card", card_id, layout: { order: 0 } })) },
   } as DocumentSurfaceOptions["document"],
   execution: null,
-  snapshot: null,
   noteElapsedStart: null,
   scope: { cycleId: "cycle" },
   live: true,

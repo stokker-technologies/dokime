@@ -40,7 +40,6 @@
   import ErrorCard from "../ErrorCard.svelte";
   import MediaGalleryView from "../MediaGalleryView.svelte";
   import Metric from "../Metric.svelte";
-  import DocumentStatus from "./DocumentStatus.svelte";
   import DocumentTable from "./DocumentTable.svelte";
   import DocumentTraceability from "./DocumentTraceability.svelte";
   import OperatorNotes from "./OperatorNotes.svelte";
@@ -109,8 +108,6 @@
   <ArtifactTree artifacts={surface.artifacts} emptyMessage="No artifacts recorded." source={artifactSource} />
 {:else if card.kind === "traceability"}
   <DocumentTraceability traceability={surface.traceability} />
-{:else if card.kind === "telemetry_context"}
-  <DocumentStatus streams={surface.streams} />
 {:else if card.kind === "notes"}
   {#if notesContent}
     {@render notesContent()}
@@ -121,8 +118,6 @@
   <ExecutionStepsCriteria layout="document" records={surface.stepRecords} emptyMessage="No steps recorded." />
 {:else if card.kind === "criteria"}
   <ExecutionStepsCriteria layout="document" records={surface.criterionRecords} emptyMessage="No criteria recorded." />
-{:else if card.kind === "health"}
-  <DocumentStatus health={surface.health} />
 {:else if card.kind === "records"}
   <RecordTimeline records={surface.records} total={surface.recordTotal} />
 {/if}

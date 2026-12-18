@@ -29,7 +29,7 @@ import ExecutionSections from "@/features/cycle/ExecutionSections.svelte";
 import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import type { NativePlotStreamMessage } from "@/lib/api/native-plots";
 import { documentCard, documentView } from "@/lib/document-presentation";
-import type { DocumentViewCard, DocumentViewPayload, DocumentViewPlot, HubLiveState, PlotPayload, TestExecution } from "@/lib/types";
+import type { DocumentViewCard, DocumentViewPayload, DocumentViewPlot, PlotPayload, TestExecution } from "@/lib/types";
 import { documentPlotSpec } from "@/plots/grouping";
 import { BUILT_IN_REPORT_DEFAULTS } from "@/plots/plot-settings";
 import LiveSurfaceProbe from "./LiveSurfaceProbe.svelte";
@@ -43,7 +43,7 @@ vi.mock("@/lib/api/native-documents", () => ({
   mapNativeDocumentCard: () => undefined,
   nativeDocumentCardKey: (_capture: unknown, id: string) => id,
 }));
-vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: () => backend.notes(), fetchNativeHealth: async () => [] }));
+vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: () => backend.notes() }));
 vi.mock("@/lib/api/native-execution", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-execution")>()),
   fetchNativeTestExecutionDetail: () => backend.detail(),
@@ -238,13 +238,11 @@ async function scrollingSurface(kinds: Record<string, DocumentViewPlot["plot_typ
 
 /* === Entry Point === */
 
-// A Refresh Status, A Live Snapshot, An Equal Scope Or An Unchanged Structure Never Re-Runs A Query's Options.
+// A Refresh Status, An Equal Scope Or An Unchanged Structure Never Re-Runs A Query's Options.
 test("Live Updates Keep Every Query's Options", async () => {
   const { queryClient, session } = connect();
   serve(
-    ["notes", "health", "traceability", "artifacts", "records"].map((kind) =>
-      documentCard({ identifier: kind, label: kind }, kind as "notes", {}),
-    ),
+    ["notes", "traceability", "artifacts", "records"].map((kind) => documentCard({ identifier: kind, label: kind }, kind as "notes", {})),
   );
   const setOptions = vi.spyOn(QueryObserver.prototype, "setOptions");
   const setQueries = vi.spyOn(QueriesObserver.prototype, "setQueries");
@@ -263,14 +261,12 @@ test("Live Updates Keep Every Query's Options", async () => {
   );
   await tick();
   const queries = queryClient.getQueryCache().getAll().length;
-  assert.equal(queries, 6, "the document and its five evidence queries");
+  assert.equal(queries, 5, "the document and its four evidence queries");
   setOptions.mockClear();
   setQueries.mockClear();
-  const stream = { name: "pulse" } as unknown as HubLiveState["telemetry"][string];
   const sections = probe.component.sections();
   const changes = {
     refresh: async () => plotWindow.getState().refresh.onChange({ refreshing: false, updatedAt: 1 }),
-    snapshot: async () => probe.component.setSnapshot({ telemetry: { pulse: stream } } as unknown as HubLiveState),
     scope: async () => probe.component.setScope({ cycleId: "cycle", executionId: "execution" }),
     structure: () => queryClient.refetchQueries({ queryKey: ["workflow", "documents"] }),
   };
@@ -284,7 +280,6 @@ test("Live Updates Keep Every Query's Options", async () => {
     );
     assert.equal(setQueries.mock.calls.length, 0, `${name} keeps the card queries`);
   }
-  assert.deepEqual(probe.component.streams(), [stream]);
   assert.equal(probe.component.sections(), sections, "an unchanged structure keeps its sections");
   assert.ok(backend.fetch.mock.calls.length > 1);
   assert.equal(queryClient.getQueryCache().getAll().length, queries);
@@ -336,9 +331,8 @@ test("A Live Revision Rebuilds Only Its Own Plot", async () => {
   const spec = vi.mocked(documentPlotSpec);
   spec.mockClear();
   plotWindow.getState().refresh.onChange({ refreshing: false, updatedAt: 9 });
-  probe.component.setSnapshot({ telemetry: { other: { stream: "other" } } } as unknown as HubLiveState);
   await tick();
-  assert.equal(spec.mock.calls.length, 0, "a refresh status and an unplotted stream rebuild no plot");
+  assert.equal(spec.mock.calls.length, 0, "a refresh status rebuilds no plot");
 
   streams[0].push({ updates: [frame("alpha", 2, "replace")] });
   await vi.advanceTimersByTimeAsync(20);
@@ -446,7 +440,6 @@ test("A Finished Execution Shows Its Duration and Counts Note Times From Its Own
       focus: { focused: false },
       plan: { templates: [], test_cycle: { title: "Cycle", phase: "active", started_at: "2026-11-01T00:00:00Z" } },
       row: { key: "execution", case: { caseId: "case", templateId: "template" }, execution: summary, ordinal: 1, newest: true },
-      snapshot: null,
       titlePrefix: "",
       label: "Measurement",
       onRename: null,
