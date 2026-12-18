@@ -96,8 +96,8 @@ tokio-util = { workspace = true, features = ["rt"] }
 
 # Networking
 reqwest = { workspace = true }
-rustls = { workspace = true, features = ["ring", "std"] }
-tonic = { workspace = true, features = ["channel", "tls-ring", "tls-native-roots"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+tonic = { workspace = true, features = ["channel", "tls-aws-lc", "tls-native-roots"] }
 tonic-prost = { workspace = true }
 url = { version = "2.5.9" }
 
@@ -179,7 +179,7 @@ tokio = { workspace = true, features = ["test-util"] }
 tokio-stream = { workspace = true, features = ["net"] }
 
 # Networking
-rcgen = { version = "0.14.12", features = ["x509-parser"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 
 # Storage
 keyring = { workspace = true }

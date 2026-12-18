@@ -109,7 +109,7 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
         let digest = match args.sdk_sha256 {
             Some(digest) => digest,
             None => {
-                let _ = rustls::crypto::ring::default_provider().install_default();
+                let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                 Client::builder()
                     .timeout(Duration::from_secs(settings.read_timeout_s))
                     .build()?

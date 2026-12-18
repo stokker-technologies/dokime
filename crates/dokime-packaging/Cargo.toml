@@ -26,7 +26,6 @@ installer = [
   "dep:tauri-bundler",
   "dep:tauri-utils",
   "dep:tempfile",
-  "dep:ureq",
   "dep:thiserror",
   "dep:time",
   "dep:windows-sys",
@@ -79,9 +78,7 @@ roxmltree = { workspace = true }
 
 # Networking
 reqwest = { workspace = true }
-rustls = { workspace = true, optional = true, features = ["ring"] }
-# Gives tauri-bundler's downloads rustls with the process-wide ring provider; no code names it.
-ureq = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true, features = ["aws_lc_rs"] }
 
 # Storage
 
@@ -119,9 +116,6 @@ windows-sys = { workspace = true, optional = true, features = ["Win32_Foundation
 # === Workspace Lints === #
 
 # === Lints === #
-
-[package.metadata.cargo-machete]
-ignored = ["ureq"]
 
 [lints]
 workspace = true

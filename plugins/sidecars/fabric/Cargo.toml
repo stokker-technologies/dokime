@@ -53,7 +53,7 @@ tokio = { workspace = true }
 
 # Networking
 reqwest = { workspace = true }
-rustls = { workspace = true, features = ["ring"] }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
 
 # === Dev Dependencies === #
 

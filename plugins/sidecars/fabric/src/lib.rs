@@ -111,7 +111,7 @@ enum Press {
 impl Fabric {
     pub fn new() -> Result<Self> {
         // Every TLS Client in the Plugin Uses the Same Provider.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let http =
             reqwest::Client::builder().build().map_err(|source| Error::Invalid(format!("Start the Microsoft Fabric Plugin: {source}")))?;
         Ok(Self {

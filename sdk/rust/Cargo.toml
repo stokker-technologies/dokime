@@ -65,7 +65,7 @@ regex = { workspace = true }
 tokio = { workspace = true }
 
 # Networking
-tonic = { workspace = true, features = ["codegen", "transport", "tls-ring"] }
+tonic = { workspace = true, features = ["codegen", "transport", "tls-aws-lc"] }
 
 # Storage
 
