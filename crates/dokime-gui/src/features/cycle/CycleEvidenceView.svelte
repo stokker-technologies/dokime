@@ -12,16 +12,15 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
-  import FrozenConsole from "../../shell/FrozenConsole.svelte";
   import { pageContentClass } from "../../shell/page-layout";
   import { BUSY_NOTICE, type evidencePaneState } from "./document-query-model";
-  import type { DocumentSurface } from "./document-view-model";
-  import DocumentViewPresentation from "./DocumentViewPresentation.svelte";
+  import type { DocumentSurface } from "./document-surface.svelte";
+  import { executionPagePrompts } from "./execution-sections-model";
+  import DocumentWorkspacePresentation from "../../components/document/DocumentWorkspacePresentation.svelte";
   import PromptHistory from "./PromptHistory.svelte";
   import RecordsSection from "./RecordsSection.svelte";
 
   type Props = {
-    live: boolean;
     surface: DocumentSurface;
     pane: ReturnType<typeof evidencePaneState>;
     onRetry?: (cardId?: string) => void;
@@ -30,8 +29,7 @@
     promptQueue?: Snippet;
   };
 
-  let { live, surface, pane, onRetry, documentView, lead, promptQueue }: Props = $props();
-  const cycleRecords = $derived(surface.view.records.filter((record) => !record.scope?.executionId));
+  let { surface, pane, onRetry, documentView, lead, promptQueue }: Props = $props();
 </script>
 
 <div class="grid min-h-0">
@@ -40,7 +38,7 @@
     {#if promptQueue}
       {@render promptQueue()}
     {:else}
-      <PromptHistory records={cycleRecords} />
+      <PromptHistory prompts={executionPagePrompts(surface.prompts, null)} />
     {/if}
     {#if pane.kind === "failed"}
       <ErrorCard failure={pane.failure} {onRetry} />
@@ -59,12 +57,9 @@
         {#if documentView}
           {@render documentView()}
         {:else}
-          <DocumentViewPresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
+          <DocumentWorkspacePresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
         {/if}
-        <RecordsSection {live} records={surface.view.records} total={surface.view.recordTotal} failure={surface.view.recordsFailure} />
-        {#if !surface.options.live}
-          <FrozenConsole records={surface.view.records} />
-        {/if}
+        <RecordsSection records={surface.records} total={surface.recordTotal} failure={surface.recordsFailure} />
       </div>
     {/if}
   </div>

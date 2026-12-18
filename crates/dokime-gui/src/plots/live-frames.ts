@@ -17,7 +17,7 @@ import type { PlotPayloadDiagnostics } from "@generated/host/model";
 import type { Wire } from "../lib/rpc/canonical";
 import { failureOf, type NotificationFailure } from "../lib/notification-details";
 import { summaryInFlight } from "../lib/statistics";
-import type { PlotPayload, PlotPayloadStreamMessage } from "../lib/types";
+import type { PlotPayload, PlotPayloadEnvelope, PlotPayloadStreamMessage } from "../lib/types";
 
 /* === Types === */
 
@@ -183,6 +183,15 @@ export function applyPlotMessages(current: LivePlotState, messages: readonly Plo
     };
   }
   return next;
+}
+
+/** The state of a plot captured in a report: its one frame, or why it draws none. Nothing more is awaited. */
+export function frozenPlotState(envelope: PlotPayloadEnvelope | null): LivePlotState {
+  if (!envelope) {
+    const error = "This plot's data was not saved with the report.";
+    return { ...emptyLivePlotState(), status: "error", error, failure: failureOf({ message: error }, "Plot Unavailable") };
+  }
+  return { ...applyPlotMessages(emptyLivePlotState(), [{ ...envelope, kind: "snapshot" }]), summaryInFlight: false };
 }
 
 /** Commit All Arrived Frames To One Document State Without Mutating The Visible State. */

@@ -17,7 +17,7 @@ import type * as hostModel from "@generated/host/model";
 
 import type { Wire } from "@/lib/rpc/canonical";
 
-import type { HealthItem, OperatorNote } from "@/lib/types";
+import type { OperatorNote } from "@/lib/types";
 
 import { Severity } from "@generated/host/model";
 
@@ -37,8 +37,6 @@ import { timestampIso } from "@/lib/api/native-values";
 
 export type NativeOperatorNote = Wire<hostModel.NotesListResponse["notes"][number]>;
 
-export type NativeHealthItem = Wire<hostModel.HealthEventsListResponse["events"][number]>;
-
 /* === Classes === */
 
 /* === Public Functions === */
@@ -52,27 +50,6 @@ export function mapNativeNote(note: NativeOperatorNote): OperatorNote {
     text: note.message,
     timestamp,
     scope: note.scope ?? null,
-  };
-}
-
-export function mapNativeHealth(item: NativeHealthItem): HealthItem {
-  const createdAt = timestampIso(item.observedAt);
-  if (!createdAt) throw new Error(`Native health item ${item.healthItemId} has no valid observation timestamp.`);
-  return {
-    health_id: item.healthItemId,
-    level:
-      item.severity === Severity.FAILURE
-        ? "error"
-        : item.severity === Severity.WARNING
-          ? "warning"
-          : item.severity === Severity.DEBUG
-            ? "debug"
-            : "info",
-    title: item.message,
-    message: item.detail ?? null,
-    details: {},
-    created_at: createdAt,
-    scope: item.scope ?? null,
   };
 }
 

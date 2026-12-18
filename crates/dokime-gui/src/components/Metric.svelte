@@ -6,11 +6,21 @@
   import type { MetricState } from "../lib/types";
   import { cn } from "../lib/utils";
   import AbbreviatedValue from "./AbbreviatedValue.svelte";
-  import type { OverviewMetric } from "./document/overview/metric-model";
   import PathPill from "./PathPill.svelte";
   import { badgeVariants } from "./ui/badge-variants";
 
-  let { metricId, label, value, exactValue, rawValue, detail, presentation = "value", state = null }: OverviewMetric = $props();
+  type Props = {
+    metricId?: string;
+    label: string;
+    value: string;
+    exactValue?: string;
+    rawValue?: unknown;
+    detail?: string;
+    presentation?: "value" | "progress" | "badge";
+    state?: MetricState | null;
+  };
+
+  let { metricId, label, value, exactValue, rawValue, detail, presentation = "value", state = null }: Props = $props();
   const progress = $derived(presentation === "progress" ? progressValue(rawValue, value) : null);
   const status = $derived(stateVariant(state) ?? statusVariant(value.trim().toLowerCase()));
   const variant = $derived(status ?? (presentation === "badge" ? "outline" : null));

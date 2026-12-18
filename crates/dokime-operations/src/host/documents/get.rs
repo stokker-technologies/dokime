@@ -746,8 +746,6 @@ fn evidence_kind(kind: i32) -> Result<DocumentCardKind> {
         Ok(EvidenceCard::Records) => DocumentCardKind::Records,
         Ok(EvidenceCard::Artifacts) => DocumentCardKind::Artifacts,
         Ok(EvidenceCard::Media) => DocumentCardKind::Media,
-        Ok(EvidenceCard::Health) => DocumentCardKind::Health,
-        Ok(EvidenceCard::StreamContext) => DocumentCardKind::TelemetryContext,
         _ => return Err(Error::Invalid("Capture Document: Select a Declared Evidence Card".into())),
     })
 }

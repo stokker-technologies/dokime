@@ -63,14 +63,13 @@ namespace Dokime;
             "LlN1bW1hcnlUaWxlUgV0aWxlcyKPAQoLU3VtbWFyeVRpbGUSNQoIbWV0YWRh",
             "dGEYASABKAsyGS5kb2tpbWUubW9kZWwudjEuTWV0YWRhdGFSCG1ldGFkYXRh",
             "EjUKBXZhbHVlGAIgASgLMh8uZG9raW1lLm1vZGVsLnYxLkRhdGFFeHByZXNz",
-            "aW9uUgV2YWx1ZRISCgR1bml0GAMgASgJUgR1bml0KqgCCgxFdmlkZW5jZUNh",
+            "aW9uUgV2YWx1ZRISCgR1bml0GAMgASgJUgR1bml0KuwBCgxFdmlkZW5jZUNh",
             "cmQSHQoZRVZJREVOQ0VfQ0FSRF9VTlNQRUNJRklFRBAAEhcKE0VWSURFTkNF",
             "X0NBUkRfU1RFUFMQARIaChZFVklERU5DRV9DQVJEX0NSSVRFUklBEAISHgoa",
             "RVZJREVOQ0VfQ0FSRF9UUkFDRUFCSUxJVFkQAxIXChNFVklERU5DRV9DQVJE",
             "X05PVEVTEAQSGQoVRVZJREVOQ0VfQ0FSRF9SRUNPUkRTEAUSGwoXRVZJREVO",
-            "Q0VfQ0FSRF9BUlRJRkFDVFMQBhIXChNFVklERU5DRV9DQVJEX01FRElBEAcS",
-            "GAoURVZJREVOQ0VfQ0FSRF9IRUFMVEgQCBIgChxFVklERU5DRV9DQVJEX1NU",
-            "UkVBTV9DT05URVhUEAlCCaoCBkRva2ltZWIGcHJvdG8z"));
+            "Q0VfQ0FSRF9BUlRJRkFDVFMQBhIXChNFVklERU5DRV9DQVJEX01FRElBEAdC",
+            "CaoCBkRva2ltZWIGcHJvdG8z"));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.ExpressionsReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Dokime.PlotsReflection.Descriptor, global::Dokime.ScalarReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.EvidenceCard), }, null, new pbr::GeneratedClrTypeInfo[] {
@@ -99,8 +98,6 @@ namespace Dokime;
     [pbr::OriginalName("EVIDENCE_CARD_RECORDS")] Records = 5,
     [pbr::OriginalName("EVIDENCE_CARD_ARTIFACTS")] Artifacts = 6,
     [pbr::OriginalName("EVIDENCE_CARD_MEDIA")] Media = 7,
-    [pbr::OriginalName("EVIDENCE_CARD_HEALTH")] Health = 8,
-    [pbr::OriginalName("EVIDENCE_CARD_STREAM_CONTEXT")] StreamContext = 9,
   }
 
   #endregion

@@ -170,9 +170,7 @@ export async function printReportSaveTimings() {
       timing.remainder_ms = timing.total_ms - timing.host_creation_ms - timing.transfer_ms - timing.write_ms;
       timing.observation_ms = timing.remainder_ms - timing.native_picker_ms;
       timing.native_admission_ms = calls.length ? calls.reduce((sum, call) => sum + call.admission_ms, 0) : null;
-      timing.native_rpc_overhead_ms = calls.length
-        ? calls.reduce((sum, call) => sum + call.request_ms, 0) - timing.host_creation_ms
-        : null;
+      timing.native_rpc_overhead_ms = calls.length ? calls.reduce((sum, call) => sum + call.request_ms, 0) - timing.host_creation_ms : null;
       process.stdout.write(`Report Save Timing: ${JSON.stringify(timing)}\n`);
       process.stdout.write(`Report Save Observation: ${JSON.stringify({ label: save.label, ...save.observation })}\n`);
       process.stdout.write(`Report RPC Timing: ${JSON.stringify({ label: save.label, calls })}\n`);

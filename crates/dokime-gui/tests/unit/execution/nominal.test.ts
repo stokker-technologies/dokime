@@ -17,17 +17,18 @@ import assert from "node:assert/strict";
 import { fireEvent, render } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { onTestFinished, test, vi } from "vitest";
-
+import ArtifactTree from "@/components/ArtifactTree.svelte";
+import ArtifactTreeView from "@/components/ArtifactTreeView.svelte";
+import { embeddedArtifactSource } from "@/components/artifact-source";
+import OperatorNotes from "@/components/document/OperatorNotes.svelte";
+import MediaGalleryView from "@/components/MediaGalleryView.svelte";
 // Local Imports
 import Metric from "@/components/Metric.svelte";
-import OperatorNotes from "@/components/document/OperatorNotes.svelte";
-import ArtifactTreeView from "@/components/ArtifactTreeView.svelte";
-import EmbeddedArtifactTree from "@/components/EmbeddedArtifactTree.svelte";
-import MediaGalleryView from "@/components/MediaGalleryView.svelte";
 import { artifactContentKey, mediaBlobType } from "@/components/media-gallery-model";
 import PromptPanel from "@/components/PromptPanel.svelte";
 import { formatPreview } from "@/components/start-cycle-form-model";
 import ExecutionParameters from "@/features/cycle/ExecutionParameters.svelte";
+import { durationText } from "@/features/cycle/elapsed";
 import {
   executionDocumentSections,
   executionPagePrompts,
@@ -46,7 +47,6 @@ import {
 } from "@/features/cycle/operator-notes-model";
 import {
   answerablePrompts,
-  answeredPromptRequests,
   answeredPrompts,
   highestPromptLevel,
   orderPendingPrompts,
@@ -56,15 +56,14 @@ import {
   type ScopedPrompt,
 } from "@/features/cycle/prompt-banner-model";
 import { NativeIntegerValue, NativeNumberValue } from "@/lib/api/native-values";
+import { advanceFollowCursor, connectingFollowCursor, followTailOffset } from "@/lib/artifact-paging";
+import { shouldFollowArtifact } from "@/lib/artifact-text";
+import { type ArtifactTreeInput, buildArtifactTree } from "@/lib/artifact-tree";
 import { formatValue } from "@/lib/dashboard";
 import { documentSummaryTile, documentTableRows } from "@/lib/document-presentation";
-import { formatRecordValue } from "@/lib/record-display";
-import { durationText } from "@/features/cycle/elapsed";
-import { buildArtifactTree, type ArtifactTreeInput } from "@/lib/artifact-tree";
-import { shouldFollowArtifact } from "@/lib/artifact-text";
-import { advanceFollowCursor, connectingFollowCursor, followTailOffset } from "@/lib/artifact-paging";
 import { defaultPlotNumber, durationParts, formatDecimal, formatDuration, formatNumber, formatUnitLabel } from "@/lib/format";
 import { promptDecision } from "@/lib/prompts";
+import { formatRecordValue } from "@/lib/record-display";
 import type { ArtifactIdentity, DocumentViewCard, ParameterDefinition, PromptField, PromptRequest } from "@/lib/types";
 
 /* === Re-Exports === */
@@ -115,7 +114,7 @@ test("Page Sections", () => {
   assert.equal(executionSectionOf("criteria"), "steps-criteria");
   assert.equal(executionSectionOf("notes"), "notes");
   assert.equal(executionSectionOf("traceability"), "traceability");
-  for (const kind of ["plots", "overview", "table", "health"]) {
+  for (const kind of ["plots", "overview", "table"]) {
     assert.equal(executionSectionOf(kind as CardKind), "report", kind);
   }
 
@@ -433,53 +432,25 @@ test("Prompt Queue", () => {
     ["info-old", "a-same", "b-same", "error-new"],
   );
 
-  // Answered Prompts Read Back From Their Records: Question, Answer, Time
-  const records = [
-    {
-      details: { fields: [{ label: "Measured Voltage", name: "voltage" }], prompt_id: "p1", title: "Read the Meter" },
-      record_type: "prompt.request.form",
-      timestamp: "2026-10-13T08:00:00Z",
-    },
-    {
-      details: { action: "submit", prompt_id: "p1", values: { voltage: 230 } },
-      record_type: "prompt.response.submitted",
-      timestamp: "2026-10-13T08:01:00Z",
-    },
-    {
-      details: { prompt_id: "p2", title: "Confirm Wiring" },
-      record_type: "prompt.request.confirmation",
-      timestamp: "2026-10-13T08:02:00Z",
-    },
-    {
-      details: { action: "confirm", prompt_id: "p2", values: {} },
-      record_type: "prompt.response.submitted",
-      timestamp: "2026-10-13T08:03:00Z",
-    },
-    { details: { prompt_id: "p3", title: "Too Late" }, record_type: "prompt.request.form", timestamp: "2026-10-13T08:04:00Z" },
-    { details: { prompt_id: "p3" }, record_type: "prompt.response.expired", timestamp: "2026-10-13T08:05:00Z" },
-    { details: { prompt_id: "p4", title: "Still Open" }, record_type: "prompt.request.form", timestamp: "2026-10-13T08:06:00Z" },
-  ];
-  assert.deepEqual(answeredPrompts(records), [
-    { answer: "Measured Voltage: 230", at: "2026-10-13T08:01:00Z", promptId: "p1", question: "Read the Meter" },
-    { answer: "Confirm", at: "2026-10-13T08:03:00Z", promptId: "p2", question: "Confirm Wiring" },
-    { answer: "Expired", at: "2026-10-13T08:05:00Z", promptId: "p3", question: "Too Late" },
-  ]);
-
-  // A Live Queue Reads the Same Rows From the Host's Prompt List
+  // Answered Prompts Read Back From Their Responses: Question, Answer, Time
   const listed = (id: string, title: string, response: Partial<NonNullable<PromptRequest["response"]>> | null) =>
     ({
+      actions: [],
       correlation_id: id,
       fields: [{ label: "Measured Voltage", name: "voltage" }],
       response: response && { action: "submit", values: {}, ...response },
       title,
     }) as unknown as PromptRequest;
   assert.deepEqual(
-    answeredPromptRequests([
+    answeredPrompts([
       listed("p2", "Confirm Wiring", { action: "confirm", responded_at: "2026-10-13T08:03:00Z" }),
       listed("p4", "Still Open", null),
       listed("p1", "Read the Meter", { responded_at: "2026-10-13T08:01:00Z", values: { voltage: 230 } }),
     ]),
-    answeredPrompts(records).slice(0, 2),
+    [
+      { answer: "Measured Voltage: 230", at: "2026-10-13T08:01:00Z", promptId: "p1", question: "Read the Meter" },
+      { answer: "Confirm", at: "2026-10-13T08:03:00Z", promptId: "p2", question: "Confirm Wiring" },
+    ],
   );
 
   // An Answer That Took a Declared Action Shows the Action's Label, Not Its Identifier
@@ -487,7 +458,7 @@ test("Prompt Queue", () => {
     ...listed("p5", "Set Up the Bench", { action: "0", responded_at: "2026-10-13T08:07:00Z" }),
     actions: [{ id: "0", label: "Continue" }],
   };
-  assert.equal(answeredPromptRequests([continued as unknown as PromptRequest])[0].answer, "Continue");
+  assert.equal(answeredPrompts([continued as unknown as PromptRequest])[0].answer, "Continue");
 });
 
 test("Prompt Decisions", () => {
@@ -538,16 +509,7 @@ test("Prompt Decisions", () => {
   // The Answered Row States a Decision as Yes or No
   assert.equal(
     answeredPrompts([
-      {
-        details: { fields: [{ label: "Charger Inspection Passed", name: "passed" }], prompt_id: "d", title: "Inspect" },
-        record_type: "prompt.request.form",
-        timestamp: "2026-10-13T08:00:00Z",
-      },
-      {
-        details: { action: "submit", prompt_id: "d", values: { passed: false } },
-        record_type: "prompt.response.submitted",
-        timestamp: "2026-10-13T08:01:00Z",
-      },
+      { ...inspection, response: { action: "submit", values: { passed: false } } as unknown as PromptRequest["response"] },
     ])[0].answer,
     "Charger Inspection Passed: No",
   );
@@ -689,11 +651,18 @@ test("Saved Report Artifacts Open a Preview Instead of Their data: Link", async 
   };
   const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   const image = { artifact_id: "image", label: "saved-capture.png", path: "saved-capture.png", href: png, downloadHref: png };
-  const { getByText, findByText, getAllByRole, unmount } = render(EmbeddedArtifactTree, { artifacts: [log, image], emptyMessage: "" });
+  const lost = { artifact_id: "lost", label: "lost.log", path: "lost.log", href: null };
+  const { getByText, findAllByText, getAllByRole, unmount } = render(ArtifactTree, {
+    artifacts: [log, image, lost],
+    emptyMessage: "",
+    source: embeddedArtifactSource,
+  });
   onTestFinished(unmount);
   assert.equal(document.querySelector('a[href^="data:"]'), null);
   await fireEvent.click(getByText("saved-report.log"));
-  await findByText("ready");
+  await vi.waitFor(() => assert.match(document.querySelector("[data-testid='text-artifact-code-pane']")?.textContent ?? "", /ready/));
+  await fireEvent.click(getByText("lost.log"));
+  await findAllByText("This file's bytes were not saved with the report.");
   await fireEvent.click(getByText("saved-capture.png"));
   await tick();
   const viewer = getAllByRole("dialog").find((dialog) => dialog.querySelector("img"));

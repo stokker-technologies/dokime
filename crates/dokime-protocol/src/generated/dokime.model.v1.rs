@@ -1562,8 +1562,6 @@ pub enum EvidenceCard {
     Records = 5,
     Artifacts = 6,
     Media = 7,
-    Health = 8,
-    StreamContext = 9,
 }
 impl EvidenceCard {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1580,8 +1578,6 @@ impl EvidenceCard {
             Self::Records => "EVIDENCE_CARD_RECORDS",
             Self::Artifacts => "EVIDENCE_CARD_ARTIFACTS",
             Self::Media => "EVIDENCE_CARD_MEDIA",
-            Self::Health => "EVIDENCE_CARD_HEALTH",
-            Self::StreamContext => "EVIDENCE_CARD_STREAM_CONTEXT",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1595,8 +1591,6 @@ impl EvidenceCard {
             "EVIDENCE_CARD_RECORDS" => Some(Self::Records),
             "EVIDENCE_CARD_ARTIFACTS" => Some(Self::Artifacts),
             "EVIDENCE_CARD_MEDIA" => Some(Self::Media),
-            "EVIDENCE_CARD_HEALTH" => Some(Self::Health),
-            "EVIDENCE_CARD_STREAM_CONTEXT" => Some(Self::StreamContext),
             _ => None,
         }
     }

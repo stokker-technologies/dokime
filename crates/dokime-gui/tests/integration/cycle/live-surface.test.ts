@@ -25,25 +25,40 @@ import { onTestFinished, test, vi } from "vitest";
 
 // Local Imports
 import type { ConnectedSession } from "@/app/native-session/session";
+import ExecutionSections from "@/features/cycle/ExecutionSections.svelte";
 import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import type { NativePlotStreamMessage } from "@/lib/api/native-plots";
 import { documentCard, documentView } from "@/lib/document-presentation";
-import type { DocumentViewCard, DocumentViewPayload, DocumentViewPlot, HubLiveState, PlotPayload, TestExecution } from "@/lib/types";
+import type { DocumentViewCard, DocumentViewPayload, DocumentViewPlot, PlotPayload, TestExecution } from "@/lib/types";
 import { documentPlotSpec } from "@/plots/grouping";
 import { BUILT_IN_REPORT_DEFAULTS } from "@/plots/plot-settings";
 import LiveSurfaceProbe from "./LiveSurfaceProbe.svelte";
 
 /* === Constants === */
 
-const backend = vi.hoisted(() => ({ fetch: vi.fn(), watch: vi.fn() }));
+const backend = vi.hoisted(() => ({ fetch: vi.fn(), watch: vi.fn(), notes: vi.fn(async () => [] as unknown[]), detail: vi.fn() }));
 vi.mock("@/lib/api/native-document-session", () => ({ fetchNativeDocument: (...args: unknown[]) => backend.fetch(...args) }));
 vi.mock("@/lib/api/native-documents", () => ({
   mapNativeDocument: (capture: { view: DocumentViewPayload }) => capture.view,
   mapNativeDocumentCard: () => undefined,
   nativeDocumentCardKey: (_capture: unknown, id: string) => id,
 }));
-vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: async () => [], fetchNativeHealth: async () => [] }));
-vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionArtifacts: async () => [] }));
+vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: () => backend.notes() }));
+vi.mock("@/lib/api/native-execution", async (original) => ({
+  ...(await original<typeof import("@/lib/api/native-execution")>()),
+  fetchNativeTestExecutionDetail: () => backend.detail(),
+}));
+vi.mock("@/lib/api/native-prompts", () => ({ fetchNativePrompts: async () => [] }));
+vi.mock("@/lib/api/native-evidence", async (original) => ({
+  ...(await original<typeof import("@/lib/api/native-evidence")>()),
+  fetchNativeRecordTail: async () => ({ records: [], cursor: null, total: 0 }),
+  openNativeRecordStream: async () => ({ cancel: async () => {}, async *[Symbol.asyncIterator]() {} }),
+}));
+vi.mock("@/components/suite-picker/server-state", () => ({
+  testSuitesQueryOptions: () => ({ queryKey: ["suites"], queryFn: async () => [] }),
+}));
+vi.mock("@/app/live/execution-progress", () => ({ observeExecutionProgress: () => () => {} }));
+vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionArtifacts: async () => [], nativeContentSession: () => ({}) }));
 vi.mock("@/lib/api/native-observation", () => ({ fetchNativeTraceability: async () => null }));
 vi.mock("@/lib/api/native-plots", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-plots")>()),
@@ -223,13 +238,11 @@ async function scrollingSurface(kinds: Record<string, DocumentViewPlot["plot_typ
 
 /* === Entry Point === */
 
-// A Refresh Status, A Live Snapshot, An Equal Scope Or An Unchanged Structure Never Re-Runs A Query's Options.
+// A Refresh Status, An Equal Scope Or An Unchanged Structure Never Re-Runs A Query's Options.
 test("Live Updates Keep Every Query's Options", async () => {
   const { queryClient, session } = connect();
   serve(
-    ["notes", "health", "traceability", "artifacts", "records"].map((kind) =>
-      documentCard({ identifier: kind, label: kind }, kind as "notes", {}),
-    ),
+    ["notes", "traceability", "artifacts", "records"].map((kind) => documentCard({ identifier: kind, label: kind }, kind as "notes", {})),
   );
   const setOptions = vi.spyOn(QueryObserver.prototype, "setOptions");
   const setQueries = vi.spyOn(QueriesObserver.prototype, "setQueries");
@@ -251,11 +264,9 @@ test("Live Updates Keep Every Query's Options", async () => {
   assert.equal(queries, 6, "the document and its five evidence queries");
   setOptions.mockClear();
   setQueries.mockClear();
-  const stream = { name: "pulse" } as unknown as HubLiveState["telemetry"][string];
   const sections = probe.component.sections();
   const changes = {
     refresh: async () => plotWindow.getState().refresh.onChange({ refreshing: false, updatedAt: 1 }),
-    snapshot: async () => probe.component.setSnapshot({ telemetry: { pulse: stream } } as unknown as HubLiveState),
     scope: async () => probe.component.setScope({ cycleId: "cycle", executionId: "execution" }),
     structure: () => queryClient.refetchQueries({ queryKey: ["workflow", "documents"] }),
   };
@@ -269,7 +280,6 @@ test("Live Updates Keep Every Query's Options", async () => {
     );
     assert.equal(setQueries.mock.calls.length, 0, `${name} keeps the card queries`);
   }
-  assert.deepEqual(probe.component.streams(), [stream]);
   assert.equal(probe.component.sections(), sections, "an unchanged structure keeps its sections");
   assert.ok(backend.fetch.mock.calls.length > 1);
   assert.equal(queryClient.getQueryCache().getAll().length, queries);
@@ -321,9 +331,8 @@ test("A Live Revision Rebuilds Only Its Own Plot", async () => {
   const spec = vi.mocked(documentPlotSpec);
   spec.mockClear();
   plotWindow.getState().refresh.onChange({ refreshing: false, updatedAt: 9 });
-  probe.component.setSnapshot({ telemetry: { other: { stream: "other" } } } as unknown as HubLiveState);
   await tick();
-  assert.equal(spec.mock.calls.length, 0, "a refresh status and an unplotted stream rebuild no plot");
+  assert.equal(spec.mock.calls.length, 0, "a refresh status rebuilds no plot");
 
   streams[0].push({ updates: [frame("alpha", 2, "replace")] });
   await vi.advanceTimersByTimeAsync(20);
@@ -405,4 +414,43 @@ test("A Plot Scrolling In for the First Time Joins Its Group's Running Watch", a
   assert.equal(watches.length, 1, "a first scroll-in reopens no watch");
   assert.equal(watches[0].stream.cancel.mock.calls.length, 0);
   assert.match(shown("beta") ?? "", /2 Points/, "the plot draws the frame its group already served");
+});
+
+// The Summary Row Has No Times, So The Page Reads Them From The Execution's Detail Like The Report Does.
+test("A Finished Execution Shows Its Duration and Counts Note Times From Its Own Start", async () => {
+  const { session } = connect();
+  serve([documentCard({ identifier: "notes", label: "Notes" }, "notes", {})]);
+  const summary = { test_execution_id: "execution", status: "passed", started_at: null, finished_at: null, parameters: null, steps: [] };
+  backend.detail.mockResolvedValue({ ...summary, started_at: "2026-11-01T01:00:00Z", finished_at: "2026-11-01T01:02:00Z" });
+  backend.notes.mockResolvedValueOnce([
+    {
+      note_id: "note",
+      author: "Operator",
+      text: "Checked",
+      timestamp: "2026-11-01T01:00:30Z",
+      scope: { cycleId: "cycle", executionId: "execution" },
+    },
+  ]);
+  const { container, unmount } = render(ExecutionSections, {
+    props: {
+      context: { session, plotPalette: ["#123456"], reportDefaults: BUILT_IN_REPORT_DEFAULTS },
+      // No Command Runs Here; Each Reads as Idle.
+      commands: new Proxy({}, { get: () => ({ isPending: false }) }),
+      cycleId: "cycle",
+      focus: { focused: false },
+      plan: { templates: [], test_cycle: { title: "Cycle", phase: "active", started_at: "2026-11-01T00:00:00Z" } },
+      row: { key: "execution", case: { caseId: "case", templateId: "template" }, execution: summary, ordinal: 1, newest: true },
+      titlePrefix: "",
+      label: "Measurement",
+      onRename: null,
+      menu: {},
+      prompts: [],
+      onSelectExecution: () => {},
+      observedExecutionId: null,
+      progress: null,
+    },
+  } as never);
+  onTestFinished(unmount);
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /T\+30 s/));
+  assert.match(container.querySelector('[aria-label="Execution Status"]')?.textContent ?? "", /2 min/);
 });

@@ -18,7 +18,8 @@
 <script lang="ts">
   import { Tabs } from "bits-ui";
   import type { Snippet } from "svelte";
-  import EmbeddedArtifactTree from "../../components/EmbeddedArtifactTree.svelte";
+  import { type ArtifactSource, embeddedArtifactSource } from "../../components/artifact-source";
+  import ArtifactTree from "../../components/ArtifactTree.svelte";
   import DocumentTraceability from "../../components/document/DocumentTraceability.svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import MediaGalleryView from "../../components/MediaGalleryView.svelte";
@@ -26,13 +27,12 @@
   import TraceabilityJsonDialog from "../../components/traceability/TraceabilityJsonDialog.svelte";
   import { mediaArtifactKind } from "../../lib/media";
   import type { TestCyclePlan, TestExecution } from "../../lib/types";
-  import FrozenConsole from "../../shell/FrozenConsole.svelte";
   import { pageContentClass } from "../../shell/page-layout";
   import { cycleRowStatus, type CycleExecutionRow } from "./cycle-workspace-model";
   import { BUSY_NOTICE, type evidencePaneState } from "./document-query-model";
-  import type { DocumentSurface } from "./document-view-model";
+  import type { DocumentSurface } from "./document-surface.svelte";
   import { documentHasWindowedCards, documentWindowElapsedUnit } from "./document-workspace";
-  import DocumentViewPresentation from "./DocumentViewPresentation.svelte";
+  import DocumentWorkspacePresentation from "../../components/document/DocumentWorkspacePresentation.svelte";
   import ExecutionParameters from "./ExecutionParameters.svelte";
   import ExecutionSectionCard from "./ExecutionSectionCard.svelte";
   import ExecutionStepsCriteria from "./ExecutionStepsCriteria.svelte";
@@ -58,8 +58,8 @@
     control?: Snippet;
     promptQueue?: Snippet;
     notesContent?: Snippet;
-    mediaContent?: Snippet;
-    artifactsContent?: Snippet;
+    /** Where files are read; a report reads the bytes it embeds. */
+    artifactSource?: ArtifactSource;
     artifactsAction?: Snippet;
     documentView?: Snippet;
     traceabilitySave?: ((json: string, filename: string) => Promise<void>) | null;
@@ -80,29 +80,27 @@
     control,
     promptQueue,
     notesContent,
-    mediaContent,
-    artifactsContent,
+    artifactSource = embeddedArtifactSource,
     artifactsAction,
     documentView,
     traceabilitySave,
   }: Props = $props();
 
-  const { shared, view } = $derived(surface);
   const present = $derived.by(() => {
-    const cards = view.sections.flatMap((section) => section.cards).filter(isDocumentSurfaceCard);
+    const cards = surface.sections.flatMap((section) => section.cards).filter(isDocumentSurfaceCard);
     const sections = new Set(executionDocumentSections(cards));
-    if (view.sections.some((section) => section.loading || section.unavailable)) {
+    if (surface.sections.some((section) => section.loading || section.unavailable)) {
       sections.add("report");
     }
     return sections;
   });
-  const reportSections = $derived(view.sections.map((section) => ({ ...section, cards: section.cards.filter(isExecutionReportCard) })));
+  const reportSections = $derived(surface.sections.map((section) => ({ ...section, cards: section.cards.filter(isExecutionReportCard) })));
   const template = $derived(plan?.templates.find((item) => item.template_id === row.case.templateId));
   const parameterRows = $derived(executionParameterRows(row.case.testCase?.parameters, template?.parameters ?? []));
-  const mediaCount = $derived(shared.mediaArtifacts.filter((artifact) => mediaArtifactKind(artifact)).length);
+  const mediaCount = $derived(surface.artifacts.filter((artifact) => mediaArtifactKind(artifact)).length);
   let artifactPanel = $state("files");
-  const hasSteps = $derived(view.stepRecords.length > 0 || view.criterionRecords.length > 0);
-  const hasTraceability = $derived(Boolean(view.traceability?.groups.length || view.traceability?.warnings.length));
+  const hasSteps = $derived(surface.stepRecords.length > 0 || surface.criterionRecords.length > 0);
+  const hasTraceability = $derived(Boolean(surface.traceability?.groups.length || surface.traceability?.warnings.length));
 
   const unstartedNotice = "This case has not run yet. These are the parameters the next attempt will use.";
 </script>
@@ -125,7 +123,7 @@
       {live}
       {onRename}
       prefix={titlePrefix}
-      executionProgress={{ execution: started, steps: view.stepRecords }}
+      executionProgress={{ execution: started, steps: surface.stepRecords }}
       status={cycleRowStatus({ ...row, execution: started ?? row.execution })}
       subject="Execution"
       title={label}
@@ -135,7 +133,7 @@
     {#if promptQueue}
       {@render promptQueue()}
     {:else}
-      <PromptHistory records={view.records} />
+      <PromptHistory prompts={surface.prompts} />
     {/if}
 
     <ExecutionSectionCard
@@ -161,28 +159,28 @@
         {#if present.has("steps-criteria")}
           <ExecutionSectionCard empty={hasSteps ? null : "No steps or criteria recorded yet."} title="Steps & Criteria">
             {#if hasSteps}
-              <ExecutionStepsCriteria criteria={view.criterionRecords} {live} steps={view.stepRecords} />
+              <ExecutionStepsCriteria criteria={surface.criterionRecords} {live} steps={surface.stepRecords} />
             {/if}
           </ExecutionSectionCard>
         {/if}
 
         {#if present.has("notes")}
-          <ExecutionSectionCard empty={notesContent || view.notes.length ? null : "No operator notes recorded."} title="Operator Notes">
+          <ExecutionSectionCard empty={notesContent || surface.notes.length ? null : "No operator notes recorded."} title="Operator Notes">
             {#if notesContent}
               {@render notesContent()}
-            {:else if view.notes.length}
-              <OperatorNotes notes={view.notes} />
+            {:else if surface.notes.length}
+              <OperatorNotes notes={surface.notes} />
             {/if}
           </ExecutionSectionCard>
         {/if}
 
-        {#if live || shared.artifacts.length}
+        {#if live || surface.artifacts.length}
           <!-- One Viewer, Two Panels: Every File as a Tree, and the Media Among Them as a Preview Grid. -->
           <ExecutionSectionCard action={artifactsAction} title="Artifacts">
             <Tabs.Root bind:value={artifactPanel} class="grid min-w-0 gap-3">
               <Tabs.List aria-label="Artifact Panels" class="flex gap-1">
                 {#each [
-                  { id: "files", label: "Files", count: shared.artifacts.length },
+                  { id: "files", label: "Files", count: surface.artifacts.length },
                   { id: "media", label: "Media", count: mediaCount },
                 ] as panel (panel.id)}
                   <Tabs.Trigger
@@ -195,19 +193,15 @@
                 {/each}
               </Tabs.List>
               <Tabs.Content value="files" class="min-w-0 outline-none">
-                {#if !shared.artifacts.length}
+                {#if !surface.artifacts.length}
                   {@render emptyPanel("No artifacts recorded.")}
-                {:else if artifactsContent}
-                  {@render artifactsContent()}
                 {:else}
-                  <EmbeddedArtifactTree artifacts={shared.artifacts} emptyMessage="" />
+                  <ArtifactTree artifacts={surface.artifacts} emptyMessage="" source={artifactSource} />
                 {/if}
               </Tabs.Content>
               <Tabs.Content value="media" class="grid min-w-0 gap-3 outline-none">
-                {#if mediaContent}
-                  {@render mediaContent()}
-                {:else if mediaCount}
-                  <MediaGalleryView artifacts={shared.mediaArtifacts} emptyMessage="" />
+                {#if mediaCount}
+                  <MediaGalleryView artifacts={surface.artifacts} emptyMessage="" transfers={artifactSource.transfers} />
                 {/if}
                 {#if !mediaCount}
                   {@render emptyPanel("No media recorded.")}
@@ -227,27 +221,32 @@
               {#if documentView}
                 {@render documentView()}
               {:else}
-                <DocumentViewPresentation cardChrome={executionReportCardChrome} cardFilter={isExecutionReportCard} {surface} {onRetry} />
+                <DocumentWorkspacePresentation
+                  cardChrome={executionReportCardChrome}
+                  cardFilter={isExecutionReportCard}
+                  {surface}
+                  {onRetry}
+                />
               {/if}
             {/if}
           </ExecutionSectionCard>
         {/if}
 
-        <RecordsSection {live} records={view.records} total={view.recordTotal} failure={view.recordsFailure} />
+        <RecordsSection records={surface.records} total={surface.recordTotal} failure={surface.recordsFailure} />
 
         {#if live || hasTraceability}
           <ExecutionSectionCard empty={hasTraceability ? null : "No traceability recorded."} title="Traceability">
             {#snippet action()}
-              <TraceabilityJsonDialog exportName={shared.traceabilityExportName} traceability={view.traceability} save={traceabilitySave} />
+              <TraceabilityJsonDialog
+                exportName={surface.options.traceabilityExportName}
+                traceability={surface.traceability}
+                save={traceabilitySave}
+              />
             {/snippet}
             {#if hasTraceability}
-              <DocumentTraceability traceability={view.traceability} />
+              <DocumentTraceability traceability={surface.traceability} />
             {/if}
           </ExecutionSectionCard>
-        {/if}
-
-        {#if !surface.options.live}
-          <FrozenConsole records={view.records} />
         {/if}
       {/if}
     {/if}

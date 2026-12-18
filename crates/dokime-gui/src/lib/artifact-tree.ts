@@ -47,7 +47,7 @@ export type ArtifactTreeFolder = {
 
 /* === Public Functions === */
 
-export function buildArtifactTree(artifacts: ArtifactTreeInput[], runDir?: string | null): ArtifactTreeFolder {
+export function buildArtifactTree(artifacts: ArtifactTreeInput[]): ArtifactTreeFolder {
   const root: ArtifactTreeFolder = {
     kind: "folder",
     name: "Artifacts",
@@ -57,7 +57,7 @@ export function buildArtifactTree(artifacts: ArtifactTreeInput[], runDir?: strin
   };
 
   artifacts.forEach((artifact) => {
-    const displayPath = artifactDisplayPath(artifact, runDir);
+    const displayPath = artifactDisplayPath(artifact);
     const parts = displayPath.split("/").filter(Boolean);
     const fileName = parts.pop() ?? artifactLabel(artifact.label);
     let folder = root;
@@ -83,11 +83,11 @@ export function buildArtifactTree(artifacts: ArtifactTreeInput[], runDir?: strin
   return root;
 }
 
-export function artifactDisplayPath(artifact: Pick<ArtifactTreeInput, "label" | "path">, runDir?: string | null): string {
-  const normalizedPath = normalizeArtifactPath(artifact.path);
-  const normalizedRunDir = normalizeArtifactPath(runDir ?? "");
-  const stripped = stripRunDir(normalizedPath, normalizedRunDir);
-  return stripped || artifactLabel(artifact.label);
+/** A relative path keeps its folders; an absolute one shows only its file name. */
+export function artifactDisplayPath(artifact: Pick<ArtifactTreeInput, "label" | "path">): string {
+  const path = normalizeArtifactPath(artifact.path);
+  const shown = isAbsolutePath(path) ? path.split("/").pop() : path;
+  return shown || artifactLabel(artifact.label);
 }
 
 export function formatArtifactSize(sizeBytes?: number | null): string {
@@ -103,28 +103,6 @@ export function formatArtifactSize(sizeBytes?: number | null): string {
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-export function localFileHref(path: string | null | undefined): string | null {
-  const normalized = normalizeArtifactPath(path ?? "");
-  if (!normalized || !isAbsolutePath(normalized)) {
-    return null;
-  }
-  const escaped = normalized.replace(/%/gu, "%25").replace(/#/gu, "%23").replace(/\?/gu, "%3F").replace(/ /gu, "%20");
-  return normalized.startsWith("/") ? `file://${escaped}` : `file:///${escaped}`;
-}
-
-/** Resolve a relative artifact path against a native run directory. */
-export function localArtifactHref(path: string | null | undefined, runDir?: string | null): string | null {
-  const normalizedPath = normalizeArtifactPath(path ?? "");
-  if (!normalizedPath) return null;
-  if (isAbsolutePath(normalizedPath)) return localFileHref(normalizedPath);
-  const normalizedRunDir = normalizeArtifactPath(runDir ?? "");
-  return normalizedRunDir ? localFileHref(`${normalizedRunDir}/${normalizedPath}`) : null;
-}
-
-export function isLocalFileHref(href: string | null | undefined): boolean {
-  return typeof href === "string" && href.startsWith("file://");
-}
-
 export function normalizeArtifactPath(path: string): string {
   return path
     .trim()
@@ -135,28 +113,6 @@ export function normalizeArtifactPath(path: string): string {
 }
 
 /* === Private Functions === */
-
-function stripRunDir(path: string, runDir: string): string {
-  if (!path) {
-    return "";
-  }
-  if (!isAbsolutePath(path)) {
-    return path;
-  }
-  if (!runDir) {
-    return path.split("/").pop() ?? path;
-  }
-
-  const comparablePath = path.toLowerCase();
-  const comparableRunDir = runDir.toLowerCase();
-  if (comparablePath === comparableRunDir) {
-    return "";
-  }
-  if (comparablePath.startsWith(`${comparableRunDir}/`)) {
-    return path.slice(runDir.length + 1);
-  }
-  return path.split("/").pop() ?? path;
-}
 
 function isAbsolutePath(path: string): boolean {
   return path.startsWith("/") || /^[a-zA-Z]:\//u.test(path);

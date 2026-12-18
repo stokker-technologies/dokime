@@ -347,10 +347,6 @@ function mapCardKind(value: DocumentCardKind | undefined): DocumentViewCard["kin
       return "artifacts";
     case hostModel.DocumentCardKind.MEDIA:
       return "media";
-    case hostModel.DocumentCardKind.HEALTH:
-      return "health";
-    case hostModel.DocumentCardKind.TELEMETRY_CONTEXT:
-      return "telemetry_context";
     default:
       return null;
   }

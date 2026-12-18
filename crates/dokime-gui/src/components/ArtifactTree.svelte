@@ -1,21 +1,18 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import type { ConnectedSession } from "../app/native-session/session";
   import type { ArtifactTreeFile } from "../lib/artifact-tree";
   import { mediaArtifactKind } from "../lib/media";
+  import type { ArtifactSource } from "./artifact-source";
   import ArtifactTreeView, { type ArtifactTreeProps } from "./ArtifactTreeView.svelte";
   import MediaPreviewDialog from "./MediaPreviewDialog.svelte";
   import { resolveMediaArtifact } from "./media-gallery-model";
   import { mediaActions, mediaPreviews } from "./media-previews.svelte";
-  import { nativeMediaTransfers } from "./native-media-transfers";
   import TextArtifactViewer from "./TextArtifactViewer.svelte";
 
-  type Props = ArtifactTreeProps & { session: ConnectedSession | null };
-  let { session, ...tree }: Props = $props();
+  let { source, ...tree }: ArtifactTreeProps & { source: ArtifactSource } = $props();
   let preview = $state<ArtifactTreeFile | null>(null);
   let media = $state<ArtifactTreeFile | null>(null);
-  const transfers = $derived(session ? nativeMediaTransfers(session) : undefined);
-  const actions = $derived(transfers ? { open: transfers.open, download: transfers.download } : undefined);
+  const transfers = $derived(source.transfers);
   // Media Rows Load Only The One Preview That Is Open.
   const mediaPreview = mediaPreviews(
     () => (media ? [media] : []),
@@ -24,15 +21,13 @@
   );
   const mediaTransfers = mediaActions(() => transfers);
   const resolvedMedia = $derived(
-    media
-      ? (resolveMediaArtifact(media, tree.runDir, mediaPreview.get(media.artifact_id)?.url, Boolean(transfers)) ?? undefined)
-      : undefined,
+    media ? (resolveMediaArtifact(media, mediaPreview.get(media.artifact_id)?.url, Boolean(transfers)) ?? undefined) : undefined,
   );
 </script>
 
 <ArtifactTreeView
   {...tree}
-  {actions}
+  actions={transfers}
   onPreview={(artifact) => {
     if (mediaArtifactKind(artifact)) {
       media = artifact;
@@ -43,7 +38,7 @@
 />
 <TextArtifactViewer
   artifact={preview}
-  {session}
+  {source}
   open={preview !== null}
   onOpenChange={(open) => {
     if (!open) {
