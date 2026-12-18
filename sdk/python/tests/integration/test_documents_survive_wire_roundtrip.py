@@ -25,11 +25,14 @@ from dokime_sdk.templates import (
     Filter,
     Grid,
     GridAxisEntry,
+    GridHighlight,
     GridChart,
     HeatStrip,
     Histogram,
     Layout,
     Records,
+    ReferenceBand,
+    ReferenceLine,
     Section,
     Stream,
     Summary,
@@ -145,8 +148,14 @@ class DocumentStory(unittest.TestCase):
             frame=samples.field("frame"),
             rows=[GridAxisEntry(key="sensor", label="Sensor")],
             columns=[GridAxisEntry(key="site", label="Site")],
+            highlights=[GridHighlight(row=samples.field("row"), column=samples.field("column"), label="Hot")],
         )
-        grid = GridChart(y=samples.field("value"), grid=playback)
+        grid = GridChart(
+            y=samples.field("value"),
+            grid=playback,
+            reference_lines=[ReferenceLine(reading.median(), label="Median")],
+            reference_bands=[ReferenceBand(center=3.3, tolerance=0.1, label="Supply")],
+        )
         summary = Summary(tiles=[Tile("Maximum", reading.max())])
         document = Document("Evidence", sections=[Section("Measurements", cards=[contour, grid, summary])])
 
@@ -158,11 +167,16 @@ class DocumentStory(unittest.TestCase):
         self.assertEqual(trace.z.arithmetic.right.literal.number, 2.0)
         self.assertEqual(trace.y.stream.field, "y")
         self.assertEqual(playback.plot.grid.frame.stream.field, "frame")
+        self.assertEqual(playback.plot.grid.rows[0].label, "Sensor")
+        self.assertEqual(playback.plot.grid.highlights[0].row.stream.field, "row")
+        self.assertEqual(playback.plot.reference_lines[0].value, reading.median().message)
+        self.assertEqual(playback.plot.reference_bands[0].tolerance.literal.number, 0.1)
         self.assertEqual(summary.summary.tiles[0].value.aggregate.input, reading.message)
         self.assertFalse(reading.message.HasField("aggregate"))
 
         self.assertRaises(TypeError, Xy, y=reading, reduction=cast(Any, "mean"))
         self.assertRaises(TypeError, Xy, y=["reading"])
+        self.assertRaises(TypeError, ReferenceLine, "3.3")
 
     def test_plot_cards_roundtrip(self) -> None:
         line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))
