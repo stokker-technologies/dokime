@@ -15,13 +15,13 @@
 import inspect
 import math
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import IntEnum
 from functools import partial
 from types import FunctionType, NoneType
-from typing import TYPE_CHECKING, Any, cast, get_type_hints
+from typing import TYPE_CHECKING, Any, Protocol, cast, get_type_hints
 
 # Third Party Imports
 import harmos
@@ -53,6 +53,14 @@ OperationError = harmos.OperationError
 # === Types === #
 
 # === Classes === #
+
+
+class _Declare(Protocol):
+    """Declares an Async Handler Taking ctx and a Request[Reply] Model, So Type Checkers Flag Another Request."""
+
+    def __call__[Q: Request[Any], R: Model | None](
+        self, handler: Callable[[Context, Q], Coroutine[Any, Any, R]], /
+    ) -> Callable[[Context, Q], Coroutine[Any, Any, R]]: ...
 
 
 class Visibility(IntEnum):
@@ -304,7 +312,7 @@ class Resource:
 # === Public Functions === #
 
 
-def operation[F: Callable[..., object]](
+def operation(
     identifier: str | None = None,
     *,
     visibility: Visibility = Visibility.PUBLIC,
@@ -312,8 +320,8 @@ def operation[F: Callable[..., object]](
     description: str = "",
     replay_safe: bool = False,
     lane: plugin.Lane | None = None,
-) -> Callable[[F], F]:
-    def decorate(handler: F) -> F:
+) -> _Declare:
+    def decorate[H: Callable[..., object]](handler: H) -> H:
         name = getattr(handler, "__name__", repr(handler))
         if not isinstance(handler, FunctionType) or not inspect.iscoroutinefunction(handler):
             raise TypeError(f"Declare Operation {name}: Supply an Async Plain Function")
@@ -361,7 +369,7 @@ def operation[F: Callable[..., object]](
         )
         return handler
 
-    return decorate
+    return cast(_Declare, decorate)
 
 
 # === Private Functions === #
