@@ -463,15 +463,15 @@ class HeatStripTests(unittest.TestCase):
         samples = dokime_sdk.templates.Stream("example.samples")
         templates = dokime_sdk.templates
         value = templates.Trace(samples.field("value"))
-        plot = templates.HeatStrip(traces=[value], cells=samples.field("cell"), facet=samples.field("facet"))
+        plot = templates.HeatStrip(y=[value], cells=samples.field("cell"), facet=samples.field("facet"))
         self.assertEqual(plot.message.kind, PLOT_KIND_HEAT_STRIP)
         self.assertEqual(plot.message.reduction, REDUCTION_LAST)
         self.assertEqual(plot.message.cell.stream.field, "cell")
         self.assertEqual(plot.message.facet.stream.field, "facet")
-        self.assertRaises(TypeError, templates.HeatStrip, traces=[value], cells="cell")
-        self.assertRaises(TypeError, templates.HeatStrip, traces=[value], reduction="mean")
-        self.assertRaises(TypeError, templates.HeatStrip, traces=[value], reduction=4)
-        self.assertRaises(TypeError, templates.Plot, traces=[value])
+        self.assertRaises(TypeError, templates.HeatStrip, y=[value], cells="cell")
+        self.assertRaises(TypeError, templates.HeatStrip, y=[value], reduction="mean")
+        self.assertRaises(TypeError, templates.HeatStrip, y=[value], reduction=4)
+        self.assertRaises(TypeError, templates.Plot, y=[value])
 
 
 # === Public Functions === #

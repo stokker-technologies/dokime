@@ -106,10 +106,6 @@ struct ExecutionsStopOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
-struct ExecutionsCancelOptions {
-  std::optional<std::string> request_id;
-  std::shared_ptr<grpc::ClientContext> context;
-};
 struct ExecutionsSealOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
@@ -332,26 +328,6 @@ struct FilesDeleteOptions {
   std::shared_ptr<grpc::ClientContext> context;
 };
 struct InvocationsCreateOptions {
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct MediaCapturesCreateOptions {
-  std::optional<std::uint32_t> input;
-  std::optional<std::uint32_t> camera;
-  std::optional<std::uint32_t> display;
-  std::optional<std::uint32_t> maximum_seconds;
-  std::optional<std::string> request_id;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct MediaCapturesGetOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct MediaCapturesWatchOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct MediaCapturesStopOptions {
-  std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
 struct OperationsListOptions {
@@ -1261,86 +1237,6 @@ struct FilesUploadsResource {
     return response;
   }
 };
-struct MediaCapturesResource {
-  std::shared_ptr<grpc::Channel> channel;
-  explicit MediaCapturesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::CapturesCreateResponse create(const ::dokime::ArtifactScope &scope, const ::dokime::client::CaptureKind &kind,
-                                                  const ::dokime::client::RecordingAudio &audio,
-                                                  client::MediaCapturesCreateOptions options = {}) {
-    detail::packages::dokime::host::media::CapturesCreateRequest request;
-    *request.mutable_scope() = scope;
-    request.set_kind(kind);
-    if (options.input) {
-      request.set_input(*options.input);
-    }
-    if (options.camera) {
-      request.set_camera(*options.camera);
-    }
-    if (options.display) {
-      request.set_display(*options.display);
-    }
-    *request.mutable_audio() = audio;
-    if (options.maximum_seconds) {
-      request.set_maximum_seconds(*options.maximum_seconds);
-    }
-    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::media::CapturesCreateResponse response;
-    const auto status = detail::packages::dokime::host::media::Captures::NewStub(channel)->Create(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("media.captures.create", status, *context);
-    }
-    return response;
-  }
-  ::dokime::client::CapturesGetResponse get(const std::string &name, client::MediaCapturesGetOptions options = {}) {
-    detail::packages::dokime::host::media::CapturesGetRequest request;
-    request.set_name(name);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::media::CapturesGetResponse response;
-    const auto status = detail::packages::dokime::host::media::Captures::NewStub(channel)->Get(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("media.captures.get", status, *context);
-    }
-    return response;
-  }
-  ::harmos::ClientStream<::dokime::client::CapturesWatchResponse> watch(const std::string &name,
-                                                                        client::MediaCapturesWatchOptions options = {}) {
-    detail::packages::dokime::host::media::CapturesWatchRequest request;
-    request.set_name(name);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    auto reader = std::shared_ptr<grpc::ClientReader<detail::packages::dokime::host::media::CapturesWatchResponse>>(
-        detail::packages::dokime::host::media::Captures::NewStub(channel)->Watch(context.get(), request));
-    return {context, [reader, context]() -> std::optional<::dokime::client::CapturesWatchResponse> {
-              detail::packages::dokime::host::media::CapturesWatchResponse response;
-              if (!reader->Read(&response)) {
-                const auto status = reader->Finish();
-                if (!status.ok()) {
-                  throw ::dokime::detail::rpc_error("media.captures.watch", status, *context);
-                }
-                return {};
-              }
-              return response;
-            }};
-  }
-  ::dokime::client::host::media::CapturesStopResponse stop(const std::string &name, client::MediaCapturesStopOptions options = {}) {
-    detail::packages::dokime::host::media::CapturesStopRequest request;
-    request.set_name(name);
-    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::media::CapturesStopResponse response;
-    const auto status = detail::packages::dokime::host::media::Captures::NewStub(channel)->Stop(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("media.captures.stop", status, *context);
-    }
-    return response;
-  }
-};
 struct PlotsSettingsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PlotsSettingsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
@@ -2171,18 +2067,6 @@ struct ExecutionsResource {
     }
     return response;
   }
-  ::dokime::client::ExecutionsCancelResponse cancel(const std::string &name, client::ExecutionsCancelOptions options = {}) {
-    detail::packages::dokime::host::ExecutionsCancelRequest request;
-    request.set_name(name);
-    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::ExecutionsCancelResponse response;
-    const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Cancel(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("executions.cancel", status, *context);
-    }
-    return response;
-  }
   ::dokime::client::ExecutionsSealResponse seal(const std::string &name, client::ExecutionsSealOptions options = {}) {
     detail::packages::dokime::host::ExecutionsSealRequest request;
     request.set_name(name);
@@ -2346,10 +2230,6 @@ struct InvocationsResource {
     }
     return response.payload();
   }
-};
-struct MediaResource {
-  MediaCapturesResource captures;
-  explicit MediaResource(std::shared_ptr<grpc::Channel> connection) : captures(connection) {}
 };
 struct OperationsResource {
   std::shared_ptr<grpc::Channel> channel;
@@ -3004,7 +2884,6 @@ struct Transport {
   ExecutionsResource executions;
   FilesResource files;
   InvocationsResource invocations;
-  MediaResource media;
   OperationsResource operations;
   PlotsResource plots;
   PluginsResource plugins;
@@ -3020,7 +2899,7 @@ struct Transport {
   SuitesResource suites;
   explicit Transport(std::shared_ptr<grpc::Channel> connection)
       : access(connection), aggregates(connection), backend(connection), cases(connection), content(connection), cycles(connection),
-        documents(connection), evidence(connection), executions(connection), files(connection), invocations(connection), media(connection),
+        documents(connection), evidence(connection), executions(connection), files(connection), invocations(connection),
         operations(connection), plots(connection), plugins(connection), prompt_definitions(connection), prompts(connection),
         record_schemas(connection), reports(connection), secrets(connection), settings(connection), status(connection), storage(connection),
         stream_schemas(connection), suites(connection) {}

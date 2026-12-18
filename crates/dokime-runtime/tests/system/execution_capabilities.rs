@@ -47,7 +47,7 @@ use dokime_runtime::Host;
 fn execution_capabilities() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
-            // Inspect and Cancel an Active Plugin Run
+            // Inspect and Stop an Active Plugin Run
             let root = super::support::tempdir()?;
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
@@ -56,16 +56,16 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             let execution = cycle.executions[0].clone();
             host.next_prompt(&execution).await?;
             let active = host.capabilities(&execution)?;
-            assert!(active.cancel && active.inspect);
+            assert!(active.running && active.inspect);
             assert!(!active.start && !active.export);
             assert!(host.start_execution(&execution).await.is_err());
-            host.cancel(&execution)?;
+            host.stop_execution(&execution)?;
             cycle.wait().await?;
             let sealed = host.capabilities(&execution)?;
             assert!(sealed.inspect && sealed.export);
-            assert!(!sealed.start && !sealed.cancel);
+            assert!(!sealed.start && !sealed.running);
             assert!(host.start_execution(&execution).await.is_err());
-            assert!(host.cancel(&execution).unwrap_err().to_string().to_lowercase().contains("cancel"));
+            assert!(host.stop_execution(&execution).unwrap_err().to_string().to_lowercase().contains("stop"));
             let mut bytes = Vec::new();
             host.store().write_execution_archive(&execution, &mut bytes, Default::default())?;
             assert_eq!(super::support::archived_execution(&bytes)?, execution);

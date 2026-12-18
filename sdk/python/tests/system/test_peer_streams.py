@@ -25,7 +25,7 @@ import harmos
 from dokime_sdk import Client, Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.documents_pb2 import DocumentScope
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries, Trace, step, stream
+from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries, step, stream
 
 # Type Checking Imports
 
@@ -64,7 +64,7 @@ class PeerFixturePlugin(Plugin):
 
 class PeerCheck(TestTemplate):
     streams = (SYSTEM,)
-    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(traces=[Trace(SYSTEM.field())])])]),)
+    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field())])]),)
 
     @step("Read Peer")
     async def read(self, ctx: Context) -> None:
@@ -112,8 +112,8 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
         cycle = await client.cycle(label="Peer Streams")
         cases = await client.cases.materialize(PeerCheck)
 
-        # Complete and Cancel Runs; Frozen Schemas Decode Every Stored Peer Row.
-        for cancelled in (False, True):
+        # Complete and Stop Runs; Frozen Schemas Decode Every Stored Peer Row.
+        for stopped in (False, True):
             peer.sampled.clear()
             caller.entered.clear()
             caller.proceed.clear()
@@ -121,8 +121,8 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
             await execution.start()
             await peer.sampled.wait()
             await caller.entered.wait()
-            if cancelled:
-                await execution.cancel()
+            if stopped:
+                await execution.stop()
             else:
                 caller.proceed.set()
             async for _ in execution.watch():

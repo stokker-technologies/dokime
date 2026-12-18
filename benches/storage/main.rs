@@ -249,7 +249,7 @@ impl DocumentFixture {
             .map(|i| Card {
                 body: Some(Body::Plot(
                     TimeSeries {
-                        traces: vec![Trace::new(FieldReference::new(format!("signal.{i}")).field("value"))],
+                        y: vec![Trace::from(FieldReference::new(format!("signal.{i}")).field("value"))],
                         ..Default::default()
                     }
                     .into(),

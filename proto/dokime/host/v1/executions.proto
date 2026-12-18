@@ -62,10 +62,6 @@ service Executions {
   rpc Stop(.dokime.host.v1.ExecutionsStopRequest) returns (.dokime.host.v1.ExecutionsStopResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
-  // Cancel the Executions resource; admission and policy are owned by the executor.
-  rpc Cancel(.dokime.host.v1.ExecutionsCancelRequest) returns (.dokime.host.v1.ExecutionsCancelResponse) {
-    option (harmos.model.v1.callers) = CLIENTS;
-  }
   // Return the outcome automatically sealed by a completed run; repetition returns the same outcome.
   // Refuse running and never-started executions without starting, cancelling or waiting for work.
   rpc Seal(.dokime.host.v1.ExecutionsSealRequest) returns (.dokime.host.v1.ExecutionsSealResponse) {
@@ -196,18 +192,6 @@ message ExecutionsStopResponse {
   .harmos.model.v1.Receipt receipt = 2;
 }
 
-// ExecutionsCancelRequest for Executions.Cancel.
-message ExecutionsCancelRequest {
-  string name = 1;
-  string request_id = 2;
-}
-
-// ExecutionsCancelResponse for Executions.Cancel.
-message ExecutionsCancelResponse {
-  .dokime.host.v1.ExecutionDetail execution = 1;
-  .harmos.model.v1.Receipt receipt = 2;
-}
-
 // ExecutionsSealRequest for Executions.Seal.
 message ExecutionsSealRequest {
   string name = 1;
@@ -305,7 +289,8 @@ message ExecutionControls {
   bool can_stop = 6;
   .dokime.host.v1.ExecutionMode mode = 7;
   bool can_start = 8;
-  bool can_cancel = 10;
+  // Whether the execution's run is past its queue and still working.
+  bool running = 10;
   bool can_inspect = 11;
   bool can_export = 12;
 }

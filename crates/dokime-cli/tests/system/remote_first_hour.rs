@@ -258,12 +258,11 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", appended, "--json"]).await?)?;
                     assert_eq!(completed["execution"]["outcome"]["evaluated"]["status"], "RESULT_STATUS_PASSED");
 
-                    // Stop the Other Execution at Its Prompt Boundary
+                    // Stop the Other Execution While Its Prompt Waits; Stop Settles the Question
                     let stopped = &manual_executions.executions[0].summary.as_ref().unwrap().execution_id;
                     super::run(&["--endpoint", &endpoint, "execution", "start", stopped]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", stopped, "--json"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "stop", stopped]).await?;
-                    super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", stopped, "--action", "0", "--accepted"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "wait", stopped]).await?;
                     let stopped_detail: Value =
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", stopped, "--json"]).await?)?;

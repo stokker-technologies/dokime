@@ -247,13 +247,13 @@ pub fn document() -> Document {
     let telemetry = TimeSeries {
         label: "Telemetry".into(),
         id: "soak.telemetry".into(),
-        traces: vec![Trace::new(FieldReference::new(channels().swap_remove(0)).field("value"))],
+        y: vec![Trace::from(FieldReference::new(channels().swap_remove(0)).field("value"))],
         ..Default::default()
     };
     let distance_series = TimeSeries {
         label: "Distance".into(),
         id: "soak.distance".into(),
-        traces: vec![Trace::new(distance())],
+        y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
     };
@@ -267,7 +267,7 @@ pub fn document() -> Document {
     let spread = BoxPlot {
         label: "Distance Spread".into(),
         id: "soak.box".into(),
-        traces: vec![Trace::new(distance())],
+        y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
     };
@@ -327,7 +327,7 @@ async fn track(ctx: &Context) -> Result<()> {
     let (mut lines, mut files, mut sequence) = (0u64, 1u64, 0u64);
     let (mut rotated, mut statused, mut mirrored, mut connected) = (started, started, started, started);
     let mut log = log_path(&root, files);
-    while started.elapsed() < duration && !ctx.stop_requested() {
+    while started.elapsed() < duration {
         lines += 1;
         let line = if lines.is_multiple_of(50) {
             format!("{lines} ERROR {} link quality dropped\n", lines % 7)

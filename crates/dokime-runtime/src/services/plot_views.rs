@@ -129,7 +129,7 @@ fn plots(prefix: &str, count: usize) -> Vec<PlotRequest> {
         ..Default::default()
     };
     let signal = TimeSeries {
-        traces: vec![Trace::new(FieldReference::new("signal").field("value"))],
+        y: vec![Trace::from(FieldReference::new("signal").field("value"))],
         ..Default::default()
     };
     let request = plot::request(&signal.into(), scope).unwrap();

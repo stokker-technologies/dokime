@@ -169,13 +169,12 @@ async fn inrush(ctx: &Context) -> Result<()> {
     let checkpoint = (total / 2).max(1);
     bench.sequence(checkpoint, total);
     if ctx.parameter::<bool>("continuous")? {
-        // Observe Until a Host Stop or Cancellation Ends the Step
-        while !ctx.stop_requested() {
+        // Observe Until a Host Stop Cancels the Step
+        loop {
             suites::wait(ctx, &bench, total).await?;
             let produced = bench.index();
             ctx.progress(produced, produced, "Observing Continuously").await?;
         }
-        return Ok(());
     }
     let produced = bench.index();
     suites::wait(ctx, &bench, checkpoint.saturating_sub(produced)).await?;

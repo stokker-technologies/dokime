@@ -39,8 +39,7 @@ use harmos_storage::{StorageCursor, StorageManager};
 use prost::Message;
 use prost_types::Timestamp;
 use rusqlite::TransactionBehavior;
-use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params, types::ValueRef};
-use sha2::{Digest, Sha256};
+use rusqlite::{Connection, InterruptHandle, OpenFlags, OptionalExtension, params};
 use tokio::sync::watch::{self, Receiver, Sender};
 use uuid::Uuid;
 
@@ -48,7 +47,7 @@ use uuid::Uuid;
 use crate::gate::{self, Pass, ReadGate};
 use crate::settings::Settings;
 use crate::telemetry::aggregates::SummaryReads;
-use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
+use crate::{CycleRow, Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
 use crate::{StorageSettings, expressions, frozen, records, telemetry};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::execution_outcome;
@@ -493,6 +492,30 @@ impl Store {
         let mut statement = connection.prepare("SELECT id FROM executions WHERE cycle=?1 ORDER BY rowid")?;
         Ok(statement.query_map([cycle], |row| row.get(0))?.collect::<result::Result<_, _>>()?)
     }
+    /// The Cycle's Executions in Admission Order With Their Case Bindings, in One Indexed Read.
+    pub fn cycle_rows(&self, cycle: &str) -> Result<Vec<CycleRow>> {
+        let connection = self.reader()?;
+        let mut statement =
+            connection.prepare("SELECT state,payload,seal,case_id,archived FROM executions WHERE cycle=?1 ORDER BY rowid")?;
+        let rows = statement
+            .query_map([cycle], |row| Ok((row.get::<_, i32>(0)?, row.get::<_, Vec<u8>>(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?
+            .collect::<result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(state, payload, seal, case_id, archived)| {
+                Ok(CycleRow {
+                    snapshot: ExecutionSnapshot {
+                        execution: Execution::decode(payload.as_slice())?,
+                        state: ExecutionState::stored(state)?,
+                        evidence: Vec::new(),
+                        samples: Vec::new(),
+                        seal,
+                    },
+                    case_id,
+                    archived,
+                })
+            })
+            .collect()
+    }
     /// Every Cycle That Holds an Execution.
     pub fn execution_cycles(&self) -> Result<Vec<String>> {
         let connection = self.reader()?;
@@ -704,20 +727,25 @@ impl Store {
             .forget(execution);
         Ok(())
     }
+    /// Seal a Closed Execution: Its Digest Is Computed in Parallel Off the Writer, Then One Short Write Flips Its State.
     pub fn seal(&self, execution: &str, at: Timestamp) -> Result<()> {
-        let mut connection = self.lock()?;
-        let transaction = connection.transaction()?;
-        let state: i32 = transaction.query_row("SELECT state FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+        let (state, payload): (i32, Vec<u8>) =
+            self.reader()?
+                .query_row("SELECT state,payload FROM executions WHERE id=?1", [execution], |row| Ok((row.get(0)?, row.get(1)?)))?;
         if state != 1 {
             return Err(Error::Invalid("Close the Execution Before Sealing It".into()));
         }
-        let payload: Vec<u8> = transaction.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         let mut value = Execution::decode(payload.as_slice())?;
         value.sealed_at = Some(at);
-        transaction.execute("UPDATE executions SET payload=?2 WHERE id=?1", params![execution, value.encode_to_vec()])?;
-        let digest = digest(&transaction, execution)?;
-        transaction.execute("UPDATE executions SET state=2,seal=?2 WHERE id=?1", params![execution, digest])?;
-        transaction.commit()?;
+        let sealed = value.encode_to_vec();
+        let digest = self.seal_digest(execution, &sealed)?;
+        let changed = self.lock()?.execute(
+            "UPDATE executions SET state=2,payload=?2,seal=?3 WHERE id=?1 AND state=1 AND payload=?4",
+            params![execution, sealed, digest, payload],
+        )?;
+        if changed != 1 {
+            return Err(Error::Conflict("Seal Execution: The Execution Changed While Sealing; Seal It Again".into()));
+        }
         self.verified
             .lock()
             .map_err(|_| Error::Invalid("Seal Execution: Restart After Seal Verification Failed".into()))?
@@ -731,11 +759,14 @@ impl Store {
             connection.query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?))
             })?;
-        if (!seal.is_empty() && state != 2) || (state == 2 && digest(&connection, execution)? != seal) {
+        if !seal.is_empty() && state != 2 {
             return Err(Error::Invalid("Execution Seal Does Not Match Evidence; Restore a Valid Backup".into()));
         }
         let evidence = records::read(&connection, &records::Selection::all(execution, i64::MAX as u64))?;
         drop(connection);
+        if state == 2 && !self.verify_seal(execution, &payload, &seal)? {
+            return Err(Error::Invalid("Execution Seal Does Not Match Evidence; Restore a Valid Backup".into()));
+        }
         let samples = self.all_samples(execution, i64::MAX as u64)?;
         Ok(ExecutionSnapshot {
             execution: Execution::decode(payload.as_slice())?,
@@ -782,59 +813,6 @@ pub(crate) fn saved_position(connection: &Connection, execution: &str) -> Result
         .query_row([records::scope(execution)?.as_str()], |row| row.get::<_, i64>(0))? as u64;
     Ok(records::last(connection, execution)?.max(samples))
 }
-pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>> {
-    let mut hash = Sha256::new();
-    let payload: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
-    hash.update((payload.len() as u64).to_le_bytes());
-    hash.update(payload);
-    let through: i64 = connection.query_row("SELECT through FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
-    // Each Fact's Position, Kind, Source Time and Stored Bytes, Through the Position Its Execution Closed At.
-    let mut statement = connection.prepare(
-        "SELECT position,item,time_ns,data FROM storage_rows INDEXED BY storage_scope_position WHERE kind=2 AND scope=?1 AND position<=?2 ORDER BY position",
-    )?;
-    let mut rows = statement.query(params![records::scope(execution)?.as_str(), through])?;
-    while let Some(row) = rows.next()? {
-        let (position, item, time, bytes) =
-            (row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<i64>>(2)?, row.get::<_, Vec<u8>>(3)?);
-        hash.update(position.to_le_bytes());
-        hash.update((item.len() as u64).to_le_bytes());
-        hash.update(item.as_bytes());
-        hash.update(time.unwrap_or_default().to_le_bytes());
-        hash.update((bytes.len() as u64).to_le_bytes());
-        hash.update(bytes);
-    }
-    drop(rows);
-    drop(statement);
-    // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
-    {
-        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.offset,c.end,c.hash FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
-        let mut query = connection.prepare(sql)?;
-        let columns = query.column_count();
-        let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;
-        while let Some(row) = rows.next()? {
-            for column in 0..columns {
-                match row.get_ref(column)? {
-                    ValueRef::Null => hash.update([0]),
-                    ValueRef::Integer(value) => {
-                        hash.update([1]);
-                        hash.update(value.to_le_bytes());
-                    }
-                    ValueRef::Real(value) => {
-                        hash.update([2]);
-                        hash.update(value.to_le_bytes());
-                    }
-                    ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
-                        hash.update([3]);
-                        hash.update((bytes.len() as u64).to_le_bytes());
-                        hash.update(bytes);
-                    }
-                }
-            }
-        }
-    }
-    Ok(hash.finalize().to_vec())
-}
-
 /// Take a Store Lock; a Wait Hands This Tokio Worker's Other Tasks to Another Thread Instead of Stalling Them.
 fn wait_lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
     let failed = || Error::Invalid("Restart the Host After the Evidence Store Lock Failed".into());
@@ -847,7 +825,7 @@ fn wait_lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>> {
 
 /// SQLite Busy Handler: Retry Without End Like `WRITER_WAIT`, but Sleep Off the Tokio Worker So a Busy Writer
 /// Never Parks the Runtime's Other Tasks.
-fn busy(attempt: i32) -> bool {
+pub(crate) fn busy(attempt: i32) -> bool {
     let step = BUSY_BACKOFF_MS[usize::try_from(attempt).unwrap_or(0).min(BUSY_BACKOFF_MS.len() - 1)];
     off_worker(|| std::thread::sleep(std::time::Duration::from_millis(step)));
     true

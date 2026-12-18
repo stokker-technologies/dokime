@@ -115,7 +115,6 @@ impl host::Host for State {
     }
     fn control_execution(&self, execution: &str, action: RunAction) -> Result<()> {
         match action {
-            RunAction::Cancel => self.host.cancel(execution),
             RunAction::Pause => self.host.pause_execution(execution, true),
             RunAction::Resume => self.host.pause_execution(execution, false),
             RunAction::Stop => self.host.stop_execution(execution),
@@ -183,6 +182,9 @@ impl host::Host for State {
     }
     async fn record_plugin(&self, edit: host::PluginEdit) -> Result<()> {
         self.host.record_plugin(edit).map_err(convert)
+    }
+    async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry> {
+        self.host.install_bundle(&staged, name, enabled).await.map_err(convert)
     }
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>> {
         Ok(crate::host::lock(&self.host.plugin_admission_failures).map_err(convert)?.clone())
@@ -277,13 +279,6 @@ impl host::Host for State {
         };
         run.validate().map_err(Error::Invalid)?;
         Ok(Origin { kind: Some(Kind::PluginRun(run)) })
-    }
-    async fn start(&self, origins: Vec<Origin>) -> Result<StartedCycle> {
-        let cycle = self.host.start_cycle(origins).await.map_err(convert)?;
-        Ok(StartedCycle {
-            identifier: cycle.identifier,
-            executions: cycle.executions,
-        })
     }
     fn progress(&self, execution: &str) -> Result<watch::Receiver<Progress>> {
         self.host.executions.progress(execution).map_err(convert)

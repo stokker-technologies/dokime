@@ -454,7 +454,7 @@ mod tests {
         // Python's build_identifier("HTTPProbeObserver", class_name=True) Splits the Acronym Before the Next Word.
         assert_eq!(HTTPProbeObserver::identifier(), "http_probe_observer");
         let plot = documents::TimeSeries {
-            traces: vec![documents::Trace::new(HTTPProbeObserver::field("value"))],
+            y: vec![documents::Trace::from(HTTPProbeObserver::field("value"))],
             ..Default::default()
         };
         let probe = documents::Section {

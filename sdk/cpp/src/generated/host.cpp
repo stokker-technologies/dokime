@@ -376,8 +376,7 @@ uint64_t HostFilesCapturesResource::mirror(const Source &source, const string &o
   auto response = context.operation(operation, request, options.policy).get();
   return response.capture_id();
 }
-::dokime::plugin::host::files::CapturesStopResponse HostFilesCapturesResource::stop(const uint64_t &capture_id,
-                                                                                    HostFilesCapturesStopOptions options) {
+::dokime::plugin::CapturesStopResponse HostFilesCapturesResource::stop(const uint64_t &capture_id, HostFilesCapturesStopOptions options) {
   CapturesStopRequest request;
   request.set_capture_id(capture_id);
   auto operation = Operation<CapturesStopRequest, CapturesStopResponse>("dokime.host.v1.files.Captures/Stop", VISIBILITY_PUBLIC);

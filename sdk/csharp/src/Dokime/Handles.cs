@@ -277,11 +277,6 @@ public sealed class Execution
     var reply = await client.Transport.Executions.Stop(Identifier, Client.Identity(requestId), client.Options(cancellationToken));
     Observe(reply.Execution);
   }
-  public async Task CancelAsync(string? requestId = null, CancellationToken cancellationToken = default)
-  {
-    var reply = await client.Transport.Executions.Cancel(Identifier, Client.Identity(requestId), client.Options(cancellationToken));
-    Observe(reply.Execution);
-  }
   public async Task<Outcome> SealAsync(string? requestId = null, CancellationToken cancellationToken = default)
   {
     var reply = await client.Transport.Executions.Seal(Identifier, Client.Identity(requestId), client.Options(cancellationToken));

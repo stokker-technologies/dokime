@@ -56,7 +56,7 @@ use dokime_protocol::plugin::{
     CriteriaEvaluateRequest, CriteriaEvaluateResponse, ExecutionsCleanupRequest, ExecutionsCleanupResponse, ExecutionsInitializeRequest,
     ExecutionsInitializeResponse, StepsExecuteRequest, StepsExecuteResponse,
 };
-use dokime_storage::{Execution, ExecutionSnapshot, ExecutionState, OutcomeCounts, Store};
+use dokime_storage::{ExecutionSnapshot, ExecutionState, OutcomeCounts, Store};
 
 /* === Constants === */
 
@@ -88,7 +88,16 @@ pub struct CycleResult {
 }
 struct ActiveRun {
     bindings: Vec<(ScopedBinding, Vec<String>)>,
-    release: Option<Release>,
+    release: Option<Arc<Release>>,
+}
+/// Whether the Run's Sample Demand Is Open in Every Owner's Binding.
+#[derive(Default)]
+struct Demand {
+    opened: bool,
+    /// A Pause Closed the Demand; Resume Reopens It.
+    held: bool,
+    /// Evaluation Has Begun, So Nothing Reopens the Demand.
+    ended: bool,
 }
 // Releases the Run's Scope, Failures and Prompts When Dropped.
 struct Release {
@@ -127,12 +136,54 @@ impl Cycle {
     }
 }
 impl ActiveRun {
-    // Stop Scoped Calls and Await Accepted Ingestion; the Scope Stays Until Drop.
+    // Stop Scoped Calls and Await Accepted Ingestion, Every Owner's Binding at Once; the Scope Stays Until Drop.
+    //
+    // Each close is its own task holding the release, so a dropped close still drains before the scope is released.
     async fn close(&mut self) -> Result<()> {
+        let closing = self
+            .bindings
+            .drain(..)
+            .map(|(binding, _)| {
+                let release = self.release.clone();
+                tokio::spawn(async move {
+                    let closed = binding.close().await;
+                    drop(release);
+                    closed
+                })
+            })
+            .collect::<Vec<_>>();
         let mut failure = None;
-        while let Some((binding, _)) = self.bindings.pop() {
-            if let Err(source) = binding.close().await {
-                failure.get_or_insert_with(|| settlement("Close Execution Binding", &source));
+        for closed in closing {
+            match closed.await {
+                Ok(Ok(())) => {}
+                Ok(Err(source)) => {
+                    failure.get_or_insert_with(|| settlement("Close Execution Binding", &source));
+                }
+                Err(error) => {
+                    failure.get_or_insert(Error::Join(error));
+                }
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+}
+impl Demand {
+    async fn open(&mut self, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+        // A Partly Opened Demand Is Still Closed by the Run's Cleanup.
+        self.opened = true;
+        for (binding, streams) in bindings {
+            binding.start_samples(streams).await.map_err(|source| samples_settlement("Start Execution Samples", &source, streams))?;
+        }
+        Ok(())
+    }
+    async fn close(&mut self, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+        if !std::mem::take(&mut self.opened) {
+            return Ok(());
+        }
+        let mut failure = None;
+        for (binding, streams) in bindings {
+            if let Err(source) = binding.stop_samples().await {
+                failure.get_or_insert_with(|| samples_settlement("Stop Execution Samples", &source, streams));
             }
         }
         failure.map_or(Ok(()), Err)
@@ -179,110 +230,65 @@ impl Drop for Release {
 
 /* === Public Functions === */
 
-pub(crate) async fn start(host: ExecutionManager, origins: Vec<Origin>) -> Result<Cycle> {
-    if origins.is_empty() {
-        return Err(Error::Invalid("Materialize at Least One Test Case Before Starting a Cycle".into()));
-    }
-    let identifier = uuid::Uuid::now_v7().to_string();
-    let mut prepared = Vec::new();
-    for mut origin in origins {
-        let Some(origin::Kind::PluginRun(mut run)) = origin.kind.take() else {
-            return Err(Error::Invalid("Start Cycles with PluginRun Origins; Import Evidence Separately".into()));
+/// Launch Unstarted Executions of One Cycle Together; Each Is Checked Before Any Starts.
+pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[String], mode: ExecutionMode) -> Result<Cycle> {
+    let context = host.context("Start Execution")?;
+    let mut cycle: Option<String> = None;
+    let mut prepared = Vec::with_capacity(executions.len());
+    for execution in executions {
+        let cut = host.inner.store.cut(execution)?;
+        if cycle.as_ref().is_some_and(|cycle| *cycle != cut.execution.cycle) {
+            return Err(Error::Invalid("Start Executions: Select Executions of One Cycle".into()));
+        }
+        if let Some(cycle) = dokime_operations::host::cycles::stored::get(&context, &cut.execution.cycle).await?
+            && cycle.sealed
+        {
+            return Err(Error::Invalid(format!("Start Execution {execution}: Cycle {} Is Sealed; Create a New Cycle", cycle.cycle_id)));
+        }
+        if !can_start(&cut, host.is_active(execution)?) {
+            return Err(Error::Invalid(
+                "Start Execution: Select Unstarted Open PluginRun Evidence; Rerun Sealed Evidence Separately".into(),
+            ));
+        }
+        let origin = cut.execution.origin.ok_or_else(|| Error::Invalid("Start Execution: Supply a PluginRun Origin".into()))?;
+        let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else {
+            return Err(Error::Invalid("Start Execution: Imports Cannot Enter the Run Queue".into()));
         };
         run.validate().map_err(Error::Invalid)?;
         let entry = host.entry(&run.plugin).await?;
-        let digest = &entry
-            .description
-            .as_ref()
-            .unwrap()
-            .declarations
-            .as_ref()
-            .ok_or_else(|| Error::Invalid("Reconnect the Plugin Catalog".into()))?
-            .digest;
-        if &run.digest != digest || run.started_at != entry.description.as_ref().unwrap().started_at {
-            origin = host.materialize(&run.plugin, &run.template, run.test_case.take().unwrap().parameters).await?;
-        } else {
-            origin.kind = Some(origin::Kind::PluginRun(run));
+        if entry.description.as_ref().unwrap().declarations.as_ref().is_none_or(|catalog| catalog.digest != run.digest)
+            || entry.description.as_ref().unwrap().started_at != run.started_at
+        {
+            return Err(Error::Invalid("Start Execution: Rematerialize the Changed Plugin Catalog into New Execution Evidence".into()));
         }
-        let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
-        let catalog = host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?.catalog;
-        prepared.push((uuid::Uuid::now_v7().to_string(), origin, entry, catalog));
+        host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?;
+        cycle = Some(cut.execution.cycle);
+        prepared.push((execution.clone(), origin, entry));
     }
-    let (operator, machine) = dokime_operations::host::settings::preferences::workstation(&*host.context("Start Cycle")?).await?;
-    let admitted: Vec<_> = prepared
-        .iter()
-        .map(|(execution, origin, _, catalog)| Execution {
-            identifier: execution.clone(),
-            cycle: identifier.clone(),
-            origin: Some(origin.clone()),
-            catalog: catalog.encode_to_vec(),
-            operator: operator.clone(),
-            machine: machine.clone(),
-            ..Default::default()
-        })
-        .collect();
-    host.register_cycle(&identifier).await?;
-    host.inner.store.create_executions(&admitted)?;
-    let executions = admitted.iter().map(|execution| execution.identifier.clone()).collect();
+    let cycle = cycle.ok_or_else(|| Error::Invalid("Start Executions: Select at Least One Execution".into()))?;
+    host.register_cycle(&cycle).await?;
     {
         let mut active = lock(&host.inner.active)?;
-        for (execution, _, entry, _) in &prepared {
+        for execution in executions {
+            if !can_start(&host.inner.store.cut(execution)?, active.contains_key(execution)) {
+                return Err(Error::Invalid(
+                    "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
+                ));
+            }
+        }
+        for (execution, origin, _) in &prepared {
+            let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
             active.insert(
                 execution.clone(),
                 Active {
-                    plugin: entry.name.clone(),
+                    plugin: run.plugin.clone(),
                     cancellation: CancellationToken::new(),
-                    control: Arc::new(RunControl::default()),
+                    control: Arc::new(if mode == ExecutionMode::Interactive { RunControl::interactive() } else { RunControl::default() }),
                 },
             );
         }
     }
-    let prepared = prepared.into_iter().map(|(execution, origin, entry, _)| (execution, origin, entry)).collect();
-    launch(host, identifier, executions, prepared)
-}
-
-pub(crate) async fn start_existing_mode(host: ExecutionManager, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
-    let cut = host.inner.store.cut(execution)?;
-    let context = host.context("Start Execution")?;
-    if let Some(cycle) = dokime_operations::host::cycles::stored::get(&context, &cut.execution.cycle).await?
-        && cycle.sealed
-    {
-        return Err(Error::Invalid(format!("Start Execution {execution}: Cycle {} Is Sealed; Create a New Cycle", cycle.cycle_id)));
-    }
-    if !can_start(&cut, host.is_active(execution)?) {
-        return Err(Error::Invalid("Start Execution: Select Unstarted Open PluginRun Evidence; Rerun Sealed Evidence Separately".into()));
-    }
-    let origin = cut.execution.origin.ok_or_else(|| Error::Invalid("Start Execution: Supply a PluginRun Origin".into()))?;
-    let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else {
-        return Err(Error::Invalid("Start Execution: Imports Cannot Enter the Run Queue".into()));
-    };
-    run.validate().map_err(Error::Invalid)?;
-    let entry = host.entry(&run.plugin).await?;
-    if entry.description.as_ref().unwrap().declarations.as_ref().is_none_or(|catalog| catalog.digest != run.digest)
-        || entry.description.as_ref().unwrap().started_at != run.started_at
-    {
-        return Err(Error::Invalid("Start Execution: Rematerialize the Changed Plugin Catalog into New Execution Evidence".into()));
-    }
-    host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?;
-    host.register_cycle(&cut.execution.cycle).await?;
-    let current = host.inner.store.cut(execution)?;
-    {
-        let mut active = lock(&host.inner.active)?;
-        if !can_start(&current, active.contains_key(execution)) {
-            return Err(Error::Invalid(
-                "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
-            ));
-        }
-        active.insert(
-            execution.into(),
-            Active {
-                plugin: run.plugin.clone(),
-                cancellation: CancellationToken::new(),
-                control: Arc::new(if mode == ExecutionMode::Interactive { RunControl::interactive() } else { RunControl::default() }),
-            },
-        );
-    }
-    launch(host, cut.execution.cycle, vec![execution.into()], vec![(execution.into(), origin, entry)])
+    launch(host, cycle, executions.to_vec(), prepared)
 }
 
 /* === Private Functions === */
@@ -467,79 +473,105 @@ fn launch(
             Ok(Completed { executions, states, counts })
         }
         .await;
-        // Settle Every Admitted Execution Even If a Worker Failed to Join
+        // Settle Every Admitted Execution Even If a Worker Failed to Join; the Cycle's Executions Settle Together.
         let mut result = result;
-        for execution in &observed {
-            // A Failed Worker's Binding Drains Before Its Streams Close.
-            if let Err(error) = host.settled(execution).await {
-                result = Err(error);
-            }
-            if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
-                host.settle_content(execution).await;
-            }
-            let context = host.inner.context.get().and_then(Weak::upgrade);
-            let _finality = match context.as_ref() {
-                Some(context) => Some(context.administration.lock().await),
-                None => None,
-            };
-            let settled = async {
-                let cut = host.inner.store.cut(execution)?;
-                if cut.state == ExecutionState::Open {
-                    host.inner.store.close_streams(execution)?;
-                    host.inner
-                        .store
-                        .close(
-                            execution,
-                            Termination::Interrupted,
-                            ExecutionOutcome {
-                                attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                                    termination: Termination::Interrupted as i32,
-                                    reason: "Execution Worker Failed; Inspect the Host Diagnostic".into(),
-                                })),
-                            },
-                        )
-                        .await?;
-                }
-                if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
-                    host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
-                }
-                Ok::<(), Error>(())
-            }
-            .await;
-            if let Err(error) = settled {
-                result = Err(error);
-            }
-            if let Err(error) = host.finish_progress(execution, result.as_ref().err().map(ToString::to_string)) {
+        let mut settling = JoinSet::new();
+        for execution in observed.clone() {
+            let host = host.clone();
+            settling.spawn(async move {
+                let settled = settle_admitted(&host, &execution).await;
+                let finished = host.finish_progress(&execution, settled.as_ref().err().map(ToString::to_string));
+                settled.and(finished)
+            });
+        }
+        while let Some(settled) = settling.join_next().await {
+            if let Err(error) = settled.map_err(Error::Join).and_then(|settled| settled) {
                 result = Err(error);
             }
         }
-        // Every Termination Freezes Its Reports; an Evidence Archive Copies Files Only When an Export Asks for It.
-        if let Some(context) = host.inner.context.get().and_then(Weak::upgrade) {
-            let sealed = observed
-                .iter()
-                .filter(|execution| host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Sealed))
-                .collect::<Vec<_>>();
-            for execution in &sealed {
-                if !context.host.shutting_down()
-                    && let Err(error) = reports::create::freeze(&context, execution).await
-                {
-                    tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
-                }
+        // Every Termination Freezes Its Reports, All at Once; an Evidence Archive Copies Files Only When an Export Asks for It.
+        if let Some(context) = host.inner.context.get().and_then(Weak::upgrade)
+            && !context.host.shutting_down()
+        {
+            let mut freezing = JoinSet::new();
+            for execution in
+                observed.iter().filter(|execution| host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Sealed))
+            {
+                let (context, execution) = (context.clone(), execution.clone());
+                freezing.spawn(async move {
+                    if let Err(error) = reports::create::freeze(&context, &execution).await {
+                        tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
+                    }
+                });
             }
+            while freezing.join_next().await.is_some() {}
         }
         let _ = send.send(result);
     })?;
     Ok(Cycle { identifier, executions, store, result })
 }
 
+/// Close the Sample Demand While the Run Is Paused and Reopen It on Resume; Returns Only on a Failure.
+async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+    let mut paused = false;
+    loop {
+        paused = control.pause_changed(paused).await?;
+        let mut demand = demand.lock().await;
+        if demand.ended {
+            continue;
+        }
+        if paused {
+            demand.close(bindings).await?;
+            demand.held = true;
+        } else if demand.held && !control.stop_requested()? {
+            demand.held = false;
+            demand.open(bindings).await?;
+        }
+    }
+}
+
+/// Close and Seal an Admitted Execution Its Worker Left Open, Once Its Run Has Drained.
+async fn settle_admitted(host: &ExecutionManager, execution: &str) -> Result<()> {
+    // A Failed Worker's Binding Drains Before Its Streams Close.
+    host.settled(execution).await?;
+    if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
+        host.settle_content(execution).await;
+    }
+    let context = host.inner.context.get().and_then(Weak::upgrade);
+    let _finality = match context.as_ref() {
+        Some(context) => Some(context.administration.lock().await),
+        None => None,
+    };
+    if host.inner.store.cut(execution)?.state == ExecutionState::Open {
+        host.inner.store.close_streams(execution)?;
+        host.inner
+            .store
+            .close(
+                execution,
+                Termination::Interrupted,
+                ExecutionOutcome {
+                    attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
+                        termination: Termination::Interrupted as i32,
+                        reason: "Execution Worker Failed; Inspect the Host Diagnostic".into(),
+                    })),
+                },
+            )
+            .await?;
+    }
+    if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
+        host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
+    }
+    Ok(())
+}
+
 async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry: PluginEntry) -> Result<(String, Vec<RunState>)> {
     let mut states = Vec::new();
     let mut active = ActiveRun {
         bindings: Vec::new(),
-        release: Some(Release {
+        release: Some(Arc::new(Release {
             host: host.clone(),
             execution: execution.clone(),
-        }),
+        })),
     };
     let cancellation = lock(&host.inner.active)?.get(&execution).unwrap().cancellation.clone();
     let control = lock(&host.inner.active)?.get(&execution).unwrap().control.clone();
@@ -567,6 +599,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let mut owners = host.streams(&entry, &case.streams).await?.owners;
     let own_streams = owners.remove(&entry.name).unwrap_or_default();
     let (time, controller) = ExecutionTime::open(host.inner.settings.clock.as_ref());
+    control.attach(time.clone())?;
     host.inner.store.open_streams(&execution, &case.streams)?;
     let frozen = Declarations::decode(host.inner.store.cut(&execution)?.execution.catalog.as_slice())?;
     let scope = SampleScope::new(&frozen, &case.streams)?;
@@ -608,7 +641,6 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             .bind_grpc(&activation, &execution, time.clock.clone(), &owner_context)
             .await
             .map_err(|source| stream_failure("Start Execution", &source).unwrap_or_else(|| Error::ComposedStartup(Box::new(source))))?;
-        control.bind(&binding)?;
         if let Some(reports) = binding.observer_reports() {
             let context = Context {
                 caller: Some(owner_resources),
@@ -632,9 +664,10 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         states.push(RunState::Initializing);
         host.set_run_phase(&execution, "initializing")?;
         let mut initialization_started = template.initialize.is_none();
-        let mut sampling = false;
+        // Sample Demand Opens After Initialization, Closes While Paused and Before Evaluation.
+        let demand = tokio::sync::Mutex::new(Demand::default());
         let mut evaluated = Vec::new();
-        // Stop Winds the Run Down; Work Still Running After the Stop Grace Is Cancelled So the Run Always Ends.
+        // Stop Cancels the Run Where It Is; Pause Holds Its Clock and Its Sample Demand Until Resume.
         let result: Result<()> = {
             let run = async {
                 if dispatch.cancellation.is_cancelled() {
@@ -654,10 +687,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         .await?;
                 }
                 // The Plugin Has Registered the Unit, So the Host May Now Grant Its Stream Windows.
-                sampling = true;
-                for (binding, streams) in &active.bindings {
-                    if let Err(source) = binding.start_samples(streams).await {
-                        let error = samples_settlement("Start Execution Samples", &source, streams);
+                {
+                    let mut demand = demand.lock().await;
+                    if control.is_paused()? {
+                        demand.held = true;
+                    } else if let Err(error) = demand.open(&active.bindings).await {
                         dispatch.resources.failure("streams", &error).await?;
                         return Err(error);
                     }
@@ -718,14 +752,14 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 }
                 dispatch.resources.step.clear();
                 // Criteria Read Settled Streams: Every Granted Window Is Committed Before Evaluation.
-                for (binding, streams) in &active.bindings {
-                    if let Err(source) = binding.stop_samples().await {
-                        let error = samples_settlement("Stop Execution Samples", &source, streams);
+                {
+                    let mut demand = demand.lock().await;
+                    demand.ended = true;
+                    if let Err(error) = demand.close(&active.bindings).await {
                         dispatch.resources.failure("streams", &error).await?;
                         return Err(error);
                     }
                 }
-                sampling = false;
                 states.push(RunState::Evaluating);
                 host.set_run_phase(&execution, "evaluating")?;
                 for criterion in &case.criteria {
@@ -751,29 +785,26 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 }
                 Ok(())
             };
-            tokio::pin!(run);
+            // Pausing Closes the Sample Demand and Resuming Reopens It, So Resumed Samples Sit on a Fresh Wall-Time Grid.
             tokio::select! {
                 biased;
-                result = &mut run => result,
-                Ok(()) = async {
-                    control.stopped().await?;
-                    tokio::time::sleep(crate::STOP_GRACE).await;
-                    Ok::<_, Error>(())
-                } => {
-                    cancellation.cancel();
-                    run.await.map_err(|error| if matches!(error, Error::Cancelled) { Error::StopGraceElapsed } else { error })
-                }
+                result = run => result,
+                Err(error) = follow_pauses(&control, &demand, &active.bindings) => Err(error),
             }
         };
         if let Some(mut command) = control.take_pending()? {
             command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted } as i32;
             dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
         }
+        // A Stopped Run Ends Where It Was; Its Cancelled Work Is the Stop, Not a Failure.
+        let result = match result {
+            Err(Error::Cancelled) if control.stop_requested()? => Ok(()),
+            result => result,
+        };
         let mut termination = match &result {
             Ok(()) if control.stop_requested()? => Termination::Stopped,
             Ok(()) => Termination::Completed,
             Err(Error::Cancelled) => Termination::Cancelled,
-            Err(Error::StopGraceElapsed) => Termination::Stopped,
             Err(Error::Plugin(_)) => Termination::Failed,
             Err(_) => Termination::Interrupted,
         };
@@ -782,14 +813,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         dispatch.cancellation = CancellationToken::new();
         dispatch.resources.step.clear();
         // A Run That Stopped Early Still Ends Its Demand Before Cleanup Ends the Unit.
-        if sampling {
-            for (binding, streams) in &active.bindings {
-                if let Err(source) = binding.stop_samples().await {
-                    termination = Termination::Interrupted;
-                    let error = samples_settlement("Stop Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error).await?;
-                }
-            }
+        if let Err(error) = demand.into_inner().close(&active.bindings).await {
+            termination = Termination::Interrupted;
+            dispatch.resources.failure("streams", &error).await?;
         }
         if initialization_started && let Some(operation) = &template.cleanup {
             let cleanup = dispatch

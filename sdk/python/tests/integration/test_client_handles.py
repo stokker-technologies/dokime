@@ -196,12 +196,6 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
                     owner.stopped.set()
                 return executions_pb2.ExecutionsStopResponse(execution=detail)
 
-            async def Cancel(
-                self, request: executions_pb2.ExecutionsCancelRequest, context: ServicerContext
-            ) -> executions_pb2.ExecutionsCancelResponse:
-                trace.append(request)
-                return executions_pb2.ExecutionsCancelResponse(execution=detail)
-
             async def Seal(
                 self, request: executions_pb2.ExecutionsSealRequest, context: ServicerContext
             ) -> executions_pb2.ExecutionsSealResponse:
@@ -371,13 +365,11 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(another.executions[0].execution_id, request.executions[0].execution_id)
         await execution.start(request_id="start-id")
         await execution.stop(request_id="stop-id")
-        await execution.cancel(request_id="cancel-id")
         self.assertEqual(
-            self.trace[-3:],
+            self.trace[-2:],
             [
                 executions_pb2.ExecutionsStartRequest(name="execution", mode="EXECUTION_MODE_AUTOMATIC", request_id="start-id"),
                 executions_pb2.ExecutionsStopRequest(name="execution", request_id="stop-id"),
-                executions_pb2.ExecutionsCancelRequest(name="execution", request_id="cancel-id"),
             ],
         )
         loaded = await self.client.executions.get("execution")

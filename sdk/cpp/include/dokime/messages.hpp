@@ -370,9 +370,6 @@ using ::dokime::detail::payloads::client::BackendAppearanceResponse;
 using ::dokime::detail::payloads::client::Bucket;
 using ::dokime::detail::payloads::client::BucketRequest;
 using ::dokime::detail::payloads::client::BucketValue;
-using ::dokime::detail::payloads::client::CapturesCreateResponse;
-using ::dokime::detail::payloads::client::CapturesGetResponse;
-using ::dokime::detail::payloads::client::CapturesWatchResponse;
 using ::dokime::detail::payloads::client::CASE_STATUS_BLOCKED;
 using ::dokime::detail::payloads::client::CASE_STATUS_CANCELLED;
 using ::dokime::detail::payloads::client::CASE_STATUS_FAILED;
@@ -411,14 +408,11 @@ using ::dokime::detail::payloads::client::CYCLE_ORDER_KEY_CREATED_AT;
 using ::dokime::detail::payloads::client::CYCLE_ORDER_KEY_LABEL;
 using ::dokime::detail::payloads::client::CYCLE_ORDER_KEY_UNSPECIFIED;
 using ::dokime::detail::payloads::client::CYCLE_ORDER_KEY_UPDATED_AT;
-using ::dokime::detail::payloads::client::CYCLE_STATUS_BLOCKED;
 using ::dokime::detail::payloads::client::CYCLE_STATUS_COMPLETED;
 using ::dokime::detail::payloads::client::CYCLE_STATUS_FAILED;
 using ::dokime::detail::payloads::client::CYCLE_STATUS_PAUSED;
 using ::dokime::detail::payloads::client::CYCLE_STATUS_READY;
 using ::dokime::detail::payloads::client::CYCLE_STATUS_RUNNING;
-using ::dokime::detail::payloads::client::CYCLE_STATUS_STOPPED;
-using ::dokime::detail::payloads::client::CYCLE_STATUS_STOPPING;
 using ::dokime::detail::payloads::client::CYCLE_STATUS_UNSPECIFIED;
 using ::dokime::detail::payloads::client::CycleFilter;
 using ::dokime::detail::payloads::client::CycleOrder;
@@ -571,7 +565,6 @@ using ::dokime::detail::payloads::client::ExecutionOrderKey;
 using ::dokime::detail::payloads::client::ExecutionOutcome;
 using ::dokime::detail::payloads::client::ExecutionOutcomeCounts;
 using ::dokime::detail::payloads::client::ExecutionParameterSet;
-using ::dokime::detail::payloads::client::ExecutionsCancelResponse;
 using ::dokime::detail::payloads::client::ExecutionsCreateResponse;
 using ::dokime::detail::payloads::client::ExecutionsDeleteResponse;
 using ::dokime::detail::payloads::client::ExecutionSelection;
@@ -820,19 +813,6 @@ using ::dokime::detail::payloads::client::VALIDATION_MODE_UNSPECIFIED;
 using ::dokime::detail::payloads::client::ValidationMode;
 using ::dokime::detail::payloads::client::ValueFormat;
 using ::dokime::detail::payloads::client::ValueFormatKind;
-namespace host::media {
-using ::dokime::detail::payloads::client::host::media::CapturesStopResponse;
-}
-using ::dokime::detail::payloads::client::Capture;
-using ::dokime::detail::payloads::client::CAPTURE_KIND_AUDIO;
-using ::dokime::detail::payloads::client::CAPTURE_KIND_CAMERA;
-using ::dokime::detail::payloads::client::CAPTURE_KIND_PHOTO;
-using ::dokime::detail::payloads::client::CAPTURE_KIND_SCREEN;
-using ::dokime::detail::payloads::client::CAPTURE_KIND_SCREENSHOT;
-using ::dokime::detail::payloads::client::CAPTURE_KIND_UNSPECIFIED;
-using ::dokime::detail::payloads::client::CaptureKind;
-using ::dokime::detail::payloads::client::RecordingAudio;
-using ::dokime::detail::payloads::client::RecordingProgress;
 namespace host::plots {
 using ::dokime::detail::payloads::client::host::plots::SettingsGetResponse;
 }
@@ -968,18 +948,16 @@ namespace dokime::plugin {
 using ::dokime::detail::payloads::plugin::BackendEnvironmentResponse;
 using ::dokime::detail::payloads::plugin::CapturesCopyResponse;
 using ::dokime::detail::payloads::plugin::CapturesMirrorResponse;
+using ::dokime::detail::payloads::plugin::CapturesStopResponse;
 using ::dokime::detail::payloads::plugin::CapturesStreamResponse;
 using ::dokime::detail::payloads::plugin::DocumentsAppendPartsResponse;
-using ::dokime::detail::payloads::plugin::LogsAppendResponse;
-using ::dokime::detail::payloads::plugin::ProgressSetResponse;
-using ::dokime::detail::payloads::plugin::RecordsAppendResponse;
-using ::dokime::detail::payloads::plugin::TraceabilitySetResponse;
-namespace host::files {
-using ::dokime::detail::payloads::plugin::host::files::CapturesStopResponse;
-}
 using ::dokime::detail::payloads::plugin::FollowedChunk;
 using ::dokime::detail::payloads::plugin::FollowsCloseResponse;
 using ::dokime::detail::payloads::plugin::FollowsOpenResponse;
 using ::dokime::detail::payloads::plugin::FollowsReadResponse;
+using ::dokime::detail::payloads::plugin::LogsAppendResponse;
+using ::dokime::detail::payloads::plugin::ProgressSetResponse;
 using ::dokime::detail::payloads::plugin::PromptsCreateResponse;
+using ::dokime::detail::payloads::plugin::RecordsAppendResponse;
+using ::dokime::detail::payloads::plugin::TraceabilitySetResponse;
 } // namespace dokime::plugin

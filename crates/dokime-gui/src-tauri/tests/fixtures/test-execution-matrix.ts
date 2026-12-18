@@ -36,8 +36,8 @@ try {
   }
   const pending = await api.promptsList(session, { executionId, pendingOnly: true });
   assert.equal(pending.prompts.length, 1);
-  if (scenario === "cancel") {
-    await api.executionsCancel(session, { name: executionId, requestId: crypto.randomUUID() });
+  if (scenario === "stop") {
+    await api.executionsStop(session, { name: executionId, requestId: crypto.randomUUID() });
   } else {
     await api.promptsAnswersCreate(session, {
       parent: pending.prompts[0].prompt!.promptId,
@@ -47,13 +47,13 @@ try {
     });
   }
   while (!(await iterator.next()).done) {}
-  // The Host Seals Evidence for Completion, Refusal and Cancellation
+  // The Host Seals Evidence for Completion, Refusal and Stop
   const detail = (await api.executionsGet(session, { name: executionId })).execution!;
   assert.equal(detail.summary!.state, types.ExecutionState.SEALED);
   assert.ok(detail.seal.length);
-  if (scenario === "cancel") {
+  if (scenario === "stop") {
     assert.equal(detail.outcome!.attribution.case, "notEvaluated");
-    assert.equal((detail.outcome!.attribution.value as { termination: number }).termination, types.Termination.CANCELLED);
+    assert.equal((detail.outcome!.attribution.value as { termination: number }).termination, types.Termination.STOPPED);
   } else {
     assert.equal(detail.outcome!.attribution.case, "evaluated", JSON.stringify(detail.outcome));
     assert.equal(

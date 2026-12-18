@@ -168,8 +168,9 @@ template <PlotKind Kind> struct PlotOf {
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
   std::string id;
-  std::vector<Trace> traces;
   std::optional<Expression> x;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
   std::string unit;
   /// The card width in a twelve-column section row.
   std::optional<std::uint32_t> columns;
@@ -200,15 +201,15 @@ template <PlotKind Kind> struct PlotOf {
     message.set_kind(Kind);
     std::string title = label;
     if (title.empty()) {
-      if (!traces.empty() && (traces.front().z || traces.front().y))
-        title = detail::label((traces.front().z ? *traces.front().z : *traces.front().y).message);
+      if (!y.empty() && (y.front().z || y.front().y))
+        title = detail::label((y.front().z ? *y.front().z : *y.front().y).message);
       else if (x)
         title = detail::label(x->message);
       else
         title = "Plot";
     }
     *message.mutable_metadata() = detail::metadata(title, id);
-    for (const auto &trace : traces)
+    for (const auto &trace : y)
       *message.add_traces() = trace;
     detail::assign(message, &dokime::Plot::mutable_x, x);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);

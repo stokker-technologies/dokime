@@ -23,7 +23,6 @@
 #include "dokime/host/v1/files.grpc.pb.h"
 #include "dokime/host/v1/files/uploads.grpc.pb.h"
 #include "dokime/host/v1/invocations.grpc.pb.h"
-#include "dokime/host/v1/media/captures.grpc.pb.h"
 #include "dokime/host/v1/operations.grpc.pb.h"
 #include "dokime/host/v1/plots/settings.grpc.pb.h"
 #include "dokime/host/v1/plots/snapshots.grpc.pb.h"
@@ -267,15 +266,6 @@ using ::dokime::host::v1::ExecutionsStopRequest;
 }
 namespace dokime::host {
 using ::dokime::host::v1::ExecutionsStopResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Executions;
-}
-namespace dokime::host {
-using ::dokime::host::v1::ExecutionsCancelRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::ExecutionsCancelResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Executions;
@@ -729,42 +719,6 @@ using ::harmos::host::v1::InvocationsCreateResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Invocations;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesCreateRequest;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesCreateResponse;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::Captures;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesGetRequest;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesGetResponse;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::Captures;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesWatchRequest;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesWatchResponse;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::Captures;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesStopRequest;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::CapturesStopResponse;
-}
-namespace dokime::host::media {
-using ::dokime::host::v1::media::Captures;
 }
 namespace harmos::host {
 using ::harmos::host::v1::OperationsListRequest;

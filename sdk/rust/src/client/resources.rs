@@ -49,8 +49,6 @@ use dokime_protocol::host::ExecutionOrder;
 use dokime_protocol::host::ExecutionParameterSet;
 use dokime_protocol::host::ExecutionSelection;
 use dokime_protocol::host::ExecutionWritable;
-use dokime_protocol::host::ExecutionsCancelRequest;
-use dokime_protocol::host::ExecutionsCancelResponse;
 use dokime_protocol::host::ExecutionsCreateRequest;
 use dokime_protocol::host::ExecutionsCreateResponse;
 use dokime_protocol::host::ExecutionsDeleteRequest;
@@ -203,16 +201,6 @@ use dokime_protocol::host::files::UploadsPublishRequest;
 use dokime_protocol::host::files::UploadsPublishResponse;
 use dokime_protocol::host::files::UploadsResumeRequest;
 use dokime_protocol::host::files::UploadsResumeResponse;
-use dokime_protocol::host::media::CaptureKind;
-use dokime_protocol::host::media::CapturesCreateRequest;
-use dokime_protocol::host::media::CapturesCreateResponse;
-use dokime_protocol::host::media::CapturesGetRequest;
-use dokime_protocol::host::media::CapturesGetResponse;
-use dokime_protocol::host::media::CapturesStopRequest;
-use dokime_protocol::host::media::CapturesStopResponse;
-use dokime_protocol::host::media::CapturesWatchRequest;
-use dokime_protocol::host::media::CapturesWatchResponse;
-use dokime_protocol::host::media::RecordingAudio;
 use dokime_protocol::host::plots::PlotRequest;
 use dokime_protocol::host::plots::PlotSettingsValue;
 use dokime_protocol::host::plots::SnapshotsListRequest;
@@ -687,22 +675,6 @@ pub struct ExecutionsStopOptions {
     pub context: CallOptions,
 }
 impl Clone for ExecutionsStopOptions {
-    fn clone(&self) -> Self {
-        Self {
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ExecutionsCancelOptions {
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for ExecutionsCancelOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
@@ -1636,78 +1608,6 @@ impl Clone for InvocationsCreateOptions {
     }
 }
 #[derive(Default)]
-pub struct MediaCapturesCreateOptions {
-    pub input: Option<u32>,
-    pub camera: Option<u32>,
-    pub display: Option<u32>,
-    pub maximum_seconds: Option<u32>,
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for MediaCapturesCreateOptions {
-    fn clone(&self) -> Self {
-        Self {
-            input: self.input,
-            camera: self.camera,
-            display: self.display,
-            maximum_seconds: self.maximum_seconds,
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct MediaCapturesGetOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for MediaCapturesGetOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct MediaCapturesWatchOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for MediaCapturesWatchOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct MediaCapturesStopOptions {
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for MediaCapturesStopOptions {
-    fn clone(&self) -> Self {
-        Self {
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
 pub struct OperationsListOptions {
     pub context: CallOptions,
 }
@@ -2510,7 +2410,6 @@ pub struct Root {
     pub executions: Executions,
     pub files: Files,
     pub invocations: Invocations,
-    pub media: Media,
     pub operations: Operations,
     pub plots: Plots,
     pub plugins: Plugins,
@@ -2539,7 +2438,6 @@ impl Root {
             executions: Executions::new(client.clone()),
             files: Files::new(client.clone()),
             invocations: Invocations::new(client.clone()),
-            media: Media::new(client.clone()),
             operations: Operations::new(client.clone()),
             plots: Plots::new(client.clone()),
             plugins: Plugins::new(client.clone()),
@@ -3998,32 +3896,6 @@ impl Executions {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn cancel(&self, name: impl Into<String>) -> Result<ExecutionsCancelResponse, tonic::Status> {
-        self.cancel_with(name, ExecutionsCancelOptions::default()).await
-    }
-    pub async fn cancel_with(
-        &self, name: impl Into<String>, options: ExecutionsCancelOptions,
-    ) -> Result<ExecutionsCancelResponse, tonic::Status> {
-        let value = ExecutionsCancelRequest {
-            name: name.into(),
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ExecutionsCancelRequest, ExecutionsCancelResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.Executions/Cancel"),
-                request,
-                ExecutionsCancelResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("executions.cancel", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
     pub async fn seal(&self, name: impl Into<String>) -> Result<ExecutionsSealResponse, tonic::Status> {
         self.seal_with(name, ExecutionsSealOptions::default()).await
     }
@@ -4589,124 +4461,6 @@ impl Invocations {
             .map_err(|error| action_error("invocations.create", error))?;
         let response = response.into_inner();
         Ok(response.payload)
-    }
-}
-#[derive(Clone)]
-pub struct Media {
-    pub captures: MediaCaptures,
-}
-impl Media {
-    pub fn new(client: ClientTransport) -> Self {
-        Self {
-            captures: MediaCaptures::new(client.clone()),
-        }
-    }
-}
-#[derive(Clone)]
-pub struct MediaCaptures {
-    client: ClientTransport,
-}
-impl MediaCaptures {
-    pub fn new(client: ClientTransport) -> Self {
-        Self { client }
-    }
-    pub async fn create(
-        &self, scope: ArtifactScope, kind: CaptureKind, audio: RecordingAudio,
-    ) -> Result<CapturesCreateResponse, tonic::Status> {
-        self.create_with(scope, kind, audio, MediaCapturesCreateOptions::default()).await
-    }
-    pub async fn create_with(
-        &self, scope: ArtifactScope, kind: CaptureKind, audio: RecordingAudio, options: MediaCapturesCreateOptions,
-    ) -> Result<CapturesCreateResponse, tonic::Status> {
-        let value = CapturesCreateRequest {
-            scope: Some(scope),
-            kind: kind as i32,
-            input: options.input,
-            camera: options.camera,
-            display: options.display,
-            audio: Some(audio),
-            maximum_seconds: options.maximum_seconds,
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<CapturesCreateRequest, CapturesCreateResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.media.Captures/Create"),
-                request,
-                CapturesCreateResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("media.captures.create", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn get(&self, name: impl Into<String>) -> Result<CapturesGetResponse, tonic::Status> {
-        self.get_with(name, MediaCapturesGetOptions::default()).await
-    }
-    pub async fn get_with(&self, name: impl Into<String>, options: MediaCapturesGetOptions) -> Result<CapturesGetResponse, tonic::Status> {
-        let value = CapturesGetRequest { name: name.into(), at: options.at };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<CapturesGetRequest, CapturesGetResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.media.Captures/Get"),
-                request,
-                CapturesGetResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("media.captures.get", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn watch(&self, name: impl Into<String>) -> Result<Watching<CapturesWatchResponse>, tonic::Status> {
-        self.watch_with(name, MediaCapturesWatchOptions::default()).await
-    }
-    pub async fn watch_with(
-        &self, name: impl Into<String>, options: MediaCapturesWatchOptions,
-    ) -> Result<Watching<CapturesWatchResponse>, tonic::Status> {
-        let value = CapturesWatchRequest { name: name.into(), at: options.at };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .watch_known::<CapturesWatchRequest, CapturesWatchResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.media.Captures/Watch"),
-                request,
-                CapturesWatchResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("media.captures.watch", error))?;
-        let response = response.with_action("media.captures.watch");
-        Ok(response)
-    }
-    pub async fn stop(&self, name: impl Into<String>) -> Result<CapturesStopResponse, tonic::Status> {
-        self.stop_with(name, MediaCapturesStopOptions::default()).await
-    }
-    pub async fn stop_with(
-        &self, name: impl Into<String>, options: MediaCapturesStopOptions,
-    ) -> Result<CapturesStopResponse, tonic::Status> {
-        let value = CapturesStopRequest {
-            name: name.into(),
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<CapturesStopRequest, CapturesStopResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.media.Captures/Stop"),
-                request,
-                CapturesStopResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("media.captures.stop", error))?;
-        let response = response.into_inner();
-        Ok(response)
     }
 }
 #[derive(Clone)]

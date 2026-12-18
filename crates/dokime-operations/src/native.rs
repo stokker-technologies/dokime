@@ -329,7 +329,6 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::evidence::statistics::Operation>, settings.read_timeout),
         (factory::<host::evidence::traceability::get::Operation>, settings.read_timeout),
         (factory::<host::evidence::traceability::set::Operation>, settings.mutation_timeout),
-        (factory::<host::executions::cancel::Operation>, settings.mutation_timeout),
         (factory::<host::executions::commands::create::Operation>, settings.mutation_timeout),
         (factory::<host::executions::commands::get::Operation>, settings.read_timeout),
         (factory::<host::executions::create::Operation>, settings.mutation_timeout),
@@ -412,10 +411,6 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::files::follows::open::Operation>, settings.mutation_timeout),
         (factory::<host::files::follows::read::Operation>, settings.read_timeout),
         (factory::<host::aggregates::get::Operation>, settings.mutation_timeout),
-        (factory::<host::media::captures::create::Operation>, settings.mutation_timeout),
-        (factory::<host::media::captures::get::Operation>, settings.mutation_timeout),
-        (factory::<host::media::captures::stop::Operation>, settings.mutation_timeout),
-        (factory::<host::media::captures::watch::Operation>, settings.watch_timeout),
     ];
     let mut registration = Registration::new(Lane::default());
     for (factory, timeout) in factories {

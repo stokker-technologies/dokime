@@ -101,7 +101,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             let refusal = client.cycles.seal(name.clone()).await.unwrap_err();
             assert_eq!(refusal.code(), Code::FailedPrecondition);
             assert!(refusal.message().contains(&running));
-            client.executions.cancel(running.clone()).await?;
+            client.executions.stop(running.clone()).await?;
             let mut sealed = false;
             while let Some(frame) = progress.next().await? { sealed |= frame.sealed; }
             assert!(sealed);
