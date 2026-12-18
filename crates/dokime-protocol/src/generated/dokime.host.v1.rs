@@ -12451,8 +12451,6 @@ pub struct SecretsDeleteRequest {
 pub struct SecretsDeleteResponse {
     #[prost(message, optional, tag = "1")]
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-    #[prost(bool, tag = "2")]
-    pub cleanup_pending: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -12541,8 +12539,6 @@ pub struct SecretSnapshot {
     pub generation: u64,
     #[prost(message, repeated, tag = "4")]
     pub entries: ::prost::alloc::vec::Vec<SecretSummary>,
-    #[prost(bool, tag = "5")]
-    pub cleanup_pending: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
