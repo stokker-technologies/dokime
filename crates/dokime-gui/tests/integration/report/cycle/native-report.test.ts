@@ -84,7 +84,6 @@ async function nativeReport() {
       },
     },
     appearance: { appearance: { appName: "Fixture" } },
-    overview: { overview: { sessionId: "session" } },
     cases: [{ detail: { value: { summary: { caseId: "case", templateId: "template", status: CaseStatus.PASSED } } }, parameters: {} }],
     executions: [
       {
