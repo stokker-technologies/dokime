@@ -136,7 +136,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             assert!(client.content.artifacts.create_with(file, "late-cycle.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }).await.is_err());
             assert!(client.files.uploads.create(FileMetadata { scope: Some(format!("cycle/{name}")), ..Default::default() }).await.is_err());
 
-            // Exports Build the Archive Once, With the Sealed Report Inside, and Return That File Again.
+            // The Sealed Report and the Archive Holding It Are Built Once; Every Download Returns the Same Files.
             let report_subject = ReportSubject { kind: Some(report_subject::Kind::Cycle(name.clone())) };
             let evidence_subject = EvidenceSubject { kind: Some(evidence_subject::Kind::Cycle(name.clone())) };
             let mut reports = Vec::new();
@@ -157,6 +157,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
                 }
             }
             assert_eq!(Sha256::digest(&archives[0]), Sha256::digest(&archives[1]));
+            assert_eq!(Sha256::digest(&reports[0]), Sha256::digest(&reports[1]));
             let mut archive = ZipArchive::new(Cursor::new(&archives[0]))?;
             let mut html = Vec::new();
             archive.by_name("report.html")?.read_to_end(&mut html)?;
@@ -225,7 +226,7 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             let execution = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions.remove(0);
             assert!(matches!(execution.outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
             let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
-            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
+            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/sealed-cycle/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             assert_eq!((reports, archives), (1, 1));
             assert_eq!(fs::read(&report_directory)?, b"Obstruct Temporary Reports");

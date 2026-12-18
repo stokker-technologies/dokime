@@ -155,7 +155,7 @@ pub async fn freeze_cycle(context: &Context, cycle: &str) -> Result<FileReferenc
                 subject: Some(ReportSubject {
                     kind: Some(report_subject::Kind::Cycle(cycle.clone())),
                 }),
-                request_id: format!("cycle-evidence/{cycle}/{}", uuid::Uuid::now_v7()),
+                request_id: crate::host::reports::create::sealed(&cycle),
                 ..Default::default()
             },
         )
