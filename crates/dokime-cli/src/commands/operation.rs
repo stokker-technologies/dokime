@@ -21,7 +21,6 @@ use tonic::Status;
 
 // Third Party Imports
 use prost::Message;
-use prost::bytes::{Buf, BufMut};
 
 // Local Imports
 use dokime::{Callers, DiscoveredOperation, Visibility};
@@ -34,15 +33,6 @@ use dokime_client_internal::{InvocationsCreateOptions, OperationsGetOptions, Ope
 /* === Type Aliases === */
 
 /* === Structs === */
-
-// The SDK Admits the Descriptor-Bound Reply Before This Lossless Wire Container Decodes It.
-#[derive(Default, Debug)]
-struct WireMessage(Vec<u8>);
-
-struct Recording<'a, B> {
-    input: &'a mut B,
-    bytes: Vec<u8>,
-}
 
 /* === Enums === */
 
@@ -79,40 +69,6 @@ pub(crate) enum Command {
 /* === Traits === */
 
 /* === Implementations === */
-
-impl<B: Buf> Buf for Recording<'_, B> {
-    fn remaining(&self) -> usize {
-        self.input.remaining()
-    }
-    fn chunk(&self) -> &[u8] {
-        self.input.chunk()
-    }
-    fn advance(&mut self, count: usize) {
-        let bytes = self.input.copy_to_bytes(count);
-        self.bytes.extend_from_slice(&bytes);
-    }
-}
-
-impl Message for WireMessage {
-    fn encode_raw(&self, buffer: &mut impl BufMut) {
-        buffer.put_slice(&self.0);
-    }
-    fn merge_field(
-        &mut self, tag: u32, wire: prost::encoding::WireType, buffer: &mut impl Buf, context: prost::encoding::DecodeContext,
-    ) -> Result<(), prost::DecodeError> {
-        let mut recording = Recording { input: buffer, bytes: Vec::new() };
-        prost::encoding::skip_field(wire, tag, &mut recording, context)?;
-        prost::encoding::encode_key(tag, wire, &mut self.0);
-        self.0.extend_from_slice(&recording.bytes);
-        Ok(())
-    }
-    fn encoded_len(&self) -> usize {
-        self.0.len()
-    }
-    fn clear(&mut self) {
-        self.0.clear();
-    }
-}
 
 impl Command {
     pub fn action(&self) -> &'static str {
@@ -159,35 +115,19 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: cr
             deserializer
                 .end()
                 .map_err(|error| crate::error::Error::Invalid(format!("{operation}: Correct the Typed JSON Request: {error}")))?;
-            let reply: WireMessage = if let Some(grpc) = contract.grpc.filter(|_| discovered.grpc_available) {
-                if grpc.managed {
-                    return Err(crate::error::Error::Invalid(format!("{operation}: Use a Typed Managed Client for This Contract")));
-                }
-                let path = format!("/{}.{}/{}", grpc.package, grpc.service, grpc.method)
-                    .parse()
-                    .map_err(|error| format!("{operation}: Invalid gRPC Mapping: {error}"))?;
-                client
-                    .transport()
-                    .transport_handle()
-                    .unary(path, settings.request(WireMessage(request.encode_to_vec())), response.clone())
-                    .await?
-                    .into_inner()
-            } else {
-                let payload = client
-                    .invocations
-                    .create_with(
-                        operation.clone(),
-                        contract.fingerprint,
-                        request.encode_to_vec(),
-                        InvocationsCreateOptions { context: settings.context()? },
-                    )
-                    .await?;
-                WireMessage(payload)
-            };
-            if reply.0.len() > settings.retained_bytes.get() {
+            let reply = client
+                .invocations
+                .create_with(
+                    operation.clone(),
+                    contract.fingerprint,
+                    request.encode_to_vec(),
+                    InvocationsCreateOptions { context: settings.context()? },
+                )
+                .await?;
+            if reply.len() > settings.retained_bytes.get() {
                 return Err(crate::error::Error::Capacity(format!("{operation}: Response Exceeds retained_bytes")));
             }
-            let reply = prost_reflect::DynamicMessage::decode(response, reply.0.as_slice())?;
+            let reply = prost_reflect::DynamicMessage::decode(response, reply.as_slice())?;
             crate::output::print(&reply, true)
         }
         Command::Show { operation, json } => {
