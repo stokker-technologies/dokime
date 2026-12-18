@@ -159,7 +159,7 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
                 let _ = sender.send(Err(crate::host::status(error))).await;
             }
             Err(_) => {
-                let _ = sender.try_send(Err(tonic::Status::deadline_exceeded("Watch Records: Reopen After Its Deadline")));
+                let _ = sender.try_send(Err(crate::host::reopen("Watch Records")));
             }
             _ => (),
         }

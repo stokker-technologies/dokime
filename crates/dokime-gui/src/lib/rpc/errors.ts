@@ -1,9 +1,14 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
 
+import { fromBinary } from "@bufbuild/protobuf";
 import type { ConnectionError } from "@/lib/contracts/connection";
 import type { ArtifactDeliveryError, DeliveryStage } from "@/lib/contracts/delivery";
 import type { RpcError } from "@/lib/contracts/rpc";
 import { rpcFailureDetails } from "./failure-details";
+import { FailureSchema } from "./generated/errors";
+
+/** The failure code a host watch ends with at its deadline, asking the client to reopen it. */
+export const HOST_REOPEN = "watch_reopen";
 
 const connectionErrorMessages: Record<Exclude<ConnectionError["kind"], "invalid_target" | "execution_rejected">, string> = {
   registry: "The pairing files could not be read or updated.",
@@ -206,10 +211,14 @@ export function isNotFound(error: unknown): boolean {
 }
 
 export function isHostReopen(error: unknown): boolean {
-  const failure = error as { detail?: { message?: unknown } } | null;
-  return (
-    isHostDeadline(error) && typeof failure?.detail?.message === "string" && failure.detail.message.endsWith("Reopen After Its Deadline")
-  );
+  if (!isHostDeadline(error)) return false;
+  const details = (error as { detail?: { details?: unknown } }).detail?.details;
+  if (!Array.isArray(details) || !details.length) return false;
+  try {
+    return fromBinary(FailureSchema, Uint8Array.from(details)).code === HOST_REOPEN;
+  } catch {
+    return false;
+  }
 }
 
 /** A host read that outlasted its deadline: slowness the caller retries, never a failure to report. */

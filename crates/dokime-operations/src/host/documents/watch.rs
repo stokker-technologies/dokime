@@ -118,7 +118,7 @@ pub async fn handle(context: &Context, request: DocumentsWatchRequest) -> Result
                 }
             };
             if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(tonic::Status::deadline_exceeded(format!("{ID}: Reopen After Its Deadline"))));
+                let _ = sender.try_send(Err(crate::host::reopen(ID)));
             }
         });
         Ok(tokio_stream::wrappers::ReceiverStream::new(output))
