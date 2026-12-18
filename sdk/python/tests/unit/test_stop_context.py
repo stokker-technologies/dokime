@@ -22,7 +22,7 @@ from harmos import plugin
 from harmos._generated.proto.plugin.v1.invocation_pb2 import Request
 
 # Local Imports
-from dokime_sdk import Plugin, Suite, templates
+from dokime_sdk import Plugin, Suite
 from dokime_sdk.operations import Context
 from dokime_sdk.templates import TestTemplate
 
