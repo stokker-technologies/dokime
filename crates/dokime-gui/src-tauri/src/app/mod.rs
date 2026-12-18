@@ -72,12 +72,6 @@ pub fn run() {
     }
 }
 
-pub async fn desktop_restart(app: tauri::AppHandle) -> Result<(), String> {
-    app.state::<crate::native_session::DesktopSessionControl>().shutdown().await.map_err(|error| format!("{error:?}"))?;
-    app.request_restart();
-    Ok(())
-}
-
 /* === Private Functions === */
 
 fn start_tauri_app(organization: organization::OrganizationState) -> tauri::Result<()> {

@@ -112,13 +112,6 @@ native_commands! {
         () -> Result<crate::native_session::DesktopSessionSnapshot, crate::native_session::DesktopSessionError>
         => crate::native_session::desktop_session_status;
 
-
-    // Open the failed owned start's log; the shell supplies the path.
-    async desktop_open_backend_log
-        [window: tauri::WebviewWindow, state: tauri::State<'_, crate::native_session::DesktopSessionControl>, app: tauri::AppHandle]
-        () -> Result<(), String>
-        => crate::native_session::desktop_open_backend_log;
-
     // Name the archive a local storage backup writes: beside the data root, or
     // where the operator picks; `None` when the operator cancels.
     async desktop_storage_backup_destination
@@ -189,11 +182,6 @@ native_commands! {
         [window: tauri::WebviewWindow]
         (title: String) -> Result<(), String>
         => crate::app::desktop::desktop_set_title;
-
-    async desktop_restart
-        [app: tauri::AppHandle]
-        () -> Result<(), String>
-        => crate::app::desktop_restart;
 
     async desktop_saved_settings_read
         [store: tauri::State<'_, std::sync::Arc<crate::settings::Store>>]

@@ -66,8 +66,6 @@ export const commands = {
   desktopSessionSelect: (selection: BackendSelection) => invoke<DesktopSessionSnapshot>("desktop_session_select", { selection }),
   desktopSessionDisconnect: () => invoke<DesktopSessionSnapshot>("desktop_session_disconnect"),
   desktopSessionStatus: () => invoke<DesktopSessionSnapshot>("desktop_session_status"),
-  /** Open the failed owned start's log; the shell supplies the path. */
-  desktopOpenBackendLog: () => invoke<null>("desktop_open_backend_log"),
   desktopStorageBackupDestination: (choose = false) =>
     invoke<StorageBackupDestination | null>("desktop_storage_backup_destination", { choose }),
   desktopBackupResetLocalStorage: (directory: string, archive: string) =>
@@ -96,8 +94,6 @@ export const commands = {
   desktopPluginInstallFile: (generation: string, drop: boolean, progress: Channel<InstallPluginProgress>) =>
     invoke<string | null>("desktop_plugin_install_file", { generation, drop, progress }),
   desktopSetTitle: (title: string) => invoke<null>("desktop_set_title", { title }),
-  /** Drain all runtime resources before requesting Tauri's non-cancellable restart. */
-  desktopRestart: () => invoke<null>("desktop_restart"),
   desktopSavedSettingsRead: () => invoke<SavedSettings>("desktop_saved_settings_read"),
   /** Save the keys present in the desktop's one settings file. */
   desktopSavedSettingsUpdate: (change: SavedSettingsChange) => invoke<SavedSettings>("desktop_saved_settings_update", { change }),
