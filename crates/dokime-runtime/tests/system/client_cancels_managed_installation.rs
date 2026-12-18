@@ -69,11 +69,18 @@ fn client_cancels_managed_installation() -> Result<(), Box<dyn Error>> {
                     sha256: Sha256::digest(&bytes).to_vec(),
                 })),
             };
-            let entry = client.plugins.create("content", placement, PluginValue { enabled: true }).await?.entry.unwrap();
+            // The Install Answers Only Once the Plugin Is Ready, So the Client Gives Up on It While the Child Starts
+            let installing = {
+                let client = client.clone();
+                tokio::spawn(async move { client.plugins.create("content", placement, PluginValue { enabled: true }).await })
+            };
             let (mut child, _) = listener.accept().await?;
             assert_eq!(child.read_u8().await?, 1);
+            installing.abort();
+            let _ = installing.await;
 
             // Deletion Cancels the Admitted Activation and Settles Its Owned Child
+            let entry = client.plugins.get("content").await?.entry.unwrap();
             client.plugins.delete(entry.name, entry.revision).await?;
             let mut remaining = Vec::new();
             match child.read_to_end(&mut remaining).await {
