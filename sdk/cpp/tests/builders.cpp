@@ -15,10 +15,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <iostream>
 #include <sstream>
+using dokime::AGGREGATE_MEDIAN;
+using dokime::ARITHMETIC_OPERATOR_SUBTRACT;
 using dokime::CONTOUR_RENDER_BANDS;
 using dokime::REDUCTION_MAX;
 using dokime::REDUCTION_MEAN;
-using dokime::ReferenceBand;
 using std::find_if;
 using std::invalid_argument;
 
@@ -39,9 +40,11 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   using dokime::authoring::field;
   using namespace dokime::documents;
   auto input = field("scan", "temperature");
-  ReferenceBand band;
-  band.mutable_center()->set_parameter("target");
-  band.mutable_tolerance()->set_parameter("tolerance");
+  Expression target;
+  target.message.set_parameter("target");
+  Expression tolerance;
+  tolerance.message.set_parameter("tolerance");
+  const ReferenceBand band{.center = target, .tolerance = tolerance};
   const Contour surface{
       .label = "Temperature Map",
       .id = "temperature.map",
@@ -95,8 +98,9 @@ TEST_CASE("Documents Warn About Cards Sharing an Identity") {
 TEST_CASE("Layouts Preserve Widths, Spans and Nested Layouts") {
   using dokime::authoring::field;
   using namespace dokime::documents;
-  const auto trio = Layout{.widths = {1, 1, 1}, .cards = {Records{.id = "notes"}, Text{.label = "Log", .markdown = "Quiet."}, Traceability{}}};
-  const auto voltage = TimeSeries{.label = "Voltage", .y = {field("psu", "output_voltage")}, .rows = 2};
+  const auto trio =
+      Layout{.widths = {1, 1, 1}, .cards = {Records{.id = "notes"}, Text{.label = "Log", .markdown = "Quiet."}, Traceability{}}};
+  const auto voltage = TimeSeries{.label = "Voltage", .y = {Trace{.y = field("psu", "output_voltage")}}, .rows = 2};
   const dokime::Card card = Layout{.widths = {2, 1}, .cards = {voltage, Summary{}, trio}, .columns = 8};
   REQUIRE(card.arrangement().widths_size() == 2);
   REQUIRE(card.arrangement().widths(0) == 2);

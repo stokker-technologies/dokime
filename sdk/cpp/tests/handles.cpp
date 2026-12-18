@@ -260,7 +260,7 @@ public:
     if (request->has_at() && request->at().positions(0).sequence() != 11)
       return {StatusCode::INVALID_ARGUMENT, "Retain Evidence Cut"};
     response->mutable_resolved_at()->add_positions()->set_sequence(11);
-    auto *sample = response->add_samples()->mutable_raw();
+    auto *sample = response->add_samples();
     sample->set_sample_id("sample");
     sample->set_stream(request->streams(0));
     sample->mutable_scope()->set_execution_id(execution);
