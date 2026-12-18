@@ -194,8 +194,7 @@ private:
     options.context = execution_->client->context();
     EvidenceScope scope;
     scope.set_execution_id(execution_->detail.summary().execution_id());
-    const auto result =
-        execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, false, options);
+    const auto result = execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, false, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Samples: Retain the Original Evidence Cut");
     at_ = result.resolved_at();
