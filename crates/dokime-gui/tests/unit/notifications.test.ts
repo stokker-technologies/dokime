@@ -107,7 +107,7 @@ test("Unread and Clear", async () => {
   write.mockRestore();
   assert.equal((await history.notificationHistory()).find((value) => value.id === "000")?.title, "row-0");
   await history.clearNotifications();
-  assert.deepEqual((await history.notificationHistory()), []);
+  assert.deepEqual(await history.notificationHistory(), []);
 });
 
 test("Discarded Plugin Notifications Clear After Reopening", async () => {
@@ -123,7 +123,7 @@ test("Discarded Plugin Notifications Clear After Reopening", async () => {
   const reopened = await import("@/lib/notifications");
   reopened.openNotificationDetails(failed);
   await reopened.clearPluginNotifications("1", new Set(["kept"]));
-  const remaining = (await reopened.notificationHistory());
+  const remaining = await reopened.notificationHistory();
   assert.deepEqual(new Set(remaining.map((row) => row.id)), new Set([kept.id, otherSession.id, record(3).id]));
   assert.deepEqual(shown.dismiss.mock.calls, [[failed.id]]);
   assert.equal(reopened.getNotificationDetails(), null);
