@@ -14,11 +14,7 @@ public sealed class ActivationFacilities
   public sealed class ConnectionSettings : Settings
   {
     public string Address => Read<string>("address");
-    public override IReadOnlyList<SettingDeclaration> Declarations => [new()
-    {
-      Name = "address", Title = "Address", Default = new SettingValue { Text = "first" }, Required = true,
-      Choices = { new SettingValue { Text = "first" }, new SettingValue { Text = "second" } }
-    }];
+    public override IReadOnlyList<Setting> Declarations => [new TextSetting("address", "Address", "first", Choices: ["first", "second"], Required: true)];
   }
 
   public sealed class Connection : Resource

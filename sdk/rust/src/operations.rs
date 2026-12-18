@@ -25,14 +25,14 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 
 // Third Party Imports
 use ::harmos::{OperationInput, plugin};
-use harmos_protocol::model;
+use harmos_protocol::model::{self, SettingValue, setting_value};
 use prost_types::Timestamp;
 
 // Local Imports
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Message, Payload, Record, Result};
+use crate::{Payload, Record, Result};
 
 /* === Constants === */
 
@@ -65,6 +65,17 @@ pub struct RetryPolicy {
     pub deterministic_jitter: bool,
 }
 
+/// A plugin setting operators edit on the host; its kind carries the type, default, bounds and choices.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    pub name: String,
+    pub title: String,
+    pub description: String,
+    pub kind: SettingKind,
+    /// Refuse activation until an operator saves a value.
+    pub required: bool,
+}
+
 // An Operation Cannot Manufacture an Execution Context.
 pub struct Context {
     inner: context::Context,
@@ -72,9 +83,98 @@ pub struct Context {
 
 /* === Enums === */
 
+/// The value type of a setting with its default; the host enforces the bounds and choices.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingKind {
+    Flag { default: bool },
+    Integer { default: i64, minimum: Option<i64>, maximum: Option<i64>, choices: Vec<i64> },
+    Number { default: f64, minimum: Option<f64>, maximum: Option<f64>, choices: Vec<f64> },
+    Text { default: String, choices: Vec<String> },
+    Duration { default: Duration, minimum: Option<Duration>, maximum: Option<Duration>, choices: Vec<Duration> },
+}
+
 /* === Traits === */
 
+/// A value type a setting can hold, read with `ctx.setting::<T>(name)`.
+pub trait SettingType: Sized {
+    #[doc(hidden)]
+    fn from_setting(value: setting_value::Value) -> Option<Self>;
+}
+
 /* === Implementations === */
+
+impl From<Setting> for model::SettingDeclaration {
+    fn from(setting: Setting) -> Self {
+        fn values<T>(items: Vec<T>, wrap: impl Fn(T) -> setting_value::Value) -> Vec<SettingValue> {
+            items.into_iter().map(|item| SettingValue { value: Some(wrap(item)) }).collect()
+        }
+        fn bound<T>(item: Option<T>, wrap: impl Fn(T) -> setting_value::Value) -> Option<SettingValue> {
+            item.map(|item| SettingValue { value: Some(wrap(item)) })
+        }
+        let wire = |item: Duration| setting_value::Value::Duration(duration(item));
+        let (default, minimum, maximum, choices) = match setting.kind {
+            SettingKind::Flag { default } => (setting_value::Value::Flag(default), None, None, Vec::new()),
+            SettingKind::Integer { default, minimum, maximum, choices } => (
+                setting_value::Value::Integer(default),
+                bound(minimum, setting_value::Value::Integer),
+                bound(maximum, setting_value::Value::Integer),
+                values(choices, setting_value::Value::Integer),
+            ),
+            SettingKind::Number { default, minimum, maximum, choices } => (
+                setting_value::Value::Number(default),
+                bound(minimum, setting_value::Value::Number),
+                bound(maximum, setting_value::Value::Number),
+                values(choices, setting_value::Value::Number),
+            ),
+            SettingKind::Text { default, choices } => {
+                (setting_value::Value::Text(default), None, None, values(choices, setting_value::Value::Text))
+            }
+            SettingKind::Duration { default, minimum, maximum, choices } => {
+                (wire(default), bound(minimum, wire), bound(maximum, wire), values(choices, wire))
+            }
+        };
+        Self {
+            name: setting.name,
+            title: setting.title,
+            description: setting.description,
+            default: Some(SettingValue { value: Some(default) }),
+            minimum,
+            maximum,
+            choices,
+            required: setting.required,
+        }
+    }
+}
+
+impl SettingType for bool {
+    fn from_setting(value: setting_value::Value) -> Option<Self> {
+        if let setting_value::Value::Flag(value) = value { Some(value) } else { None }
+    }
+}
+
+impl SettingType for i64 {
+    fn from_setting(value: setting_value::Value) -> Option<Self> {
+        if let setting_value::Value::Integer(value) = value { Some(value) } else { None }
+    }
+}
+
+impl SettingType for f64 {
+    fn from_setting(value: setting_value::Value) -> Option<Self> {
+        if let setting_value::Value::Number(value) = value { Some(value) } else { None }
+    }
+}
+
+impl SettingType for String {
+    fn from_setting(value: setting_value::Value) -> Option<Self> {
+        if let setting_value::Value::Text(value) = value { Some(value) } else { None }
+    }
+}
+
+impl SettingType for Duration {
+    fn from_setting(value: setting_value::Value) -> Option<Self> {
+        if let setting_value::Value::Duration(value) = value { Duration::try_from(value).ok() } else { None }
+    }
+}
 
 impl OperationPolicy {
     /// One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
@@ -168,14 +268,9 @@ impl Context {
     pub async fn resource<T: Resource>(&self) -> Result<Arc<T>> {
         self.inner.resources.get::<T>(self).await
     }
-    pub async fn settings<T: Message>(&self) -> Result<T> {
-        self.inner.settings::<T>().await
-    }
-    pub async fn setting(&self, identifier: &str) -> Result<crate::SettingValue> {
-        self.inner.setting(identifier).await
-    }
-    pub async fn duration_setting(&self, identifier: &str) -> Result<Duration> {
-        self.inner.duration_setting(identifier).await
+    /// Read One Setting as the Type Its Declaration Gives.
+    pub async fn setting<T: SettingType>(&self, name: &str) -> Result<T> {
+        self.inner.setting::<T>(name).await
     }
     pub async fn environment(&self) -> Result<Environment> {
         self.inner.environment().await

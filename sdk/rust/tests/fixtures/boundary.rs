@@ -25,7 +25,7 @@ use std::time::Duration;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Setting, SettingKind};
 
 /* === Constants === */
 
@@ -226,14 +226,17 @@ fn main() -> Result<()> {
         streams: vec![TemplateStream::window_observer::<LagWindow>()],
         ..Template::of::<()>()
     };
-    let window = |name: &str, title: &str, description: &str, seconds, nanos| SettingDeclaration {
+    let window = |name: &str, title: &str, description: &str, default| Setting {
         name: name.into(),
         title: title.into(),
         description: description.into(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds, nanos })),
-        }),
-        ..Default::default()
+        kind: SettingKind::Duration {
+            default,
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "execution.execution".into(),
@@ -244,8 +247,8 @@ fn main() -> Result<()> {
     Plugin {
         id: "execution".into(),
         settings: vec![
-            window("overflow_window", "Overflow Window", "Sampling time one window of the overflow stream covers", 3600, 0),
-            window("sample_window", "Sample Window", "Sampling time one window of the setting stream covers", 0, 10_000_000),
+            window("overflow_window", "Overflow Window", "Sampling time one window of the overflow stream covers", Duration::from_secs(3600)),
+            window("sample_window", "Sample Window", "Sampling time one window of the setting stream covers", Duration::from_millis(10)),
         ],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")
