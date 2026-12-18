@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import { Dialog, Tooltip } from "bits-ui";
-  import { Bell, History, Library, ListChecks, Settings, X } from "lucide-svelte";
+  import { Bell, History, Library, ListChecks, Settings, X } from "@lucide/svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import { onMount, type Snippet } from "svelte";
   import type { ConnectedSession } from "../app/native-session/session";
@@ -130,11 +130,7 @@
   </li>
 {/snippet}
 
-{#snippet destinationRow(
-  destination: (typeof destinations)[number],
-  collapsed: boolean,
-  railLabels: boolean,
-)}
+{#snippet destinationRow(destination: (typeof destinations)[number], collapsed: boolean, railLabels: boolean)}
   {@const active = isCurrent(destination.to)}
   {@const Icon = destination.icon}
   {#snippet trailing()}
@@ -189,9 +185,7 @@
   {/if}
 {/snippet}
 
-{#snippet tree(
-  expanded: boolean,
-)}
+{#snippet tree(expanded: boolean)}
   {@const collapsed = sidebar.collapsed && !expanded}
   {@const railLabels = sidebar.mode === "tablet" && !expanded}
   {@const cycleScrollKey = `${expanded}:cycles:${cycleId ?? ""}`}

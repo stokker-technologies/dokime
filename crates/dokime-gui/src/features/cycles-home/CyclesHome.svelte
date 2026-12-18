@@ -2,7 +2,7 @@
 <script lang="ts">
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { DropdownMenu } from "bits-ui";
-  import { ArrowRight } from "lucide-svelte";
+  import { ArrowRight } from "@lucide/svelte";
   import type { ConnectedSession } from "../../app/native-session/session";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import Badge from "../../components/ui/Badge.svelte";

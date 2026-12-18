@@ -65,7 +65,7 @@ fn sign_in(origin: &str, credential: Credential) -> SignIn {
 
 #[tokio::test]
 async fn the_shared_store_writes_lists_reads_renames_and_deletes_on_onelake() -> Result<()> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let lake = Arc::new(Mutex::new(Lake::default()));
     lake.lock().unwrap().remember("tester-refresh", "tester@contoso.com");
     let origin = serve(lake.clone()).await?;
@@ -124,7 +124,7 @@ async fn the_shared_store_writes_lists_reads_renames_and_deletes_on_onelake() ->
 
 #[tokio::test]
 async fn a_refused_token_signs_in_again_once() -> Result<()> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let lake = Arc::new(Mutex::new(Lake::default()));
     let origin = serve(lake.clone()).await?;
     let (http, tokens) = (reqwest::Client::new(), Tokens::default());

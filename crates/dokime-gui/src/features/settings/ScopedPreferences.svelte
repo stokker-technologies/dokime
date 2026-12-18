@@ -173,10 +173,7 @@
   }
 </script>
 
-{#snippet row(
-  field: PreferenceField,
-  settings: ApplicationSettings,
-)}
+{#snippet row(field: PreferenceField, settings: ApplicationSettings)}
   {@const name = `${field.group}.${field.key}`}
   {@const id = `${scope}-${name}`}
   {@const label = formatUnitLabel(field.label, field.unit)}

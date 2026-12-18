@@ -2,7 +2,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { Tooltip } from "bits-ui";
-  import { Archive, Download } from "lucide-svelte";
+  import { Archive, Download } from "@lucide/svelte";
   import type { ConnectedSession, NativeSession } from "../../../app/native-session/session";
   import ErrorCard from "../../../components/ErrorCard.svelte";
   import Button from "../../../components/ui/Button.svelte";
@@ -111,9 +111,7 @@
       <Tooltip.Provider>
         <Tooltip.Root>
           <Tooltip.Trigger>
-            {#snippet child({
-              props,
-            })}
+            {#snippet child({ props })}
               <span class="inline-flex" {...props}>{@render bundleButton()}</span>
             {/snippet}
           </Tooltip.Trigger>

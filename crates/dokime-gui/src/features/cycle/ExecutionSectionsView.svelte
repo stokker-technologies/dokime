@@ -107,9 +107,7 @@
   const unstartedNotice = "This case has not run yet. These are the parameters the next attempt will use.";
 </script>
 
-{#snippet emptyPanel(
-  message: string,
-)}
+{#snippet emptyPanel(message: string)}
   <p class="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">{message}</p>
 {/snippet}
 

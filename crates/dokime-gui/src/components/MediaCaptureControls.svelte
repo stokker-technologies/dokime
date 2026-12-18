@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Camera, Mic, Monitor } from "lucide-svelte";
+  import { Camera, Mic, Monitor } from "@lucide/svelte";
   import Button from "./ui/Button.svelte";
 </script>
 

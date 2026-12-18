@@ -16,10 +16,7 @@ import { failureOf } from "@/lib/notification-details";
 /* === Types === */
 
 export type AutosaveState =
-  | { kind: "error"; message: string; failure?: unknown }
-  | { kind: "idle" }
-  | { kind: "saved" }
-  | { kind: "saving" };
+  { kind: "error"; message: string; failure?: unknown } | { kind: "idle" } | { kind: "saved" } | { kind: "saving" };
 
 /* === Constants === */
 

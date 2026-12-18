@@ -36,9 +36,7 @@
   }
 </script>
 
-{#snippet inlineMarkdown(
-  content: string,
-)}
+{#snippet inlineMarkdown(content: string)}
   {#each content.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g) as part}
     {#if part.startsWith("`") && part.endsWith("`")}
       <code class="rounded bg-muted px-1 py-1 text-xs">{part.slice(1, -1)}</code>

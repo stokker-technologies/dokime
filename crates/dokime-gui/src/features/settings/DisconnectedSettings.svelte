@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Ellipsis } from "lucide-svelte";
+  import { Ellipsis } from "@lucide/svelte";
   import type { QueryClient } from "@tanstack/svelte-query";
   import type { NativeSession } from "../../app/native-session/session";
   import Button from "../../components/ui/Button.svelte";

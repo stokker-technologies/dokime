@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { AlertTriangle, LoaderCircle } from "lucide-svelte";
+  import { AlertTriangle, LoaderCircle } from "@lucide/svelte";
   import { formatNumber } from "../lib/format";
   import { isWithdrawingAction, promptDecision, promptFieldError, type PromptValue, type PromptValues } from "../lib/prompts";
   import type { PromptField, PromptRequest } from "../lib/types";
@@ -121,15 +121,11 @@
   <strong id={headingId} class="text-base [overflow-wrap:anywhere]">{prompt.title}</strong>
 {/snippet}
 
-{#snippet message(
-  text: string,
-)}
+{#snippet message(text: string)}
   <p class="whitespace-pre-line text-sm text-muted-foreground [overflow-wrap:anywhere]">{text}</p>
 {/snippet}
 
-{#snippet inlinePaths(
-  text: string,
-)}
+{#snippet inlinePaths(text: string)}
   {#each pathParts(text) as part (part.key)}
     {#if part.path}
       <PathPill value={part.text} />
@@ -139,9 +135,7 @@
   {/each}
 {/snippet}
 
-{#snippet formMessage(
-  text: string,
-)}
+{#snippet formMessage(text: string)}
   {@const sections = messageSections(text)}
   {#if sections.length <= 1}
     <p class="text-sm text-muted-foreground [overflow-wrap:anywhere]">{@render inlinePaths(text)}</p>

@@ -27,7 +27,7 @@
     Folder,
     FolderOpen,
     Image,
-  } from "lucide-svelte";
+  } from "@lucide/svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { type ArtifactTreeFolder, buildArtifactTree, formatArtifactSize, isLocalFileHref } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
@@ -110,10 +110,7 @@
   }
 </script>
 
-{#snippet entries(
-  folder: ArtifactTreeFolder,
-  level: number,
-)}
+{#snippet entries(folder: ArtifactTreeFolder, level: number)}
   {#each folder.folders as child (child.path)}
     {@render folderRow(child, level)}
   {/each}
@@ -122,10 +119,7 @@
   {/each}
 {/snippet}
 
-{#snippet folderRow(
-  folder: ArtifactTreeFolder,
-  level: number,
-)}
+{#snippet folderRow(folder: ArtifactTreeFolder, level: number)}
   <div>
     <Button
       variant="plain"
@@ -151,10 +145,7 @@
   </div>
 {/snippet}
 
-{#snippet fileRow(
-  artifact: ArtifactTreeFile,
-  level: number,
-)}
+{#snippet fileRow(artifact: ArtifactTreeFile, level: number)}
   {@const label = artifactLabel(artifact.label)}
   {@const accessibleLabel = [artifact.fileName, label].filter(Boolean).join(" ")}
   {@const state = artifact.stream_state === "streaming" ? "Live" : artifact.stream_state === "finalized" ? "Finished" : null}

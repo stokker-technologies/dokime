@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { ArrowRight, Cloud, Database, GitCompare, HardDrive } from "lucide-svelte";
+  import { ArrowRight, Cloud, Database, GitCompare, HardDrive } from "@lucide/svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import Badge from "../../components/ui/Badge.svelte";
   import Button from "../../components/ui/Button.svelte";

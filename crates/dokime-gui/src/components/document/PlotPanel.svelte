@@ -242,9 +242,7 @@
     <div class="relative {plotCardClassName(plot)}" data-live-mounted="true" data-plot-id={descriptor.plot_id}>
       {#if onPlotSettingsChange}
         <PlotSettingsDialog plot={descriptor} defaults={reportDefaults} onSubmit={submit}>
-          {#snippet children(
-            actions,
-          )}
+          {#snippet children(actions)}
             <PlotDispatcher plot={shown} {resetKey} {viewportMode} {actions} />
           {/snippet}
         </PlotSettingsDialog>

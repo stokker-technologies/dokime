@@ -197,10 +197,7 @@
   hasSectionAction={(sectionId) => props.renderMode === "live" && props.sectionWindow?.sectionId === sectionId}
   hasCardAction={(card) => card.kind === "traceability"}
 >
-  {#snippet renderCard(
-    card,
-    section,
-  )}
+  {#snippet renderCard(card, section)}
     {@const content = documentCardContentProps(props, card, section, props.onRetry)}
     {#if props.cardOverride &&
       content.renderMode === "live" &&

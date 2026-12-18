@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { createMutation } from "@tanstack/svelte-query";
-  import { FileUp } from "lucide-svelte";
+  import { FileUp } from "@lucide/svelte";
   import type { ConnectedSession } from "../app/native-session/session";
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";

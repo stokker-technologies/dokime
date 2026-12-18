@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { RefreshCw, TimerReset } from "lucide-svelte";
+  import { RefreshCw, TimerReset } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import Slider from "../../components/ui/Slider.svelte";
   import { plotWindowDetail, plotWindows, plotWindowTitle, plotWindowValueLabel } from "./plot-window";
