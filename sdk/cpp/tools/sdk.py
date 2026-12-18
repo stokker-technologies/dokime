@@ -348,9 +348,10 @@ def main() -> None:
     if options.action == "prepare":
         return
     if options.action == "format":
-        formatter = subprocess.check_output(
-            ["mise", "which", "clang-format"], cwd=sdk, text=True, stderr=sys.stderr, creationflags=spawn_flags()
-        ).strip()
+        # The Root Tool Environment Pins clang-format Beside the Interpreter Running This Script.
+        formatter = shutil.which("clang-format", path=str(Path(sys.executable).parent))
+        if formatter is None:
+            raise RuntimeError("Format C++ SDK: Run mise run prepare to Install clang-format")
         sources = (
             [options.source]
             if options.source

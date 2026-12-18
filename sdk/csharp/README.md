@@ -94,5 +94,6 @@ mise run build
 mise run test
 ```
 
-`mise run generate -- --write` regenerates the frozen C# projection. Generated
+`mise run generate -- --language csharp` from the repository root regenerates
+the frozen C# projection. Generated
 output remains tracked. Use `mise run format` to format authored sources.

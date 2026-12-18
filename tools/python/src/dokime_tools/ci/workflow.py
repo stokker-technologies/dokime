@@ -89,7 +89,7 @@ def main(arguments: list[str] | None = None) -> int:
         if options.language is None:
             parser.error("Select SDK: Add --language csharp or cpp")
         language = "C#" if options.language == "csharp" else "C++"
-        tools = ["dotnet"] if options.language == "csharp" else ["cmake", "ninja", "pipx:clang-format"]
+        tools = ["dotnet"] if options.language == "csharp" else ["cmake", "ninja"]
         print(f"Install {language} SDK Tools", flush=True)
         result = subprocess.run(
             ["mise", "-C", f"sdk/{options.language}", "install", *tools],

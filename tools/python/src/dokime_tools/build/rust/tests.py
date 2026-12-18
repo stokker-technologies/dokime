@@ -12,17 +12,14 @@
 
 # Standard Library Imports
 import argparse
-import json
-import shutil
 import subprocess
 import sys
-from pathlib import Path
 from time import perf_counter
 
 # Third Party Imports
 # Local Imports
 import dokime_tools.test.policy
-from dokime_tools.build import cargo, configuration, paths
+from dokime_tools.build import cargo, configuration
 from dokime_tools.prepare import generated
 from dokime_tools.test import archive, policy
 
@@ -73,21 +70,6 @@ def build(profile: str, *, timings: bool = False) -> list[str]:
         written.close()
     messages = built.with_name("compiler.json")
     staged = [built, messages, metadata]
-    output = paths.output(configuration.ROOT, "build", profile)
-    # Transfer The Pinned Native Protobuf Compiler With The Archived Tests.
-    document = json.loads(metadata.read_text(encoding="utf-8"))
-    platform = {"linux-x86_64": "linux-x86_64", "windows-x86_64": "win32"}[paths.target()]
-    prefix = f"protoc-bin-vendored-{platform}"
-    package = next(package for package in document["packages"] if package["name"] == prefix)
-    source = Path(package["manifest_path"]).parent
-    destination = output / "fixtures/inputs/vendor" / f"{prefix}-{package['version']}"
-    shutil.copytree(source, destination, dirs_exist_ok=True)
-    staged_items = []
-    for staged_path in destination.rglob("*"):
-        if not (staged_path.is_file()):
-            continue
-        staged_items.append(staged_path)
-    staged += staged_items
     names = configuration.relative(staged)
     archive.stamp(configuration.ROOT, profile, names)
     return names

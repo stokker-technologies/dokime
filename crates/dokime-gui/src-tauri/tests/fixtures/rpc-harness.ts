@@ -41,7 +41,7 @@ export async function openHarness() {
   const root = resolve(gui, "../..");
   const generated = resolve(root, "target/generated");
   const typescript = resolve(generated, "typescript");
-  assert.ok(existsSync(typescript), `${typescript} is missing; run \`mise run generate\``);
+  assert.ok(existsSync(typescript), `${typescript} is missing; run \`mise run generate:typescript\``);
   const owner = spawn("uv", ["run", "--locked", "--project", "tools/python", "python", "-m", "dokime_tools.test.fixture"], {
     cwd: root,
     stdio: ["pipe", "pipe", "inherit"],
