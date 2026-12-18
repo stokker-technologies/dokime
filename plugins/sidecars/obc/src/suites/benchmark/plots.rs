@@ -204,7 +204,7 @@ pub fn document() -> Document {
     let voltage = TimeSeries {
         label: "AC Voltage".into(),
         id: "obc.benchmark.plots.signals".into(),
-        traces: vec![Trace::new(field("voltage_v")), Trace::new(field("voltage_rms_v"))],
+        y: vec![Trace::from(field("voltage_v")), Trace::from(field("voltage_rms_v"))],
         unit: "V".into(),
         style: PlotStyle::LinePoints,
         markers: vec![STARTED.into(), COMPLETED.into()],
@@ -222,9 +222,9 @@ pub fn document() -> Document {
         label: "Input Power Map".into(),
         id: "obc.benchmark.plots.power_map".into(),
         x: Some(field("voltage_v")),
-        traces: vec![Trace {
+        y: vec![Trace {
             z: Some(field("input_power_w")),
-            ..Trace::new(field("current_a"))
+            ..Trace::from(field("current_a"))
         }],
         unit: "W".into(),
         columns: Some(6),
@@ -236,7 +236,7 @@ pub fn document() -> Document {
         label: "Electrical Trajectory".into(),
         id: "obc.benchmark.plots.trajectory".into(),
         x: Some(field("voltage_v")),
-        traces: vec![Trace::new(field("current_a"))],
+        y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
         columns: Some(6),
         ..Default::default()
@@ -253,7 +253,7 @@ pub fn document() -> Document {
     let grid = GridChart {
         label: "Channel Survey".into(),
         id: "obc.benchmark.plots.channel_survey".into(),
-        traces: vec![Trace::new(SurveyObserver::field("rise_k"))],
+        y: vec![Trace::from(SurveyObserver::field("rise_k"))],
         unit: "K".into(),
         columns: Some(12),
         reduction: Some(Reduction::Mean),
@@ -269,8 +269,7 @@ pub fn document() -> Document {
     let voltages = Histogram {
         label: "Voltage Distribution".into(),
         id: "obc.benchmark.plots.voltage_distribution".into(),
-        x: Some(field("voltage_v")),
-        traces: vec![Trace::new(field("voltage_v"))],
+        y: vec![Trace::from(field("voltage_v"))],
         unit: "V".into(),
         ..Default::default()
     };
@@ -278,14 +277,14 @@ pub fn document() -> Document {
         label: "Current Distribution".into(),
         id: "obc.benchmark.plots.current_distribution".into(),
         x: Some(field("current_a")),
-        traces: vec![Trace::new(field("current_a"))],
+        y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
         ..Default::default()
     };
     let by_phase = BoxPlot {
         label: "Voltage by Phase".into(),
         id: "obc.benchmark.plots.voltage_by_phase".into(),
-        traces: vec![Trace::new(field("voltage_v"))],
+        y: vec![Trace::from(field("voltage_v"))],
         unit: "V".into(),
         series_by: Some(field("phase")),
         ..Default::default()
@@ -293,7 +292,7 @@ pub fn document() -> Document {
     let spectrum = FrequencySeries {
         label: "Voltage Spectrum".into(),
         id: "obc.benchmark.plots.spectrum".into(),
-        traces: vec![Trace::new(field("voltage_v"))],
+        y: vec![Trace::from(field("voltage_v"))],
         unit: "V".into(),
         sample_rate_hz: Some(1000.0),
         ..Default::default()
@@ -308,7 +307,7 @@ pub fn document() -> Document {
         label: "Mean Signal by Phase".into(),
         id: "obc.benchmark.plots.mean_signal_by_phase".into(),
         x: Some(field("phase")),
-        traces: vec![Trace::new(field("voltage_v").mean()), Trace::new(field("voltage_rms_v").mean())],
+        y: vec![Trace::from(field("voltage_v").mean()), Trace::from(field("voltage_rms_v").mean())],
         unit: "V".into(),
         ..Default::default()
     };
@@ -316,7 +315,7 @@ pub fn document() -> Document {
         label: "Sample Count by Phase".into(),
         id: "obc.benchmark.plots.sample_count_by_phase".into(),
         x: Some(field("phase")),
-        traces: vec![Trace::new(field("sample_index").count())],
+        y: vec![Trace::from(field("sample_index").count())],
         unit: "samples".into(),
         ..Default::default()
     };
@@ -324,7 +323,7 @@ pub fn document() -> Document {
         label: "Samples by Phase".into(),
         id: "obc.benchmark.plots.phase_share".into(),
         x: Some(field("phase")),
-        traces: vec![Trace::new(field("sample_index").count())],
+        y: vec![Trace::from(field("sample_index").count())],
         unit: "samples".into(),
         hole: Some(0.5),
         ..Default::default()
@@ -333,7 +332,7 @@ pub fn document() -> Document {
         label: "Phase Sample Totals".into(),
         id: "obc.benchmark.plots.phase_totals".into(),
         x: Some(field("phase")),
-        traces: vec![Trace::new(field("sample_index").count())],
+        y: vec![Trace::from(field("sample_index").count())],
         unit: "samples".into(),
         pareto: true,
         ..Default::default()
@@ -342,7 +341,7 @@ pub fn document() -> Document {
         label: "Signal Correlation".into(),
         id: "obc.benchmark.plots.signal_correlation".into(),
         x: Some(field("voltage_v")),
-        traces: vec![Trace::new(field("current_a"))],
+        y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
         style: PlotStyle::Points,
         series_by: Some(field("phase")),
@@ -363,7 +362,7 @@ pub fn document() -> Document {
     let current = TimeSeries {
         label: "AC Current".into(),
         id: "obc.benchmark.plots.current".into(),
-        traces: vec![Trace::new(field("current_a")), Trace::new(field("current_rms_a"))],
+        y: vec![Trace::from(field("current_a")), Trace::from(field("current_rms_a"))],
         unit: "A".into(),
         reference_lines: vec![limit],
         ..Default::default()
@@ -387,7 +386,7 @@ pub fn document() -> Document {
         TimeSeries {
             label: format!("Signal {}", index + 1),
             id: format!("{TEMPLATE}.signal_{index}"),
-            traces: vec![Trace::new(field("voltage_v"))],
+            y: vec![Trace::from(field("voltage_v"))],
             unit: "V".into(),
             ..Default::default()
         }

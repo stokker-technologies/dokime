@@ -247,13 +247,13 @@ pub fn document() -> Document {
     let telemetry = TimeSeries {
         label: "Telemetry".into(),
         id: "soak.telemetry".into(),
-        traces: vec![Trace::new(FieldReference::new(channels().swap_remove(0)).field("value"))],
+        y: vec![Trace::from(FieldReference::new(channels().swap_remove(0)).field("value"))],
         ..Default::default()
     };
     let distance_series = TimeSeries {
         label: "Distance".into(),
         id: "soak.distance".into(),
-        traces: vec![Trace::new(distance())],
+        y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
     };
@@ -267,7 +267,7 @@ pub fn document() -> Document {
     let spread = BoxPlot {
         label: "Distance Spread".into(),
         id: "soak.box".into(),
-        traces: vec![Trace::new(distance())],
+        y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
     };

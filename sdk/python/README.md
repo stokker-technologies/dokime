@@ -79,7 +79,7 @@ class ConnectionTestTemplate(TestTemplate):
         await ctx.record(READING, 1)
 
 
-samples = TimeSeries(traces=[Trace(field("measurement.samples", "value"))], markers=["reading"])
+samples = TimeSeries(y=field("measurement.samples", "value"), markers=["reading"])
 readings = Section(
     "Readings",
     cards=[samples, Traceability()],

@@ -667,7 +667,7 @@ mod tests {
             ..Default::default()
         };
         let plot = dokime_protocol::documents::HeatStrip {
-            traces: vec![dokime_protocol::documents::Trace::new(input)],
+            y: vec![dokime_protocol::documents::Trace::from(input)],
             cells: Some(cells),
             ..Default::default()
         }

@@ -29,7 +29,7 @@ Section("Supply").plot(time_series(voltage).trace(Trace(current).axis(TraceAxis.
 
 # Prefer: standalone values, then compose them
 current = Trace(PSU.field("output_current"), axis=TraceAxis.RIGHT)
-rails = TimeSeries("Supply Rails", traces=[Trace(voltage), current])
+rails = TimeSeries("Supply Rails", y=[Trace(voltage), current])
 supply = Section("Supply", cards=[rails])
 ```
 
