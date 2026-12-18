@@ -276,7 +276,6 @@ pub fn document() -> Document {
     let currents = Histogram {
         label: "Current Distribution".into(),
         id: "obc.benchmark.plots.current_distribution".into(),
-        x: Some(field("current_a")),
         y: vec![Trace::from(field("current_a"))],
         unit: "A".into(),
         ..Default::default()

@@ -210,7 +210,6 @@ fn large_document_and_long_history_frequency_use_bounded_native_reads() -> Resul
                     .collect(),
                 ..Default::default()
             }],
-            ..Default::default()
         };
         let catalog = Declarations {
             types: Some(FileDescriptorSet::decode(dokime_protocol::FILE_DESCRIPTOR_SET)?),

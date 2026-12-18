@@ -85,10 +85,6 @@ public abstract record Plot : ICard
   {
     get; init;
   }
-  public DataExpression? X
-  {
-    get; init;
-  }
   /// <summary>The Plotted Values, One Trace Each; an Expression Converts Into a Left-Axis Trace.</summary>
   public IReadOnlyList<Trace> Y { get; init; } = [];
   public string Unit { get; init; } = "";
@@ -102,117 +98,17 @@ public abstract record Plot : ICard
   {
     get; init;
   }
-  public DataExpression? SeriesBy
-  {
-    get; init;
-  }
-  public DataExpression? Cells
-  {
-    get; init;
-  }
-  public DataExpression? Facet
-  {
-    get; init;
-  }
   public IReadOnlyList<Filter> Filters { get; init; } = [];
-  public PlotStyle Style
-  {
-    get; init;
-  }
-  public AxisScale XScale
-  {
-    get; init;
-  }
-  public AxisScale YScale
-  {
-    get; init;
-  }
-  public Reduction? Reduction
-  {
-    get; init;
-  }
-  public ContourRender Render
-  {
-    get; init;
-  }
-  public BarArrangement? Arrangement
-  {
-    get; init;
-  }
-  public XyInterval? Interval
-  {
-    get; init;
-  }
-  public bool Pareto
-  {
-    get; init;
-  }
-  public double? Hole
-  {
-    get; init;
-  }
-  public double? SampleRateHz
-  {
-    get; init;
-  }
-  public uint? InputSamples
-  {
-    get; init;
-  }
-  public uint? Bins
-  {
-    get; init;
-  }
-  public uint? DisplayPoints
-  {
-    get; init;
-  }
-  public Grid? Grid
-  {
-    get; init;
-  }
-  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
-  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
-  public IReadOnlyList<string> Markers { get; init; } = [];
+
+  /// <summary>Writes This Kind's Own Options.</summary>
+  protected abstract void Options(global::Dokime.Plot plot);
 
   public global::Dokime.Plot ToMessage()
   {
-    var plot = new global::Dokime.Plot
-    {
-      Kind = Kind,
-      X = X?.Clone(),
-      SeriesBy = SeriesBy?.Clone(),
-      Cell = Cells?.Clone(),
-      Facet = Facet?.Clone(),
-      Unit = Unit,
-      Style = Style,
-      XScale = XScale,
-      YScale = YScale,
-      Render = Render,
-      Pareto = Pareto,
-      Grid = Grid?.ToMessage(),
-    };
+    var plot = new global::Dokime.Plot { Kind = Kind, Unit = Unit };
     plot.Traces.Add(Y.Select(trace => trace.ToMessage()));
     plot.Filters.Add(Filters.Select(filter => filter.ToMessage()));
-    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
-    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
-    plot.MarkerRecords.Add(Markers);
-    if (Reduction is { } reduction)
-      plot.Reduction = reduction;
-    if (Arrangement is { } arrangement)
-      plot.Arrangement = arrangement;
-    if (Interval is { } interval)
-      plot.Interval = interval;
-    if (Hole is { } hole)
-      plot.Hole = hole;
-    if (SampleRateHz is { } rate)
-      plot.SampleRateHz = rate;
-    if (InputSamples is { } samples)
-      plot.InputSamples = samples;
-    if (Bins is { } bins)
-      plot.HistogramBins = bins;
-    if (DisplayPoints is { } points)
-      plot.DisplayPoints = points;
+    Options(plot);
     var named = plot.Traces.FirstOrDefault() is { } first ? first.Z ?? first.Y : plot.X;
     plot.Metadata = Labels.Metadata(Label ?? (named is null ? "Plot" : Labels.Of(named)), Id);
     return plot;
@@ -230,50 +126,321 @@ public abstract record Plot : ICard
 public sealed record TimeSeries : Plot
 {
   protected override PlotKind Kind => PlotKind.TimeSeries;
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+  public PlotStyle Style
+  {
+    get; init;
+  }
+  public AxisScale YScale
+  {
+    get; init;
+  }
+  public uint? DisplayPoints
+  {
+    get; init;
+  }
+  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
+  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
+  public IReadOnlyList<string> Markers { get; init; } = [];
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.SeriesBy = SeriesBy?.Clone();
+    plot.Style = Style;
+    plot.YScale = YScale;
+    if (DisplayPoints is { } points)
+      plot.DisplayPoints = points;
+    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
+    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
+    plot.MarkerRecords.Add(Markers);
+  }
 }
 public sealed record FrequencySeries : Plot
 {
   protected override PlotKind Kind => PlotKind.FrequencySeries;
+  public PlotStyle Style
+  {
+    get; init;
+  }
+  public AxisScale XScale
+  {
+    get; init;
+  }
+  public AxisScale YScale
+  {
+    get; init;
+  }
+  public double? SampleRateHz
+  {
+    get; init;
+  }
+  public uint? InputSamples
+  {
+    get; init;
+  }
+  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
+  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.Style = Style;
+    plot.XScale = XScale;
+    plot.YScale = YScale;
+    if (SampleRateHz is { } rate)
+      plot.SampleRateHz = rate;
+    if (InputSamples is { } samples)
+      plot.InputSamples = samples;
+    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
+    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
+  }
 }
 public sealed record Xy : Plot
 {
   protected override PlotKind Kind => PlotKind.Xy;
+  public DataExpression? X
+  {
+    get; init;
+  }
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+  public PlotStyle Style
+  {
+    get; init;
+  }
+  public AxisScale XScale
+  {
+    get; init;
+  }
+  public AxisScale YScale
+  {
+    get; init;
+  }
+  public XyInterval? Interval
+  {
+    get; init;
+  }
+  public uint? DisplayPoints
+  {
+    get; init;
+  }
+  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
+  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.X = X?.Clone();
+    plot.SeriesBy = SeriesBy?.Clone();
+    plot.Style = Style;
+    plot.XScale = XScale;
+    plot.YScale = YScale;
+    if (Interval is { } interval)
+      plot.Interval = interval;
+    if (DisplayPoints is { } points)
+      plot.DisplayPoints = points;
+    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
+    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
+  }
 }
 public sealed record Trajectory : Plot
 {
   protected override PlotKind Kind => PlotKind.Trajectory;
+  public DataExpression? X
+  {
+    get; init;
+  }
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+  public PlotStyle Style
+  {
+    get; init;
+  }
+  public AxisScale XScale
+  {
+    get; init;
+  }
+  public AxisScale YScale
+  {
+    get; init;
+  }
+  public uint? DisplayPoints
+  {
+    get; init;
+  }
+  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
+  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.X = X?.Clone();
+    plot.SeriesBy = SeriesBy?.Clone();
+    plot.Style = Style;
+    plot.XScale = XScale;
+    plot.YScale = YScale;
+    if (DisplayPoints is { } points)
+      plot.DisplayPoints = points;
+    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
+    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
+  }
 }
 /// <summary>A Contour Reads Each Trace's Z Over the Plot's X and the Trace's Y.</summary>
 public sealed record Contour : Plot
 {
   protected override PlotKind Kind => PlotKind.Contour;
+  public DataExpression? X
+  {
+    get; init;
+  }
+  public Reduction? Reduction
+  {
+    get; init;
+  }
+  public ContourRender Render
+  {
+    get; init;
+  }
+  public IReadOnlyList<ReferenceLine> ReferenceLines { get; init; } = [];
+  public IReadOnlyList<ReferenceBand> ReferenceBands { get; init; } = [];
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.X = X?.Clone();
+    if (Reduction is { } reduction)
+      plot.Reduction = reduction;
+    plot.Render = Render;
+    plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
+    plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));
+  }
 }
 /// <summary>A Heat Strip Shows Each Cell's Last Value Unless Another Reduction Is Chosen.</summary>
 public sealed record HeatStrip : Plot
 {
-  public HeatStrip() => Reduction = global::Dokime.Reduction.Last;
   protected override PlotKind Kind => PlotKind.HeatStrip;
+  public DataExpression? Cells
+  {
+    get; init;
+  }
+  public DataExpression? Facet
+  {
+    get; init;
+  }
+  public Reduction? Reduction { get; init; } = global::Dokime.Reduction.Last;
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.Cell = Cells?.Clone();
+    plot.Facet = Facet?.Clone();
+    if (Reduction is { } reduction)
+      plot.Reduction = reduction;
+  }
 }
 public sealed record GridChart : Plot
 {
   protected override PlotKind Kind => PlotKind.GridChart;
+  public Grid? Grid
+  {
+    get; init;
+  }
+  public Reduction? Reduction
+  {
+    get; init;
+  }
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.Grid = Grid?.ToMessage();
+    if (Reduction is { } reduction)
+      plot.Reduction = reduction;
+  }
 }
+/// <summary>A Bar per Category of X; Y Aggregates Choose Each Bar's Height.</summary>
 public sealed record Bar : Plot
 {
   protected override PlotKind Kind => PlotKind.Bar;
+  public DataExpression? X
+  {
+    get; init;
+  }
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+  public BarArrangement? Arrangement
+  {
+    get; init;
+  }
+  public bool Pareto
+  {
+    get; init;
+  }
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.X = X?.Clone();
+    plot.SeriesBy = SeriesBy?.Clone();
+    if (Arrangement is { } arrangement)
+      plot.Arrangement = arrangement;
+    plot.Pareto = Pareto;
+  }
 }
+/// <summary>A Slice per Category of X.</summary>
 public sealed record Pie : Plot
 {
   protected override PlotKind Kind => PlotKind.Pie;
+  public DataExpression? X
+  {
+    get; init;
+  }
+  public double? Hole
+  {
+    get; init;
+  }
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.X = X?.Clone();
+    if (Hole is { } hole)
+      plot.Hole = hole;
+  }
 }
-/// <summary>A Histogram Bins the Plot's X.</summary>
+/// <summary>A Histogram Bins Each Trace's Y.</summary>
 public sealed record Histogram : Plot
 {
   protected override PlotKind Kind => PlotKind.Histogram;
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+  public uint? Bins
+  {
+    get; init;
+  }
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.SeriesBy = SeriesBy?.Clone();
+    if (Bins is { } bins)
+      plot.HistogramBins = bins;
+  }
 }
 public sealed record BoxPlot : Plot
 {
   protected override PlotKind Kind => PlotKind.BoxPlot;
+  public DataExpression? SeriesBy
+  {
+    get; init;
+  }
+
+  protected override void Options(global::Dokime.Plot plot)
+  {
+    plot.SeriesBy = SeriesBy?.Clone();
+  }
 }
 
 public sealed record Tile(string Label, DataExpression Value)
