@@ -35,7 +35,7 @@ using Dokime.Templates;
 
 public sealed class ExamplePlugin : Dokime.Plugin
 {
-  public static readonly Record<bool> Confirmation = new("Confirmation", identifier: "confirmation");
+  public static readonly Record<bool> Confirmation = new("confirmation", "Confirmation");
   public override IReadOnlyList<IRecord> Records => [Confirmation];
   public override IReadOnlyList<Type> Suites => [typeof(CaptureSuite)];
 }
