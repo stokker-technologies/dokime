@@ -306,7 +306,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       var identity = template.Resolve(stream);
       Unique(identifiers, identity);
       testCase.Streams.Add(identity);
-      stream.Register(registrar, identity, raw => ObserverContext(raw, template));
+      stream.Register(registrar, identity, template.Observers.GetValueOrDefault(stream), raw => ObserverContext(raw, template));
     }
     foreach (var record in template.Records)
     {
