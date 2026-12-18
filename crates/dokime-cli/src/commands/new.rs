@@ -309,9 +309,9 @@ fn local_dependency(language: Language, relative: &str, text: String, checkout: 
 
 fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Option<&Path>) -> Result<Vec<(String, Vec<u8>)>> {
     let name = directory.file_name().and_then(|value| value.to_str()).ok_or("Create C# Project: Choose a UTF-8 Folder Name")?;
-    let namespace = name
-        .split(|character: char| !character.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
+    let words = name.split(|character: char| !character.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>();
+    let namespace = words
+        .iter()
         .map(|word| {
             let mut characters = word.chars();
             let first = characters.next().expect("A project word is nonempty").to_ascii_uppercase();
@@ -321,6 +321,8 @@ fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Optio
     if !namespace.starts_with(|character: char| character.is_ascii_alphabetic()) || namespace == "Dokime" || namespace == "System" {
         return Err("Create C# Project: Choose a Name Beginning with a Letter That Does Not Shadow Dokime or System".into());
     }
+    // The Plugin Identifier Is the Project Name in Lowercase Words Joined by `_`, Like the Other Starters.
+    let identifier = words.join("_").to_ascii_lowercase();
     files
         .into_iter()
         .map(|(relative, bytes)| {
@@ -329,7 +331,9 @@ fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Optio
                 Ok(text) => local_dependency(
                     Language::Csharp,
                     &relative,
-                    text.replace("Example", &namespace).replace("Starter Project", &project_title(name)),
+                    text.replace("Example", &namespace)
+                        .replace("starter_project", &identifier)
+                        .replace("Starter Project", &project_title(name)),
                     checkout,
                 )?
                 .into_bytes(),
@@ -477,8 +481,9 @@ fn project_names(path: &Path, language: Language) -> Result<(String, String)> {
     if !package.bytes().any(|byte| byte.is_ascii_alphanumeric()) {
         return Err(format!("Create {label} Project: Choose a Name With at Least One ASCII Letter").into());
     }
-    if package.starts_with(|character: char| character.is_ascii_digit()) {
-        return Err(format!("Create {label} Project: Start the Name With a Letter or Underscore, Before Any Digits").into());
+    // The Package Also Names the Plugin, Whose Identifier Starts With a Letter.
+    if !package.starts_with(|character: char| character.is_ascii_lowercase()) {
+        return Err(format!("Create {label} Project: Start the Name With a Letter").into());
     }
     let keyword = if matches!(language, Language::Rust) {
         matches!(
@@ -706,6 +711,23 @@ mod tests {
     }
 
     #[test]
+    fn csharp_projects_rename_the_plugin_identifier_and_namespace() -> Result<(), Box<dyn Error>> {
+        let files = vec![(
+            "src/Example/Plugin/ExamplePlugin.cs".to_owned(),
+            b"namespace Example.Plugin; Identifier => \"starter_project\"; [Operation(\"starter_project.echo\")]".to_vec(),
+        )];
+        let renamed = super::csharp_files(Path::new("My-Project"), files, None)?;
+        let (relative, bytes) = &renamed[0];
+        assert_eq!(relative, "src/MyProject/Plugin/MyProjectPlugin.cs");
+        let text = str::from_utf8(bytes)?;
+        assert!(
+            text.contains("namespace MyProject.Plugin;") && text.contains("\"my_project\"") && text.contains("\"my_project.echo\""),
+            "{text}"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn checkout_writes_native_local_sdk_dependencies() -> Result<(), Box<dyn Error>> {
         let checkout = tempfile::tempdir()?;
         for (language, relative, input, expected) in [
@@ -785,7 +807,7 @@ mod tests {
     fn rust_project_names_follow_rust_identifiers() {
         assert_eq!(project_names(Path::new("class"), Language::Rust).unwrap(), ("class".into(), "class".into()));
         assert_eq!(project_names(Path::new("My-Project"), Language::Rust).unwrap(), ("My-Project".into(), "my_project".into()));
-        for name in ["type", "match", "gen", "Self", "dokime", "my project", "name!"] {
+        for name in ["type", "match", "gen", "Self", "dokime", "my project", "name!", "_private"] {
             assert!(project_names(Path::new(name), Language::Rust).is_err(), "{name}");
         }
     }
@@ -814,6 +836,7 @@ mod tests {
         let presets: serde_json::Value = serde_json::from_slice(&fs::read(project.join("CMakePresets.json"))?)?;
         assert_eq!(presets["configurePresets"][0]["cacheVariables"]["DOKIME_SDK_SHA256"], checksum);
         assert!(fs::read_to_string(project.join("src/plugin.hpp"))?.contains("namespace created_starter"));
+        assert!(fs::read_to_string(project.join("src/plugin.cpp"))?.contains("\"created_starter\")"));
         for name in ["class", "namespace", "dokime", "__reserved"] {
             assert!(project_names(Path::new(name), Language::Cpp).is_err());
         }

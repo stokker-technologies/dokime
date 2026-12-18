@@ -226,7 +226,7 @@ mod tests {
         let executable = root.path().join("example-pack");
         fs::write(&executable, b"executable fixture")?;
         let identity = Identity {
-            name: "example-pack".into(),
+            name: "example_pack".into(),
             version: "1.2.3".parse()?,
             description: String::new(),
             package: Default::default(),
@@ -234,9 +234,9 @@ mod tests {
         let bytes = bundle::create(&executable, &[], identity, None)?;
         let path = root.path().join("example-pack.dokime");
         fs::write(&path, &bytes)?;
-        let selected = select(slice::from_ref(&path), &["example-pack".into()])?;
+        let selected = select(slice::from_ref(&path), &["example_pack".into()])?;
         assert_eq!(selected.as_slice(), slice::from_ref(&path));
-        assert!(select(slice::from_ref(&path), &["missing-example-pack".into()]).is_err());
+        assert!(select(slice::from_ref(&path), &["missing_example_pack".into()]).is_err());
         let staged = tempfile::tempdir()?;
         let result = stage(slice::from_ref(&path), staged.path(), bundle::native_target(), env!("CARGO_PKG_VERSION"))?;
         assert_eq!(fs::read(&result["example-pack.dokime"].path)?, bytes);
@@ -256,7 +256,7 @@ mod tests {
         assert!(stage(slice::from_ref(&path), staged.path(), bundle::native_target(), "99.0.0").is_err());
         let second = root.path().join("second.dokime");
         fs::write(&second, &bytes)?;
-        assert!(select(&[path.clone(), second.clone()], &["example-pack".into()]).is_err());
+        assert!(select(&[path.clone(), second.clone()], &["example_pack".into()]).is_err());
         assert!(stage(&[path.clone(), second], staged.path(), bundle::native_target(), env!("CARGO_PKG_VERSION")).is_err());
         fs::write(&path, b"corrupt bundle")?;
         assert!(stage(&[path], staged.path(), bundle::native_target(), env!("CARGO_PKG_VERSION")).is_err());

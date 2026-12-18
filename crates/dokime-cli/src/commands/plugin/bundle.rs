@@ -62,8 +62,12 @@ pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: Setting
     let mut process = PluginProcess::start(&project.root, false, &settings.placement()).await?;
     let description = process.describe().await;
     let closed = process.close().await;
-    let mut description = description?;
-    closed?;
+    // A Plugin That Crashes While Describing Itself Fails Both; Its Exit and Standard Error Come From the Close.
+    let mut description = match (description, closed) {
+        (Ok(description), Ok(())) => description,
+        (Err(described), Err(closed)) => return Err(Error::Invalid(format!("{described}\n{closed}"))),
+        (Err(error), Ok(())) | (Ok(_), Err(error)) => return Err(error.into()),
+    };
     if description.id.is_empty() || description.declarations.is_none() {
         return Err("Bundle Plugin: Make the Plugin Describe Its Identity and Declarations".into());
     }

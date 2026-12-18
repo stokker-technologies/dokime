@@ -2170,6 +2170,7 @@ dependencies = [
  "base64 0.23.1",
  "flate2",
  "handlebars",
+ "harmos-domain",
  "harmos-packaging",
  "harmos-runtime",
  "ignore",

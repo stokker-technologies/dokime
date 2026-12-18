@@ -17,11 +17,11 @@ var plugin = new ExamplePlugin();
 var description = plugin.Describe();
 var suite = description.Suites.Single();
 var template = suite.Templates.Single();
-if (suite.Identifier != "example.capture" || template.Identifier != "example.capture.confirmation"
-  || template.Steps.Single() != "example.capture.confirmation.confirm"
-  || template.Criteria.Single() != "example.capture.confirmation.confirmed"
+if (suite.Identifier != "starter_project.capture" || template.Identifier != "starter_project.capture.confirmation"
+  || template.Steps.Single() != "starter_project.capture.confirmation.confirm"
+  || template.Criteria.Single() != "starter_project.capture.confirmation.confirmed"
   || plugin.Records.Single().Identifier != "confirmation"
-  || !description.Operations.Any(operation => operation.Identifier == "example.echo"))
+  || !description.Operations.Any(operation => operation.Identifier == "starter_project.echo"))
 {
   throw new InvalidOperationException("Describe Plugin: Restore the Authored Capture Suite and Echo Operation");
 }

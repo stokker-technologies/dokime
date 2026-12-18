@@ -7,9 +7,7 @@ import { fetchNativeExecutionArtifacts, followNativeArtifactSize } from "../../l
 import type { ArtifactRecord } from "../../lib/types";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
 import { fetchNativeTraceability } from "../../lib/api/native-observation";
-import { admittedPluginRecords } from "../../lib/api/native-plugins";
 import { failureOf } from "../../lib/notification-details";
-import { pluginsListQueryOptions } from "../settings/plugins/plugin-queries";
 import { orderedDocumentSections } from "../../lib/document-layout";
 import type { Wire } from "../../lib/rpc/canonical";
 import { scopeVisibleIn } from "../../lib/scope";
@@ -126,10 +124,6 @@ export function createLiveDocumentSurface(
   // Every Page Shows Its Records Section, So the Tail Is Read Whatever the Document Authors. A Planned Case Has
   // No Records Yet, and the Host Refuses a Case Scope, So Its Section Stays Empty Until the Case Starts.
   const records = createRecordsQuery(session, () => ({ enabled: !scope?.caseId && !scope?.sessionId, scope }), source);
-  // Records Name Their Plugin by Its Installation Id; Show the Plugin's Own Name Instead.
-  const plugins = createQuery(() => ({ ...pluginsListQueryOptions(session()), select: admittedPluginRecords }), client);
-  const pluginNames = $derived(new Map((plugins.data ?? []).map((plugin) => [plugin.plugin_id, plugin.label])));
-
   // A Growing Artifact's Size Follows Its Own Upload; Only Its Creation and Close Re-List the Execution. Identifiers
   // Are Hexadecimal, So the Joined Set Changes Only When Artifacts Start or Stop Growing.
   const growing = $derived(
@@ -167,14 +161,7 @@ export function createLiveDocumentSurface(
   const linked = $derived(surfaceArtifacts(artifacts, true));
   const visibleNotes = $derived(scopedNotes(notes.data ?? [], scope, options.noteElapsedStart));
   const visibleHealth = $derived((health.data ?? []).filter((item) => scopeVisibleIn(item.scope, scope)));
-  const visibleRecords = $derived(
-    (records.data?.records ?? [])
-      .filter((record) => scopeVisibleIn(record.scope, scope))
-      .map((record) => {
-        const name = pluginNames.get(record.source);
-        return name ? { ...record, source: name } : record;
-      }),
-  );
+  const visibleRecords = $derived((records.data?.records ?? []).filter((record) => scopeVisibleIn(record.scope, scope)));
   // A Tail That Cannot Be Read Says So Instead of Reading as an Empty Run.
   const recordsFailure = $derived(records.error ? failureOf(records.error, "Records Unavailable") : null);
   // The Host Counts the Scope's Records; the Tail Holds Only Its Newest.

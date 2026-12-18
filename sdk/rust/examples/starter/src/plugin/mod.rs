@@ -52,6 +52,8 @@ pub fn confirmation() -> Record<bool> {
 
 pub fn plugin() -> Result<Plugin> {
     Ok(Plugin {
+        // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime new` Names It After the Project.
+        id: "starter_project".into(),
         records: vec![confirmation().into()],
         streams: vec![PluginStream::observer::<Temperature>()],
         suites: vec![suites::capture::suite()?],

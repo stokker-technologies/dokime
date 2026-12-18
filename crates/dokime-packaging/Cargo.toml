@@ -38,6 +38,7 @@ installer = [
 # Local
 
 # Git
+harmos-domain = { workspace = true }
 harmos-packaging = { workspace = true }
 harmos-runtime = { workspace = true }
 

@@ -212,12 +212,7 @@ impl Session {
             let reply = self
                 .execute(
                     "Plugins.Create",
-                    self.client.plugins.create_with(
-                        dokime_packaging::bundle::entry_name(plugin),
-                        placement,
-                        PluginValue { enabled: true },
-                        options,
-                    ),
+                    self.client.plugins.create_with(plugin.to_owned(), placement, PluginValue { enabled: true }, options),
                 )
                 .await?;
             let entry = reply.entry.ok_or_else(|| Status::data_loss("Install Plugin: Host Omitted Its Entry"))?;
@@ -859,9 +854,7 @@ fn log_plugin_failure(entry: &PluginEntry, seen: &mut HashMap<String, (u64, mode
 // A Managed Entry Installed From a Bundle of This Plugin, Matched by Its Advertised Identity.
 fn serves(entry: &PluginEntry, plugin: &str) -> bool {
     managed_content(entry).is_some()
-        && (entry.description.as_ref().is_some_and(|description| description.id == plugin)
-            || entry.name == plugin
-            || entry.name == dokime_packaging::bundle::entry_name(plugin))
+        && (entry.description.as_ref().is_some_and(|description| description.id == plugin) || entry.name == plugin)
 }
 
 /// The Entry Name Serving a Bundle Identity.

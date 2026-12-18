@@ -24,7 +24,7 @@ using dokime::Suite;
 namespace starter_project {
 Suite CaptureSuite::definition() {
   auto suite = Suite::from<CaptureSuite>();
-  suite.identifier = "example.capture";
+  suite.identifier = "starter_project.capture";
   suite.templates = {ConfirmationTestTemplate::definition()};
   return suite;
 }

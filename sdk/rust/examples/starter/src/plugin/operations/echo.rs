@@ -40,7 +40,7 @@ use dokime::{Result, Visibility};
 /* === Public Functions === */
 
 pub fn operation() -> Operation {
-    Operation::new("example.echo", Visibility::Public, echo)
+    Operation::new("starter_project.echo", Visibility::Public, echo)
 }
 
 /* === Private Functions === */

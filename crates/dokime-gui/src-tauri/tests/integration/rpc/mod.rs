@@ -175,7 +175,7 @@ fn bundle(resource_bytes: usize, target: &str) -> Vec<u8> {
     let compatibility = br#"{"schema":1,"requires_dokime":">=0.1.0"}"#;
     let resource = vec![0xCD; resource_bytes];
     let filename = format!("bin/thermal{}", std::env::consts::EXE_SUFFIX);
-    let manifest = serde_json::to_vec(&json!({"schema":1, "identity":{"name":"desktop-fixture", "version":"1.0.0", "description":"Desktop Fixture"},
+    let manifest = serde_json::to_vec(&json!({"schema":1, "identity":{"name":"desktop_fixture", "version":"1.0.0", "description":"Desktop Fixture"},
         "files":[
             {"path":filename, "size":executable.len(), "sha256":hex(&Sha256::digest(&executable)), "executable":{"facility":"sidecar", "target":target, "registrations":[]}},
             {"path":"dokime.json", "size":compatibility.len(), "sha256":hex(&Sha256::digest(compatibility))},
