@@ -213,6 +213,21 @@ test("Execution Reports Keep Records Without a Case Tag", async () => {
   assert.equal(records.length, 1);
 });
 
+test("Execution Reports Open Executions With Many Records", async () => {
+  const capture = await nativeReport();
+  const payload = toBinary(LogsAppendRequestSchema, create(LogsAppendRequestSchema, { message: "captured-value" }));
+  const records = Array.from({ length: 1_000_000 }, (_, index) => ({
+    recordId: `record-${index}`,
+    recordType: "dokime.log",
+    timestamp: { seconds: 1n },
+    scope: { cycleId: "cycle", executionId: "execution", stepId: "step" },
+    payload,
+  }));
+  capture.records.push(create(RecordsListResponseSchema, { records }));
+  const { source } = await materializeReport(capture);
+  assert.equal(source.records.length, records.length);
+});
+
 test("Captured Plot Bindings Preserve Categories and Sample Instants", async () => {
   for (const plotType of [PlotKind.BAR, PlotKind.PIE, PlotKind.TRAJECTORY, PlotKind.HEAT_STRIP, PlotKind.XY]) {
     const capture = await nativeReport();
