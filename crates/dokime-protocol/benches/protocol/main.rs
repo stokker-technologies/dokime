@@ -27,7 +27,7 @@ use prost_types::Timestamp;
 use dokime_protocol::{
     host::{
         ReportMetadata, ReportOrigin, ReportsGetResponse,
-        evidence::{CapturedRecord, RecordsListResponse, SampleRow, SamplesListResponse, TelemetrySample, sample_row::Kind},
+        evidence::{CapturedRecord, RecordsListResponse, SamplesListResponse, TelemetrySample},
         plots::{NullableNumber, PlotColumn, PlotFrame},
     },
     model::{EvidenceScope, Metadata},
@@ -142,18 +142,16 @@ fn records() -> Fixture {
 fn samples() -> Fixture {
     Fixture::Samples(SamplesListResponse {
         samples: (0..1024)
-            .map(|index| SampleRow {
-                kind: Some(Kind::Raw(TelemetrySample {
-                    sample_id: format!("00000000-0000-7000-8000-{index:012x}"),
-                    stream: "thermal.cycle.counter".into(),
-                    schema_version: 1,
-                    sequence: index,
-                    timestamp: Some(timestamp()),
-                    received_at: Some(timestamp()),
-                    scope: Some(scope()),
-                    payload: vec![8, 1],
-                    ..Default::default()
-                })),
+            .map(|index| TelemetrySample {
+                sample_id: format!("00000000-0000-7000-8000-{index:012x}"),
+                stream: "thermal.cycle.counter".into(),
+                schema_version: 1,
+                sequence: index,
+                timestamp: Some(timestamp()),
+                received_at: Some(timestamp()),
+                scope: Some(scope()),
+                payload: vec![8, 1],
+                ..Default::default()
             })
             .collect(),
         ..Default::default()

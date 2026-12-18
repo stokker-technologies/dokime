@@ -31,8 +31,7 @@ from ._generated.proto.host.v1.evidence.records_pb2 import (
     RecordScope,
     RecordsListResponse,
 )
-from ._generated.proto.host.v1.evidence.samples_pb2 import BucketRequest, SamplesListResponse
-from ._generated.proto.host.v1.evidence.samples_pb2 import SampleRow as SampleRowMessage
+from ._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse, TelemetrySample
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
 from ._payloads import Payload, message_type, unpack
@@ -248,7 +247,6 @@ class SamplesQuery[T: Payload]:
                 [],
                 [],
                 self._between,
-                BucketRequest(),
                 latest,
                 at=self._at,
                 page=cursor,
@@ -260,9 +258,8 @@ class SamplesQuery[T: Payload]:
             raise invalid("evidence.samples.list", "The Evidence Read Cut Changed")
         return reply
 
-    async def _decode(self, sample: SampleRowMessage, operation: str = "evidence.samples.list") -> SampleRow[T]:
-        raw = sample.raw
-        if sample.WhichOneof("kind") != "raw" or raw.stream != self._name or raw.scope.execution_id != self._execution.identifier:
+    async def _decode(self, raw: TelemetrySample, operation: str = "evidence.samples.list") -> SampleRow[T]:
+        if raw.stream != self._name or raw.scope.execution_id != self._execution.identifier:
             raise invalid(operation, "The Host Returned a Sample Outside the Selected Execution or Stream")
         values: dict[str, Scalar] = {}
         for name, value in raw.values.values.items():
@@ -318,7 +315,6 @@ class SamplesQuery[T: Payload]:
                 [],
                 [],
                 self._between,
-                BucketRequest(),
                 latest,
                 page=PageRequest(page_size=1) if latest else None,
             ),
@@ -329,8 +325,8 @@ class SamplesQuery[T: Payload]:
         try:
             async for frame in frames:
                 for sample in frame.samples:
-                    if sample.raw.sequence > after:
-                        after = sample.raw.sequence
+                    if sample.sequence > after:
+                        after = sample.sequence
                         yield await self._decode(sample, "evidence.samples.watch")
         finally:
             await frames.aclose()

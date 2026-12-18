@@ -8,9 +8,7 @@ package dokime.host.v1.evidence;
 
 // === Imports === //
 
-import "dokime/host/v1/record_schemas.proto";
 import "dokime/model/v1/evidence.proto";
-import "dokime/model/v1/expressions.proto";
 import "dokime/model/v1/scalar.proto";
 import "google/protobuf/timestamp.proto";
 import "harmos/model/v1/callers.proto";
@@ -51,7 +49,6 @@ message SamplesListRequest {
   repeated string sources = 5;
   repeated string signals = 6;
   .dokime.model.v1.Window between = 7;
-  .dokime.host.v1.evidence.BucketRequest bucket = 8;
   bool latest = 9;
   optional .harmos.model.v1.ReadCut at = 90;
   optional .harmos.model.v1.PageRequest page = 91;
@@ -59,8 +56,7 @@ message SamplesListRequest {
 
 // SamplesListResponse for Samples.List.
 message SamplesListResponse {
-  repeated .dokime.host.v1.evidence.SampleRow samples = 1;
-  .dokime.host.v1.Schema schema = 2;
+  repeated .dokime.host.v1.evidence.TelemetrySample samples = 1;
   .harmos.model.v1.ReadCut resolved_at = 90;
   string next_page_token = 91;
 }
@@ -74,7 +70,6 @@ message SamplesWatchRequest {
   repeated string sources = 5;
   repeated string signals = 6;
   .dokime.model.v1.Window between = 7;
-  .dokime.host.v1.evidence.BucketRequest bucket = 8;
   bool latest = 9;
   optional .harmos.model.v1.ReadCut at = 90;
   optional .harmos.model.v1.PageRequest page = 91;
@@ -82,57 +77,13 @@ message SamplesWatchRequest {
 
 // SamplesWatchResponse for Samples.Watch.
 message SamplesWatchResponse {
-  repeated .dokime.host.v1.evidence.SampleRow samples = 1;
-  .dokime.host.v1.Schema schema = 2;
+  repeated .dokime.host.v1.evidence.TelemetrySample samples = 1;
   .harmos.model.v1.ReadCut resolved_at = 90;
   bool opening = 91;
   .harmos.model.v1.Failure resync_required = 92;
 }
 
 // === Resources === //
-
-// Bucket value owned by this resource.
-message Bucket {
-  .google.protobuf.Timestamp start = 1;
-  .google.protobuf.Timestamp end = 2;
-  string execution_id = 3;
-  string stream = 4;
-  string source = 5;
-  repeated uint32 versions = 6;
-  uint64 sample_count = 7;
-  repeated .dokime.host.v1.evidence.BucketValue fields = 8;
-}
-
-// BucketRequest value owned by this resource.
-message BucketRequest {
-  uint64 every_nanos = 1;
-  .dokime.model.v1.Aggregate aggregate = 2;
-}
-
-// BucketValue value owned by this resource.
-message BucketValue {
-  string field = 1;
-  uint64 count = 2;
-  .dokime.host.v1.evidence.StatisticValue value = 3;
-  optional string unit = 4;
-  .dokime.model.v1.Aggregate reducer = 5;
-}
-
-// SampleRow value owned by this resource.
-message SampleRow {
-  oneof kind {
-    .dokime.host.v1.evidence.TelemetrySample raw = 1;
-    .dokime.host.v1.evidence.Bucket bucket = 2;
-  }
-}
-
-// StatisticValue value owned by this resource.
-message StatisticValue {
-  oneof kind {
-    uint64 count = 1;
-    double number = 2;
-  }
-}
 
 // TelemetrySample value owned by this resource.
 message TelemetrySample {

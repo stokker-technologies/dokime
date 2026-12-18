@@ -143,7 +143,6 @@ use dokime_protocol::host::content::ArtifactsWatchRequest;
 use dokime_protocol::host::content::ArtifactsWatchResponse;
 use dokime_protocol::host::evidence::AnnotationOwner;
 use dokime_protocol::host::evidence::AnnotationSelection;
-use dokime_protocol::host::evidence::BucketRequest;
 use dokime_protocol::host::evidence::CapturedRecordSelection;
 use dokime_protocol::host::evidence::HealthEventsListRequest;
 use dokime_protocol::host::evidence::HealthEventsListResponse;
@@ -1183,7 +1182,6 @@ pub struct EvidenceSamplesListOptions {
     pub sources: Option<Vec<String>>,
     pub signals: Option<Vec<String>>,
     pub between: Option<Window>,
-    pub bucket: Option<BucketRequest>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
@@ -1197,7 +1195,6 @@ impl Clone for EvidenceSamplesListOptions {
             sources: self.sources.clone(),
             signals: self.signals.clone(),
             between: self.between,
-            bucket: self.bucket,
             latest: self.latest,
             at: self.at.clone(),
             page: self.page.clone(),
@@ -1215,7 +1212,6 @@ pub struct EvidenceSamplesWatchOptions {
     pub sources: Option<Vec<String>>,
     pub signals: Option<Vec<String>>,
     pub between: Option<Window>,
-    pub bucket: Option<BucketRequest>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
@@ -1229,7 +1225,6 @@ impl Clone for EvidenceSamplesWatchOptions {
             sources: self.sources.clone(),
             signals: self.signals.clone(),
             between: self.between,
-            bucket: self.bucket,
             latest: self.latest,
             at: self.at.clone(),
             page: self.page.clone(),
@@ -3521,7 +3516,6 @@ impl EvidenceSamples {
             sources: options.sources.unwrap_or_default(),
             signals: options.signals.unwrap_or_default(),
             between: options.between,
-            bucket: options.bucket,
             latest: options.latest.unwrap_or_default(),
             at: options.at,
             page: options.page,
@@ -3553,7 +3547,6 @@ impl EvidenceSamples {
             sources: options.sources.unwrap_or_default(),
             signals: options.signals.unwrap_or_default(),
             between: options.between,
-            bucket: options.bucket,
             latest: options.latest.unwrap_or_default(),
             at: options.at,
             page: options.page,

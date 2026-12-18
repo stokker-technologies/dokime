@@ -578,7 +578,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             types=declarations.types, digest=frozen.digest, records=frozen.records, streams=frozen.streams, resolved_at=detail.resolved_at
         )
         records = RecordsListResponse(records=[{"record_type": "coolant.peak", "scope": scope, "payload": recorded}])
-        samples = SamplesListResponse(samples=[{"raw": {"stream": "coolant.coolant", "scope": scope, "payload": published}}])
+        samples = SamplesListResponse(samples=[{"stream": "coolant.coolant", "scope": scope, "payload": published}])
         host = SimpleNamespace(
             executions=SimpleNamespace(schemas=SimpleNamespace(get=AsyncMock(return_value=schemas))),
             evidence=SimpleNamespace(

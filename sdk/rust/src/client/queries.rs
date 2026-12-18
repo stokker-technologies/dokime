@@ -38,7 +38,7 @@ use tonic::Status;
 use super::reconnect::Reconnect;
 use super::{
     EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesListOptions, EvidenceSamplesWatchOptions, Execution,
-    ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching, sample_row,
+    ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching,
 };
 use crate::record::Record;
 use crate::stream::Stream;
@@ -320,7 +320,7 @@ impl<T: Payload> Samples<T> {
                 )
                 .await?;
             for row in page.samples {
-                rows.push(decoder.sample(raw(row.kind)?)?);
+                rows.push(decoder.sample(row)?);
             }
             if !paging.advance(page.resolved_at, page.next_page_token)? {
                 break;
@@ -488,7 +488,7 @@ impl<T: Payload + Send> Source<SampleRow<T>> for SampleSource<T> {
                 if frame.resync_required.is_some() {
                     return Ok(None);
                 }
-                let samples = frame.samples.into_iter().map(|row| raw(row.kind).map(|sample| (sample.sequence, sample)));
+                let samples = frame.samples.into_iter().map(|sample| Ok((sample.sequence, sample)));
                 batch(&mut after, samples, |sample| decoder.sample(sample))
             }))
         })
@@ -566,13 +566,6 @@ fn resolve(detail: &ExecutionDetail, selector: &str) -> Result<String> {
         _ if matches.iter().any(|name| *name == selector) => Ok(selector.into()),
         _ => Err(Error::Invalid(format!("Select Evidence: Name {selector} in Full; Several Frozen Identities End With It"))),
     }
-}
-
-fn raw(kind: Option<sample_row::Kind>) -> Result<TelemetrySample> {
-    let Some(sample_row::Kind::Raw(sample)) = kind else {
-        return Err(Error::Invalid("Read Samples: Return Raw Rows for an Unbucketed Query".into()));
-    };
-    Ok(sample)
 }
 
 // Decode Only the Rows Beyond the Last One Followed; a Reopened Pass Replays the Rest.

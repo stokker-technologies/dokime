@@ -17,7 +17,7 @@ use dokime_operations::host::backend::overview;
 use dokime_operations::host::evidence::samples::{list, watch};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::backend::{OverviewGetRequest, OverviewWatchRequest, OverviewWatchResponse};
-use dokime_protocol::host::evidence::{SampleRow, SamplesListRequest, SamplesWatchRequest, TelemetrySample, sample_row};
+use dokime_protocol::host::evidence::{SamplesListRequest, SamplesWatchRequest, TelemetrySample};
 use dokime_protocol::model::{EvidenceScope, Import, Origin, Termination, origin};
 use dokime_storage::{Evidence, Execution, Sample, StorageSettings, storage_defaults};
 use dokime_test_support::credentials;
@@ -33,15 +33,8 @@ struct Level {
 
 /* === Private Functions === */
 
-/// The Raw Samples of a Page, Each Checked to Hold Only the Selected `value` Field.
-fn selected(rows: Vec<SampleRow>) -> Vec<TelemetrySample> {
-    let samples = rows
-        .into_iter()
-        .filter_map(|row| match row.kind {
-            Some(sample_row::Kind::Raw(sample)) => Some(sample),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+/// The Samples of a Page, Each Checked to Hold Only the Selected `value` Field.
+fn selected(samples: Vec<TelemetrySample>) -> Vec<TelemetrySample> {
     for sample in &samples {
         assert_eq!(sample.values.as_ref().unwrap().values.keys().collect::<Vec<_>>(), ["value"]);
         assert_eq!(Level::decode(sample.payload.as_slice()).unwrap().limit, 0, "Read Only the Selected Field");

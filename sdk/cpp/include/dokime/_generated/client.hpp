@@ -933,8 +933,8 @@ struct EvidenceSamplesResource {
   ::dokime::client::SamplesListResponse list(const ::dokime::EvidenceScope &scope, const std::vector<std::string> &streams,
                                              const std::vector<std::uint32_t> &versions, const std::vector<std::string> &fields,
                                              const std::vector<std::string> &sources, const std::vector<std::string> &signals,
-                                             const ::dokime::model::Window &between, const ::dokime::client::BucketRequest &bucket,
-                                             const bool &latest, client::EvidenceSamplesListOptions options = {}) {
+                                             const ::dokime::model::Window &between, const bool &latest,
+                                             client::EvidenceSamplesListOptions options = {}) {
     detail::packages::dokime::host::evidence::SamplesListRequest request;
     *request.mutable_scope() = scope;
     request.mutable_streams()->Assign(streams.begin(), streams.end());
@@ -943,7 +943,6 @@ struct EvidenceSamplesResource {
     request.mutable_sources()->Assign(sources.begin(), sources.end());
     request.mutable_signals()->Assign(signals.begin(), signals.end());
     *request.mutable_between() = between;
-    *request.mutable_bucket() = bucket;
     request.set_latest(latest);
     if (options.at) {
       *request.mutable_at() = *options.at;
@@ -962,8 +961,7 @@ struct EvidenceSamplesResource {
   ::harmos::ClientStream<::dokime::client::SamplesWatchResponse>
   watch(const ::dokime::EvidenceScope &scope, const std::vector<std::string> &streams, const std::vector<std::uint32_t> &versions,
         const std::vector<std::string> &fields, const std::vector<std::string> &sources, const std::vector<std::string> &signals,
-        const ::dokime::model::Window &between, const ::dokime::client::BucketRequest &bucket, const bool &latest,
-        client::EvidenceSamplesWatchOptions options = {}) {
+        const ::dokime::model::Window &between, const bool &latest, client::EvidenceSamplesWatchOptions options = {}) {
     detail::packages::dokime::host::evidence::SamplesWatchRequest request;
     *request.mutable_scope() = scope;
     request.mutable_streams()->Assign(streams.begin(), streams.end());
@@ -972,7 +970,6 @@ struct EvidenceSamplesResource {
     request.mutable_sources()->Assign(sources.begin(), sources.end());
     request.mutable_signals()->Assign(signals.begin(), signals.end());
     *request.mutable_between() = between;
-    *request.mutable_bucket() = bucket;
     request.set_latest(latest);
     if (options.at) {
       *request.mutable_at() = *options.at;

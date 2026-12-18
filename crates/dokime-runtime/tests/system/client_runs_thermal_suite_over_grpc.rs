@@ -87,7 +87,6 @@ use dokime_client_internal::ReportState;
 use dokime_client_internal::ReportSubject;
 use dokime_client_internal::ReportsCreateOptions;
 use dokime_client_internal::ResultStatus;
-use dokime_protocol::host::evidence::sample_row;
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::report_subject;
 use dokime_protocol::model::value;
@@ -323,20 +322,12 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                         sources: Some(Vec::new()),
                         signals: Some(Vec::new()),
                         between: Some(Default::default()),
-                        bucket: Some(Default::default()),
                         latest: Some(false),
                         ..Default::default()
                     },
                 )
                 .await?;
-            let raw = samples
-                .samples
-                .iter()
-                .map(|row| match row.kind.as_ref().unwrap() {
-                    sample_row::Kind::Raw(sample) => sample,
-                    _ => panic!("Expected Raw Samples"),
-                })
-                .collect::<Vec<_>>();
+            let raw = &samples.samples;
             // Select the First Two Scheduled Samples Independently of Later Emissions.
             let selected = client
                 .evidence
@@ -356,14 +347,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     },
                 )
                 .await?;
-            let times = selected
-                .samples
-                .iter()
-                .map(|row| match row.kind.as_ref().unwrap() {
-                    sample_row::Kind::Raw(sample) => sample.timestamp.map(|at| (at.seconds, at.nanos)),
-                    _ => panic!("Expected Raw Samples"),
-                })
-                .collect::<Vec<_>>();
+            let times = selected.samples.iter().map(|sample| sample.timestamp.map(|at| (at.seconds, at.nanos))).collect::<Vec<_>>();
             assert_eq!(times, [Some((1, 0)), Some((2, 0))], "Sample the Hold at 1 s and 2 s: {raw:?}");
             assert!(raw.iter().all(|sample| !sample.payload.is_empty()));
             let celsius = raw.iter().map(|sample| sample.values.as_ref().unwrap().values["celsius"].kind.clone()).collect::<Vec<_>>();
@@ -540,7 +524,6 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                             sources: Some(Vec::new()),
                             signals: Some(Vec::new()),
                             between: Some(Default::default()),
-                            bucket: Some(Default::default()),
                             latest: Some(false),
                             ..Default::default()
                         }

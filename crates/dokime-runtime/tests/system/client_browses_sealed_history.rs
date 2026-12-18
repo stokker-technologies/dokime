@@ -247,7 +247,6 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
                             sources: Some((request.clone()).sources),
                             signals: Some((request.clone()).signals),
                             between: Some(((request.clone()).between).unwrap_or_default()),
-                            bucket: Some(((request.clone()).bucket).unwrap_or_default()),
                             latest: Some((request.clone()).latest),
                             at: (request.clone()).at,
                             page: (request.clone()).page,

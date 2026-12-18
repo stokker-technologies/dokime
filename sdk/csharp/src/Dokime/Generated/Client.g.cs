@@ -1288,13 +1288,12 @@ internal sealed class EvidenceSamplesResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.EvidenceResources.SamplesListResponse> List(global::Dokime.EvidenceScope scope, IReadOnlyList<string> streams, IReadOnlyList<uint> versions, IReadOnlyList<string> fields, IReadOnlyList<string> sources, IReadOnlyList<string> signals, global::Dokime.Window between, global::Dokime.Clients.EvidenceResources.BucketRequest bucket, bool latest, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.EvidenceResources.SamplesListResponse> List(global::Dokime.EvidenceScope scope, IReadOnlyList<string> streams, IReadOnlyList<uint> versions, IReadOnlyList<string> fields, IReadOnlyList<string> sources, IReadOnlyList<string> signals, global::Dokime.Window between, bool latest, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.EvidenceResources.SamplesListRequest
     {
       Scope = scope,
       Between = between,
-      Bucket = bucket,
       Latest = latest,
     };
     request.Streams.Add(streams);
@@ -1325,13 +1324,12 @@ internal sealed class EvidenceSamplesResource
     }
     return response;
   }
-  public async IAsyncEnumerable<global::Dokime.Clients.EvidenceResources.SamplesWatchResponse> Watch(global::Dokime.EvidenceScope scope, IReadOnlyList<string> streams, IReadOnlyList<uint> versions, IReadOnlyList<string> fields, IReadOnlyList<string> sources, IReadOnlyList<string> signals, global::Dokime.Window between, global::Dokime.Clients.EvidenceResources.BucketRequest bucket, bool latest, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+  public async IAsyncEnumerable<global::Dokime.Clients.EvidenceResources.SamplesWatchResponse> Watch(global::Dokime.EvidenceScope scope, IReadOnlyList<string> streams, IReadOnlyList<uint> versions, IReadOnlyList<string> fields, IReadOnlyList<string> sources, IReadOnlyList<string> signals, global::Dokime.Window between, bool latest, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.EvidenceResources.SamplesWatchRequest
     {
       Scope = scope,
       Between = between,
-      Bucket = bucket,
       Latest = latest,
     };
     request.Streams.Add(streams);

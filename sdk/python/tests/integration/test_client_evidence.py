@@ -89,18 +89,16 @@ class ClientEvidenceStory(unittest.IsolatedAsyncioTestCase):
                 payload=BoolValue(value=index == 2).SerializeToString(),
             )
 
-        def sample(index: int) -> samples_pb2.SampleRow:
-            return samples_pb2.SampleRow(
-                raw={
-                    "sample_id": f"sample-{index}",
-                    "stream": "counter",
-                    "sequence": index,
-                    "timestamp": {"seconds": 1, "nanos": index},
-                    "received_at": {"seconds": 2, "nanos": index},
-                    "scope": {"execution_id": "execution"},
-                    "values": {"values": {"value": {"unsigned_integer": 2**64 - 1}}},
-                    "payload": UInt64Value(value=2**64 - 1).SerializeToString(),
-                }
+        def sample(index: int) -> samples_pb2.TelemetrySample:
+            return samples_pb2.TelemetrySample(
+                sample_id=f"sample-{index}",
+                stream="counter",
+                sequence=index,
+                timestamp={"seconds": 1, "nanos": index},
+                received_at={"seconds": 2, "nanos": index},
+                scope={"execution_id": "execution"},
+                values={"values": {"value": {"unsigned_integer": 2**64 - 1}}},
+                payload=UInt64Value(value=2**64 - 1).SerializeToString(),
             )
 
         class Executions(ExecutionsServicer):

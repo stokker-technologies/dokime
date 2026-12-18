@@ -102,14 +102,13 @@ public sealed class SamplesReader<T>
     do
     {
       var reply = await execution.Client.Transport.Evidence.Samples.List(new EvidenceScope { ExecutionId = execution.Identifier }, [identifier], [],
-        fields, [], [], between, new BucketRequest(), false, at, page, execution.Client.Options(cancellationToken));
+        fields, [], [], between, false, at, page, execution.Client.Options(cancellationToken));
       at = Paging.Cut(at, reply.ResolvedAt);
       var rows = new List<SampleRow<T>>();
-      foreach (var value in reply.Samples)
+      foreach (var raw in reply.Samples)
       {
-        var raw = value.Raw;
-        if (raw is null || raw.Stream != identifier || raw.Scope?.ExecutionId != execution.Identifier)
-          throw new InvalidDataException("Read Samples: Select Raw Samples from the Bound Execution and Stream");
+        if (raw.Stream != identifier || raw.Scope?.ExecutionId != execution.Identifier)
+          throw new InvalidDataException("Read Samples: Select Samples from the Bound Execution and Stream");
         rows.Add(new SampleRow<T>(raw.SampleId, raw.Sequence, EvidenceTime.Nanoseconds(raw.Timestamp), EvidenceTime.Nanoseconds(raw.ReceivedAt), raw.Stream,
           raw.SchemaVersion, raw.Source, Payload<T>.Unpack(raw.Payload), raw.Values.Values.ToDictionary(item => item.Key, item => Scalars.Decode(item.Value))));
       }

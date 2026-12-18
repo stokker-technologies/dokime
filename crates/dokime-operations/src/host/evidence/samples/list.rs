@@ -26,10 +26,8 @@ use sha2::{Digest, Sha256};
 
 // Local Imports
 use crate::{Error, Result, host::Context};
-use dokime_protocol::host::evidence::SampleRow;
 use dokime_protocol::host::evidence::SamplesListRequest;
 use dokime_protocol::host::evidence::SamplesListResponse;
-use dokime_protocol::host::evidence::sample_row;
 use dokime_protocol::model::origin;
 use dokime_storage::{ExecutionSnapshot, SampleWindow};
 
@@ -228,13 +226,7 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
         )
     };
     Ok(SamplesListResponse {
-        samples: samples
-            .into_iter()
-            .map(|sample| SampleRow {
-                kind: Some(sample_row::Kind::Raw(sample)),
-            })
-            .collect(),
-        schema: None,
+        samples,
         resolved_at: Some(resolved_at),
         next_page_token,
     })

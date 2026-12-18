@@ -192,16 +192,13 @@ private:
     EvidenceScope scope;
     scope.set_execution_id(execution_->detail.summary().execution_id());
     const auto result =
-        execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, {}, false, options);
+        execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, false, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Samples: Retain the Original Evidence Cut");
     at_ = result.resolved_at();
     return result;
   }
-  SampleRow<T> decode(const client::SampleRow &sample) const {
-    if (!sample.has_raw())
-      throw std::runtime_error("Read Samples: Request Raw Samples for Typed Decoding");
-    const auto &row = sample.raw();
+  SampleRow<T> decode(const client::TelemetrySample &row) const {
     if (row.stream() != name_ || row.scope().execution_id() != execution_->detail.summary().execution_id())
       throw std::runtime_error("Decode Sample: Select the Requested Execution and Stream");
     SampleRow<T> result{row.sample_id(),

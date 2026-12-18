@@ -349,7 +349,6 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                             sources: Some(Default::default()),
                             signals: Some(Default::default()),
                             between: Some(Default::default()),
-                            bucket: Some(Default::default()),
                             latest: Some(Default::default()),
                             ..Default::default()
                         }
@@ -376,7 +375,6 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                             sources: Some((request.clone()).sources),
                             signals: Some((request.clone()).signals),
                             between: Some(((request.clone()).between).unwrap_or_default()),
-                            bucket: Some(((request.clone()).bucket).unwrap_or_default()),
                             latest: Some((request.clone()).latest),
                             at: (request.clone()).at,
                             page: (request.clone()).page,

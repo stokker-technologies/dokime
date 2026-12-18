@@ -52,7 +52,7 @@ use dokime_protocol::{
     host::{
         CasesCreateRequest, CasesCreateResponse, CyclesCreateRequest, CyclesCreateResponse, ExecutionsGetRequest, ExecutionsGetResponse,
         PluginsCreateRequest, RegisteredSelection, RegisteredSelectionParametersEntry, SelectionPlan, SelectionValues,
-        evidence::{SamplesListRequest, SamplesListResponse, sample_row},
+        evidence::{SamplesListRequest, SamplesListResponse},
         plugins_client::PluginsClient,
     },
     model::{EvidenceScope, Metadata, Value, origin, value},
@@ -483,10 +483,7 @@ async fn throughput(channel: Channel, endpoint: &str, streams: &[String], pid: u
     };
     loop {
         let page: SamplesListResponse = call(channel.clone(), "/dokime.host.v1.evidence.Samples/List", request.clone()).await?;
-        for row in page.samples {
-            let Some(sample_row::Kind::Raw(sample)) = row.kind else {
-                return Err("Measure Throughput: Return Raw Accepted Samples".into());
-            };
+        for sample in page.samples {
             let received = sample.received_at.ok_or("Measure Throughput: Retain Host Receipt Timestamps")?;
             count += usize::from(scenario::accepted(received, start, end));
         }

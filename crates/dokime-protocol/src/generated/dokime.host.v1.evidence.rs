@@ -2210,8 +2210,6 @@ pub struct SamplesListRequest {
     pub signals: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(message, optional, tag = "7")]
     pub between: ::core::option::Option<super::super::super::model::v1::Window>,
-    #[prost(message, optional, tag = "8")]
-    pub bucket: ::core::option::Option<BucketRequest>,
     #[prost(bool, tag = "9")]
     pub latest: bool,
     #[prost(message, optional, tag = "90")]
@@ -2223,9 +2221,7 @@ pub struct SamplesListRequest {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SamplesListResponse {
     #[prost(message, repeated, tag = "1")]
-    pub samples: ::prost::alloc::vec::Vec<SampleRow>,
-    #[prost(message, optional, tag = "2")]
-    pub schema: ::core::option::Option<super::Schema>,
+    pub samples: ::prost::alloc::vec::Vec<TelemetrySample>,
     #[prost(message, optional, tag = "90")]
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
     #[prost(string, tag = "91")]
@@ -2248,8 +2244,6 @@ pub struct SamplesWatchRequest {
     pub signals: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(message, optional, tag = "7")]
     pub between: ::core::option::Option<super::super::super::model::v1::Window>,
-    #[prost(message, optional, tag = "8")]
-    pub bucket: ::core::option::Option<BucketRequest>,
     #[prost(bool, tag = "9")]
     pub latest: bool,
     #[prost(message, optional, tag = "90")]
@@ -2261,91 +2255,13 @@ pub struct SamplesWatchRequest {
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SamplesWatchResponse {
     #[prost(message, repeated, tag = "1")]
-    pub samples: ::prost::alloc::vec::Vec<SampleRow>,
-    #[prost(message, optional, tag = "2")]
-    pub schema: ::core::option::Option<super::Schema>,
+    pub samples: ::prost::alloc::vec::Vec<TelemetrySample>,
     #[prost(message, optional, tag = "90")]
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
     #[prost(bool, tag = "91")]
     pub opening: bool,
     #[prost(message, optional, tag = "92")]
     pub resync_required: ::core::option::Option<::harmos_protocol::model::Failure>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct Bucket {
-    #[prost(message, optional, tag = "1")]
-    pub start: ::core::option::Option<::prost_types::Timestamp>,
-    #[prost(message, optional, tag = "2")]
-    pub end: ::core::option::Option<::prost_types::Timestamp>,
-    #[prost(string, tag = "3")]
-    pub execution_id: ::prost::alloc::string::String,
-    #[prost(string, tag = "4")]
-    pub stream: ::prost::alloc::string::String,
-    #[prost(string, tag = "5")]
-    pub source: ::prost::alloc::string::String,
-    #[prost(uint32, repeated, tag = "6")]
-    pub versions: ::prost::alloc::vec::Vec<u32>,
-    #[prost(uint64, tag = "7")]
-    pub sample_count: u64,
-    #[prost(message, repeated, tag = "8")]
-    pub fields: ::prost::alloc::vec::Vec<BucketValue>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct BucketRequest {
-    #[prost(uint64, tag = "1")]
-    pub every_nanos: u64,
-    #[prost(enumeration = "super::super::super::model::v1::Aggregate", tag = "2")]
-    pub aggregate: i32,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct BucketValue {
-    #[prost(string, tag = "1")]
-    pub field: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "2")]
-    pub count: u64,
-    #[prost(message, optional, tag = "3")]
-    pub value: ::core::option::Option<StatisticValue>,
-    #[prost(string, optional, tag = "4")]
-    pub unit: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(enumeration = "super::super::super::model::v1::Aggregate", tag = "5")]
-    pub reducer: i32,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct SampleRow {
-    #[prost(oneof = "sample_row::Kind", tags = "1, 2")]
-    pub kind: ::core::option::Option<sample_row::Kind>,
-}
-/// Nested message and enum types in `SampleRow`.
-pub mod sample_row {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(message, tag = "1")]
-        Raw(super::TelemetrySample),
-        #[prost(message, tag = "2")]
-        Bucket(super::Bucket),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct StatisticValue {
-    #[prost(oneof = "statistic_value::Kind", tags = "1, 2")]
-    pub kind: ::core::option::Option<statistic_value::Kind>,
-}
-/// Nested message and enum types in `StatisticValue`.
-pub mod statistic_value {
-    #[allow(clippy::all)]
-    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(uint64, tag = "1")]
-        Count(u64),
-        #[prost(double, tag = "2")]
-        Number(f64),
-    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
