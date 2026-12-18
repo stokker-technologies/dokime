@@ -32,6 +32,9 @@ use futures_util::FutureExt;
 // Local Imports
 
 use dokime_client_internal::StatusGetOptions;
+use dokime_client_internal::{
+    AccessCertificatesCreateOptions, AccessListenerGetOptions, AccessListenerSetOptions, AccessPairingsCreateOptions,
+};
 
 use dokime_client_internal::CyclesCreateResponse;
 use dokime_client_internal::CyclesGetResponse;
@@ -135,7 +138,7 @@ fn embedded_readiness_attachment_and_restart() -> Result<(), Box<dyn error::Erro
 
         // An Attached Desktop Observes the Same Host and Does Not Own Its Lifetime
         let mut attached = Connection::new(settings())?;
-        let second = attached.attach_local(session.endpoint()).await?;
+        let second = attached.attach_local(session.endpoint(), session.local_credential().cloned()).await?;
         assert!(!attached.is_embedded());
         assert_eq!(second.identity().status, session.identity().status);
         attached.close().await?;
@@ -195,7 +198,10 @@ fn sdk_calls_and_watches_share_the_owned_connection() -> Result<(), Box<dyn erro
         let active = dokime_gui::connection::ConnectionSession::default();
         let discovered = active
             .connect(dokime_gui::connection::ConnectRequest {
-                target: dokime_gui::connection::ConnectionTarget::Local { endpoint: session.endpoint().to_owned() },
+                target: dokime_gui::connection::ConnectionTarget::Local {
+                    endpoint: session.endpoint().to_owned(),
+                    credential: session.local_credential().cloned(),
+                },
                 expected_backend_id: None,
             })
             .await
@@ -291,15 +297,38 @@ fn pinned_pairing_identity_and_certificate_rotation() -> Result<(), Box<dyn erro
         let mut owner = Connection::new(settings())?;
         let local = owner.start(root.path()).await?;
         let result = AssertUnwindSafe(async {
-            let current = local.execute("Access.Listener.Get", local.client().access.listener.get()).await?;
+            let current = local
+                .execute(
+                    "Access.Listener.Get",
+                    local.client().access.listener.get_with(AccessListenerGetOptions { context: local.call_options()? }),
+                )
+                .await?;
             let mut value = current.value.ok_or("Get Listener: Missing Settings")?;
             value.enabled = true;
             value.endpoint = "127.0.0.1:0".into();
             value.certificate_names = vec!["localhost".into(), "127.0.0.1".into()];
-            local.execute("Access.Listener.Set", local.client().access.listener.set(value, current.revision)).await?;
+            local
+                .execute(
+                    "Access.Listener.Set",
+                    local.client().access.listener.set_with(
+                        value,
+                        current.revision,
+                        AccessListenerSetOptions { context: local.call_options()? },
+                    ),
+                )
+                .await?;
 
             // Export and Reopen the Pairing File Without Exposing Its Credential in Debug
-            let created = local.execute("Access.Pairings.Create", local.client().access.pairings.create("Desktop Story")).await?;
+            let created = local
+                .execute(
+                    "Access.Pairings.Create",
+                    local
+                        .client()
+                        .access
+                        .pairings
+                        .create_with("Desktop Story", AccessPairingsCreateOptions { context: local.call_options()? }),
+                )
+                .await?;
             let identity = local.identity().status.as_ref().unwrap().identity.as_ref().unwrap().host_id.clone();
             let pairing = Pairing {
                 version: 1,
@@ -323,9 +352,16 @@ fn pinned_pairing_identity_and_certificate_rotation() -> Result<(), Box<dyn erro
             assert!(connected.cancellation().is_cancelled());
 
             // Rotation Refuses the Old Pin; Fresh Pairing Reconnects Without Restarting the Host
-            local.execute("Access.Certificates.Create", local.client().access.certificates.create()).await?;
+            local
+                .execute(
+                    "Access.Certificates.Create",
+                    local.client().access.certificates.create_with(AccessCertificatesCreateOptions { context: local.call_options()? }),
+                )
+                .await?;
             assert!(remote.attach_remote(Pairing::read(&path)?).await.is_err());
-            let rotated = local.execute("Access.Pairings.Create", local.client().access.pairings.create("Rotated Desktop Story")).await?;
+            let options = AccessPairingsCreateOptions { context: local.call_options()? };
+            let rotated =
+                local.execute("Access.Pairings.Create", local.client().access.pairings.create_with("Rotated Desktop Story", options)).await?;
             assert_ne!(Some(&rotated.pinned_certificate_pem), pairing.certificate_pem.as_ref());
             let replacement = Pairing {
                 version: 1,
@@ -368,6 +404,7 @@ fn desktop_owner_routes_canonical_ipc_and_replaces_generation() -> Result<(), Bo
         assert_eq!(ready.ownership, BackendOwnership::OwnedLocal);
         let first = connection.lease(&ready.connection.generation).map_err(|error| format!("{error:?}"))?;
         let endpoint = ready.connection.endpoint.clone().ok_or("missing embedded endpoint")?;
+        let credential = owner.local_client().await.map_err(|error| format!("{error:?}"))?.local_credential().cloned();
         let generation = ready.connection.generation.parse::<u64>()?;
 
         // Dispatch the Same Descriptor-Fenced IPC Command Used by the WebView
@@ -417,7 +454,7 @@ fn desktop_owner_routes_canonical_ipc_and_replaces_generation() -> Result<(), Bo
         owner
             .select(BackendSelection::Attach {
                 request: dokime_gui::connection::ConnectRequest {
-                    target: dokime_gui::connection::ConnectionTarget::Local { endpoint },
+                    target: dokime_gui::connection::ConnectionTarget::Local { endpoint, credential: credential.clone() },
                     expected_backend_id: None,
                 },
             })
@@ -428,7 +465,7 @@ fn desktop_owner_routes_canonical_ipc_and_replaces_generation() -> Result<(), Bo
         let next = connection.lease(&connection.status().generation).map_err(|error| format!("{error:?}"))?;
         next.execute(async { Ok(()) }).await.map_err(|error| format!("{error:?}"))?;
         let mut observer = Connection::new(settings())?;
-        let session = observer.attach_local(&ready.connection.endpoint.unwrap()).await?;
+        let session = observer.attach_local(&ready.connection.endpoint.unwrap(), credential.clone()).await?;
         let suites: SuitesListResponse = session.unary("/dokime.host.v1.Suites/List", SuitesListRequest::default()).await?;
         assert!(suites.values.is_empty());
         observer.close().await?;
@@ -454,7 +491,10 @@ fn desktop_refuses_an_occupied_root_but_can_attach_to_its_owner() -> Result<(), 
         let attached = second
             .select(BackendSelection::Attach {
                 request: ConnectRequest {
-                    target: ConnectionTarget::Local { endpoint: session.endpoint().to_owned() },
+                    target: ConnectionTarget::Local {
+                        endpoint: session.endpoint().to_owned(),
+                        credential: session.local_credential().cloned(),
+                    },
                     expected_backend_id: None,
                 },
             })
@@ -488,7 +528,10 @@ fn desktop_attachment_preserves_an_incompatible_local_root() -> Result<(), Box<d
         let attached = desktop
             .select(BackendSelection::Attach {
                 request: ConnectRequest {
-                    target: ConnectionTarget::Local { endpoint: session.endpoint().to_owned() },
+                    target: ConnectionTarget::Local {
+                        endpoint: session.endpoint().to_owned(),
+                        credential: session.local_credential().cloned(),
+                    },
                     expected_backend_id: None,
                 },
             })
@@ -513,7 +556,7 @@ fn library_trace_snapshot_watch_and_verified_diagnostics() -> Result<(), Box<dyn
         let server =
             services::serve(([127, 0, 0, 1], 0).into(), root.path(), configuration.host.clone(), configuration.services.clone()).await?;
         let mut owner = Connection::new(configuration)?;
-        let session = owner.attach_local(&format!("http://{}", server.endpoint())).await?;
+        let session = owner.attach_local(&format!("http://{}", server.endpoint()), None).await?;
         let journal = server.status();
         journal.record_trace(Event {
             level: "INFO".into(),

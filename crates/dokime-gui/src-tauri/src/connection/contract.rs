@@ -19,6 +19,7 @@
 use serde::{Deserialize, Serialize};
 
 // Local Imports
+use dokime_runtime::services::LocalCredential;
 
 /* === Constants === */
 
@@ -92,8 +93,15 @@ pub struct RegistryCause {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum ConnectionTarget {
-    Local { endpoint: String },
-    Remote { pairing_file: String },
+    Local {
+        endpoint: String,
+        /// The Per-Launch Bearer of the Desktop's Own Host; Never Leaves the Native Process.
+        #[serde(skip)]
+        credential: Option<LocalCredential>,
+    },
+    Remote {
+        pairing_file: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

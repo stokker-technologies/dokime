@@ -28,6 +28,7 @@ use harmos_protocol::host::plugin_placement;
 
 use dokime_gui::connection::{ConnectRequest, ConnectionSession, ConnectionTarget};
 use dokime_gui::native_session::{BackendSelection, DesktopSession, backend::Backend};
+use dokime_runtime::services::LocalCredential;
 use dokime_sdk::Import;
 use dokime_sdk::Origin;
 use dokime_sdk::origin;
@@ -49,6 +50,7 @@ pub struct Fixture {
 pub struct Published {
     owner: DesktopSession,
     endpoint: String,
+    credential: Option<LocalCredential>,
 }
 
 /* === Enums === */
@@ -89,6 +91,10 @@ impl Fixture {
         self.owner.local_client().await.unwrap()
     }
 
+    pub async fn credential(&self) -> Option<LocalCredential> {
+        credential(&self.owner).await
+    }
+
     pub async fn thermal(&self) -> dokime_runtime::PluginProcess {
         // Use the Shared SDK Fixture Produced Before This Story
         let executable = std::env::var_os("DOKIME_THERMAL_PLUGIN")
@@ -118,7 +124,7 @@ impl Fixture {
             )
             .await
             .unwrap();
-        let mut entry = admitted.entry.unwrap();
+        let mut entry = admitted;
         let options = PluginsWatchOptions {
             name: Some(entry.name.clone()),
             context: session.call_options().unwrap(),
@@ -148,11 +154,16 @@ impl Published {
     pub async fn start(root: &Path) -> Self {
         let owner = DesktopSession::with_local_backend(ConnectionSession::default(), Backend::new(root.to_owned()));
         let endpoint = owner.select(BackendSelection::OwnedLocal).await.unwrap().connection.endpoint.unwrap();
-        Self { owner, endpoint }
+        let credential = credential(&owner).await;
+        Self { owner, endpoint, credential }
     }
 
     pub fn endpoint(&self) -> String {
         self.endpoint.clone()
+    }
+
+    pub fn credential(&self) -> Option<LocalCredential> {
+        self.credential.clone()
     }
 
     pub async fn shutdown(self) {
@@ -162,10 +173,15 @@ impl Published {
 
 /* === Public Functions === */
 
-pub fn attach(endpoint: String) -> BackendSelection {
+/// The Bearer an Attachment Needs to Reach a Desktop-Owned Host.
+pub async fn credential(owner: &DesktopSession) -> Option<LocalCredential> {
+    owner.local_client().await.unwrap().local_credential().cloned()
+}
+
+pub fn attach(endpoint: String, credential: Option<LocalCredential>) -> BackendSelection {
     BackendSelection::Attach {
         request: ConnectRequest {
-            target: ConnectionTarget::Local { endpoint },
+            target: ConnectionTarget::Local { endpoint, credential },
             expected_backend_id: None,
         },
     }

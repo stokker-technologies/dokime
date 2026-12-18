@@ -406,7 +406,7 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
                     session.client().plugins.create_with("desktop_plot", placement, PluginValue { enabled: true }, options),
                 )
                 .await?;
-            let mut entry = admitted.entry.ok_or("Admit Desktop Fixture: Missing Entry")?;
+            let mut entry = admitted;
             let options = PluginsWatchOptions {
                 name: Some(entry.name.clone()),
                 context: session.call_options()?,
@@ -562,7 +562,7 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
             assert_eq!(opening.updates.len(), 1);
             // Open Every Authored Card From Two Independent Native Clients.
             let mut second_owner = Connection::new(settings())?;
-            let second = second_owner.attach_local(session.endpoint()).await?;
+            let second = second_owner.attach_local(session.endpoint(), session.local_credential().cloned()).await?;
             let mut document_request = DocumentsGetRequest {
                 scope: Some(DocumentScope {
                     cycle_id: cycle.cycle_id.clone(),
@@ -804,7 +804,10 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
             let active = ConnectionSession::default();
             let connected = active
                 .connect(ConnectRequest {
-                    target: ConnectionTarget::Local { endpoint: session.endpoint().to_owned() },
+                    target: ConnectionTarget::Local {
+                        endpoint: session.endpoint().to_owned(),
+                        credential: session.local_credential().cloned(),
+                    },
                     expected_backend_id: None,
                 })
                 .await

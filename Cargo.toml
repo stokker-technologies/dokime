@@ -84,6 +84,7 @@ tracing = { version = "0.1.45" }
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json", "registry"] }
 
 # Utilities
+getrandom = { version = "0.4.3" }
 keyring = { version = "4.2.0" }
 libc = { version = "0.2.191" }
 regex = { version = "1.13.2" }

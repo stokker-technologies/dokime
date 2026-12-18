@@ -18,6 +18,7 @@ pub(crate) mod composition;
 mod file_captures;
 #[cfg(test)]
 mod growing_artifacts;
+mod local_access;
 #[cfg(test)]
 mod plot_views;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub use root_claim::detach_credentials;
 
 pub use clock::WallClock;
 pub use dokime_operations::host::ClientSettings;
+pub use local_access::LocalCredential;
 
 /* === Imports === */
 
@@ -145,6 +147,7 @@ impl Middleware for ClientWatches {
 
 pub struct Server {
     endpoint: SocketAddr,
+    credential: Option<LocalCredential>,
     host: Host,
     listener: Option<Attached>,
     status: Arc<Status>,
@@ -171,6 +174,11 @@ impl Drop for Assembly {
 impl Server {
     pub fn endpoint(&self) -> SocketAddr {
         self.endpoint
+    }
+
+    /// The Bearer a Private Server Admits; None When Any Local Client May Call It.
+    pub fn credential(&self) -> Option<&LocalCredential> {
+        self.credential.as_ref()
     }
     pub fn status(&self) -> &Arc<Status> {
         &self.status
@@ -245,7 +253,20 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
     Ok(())
 }
 
+/// Serve on an Open Loopback Endpoint That Any Local Client May Call, Such as `dokime server`.
 pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSettings, settings: ClientSettings) -> Result<Server> {
+    open(endpoint, root, host_settings, settings, None).await
+}
+
+/// Serve on a Random Loopback Port That Admits Only Callers Holding [`Server::credential`].
+pub async fn serve_private(root: &Path, host_settings: HostSettings, settings: ClientSettings) -> Result<Server> {
+    let credential = LocalCredential::random()?;
+    open(([127, 0, 0, 1], 0).into(), root, host_settings, settings, Some(credential)).await
+}
+
+async fn open(
+    endpoint: SocketAddr, root: &Path, host_settings: HostSettings, settings: ClientSettings, credential: Option<LocalCredential>,
+) -> Result<Server> {
     if !endpoint.ip().is_loopback() {
         return Err(Error::Invalid("Use the Authenticated Remote Listener for Non-Loopback Access".into()));
     }
@@ -291,7 +312,10 @@ pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSetting
         .await?;
     let mut transport = composition::transport(&settings);
     transport.address = endpoint;
-    let listener = runtime.grpc().attach(transport).await?;
+    let listener = match &credential {
+        Some(credential) => runtime.grpc().attach_admitted(transport, credential.admission()).await?,
+        None => runtime.grpc().attach(transport).await?,
+    };
     let endpoint = listener.local_addr();
     let plugin_observation = CancellationToken::new();
     let plugin_task = tokio::spawn(observe_plugins(
@@ -313,6 +337,7 @@ pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSetting
     });
     Ok(Server {
         endpoint,
+        credential,
         host,
         listener: Some(listener),
         status,
@@ -904,6 +929,74 @@ mod tests {
                 Ok::<(), Box<dyn Error>>(())
             })
             .await?
+        }))
+    }
+
+    #[test]
+    fn private_server_admits_only_its_credential() -> Result<(), Box<dyn Error>> {
+        credentials::run(Box::pin(async {
+            // Start a Private Host the Way the Desktop Does.
+            let root = credentials::tempdir()?;
+            let message_bytes = NonZeroUsize::new(4 * 1024 * 1024).unwrap();
+            let stream_window = NonZeroUsize::new(8).unwrap();
+            let server = super::serve_private(
+                root.path(),
+                HostSettings {
+                    installation: None,
+                    placement: PlacementSettings {
+                        reconnect_delay: Duration::from_secs(1),
+                        stream_window,
+                        interval_window: crate::INTERVAL_WINDOW,
+                        interval_lag: crate::INTERVAL_LAG,
+                        message_bytes,
+                        plugin_load: crate::PLUGIN_LOAD,
+                    },
+                    storage: storage_defaults(),
+                    clock: Arc::new(WallClock),
+                    capture: CaptureSettings::default(),
+                    credentials: credentials::namespace(),
+                },
+                ClientSettings {
+                    read_timeout: crate::PLUGINS_TIMEOUT,
+                    mutation_timeout: crate::PLUGINS_TIMEOUT,
+                    watch_timeout: UNBOUNDED,
+                    max_cases: 1000,
+                    page_items: 500,
+                    message_bytes: message_bytes.get(),
+                    stream_buffer: stream_window.get(),
+                },
+            )
+            .await?;
+            assert!(server.endpoint().ip().is_loopback());
+            let credential = server.credential().expect("a private server has a credential").clone();
+            let channel = Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?;
+            let client = Client::from_channel(
+                channel,
+                dokime_client_internal::ClientSettings {
+                    transfer: StorageTransferSettings { chunk_bytes: Some(1024) },
+                    retained_bytes: message_bytes,
+                    message_bytes,
+                    input_items: stream_window,
+                    input_bytes: message_bytes,
+                },
+            )?;
+            let status = |authorization: Option<&str>| {
+                let mut context = dokime_client_internal::CallOptions::default();
+                if let Some(authorization) = authorization {
+                    context.metadata.insert("authorization", authorization.parse().unwrap());
+                }
+                client.status.get_with(dokime_client_internal::StatusGetOptions { context })
+            };
+
+            // Another Local Process Without the Credential, or With a Wrong One, Is Refused.
+            assert_eq!(status(None).await.unwrap_err().code(), tonic::Code::Unauthenticated);
+            assert_eq!(status(Some("Bearer 00")).await.unwrap_err().code(), tonic::Code::Unauthenticated);
+
+            // The Desktop's Own Session Is Admitted.
+            assert!(status(Some(credential.authorization().as_str())).await.is_ok());
+            drop(client);
+            server.close().await?;
+            Ok(())
         }))
     }
 

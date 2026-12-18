@@ -19,7 +19,7 @@ use std::{fs, path::Path};
 // Third Party Imports
 
 // Local Imports
-use crate::support::server::attach;
+use crate::support::server::{attach, credential};
 use dokime_gui::connection::ConnectionSession;
 use dokime_gui::native_session::backend::{self, Backend};
 use dokime_gui::native_session::storage::StorageRoot;
@@ -116,7 +116,7 @@ fn live_owner_refused() {
         assert_eq!(serialized["root"], root.path().join("store").to_str().unwrap());
         assert_eq!(successor.status().ownership, BackendOwnership::None);
         assert_eq!(successor.status().phase, None);
-        let attached = successor.select(attach(initial.connection.endpoint.clone().unwrap())).await.unwrap();
+        let attached = successor.select(attach(initial.connection.endpoint.clone().unwrap(), credential(&first).await)).await.unwrap();
         assert_eq!(attached.ownership, BackendOwnership::Attached);
         assert_eq!(attached.connection.backend.as_ref().unwrap().backend_id, initial.connection.backend.as_ref().unwrap().backend_id);
         successor.disconnect().await.unwrap();
@@ -159,7 +159,7 @@ fn overlapping_selection() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let pending_endpoint = format!("http://{}", listener.local_addr().unwrap());
         let first_owner = owner.clone();
-        let first = tokio::spawn(async move { first_owner.select(attach(pending_endpoint)).await });
+        let first = tokio::spawn(async move { first_owner.select(attach(pending_endpoint, None)).await });
         let (_socket, _) = listener.accept().await.unwrap();
         first.abort();
         assert!(first.await.unwrap_err().is_cancelled());

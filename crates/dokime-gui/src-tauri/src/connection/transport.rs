@@ -44,7 +44,7 @@ pub(super) struct Target {
 impl Target {
     pub fn parse(target: ConnectionTarget) -> Result<Self, ConnectionError> {
         let (endpoint, remote) = match &target {
-            ConnectionTarget::Local { endpoint } => {
+            ConnectionTarget::Local { endpoint, .. } => {
                 super::host::validate_local(endpoint).map_err(ConnectionError::from)?;
                 (endpoint.clone(), false)
             }
