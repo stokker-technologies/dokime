@@ -39,7 +39,7 @@ class ConnectionSettings(Settings):
 
 
 class ExamplePlugin(Plugin):
-    # `dokime new` Writes the Project's Import Package Here, So Each Created Plugin Owns Unique Identifiers.
+    # `dokime plugin new` Writes the Project's Import Package Here, So Each Created Plugin Owns Unique Identifiers.
     identifier = "starter_project"
     suites = [CaptureSuite]
     operations = [echo]

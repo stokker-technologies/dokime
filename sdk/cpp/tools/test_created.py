@@ -81,6 +81,7 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
             environment.pop(variable, None)
         process = await asyncio.create_subprocess_exec(
             str(binary),
+            "plugin",
             "new",
             str(project),
             "--lang",
@@ -155,8 +156,8 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         # Start Development Without a Desktop and Close Its Owned Host.
         process = await asyncio.create_subprocess_exec(
             str(binary),
+            "plugin",
             "dev",
-            "--plugin",
             str(project),
             "--no-desktop",
             env=environment,

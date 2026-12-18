@@ -18,10 +18,10 @@ The [`dokime` command](https://github.com/stokker-technologies/dokime#install)
 creates a starter project and runs it against a disposable host:
 
 ```sh
-dokime new my-project --lang rust
+dokime plugin new my-project --lang rust
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
 The starter is one Cargo package with a plugin binary and a client binary. The
@@ -345,7 +345,7 @@ mise -C sdk/rust run test -- --layer unit
 mise -C sdk/rust run test
 ```
 
-`dokime new my-project --lang rust --from .` (or `DOKIME_NEW_FROM`) creates a
+`dokime plugin new my-project --lang rust --from .` (or `DOKIME_NEW_FROM`) creates a
 starter from this checkout with a Cargo path dependency on its Rust SDK. The
 explicit argument wins over the environment. Without either, the command uses
 its embedded starter and the published crate.
