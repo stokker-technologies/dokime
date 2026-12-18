@@ -76,9 +76,6 @@ pub enum Error {
     #[error("Execution Cancelled by the Operator")]
     Cancelled,
 
-    #[error("Execution Stopped by the Operator; Its Plugin Was Still Working After the Stop Grace, So the Host Cancelled It")]
-    StopGraceElapsed,
-
     #[error("{}", plugin_failure(.0))]
     Plugin(Box<harmos_protocol::model::Failure>),
 

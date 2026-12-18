@@ -58,8 +58,6 @@ struct Reading {
 
 struct Probe {
     sampled: Notify,
-    looping: bool,
-    stubborn: bool,
 }
 
 /* === Enums === */
@@ -95,22 +93,7 @@ async fn wait(context: &Context) -> dokime::Result<()> {
     let probe = context.plugin::<Probe>()?;
     probe.sampled.notified().await;
     context.record(&Record::new("before", "Before"), 1_i64).await?;
-    assert!(!context.stop_requested());
-    if probe.looping {
-        while !context.stop_requested() {
-            context.sleep(SLEEP).await?;
-        }
-    } else {
-        context.sleep(SLEEP).await?;
-    }
-    if probe.stubborn {
-        // A Step That Ignores Stop Ends Only When the Host Cancels It After the Stop Grace.
-        context.cancelled().await;
-        return Ok(());
-    }
-    if context.stop_requested() {
-        context.sleep(SLEEP).await?;
-    }
+    context.sleep(SLEEP).await?;
     context
         .record(
             &Record::new("after", "After"),
@@ -130,11 +113,9 @@ async fn evaluate(context: &Context) -> dokime::Result<bool> {
 /* === Tests === */
 
 #[test]
-fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
+fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
     credentials::run(Box::pin(async {
-        for (action, looping, stubborn) in
-            [("stop", false, false), ("cancel", false, false), ("complete", false, false), ("stop", true, false), ("stop", false, true)]
-        {
+        for action in ["stop", "pause", "complete"] {
             // Start a Real Host With a Manually Advanced Execution Clock.
             let root = credentials::tempdir()?;
             let clock = ManualClock {
@@ -211,11 +192,7 @@ fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
             };
             let plugin = Plugin {
                 id: "wait_fixture".into(),
-                state: State::new(Probe {
-                    sampled: Notify::new(),
-                    looping,
-                    stubborn,
-                }),
+                state: State::new(Probe { sampled: Notify::new() }),
                 suites: vec![Suite {
                     id: "wait_fixture.suite".into(),
                     label: "Waits".into(),
@@ -231,34 +208,44 @@ fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
             let execution = cycle.execution(&cases[0]).await?;
             let execution = execution.identifier().to_owned();
 
-            // Wait Until the Actual Host Sleep Is Pending, Then Stop, Cancel or Advance It.
+            // Wait Until the Actual Host Sleep Is Pending, Then Stop It, Pause Through It or Let It Elapse.
             let run = host.start_execution(&execution).await?;
             clock.waiting.notified().await;
-            match action {
-                "stop" => host.stop_execution(&execution)?,
-                "cancel" => host.cancel(&execution)?,
-                _ => clock.wait_until(SLEEP.as_nanos() as i64).await?,
-            }
+            let woke = match action {
+                "stop" => {
+                    host.stop_execution(&execution)?;
+                    0
+                }
+                "pause" => {
+                    // Time Passing While Paused Does Not Count: the Sleep Ends One Full Sleep After Resume.
+                    host.pause_execution(&execution, true)?;
+                    clock.wait_until(SLEEP.as_nanos() as i64).await?;
+                    host.pause_execution(&execution, false)?;
+                    clock.wait_until(2 * SLEEP.as_nanos() as i64).await?;
+                    2 * SLEEP.as_secs()
+                }
+                _ => {
+                    clock.wait_until(SLEEP.as_nanos() as i64).await?;
+                    SLEEP.as_secs()
+                }
+            };
             let result = run.wait().await?;
             let snapshot = &result.executions[0];
-            let termination = match action {
-                "stop" => Termination::Stopped,
-                "cancel" => Termination::Cancelled,
-                _ => Termination::Completed,
-            };
-            let settled = action != "cancel" && !stubborn;
+            let termination = if action == "stop" { Termination::Stopped } else { Termination::Completed };
+            let settled = action != "stop";
             assert_eq!(snapshot.state, ExecutionState::Sealed);
             assert_eq!(snapshot.execution.termination, termination as i32);
-            assert_eq!(clock.now_ns(), if action == "complete" { SLEEP.as_nanos() as i64 } else { 0 });
+            assert_eq!(clock.now_ns() as u64, woke * 1_000_000_000);
             assert_eq!(snapshot.records("wait_fixture.suite.wait.before").len(), 1);
             assert_eq!(snapshot.records("wait_fixture.suite.wait.after").len(), usize::from(settled));
             assert_eq!(snapshot.records("wait_fixture.suite.wait.evaluated").len(), usize::from(settled));
             assert_eq!(snapshot.records("wait_fixture.suite.wait.cleanup").len(), 1);
-            assert_eq!(snapshot.records("wait_fixture.suite.wait.later_result").len(), usize::from(action == "complete"));
+            assert_eq!(snapshot.records("wait_fixture.suite.wait.later_result").len(), usize::from(settled));
             if settled {
+                // Dates Stay Wall Time Across a Pause.
                 let after = RecordsAppendRequest::decode(snapshot.records("wait_fixture.suite.wait.after")[0].payload.as_slice())?;
                 let after = Reading::decode(after.payload.as_slice())?;
-                assert_eq!(after.value, if action == "complete" { SLEEP.as_secs() } else { 0 });
+                assert_eq!(after.value, woke);
             }
             assert_eq!(snapshot.evidence.iter().any(|row| row.kind == "criterion:wait_fixture.suite.wait.evaluate"), settled);
             assert!(!snapshot.samples.is_empty());
@@ -271,14 +258,7 @@ fn stop_ends_waits() -> Result<(), Box<dyn Error>> {
                 },
             )
             .await?;
-            assert_eq!(
-                cases.cases[0].status,
-                match action {
-                    "stop" => CaseStatus::Stopped,
-                    "cancel" => CaseStatus::Cancelled,
-                    _ => CaseStatus::Passed,
-                } as i32
-            );
+            assert_eq!(cases.cases[0].status, if action == "stop" { CaseStatus::Stopped } else { CaseStatus::Passed } as i32);
 
             // Release Only the Listener and Host This Test Owns.
             registered.unregister().await?;

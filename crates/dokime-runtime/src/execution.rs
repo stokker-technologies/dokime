@@ -91,6 +91,15 @@ struct ActiveRun {
     bindings: Vec<(ScopedBinding, Vec<String>)>,
     release: Option<Arc<Release>>,
 }
+/// Whether the Run's Sample Demand Is Open in Every Owner's Binding.
+#[derive(Default)]
+struct Demand {
+    opened: bool,
+    /// A Pause Closed the Demand; Resume Reopens It.
+    held: bool,
+    /// Evaluation Has Begun, So Nothing Reopens the Demand.
+    ended: bool,
+}
 // Releases the Run's Scope, Failures and Prompts When Dropped.
 struct Release {
     host: ExecutionManager,
@@ -154,6 +163,28 @@ impl ActiveRun {
                 Err(error) => {
                     failure.get_or_insert(Error::Join(error));
                 }
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+}
+impl Demand {
+    async fn open(&mut self, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+        // A Partly Opened Demand Is Still Closed by the Run's Cleanup.
+        self.opened = true;
+        for (binding, streams) in bindings {
+            binding.start_samples(streams).await.map_err(|source| samples_settlement("Start Execution Samples", &source, streams))?;
+        }
+        Ok(())
+    }
+    async fn close(&mut self, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+        if !std::mem::take(&mut self.opened) {
+            return Ok(());
+        }
+        let mut failure = None;
+        for (binding, streams) in bindings {
+            if let Err(source) = binding.stop_samples().await {
+                failure.get_or_insert_with(|| samples_settlement("Stop Execution Samples", &source, streams));
             }
         }
         failure.map_or(Ok(()), Err)
@@ -500,7 +531,7 @@ fn launch(
         // Settle Every Admitted Execution Even If a Worker Failed to Join; the Cycle's Executions Settle Together.
         let mut result = result;
         let mut settling = JoinSet::new();
-        for execution in observed.iter().cloned() {
+        for execution in observed.clone() {
             let host = host.clone();
             settling.spawn(async move {
                 let settled = settle_admitted(&host, &execution).await;
@@ -533,6 +564,25 @@ fn launch(
         let _ = send.send(result);
     })?;
     Ok(Cycle { identifier, executions, store, result })
+}
+
+/// Close the Sample Demand While the Run Is Paused and Reopen It on Resume; Returns Only on a Failure.
+async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>, bindings: &[(ScopedBinding, Vec<String>)]) -> Result<()> {
+    let mut paused = false;
+    loop {
+        paused = control.pause_changed(paused).await?;
+        let mut demand = demand.lock().await;
+        if demand.ended {
+            continue;
+        }
+        if paused {
+            demand.close(bindings).await?;
+            demand.held = true;
+        } else if demand.held && !control.stop_requested()? {
+            demand.held = false;
+            demand.open(bindings).await?;
+        }
+    }
 }
 
 /// Close and Seal an Admitted Execution Its Worker Left Open, Once Its Run Has Drained.
@@ -604,6 +654,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
     let mut owners = host.streams(&entry, &case.streams).await?.owners;
     let own_streams = owners.remove(&entry.name).unwrap_or_default();
     let (time, controller) = ExecutionTime::open(host.inner.settings.clock.as_ref());
+    control.attach(time.clone())?;
     host.inner.store.open_streams(&execution, &case.streams)?;
     let frozen = Declarations::decode(host.inner.store.cut(&execution)?.execution.catalog.as_slice())?;
     let scope = SampleScope::new(&frozen, &case.streams)?;
@@ -645,7 +696,6 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
             .bind_grpc(&activation, &execution, time.clock.clone(), &owner_context)
             .await
             .map_err(|source| stream_failure("Start Execution", &source).unwrap_or_else(|| Error::ComposedStartup(Box::new(source))))?;
-        control.bind(&binding)?;
         if let Some(reports) = binding.observer_reports() {
             let context = Context {
                 caller: Some(owner_resources),
@@ -669,9 +719,10 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         states.push(RunState::Initializing);
         host.set_run_phase(&execution, "initializing")?;
         let mut initialization_started = template.initialize.is_none();
-        let mut sampling = false;
+        // Sample Demand Opens After Initialization, Closes While Paused and Before Evaluation.
+        let demand = tokio::sync::Mutex::new(Demand::default());
         let mut evaluated = Vec::new();
-        // Stop Winds the Run Down; Work Still Running After the Stop Grace Is Cancelled So the Run Always Ends.
+        // Stop Cancels the Run Where It Is; Pause Holds Its Clock and Its Sample Demand Until Resume.
         let result: Result<()> = {
             let run = async {
                 if dispatch.cancellation.is_cancelled() {
@@ -691,10 +742,11 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         .await?;
                 }
                 // The Plugin Has Registered the Unit, So the Host May Now Grant Its Stream Windows.
-                sampling = true;
-                for (binding, streams) in &active.bindings {
-                    if let Err(source) = binding.start_samples(streams).await {
-                        let error = samples_settlement("Start Execution Samples", &source, streams);
+                {
+                    let mut demand = demand.lock().await;
+                    if control.is_paused()? {
+                        demand.held = true;
+                    } else if let Err(error) = demand.open(&active.bindings).await {
                         dispatch.resources.failure("streams", &error).await?;
                         return Err(error);
                     }
@@ -755,14 +807,14 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 }
                 dispatch.resources.step.clear();
                 // Criteria Read Settled Streams: Every Granted Window Is Committed Before Evaluation.
-                for (binding, streams) in &active.bindings {
-                    if let Err(source) = binding.stop_samples().await {
-                        let error = samples_settlement("Stop Execution Samples", &source, streams);
+                {
+                    let mut demand = demand.lock().await;
+                    demand.ended = true;
+                    if let Err(error) = demand.close(&active.bindings).await {
                         dispatch.resources.failure("streams", &error).await?;
                         return Err(error);
                     }
                 }
-                sampling = false;
                 states.push(RunState::Evaluating);
                 host.set_run_phase(&execution, "evaluating")?;
                 for criterion in &case.criteria {
@@ -788,29 +840,26 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 }
                 Ok(())
             };
-            tokio::pin!(run);
+            // Pausing Closes the Sample Demand and Resuming Reopens It, So Resumed Samples Sit on a Fresh Wall-Time Grid.
             tokio::select! {
                 biased;
-                result = &mut run => result,
-                Ok(()) = async {
-                    control.stopped().await?;
-                    tokio::time::sleep(crate::STOP_GRACE).await;
-                    Ok::<_, Error>(())
-                } => {
-                    cancellation.cancel();
-                    run.await.map_err(|error| if matches!(error, Error::Cancelled) { Error::StopGraceElapsed } else { error })
-                }
+                result = run => result,
+                Err(error) = follow_pauses(&control, &demand, &active.bindings) => Err(error),
             }
         };
         if let Some(mut command) = control.take_pending()? {
             command.phase = if result.is_ok() { ExecutionCommandPhase::Completed } else { ExecutionCommandPhase::Interrupted } as i32;
             dokime_operations::host::executions::commands::save(&dispatch.resources.context, &command).await?;
         }
+        // A Stopped Run Ends Where It Was; Its Cancelled Work Is the Stop, Not a Failure.
+        let result = match result {
+            Err(Error::Cancelled) if control.stop_requested()? => Ok(()),
+            result => result,
+        };
         let mut termination = match &result {
             Ok(()) if control.stop_requested()? => Termination::Stopped,
             Ok(()) => Termination::Completed,
             Err(Error::Cancelled) => Termination::Cancelled,
-            Err(Error::StopGraceElapsed) => Termination::Stopped,
             Err(Error::Plugin(_)) => Termination::Failed,
             Err(_) => Termination::Interrupted,
         };
@@ -819,14 +868,9 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
         dispatch.cancellation = CancellationToken::new();
         dispatch.resources.step.clear();
         // A Run That Stopped Early Still Ends Its Demand Before Cleanup Ends the Unit.
-        if sampling {
-            for (binding, streams) in &active.bindings {
-                if let Err(source) = binding.stop_samples().await {
-                    termination = Termination::Interrupted;
-                    let error = samples_settlement("Stop Execution Samples", &source, streams);
-                    dispatch.resources.failure("streams", &error).await?;
-                }
-            }
+        if let Err(error) = demand.into_inner().close(&active.bindings).await {
+            termination = Termination::Interrupted;
+            dispatch.resources.failure("streams", &error).await?;
         }
         if initialization_started && let Some(operation) = &template.cleanup {
             let cleanup = dispatch

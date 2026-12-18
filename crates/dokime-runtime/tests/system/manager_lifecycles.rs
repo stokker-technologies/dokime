@@ -29,7 +29,6 @@ use zip::ZipArchive;
 // Local Imports
 use dokime::Termination;
 use dokime::Value;
-use dokime_protocol::host::PromptsCreateResponse;
 use dokime_protocol::model::value;
 use dokime_runtime::ControlledClock;
 
@@ -138,7 +137,7 @@ fn execution_shutdown_joins_runs_after_observer_loss() -> Result<(), Box<dyn Err
 fn prompts_settle_answers_and_shutdown_waiters() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
-            // Refuse Cancel While the Admitted Execution Is Still Queued
+            // An Admitted Execution Offers No Running Controls While Still Queued
             let root = super::support::tempdir()?;
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("thermal", &super::support::thermal_fixture()?, &[]).await?;
@@ -151,26 +150,15 @@ fn prompts_settle_answers_and_shutdown_waiters() -> Result<(), Box<dyn Error>> {
                 .await?;
             let cycle = host.start_cycle(vec![origin.clone()]).await?;
             let execution = cycle.executions[0].clone();
-            assert!(matches!(host.cancel(&execution), Err(dokime_runtime::Error::Invalid(_))));
             assert!(!host.capabilities(&execution)?.cancel);
 
-            // Stop Leaves the Current Question Available Until Its Safe Boundary
+            // Stop Ends the Run at Once: Its Open Question Settles and Refuses Late Answers
             let question = host.next_prompt(&execution).await?;
             host.stop_execution(&execution)?;
-            assert_eq!(host.execution(&execution)?.state, ExecutionState::Open);
-            assert_eq!(host.pending_prompts()?.len(), 1);
-            let answer = PromptsCreateResponse {
-                prompt: question.prompt,
-                accepted: true,
-                action: "0".into(),
-                ..Default::default()
-            };
-            let receipt = host.record_answer(&execution, "answer", &[1], answer.clone()).await?;
-            assert_eq!(host.record_answer(&execution, "answer", &[1], answer.clone()).await?, receipt);
-            assert!(host.record_answer(&execution, "answer", &[2], answer).await.is_err());
             cycle.wait().await?;
             assert!(host.pending_prompts()?.is_empty());
-            assert!(host.execution(&execution)?.evidence.iter().any(|row| row.kind == "client:answer"));
+            assert!(super::support::answer(&host, &execution, question).is_err());
+            assert_eq!(host.execution(&execution)?.execution.termination, Termination::Stopped as i32);
 
             // Shutdown Settles an Unanswered Question and Refuses Late Answers
             let cycle = host.start_cycle(vec![origin]).await?;
@@ -207,8 +195,9 @@ fn sealing_freezes_the_report_download_and_export_deliver() -> Result<(), Box<dy
                 let prompt = host.next_prompt(&execution).await?;
                 if stop {
                     host.stop_execution(&execution)?;
+                } else {
+                    super::support::answer(&host, &execution, prompt)?;
                 }
-                super::support::answer(&host, &execution, prompt)?;
                 cycle.wait().await?;
                 assert_eq!(host.execution(&execution)?.execution.termination, termination as i32);
                 let mut reports = host.reports(&execution).await?;

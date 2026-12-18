@@ -23,7 +23,7 @@ use std::{
 
 // Third Party Imports
 use async_trait::async_trait;
-use harmos_runtime::clock::{Clock, Controller, Reading, Sleep, Source};
+use harmos_runtime::clock::{Activity, Clock, Controller, Reading, Sleep, Source};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -42,6 +42,23 @@ use crate::Result;
 pub struct ControlledClock {
     now: watch::Sender<i64>,
     manual: bool,
+}
+
+/// A Run's Clock That Stands Still While the Run Is Paused.
+///
+/// Instants stop advancing while paused, so sleeps, timeouts and sample windows hold; dates stay wall time, so
+/// everything the run records lines up with the world around it.
+#[derive(Clone)]
+pub(crate) struct PausedSource {
+    inner: Clock,
+    hold: Arc<watch::Sender<Hold>>,
+}
+#[derive(Clone, Copy, Default)]
+struct Hold {
+    /// The Inner Instant the Current Pause Began At.
+    since: Option<Instant>,
+    /// Time Held by Pauses That Have Ended.
+    held: Duration,
 }
 
 pub(crate) struct SchedulerSource {
@@ -115,6 +132,68 @@ impl SchedulerClock for ControlledClock {
     }
 }
 
+impl PausedSource {
+    pub(crate) fn new(inner: Clock) -> Self {
+        Self {
+            inner,
+            hold: Arc::new(watch::channel(Hold::default()).0),
+        }
+    }
+    /// Hold or Release the Clock; Repeating the Current State Changes Nothing.
+    pub(crate) fn set_paused(&self, paused: bool) {
+        let now = self.inner.now();
+        self.hold.send_if_modified(|hold| match (paused, hold.since) {
+            (true, None) => {
+                hold.since = Some(now);
+                true
+            }
+            (false, Some(since)) => {
+                hold.held += now.saturating_duration_since(since);
+                hold.since = None;
+                true
+            }
+            _ => false,
+        });
+    }
+}
+impl Source for PausedSource {
+    fn read(&self) -> Reading {
+        let reading = self.inner.read();
+        let hold = *self.hold.borrow();
+        let moving = hold.since.unwrap_or(reading.instant);
+        Reading {
+            instant: moving.checked_sub(hold.held).unwrap_or(moving),
+            date: reading.date,
+        }
+    }
+    fn sleep_until(&self, deadline: Instant) -> Sleep {
+        let source = self.clone();
+        Box::pin(async move {
+            let mut changes = source.hold.subscribe();
+            loop {
+                let hold = *changes.borrow_and_update();
+                if hold.since.is_some() {
+                    if changes.changed().await.is_err() {
+                        return std::future::pending().await;
+                    }
+                    continue;
+                }
+                let due = deadline + hold.held;
+                if source.inner.now() >= due {
+                    return;
+                }
+                // A Pause Starting Mid-Sleep Moves the Deadline, So Wake on It and Measure Again.
+                tokio::select! {
+                    () = source.inner.sleep_until(due) => {},
+                    changed = changes.changed() => if changed.is_err() { return std::future::pending().await },
+                }
+            }
+        })
+    }
+    fn activity(&self, name: String) -> Activity {
+        self.inner.activity(name)
+    }
+}
 impl SchedulerSource {
     pub(crate) fn new(source: Arc<dyn SchedulerClock>) -> Self {
         Self {

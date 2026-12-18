@@ -309,10 +309,10 @@ test("Execution Controls", () => {
     assert.equal(settled.detail, reportState === "failed" ? "fixture failure" : null);
   }
 
-  // An Unstarted Attempt Offers Start and Cancel, Never Stop
+  // An Unstarted Attempt Offers Start, Never Stop
   for (const status of ["planned", "created"] as const) {
     const state = executionControlState(input({ status, controls: running }));
-    assert.deepEqual(state.actions, ["Start", "Cancel"]);
+    assert.deepEqual(state.actions, ["Start"]);
     assert.doesNotMatch(state.line, /No step in progress/);
   }
   const startable = executionControlState(input({ status: "planned", controls: running }));

@@ -87,9 +87,6 @@ impl Context {
     pub fn attempt(&self) -> u32 {
         self.inner.attempt()
     }
-    pub fn stop_requested(&self) -> bool {
-        self.inner.stop_requested()
-    }
     /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)`, Such as [`no_retry`], First.
     pub fn operation<Q: OperationInput>(&self, request: Q) -> OperationCall<'_, Q> {
         self.inner.operation(request)

@@ -92,10 +92,6 @@ class Context:
         await _logs.flush()
         return await self._transport.cancelled()
 
-    @property
-    def stop_requested(self) -> bool:
-        return self._transport.wind_down_requested
-
     async def subscribe[T: Payload](self, stream: "Stream[T]", *, max_item_bytes: int) -> "StreamSubscription[T]":
         await _logs.flush()
         identity = self._stream_identities.get(id(stream), stream.identifier)

@@ -48,7 +48,7 @@ use dokime_runtime::Host;
 fn execution_capabilities() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
-            // Inspect and Cancel an Active Plugin Run
+            // Inspect and Stop an Active Plugin Run
             let root = super::support::tempdir()?;
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
@@ -60,13 +60,13 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             assert!(active.cancel && active.inspect);
             assert!(!active.start && !active.export);
             assert!(host.start_execution(&execution).await.is_err());
-            host.cancel(&execution)?;
+            host.stop_execution(&execution)?;
             cycle.wait().await?;
             let sealed = host.capabilities(&execution)?;
             assert!(sealed.inspect && sealed.export);
             assert!(!sealed.start && !sealed.cancel);
             assert!(host.start_execution(&execution).await.is_err());
-            assert!(host.cancel(&execution).unwrap_err().to_string().to_lowercase().contains("cancel"));
+            assert!(host.stop_execution(&execution).unwrap_err().to_string().to_lowercase().contains("stop"));
             let bytes = host.export_execution(&execution).await?;
             let mut archive = zip::ZipArchive::new(Cursor::new(&bytes))?;
             let exported: serde_json::Value = serde_json::from_reader(archive.by_name("data/execution.json")?)?;

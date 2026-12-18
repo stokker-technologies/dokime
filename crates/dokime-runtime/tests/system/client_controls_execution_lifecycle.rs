@@ -715,7 +715,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
             .await?;
         while watch.next().await?.is_some() {}
         assert!(
-            matches!(Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?.executions.clone().get(run).await?.execution.unwrap().outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Cancelled as i32)
+            matches!(Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?.executions.clone().get(run).await?.execution.unwrap().outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Stopped as i32)
         );
         drop(runtime);
         process.close().await?;

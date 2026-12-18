@@ -93,11 +93,6 @@ export async function stopNativeTestExecution(session: SessionIdentity, executio
   await rpc.executionsStop(session, { name: executionId, requestId: crypto.randomUUID() });
 }
 
-/** Cancel an Active Execution and Retain Its Required Cleanup. */
-export async function cancelNativeTestExecution(session: SessionIdentity, executionId: string): Promise<void> {
-  await rpc.executionsCancel(session, { name: executionId, requestId: crypto.randomUUID() });
-}
-
 export async function sealNativeTestCycle(session: SessionIdentity, cycleId: string): Promise<void> {
   const admitted = await rpc.cyclesSeal(session, { name: cycleId, requestId: crypto.randomUUID() });
   if (required(admitted.cycle, "Seal Cycle Admission").sealed) return;

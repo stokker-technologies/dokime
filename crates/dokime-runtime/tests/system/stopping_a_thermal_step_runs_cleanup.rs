@@ -7,7 +7,7 @@
  * ***
  */
 
-// Cancelling a Thermal Step Runs Cleanup
+// Stopping a Thermal Step Runs Cleanup
 
 /* === Modules === */
 
@@ -47,7 +47,7 @@ use std::error::Error;
 /* === Private Functions === */
 
 #[test]
-fn cancelling_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
+fn stopping_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Add the Shared Suite as a Managed Plugin
@@ -62,11 +62,11 @@ fn cancelling_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
             )]);
             let origin = host.materialize(&entry, "thermal.thermal.cycle", parameters).await?;
 
-            // Cancel While the Hold Step Waits for the Operator
+            // Stop While the Hold Step Waits for the Operator
             let cycle = host.start_cycle(vec![origin]).await?;
             let execution = cycle.executions[0].clone();
             host.next_prompt(&execution).await?;
-            host.cancel(&execution)?;
+            host.stop_execution(&execution)?;
             let result = cycle.wait().await?;
             let snapshot = &result.executions[0];
             assert_eq!(
@@ -74,7 +74,7 @@ fn cancelling_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
                 vec![RunState::Queued, RunState::Initializing, RunState::Stepping, RunState::CleaningUp, RunState::Sealed]
             );
             assert_eq!(snapshot.state, ExecutionState::Sealed);
-            assert_eq!(snapshot.execution.termination, Termination::Cancelled as i32);
+            assert_eq!(snapshot.execution.termination, Termination::Stopped as i32);
             assert_eq!(result.counts.evaluated, 0);
             assert_eq!(result.counts.not_evaluated, 1);
             assert_eq!(result.counts.verdict, None);
@@ -82,11 +82,11 @@ fn cancelling_a_thermal_step_runs_cleanup() -> Result<(), Box<dyn Error>> {
             let cleanup = host.catalog(&entry)?.suites[0].templates[0].cleanup.clone().unwrap();
             assert!(snapshot.evidence.iter().any(|entry| entry.kind == "log" && entry.operation == cleanup));
             assert!(snapshot.samples.is_empty());
-            assert!(host.cancel(&execution).is_err());
+            assert!(host.stop_execution(&execution).is_err());
             assert!(host.streams_closed(&execution)?);
             host.remove_plugin(&entry).await?;
 
-            // Reopen the Cancelled Execution with Cleanup Evidence Intact
+            // Reopen the Stopped Execution with Cleanup Evidence Intact
             host.shutdown().await?;
             drop(host);
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;

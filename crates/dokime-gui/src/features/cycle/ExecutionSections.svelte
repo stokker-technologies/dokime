@@ -143,7 +143,7 @@
 <PageChrome title={`Cycle › ${titlePrefix}${label}`} actions={headerActions} />
 
 {#snippet primary()}
-  {#if actions && primaryAction && primaryAction !== "Stop" && primaryAction !== "Cancel"}
+  {#if actions && primaryAction && primaryAction !== "Stop"}
     <ExecutionActionButton action={primaryAction} {actions} />
   {/if}
 {/snippet}

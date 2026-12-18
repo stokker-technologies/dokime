@@ -41,7 +41,7 @@ import { executionStatusLabel, isTerminalExecutionStatus, isUnstartedExecution }
 /* === Types === */
 
 /** One lifecycle action of the execution's Control card, in card order. */
-export type ExecutionAction = "Start" | "Cancel" | "Pause" | "Resume" | "Stop" | "New Execution";
+export type ExecutionAction = "Start" | "Pause" | "Resume" | "Stop" | "New Execution";
 
 export type ExecutionPhase = "unstarted" | "queued" | "running" | "waiting" | "paused" | "stopping" | "finalizing" | "sealed";
 
@@ -105,10 +105,7 @@ export function progressCount({ completed, phase, total }: { completed: number; 
 export function executionControlState(input: ExecutionControlInput): ExecutionControlState {
   const { controls, progress, status } = input;
   if (isUnstartedExecution(status)) {
-    const actions: ExecutionAction[] = [
-      ...(controls?.canStart ? ["Start" as const] : []),
-      ...(controls?.canCancel ? ["Cancel" as const] : []),
-    ];
+    const actions: ExecutionAction[] = controls?.canStart ? ["Start"] : [];
     if (status === "created") {
       return { actions, detail: null, line: "Queued · waits for the execution lane", phase: "queued" };
     }

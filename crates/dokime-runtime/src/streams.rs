@@ -45,7 +45,7 @@ use tokio::sync::watch::{self, Sender};
 
 // Local Imports
 use crate::services::composition::Application;
-use crate::{Error, SchedulerClock};
+use crate::{Error, SchedulerClock, clock::PausedSource};
 use dokime_operations::{Clock, Resources, Result};
 use dokime_storage::{Evidence, Store};
 
@@ -59,6 +59,8 @@ use dokime_storage::{Evidence, Store};
 
 pub(crate) struct ExecutionTime {
     pub clock: clock::Clock,
+    /// Holds the Run's Clock While It Is Paused.
+    pub pause: PausedSource,
     pub sleeping: Sender<BTreeSet<u64>>,
 }
 
@@ -189,10 +191,12 @@ impl Middleware for Timing {
 
 impl ExecutionTime {
     pub fn open(source: &dyn SchedulerClock) -> (Arc<Self>, Option<Controller>) {
-        let (clock, controller) = source.execution_clock();
+        let (inner, controller) = source.execution_clock();
+        let pause = PausedSource::new(inner);
         (
             Arc::new(Self {
-                clock,
+                clock: clock::Clock::with_clock(pause.clone()),
+                pause,
                 sleeping: watch::channel(BTreeSet::new()).0,
             }),
             controller,
