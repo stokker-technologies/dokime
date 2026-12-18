@@ -101,7 +101,7 @@ impl Store {
             if path.extension().and_then(|extension| extension.to_str()) != Some("pair") {
                 continue;
             }
-            let pairing = Pairing::read(&path).map_err(io::Error::other)?;
+            let pairing = super::host::pairing::read(&path).map_err(io::Error::other)?;
             let identifier = path
                 .file_stem()
                 .and_then(|name| name.to_str())
@@ -114,10 +114,10 @@ impl Store {
 
     fn import_pairing(&self, pairing: &Pairing, identifier: &str) -> io::Result<Profile> {
         validate_identifier(identifier)?;
-        pairing.validate().map_err(io::Error::other)?;
+        super::host::pairing::validate(pairing).map_err(io::Error::other)?;
         crate::app::desktop::ensure_private_directory(&self.path).map_err(io::Error::other)?;
         let destination = self.path.join(format!("{identifier}.pair"));
-        let bytes = zeroize::Zeroizing::new(serde_json::to_vec_pretty(pairing).map_err(io::Error::other)?);
+        let bytes = pairing.to_bytes().map_err(io::Error::other)?;
         let mut staged = tempfile::NamedTempFile::new_in(&self.path)?;
         crate::app::desktop::set_private_file(staged.path()).map_err(io::Error::other)?;
         use std::io::Write;
@@ -175,7 +175,7 @@ pub async fn import_path(
     let identifier = {
         let _serial = registry.serial.lock().await;
         tokio::task::spawn_blocking(move || {
-            let pairing = Pairing::read(&path).map_err(persistence)?;
+            let pairing = super::host::pairing::read(&path).map_err(persistence)?;
             let identifier = identifier.as_deref().unwrap_or(&pairing.backend_identifier);
             let store = Store::discover(None).map_err(persistence)?;
             store.import_pairing(&pairing, identifier).map_err(persistence)?;
@@ -252,7 +252,7 @@ fn profile(pairing: &Pairing, identifier: &str, path: &Path) -> io::Result<Profi
         endpoint: pairing.endpoints[0].clone(),
         endpoints: pairing.endpoints.clone(),
         expected_backend_id: Some(pairing.backend_identifier.clone()),
-        certificate_pem: Some(pairing.certificate_pem.clone()),
+        certificate_pem: pairing.certificate_pem.clone(),
         pairing_file: std::path::absolute(path)?
             .to_str()
             .ok_or_else(|| io::Error::other("Read Saved Backend: Pairing Path Must Be UTF-8"))?
@@ -287,15 +287,15 @@ mod tests {
             backend_identifier: "host-identity".into(),
             label: "Remote Fixture".into(),
             endpoints: vec!["https://localhost:7443".into()],
-            certificate_pem: certificate.cert.pem(),
-            access_key: "fixture-private-access-key".into(),
+            certificate_pem: Some(certificate.cert.pem()),
+            access_key: Some("fixture-private-access-key-for-the-lab".into()),
         };
         let installed = store.import_pairing(&pairing, "lab")?;
         let original = std::fs::read(&installed.pairing_file)?;
         let inventory = store.load()?;
         assert_eq!(inventory.profiles.len(), 1);
         assert_eq!(get(&inventory, "lab")?.expected_backend_id.as_deref(), Some("host-identity"));
-        assert!(!serde_json::to_string(&inventory)?.contains(&pairing.access_key));
+        assert!(!serde_json::to_string(&inventory)?.contains("fixture-private-access-key"));
         assert!(store.import_pairing(&pairing, "lab").is_err());
         assert_eq!(std::fs::read(&installed.pairing_file)?, original);
         assert!(store.import_pairing(&pairing, "../escape").is_err());

@@ -11,15 +11,15 @@
 
 /* === Modules === */
 
-mod pairing;
+pub(crate) mod pairing;
 #[rustfmt::skip]
 mod operations;
 
 
 /* === Re-Exports === */
 
+pub use dokime_sdk::Pairing;
 pub(crate) use operations::DESCRIPTOR_SHA256;
-pub use pairing::Pairing;
 
 /* === Imports === */
 
@@ -169,7 +169,7 @@ impl Session {
                 Self::connect(endpoint, None, settings).await
             }
             super::ConnectionTarget::Remote { pairing_file } => {
-                let pairing = Arc::new(Pairing::read(Path::new(pairing_file))?);
+                let pairing = Arc::new(pairing::read(Path::new(pairing_file))?);
                 let mut failure = None;
                 for endpoint in &pairing.endpoints {
                     match Self::connect(endpoint, Some(pairing.clone()), settings).await {
@@ -374,7 +374,7 @@ impl Session {
     pub fn call_options(&self) -> Result<CallOptions, Error> {
         let mut options = CallOptions::default();
         if let Some(pairing) = &self.pairing {
-            options.metadata.insert("authorization", pairing.authorization()?);
+            options.metadata.insert("authorization", pairing::authorization(pairing)?);
         }
         Ok(options)
     }
@@ -432,7 +432,7 @@ impl Session {
         let mut request = Request::new(message);
         request.set_timeout(self.read_timeout);
         if let Some(pairing) = &self.pairing {
-            request.metadata_mut().insert("authorization", pairing.authorization()?);
+            request.metadata_mut().insert("authorization", pairing::authorization(pairing)?);
         }
         Ok(request)
     }
@@ -599,10 +599,9 @@ impl Session {
     async fn connect(endpoint: &str, pairing: Option<Arc<Pairing>>, settings: &ConnectionSettings) -> Result<Self, Error> {
         let mut transport = Endpoint::from_shared(endpoint.to_owned())?.connect_timeout(settings.connect_timeout);
         if let Some(pairing) = &pairing {
-            transport = transport.tls_config(
-                tonic::transport::ClientTlsConfig::new()
-                    .ca_certificate(tonic::transport::Certificate::from_pem(pairing.certificate_pem.as_bytes())),
-            )?;
+            transport = transport.tls_config(tonic::transport::ClientTlsConfig::new().ca_certificate(
+                tonic::transport::Certificate::from_pem(pairing.certificate_pem.as_deref().unwrap_or_default().as_bytes()),
+            ))?;
         }
         let channel = transport.connect().await?;
         let client = Client::from_channel(channel.clone(), settings.client)?;
@@ -702,7 +701,7 @@ impl Connection {
     }
 
     pub async fn attach_remote(&mut self, pairing: Pairing) -> Result<Session, Error> {
-        pairing.validate()?;
+        pairing::validate(&pairing)?;
         self.close().await?;
         let pairing = Arc::new(pairing);
         let mut failure = None;

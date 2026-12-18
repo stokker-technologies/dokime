@@ -15,6 +15,7 @@ mod connection;
 mod files;
 mod handles;
 pub(crate) mod mutations;
+mod pairing;
 pub(crate) mod queries;
 mod reactions;
 mod reconnect;
@@ -40,6 +41,7 @@ pub use mutations::{
     ArtifactCreateOptions, CaseMaterializeOptions, CycleCreateOptions, CycleSealOptions, ExecutionCancelOptions, ExecutionCreateOptions,
     ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
+pub use pairing::{PAIRING_BYTES, Pairing};
 pub use queries::{Follow, RecordRow, Records, SampleRow, Samples, Selector};
 pub use reactions::SampleReaction;
 pub(crate) use resources::*;

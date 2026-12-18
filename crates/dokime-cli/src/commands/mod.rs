@@ -130,7 +130,7 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings
         command,
         Command::Installer(_) | Command::New(_) | Command::Dev(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_)
     ) {
-        settings.pairing = settings.remote.as_deref().map(pairing::File::read).transpose()?;
+        settings.pairing = settings.remote.as_deref().map(pairing::read).transpose()?;
     }
     match command {
         Command::New(args) => new::run(args, settings).await,

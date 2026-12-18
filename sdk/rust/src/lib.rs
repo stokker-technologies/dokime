@@ -54,7 +54,7 @@ pub use ::harmos::{Error, Result};
 pub use client::{
     Attribution, Case, Client, ConnectionSettings, Cycle, Execution, Outcome, Progress, ProgressStream, connect, connect_with,
 };
-pub use client::{RegisteredPlugin, ResultStatus};
+pub use client::{PAIRING_BYTES, Pairing, RegisteredPlugin, ResultStatus};
 use context::Context;
 pub use data::FromValue;
 pub use dokime_derive::{Message, Parameters, Record, Row};
