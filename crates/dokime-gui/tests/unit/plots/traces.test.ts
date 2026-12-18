@@ -17,7 +17,7 @@
 import assert from "node:assert/strict";
 
 // Third Party Imports
-import { Aggregate } from "@generated/host/model";
+import { Aggregate, ArithmeticOperator } from "@generated/host/model";
 import { test } from "vitest";
 
 // Local Imports
@@ -103,13 +103,23 @@ test("Scaled record traces add, colour and deepen from their own record", () => 
     kind: { case: "record", value: { identifier: "move", field } },
   });
   const scaled: DocumentTrace = {
-    y: { label: "", kind: { case: "transform", value: { input: reading("z"), kind: { case: "scale", value: 1000 } } } },
+    y: {
+      label: "",
+      kind: {
+        case: "arithmetic",
+        value: {
+          left: reading("z"),
+          operator: ArithmeticOperator.MULTIPLY,
+          right: { label: "", kind: { case: "literal", value: { kind: { case: "number", value: 1000 } } } },
+        },
+      },
+    },
     axis: "left",
   } as DocumentTrace;
   const added = addedTrace([scaled], [reading("z"), reading("x")]);
   assert.ok(added);
   assert.equal(traceField(added.y), "x");
-  assert.equal(added.y.kind.case, "transform");
+  assert.equal(added.y.kind.case, "arithmetic");
   assert.deepEqual(recoloredTrace(scaled, "x").color, reading("x"));
   assert.deepEqual(deepenedTrace(scaled, "x").z, reading("x"));
 });

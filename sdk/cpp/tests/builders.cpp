@@ -46,7 +46,7 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
       .label = "Temperature Map",
       .id = "temperature.map",
       .x = field("scan", "position_x"),
-      .y = {Trace{.y = field("scan", "position_y"), .z = input.scale(2).offset(-1)}},
+      .y = {Trace{.y = field("scan", "position_y"), .z = input * 2 - 1}},
       .reduction = REDUCTION_MEAN,
       .render = CONTOUR_RENDER_BANDS,
       .reference_bands = {band},
@@ -62,7 +62,10 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   REQUIRE(captured.metadata().identifier() == "temperature.map");
   REQUIRE(captured.traces_size() == 1);
   REQUIRE(captured.traces(0).y().stream().field() == "position_y");
-  REQUIRE(captured.traces(0).z().transform().input().transform().input().stream().field() == "temperature");
+  REQUIRE(captured.traces(0).z().arithmetic().left().arithmetic().left().stream().field() == "temperature");
+  REQUIRE(captured.traces(0).z().arithmetic().operator_() == ARITHMETIC_OPERATOR_SUBTRACT);
+  REQUIRE((input - input.median()).message.arithmetic().right().aggregate().kind() == AGGREGATE_MEDIAN);
+  REQUIRE((2.0 / input).message.arithmetic().left().literal().number() == 2.0);
   REQUIRE(captured.reference_bands(0).tolerance().parameter() == "tolerance");
   REQUIRE(decoded.sections(0).cards(1).evidence() == dokime::EVIDENCE_CARD_RECORDS);
   const dokime::Plot grid = GridChart{

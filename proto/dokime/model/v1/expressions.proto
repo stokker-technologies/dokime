@@ -32,6 +32,7 @@ message DataExpression {
     .dokime.model.v1.AggregateExpression aggregate = 7;
     .dokime.model.v1.TransformExpression transform = 8;
     .dokime.model.v1.Value literal = 9;
+    .dokime.model.v1.ArithmeticExpression arithmetic = 10;
   }
 }
 
@@ -49,15 +50,23 @@ message AggregateExpression {
   double percentile = 3;
 }
 
+// Combines two expressions row by row; an aggregate operand is one value over the whole execution.
+message ArithmeticExpression {
+  .dokime.model.v1.DataExpression left = 1;
+  .dokime.model.v1.ArithmeticOperator operator = 2;
+  .dokime.model.v1.DataExpression right = 3;
+}
+
 // TransformExpression value owned by this resource.
 message TransformExpression {
+  reserved 5, 6;
+  reserved "scale", "offset";
+
   .dokime.model.v1.DataExpression input = 1;
   oneof kind {
     string detail = 2;
     string time_between = 3;
     bool per_case = 4;
-    double scale = 5;
-    double offset = 6;
     .dokime.model.v1.AtExpression at = 7;
   }
 }
@@ -92,6 +101,15 @@ enum Aggregate {
   AGGREGATE_FIRST = 9;
   AGGREGATE_LAST = 10;
   AGGREGATE_RMS = 11;
+}
+
+// ArithmeticOperator choices.
+enum ArithmeticOperator {
+  ARITHMETIC_OPERATOR_UNSPECIFIED = 0;
+  ARITHMETIC_OPERATOR_ADD = 1;
+  ARITHMETIC_OPERATOR_SUBTRACT = 2;
+  ARITHMETIC_OPERATOR_MULTIPLY = 3;
+  ARITHMETIC_OPERATOR_DIVIDE = 4;
 }
 
 // FilterOperator choices.

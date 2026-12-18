@@ -102,5 +102,10 @@ function retargeted(expression: DocumentDataExpression, field: string): Document
     const value = { ...kind.value, input: retargeted(kind.value.input, field) };
     return { ...expression, label: "", kind: { ...kind, value } } as DocumentDataExpression;
   }
+  if (kind.case === "arithmetic") {
+    const { left, right } = kind.value;
+    const value = { ...kind.value, left: left && retargeted(left, field), right: right && retargeted(right, field) };
+    return { ...expression, label: "", kind: { ...kind, value } } as DocumentDataExpression;
+  }
   return expression;
 }

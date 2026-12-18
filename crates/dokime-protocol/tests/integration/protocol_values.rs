@@ -35,8 +35,8 @@ use dokime_protocol::host::{
     execution_outcome,
 };
 use dokime_protocol::model::{
-    self, BarArrangement, ContourRender, FieldReference, GridAxisEntry, Origin, PlotKind, PluginRun, Reduction, Step, TestCase, Value,
-    XyInterval, card, data_expression, origin, transform_expression, value,
+    self, ArithmeticOperator, BarArrangement, ContourRender, DataExpression, FieldReference, GridAxisEntry, Origin, PlotKind, PluginRun,
+    Reduction, Step, TestCase, Value, XyInterval, card, data_expression, origin, value,
 };
 use dokime_protocol::plugin::{StepsExecuteRequest, StepsExecuteResponse};
 
@@ -104,7 +104,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
         label: "Temperature Map".into(),
         x: Some(scan.field("position_x")),
         y: vec![documents::Trace {
-            z: Some(scan.field("temperature").scale(1.0)),
+            z: Some(scan.field("temperature") * 1.0),
             ..documents::Trace::from(scan.field("position_y"))
         }],
         unit: "°C".into(),
@@ -116,8 +116,10 @@ fn composed_plot_values_produce_canonical_document_messages() {
     assert_eq!(message.kind, PlotKind::Contour as i32);
     let [trace] = message.traces.as_slice() else { panic!("one contour trace") };
     assert_eq!(trace.y, Some(scan.field("position_y")));
-    let data_expression::Kind::Transform(transform) = trace.z.as_ref().unwrap().kind.as_ref().unwrap() else { panic!("typed scale") };
-    assert_eq!(transform.kind, Some(transform_expression::Kind::Scale(1.0)));
+    let data_expression::Kind::Arithmetic(arithmetic) = trace.z.as_ref().unwrap().kind.as_ref().unwrap() else { panic!("typed scale") };
+    assert_eq!(arithmetic.operator, ArithmeticOperator::Multiply as i32);
+    assert_eq!(arithmetic.left.as_deref(), Some(&scan.field("temperature")));
+    assert_eq!(arithmetic.right.as_deref(), Some(&DataExpression::from(1.0)));
     let entry = |key: &str, label: &str| GridAxisEntry {
         key: key.into(),
         label: label.into(),
@@ -188,7 +190,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
     let stable = documents::Contour {
         id: "stable".into(),
         y: vec![documents::Trace {
-            z: Some(scan.field("temperature").scale(2.0)),
+            z: Some(scan.field("temperature") * 2.0),
             ..Default::default()
         }],
         columns: Some(6),

@@ -25,7 +25,7 @@ namespace Dokime;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "CiFkb2tpbWUvbW9kZWwvdjEvZXhwcmVzc2lvbnMucHJvdG8SD2Rva2ltZS5t",
-            "b2RlbC52MRocZG9raW1lL21vZGVsL3YxL3NjYWxhci5wcm90byLCAwoORGF0",
+            "b2RlbC52MRocZG9raW1lL21vZGVsL3YxL3NjYWxhci5wcm90byKLBAoORGF0",
             "YUV4cHJlc3Npb24SFAoFbGFiZWwYASABKAlSBWxhYmVsEjkKBnN0cmVhbRgC",
             "IAEoCzIfLmRva2ltZS5tb2RlbC52MS5GaWVsZFJlZmVyZW5jZUgAUgZzdHJl",
             "YW0SOQoGcmVjb3JkGAMgASgLMh8uZG9raW1lLm1vZGVsLnYxLkZpZWxkUmVm",
@@ -35,44 +35,55 @@ namespace Dokime;
             "aW1lLm1vZGVsLnYxLkFnZ3JlZ2F0ZUV4cHJlc3Npb25IAFIJYWdncmVnYXRl",
             "EkQKCXRyYW5zZm9ybRgIIAEoCzIkLmRva2ltZS5tb2RlbC52MS5UcmFuc2Zv",
             "cm1FeHByZXNzaW9uSABSCXRyYW5zZm9ybRIyCgdsaXRlcmFsGAkgASgLMhYu",
-            "ZG9raW1lLm1vZGVsLnYxLlZhbHVlSABSB2xpdGVyYWxCBgoEa2luZCJGCg5G",
-            "aWVsZFJlZmVyZW5jZRIeCgppZGVudGlmaWVyGAEgASgJUgppZGVudGlmaWVy",
-            "EhQKBWZpZWxkGAIgASgJUgVmaWVsZCKcAQoTQWdncmVnYXRlRXhwcmVzc2lv",
-            "bhI1CgVpbnB1dBgBIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVz",
-            "c2lvblIFaW5wdXQSLgoEa2luZBgCIAEoDjIaLmRva2ltZS5tb2RlbC52MS5B",
-            "Z2dyZWdhdGVSBGtpbmQSHgoKcGVyY2VudGlsZRgDIAEoAVIKcGVyY2VudGls",
-            "ZSKTAgoTVHJhbnNmb3JtRXhwcmVzc2lvbhI1CgVpbnB1dBgBIAEoCzIfLmRv",
-            "a2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIFaW5wdXQSGAoGZGV0YWls",
-            "GAIgASgJSABSBmRldGFpbBIjCgx0aW1lX2JldHdlZW4YAyABKAlIAFILdGlt",
-            "ZUJldHdlZW4SGwoIcGVyX2Nhc2UYBCABKAhIAFIHcGVyQ2FzZRIWCgVzY2Fs",
-            "ZRgFIAEoAUgAUgVzY2FsZRIYCgZvZmZzZXQYBiABKAFIAFIGb2Zmc2V0Ei8K",
-            "AmF0GAcgASgLMh0uZG9raW1lLm1vZGVsLnYxLkF0RXhwcmVzc2lvbkgAUgJh",
-            "dEIGCgRraW5kIlwKDEF0RXhwcmVzc2lvbhIfCgtyZWNvcmRfdHlwZRgBIAEo",
-            "CVIKcmVjb3JkVHlwZRIeCgh3aXRoaW5fcxgCIAEoAUgAUgd3aXRoaW5TiAEB",
-            "QgsKCV93aXRoaW5fcyK8AQoORG9jdW1lbnRGaWx0ZXISPwoKZXhwcmVzc2lv",
-            "bhgBIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIKZXhw",
-            "cmVzc2lvbhI7CghvcGVyYXRvchgCIAEoDjIfLmRva2ltZS5tb2RlbC52MS5G",
-            "aWx0ZXJPcGVyYXRvclIIb3BlcmF0b3ISLAoFdmFsdWUYAyABKAsyFi5kb2tp",
-            "bWUubW9kZWwudjEuVmFsdWVSBXZhbHVlKooCCglBZ2dyZWdhdGUSGQoVQUdH",
-            "UkVHQVRFX1VOU1BFQ0lGSUVEEAASEwoPQUdHUkVHQVRFX0NPVU5UEAESEQoN",
-            "QUdHUkVHQVRFX1NVTRACEhEKDUFHR1JFR0FURV9NSU4QAxIRCg1BR0dSRUdB",
-            "VEVfTUFYEAQSEgoOQUdHUkVHQVRFX01FQU4QBRIUChBBR0dSRUdBVEVfU1RE",
-            "REVWEAYSFAoQQUdHUkVHQVRFX01FRElBThAHEhgKFEFHR1JFR0FURV9QRVJD",
-            "RU5USUxFEAgSEwoPQUdHUkVHQVRFX0ZJUlNUEAkSEgoOQUdHUkVHQVRFX0xB",
-            "U1QQChIRCg1BR0dSRUdBVEVfUk1TEAsq+wEKDkZpbHRlck9wZXJhdG9yEh8K",
-            "G0ZJTFRFUl9PUEVSQVRPUl9VTlNQRUNJRklFRBAAEhYKEkZJTFRFUl9PUEVS",
-            "QVRPUl9FURABEhYKEkZJTFRFUl9PUEVSQVRPUl9ORRACEhYKEkZJTFRFUl9P",
-            "UEVSQVRPUl9HVBADEhYKEkZJTFRFUl9PUEVSQVRPUl9HRRAEEhYKEkZJTFRF",
-            "Ul9PUEVSQVRPUl9MVBAFEhYKEkZJTFRFUl9PUEVSQVRPUl9MRRAGEhwKGEZJ",
-            "TFRFUl9PUEVSQVRPUl9DT05UQUlOUxAHEhoKFkZJTFRFUl9PUEVSQVRPUl9F",
-            "WElTVFMQCEIJqgIGRG9raW1lYgZwcm90bzM="));
+            "ZG9raW1lLm1vZGVsLnYxLlZhbHVlSABSB2xpdGVyYWwSRwoKYXJpdGhtZXRp",
+            "YxgKIAEoCzIlLmRva2ltZS5tb2RlbC52MS5Bcml0aG1ldGljRXhwcmVzc2lv",
+            "bkgAUgphcml0aG1ldGljQgYKBGtpbmQiRgoORmllbGRSZWZlcmVuY2USHgoK",
+            "aWRlbnRpZmllchgBIAEoCVIKaWRlbnRpZmllchIUCgVmaWVsZBgCIAEoCVIF",
+            "ZmllbGQinAEKE0FnZ3JlZ2F0ZUV4cHJlc3Npb24SNQoFaW5wdXQYASABKAsy",
+            "Hy5kb2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SBWlucHV0Ei4KBGtp",
+            "bmQYAiABKA4yGi5kb2tpbWUubW9kZWwudjEuQWdncmVnYXRlUgRraW5kEh4K",
+            "CnBlcmNlbnRpbGUYAyABKAFSCnBlcmNlbnRpbGUiwwEKFEFyaXRobWV0aWNF",
+            "eHByZXNzaW9uEjMKBGxlZnQYASABKAsyHy5kb2tpbWUubW9kZWwudjEuRGF0",
+            "YUV4cHJlc3Npb25SBGxlZnQSPwoIb3BlcmF0b3IYAiABKA4yIy5kb2tpbWUu",
+            "bW9kZWwudjEuQXJpdGhtZXRpY09wZXJhdG9yUghvcGVyYXRvchI1CgVyaWdo",
+            "dBgDIAEoCzIfLmRva2ltZS5tb2RlbC52MS5EYXRhRXhwcmVzc2lvblIFcmln",
+            "aHQi/AEKE1RyYW5zZm9ybUV4cHJlc3Npb24SNQoFaW5wdXQYASABKAsyHy5k",
+            "b2tpbWUubW9kZWwudjEuRGF0YUV4cHJlc3Npb25SBWlucHV0EhgKBmRldGFp",
+            "bBgCIAEoCUgAUgZkZXRhaWwSIwoMdGltZV9iZXR3ZWVuGAMgASgJSABSC3Rp",
+            "bWVCZXR3ZWVuEhsKCHBlcl9jYXNlGAQgASgISABSB3BlckNhc2USLwoCYXQY",
+            "ByABKAsyHS5kb2tpbWUubW9kZWwudjEuQXRFeHByZXNzaW9uSABSAmF0QgYK",
+            "BGtpbmRKBAgFEAZKBAgGEAdSBXNjYWxlUgZvZmZzZXQiXAoMQXRFeHByZXNz",
+            "aW9uEh8KC3JlY29yZF90eXBlGAEgASgJUgpyZWNvcmRUeXBlEh4KCHdpdGhp",
+            "bl9zGAIgASgBSABSB3dpdGhpblOIAQFCCwoJX3dpdGhpbl9zIrwBCg5Eb2N1",
+            "bWVudEZpbHRlchI/CgpleHByZXNzaW9uGAEgASgLMh8uZG9raW1lLm1vZGVs",
+            "LnYxLkRhdGFFeHByZXNzaW9uUgpleHByZXNzaW9uEjsKCG9wZXJhdG9yGAIg",
+            "ASgOMh8uZG9raW1lLm1vZGVsLnYxLkZpbHRlck9wZXJhdG9yUghvcGVyYXRv",
+            "chIsCgV2YWx1ZRgDIAEoCzIWLmRva2ltZS5tb2RlbC52MS5WYWx1ZVIFdmFs",
+            "dWUqigIKCUFnZ3JlZ2F0ZRIZChVBR0dSRUdBVEVfVU5TUEVDSUZJRUQQABIT",
+            "Cg9BR0dSRUdBVEVfQ09VTlQQARIRCg1BR0dSRUdBVEVfU1VNEAISEQoNQUdH",
+            "UkVHQVRFX01JThADEhEKDUFHR1JFR0FURV9NQVgQBBISCg5BR0dSRUdBVEVf",
+            "TUVBThAFEhQKEEFHR1JFR0FURV9TVERERVYQBhIUChBBR0dSRUdBVEVfTUVE",
+            "SUFOEAcSGAoUQUdHUkVHQVRFX1BFUkNFTlRJTEUQCBITCg9BR0dSRUdBVEVf",
+            "RklSU1QQCRISCg5BR0dSRUdBVEVfTEFTVBAKEhEKDUFHR1JFR0FURV9STVMQ",
+            "Cyq6AQoSQXJpdGhtZXRpY09wZXJhdG9yEiMKH0FSSVRITUVUSUNfT1BFUkFU",
+            "T1JfVU5TUEVDSUZJRUQQABIbChdBUklUSE1FVElDX09QRVJBVE9SX0FERBAB",
+            "EiAKHEFSSVRITUVUSUNfT1BFUkFUT1JfU1VCVFJBQ1QQAhIgChxBUklUSE1F",
+            "VElDX09QRVJBVE9SX01VTFRJUExZEAMSHgoaQVJJVEhNRVRJQ19PUEVSQVRP",
+            "Ul9ESVZJREUQBCr7AQoORmlsdGVyT3BlcmF0b3ISHwobRklMVEVSX09QRVJB",
+            "VE9SX1VOU1BFQ0lGSUVEEAASFgoSRklMVEVSX09QRVJBVE9SX0VREAESFgoS",
+            "RklMVEVSX09QRVJBVE9SX05FEAISFgoSRklMVEVSX09QRVJBVE9SX0dUEAMS",
+            "FgoSRklMVEVSX09QRVJBVE9SX0dFEAQSFgoSRklMVEVSX09QRVJBVE9SX0xU",
+            "EAUSFgoSRklMVEVSX09QRVJBVE9SX0xFEAYSHAoYRklMVEVSX09QRVJBVE9S",
+            "X0NPTlRBSU5TEAcSGgoWRklMVEVSX09QRVJBVE9SX0VYSVNUUxAIQgmqAgZE",
+            "b2tpbWViBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.ScalarReflection.Descriptor, },
-          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Aggregate), typeof(global::Dokime.FilterOperator), }, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.DataExpression), global::Dokime.DataExpression.Parser, new[]{ "Label", "Stream", "Record", "Parameter", "Dimension", "Artifact", "Aggregate", "Transform", "Literal" }, new[]{ "Kind" }, null, null, null),
+          new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Aggregate), typeof(global::Dokime.ArithmeticOperator), typeof(global::Dokime.FilterOperator), }, null, new pbr::GeneratedClrTypeInfo[] {
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.DataExpression), global::Dokime.DataExpression.Parser, new[]{ "Label", "Stream", "Record", "Parameter", "Dimension", "Artifact", "Aggregate", "Transform", "Literal", "Arithmetic" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.FieldReference), global::Dokime.FieldReference.Parser, new[]{ "Identifier", "Field" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.AggregateExpression), global::Dokime.AggregateExpression.Parser, new[]{ "Input", "Kind", "Percentile" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.TransformExpression), global::Dokime.TransformExpression.Parser, new[]{ "Input", "Detail", "TimeBetween", "PerCase", "Scale", "Offset", "At" }, new[]{ "Kind" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.ArithmeticExpression), global::Dokime.ArithmeticExpression.Parser, new[]{ "Left", "Operator", "Right" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.TransformExpression), global::Dokime.TransformExpression.Parser, new[]{ "Input", "Detail", "TimeBetween", "PerCase", "At" }, new[]{ "Kind" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.AtExpression), global::Dokime.AtExpression.Parser, new[]{ "RecordType", "WithinS" }, new[]{ "WithinS" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.DocumentFilter), global::Dokime.DocumentFilter.Parser, new[]{ "Expression", "Operator", "Value" }, null, null, null, null)
           }));
@@ -94,6 +105,14 @@ namespace Dokime;
     [pbr::OriginalName("AGGREGATE_FIRST")] First = 9,
     [pbr::OriginalName("AGGREGATE_LAST")] Last = 10,
     [pbr::OriginalName("AGGREGATE_RMS")] Rms = 11,
+  }
+
+  public enum ArithmeticOperator {
+    [pbr::OriginalName("ARITHMETIC_OPERATOR_UNSPECIFIED")] Unspecified = 0,
+    [pbr::OriginalName("ARITHMETIC_OPERATOR_ADD")] Add = 1,
+    [pbr::OriginalName("ARITHMETIC_OPERATOR_SUBTRACT")] Subtract = 2,
+    [pbr::OriginalName("ARITHMETIC_OPERATOR_MULTIPLY")] Multiply = 3,
+    [pbr::OriginalName("ARITHMETIC_OPERATOR_DIVIDE")] Divide = 4,
   }
 
   public enum FilterOperator {
@@ -171,6 +190,9 @@ namespace Dokime;
           break;
         case KindOneofCase.Literal:
           Literal = other.Literal.Clone();
+          break;
+        case KindOneofCase.Arithmetic:
+          Arithmetic = other.Arithmetic.Clone();
           break;
       }
 
@@ -333,6 +355,18 @@ namespace Dokime;
       }
     }
 
+    /// <summary>Field number for the "arithmetic" field.</summary>
+    public const int ArithmeticFieldNumber = 10;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.ArithmeticExpression Arithmetic {
+      get { return kindCase_ == KindOneofCase.Arithmetic ? (global::Dokime.ArithmeticExpression) kind_ : null; }
+      set {
+        kind_ = value;
+        kindCase_ = value == null ? KindOneofCase.None : KindOneofCase.Arithmetic;
+      }
+    }
+
     private object kind_;
     /// <summary>Enum of possible cases for the "kind" oneof.</summary>
     public enum KindOneofCase {
@@ -345,6 +379,7 @@ namespace Dokime;
       Aggregate = 7,
       Transform = 8,
       Literal = 9,
+      Arithmetic = 10,
     }
     private KindOneofCase kindCase_ = KindOneofCase.None;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -384,6 +419,7 @@ namespace Dokime;
       if (!object.Equals(Aggregate, other.Aggregate)) return false;
       if (!object.Equals(Transform, other.Transform)) return false;
       if (!object.Equals(Literal, other.Literal)) return false;
+      if (!object.Equals(Arithmetic, other.Arithmetic)) return false;
       if (KindCase != other.KindCase) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -401,6 +437,7 @@ namespace Dokime;
       if (kindCase_ == KindOneofCase.Aggregate) hash ^= Aggregate.GetHashCode();
       if (kindCase_ == KindOneofCase.Transform) hash ^= Transform.GetHashCode();
       if (kindCase_ == KindOneofCase.Literal) hash ^= Literal.GetHashCode();
+      if (kindCase_ == KindOneofCase.Arithmetic) hash ^= Arithmetic.GetHashCode();
       hash ^= (int) kindCase_;
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -456,6 +493,10 @@ namespace Dokime;
         output.WriteRawTag(74);
         output.WriteMessage(Literal);
       }
+      if (kindCase_ == KindOneofCase.Arithmetic) {
+        output.WriteRawTag(82);
+        output.WriteMessage(Arithmetic);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -502,6 +543,10 @@ namespace Dokime;
         output.WriteRawTag(74);
         output.WriteMessage(Literal);
       }
+      if (kindCase_ == KindOneofCase.Arithmetic) {
+        output.WriteRawTag(82);
+        output.WriteMessage(Arithmetic);
+      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -538,6 +583,9 @@ namespace Dokime;
       }
       if (kindCase_ == KindOneofCase.Literal) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Literal);
+      }
+      if (kindCase_ == KindOneofCase.Arithmetic) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Arithmetic);
       }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
@@ -593,6 +641,12 @@ namespace Dokime;
             Literal = new global::Dokime.Value();
           }
           Literal.MergeFrom(other.Literal);
+          break;
+        case KindOneofCase.Arithmetic:
+          if (Arithmetic == null) {
+            Arithmetic = new global::Dokime.ArithmeticExpression();
+          }
+          Arithmetic.MergeFrom(other.Arithmetic);
           break;
       }
 
@@ -676,6 +730,15 @@ namespace Dokime;
             Literal = subBuilder;
             break;
           }
+          case 82: {
+            global::Dokime.ArithmeticExpression subBuilder = new global::Dokime.ArithmeticExpression();
+            if (kindCase_ == KindOneofCase.Arithmetic) {
+              subBuilder.MergeFrom(Arithmetic);
+            }
+            input.ReadMessage(subBuilder);
+            Arithmetic = subBuilder;
+            break;
+          }
         }
       }
     #endif
@@ -754,6 +817,15 @@ namespace Dokime;
             }
             input.ReadMessage(subBuilder);
             Literal = subBuilder;
+            break;
+          }
+          case 82: {
+            global::Dokime.ArithmeticExpression subBuilder = new global::Dokime.ArithmeticExpression();
+            if (kindCase_ == KindOneofCase.Arithmetic) {
+              subBuilder.MergeFrom(Arithmetic);
+            }
+            input.ReadMessage(subBuilder);
+            Arithmetic = subBuilder;
             break;
           }
         }
@@ -1280,6 +1352,296 @@ namespace Dokime;
   }
 
   [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
+  public sealed partial class ArithmeticExpression : pb::IMessage<ArithmeticExpression>
+  #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      , pb::IBufferMessage
+  #endif
+  {
+    private static readonly pb::MessageParser<ArithmeticExpression> _parser = new pb::MessageParser<ArithmeticExpression>(() => new ArithmeticExpression());
+    private pb::UnknownFieldSet _unknownFields;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pb::MessageParser<ArithmeticExpression> Parser { get { return _parser; } }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public static pbr::MessageDescriptor Descriptor {
+      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[3]; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    pbr::MessageDescriptor pb::IMessage.Descriptor {
+      get { return Descriptor; }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ArithmeticExpression() {
+      OnConstruction();
+    }
+
+    partial void OnConstruction();
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ArithmeticExpression(ArithmeticExpression other) : this() {
+      left_ = other.left_ != null ? other.left_.Clone() : null;
+      operator_ = other.operator_;
+      right_ = other.right_ != null ? other.right_.Clone() : null;
+      _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public ArithmeticExpression Clone() {
+      return new ArithmeticExpression(this);
+    }
+
+    /// <summary>Field number for the "left" field.</summary>
+    public const int LeftFieldNumber = 1;
+    private global::Dokime.DataExpression left_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.DataExpression Left {
+      get { return left_; }
+      set {
+        left_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "operator" field.</summary>
+    public const int OperatorFieldNumber = 2;
+    private global::Dokime.ArithmeticOperator operator_ = global::Dokime.ArithmeticOperator.Unspecified;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.ArithmeticOperator Operator {
+      get { return operator_; }
+      set {
+        operator_ = value;
+      }
+    }
+
+    /// <summary>Field number for the "right" field.</summary>
+    public const int RightFieldNumber = 3;
+    private global::Dokime.DataExpression right_;
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public global::Dokime.DataExpression Right {
+      get { return right_; }
+      set {
+        right_ = value;
+      }
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override bool Equals(object other) {
+      return Equals(other as ArithmeticExpression);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public bool Equals(ArithmeticExpression other) {
+      if (ReferenceEquals(other, null)) {
+        return false;
+      }
+      if (ReferenceEquals(other, this)) {
+        return true;
+      }
+      if (!object.Equals(Left, other.Left)) return false;
+      if (Operator != other.Operator) return false;
+      if (!object.Equals(Right, other.Right)) return false;
+      return Equals(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override int GetHashCode() {
+      int hash = 1;
+      if (left_ != null) hash ^= Left.GetHashCode();
+      if (Operator != global::Dokime.ArithmeticOperator.Unspecified) hash ^= Operator.GetHashCode();
+      if (right_ != null) hash ^= Right.GetHashCode();
+      if (_unknownFields != null) {
+        hash ^= _unknownFields.GetHashCode();
+      }
+      return hash;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public override string ToString() {
+      return pb::JsonFormatter.ToDiagnosticString(this);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void WriteTo(pb::CodedOutputStream output) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      output.WriteRawMessage(this);
+    #else
+      if (left_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Left);
+      }
+      if (Operator != global::Dokime.ArithmeticOperator.Unspecified) {
+        output.WriteRawTag(16);
+        output.WriteEnum((int) Operator);
+      }
+      if (right_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Right);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(output);
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
+      if (left_ != null) {
+        output.WriteRawTag(10);
+        output.WriteMessage(Left);
+      }
+      if (Operator != global::Dokime.ArithmeticOperator.Unspecified) {
+        output.WriteRawTag(16);
+        output.WriteEnum((int) Operator);
+      }
+      if (right_ != null) {
+        output.WriteRawTag(26);
+        output.WriteMessage(Right);
+      }
+      if (_unknownFields != null) {
+        _unknownFields.WriteTo(ref output);
+      }
+    }
+    #endif
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public int CalculateSize() {
+      int size = 0;
+      if (left_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Left);
+      }
+      if (Operator != global::Dokime.ArithmeticOperator.Unspecified) {
+        size += 1 + pb::CodedOutputStream.ComputeEnumSize((int) Operator);
+      }
+      if (right_ != null) {
+        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Right);
+      }
+      if (_unknownFields != null) {
+        size += _unknownFields.CalculateSize();
+      }
+      return size;
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(ArithmeticExpression other) {
+      if (other == null) {
+        return;
+      }
+      if (other.left_ != null) {
+        if (left_ == null) {
+          Left = new global::Dokime.DataExpression();
+        }
+        Left.MergeFrom(other.Left);
+      }
+      if (other.Operator != global::Dokime.ArithmeticOperator.Unspecified) {
+        Operator = other.Operator;
+      }
+      if (other.right_ != null) {
+        if (right_ == null) {
+          Right = new global::Dokime.DataExpression();
+        }
+        Right.MergeFrom(other.Right);
+      }
+      _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
+    }
+
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    public void MergeFrom(pb::CodedInputStream input) {
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+      input.ReadRawMessage(this);
+    #else
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
+            break;
+          case 10: {
+            if (left_ == null) {
+              Left = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Left);
+            break;
+          }
+          case 16: {
+            Operator = (global::Dokime.ArithmeticOperator) input.ReadEnum();
+            break;
+          }
+          case 26: {
+            if (right_ == null) {
+              Right = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Right);
+            break;
+          }
+        }
+      }
+    #endif
+    }
+
+    #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
+    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
+    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
+    void pb::IBufferMessage.InternalMergeFrom(ref pb::ParseContext input) {
+      uint tag;
+      while ((tag = input.ReadTag()) != 0) {
+      if ((tag & 7) == 4) {
+        // Abort on any end group tag.
+        return;
+      }
+      switch(tag) {
+          default:
+            _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
+            break;
+          case 10: {
+            if (left_ == null) {
+              Left = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Left);
+            break;
+          }
+          case 16: {
+            Operator = (global::Dokime.ArithmeticOperator) input.ReadEnum();
+            break;
+          }
+          case 26: {
+            if (right_ == null) {
+              Right = new global::Dokime.DataExpression();
+            }
+            input.ReadMessage(Right);
+            break;
+          }
+        }
+      }
+    }
+    #endif
+
+  }
+
+  [global::System.Diagnostics.DebuggerDisplayAttribute("{ToString(),nq}")]
   public sealed partial class TransformExpression : pb::IMessage<TransformExpression>
   #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       , pb::IBufferMessage
@@ -1294,7 +1656,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[3]; }
+      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[4]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1324,12 +1686,6 @@ namespace Dokime;
           break;
         case KindOneofCase.PerCase:
           PerCase = other.PerCase;
-          break;
-        case KindOneofCase.Scale:
-          Scale = other.Scale;
-          break;
-        case KindOneofCase.Offset:
-          Offset = other.Offset;
           break;
         case KindOneofCase.At:
           At = other.At.Clone();
@@ -1435,58 +1791,6 @@ namespace Dokime;
       }
     }
 
-    /// <summary>Field number for the "scale" field.</summary>
-    public const int ScaleFieldNumber = 5;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public double Scale {
-      get { return HasScale ? (double) kind_ : 0D; }
-      set {
-        kind_ = value;
-        kindCase_ = KindOneofCase.Scale;
-      }
-    }
-    /// <summary>Gets whether the "scale" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasScale {
-      get { return kindCase_ == KindOneofCase.Scale; }
-    }
-    /// <summary> Clears the value of the oneof if it's currently set to "scale" </summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearScale() {
-      if (HasScale) {
-        ClearKind();
-      }
-    }
-
-    /// <summary>Field number for the "offset" field.</summary>
-    public const int OffsetFieldNumber = 6;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public double Offset {
-      get { return HasOffset ? (double) kind_ : 0D; }
-      set {
-        kind_ = value;
-        kindCase_ = KindOneofCase.Offset;
-      }
-    }
-    /// <summary>Gets whether the "offset" field is set</summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public bool HasOffset {
-      get { return kindCase_ == KindOneofCase.Offset; }
-    }
-    /// <summary> Clears the value of the oneof if it's currently set to "offset" </summary>
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public void ClearOffset() {
-      if (HasOffset) {
-        ClearKind();
-      }
-    }
-
     /// <summary>Field number for the "at" field.</summary>
     public const int AtFieldNumber = 7;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -1506,8 +1810,6 @@ namespace Dokime;
       Detail = 2,
       TimeBetween = 3,
       PerCase = 4,
-      Scale = 5,
-      Offset = 6,
       At = 7,
     }
     private KindOneofCase kindCase_ = KindOneofCase.None;
@@ -1543,8 +1845,6 @@ namespace Dokime;
       if (Detail != other.Detail) return false;
       if (TimeBetween != other.TimeBetween) return false;
       if (PerCase != other.PerCase) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Scale, other.Scale)) return false;
-      if (!pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.Equals(Offset, other.Offset)) return false;
       if (!object.Equals(At, other.At)) return false;
       if (KindCase != other.KindCase) return false;
       return Equals(_unknownFields, other._unknownFields);
@@ -1558,8 +1858,6 @@ namespace Dokime;
       if (HasDetail) hash ^= Detail.GetHashCode();
       if (HasTimeBetween) hash ^= TimeBetween.GetHashCode();
       if (HasPerCase) hash ^= PerCase.GetHashCode();
-      if (HasScale) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Scale);
-      if (HasOffset) hash ^= pbc::ProtobufEqualityComparers.BitwiseDoubleEqualityComparer.GetHashCode(Offset);
       if (kindCase_ == KindOneofCase.At) hash ^= At.GetHashCode();
       hash ^= (int) kindCase_;
       if (_unknownFields != null) {
@@ -1596,14 +1894,6 @@ namespace Dokime;
         output.WriteRawTag(32);
         output.WriteBool(PerCase);
       }
-      if (HasScale) {
-        output.WriteRawTag(41);
-        output.WriteDouble(Scale);
-      }
-      if (HasOffset) {
-        output.WriteRawTag(49);
-        output.WriteDouble(Offset);
-      }
       if (kindCase_ == KindOneofCase.At) {
         output.WriteRawTag(58);
         output.WriteMessage(At);
@@ -1634,14 +1924,6 @@ namespace Dokime;
         output.WriteRawTag(32);
         output.WriteBool(PerCase);
       }
-      if (HasScale) {
-        output.WriteRawTag(41);
-        output.WriteDouble(Scale);
-      }
-      if (HasOffset) {
-        output.WriteRawTag(49);
-        output.WriteDouble(Offset);
-      }
       if (kindCase_ == KindOneofCase.At) {
         output.WriteRawTag(58);
         output.WriteMessage(At);
@@ -1667,12 +1949,6 @@ namespace Dokime;
       }
       if (HasPerCase) {
         size += 1 + 1;
-      }
-      if (HasScale) {
-        size += 1 + 8;
-      }
-      if (HasOffset) {
-        size += 1 + 8;
       }
       if (kindCase_ == KindOneofCase.At) {
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(At);
@@ -1704,12 +1980,6 @@ namespace Dokime;
           break;
         case KindOneofCase.PerCase:
           PerCase = other.PerCase;
-          break;
-        case KindOneofCase.Scale:
-          Scale = other.Scale;
-          break;
-        case KindOneofCase.Offset:
-          Offset = other.Offset;
           break;
         case KindOneofCase.At:
           if (At == null) {
@@ -1755,14 +2025,6 @@ namespace Dokime;
           }
           case 32: {
             PerCase = input.ReadBool();
-            break;
-          }
-          case 41: {
-            Scale = input.ReadDouble();
-            break;
-          }
-          case 49: {
-            Offset = input.ReadDouble();
             break;
           }
           case 58: {
@@ -1812,14 +2074,6 @@ namespace Dokime;
             PerCase = input.ReadBool();
             break;
           }
-          case 41: {
-            Scale = input.ReadDouble();
-            break;
-          }
-          case 49: {
-            Offset = input.ReadDouble();
-            break;
-          }
           case 58: {
             global::Dokime.AtExpression subBuilder = new global::Dokime.AtExpression();
             if (kindCase_ == KindOneofCase.At) {
@@ -1852,7 +2106,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[4]; }
+      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[5]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
@@ -2103,7 +2357,7 @@ namespace Dokime;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public static pbr::MessageDescriptor Descriptor {
-      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[5]; }
+      get { return global::Dokime.ExpressionsReflection.Descriptor.MessageTypes[6]; }
     }
 
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]

@@ -1,5 +1,5 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
-import { Aggregate, type DataExpression } from "@generated/host/model";
+import { Aggregate, ArithmeticOperator, type DataExpression } from "@generated/host/model";
 import type { Wire } from "../lib/rpc/canonical";
 
 const MAX_TRANSFORMS = 32;
@@ -39,11 +39,18 @@ export function validatedExpression(value: Wire<DataExpression>, depth = 0): Wir
       if (!transform.input) throw new Error("Read Plot Expression: Supply Its Transform Input");
       const operation = transform.kind;
       if (!operation.case) throw new Error("Read Plot Expression: Supply Its Transform");
-      if ((operation.case === "scale" || operation.case === "offset") && !Number.isFinite(operation.value))
-        throw new Error("Read Plot Expression: Supply a Finite Transform Value");
       if ((operation.case === "detail" || operation.case === "timeBetween") && !operation.value)
         throw new Error("Read Plot Expression: Supply Its Transform Field");
       validatedExpression(transform.input, depth + 1);
+      break;
+    }
+    case "arithmetic": {
+      const arithmetic = kind.value;
+      if (!arithmetic.left || !arithmetic.right) throw new Error("Read Plot Expression: Supply Both Arithmetic Operands");
+      if (!arithmetic.operator || !(arithmetic.operator in ArithmeticOperator))
+        throw new Error("Read Plot Expression: Supply a Declared Arithmetic Operator");
+      validatedExpression(arithmetic.left, depth + 1);
+      validatedExpression(arithmetic.right, depth + 1);
       break;
     }
     default:
@@ -52,12 +59,34 @@ export function validatedExpression(value: Wire<DataExpression>, depth = 0): Wir
   return value;
 }
 
+/** The source an expression plots: through aggregates and transforms, and through an arithmetic's per-row operand. */
 export function expressionSource(value: Wire<DataExpression>): Wire<DataExpression> {
   let source = value;
-  while (source.kind.case === "transform" || source.kind.case === "aggregate") {
-    const input = source.kind.value.input;
-    if (!input) break;
+  for (;;) {
+    const kind = source.kind;
+    const input =
+      kind.case === "transform" || kind.case === "aggregate"
+        ? kind.value.input
+        : kind.case === "arithmetic"
+          ? ([kind.value.left, kind.value.right].find((operand) => operand && operand.kind.case !== "aggregate") ?? kind.value.left)
+          : undefined;
+    if (!input) return source;
     source = input;
   }
-  return source;
+}
+
+/** One arithmetic step on two numbers, or `null` for an undeclared operator. */
+export function arithmetic(operator: ArithmeticOperator, left: number, right: number): number | null {
+  switch (operator) {
+    case ArithmeticOperator.ADD:
+      return left + right;
+    case ArithmeticOperator.SUBTRACT:
+      return left - right;
+    case ArithmeticOperator.MULTIPLY:
+      return left * right;
+    case ArithmeticOperator.DIVIDE:
+      return left / right;
+    default:
+      return null;
+  }
 }
