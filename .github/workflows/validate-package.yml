@@ -10,6 +10,10 @@ name: Validation / Package
         description: Build Profile
         type: string
         default: dev
+      sdks:
+        description: JSON List of the C# and C++ SDKs to Package
+        type: string
+        default: '["csharp","cpp"]'
 permissions:
   contents: read
 env:
@@ -26,6 +30,7 @@ env:
 jobs:
   package_cpp:
     name: SDK / C++ (${{ matrix.platform }})
+    if: contains(fromJSON(inputs.sdks), 'cpp')
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -75,6 +80,7 @@ jobs:
           runner: windows-latest
   package_csharp:
     name: SDK / C#
+    if: contains(fromJSON(inputs.sdks), 'csharp')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

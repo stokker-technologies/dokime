@@ -59,6 +59,7 @@ jobs:
       rehearsal: ${{ steps.impact.outputs.rehearsal }}
       selected: ${{ steps.impact.outputs.selected }}
       skipped: ${{ steps.impact.outputs.skipped }}
+      sdks: ${{ steps.impact.outputs.sdks }}
       check_matrix: ${{ steps.impact.outputs.check_matrix }}
       test_matrix: ${{ steps.impact.outputs.test_matrix }}
   check:
@@ -154,6 +155,7 @@ jobs:
     with:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
+      sdks: ${{ needs.impact.outputs.sdks }}
     needs:
     - impact
     - build_product
