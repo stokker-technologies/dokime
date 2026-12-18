@@ -29,14 +29,14 @@ namespace dokime::templates {
 class TestTemplate {};
 // Names a Step's Identifier, Policy and Replay Safety; Retries Take Effect Only When It Is Replay Safe.
 struct StepOptions {
-  std::optional<std::string> identifier;
-  std::optional<operations::OperationPolicy> policy;
+  std::optional<std::string> identifier{};
+  std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
   bool repeatable = false;
 };
 struct Step : Declaration {
   std::function<void(Context &)> run;
-  std::optional<operations::OperationPolicy> policy;
+  std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
   bool repeatable = false;
   Step(std::string name, std::string label, std::function<void(Context &)> run, StepOptions options = {})
@@ -56,13 +56,13 @@ struct Step : Declaration {
 };
 // Names a Criterion's Identifier, Policy and Replay Safety.
 struct CriterionOptions {
-  std::optional<std::string> identifier;
-  std::optional<operations::OperationPolicy> policy;
+  std::optional<std::string> identifier{};
+  std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
 };
 struct Criterion : Declaration {
   std::function<bool(Context &)> evaluate;
-  std::optional<operations::OperationPolicy> policy;
+  std::optional<operations::OperationPolicy> policy{};
   bool replay_safe = false;
   Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, CriterionOptions options = {})
       : Declaration(std::move(name), std::move(label), std::move(options.identifier)), evaluate(std::move(evaluate)),

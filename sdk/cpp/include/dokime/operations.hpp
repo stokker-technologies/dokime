@@ -172,16 +172,16 @@ struct RetryPolicy {
   // Includes the First Attempt.
   std::uint32_t total_attempts = 1;
   std::chrono::duration<double> initial{0};
-  std::optional<std::chrono::duration<double>> maximum;
+  std::optional<std::chrono::duration<double>> maximum{};
   bool deterministic_jitter = false;
 };
 // How the Host Bounds and Retries an Operation; Unset Fields Keep the Callee's Declared Values on a Call.
 // Retries Take Effect Only on a Replay-Safe Operation; the Host Validates the Policy When the Plugin Registers.
 struct OperationPolicy {
-  std::optional<std::chrono::duration<double>> timeout;
-  std::optional<std::chrono::duration<double>> attempt_timeout;
-  std::optional<std::chrono::duration<double>> cancellation_timeout;
-  std::optional<RetryPolicy> retries;
+  std::optional<std::chrono::duration<double>> timeout{};
+  std::optional<std::chrono::duration<double>> attempt_timeout{};
+  std::optional<std::chrono::duration<double>> cancellation_timeout{};
+  std::optional<RetryPolicy> retries{};
   // One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
   static OperationPolicy no_retry() {
     return {.retries = RetryPolicy{.total_attempts = 1}};
