@@ -362,7 +362,7 @@ fn signal_plots(signals: Range<usize>, refresh: usize) -> Vec<PlotRequest> {
     signals
         .map(|index| {
             let declared = TimeSeries {
-                traces: vec![Trace::new(FieldReference::new(format!("signal.{index}")).field("value"))],
+                y: vec![Trace::from(FieldReference::new(format!("signal.{index}")).field("value"))],
                 ..Default::default()
             }
             .into();
@@ -391,7 +391,7 @@ fn kinds_plots() -> [(&'static str, PlotRequest); 3] {
     };
     let histogram = Histogram { x: Some(value()), ..Default::default() };
     let spread = BoxPlot {
-        traces: vec![Trace::new(value())],
+        y: vec![Trace::from(value())],
         ..Default::default()
     };
     let at = Histogram {
@@ -424,7 +424,7 @@ fn streams_plot() -> Vec<PlotRequest> {
         ..Default::default()
     };
     let declared = TimeSeries {
-        traces: (0..reports::TELEMETRY).map(|index| Trace::new(FieldReference::new(format!("telemetry.{index}")).field("value"))).collect(),
+        y: (0..reports::TELEMETRY).map(|index| Trace::from(FieldReference::new(format!("telemetry.{index}")).field("value"))).collect(),
         ..Default::default()
     }
     .into();

@@ -59,7 +59,7 @@ fn heat_strip_document_builder_roundtrips_through_the_public_sdk() {
     use prost::Message;
     let samples = dokime::FieldReference::new("samples");
     let plot = documents::HeatStrip {
-        traces: vec![documents::Trace::new(samples.field("value"))],
+        y: vec![documents::Trace::from(samples.field("value"))],
         cells: Some(samples.field("cell")),
         facet: Some(samples.field("facet")),
         reduction: Some(dokime::Reduction::Mean),

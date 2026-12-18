@@ -16,7 +16,7 @@ import unittest
 # Third Party Imports
 # Local Imports
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries, Trace
+from dokime_sdk.templates import Document, Section, Stream, TestTemplate, TimeSeries
 
 # Type Checking Imports
 
@@ -34,7 +34,7 @@ LOCAL = Stream("capture_fixture.system")
 
 class Check(TestTemplate):
     streams = (SYSTEM, LOCAL, SYSTEM)
-    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(traces=[Trace(SYSTEM.field("value"))])])]),)
+    documents = (Document("Evidence", sections=[Section("System", cards=[TimeSeries(y=SYSTEM.field("value"))])]),)
 
 
 class CaptureSuite(Suite):

@@ -10,7 +10,7 @@
 // Document, Section, Card, Plot and Trace Values
 //
 // Each value is a plain struct with named fields. Compose standalone values with struct literals and
-// `..Default::default()` (or `..Trace::new(y)` / `..Section::new(label)`), then pass them into the
+// `..Default::default()` (or `..Trace::from(y)` / `..Section::new(label)`), then pass them into the
 // value that holds them; every value converts into its canonical message with `From`.
 
 /* === Modules === */
@@ -47,8 +47,9 @@ macro_rules! plot_kinds {
             pub label: String,
             /// A stable identifier; left empty, it derives from the label.
             pub id: String,
-            pub traces: Vec<Trace>,
             pub x: Option<DataExpression>,
+            /// The plotted values, one trace each; an expression converts into a left-axis trace.
+            pub y: Vec<Trace>,
             pub unit: String,
             /// The card width in a twelve-column section row.
             pub columns: Option<u32>,
@@ -80,8 +81,8 @@ macro_rules! plot_kinds {
                 Self {
                     label: String::new(),
                     id: String::new(),
-                    traces: Vec::new(),
                     x: None,
+                    y: Vec::new(),
                     unit: String::new(),
                     columns: None,
                     series_by: None,
@@ -111,7 +112,7 @@ macro_rules! plot_kinds {
 
         impl From<$name> for model::Plot {
             fn from(plot: $name) -> Self {
-                let traces: Vec<model::Trace> = plot.traces.into_iter().map(Into::into).collect();
+                let traces: Vec<model::Trace> = plot.y.into_iter().map(Into::into).collect();
                 let label = if plot.label.is_empty() {
                     traces
                         .first()
@@ -265,9 +266,9 @@ pub struct Traceability {
 
 /* === Implementations === */
 
-impl Trace {
-    /// A left-axis trace of `y`; set any other field with struct update syntax.
-    pub fn new(y: DataExpression) -> Self {
+/// A left-axis trace of `y`; set any other field with struct update syntax.
+impl From<DataExpression> for Trace {
+    fn from(y: DataExpression) -> Self {
         Self { y: Some(y), ..Self::default() }
     }
 }

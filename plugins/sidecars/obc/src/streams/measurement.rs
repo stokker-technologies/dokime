@@ -117,7 +117,7 @@ pub fn document(id: &str, title: &str) -> Document {
             label: label.into(),
             id: format!("{id}.{name}"),
             x: Some(MeasurementObserver::field("elapsed_s")),
-            traces: vec![Trace::new(MeasurementObserver::field(name))],
+            y: vec![Trace::from(MeasurementObserver::field(name))],
             unit: unit.into(),
             ..Default::default()
         }
@@ -143,7 +143,7 @@ pub fn charging(id: &str) -> Section {
         TimeSeries {
             label: label.into(),
             id: format!("{id}.{name}"),
-            traces: vec![Trace::new(MeasurementObserver::field(name))],
+            y: vec![Trace::from(MeasurementObserver::field(name))],
             unit: unit.into(),
             ..Default::default()
         }
