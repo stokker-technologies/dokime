@@ -32,7 +32,10 @@ ExamplePlugin::ExamplePlugin()
                                          {.suites = {CaptureSuite::definition()},
                                           .records = {ConfirmationTestTemplate::confirmation},
                                           .operations = {OperationValue<string, string>{.identifier = "example.echo", .handler = echo}},
-                                          .settings = {PluginSettings::of<ConnectionSettings>()}})) {}
+                                          .settings = {PluginSettings::of<ConnectionSettings>()}},
+                                         // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime new` Names It
+                                         // After the Project.
+                                         "starter_project")) {}
 } // namespace starter_project
 
 /* === Private Functions === */

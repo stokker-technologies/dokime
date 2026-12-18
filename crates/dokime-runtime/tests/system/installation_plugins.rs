@@ -115,7 +115,7 @@ async fn install_user(client: &Client, bytes: Vec<u8>, identity: &str, enabled: 
     let placement = PluginPlacement {
         kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file), sha256 })),
     };
-    let entry = client.plugins.create(bundle::entry_name(identity), placement, PluginValue { enabled }).await?.entry.unwrap();
+    let entry = client.plugins.create(identity.to_owned(), placement, PluginValue { enabled }).await?.entry.unwrap();
     let state = if enabled { PluginState::Ready } else { PluginState::Stopped };
     support::plugin_state(&client.plugins, entry, state).await
 }
@@ -146,12 +146,12 @@ fn plugins_return_from_their_folders_across_restarts() -> Result<(), Box<dyn Err
             fs::create_dir_all(&plugins)?;
             let executable = support::thermal_fixture()?;
             let mut first_path = plugins.join("first.dokime");
-            fs::write(&first_path, shipped_bundle(&executable, "com.example.testhub", "1.0.0")?)?;
+            fs::write(&first_path, shipped_bundle(&executable, "example_testhub", "1.0.0")?)?;
             fs::write(plugins.join("second.dokime"), shipped_bundle(&support::ping_fixture()?, "example_pack", "1.0.0")?)?;
             let (server, client) = open(root.path(), installation.path()).await?;
             let first = inventory(&client).await?;
             assert_eq!(first.keys().cloned().collect::<Vec<_>>(), {
-                let mut names = vec![bundle::entry_name("com.example.testhub"), bundle::entry_name("example_pack")];
+                let mut names = vec!["example_testhub".to_owned(), "example_pack".to_owned()];
                 names.sort();
                 names
             });
@@ -189,13 +189,13 @@ fn plugins_return_from_their_folders_across_restarts() -> Result<(), Box<dyn Err
             first_path = renamed;
             let (server, client) = open(root.path(), installation.path()).await?;
             let renamed = inventory(&client).await?;
-            let testhub = bundle::entry_name("com.example.testhub");
+            let testhub = "example_testhub".to_owned();
             assert_eq!(renamed.len(), 3);
             assert_eq!(renamed[&testhub].description.as_ref().unwrap().version, "1.0.0");
             server.close().await?;
 
             // Changed Content Updates Its Entry and a Removed Shipped Bundle Removes Its Entry.
-            fs::write(&first_path, shipped_bundle(&executable, "com.example.testhub", "2.0.0")?)?;
+            fs::write(&first_path, shipped_bundle(&executable, "example_testhub", "2.0.0")?)?;
             fs::remove_file(plugins.join("second.dokime"))?;
             let (server, client) = open(root.path(), installation.path()).await?;
             let updated = inventory(&client).await?;
@@ -230,7 +230,7 @@ fn bundles_added_to_or_removed_from_the_plugins_folder_install_and_uninstall() -
             fs::create_dir_all(&folder)?;
             let dropped = folder.join("dropped.dokime");
             fs::write(&dropped, shipped_bundle(&support::thermal_fixture()?, "example_pack", "1.0.0")?)?;
-            let name = bundle::entry_name("example_pack");
+            let name = "example_pack".to_owned();
             let installed =
                 until(&client, |entries| entries.get(&name).is_some_and(|entry| entry.state == PluginState::Ready as i32)).await?;
             assert!(installed[&name].origin.is_empty());
@@ -460,15 +460,15 @@ fn failed_admission_does_not_block_other_installation_plugins() -> Result<(), Bo
             let invalid = installation.path().join(format!("example_pack{EXE_SUFFIX}"));
             fs::write(&invalid, b"invalid native executable")?;
             let failed = plugins.join("a-failed.dokime");
-            fs::write(&failed, shipped_bundle(&invalid, "com.example.testhub", "1.0.0")?)?;
+            fs::write(&failed, shipped_bundle(&invalid, "example_testhub", "1.0.0")?)?;
             fs::write(plugins.join("z-valid.dokime"), shipped_bundle(&support::thermal_fixture()?, "example_pack", "1.0.0")?)?;
             let (server, client) = open(root.path(), installation.path()).await?;
             assert!(client.status.get().await?.status.unwrap().available);
             let entries = client.plugins.list().await?.entries;
             assert_eq!(entries.len(), 2);
-            let named = |identity: &str| entries.iter().find(|entry| entry.name == bundle::entry_name(identity)).unwrap();
+            let named = |identity: &str| entries.iter().find(|entry| entry.name == identity).unwrap();
             assert_eq!(named("example_pack").state, PluginState::Ready as i32);
-            let unavailable = named("com.example.testhub");
+            let unavailable = named("example_testhub");
             assert_eq!(unavailable.state, PluginState::Unavailable as i32);
             assert!(unavailable.failure.is_some());
             let health = client.evidence.health_events.list(Default::default()).await?;

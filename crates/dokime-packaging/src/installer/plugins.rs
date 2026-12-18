@@ -226,7 +226,7 @@ mod tests {
         let executable = root.path().join("example-pack");
         fs::write(&executable, b"executable fixture")?;
         let identity = Identity {
-            name: "example-pack".into(),
+            name: "example_pack".into(),
             version: "1.2.3".parse()?,
             description: String::new(),
             package: Default::default(),

@@ -67,6 +67,7 @@ pub fn development_input(path: &Path) -> Result<DevelopmentInput> {
 }
 
 pub fn create_project(project: &PluginProject, identity: Identity, description: Option<&[u8]>) -> Result<Vec<u8>> {
+    check_identifier(&identity.name)?;
     project.validate_inputs()?;
     project.check_compatibility(env!("CARGO_PKG_VERSION"))?;
     let (identity, resolved) = project.resolve(identity)?;
@@ -243,6 +244,7 @@ pub fn native_target() -> &'static str {
 }
 
 pub fn create(executable: &Path, assets: &[PathBuf], identity: Identity, description: Option<&[u8]>) -> Result<Vec<u8>> {
+    check_identifier(&identity.name)?;
     if native_target() == "unsupported" {
         return Err("Create Plugin Bundle: Select a Supported Native Target".into());
     }
@@ -292,19 +294,15 @@ pub fn inspect(path: &Path) -> Result<Value> {
     Ok(serde_json::to_value(bundle.manifest())?)
 }
 
-/// The Plugin Entry Name a Bundle Identity Runs As, So a Plugin Always Returns Under the Same Owner Name.
-///
-/// The entry name is the owner of every operation, stream and record the plugin publishes, so it is the identity
-/// itself, lowercased and with each character an owner segment cannot hold replaced by `_`.
-pub fn entry_name(identity: &str) -> String {
-    let name = identity
-        .chars()
-        .map(|character| match character.to_ascii_lowercase() {
-            lower @ ('a'..='z' | '0'..='9' | '_') => lower,
-            _ => '_',
-        })
-        .collect::<String>();
-    if name.starts_with(|character: char| character.is_ascii_lowercase()) { name } else { format!("plugin_{name}") }
+/// Check That a Plugin Identifier Can Name Its Entry, Which Owns Every Operation, Stream and Record the Plugin Publishes.
+pub fn check_identifier(identifier: &str) -> Result<()> {
+    if harmos_domain::identity::segment(identifier) {
+        return Ok(());
+    }
+    Err(format!(
+        "Plugin Identifier {identifier:?}: Start With a Lowercase Letter and Use Only Lowercase Letters, Digits and `_`, Such as `my_plugin`"
+    )
+    .into())
 }
 
 /// Read and Verify a Bundle Against the Current Product Compatibility Policy.
@@ -315,6 +313,7 @@ pub fn open(path: &Path) -> Result<Bundle> {
 /// Verify Bundle Bytes Against the Current Product Compatibility Policy.
 pub fn read(bytes: &[u8]) -> Result<Bundle> {
     let bundle = Bundle::inspect(bytes, Limits::default())?;
+    check_identifier(&bundle.manifest().identity.name)?;
     if let Some(metadata) = bundle.file("dokime.json") {
         let metadata: Value = serde_json::from_slice(metadata)?;
         let requirement = match metadata.get("requires_dokime") {
@@ -473,15 +472,12 @@ mod tests {
     }
 
     #[test]
-    fn entry_names_are_the_plugin_identity_as_an_owner_segment() {
-        for (identity, name) in [
-            ("hcl", "hcl"),
-            ("starter_project", "starter_project"),
-            ("com.example.testhub", "com_example_testhub"),
-            ("Class-Identifier", "class_identifier"),
-            ("2fa", "plugin_2fa"),
-        ] {
-            assert_eq!(super::entry_name(identity), name, "identity {identity:?}");
+    fn plugin_identifiers_are_owner_segments() {
+        for identifier in ["hcl", "starter_project", "probe2"] {
+            assert!(super::check_identifier(identifier).is_ok(), "identifier {identifier:?}");
+        }
+        for identifier in ["", "com.example.testhub", "class-identifier", "Example", "2fa", "_hidden"] {
+            assert!(super::check_identifier(identifier).is_err(), "identifier {identifier:?}");
         }
     }
 
@@ -552,7 +548,7 @@ mod tests {
         fs::create_dir(root.path().join("assets"))?;
         fs::write(root.path().join("assets/data.bin"), [11, 13])?;
         let identity = Identity {
-            name: "native-fixture".into(),
+            name: "native_fixture".into(),
             version: "1.0.0".parse()?,
             description: String::new(),
             package: Default::default(),
@@ -636,7 +632,7 @@ mod tests {
         fs::write(root.path().join("operator.pair"), b"private")?;
         let project = PluginProject::read(root.path())?;
         let identity = Identity {
-            name: "class-identifier".into(),
+            name: "class_identifier".into(),
             version: "1.0.0".parse()?,
             description: String::new(),
             package: Default::default(),
@@ -649,7 +645,7 @@ mod tests {
         for path in ["README.md", "dokime.toml", "entry.bin", "assets/icon.svg", "assets/nested/ignored.bin"] {
             assert!(bundle.file(path).is_some(), "{path}");
         }
-        assert_eq!(bundle.manifest().identity.name, "class-identifier");
+        assert_eq!(bundle.manifest().identity.name, "class_identifier");
         assert_eq!(bundle.manifest().identity.version.to_string(), "2.3.4");
         let metadata: Value = serde_json::from_slice(bundle.file("dokime.json").unwrap())?;
         assert_eq!(metadata["requires_dokime"], ">=0.1.0");

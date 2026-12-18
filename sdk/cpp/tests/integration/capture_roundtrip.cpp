@@ -62,7 +62,7 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
   // Connect to the Shared Example.
   PluginHost host(address);
   const auto description = host.describe();
-  check(description.id() == "example", "Wrong Plugin Connected");
+  check(description.id() == "starter_project", "Wrong Plugin Connected");
   Suites suites;
   RecordContracts contracts;
   for (const auto &section : description.declarations().sections()) {
@@ -71,7 +71,7 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
     if (section.type() == RecordContracts::descriptor()->full_name())
       check(contracts.ParseFromString(section.payload()), "Records Did Not Decode");
   }
-  check(contracts.records(0).metadata().identifier() == "example.confirmation", "Record Was Not Qualified");
+  check(contracts.records(0).metadata().identifier() == "starter_project.confirmation", "Record Was Not Qualified");
   check(contracts.records(0).message() == BoolValue::descriptor()->full_name(), "Plain Record Contract Was Lost");
   const auto &binding = suites.suites(0).templates(0);
   check(binding.metadata().identifier() == "example.capture.confirmation", "Explicit Template Identifier Changed");
@@ -111,14 +111,14 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
     }
     if (operation == "dokime.host.v1.evidence.Records/Append") {
       const auto request = harmos::plugin::decode<dokime::host::v1::evidence::RecordsAppendRequest>(bytes);
-      check(request.kind() == "example.confirmation" && request.execution() == "execution", "Record Declaration Was Not Resolved");
+      check(request.kind() == "starter_project.confirmation" && request.execution() == "execution", "Record Declaration Was Not Resolved");
       saved = request.payload();
       has_record = true;
       return dokime::host::v1::evidence::RecordsAppendResponse{}.SerializeAsString();
     }
     if (operation == "dokime.host.v1.evidence.Records/List") {
       const auto request = harmos::plugin::decode<dokime::host::v1::evidence::RecordsListRequest>(bytes);
-      check(request.record_type() == "example.confirmation" && request.step() == "example.capture.confirmation.confirm",
+      check(request.record_type() == "starter_project.confirmation" && request.step() == "example.capture.confirmation.confirm",
             "Query Declaration Was Not Resolved");
       dokime::host::v1::evidence::RecordsListResponse response;
       if (has_record)
@@ -131,7 +131,7 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
   // Freeze the Case and Run Both Operator Choices.
   Origin origin;
   *origin.mutable_plugin_run()->mutable_test_case() = test_case;
-  origin.mutable_plugin_run()->set_plugin("example");
+  origin.mutable_plugin_run()->set_plugin("starter_project");
   origin.mutable_plugin_run()->set_template_("example.capture.confirmation");
   origin.mutable_plugin_run()->set_digest(description.declarations().digest());
   *origin.mutable_plugin_run()->mutable_started_at() = description.started_at();
@@ -178,7 +178,7 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
   host.invoke<ExecutionsCleanupResponse>(binding.cleanup(), cleanup, "execution");
   host.stop();
   if (placement == "remote")
-    check(host.describe().id() == "example", "Remote Stop Exited the Plugin");
+    check(host.describe().id() == "starter_project", "Remote Stop Exited the Plugin");
 }
 
 int main(int argc, char **argv) {

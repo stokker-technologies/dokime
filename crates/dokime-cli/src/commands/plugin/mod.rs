@@ -229,7 +229,7 @@ launch = ["python", "-c", "from pathlib import Path; print(Path('payload.bin').r
         fs::write(root.join("payload.bin"), [2, 3, 5, 7])?;
         let project = PluginProject::read(&root)?;
         let identity = Identity {
-            name: "launch-fixture".into(),
+            name: "launch_fixture".into(),
             version: "1.0.0".parse()?,
             description: String::new(),
             package: Default::default(),
@@ -262,7 +262,7 @@ launch = ["python", "-c", "from pathlib import Path; print(Path('payload.bin').r
         // Bundle Only the Plugin's Sources
         let project = PluginProject::read(&root)?;
         let identity = Identity {
-            name: "launch-fixture".into(),
+            name: "launch_fixture".into(),
             version: "1.0.0".parse()?,
             description: String::new(),
             package: Default::default(),

@@ -287,7 +287,7 @@ impl Host {
                 seen.insert(path.clone());
                 let Some((identity, digest)) = self.read_bundle(folders, &path) else { continue };
                 let file = path.file_name().and_then(|file| file.to_str()).unwrap_or_default();
-                let name = bundle::entry_name(&identity);
+                let name = identity.clone();
                 let claim = claimed.get(file).filter(|_| origin.is_empty()).cloned();
                 for earlier in claim.into_iter().chain([hashed_entry_name(&identity)]) {
                     if earlier != name
@@ -353,8 +353,7 @@ impl Host {
                             .identity
                             .name
                             .clone();
-                        let stem = if bundle::entry_name(&identity) == name { file_stem(&identity) } else { file_stem(&name) };
-                        let file = format!("{stem}.{EXTENSION}");
+                        let file = format!("{}.{EXTENSION}", file_stem(&identity));
                         if let Some(previous) = entry.bundle.replace(file.clone())
                             && previous != file
                         {
@@ -380,7 +379,7 @@ impl Host {
                 }
                 // A Bundle Dropped Into the Folder Has No Saved Entry; Find It by the Name Its Identity Runs As.
                 for path in bundles(&self.plugins_folder())? {
-                    if bundle::open(&path).is_ok_and(|opened| bundle::entry_name(&opened.manifest().identity.name) == name) {
+                    if bundle::open(&path).is_ok_and(|opened| opened.manifest().identity.name == name) {
                         remove(&path)?;
                     }
                 }
@@ -464,7 +463,7 @@ pub(super) fn adopt(
                 };
                 if entry.origin == INSTALLATION_ORIGIN {
                     // The Installation Folder Still Ships This Bundle; Keep Only the Choices Made About It.
-                    saved.insert(bundle::entry_name(&identity), Saved { enabled, settings, ..Saved::default() });
+                    saved.insert(identity, Saved { enabled, settings, ..Saved::default() });
                     continue;
                 }
                 let file = format!("{}.{EXTENSION}", file_stem(&identity));
