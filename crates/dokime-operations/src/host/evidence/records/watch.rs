@@ -28,7 +28,6 @@ use crate::{
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsWatchRequest;
 use dokime_protocol::host::evidence::RecordsWatchResponse;
-use dokime_protocol::host::evidence::record_scope;
 
 /* === Constants === */
 
@@ -63,11 +62,9 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
         },
     });
     let mut selection = RecordsListRequest {
-        scope: request.scope,
         record_type: request.record_type,
         versions: request.versions,
         between: request.between,
-        step: request.step,
         selection: request.selection,
         page: request.page,
         ..Default::default()
@@ -102,11 +99,7 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
                         .selection
                         .as_ref()
                         .and_then(|selection| selection.scope.as_ref())
-                        .and_then(|scope| scope.execution_id.clone())
-                        .or_else(|| match selection.scope.as_ref().and_then(|scope| scope.kind.as_ref()) {
-                            Some(record_scope::Kind::Execution(id)) => Some(id.clone()),
-                            _ => None,
-                        });
+                        .and_then(|scope| scope.execution_id.clone());
                     if execution.as_deref().is_some_and(|id| {
                         context.host.store().metadata(id).is_ok_and(|cut| cut.state != dokime_storage::ExecutionState::Open)
                     }) {

@@ -138,7 +138,6 @@ pub fn equivalent(expected: &ExecutionSnapshot, actual: &ExecutionSnapshot) {
                 }
                 if entry.kind == "read:records" {
                     let mut value = RecordsListRequest::decode(entry.payload.as_slice()).unwrap();
-                    value.scope = None;
                     if let Some(scope) = value.selection.as_mut().and_then(|selection| selection.scope.as_mut()) {
                         scope.execution_id = None;
                     }

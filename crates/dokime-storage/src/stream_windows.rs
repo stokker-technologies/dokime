@@ -44,7 +44,8 @@ pub struct SampleWindow<'a> {
     /// Row Fields to Read; Empty Reads Every Field.
     pub fields: &'a [String],
 
-    pub after: &'a [(String, u64)],
+    /// The Execution Position Every Selected Stream Reads After.
+    pub after: u64,
     pub through: u64,
     pub start_ns: i64,
     pub end_ns: i64,

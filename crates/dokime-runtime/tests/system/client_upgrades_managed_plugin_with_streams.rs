@@ -28,7 +28,7 @@ use super::support;
 use super::support::bundles::{bundle, upload};
 use dokime::{EvidenceScope, MapValue};
 use dokime_client_internal::{Client, EvidenceSamplesListOptions};
-use dokime_protocol::host::evidence::SampleRow;
+use dokime_protocol::host::evidence::TelemetrySample;
 use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue, plugin_placement};
 
 /* === Constants === */
@@ -73,7 +73,7 @@ async fn run(client: &Client) -> Result<String, Box<dyn Error>> {
     Ok(execution)
 }
 
-async fn temperatures(client: &Client, execution: &str) -> Result<Vec<SampleRow>, Box<dyn Error>> {
+async fn temperatures(client: &Client, execution: &str) -> Result<Vec<TelemetrySample>, Box<dyn Error>> {
     let scope = EvidenceScope {
         execution_id: Some(execution.into()),
         ..Default::default()

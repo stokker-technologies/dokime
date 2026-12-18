@@ -60,7 +60,6 @@ pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<O
         sources: request.sources,
         signals: request.signals,
         between: request.between,
-        bucket: request.bucket,
         latest: request.latest,
         at: request.at,
         page: request.page,
@@ -80,7 +79,6 @@ pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<O
                 let token = page.next_page_token;
                 let frame = SamplesWatchResponse {
                     samples: page.samples,
-                    schema: page.schema,
                     resolved_at: cut.clone(),
                     opening,
                     resync_required: None,

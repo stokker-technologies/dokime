@@ -26,11 +26,11 @@ use tokio::time;
 use tonic::transport::Endpoint;
 
 // Local Imports
+use dokime::CapturedRecordSelection;
+use dokime::EvidenceScope;
 use dokime::Metadata;
-use dokime::RecordScope;
 use dokime::SecretWritable;
 use dokime::Value;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_client_internal::PluginsSecretsListOptions;
@@ -94,13 +94,15 @@ async fn read(client: &Client, plugin: &str, identifier: &str) -> Result<ReadRes
         .list_with(
             String::new(),
             EvidenceRecordsListOptions {
-                scope: Some(RecordScope {
-                    kind: Some(record_scope::Kind::Execution(cycle[0].clone())),
+                selection: Some(CapturedRecordSelection {
+                    scope: Some(EvidenceScope {
+                        execution_id: Some(cycle[0].clone()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
                 }),
                 versions: Some(Vec::new()),
                 between: Some(Default::default()),
-                step: Some(String::new()),
-                selection: Some(Default::default()),
                 ..Default::default()
             },
         )

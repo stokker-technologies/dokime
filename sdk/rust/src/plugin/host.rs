@@ -34,7 +34,6 @@ use dokime_protocol::host::evidence::LogsAppendResponse;
 use dokime_protocol::host::evidence::NoteWritable;
 use dokime_protocol::host::evidence::NotesCreateRequest;
 use dokime_protocol::host::evidence::NotesCreateResponse;
-use dokime_protocol::host::evidence::RecordScope;
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence::RecordsAppendResponse;
 use dokime_protocol::host::evidence::RecordsListRequest;
@@ -327,10 +326,8 @@ pub struct HostEvidenceLogsAppendOptions {
 }
 #[derive(Default)]
 pub struct HostEvidenceRecordsListOptions {
-    pub scope: Option<RecordScope>,
     pub versions: Option<Vec<u32>>,
     pub between: Option<Window>,
-    pub step: Option<String>,
     pub selection: Option<CapturedRecordSelection>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
@@ -725,11 +722,9 @@ impl HostEvidenceRecordsResource {
     }
     pub async fn list_with(&self, record_type: String, options: HostEvidenceRecordsListOptions) -> Result<RecordsListResponse> {
         let request = RecordsListRequest {
-            scope: options.scope,
             record_type,
             versions: options.versions.unwrap_or_default(),
             between: options.between,
-            step: options.step.unwrap_or_default(),
             selection: options.selection,
             latest: options.latest.unwrap_or_default(),
             at: options.at,

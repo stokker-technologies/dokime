@@ -28,11 +28,9 @@ from ._authoring import Record, Stream
 from ._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecord,
     CapturedRecordSelection,
-    RecordScope,
     RecordsListResponse,
 )
-from ._generated.proto.host.v1.evidence.samples_pb2 import BucketRequest, SamplesListResponse
-from ._generated.proto.host.v1.evidence.samples_pb2 import SampleRow as SampleRowMessage
+from ._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse, TelemetrySample
 from ._generated.proto.host.v1.executions_pb2 import EXECUTION_STATE_OPEN
 from ._generated.proto.model.v1.evidence_pb2 import EvidenceScope, Window
 from ._payloads import Payload, message_type, unpack
@@ -61,11 +59,9 @@ class RecordsReader(Protocol):
         record_type: str,
         versions: list[int],
         between: Window,
-        step: str,
         selection: CapturedRecordSelection,
         latest: bool,
         *,
-        scope: RecordScope | None = None,
         at: ReadCut | None = None,
         page: PageRequest | None = None,
     ) -> RecordsListResponse: ...
@@ -118,6 +114,9 @@ class RecordsQuery[T: Payload]:
 
         return cls(name, context.execution, context._host.evidence.records, decode, step=step)
 
+    def _selection(self) -> CapturedRecordSelection:
+        return CapturedRecordSelection(scope=EvidenceScope(execution_id=self._execution, step_id=self._step or None))
+
     async def _page(self, cursor: PageRequest) -> RecordsListResponse:
         if self._live is not None:
             await _prepare(self._live, self._name)
@@ -127,10 +126,8 @@ class RecordsQuery[T: Payload]:
                 self._name,
                 [],
                 Window(),
-                self._step,
-                CapturedRecordSelection(),
+                self._selection(),
                 False,
-                scope=RecordScope(execution=self._execution),
                 at=self._at,
                 page=cursor,
             ),
@@ -197,7 +194,7 @@ class RecordsQuery[T: Payload]:
         records = execution._client._transport.evidence.records
         frames = reopen(
             "evidence.records.watch",
-            lambda: records.watch(RecordScope(execution=self._execution), self._name, [], Window(), self._step, CapturedRecordSelection()),
+            lambda: records.watch(self._name, [], Window(), self._selection()),
             execution._client._reconnect_timeout,
             closed=partial(_closed, execution),
         )
@@ -248,7 +245,6 @@ class SamplesQuery[T: Payload]:
                 [],
                 [],
                 self._between,
-                BucketRequest(),
                 latest,
                 at=self._at,
                 page=cursor,
@@ -260,9 +256,8 @@ class SamplesQuery[T: Payload]:
             raise invalid("evidence.samples.list", "The Evidence Read Cut Changed")
         return reply
 
-    async def _decode(self, sample: SampleRowMessage, operation: str = "evidence.samples.list") -> SampleRow[T]:
-        raw = sample.raw
-        if sample.WhichOneof("kind") != "raw" or raw.stream != self._name or raw.scope.execution_id != self._execution.identifier:
+    async def _decode(self, raw: TelemetrySample, operation: str = "evidence.samples.list") -> SampleRow[T]:
+        if raw.stream != self._name or raw.scope.execution_id != self._execution.identifier:
             raise invalid(operation, "The Host Returned a Sample Outside the Selected Execution or Stream")
         values: dict[str, Scalar] = {}
         for name, value in raw.values.values.items():
@@ -318,7 +313,6 @@ class SamplesQuery[T: Payload]:
                 [],
                 [],
                 self._between,
-                BucketRequest(),
                 latest,
                 page=PageRequest(page_size=1) if latest else None,
             ),
@@ -329,8 +323,8 @@ class SamplesQuery[T: Payload]:
         try:
             async for frame in frames:
                 for sample in frame.samples:
-                    if sample.raw.sequence > after:
-                        after = sample.raw.sequence
+                    if sample.sequence > after:
+                        after = sample.sequence
                         yield await self._decode(sample, "evidence.samples.watch")
         finally:
             await frames.aclose()

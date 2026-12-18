@@ -33,7 +33,6 @@ use crate::{
 use dokime_protocol::host::evidence::CapturedRecord;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
-use dokime_protocol::host::evidence::record_scope;
 use dokime_protocol::host::{Field, FieldType, Schema};
 use dokime_protocol::model::{EvidenceScope, RecordContracts};
 use dokime_storage::{Evidence, EvidenceOwner, ExecutionCut, Store};
@@ -65,42 +64,11 @@ pub(crate) fn read_page(context: &Context, request: RecordsListRequest, after: O
     let selection = request.selection.clone().unwrap_or_default();
     crate::host::evidence::selection::validate(&selection)?;
     let mut scope = selection.scope.clone().unwrap_or_default();
-    if let Some(selected) = request.scope.as_ref().and_then(|scope| scope.kind.as_ref()) {
-        match selected {
-            record_scope::Kind::Execution(id) => {
-                if scope.execution_id.as_ref().is_some_and(|value| value != id) {
-                    return Err(Error::Invalid("List Records: Keep Both Scope Selections Consistent".into()));
-                }
-                scope.execution_id = Some(id.clone());
-            }
-            record_scope::Kind::Cycle(cycle) => {
-                if let Some(execution) = &cycle.execution_id {
-                    if scope.execution_id.as_ref().is_some_and(|value| value != execution) {
-                        return Err(Error::Invalid("List Records: Keep Both Execution Selections Consistent".into()));
-                    }
-                    scope.execution_id = Some(execution.clone());
-                }
-                if scope.cycle_id.as_ref().is_some_and(|value| value != &cycle.cycle_id) {
-                    return Err(Error::Invalid("List Records: Keep Both Cycle Selections Consistent".into()));
-                }
-                scope.cycle_id = Some(cycle.cycle_id.clone());
-            }
-        }
-    }
     if context.caller.is_some() {
-        if matches!(request.scope.as_ref().and_then(|scope| scope.kind.as_ref()), Some(record_scope::Kind::Cycle(_))) {
-            return Err(Error::Permission("List Records: Select the Calling Execution Instead of a Cycle".into()));
-        }
         let execution = context.resolve_execution(scope.execution_id.as_deref(), ID)?.to_owned();
         scope.execution_id = Some(execution);
     } else if scope.execution_id.is_none() && scope.cycle_id.is_none() {
         return Err(Error::Invalid("List Records: Select an Execution or Cycle".into()));
-    }
-    if !request.step.is_empty() {
-        if scope.step_id.as_ref().is_some_and(|step| step != &request.step) {
-            return Err(Error::Invalid("List Records: Keep Both Step Selections Consistent".into()));
-        }
-        scope.step_id = Some(request.step.clone());
     }
     if let Some(id) = &scope.execution_id {
         let cut = context.host.store().metadata(id)?;
