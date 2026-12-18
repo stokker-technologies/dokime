@@ -125,7 +125,12 @@ mod tests {
         }
         let confirmed = Criterion {
             id: "confirmed".into(),
-            ..Criterion::new("Confirmed", async |ctx: &Context| ctx.records(&ConfirmationTestTemplate::confirmation()).last().await)
+            ..Criterion::new("Confirmed", async |ctx: &Context| {
+                let reading = reading();
+                let readings = ctx.records(&reading).step(read);
+                let kept = readings.last().await? == 7 && readings.rows().await?.len() == 1;
+                Ok(kept && ctx.records(&ConfirmationTestTemplate::confirmation()).last().await?)
+            })
         };
         let template = Template {
             records: vec![ConfirmationTestTemplate::confirmation().into()],
@@ -145,7 +150,7 @@ mod tests {
             ..Plugin::of::<ExamplePlugin>("0.1.0")
         };
         let report = Harness::new(plugin, "example.renamed.confirmation").run().await?;
-        assert!(report.passed());
+        assert!(report.passed(), "{report:?}");
         assert_eq!(report.records::<bool>("example.renamed.confirmation.confirmation")?, [true]);
         assert_eq!(report.records::<i64>("example.read")?, [7]);
         Ok(())
