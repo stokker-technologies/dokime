@@ -281,7 +281,7 @@ async function reportsAndHistory() {
   await until("Saved Execution Reopens", async () => (await desktop.text()).includes("Passed"));
 }
 
-async function cancellation() {
+async function stopping() {
   const suite = await call(desktop, "Suites", "Get", { name: "thermal.thermal" }).then((reply) => reply.value);
   const plan = await call(desktop, "Cases", "Create", {
     requestId: crypto.randomUUID(),
@@ -296,15 +296,15 @@ async function cancellation() {
   const executionId = (await call(desktop, "Executions", "List", { parent: pending.cycleId })).executions[0].summary.executionId;
   await desktop.goto(`/cycles/${pending.cycleId}?executionId=${executionId}`, { reload: true });
   await until(
-    "Cancellation Prompt",
+    "Stop Prompt",
     async () => (await call(desktop, "Prompts", "List", { pendingOnly: true, executionId })).prompts.length,
   );
-  await call(desktop, "Executions", "Cancel", { requestId: crypto.randomUUID(), name: executionId });
-  const detail = await until("Cancelled Execution Sealed", async () => {
+  await call(desktop, "Executions", "Stop", { requestId: crypto.randomUUID(), name: executionId });
+  const detail = await until("Stopped Execution Sealed", async () => {
     const current = await call(desktop, "Executions", "Get", { name: executionId }).then((reply) => reply.execution);
     return current.summary.state === "EXECUTION_STATE_SEALED" ? current : null;
   });
-  assert.equal(detail.outcome.notEvaluated.termination, "TERMINATION_CANCELLED");
+  assert.equal(detail.outcome.notEvaluated.termination, "TERMINATION_STOPPED");
   await until("WebView Shows Stopped Execution", async () => (await desktop.text()).includes("Stopped"));
 }
 
@@ -487,7 +487,7 @@ try {
       await story("Exact Bench Statistics", exactBench);
       await story("Documents Reports and History", reportsAndHistory);
       await story("Cycle Seal and Retained Downloads", cycleSeal);
-      await story("Execution Cancellation", cancellation);
+      await story("Execution Stop", stopping);
     }
     if (["configuration", "remote", "execution"].includes(options.workflow))
       await story("Settings Plugins Secrets and Diagnostics", settings);
