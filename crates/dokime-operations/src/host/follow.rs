@@ -45,8 +45,6 @@ pub(crate) enum Wakes {
     Runtime,
     /// Lifecycle Changes and Committed Evidence.
     Evidence,
-    /// Lifecycle Changes, Committed Evidence and Saved Samples.
-    Samples,
 }
 
 /* === Traits === */
@@ -80,7 +78,6 @@ pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> R
         let mut storage = match F::WAKES {
             Wakes::Runtime => None,
             Wakes::Evidence => Some(context.host.store().subscribe_evidence()),
-            Wakes::Samples => Some(context.host.store().subscribe()),
         };
         let mut runtime = context.host.changes();
         let first = followed.read(context).await?;

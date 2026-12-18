@@ -16,6 +16,7 @@ import { type Query, type QueryClient, replaceEqualDeep } from "@tanstack/svelte
 /* === Local Imports === */
 
 import { createRuntimeProjectionRefreshCoordinator, type RuntimeProjectionRefreshCoordinator } from "@/app/live/runtime-refresh";
+
 import type { ConnectedSession } from "@/app/native-session/session";
 import { mapNativeDocument } from "@/lib/api/native-documents";
 import {
@@ -26,8 +27,13 @@ import {
   type RecordTail,
 } from "@/lib/api/native-evidence";
 import type { DocumentViewCard, DocumentViewPayload } from "@/lib/types";
-import type { NativeDocumentCapture } from "../../lib/api/native-document-session";
-import { isHostReopen } from "../../lib/rpc/errors";
+import {
+  followNativeDocument,
+  type NativeDocumentCapture,
+  type NativeDocumentRequest,
+  type NativeDocumentSession,
+} from "../../lib/api/native-document-session";
+import { isClientCancellation, isHostReopen } from "../../lib/rpc/errors";
 import { mergeDocumentProgress } from "@/features/cycle/document-query-model";
 import { workflowQueryKeys } from "./workflow-query-keys";
 
@@ -78,32 +84,12 @@ export async function invalidateRuntimeProjectionQueries(queryClient: QueryClien
   ]);
 }
 
-/**
- * Refresh structure and card queries independently. Active card requests keep
- * their cut while completed cards can refresh at the latest durable cut.
- */
-export async function invalidateRuntimeDocuments(queryClient: QueryClient) {
-  const queries = queryClient.getQueryCache().findAll({ queryKey: [...workflowQueryKeys.all, "documents"] });
-  for (const cards of [false, true]) {
-    await Promise.all(
-      queries
-        .filter((query) => (query.queryKey.at(-3) === "cards") === cards)
-        .map((query) => {
-          let refresh = documentRefreshes.get(query);
-          if (!refresh) {
-            refresh = createRuntimeProjectionRefreshCoordinator(() =>
-              queryClient.invalidateQueries({ predicate: (candidate) => candidate === query }, { cancelRefetch: false }),
-            );
-            documentRefreshes.set(query, refresh);
-          }
-          return refresh.request({ ensureTrailing: query.isActive() && query.state.fetchStatus === "fetching" });
-        }),
-    );
-  }
-}
-
+/** Re-read open documents after a change no document watch follows, such as an artifact upload. */
 export async function invalidateWorkflowDocuments(queryClient: QueryClient) {
-  await Promise.all([invalidateRuntimeDocuments(queryClient), queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() })]);
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: [...workflowQueryKeys.all, "documents"] }, { cancelRefetch: false }),
+    queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() }),
+  ]);
 }
 
 export function nativeEpoch(session: ConnectedSession): string {
@@ -119,8 +105,6 @@ export function nativeDocumentSession(session: ConnectedSession) {
 }
 
 /* === Captured Documents === */
-
-const documentRefreshes = new WeakMap<Query, RuntimeProjectionRefreshCoordinator>();
 
 export function selectDocument(document: RootDocument): DocumentViewPayload {
   return document.mapped;
@@ -145,6 +129,84 @@ export async function capturedDocument(
     return held;
   }
   return { completed, current: completed, mapped: replaceEqualDeep(progress, mapNativeDocument(completed)) };
+}
+
+const cardRefreshes = new WeakMap<Query, RuntimeProjectionRefreshCoordinator>();
+
+/** The Most Often a Live Document Re-Reads Its Cards. */
+const GUI_DOCUMENT_REFRESH_MS = 5_000;
+
+/**
+ * Keep a document's structure query current from the host's document watch
+ * while it is held, and re-read its card queries with each new pass, at most
+ * once per refresh interval. Returns the release, which cancels the watch.
+ */
+export function holdDocumentWatch(
+  queryClient: QueryClient,
+  session: NativeDocumentSession,
+  request: NativeDocumentRequest,
+  rootKey: readonly unknown[],
+  cardKey: readonly unknown[],
+): () => void {
+  const controller = new AbortController();
+  let latest: NativeDocumentCapture | undefined;
+  let applied = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const owner = JSON.stringify(cardKey);
+  const publish = () => {
+    timer = undefined;
+    const document = latest;
+    if (!document || controller.signal.aborted) return;
+    latest = undefined;
+    applied = Date.now();
+    const held = queryClient.getQueryData<RootDocument>(rootKey);
+    queryClient.setQueryData<RootDocument>(rootKey, {
+      completed: document,
+      current: document,
+      mapped: replaceEqualDeep(held?.mapped, mapNativeDocument(document)),
+    });
+    // A Card Still Reading Keeps Its Request and Reads Again Once It Ends, So a Slow Card Never Blocks the Rest.
+    const cards = queryClient.getQueryCache().findAll({
+      predicate: (query) =>
+        JSON.stringify(query.queryKey.slice(0, cardKey.length)) === owner && query.queryKey[cardKey.length + 2] === "cards",
+    });
+    for (const query of cards) {
+      let refresh = cardRefreshes.get(query);
+      if (!refresh) {
+        refresh = createRuntimeProjectionRefreshCoordinator(() =>
+          queryClient.invalidateQueries({ predicate: (candidate) => candidate === query }, { cancelRefetch: false }),
+        );
+        cardRefreshes.set(query, refresh);
+      }
+      void refresh.request({ ensureTrailing: query.isActive() && query.state.fetchStatus === "fetching" });
+    }
+  };
+  const watch = async () => {
+    while (!controller.signal.aborted && session.isCurrent()) {
+      try {
+        await followNativeDocument(
+          session,
+          request,
+          (document) => {
+            latest = document;
+            timer ??= setTimeout(publish, Math.max(0, applied + GUI_DOCUMENT_REFRESH_MS - Date.now()));
+          },
+          controller.signal,
+          queryClient.getQueryData<RootDocument>(rootKey)?.completed,
+        );
+        return;
+      } catch (error) {
+        if (controller.signal.aborted || isClientCancellation(error)) return;
+        // A host deadline reopens the watch at once; any other end retries after a pause.
+        if (!isHostReopen(error)) await new Promise((resolve) => setTimeout(resolve, GUI_RECONNECT_MS));
+      }
+    }
+  };
+  void watch();
+  return () => {
+    controller.abort();
+    if (timer !== undefined) clearTimeout(timer);
+  };
 }
 
 /* === Record Tails === */

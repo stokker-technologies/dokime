@@ -29,6 +29,7 @@ use crate::Result;
 use crate::host::backend::overview::get;
 use crate::host::{Context, Output};
 use dokime_protocol::host::backend::{OverviewWatchRequest, OverviewWatchResponse, RuntimeShellSnapshot};
+use harmos_protocol::model::ReadCut;
 
 /* === Constants === */
 
@@ -109,8 +110,19 @@ pub async fn handle(context: &Context, request: OverviewWatchRequest) -> Result<
                             ..overview
                         })
                     };
-                    // Frames Are Never Held, So a Long Watch Never Evicts Paged Reads.
-                    (overview, cut, _) = match get::resolve(&context, None, current).await {
+                    // Frames Are Never Held, So They Carry Only Their Position: Hashing a View Nobody Can Read Back Is Waste.
+                    let current = async {
+                        let position = context.host.store().evidence_position(None)?;
+                        let overview = current.await?;
+                        Ok::<_, crate::Error>((
+                            overview,
+                            ReadCut {
+                                positions: vec![position],
+                                revisions: Vec::new(),
+                            },
+                        ))
+                    };
+                    (overview, cut) = match current.await {
                         Ok(frame) => frame,
                         Err(error) => {
                             tracing::warn!(error = %error, "Publish Runtime Overview: Resynchronize the Watch After Its Snapshot Failed");
