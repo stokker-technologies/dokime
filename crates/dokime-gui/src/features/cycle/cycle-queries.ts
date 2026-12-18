@@ -42,7 +42,6 @@ import {
   stopNativeTestExecution,
   updateNativeTestCyclePolicy,
 } from "@/lib/api/native-execution";
-import { fetchNativeRuntimeShell } from "@/lib/api/native-observation";
 import { fetchNativeAnsweredPrompts, fetchNativePendingPrompts } from "@/lib/api/native-prompts";
 import { downloadNativeReport } from "@/lib/api/native-reports";
 import { reportFilename } from "@/features/cycle/cycle-workspace-model";
@@ -68,14 +67,6 @@ export function executionDetailQueryOptions(identity: SessionIdentity, execution
     queryFn: () => fetchNativeTestExecutionDetail(identity, executionId ?? ""),
     queryKey: [...workflowQueryKeys.executionDetail(executionId), identity.generation],
     staleTime: Number.POSITIVE_INFINITY,
-  };
-}
-
-/** The live runtime as this cycle sees it, never another cycle's. */
-export function cycleRuntimeQueryOptions(identity: SessionIdentity, cycleId: string) {
-  return {
-    queryFn: () => fetchNativeRuntimeShell(identity, cycleId),
-    queryKey: [...workflowQueryKeys.runtimeShell(), cycleId, identity.generation],
   };
 }
 

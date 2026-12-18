@@ -12,8 +12,6 @@ import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "../rpc/canonical";
 import type { JsonObject } from "../types";
 
-import type { TelemetryContractSpec } from "./telemetry";
-
 /* === Record / notification / prompt / contract types === */
 
 export type Severity = "debug" | "info" | "warning" | "error";
@@ -51,8 +49,6 @@ export type RecordDisplay = {
   tone: RecordTone;
 };
 
-export type ContractValidationMode = "strict" | "prototype";
-
 export type ContractValueType = "number" | "integer" | "string" | "boolean" | "datetime" | "object" | "array";
 
 export type HubRecord = {
@@ -83,21 +79,6 @@ export type ContractFieldSpec = {
   choices: string[];
   default?: unknown;
   format?: Wire<ValueFormat> | null;
-};
-
-export type RecordTypeSpec = {
-  record_type: string;
-  schema_version: number;
-  template_id?: string | null;
-  owner?: string | null;
-  description?: string | null;
-  default_level: Severity;
-  fields: ContractFieldSpec[];
-  details_schema?: JsonObject | null;
-  examples: JsonObject[];
-  display: RecordDisplay;
-  validation_mode?: ContractValidationMode | null;
-  allow_extra_fields: boolean;
 };
 
 export type PromptValidation = {
@@ -181,26 +162,4 @@ export type PromptRequest = {
   answered_at?: string | null;
   created_at: string;
   scope?: Wire<EvidenceScope> | null;
-};
-
-export type PromptTypeSpec = {
-  prompt_type: string;
-  template_id?: string | null;
-  owner?: string | null;
-  kind: PromptRequest["kind"];
-  description?: string | null;
-  fields: PromptField[];
-  actions: PromptRequest["actions"];
-  response_schema?: JsonObject | null;
-  examples: JsonObject[];
-  validation_mode?: ContractValidationMode | null;
-};
-
-export type ContractRegistrySnapshot = {
-  session_id: string;
-  revision: number;
-  records: RecordTypeSpec[];
-  telemetry: TelemetryContractSpec[];
-  prompts: PromptTypeSpec[];
-  generated_at: string;
 };

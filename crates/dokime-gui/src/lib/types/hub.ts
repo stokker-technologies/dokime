@@ -11,13 +11,10 @@ import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "../rpc/canonical";
 import type { JsonObject } from "../types";
 import type { ArtifactLifecycle } from "./content";
-import type { DocumentViewPayload } from "./document";
-import type { ContractRegistrySnapshot, HubRecord, PromptRequest, Severity } from "./records";
-import type { TelemetryStream } from "./telemetry";
+import type { Severity } from "./records";
 
 /* === Hub / runtime / artifact / traceability types ===
-   Hub snapshot+live state, run/command status, diagnostics, and the
-   artifact/evidence/traceability cluster. */
+   Command status, notes, and the artifact/evidence/traceability cluster. */
 
 export type Metadata = {
   uuid?: string | null;
@@ -27,28 +24,6 @@ export type Metadata = {
   label: string;
   description?: string | null;
   tags?: string[];
-};
-
-export type RunStatus =
-  "idle" | "running" | "waiting_for_prompt" | "finalizing" | "paused" | "stopping" | "completed" | "failed" | "stopped" | "disconnected";
-
-export type ExecutionOutcome = "completed" | "failed" | "interrupted" | "stopped" | "unknown";
-
-export type RunMetadata = {
-  session_id: string;
-  title: string;
-  template_id?: string | null;
-  template_slug: string;
-  label?: string | null;
-  metadata: JsonObject;
-  status: RunStatus;
-  started_at: string | null;
-  finished_at?: string | null;
-  updated_at: string;
-  run_dir?: string | null;
-  local_url?: string | null;
-  lan_url?: string | null;
-  rerun_command?: string[] | null;
 };
 
 export type OperatorNote = {
@@ -61,15 +36,6 @@ export type OperatorNote = {
   related_record_id?: string | null;
   related_sample_id?: string | null;
   related_artifact_id?: string | null;
-  scope?: Wire<EvidenceScope> | null;
-};
-
-export type ExecutionResultSummary = {
-  outcome: ExecutionOutcome;
-  headline?: string | null;
-  warnings: string[];
-  evidence: JsonObject[];
-  updated_at: string;
   scope?: Wire<EvidenceScope> | null;
 };
 
@@ -133,52 +99,6 @@ export type ExecutionFact = {
 export type MetricPresentation = "value" | "progress" | "badge";
 
 export type MetricState = "ok" | "warning" | "critical" | "muted";
-
-export type HubSnapshot = {
-  run: RunMetadata;
-  session_id: string;
-  title: string;
-  revision: number;
-  records: HubRecord[];
-  telemetry: Record<string, TelemetryStream>;
-  pending_prompts: PromptRequest[];
-  notes: OperatorNote[];
-  result_summary?: ExecutionResultSummary | null;
-  traceability?: TraceabilitySnapshot | null;
-  artifacts: ArtifactRecord[];
-  installed_plugins?: InstalledPluginReadiness[];
-  contracts?: ContractRegistrySnapshot | null;
-  document?: DocumentViewPayload | null;
-  updated_at: string;
-};
-
-export type InstalledPluginReadiness = {
-  artifact_id: string;
-  runtime: "native" | "wasm" | string;
-  status: "pending" | "provisioning" | "ready" | "failed" | string;
-  ready: boolean;
-  cache_hit: boolean;
-  domain_registrations: number;
-  last_error?: string | null;
-};
-
-export type HubRevisionSet = {
-  run: number;
-  prompts: number;
-  cycles: number;
-  document: number;
-  records: number;
-  artifacts: number;
-  notes: number;
-  result_summary: number;
-  traceability: number;
-  contracts: number;
-  telemetry: Record<string, number>;
-};
-
-export type HubLiveState = Omit<HubSnapshot, "contracts" | "document"> & {
-  revisions: HubRevisionSet;
-};
 
 export type CommandStatus = "queued" | "running" | "applied" | "failed" | "rejected";
 

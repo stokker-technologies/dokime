@@ -55,7 +55,6 @@ export type CardRead = { document: NativeDocumentCapture; card: DocumentViewCard
 
 export async function invalidateWorkflowResourceQueries(queryClient: QueryClient) {
   await Promise.all([
-    queryClient.invalidateQueries({ queryKey: workflowQueryKeys.runtimeShell() }),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.cycleDetails() }),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.executionDetails() }),
     queryClient.invalidateQueries({ queryKey: workflowQueryKeys.prompts() }),

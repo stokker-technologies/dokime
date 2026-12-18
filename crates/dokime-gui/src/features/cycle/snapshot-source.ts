@@ -11,10 +11,10 @@
 
 /* === Local Imports === */
 
+import type { ResultStatus } from "@generated/host/model";
 import type {
   ArtifactRecord,
   DocumentViewPayload,
-  HubLiveState,
   HubRecord,
   OperatorNote,
   TestCyclePlan,
@@ -35,7 +35,8 @@ export type CycleSnapshotSource = {
   generatedAt: string | null;
   plan: TestCyclePlan | null;
   executions: TestExecution[];
-  runtimeShell: HubLiveState | null;
+  /** The cycle's own verdict, or null before one is reached. */
+  result: ResultStatus | null;
   records: HubRecord[];
   notes: OperatorNote[];
   artifacts: ArtifactRecord[];

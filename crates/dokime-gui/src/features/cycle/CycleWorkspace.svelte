@@ -30,13 +30,7 @@
   import { storeState } from "../../stores/store-state";
   import ControlCard from "./ControlCard.svelte";
   import { cycleControlState, inputNeededLabel, rerunNoticeLines } from "./control-model";
-  import {
-    createCycleCommands,
-    cycleDetailQueryOptions,
-    cycleLabelQueryOptions,
-    cyclePromptQueryOptions,
-    cycleRuntimeQueryOptions,
-  } from "./cycle-queries";
+  import { createCycleCommands, cycleDetailQueryOptions, cycleLabelQueryOptions, cyclePromptQueryOptions } from "./cycle-queries";
   import {
     archiveRefusal,
     buildCycleCases,
@@ -82,7 +76,6 @@
   const session = () => context.session;
   const client = () => session().queryClient;
   const detail = createQuery(() => cycleDetailQueryOptions(session().identity, cycleId), client);
-  const runtime = createQuery(() => cycleRuntimeQueryOptions(session().identity, cycleId), client);
   const pendingPrompts = createQuery(() => cyclePromptQueryOptions(session().identity, cycleId), client);
   const commands = createCycleCommands(session, () => cycleId);
   const follow = storeState(selectionStore, (state) => state.followActive);

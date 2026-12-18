@@ -47,7 +47,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
   const refreshCoordinator = createRuntimeProjectionRefreshCoordinator(async () => {
     await Promise.all([
       invalidateRuntimeProjectionQueries(queryClient),
-      queryClient.invalidateQueries({ queryKey: workflowQueryKeys.runtimeShell() }, { cancelRefetch: false }),
       // Artifacts Are Created and Closed With a Runtime Change; Growing Bytes Are Followed per Artifact.
       queryClient.invalidateQueries({ queryKey: workflowQueryKeys.artifacts() }, { cancelRefetch: false }),
       queryClient.invalidateQueries({ queryKey: cyclesHomeQueryKeys.all }, { cancelRefetch: false }),

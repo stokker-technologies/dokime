@@ -26,7 +26,6 @@ import { mapNativeExecution } from "@/lib/api/native-execution-projection";
 import { mapNativeCyclePlan } from "@/lib/api/native-planning-projection";
 import { mapNativePlotEnvelope } from "@/lib/api/native-plot-projection";
 import { type CapturedRecord, decodeFrozenRecords } from "@/lib/api/native-record-projection";
-import { mapRuntimeShell } from "@/lib/api/native-runtime-projection";
 import { mapNativeTraceability } from "@/lib/api/native-traceability-projection";
 import { timestampIso } from "@/lib/api/native-values";
 import { frozenRegistry } from "@/lib/host/schema-registry";
@@ -36,6 +35,7 @@ import type { ArtifactRecord, DocumentViewPayload } from "@/lib/types";
 import { frozenPlotState, type LivePlotStates } from "@/plots/live-frames";
 import {
   ReportCaptureSchema,
+  ResultStatus,
   type DocumentsGetResponse,
   type FileReference,
   type PlotEnvelope,
@@ -66,9 +66,8 @@ export async function materializeReport(capture: ReportCapture) {
 }
 
 export function reportOutcome(source: CycleSnapshotSource): { label: string; variant: "success" | "destructive" | "secondary" } {
-  const outcome = source.runtimeShell?.result_summary?.outcome;
-  if (outcome === "completed") return { label: "Passed", variant: "success" };
-  if (outcome === "failed") return { label: "Failed", variant: "destructive" };
+  if (source.result === ResultStatus.PASSED) return { label: "Passed", variant: "success" };
+  if (source.result === ResultStatus.FAILED) return { label: "Failed", variant: "destructive" };
   return { label: "Not Evaluated", variant: "secondary" };
 }
 
@@ -153,13 +152,11 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     "Open Report Traceability",
   );
   const notes = capture.notes.flatMap((reply) => reply.notes).map(mapNativeNote);
-  const overview = required(capture.overview?.overview, "Open Report Overview");
-  const runtimeShell = mapRuntimeShell([{ ...overview, cycleSummaries: [cycle] }], cycle.cycleId);
   return {
     generatedAt: timestampIso(metadata.generatedAt),
     plan,
     executions,
-    runtimeShell: { ...runtimeShell, records, notes, artifacts },
+    result: cycle.result?.status ?? null,
     records,
     notes,
     artifacts,
