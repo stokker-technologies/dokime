@@ -208,8 +208,6 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import (
     ExecutionMode,
     ExecutionOrder,
     ExecutionParameterSet,
-    ExecutionsCancelRequest,
-    ExecutionsCancelResponse,
     ExecutionsCreateRequest,
     ExecutionsCreateResponse,
     ExecutionsDeleteRequest,
@@ -2680,28 +2678,6 @@ class ExecutionsResource:
             timeout=timeout,
             credentials=credentials,
             action="executions.stop",
-        )
-        return response
-
-    async def cancel(
-        self,
-        name: str,
-        *,
-        request_id: str | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> ExecutionsCancelResponse:
-        request = ExecutionsCancelRequest(name=name, request_id=request_id if request_id is not None else str(uuid4()))
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.Executions/Cancel",
-            request,
-            ExecutionsCancelResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="executions.cancel",
         )
         return response
 

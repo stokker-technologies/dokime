@@ -321,24 +321,6 @@ class ExecutionsStopResponse(_message.Message, metaclass=GeneratedProtocolMessag
     def __init__(self, execution: _Optional[_Union[ExecutionDetail, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
 
 @final
-class ExecutionsCancelRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    NAME_FIELD_NUMBER: _ClassVar[int]
-    REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
-    name: str
-    request_id: str
-    def __init__(self, name: _Optional[str] = ..., request_id: _Optional[str] = ...) -> None: ...
-
-@final
-class ExecutionsCancelResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    EXECUTION_FIELD_NUMBER: _ClassVar[int]
-    RECEIPT_FIELD_NUMBER: _ClassVar[int]
-    execution: ExecutionDetail
-    receipt: _receipt_pb2.Receipt
-    def __init__(self, execution: _Optional[_Union[ExecutionDetail, _Mapping]] = ..., receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
-
-@final
 class ExecutionsSealRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     NAME_FIELD_NUMBER: _ClassVar[int]
@@ -476,7 +458,7 @@ class ExecutionControls(_message.Message, metaclass=GeneratedProtocolMessageType
     CAN_STOP_FIELD_NUMBER: _ClassVar[int]
     MODE_FIELD_NUMBER: _ClassVar[int]
     CAN_START_FIELD_NUMBER: _ClassVar[int]
-    CAN_CANCEL_FIELD_NUMBER: _ClassVar[int]
+    RUNNING_FIELD_NUMBER: _ClassVar[int]
     CAN_INSPECT_FIELD_NUMBER: _ClassVar[int]
     CAN_EXPORT_FIELD_NUMBER: _ClassVar[int]
     request_id: str
@@ -487,10 +469,10 @@ class ExecutionControls(_message.Message, metaclass=GeneratedProtocolMessageType
     can_stop: bool
     mode: ExecutionMode
     can_start: bool
-    can_cancel: bool
+    running: bool
     can_inspect: bool
     can_export: bool
-    def __init__(self, request_id: _Optional[str] = ..., paused: _Optional[bool] = ..., stop_requested: _Optional[bool] = ..., can_pause: _Optional[bool] = ..., can_resume: _Optional[bool] = ..., can_stop: _Optional[bool] = ..., mode: _Optional[_Union[ExecutionMode, str]] = ..., can_start: _Optional[bool] = ..., can_cancel: _Optional[bool] = ..., can_inspect: _Optional[bool] = ..., can_export: _Optional[bool] = ...) -> None: ...
+    def __init__(self, request_id: _Optional[str] = ..., paused: _Optional[bool] = ..., stop_requested: _Optional[bool] = ..., can_pause: _Optional[bool] = ..., can_resume: _Optional[bool] = ..., can_stop: _Optional[bool] = ..., mode: _Optional[_Union[ExecutionMode, str]] = ..., can_start: _Optional[bool] = ..., running: _Optional[bool] = ..., can_inspect: _Optional[bool] = ..., can_export: _Optional[bool] = ...) -> None: ...
 
 @final
 class ExecutionOutcomeCounts(_message.Message, metaclass=GeneratedProtocolMessageType):

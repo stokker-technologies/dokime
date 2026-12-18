@@ -575,7 +575,6 @@ using ::dokime::detail::payloads::client::ExecutionOrderKey;
 using ::dokime::detail::payloads::client::ExecutionOutcome;
 using ::dokime::detail::payloads::client::ExecutionOutcomeCounts;
 using ::dokime::detail::payloads::client::ExecutionParameterSet;
-using ::dokime::detail::payloads::client::ExecutionsCancelResponse;
 using ::dokime::detail::payloads::client::ExecutionsCreateResponse;
 using ::dokime::detail::payloads::client::ExecutionsDeleteResponse;
 using ::dokime::detail::payloads::client::ExecutionSelection;

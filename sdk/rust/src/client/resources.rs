@@ -49,8 +49,6 @@ use dokime_protocol::host::ExecutionOrder;
 use dokime_protocol::host::ExecutionParameterSet;
 use dokime_protocol::host::ExecutionSelection;
 use dokime_protocol::host::ExecutionWritable;
-use dokime_protocol::host::ExecutionsCancelRequest;
-use dokime_protocol::host::ExecutionsCancelResponse;
 use dokime_protocol::host::ExecutionsCreateRequest;
 use dokime_protocol::host::ExecutionsCreateResponse;
 use dokime_protocol::host::ExecutionsDeleteRequest;
@@ -687,22 +685,6 @@ pub struct ExecutionsStopOptions {
     pub context: CallOptions,
 }
 impl Clone for ExecutionsStopOptions {
-    fn clone(&self) -> Self {
-        Self {
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ExecutionsCancelOptions {
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for ExecutionsCancelOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
@@ -3995,32 +3977,6 @@ impl Executions {
             )
             .await
             .map_err(|error| action_error("executions.stop", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn cancel(&self, name: impl Into<String>) -> Result<ExecutionsCancelResponse, tonic::Status> {
-        self.cancel_with(name, ExecutionsCancelOptions::default()).await
-    }
-    pub async fn cancel_with(
-        &self, name: impl Into<String>, options: ExecutionsCancelOptions,
-    ) -> Result<ExecutionsCancelResponse, tonic::Status> {
-        let value = ExecutionsCancelRequest {
-            name: name.into(),
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ExecutionsCancelRequest, ExecutionsCancelResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.Executions/Cancel"),
-                request,
-                ExecutionsCancelResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("executions.cancel", error))?;
         let response = response.into_inner();
         Ok(response)
     }

@@ -272,15 +272,6 @@ namespace dokime::host {
 using ::dokime::host::v1::Executions;
 }
 namespace dokime::host {
-using ::dokime::host::v1::ExecutionsCancelRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::ExecutionsCancelResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Executions;
-}
-namespace dokime::host {
 using ::dokime::host::v1::ExecutionsSealRequest;
 }
 namespace dokime::host {
