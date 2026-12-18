@@ -207,7 +207,18 @@ export type DocumentViewSectionNode = {
   children: DocumentViewNode[];
 };
 
-export type DocumentViewNode = DocumentViewSectionNode | DocumentViewCardPlacement;
+/** A borderless grid inside a section: its children fill columns of relative widths, then wrap. */
+export type DocumentViewGridNode = {
+  type: "grid";
+  node_id: string;
+  /** Relative column widths; empty stacks the children in one column. */
+  widths: number[];
+  /** The grid's own span in its section or parent grid. */
+  layout: DocumentCardLayout;
+  children: DocumentViewNode[];
+};
+
+export type DocumentViewNode = DocumentViewSectionNode | DocumentViewCardPlacement | DocumentViewGridNode;
 
 export type DocumentViewLayout = {
   nodes: DocumentViewNode[];

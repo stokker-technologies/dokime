@@ -85,6 +85,24 @@ inline std::string label(const DataExpression &value) {
   return "Value";
 }
 
+/// Records a card's spans; a card declaring neither fills its row.
+inline void place(Card &card, const std::optional<std::uint32_t> &columns, const std::optional<std::uint32_t> &rows) {
+  if (!columns && !rows)
+    return;
+  card.mutable_layout()->set_columns(columns.value_or(0));
+  card.mutable_layout()->set_rows(rows.value_or(0));
+}
+
+/// Calls `visit` with every card in `cards`, looking through layouts, depth first.
+template <class Cards, class Visit> void for_each_leaf(const Cards &cards, const Visit &visit) {
+  for (const auto &card : cards) {
+    if (card.has_arrangement())
+      for_each_leaf(card.arrangement().cards(), visit);
+    else
+      visit(card);
+  }
+}
+
 /// Warns about a card whose identity an earlier card already claims, naming both cards' sections.
 inline void warn_duplicate_cards(const dokime::Document &document) {
   std::map<std::string, std::string> claimed;
@@ -94,17 +112,17 @@ inline void warn_duplicate_cards(const dokime::Document &document) {
   while (!pending.empty()) {
     const auto *section = pending.back();
     pending.pop_back();
-    for (const auto &card : section->cards()) {
+    for_each_leaf(section->cards(), [&](const Card &card) {
       const auto &identity = card.metadata().identifier();
       if (identity.empty())
-        continue;
+        return;
       const auto [first, inserted] = claimed.emplace(identity, section->metadata().label());
       if (!inserted) {
         const auto &title = card.metadata().label().empty() ? identity : card.metadata().label();
         std::cerr << "Give Card \"" << title << "\" in Section \"" << section->metadata().label()
                   << "\" a Distinct Title or ID: a Card in Section \"" << first->second << "\" Already Uses \"" << identity << "\"\n";
       }
-    }
+    });
     for (auto child = section->sections().rbegin(); child != section->sections().rend(); ++child)
       pending.push_back(&*child);
   }
@@ -172,8 +190,10 @@ template <PlotKind Kind> struct PlotOf {
   /// The plotted values, one trace each.
   std::vector<Trace> y;
   std::string unit;
-  /// The card width in a twelve-column section row.
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
   std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
   std::optional<Expression> series_by;
   std::optional<Expression> cells;
   std::optional<Expression> facet;
@@ -250,8 +270,7 @@ template <PlotKind Kind> struct PlotOf {
     Card card;
     *card.mutable_plot() = *this;
     *card.mutable_metadata() = card.plot().metadata();
-    if (columns)
-      card.mutable_layout()->set_columns(*columns);
+    detail::place(card, columns, rows);
     return card;
   }
 };
@@ -281,6 +300,10 @@ struct Tile {
 struct Summary {
   std::string label = "Summary";
   std::vector<Tile> tiles;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
 
   operator Card() const {
     Card card;
@@ -292,6 +315,7 @@ struct Summary {
       *message->mutable_value() = tile.value.message;
       message->set_unit(tile.unit);
     }
+    detail::place(card, columns, rows);
     return card;
   }
 };
@@ -300,11 +324,16 @@ struct Summary {
 struct Text {
   std::string label;
   std::string markdown;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
 
   operator Card() const {
     Card card;
     *card.mutable_metadata() = detail::metadata(label);
     card.set_markdown(markdown);
+    detail::place(card, columns, rows);
     return card;
   }
 };
@@ -313,11 +342,16 @@ struct Text {
 struct Records {
   std::string label = "Records";
   std::string id;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
 
   operator Card() const {
     Card card;
     *card.mutable_metadata() = detail::metadata(label, id);
     card.set_evidence(EVIDENCE_CARD_RECORDS);
+    detail::place(card, columns, rows);
     return card;
   }
 };
@@ -325,11 +359,37 @@ struct Records {
 /// The execution's traceability evidence.
 struct Traceability {
   std::string label = "Traceability";
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
 
   operator Card() const {
     Card card;
     *card.mutable_metadata() = detail::metadata(label);
     card.set_evidence(EVIDENCE_CARD_TRACEABILITY);
+    detail::place(card, columns, rows);
+    return card;
+  }
+};
+
+/// A borderless grid: its cards fill columns of relative widths left to right, then wrap onto the next row.
+/// No widths stacks the cards in one column; `.widths = {1, 1}` sets two cards side by side.
+struct Layout {
+  /// Relative column widths; `{2, 1}` gives the first column two thirds of the width.
+  std::vector<std::uint32_t> widths;
+  std::vector<Card> cards;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+
+  operator Card() const {
+    Card card;
+    auto *layout = card.mutable_arrangement();
+    layout->mutable_widths()->Assign(widths.begin(), widths.end());
+    layout->mutable_cards()->Assign(cards.begin(), cards.end());
+    detail::place(card, columns, rows);
     return card;
   }
 };

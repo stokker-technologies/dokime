@@ -84,6 +84,7 @@ pub use crate::wire::model::GridHighlight;
 pub use crate::wire::model::Import;
 pub use crate::wire::model::ImportSource;
 pub use crate::wire::model::IntegerRange;
+pub use crate::wire::model::Layout;
 pub use crate::wire::model::LineStyle;
 pub use crate::wire::model::LinearSpace;
 pub use crate::wire::model::Listeners;

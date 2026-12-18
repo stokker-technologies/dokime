@@ -1,0 +1,39 @@
+# ***
+#
+# Dokime
+#
+# SPDX-License-Identifier: Apache-2.0
+#
+# ***
+
+# === Package === #
+
+[package]
+name = "dokime-plots"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+description = "Dokime's native plots: a renderer-neutral scene core and a GPUI painter."
+
+# Its Own Workspace: gpui-kit Needs a Newer Toolchain Than the Main Workspace Uses.
+[workspace]
+
+[features]
+default = ["gpui"]
+# The Painter and the Sandbox; the Core Builds Without It, for Other Renderers.
+gpui = ["dep:gpui-kit", "dep:image"]
+
+[dependencies]
+gpui-kit = { version = "=0.13.0", optional = true }
+image = { version = "0.25", default-features = false, optional = true }
+rayon = "1.12"
+
+[[bin]]
+name = "dokime-plots-sandbox"
+path = "src/bin/sandbox/main.rs"
+required-features = ["gpui"]
+
+[profile.release]
+debug = "line-tables-only"

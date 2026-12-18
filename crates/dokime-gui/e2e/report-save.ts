@@ -102,7 +102,7 @@ export async function saveReport(desktop: Session, path: string, { label, execut
       ...(at ? { at } : {}),
       page: { pageSize: 4096, maxBytes: "3145728", pageToken },
     });
-    for (const sample of page.samples) streams[sample.raw.stream] = (streams[sample.raw.stream] ?? 0) + 1;
+    for (const sample of page.samples) streams[sample.stream] = (streams[sample.stream] ?? 0) + 1;
     at = page.resolvedAt;
     pageToken = page.nextPageToken;
   } while (pageToken);

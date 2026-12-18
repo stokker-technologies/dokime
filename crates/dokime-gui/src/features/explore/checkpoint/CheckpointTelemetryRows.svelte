@@ -33,11 +33,7 @@
   );
 
   function samples(rows: Awaited<ReturnType<typeof fetchCheckpointTelemetry>>["samples"]) {
-    return rows.map((row) => {
-      if (row.kind.case !== "raw") {
-        throw new Error("Open a checkpoint with raw telemetry evidence.");
-      }
-      const sample = row.kind.value;
+    return rows.map((sample) => {
       const iso = timestampIso(sample.timestamp);
       return {
         id: sample.sampleId,

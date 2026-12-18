@@ -48,7 +48,7 @@ JOBS = (
 # A Push To dev Also Counts Micro Instructions, Which Becomes The Baseline Pull Requests Gate Against.
 # dev Pushes Run Every Job Whose Caches Reviews Restore, Since Only dev May Write Them.
 DEVELOPMENT = {"check", "build_product", "build_tests", "build_python", "build_docs", "bench_micro"}
-CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
+CLASSES = {"docs", "plots", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
 LANGUAGES = frozenset({"repository", "typescript", *SDK_LANGUAGES})
 NATIVE_SDKS = frozenset({"csharp", "cpp"})
@@ -95,6 +95,9 @@ def classify(paths: Iterable[str] | None) -> frozenset[str]:
             }
         ):
             classes.add("docs")
+        elif path.startswith("crates/dokime-plots/") or path == ".github/workflows/validate-plots.yml":
+            # The GPUI Plots Prototype Is Its Own Workspace, Validated by validate-plots.yml.
+            classes.add("plots")
         elif (
             path.startswith((".github/", "proto/", "protocol/", "tools/"))
             or path
@@ -172,6 +175,8 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.update({"check", "build_python", "check_generated", "build_docs"})
     if "package" in classes:
         selected.update({"check", "package"})
+    if "plots" in classes:
+        selected.add("check")
 
     languages &= LANGUAGES
     checks = [dict(row) for row in CHECKS if row["language"] in languages]

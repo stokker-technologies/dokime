@@ -247,7 +247,8 @@ function mapNativeLayout(nodes: readonly DocumentLayoutNode[]): DeclaredNode[] {
     entries.push(node);
     children.set(key, entries);
   }
-  const mapNodes = (key: string): DeclaredNode[] =>
+  // A Card Without Its Own Span Fills a Section's Row, but Takes One Column of a Layout Grid.
+  const mapNodes = (key: string, span = 12): DeclaredNode[] =>
     (children.get(key) ?? []).map((node) => {
       const kind = node.node?.kind;
       if (!kind?.case || !kind.value) invalid("layout node kind is missing");
@@ -267,7 +268,16 @@ function mapNativeLayout(nodes: readonly DocumentLayoutNode[]): DeclaredNode[] {
           return {
             type: "card",
             card_id: kind.value.cardId,
-            layout: mapNativePlacementLayout(kind.value),
+            layout: mapNativePlacementLayout(kind.value, span),
+          };
+        case "grid":
+          if (!kind.value?.nodeId) invalid("layout grid identity is missing");
+          return {
+            type: "grid",
+            node_id: kind.value.nodeId,
+            widths: [...kind.value.widths],
+            layout: mapNativePlacementLayout(kind.value, span),
+            children: mapNodes(node.ordinal.toString(), 1),
           };
         default:
           return invalid("layout node kind is missing");
@@ -288,16 +298,19 @@ function metadataFromNative(
   };
 }
 
-function mapNativePlacementLayout(placement?: {
-  columnSpan?: { base: number; sm?: number; md?: number; lg?: number; xl?: number };
-  rowSpan?: number;
-  order?: number;
-  density?: DocumentDensity;
-  rail?: DocumentRail;
-}) {
+function mapNativePlacementLayout(
+  placement?: {
+    columnSpan?: { base: number; sm?: number; md?: number; lg?: number; xl?: number };
+    rowSpan?: number;
+    order?: number;
+    density?: DocumentDensity;
+    rail?: DocumentRail;
+  },
+  span = 12,
+) {
   return documentCardLayout({
     col_span: {
-      base: placement?.columnSpan?.base || 12,
+      base: placement?.columnSpan?.base || span,
       sm: placement?.columnSpan?.sm,
       md: placement?.columnSpan?.md,
       lg: placement?.columnSpan?.lg,
