@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Clipboard } from "lucide-svelte";
+  import { Clipboard } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import { failureOf } from "../../lib/notification-details";
   import { occurrenceKeys } from "../../lib/utils";

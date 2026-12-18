@@ -63,7 +63,7 @@ class SchemaStory(unittest.IsolatedAsyncioTestCase):
         self.get.return_value = self.reply
         cache = FrozenSchemaCache()
         for expected in (None, 0.0, 2.5):
-            row = row_type() if expected is None else row_type(value=expected)
+            row = row_type() if expected is None else row_type(value=expected)  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
             decoded = await cache.decode(self.client, self.detail, "reading", row.SerializeToString())
             self.assertEqual(decoded.HasField("value"), expected is not None)
             self.assertEqual(getattr(decoded, "value") if decoded.HasField("value") else None, expected)

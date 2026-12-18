@@ -18,7 +18,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { Dialog } from "bits-ui";
-  import { Archive, LockKeyhole, RotateCcw } from "lucide-svelte";
+  import { Archive, LockKeyhole, RotateCcw } from "@lucide/svelte";
   import { createExecutionProgress } from "../../app/live/execution-progress.svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import Button from "../../components/ui/Button.svelte";

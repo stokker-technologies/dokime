@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { ArrowDownToLine } from "lucide-svelte";
+  import { ArrowDownToLine } from "@lucide/svelte";
   import Button from "../components/ui/Button.svelte";
   import { fixedRowWindow } from "../lib/row-window";
   import type { HubRecord } from "../lib/types";

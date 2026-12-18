@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Popover } from "bits-ui";
-  import { CircleHelp } from "lucide-svelte";
+  import { CircleHelp } from "@lucide/svelte";
   import { buttonVariants } from "../ui/button-variants";
 
   const examples = [

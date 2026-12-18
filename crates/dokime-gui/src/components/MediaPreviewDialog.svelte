@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { Download, ExternalLink } from "lucide-svelte";
+  import { Download, ExternalLink } from "@lucide/svelte";
   import { formatArtifactSize } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
   import type { NotificationFailure } from "../lib/notification-details";

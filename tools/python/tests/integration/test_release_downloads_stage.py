@@ -284,10 +284,10 @@ class StageTests(unittest.TestCase):
             self.assertRaises(policy.ToolError, staging._documentation, root, root / context.ASSETS, "v0.2.4", "stable", required=True)
             archive = root / site.OUTPUT / site.ARCHIVE
             archive.parent.mkdir(parents=True)
-            for entry, version, channel in (("dev", "0.2.4", "stable"), ("0.2", "0.2.3", "stable"), ("0.2", "0.2.4", "nightly")):
+            for entry, stamped, channel in (("dev", "0.2.4", "stable"), ("0.2", "0.2.3", "stable"), ("0.2", "0.2.4", "nightly")):
                 source = zipfile.ZipFile(archive, "w")
                 try:
-                    source.writestr(site.STAMP, json.dumps({"entry": entry, "version": version}))
+                    source.writestr(site.STAMP, json.dumps({"entry": entry, "version": stamped}))
                 finally:
                     source.close()
                 self.assertRaises(policy.ToolError, staging._documentation, root, root / context.ASSETS, "v0.2.4", channel, required=True)

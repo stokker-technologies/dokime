@@ -2,7 +2,7 @@
 <script lang="ts">
   import { createMutation } from "@tanstack/svelte-query";
   import { Dialog, Tooltip } from "bits-ui";
-  import { Check } from "lucide-svelte";
+  import { Check } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { ConnectedSession } from "../../app/native-session/session";
   import { operatorArtifactUploadOptions } from "../../components/artifact-upload-mutation";
@@ -229,9 +229,7 @@
   }
 </script>
 
-{#snippet summary(
-  plan: PreviewTestCycleResponse,
-)}
+{#snippet summary(plan: PreviewTestCycleResponse)}
   <div class="grid content-start gap-2 px-4">
     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 border-b pb-1">
       <p class="text-sm text-muted-foreground">

@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Archive, ArchiveRestore, Check, Ellipsis, LockKeyhole, Play, Plus, Repeat, Settings2, Trash2 } from "lucide-svelte";
+  import { Archive, ArchiveRestore, Check, Ellipsis, LockKeyhole, Play, Plus, Repeat, Settings2, Trash2 } from "@lucide/svelte";
   import { buttonVariants } from "../../components/ui/button-variants";
   import { cn } from "../../lib/utils";
   import { nodeMenuGroups, type NodeMenuItem } from "./cycle-workspace-model";
@@ -70,9 +70,7 @@
               closeOnSelect={false}
               onCheckedChange={menu.onToggleFollowActive}
             >
-              {#snippet children({
-                checked,
-              })}
+              {#snippet children({ checked })}
                 <span class="grid size-4 place-items-center"
                   >{#if checked}
                     <Check class="size-4" />

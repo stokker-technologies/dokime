@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Ban, Pause, Play, Plus, Square } from "lucide-svelte";
+  import { Ban, Pause, Play, Plus, Square } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import type { ExecutionAction } from "./control-model";
   import type { ExecutionActions } from "./execution-actions";

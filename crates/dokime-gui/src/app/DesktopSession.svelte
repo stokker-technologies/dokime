@@ -59,9 +59,7 @@
 </script>
 
 <DesktopPresentation {session} client={session.queryClient} resource={appearance}>
-  {#snippet children(
-    presentation,
-  )}
+  {#snippet children(presentation)}
     <DesktopRoutes {owner} {session} {presentation} />
   {/snippet}
 </DesktopPresentation>

@@ -123,7 +123,7 @@
   </ExecutionSectionsView>
 {:else}
   <ExecutionStepsCriteria {steps} criteria={[]} />
-  <div style="height: 180px; overflow: auto"><RecordTimeline records={surface.view.records} /></div>
+  <div style="height: 180px; overflow: auto;"><RecordTimeline records={surface.view.records} /></div>
   <div class="grid grid-cols-2 gap-2">
     <PlotGroupGrid
       documentPlots={plots}

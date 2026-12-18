@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { LoaderCircle } from "lucide-svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import { stepBadgeVariant, stepFailure, stepRecordLabel } from "../../components/document/step-records";
   import Badge from "../../components/ui/Badge.svelte";

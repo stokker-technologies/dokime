@@ -2,7 +2,7 @@
 <script lang="ts">
   import { Dialog } from "bits-ui";
   import type { VariantProps } from "class-variance-authority";
-  import { Check } from "lucide-svelte";
+  import { Check } from "@lucide/svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import MarkdownText from "../../components/MarkdownText.svelte";
   import RanByPills from "../../components/RanByPills.svelte";
