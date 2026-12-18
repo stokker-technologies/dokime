@@ -7,7 +7,7 @@
  * ***
  */
 
-// Evidence Health Events Watch
+// Health Events Watch
 
 /* === Modules === */
 
@@ -21,8 +21,11 @@
 use harmos_protocol::model::Failure;
 
 // Local Imports
-use crate::{Result, host::Context};
+use crate::Result;
+use crate::host::follow::{self, Followed, Wakes};
+use crate::host::{Context, Output};
 use dokime_protocol::host::evidence::HealthEventsListRequest;
+use dokime_protocol::host::evidence::HealthEventsListResponse;
 use dokime_protocol::host::evidence::HealthEventsWatchRequest;
 use dokime_protocol::host::evidence::HealthEventsWatchResponse;
 
@@ -42,76 +45,55 @@ pub const ID: &str = "dokime.host.v1.evidence.HealthEvents/Watch";
 
 /* === Implementations === */
 
+impl Followed for HealthEventsListRequest {
+    type Page = HealthEventsListResponse;
+    type Frame = HealthEventsWatchResponse;
+    const ID: &'static str = ID;
+    const WAKES: Wakes = Wakes::Evidence;
+
+    fn read(&self, context: &Context) -> impl Future<Output = Result<Self::Page>> + Send {
+        crate::host::evidence::health_events::list::handle(context, self.clone())
+    }
+
+    fn frame(&mut self, page: Self::Page, opening: bool) -> (Self::Frame, bool) {
+        let more = !page.next_page_token.is_empty();
+        if more {
+            self.at = page.resolved_at.clone();
+            self.page.get_or_insert_default().page_token = page.next_page_token;
+        }
+        let frame = HealthEventsWatchResponse {
+            events: page.events,
+            resolved_at: page.resolved_at,
+            opening,
+            resync_required: None,
+        };
+        (frame, more)
+    }
+
+    fn restart(&mut self) {
+        self.at = None;
+        self.page.get_or_insert_default().page_token.clear();
+    }
+
+    fn resync(failure: Failure) -> Self::Frame {
+        HealthEventsWatchResponse {
+            resync_required: Some(failure),
+            ..Default::default()
+        }
+    }
+}
+
 /* === Public Functions === */
 
-pub async fn handle(context: &Context, request: HealthEventsWatchRequest) -> Result<crate::host::Output<HealthEventsWatchResponse>> {
-    crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut storage = context.host.store().subscribe_evidence();
-        let mut runtime = context.host.changes();
-        let mut selection = HealthEventsListRequest {
+pub async fn handle(context: &Context, request: HealthEventsWatchRequest) -> Result<Output<HealthEventsWatchResponse>> {
+    follow::follow(
+        context,
+        HealthEventsListRequest {
             selection: request.selection,
             at: request.at,
             page: request.page,
-        };
-        let first = crate::host::evidence::health_events::list::handle(context, selection.clone()).await?;
-        let context = context.clone();
-        let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
-        tokio::spawn(async move {
-            let work = async {
-                let mut page = first;
-                let mut opening = true;
-                loop {
-                    let cut = page.resolved_at.clone();
-                    let token = page.next_page_token;
-                    let response = HealthEventsWatchResponse {
-                        events: page.events,
-                        resolved_at: cut.clone(),
-                        opening,
-                        resync_required: None,
-                    };
-                    if sender.send(Ok(response)).await.is_err() {
-                        return;
-                    }
-                    if !token.is_empty() {
-                        selection.at = cut;
-                        selection.page.get_or_insert_default().page_token = token;
-                    } else {
-                        if context.host.shutting_down() {
-                            return;
-                        }
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            changed = storage.changed() => if changed.is_err() { return; },
-                            changed = runtime.changed() => if changed.is_err() { return; },
-                        }
-                        opening = false;
-                        selection.at = None;
-                        selection.page.get_or_insert_default().page_token.clear();
-                    }
-                    page = match crate::host::evidence::health_events::list::handle(&context, selection.clone()).await {
-                        Ok(page) => page,
-                        Err(error) => {
-                            let _ = sender
-                                .send(Ok(HealthEventsWatchResponse {
-                                    resync_required: Some(Failure {
-                                        code: "resync_required".into(),
-                                        message: format!("{ID}: {error}"),
-                                        ..Default::default()
-                                    }),
-                                    ..Default::default()
-                                }))
-                                .await;
-                            return;
-                        }
-                    };
-                }
-            };
-            if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(tonic::Status::deadline_exceeded(format!("{ID}: Reopen After Its Deadline"))));
-            }
-        });
-        Ok(tokio_stream::wrappers::ReceiverStream::new(output))
-    })
+        },
+    )
     .await
 }
 
