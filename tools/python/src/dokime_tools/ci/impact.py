@@ -53,7 +53,6 @@ CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", 
 LANGUAGES = frozenset({"repository", "typescript", *SDK_LANGUAGES})
 # Consumers Name Every Required Artifact Producer, Including Optional Test Inputs.
 PRODUCERS = {
-    "build_tests": {"build_product"},
     "check_generated": {"build_python"},
     "package": {"build_product", "build_python"},
     "rehearsal": {"package", "build_docs"},

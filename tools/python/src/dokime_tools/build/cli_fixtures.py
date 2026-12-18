@@ -44,10 +44,10 @@ def build(profile: str, language: str = "rust") -> None:
     root = configuration.ROOT
     extension = ".exe" if os.name == "nt" else ""
 
-    # Use the Command-Line Tool From the Matching Product Build.
-    cli = paths.output(root, "build", profile) / "bin" / f"dokime{extension}"
+    # Use the Command-Line Tool the Host Fixtures Staged From the Test Archive.
+    cli = paths.output(root, "build", profile) / "fixtures/host" / f"dokime{extension}"
     if not cli.is_file():
-        raise ValueError(f"Build CLI Fixtures: Run build:product --profile {profile} or Download Its build-cli Artifact: {cli}")
+        raise ValueError(f"Build CLI Fixtures: Run build:host-fixtures --profile {profile} --language rust First: {cli}")
     output = paths.output(root, "build", profile) / "fixtures/cli"
     output.mkdir(parents=True, exist_ok=True)
     # A Freshly Generated Project Has No Tool Lock; Resolve Its Declared Tools Unlocked.

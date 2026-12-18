@@ -405,25 +405,29 @@ class AuthoringStory(unittest.TestCase):
             handler.__annotations__ = {"ctx": dokime_sdk.operations.Context, "request": request, "return": reply}
             self.assertRaisesRegex(TypeError, f"^Declare Operation handler: {action}$", operation(), handler)
 
-    def test_policy_has_one_retry_source_and_requires_replay_safety(self) -> None:
+    def test_step_and_criterion_policies_reach_their_operations_unchanged(self) -> None:
         policy = OperationPolicy(retries=RetryPolicy(2, timedelta(milliseconds=100)))
-        self.assertRaises(ValueError, step, "Measure", retries=1, policy=policy)
-        self.assertRaises(ValueError, RetryPolicy, 0, timedelta())
-        self.assertRaises(ValueError, OperationPolicy, timeout=timedelta())
 
-    def test_retry_backoff_is_positive_at_operation_declaration(self) -> None:
-        async def measure(ctx: dokime_sdk.templates.Context) -> None:
-            pass
+        class RetriedTestTemplate(TestTemplate):
+            @step("Measure", policy=policy, replay_safe=True)
+            async def measure(self, ctx: dokime_sdk.templates.Context) -> None:
+                pass
 
-        async def evaluate(ctx: dokime_sdk.templates.Context) -> bool:
-            return True
+            @criterion("Evaluate", policy=policy)
+            async def evaluate(self, ctx: dokime_sdk.templates.Context) -> bool:
+                return True
 
-        self.assertRaisesRegex(ValueError, r"measure:.*policy\.retries\.initial", step("Measure", retries=1), measure)
-        for initial in (timedelta(), timedelta(milliseconds=-1)):
-            policy = OperationPolicy(retries=RetryPolicy(2, initial))
-            error = r"measure:.*retries\.initial"
-            self.assertRaisesRegex(ValueError, error, step("Measure", policy=policy), measure)
-            self.assertRaisesRegex(ValueError, r"evaluate:.*retries\.initial", criterion("Evaluate", policy=policy), evaluate)
+        class RetriedSuite(Suite):
+            templates: ClassVar[list[type[TestTemplate]]] = [RetriedTestTemplate]
+
+        class RetriedPlugin(ExamplePlugin):
+            suites: ClassVar[list[type[Suite]]] = [RetriedSuite]
+
+        operations = {item.id.rsplit(".", 1)[-1]: item for item in RetriedPlugin().declarations().operations}
+        self.assertEqual(operations["measure"].policy, policy._definition())
+        self.assertEqual(operations["evaluate"].policy, policy._definition())
+        self.assertTrue(operations["measure"].replay_safe)
+        self.assertFalse(operations["evaluate"].replay_safe)
 
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
         class ReportTestTemplate(TestTemplate):

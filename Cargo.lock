@@ -2278,6 +2278,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-util",
+ "toml",
  "tonic",
  "tracing",
  "tracing-subscriber",

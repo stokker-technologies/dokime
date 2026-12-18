@@ -55,6 +55,7 @@ sha2 = { workspace = true }
 sysinfo = { workspace = true }
 tar = { workspace = true }
 uuid = { workspace = true }
+toml = { workspace = true }
 zeroize = { workspace = true }
 
 # Serialization

@@ -267,7 +267,7 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
             async def initialize(self, ctx: Context) -> None:
                 instances.append(self.measured_channels)
 
-            @step("Measure", policy=OperationPolicy(retries=RetryPolicy(2, timedelta(milliseconds=100))))
+            @step("Measure", policy=OperationPolicy(retries=RetryPolicy(2, timedelta(milliseconds=100))), replay_safe=True)
             async def measure(self, ctx: Context, *, channel: int) -> None:
                 attempts.append((channel, ctx.attempt))
                 if channel == 2 and ctx.attempt == 1:
