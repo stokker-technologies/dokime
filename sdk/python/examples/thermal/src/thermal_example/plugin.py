@@ -27,7 +27,7 @@ from google.protobuf.message import Message
 
 # Local Imports
 from thermal_example import sampling
-from thermal_example.load import CHANNELS, Burst, ThermalLoadTestTemplate
+from thermal_example.load import ThermalLoadTestTemplate
 from thermal_example.models import Counter, CounterColumns, Door, Temperature
 
 # Type Checking Imports
@@ -136,10 +136,8 @@ class ThermalSettings(Settings):
 class ThermalPlugin(Plugin):
     version = "1.0.0"
     suites = [ThermalSuite]
-    records = (DOOR,)
     operations = [echo]
     settings = (ThermalSettings,)
-    observers = (TemperatureObserver, CounterObserver, *CHANNELS, Burst)
 
 
 # === Public Functions === #

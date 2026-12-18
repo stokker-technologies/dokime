@@ -111,7 +111,7 @@ pub fn template() -> Template {
         label: "Heavy Observers".into(),
         parameters: [Parameter::from(duration), iterations.into()].into_iter().collect(),
         records: charger::catalog(),
-        streams: vec![TemplateStream::observer::<ComputationObserver>()],
+        streams: vec![TemplateStream::window_observer::<ComputationObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![Step {
             id: "capture".into(),

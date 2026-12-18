@@ -23,7 +23,7 @@ test = [
   "pytest-timeout==2.4.0",
   "pytest-xdist==3.9.0",
 ]
-dev = ["dokime-tools", "ruff==0.17.8", "ty==1.5.0"]
+dev = ["dokime-tools", "ruff==0.17.8", "ty==1.5.0", "clang-format==21.1.8"]
 # SDK Authored Build Hooks and Generators Are Included in the Python Type Check.
 sdk-tooling = [
   "rich",

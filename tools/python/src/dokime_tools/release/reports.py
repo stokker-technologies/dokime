@@ -124,6 +124,14 @@ def stage(directory: Path, shared: Path, version: str) -> list[Path]:
     return [destination, index]
 
 
+def regression(row: dict) -> float | None:
+    """Percent Above the Baseline; None Without a Positive Baseline to Compare Against."""
+    baseline = row["baseline"]
+    if baseline is None or baseline <= 0:
+        return None
+    return (row["value"] - baseline) / baseline * 100
+
+
 def table(summary: dict, results: dict, url: str, *, documentation: bool | None = None) -> str:
     """A Compact Report of Available Measurements, the Documentation Archive and Every Suite Outcome."""
     lines = ["| Result | Measurement |", "|---|---|"]
@@ -134,11 +142,8 @@ def table(summary: dict, results: dict, url: str, *, documentation: bool | None 
     if not summary["coverage"]:
         lines.append("| Coverage | Unavailable; see suite results |")
     for row in summary["benchmarks"]:
-        baseline = row["baseline"]
-        if baseline is None or baseline <= 0 or row["threshold_percent"] is None:
-            continue
-        change = (row["value"] - baseline) / baseline * 100
-        if change > row["threshold_percent"]:
+        change = regression(row)
+        if change is not None and row["threshold_percent"] is not None and change > row["threshold_percent"]:
             name = " / ".join(row[key] for key in ("bench", "case", "metric")).replace("|", "\\|").replace("\n", " ")
             lines.append(f"| Benchmark / {name} | +{change:.1f}% (limit {row['threshold_percent']:g}%) |")
     for row in summary.get("errors", []):

@@ -31,6 +31,7 @@ description = "Check the Project"
 run = [
   '"{{tools.dotnet.path}}/dotnet" format Example.slnx --verify-no-changes',
   '"{{tools.dotnet.path}}/dotnet" build Example.slnx --configuration Debug --no-restore',
+  'dokime plugin check .',
 ]
 
 [tasks.format]
@@ -47,7 +48,7 @@ run = '"{{tools.dotnet.path}}/dotnet" run --project tests/Example.Tests --config
 
 [tasks.dev]
 description = "Start the Plugin in Dokime"
-run = 'dokime dev --plugin .'
+run = 'dokime plugin dev .'
 
 [tasks.run]
 description = "Run the Client"

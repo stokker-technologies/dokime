@@ -17,7 +17,7 @@ Or create a project from the starter with the
 [`dokime` command](https://github.com/stokker-technologies/dokime#install):
 
 ```sh
-dokime new my-project --lang csharp
+dokime plugin new my-project --lang csharp
 ```
 
 ## Quick Start
@@ -25,7 +25,7 @@ dokime new my-project --lang csharp
 ```sh
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
 ## Plugin Declarations
@@ -94,5 +94,6 @@ mise run build
 mise run test
 ```
 
-`mise run generate -- --write` regenerates the frozen C# projection. Generated
+`mise run generate -- --language csharp` from the repository root regenerates
+the frozen C# projection. Generated
 output remains tracked. Use `mise run format` to format authored sources.

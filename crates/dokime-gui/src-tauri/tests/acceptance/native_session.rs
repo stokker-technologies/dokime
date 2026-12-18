@@ -142,10 +142,9 @@ fn failed_start_releases() {
             panic!("an incompatible root refuses startup");
         };
         assert!(!diagnostics.cause.is_empty());
-        assert_eq!(failed.startup_log(), Some(log));
+        assert_eq!(diagnostics.log.as_deref(), log.to_str());
         assert_eq!(fs::read(store.join("foreign-evidence")).unwrap(), b"preserved");
         failed.disconnect().await.unwrap();
-        assert_eq!(failed.startup_log(), None);
         // Refusal Releases the Root Lease Without Modifying Evidence.
         let lease = fs::OpenOptions::new().read(true).write(true).open(store.join("local.lock")).unwrap();
         lease.try_lock().unwrap();

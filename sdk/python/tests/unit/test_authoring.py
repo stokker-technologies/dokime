@@ -184,9 +184,9 @@ class AuthoringStory(unittest.TestCase):
             identifier = "example"
             version = "1.0.0"
             suites = (LayoutSuite,)
-            records = (reading,)
             operations = (measure, read)
-            observers = (TrackingTestTemplateStatus, QualifiedPluginSystem)
+            # The Template Declares Its Record and Observer; the Plugin Lists Only the Observer No Template Uses.
+            observers = (QualifiedPluginSystem,)
 
         plugin = QualifiedPlugin()
         template = plugin._suites[0].templates[0]
@@ -418,10 +418,10 @@ class AuthoringStory(unittest.TestCase):
                 return True
 
         class RetriedSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [RetriedTestTemplate]
+            templates = [RetriedTestTemplate]
 
         class RetriedPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [RetriedSuite]
+            suites = [RetriedSuite]
 
         operations = {item.id.rsplit(".", 1)[-1]: item for item in RetriedPlugin().declarations().operations}
         self.assertEqual(operations["measure"].policy, policy._definition())

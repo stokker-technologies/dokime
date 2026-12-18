@@ -27,6 +27,8 @@ import type { NotificationRecord } from "./notifications";
 
 const normalized = new WeakMap<object, NotificationFailure>();
 const keyed = new Map<string, NotificationFailure>();
+// Failure Identities a Session Remembers for Deduplication; the Oldest Are Forgotten First.
+const RETAINED = 1024;
 
 /* === Types === */
 
@@ -117,8 +119,21 @@ export function failureOf(error: unknown, title: string, key?: string): Notifica
     diagnostics: details?.diagnostics ?? ([field("diagnostics"), field("backtrace")].filter(Boolean).join("\n\n") || undefined),
   };
   if (error && typeof error === "object") normalized.set(error, failure);
-  if (key) keyed.set(key, failure);
+  if (key) remember(keyed.set(key, failure));
   return failure;
+}
+
+/** Forget the Oldest Identities Past the Retained Bound; Sets and Maps Iterate in Insertion Order. */
+export function remember(identities: Set<string> | Map<string, unknown>): void {
+  for (const identity of identities.keys()) {
+    if (identities.size <= RETAINED) return;
+    identities.delete(identity);
+  }
+}
+
+/** Forget Replayed Failure Identities Once Their History Is Cleared. */
+export function forgetReplays(): void {
+  keyed.clear();
 }
 
 export function isWaitingFailure(failure: NotificationFailure): boolean {

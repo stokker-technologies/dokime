@@ -56,7 +56,7 @@
               <!-- svelte-ignore a11y_media_has_caption (Captured Videos Have No Caption Sidecars) -->
               <video autoplay class="max-h-[70vh] w-full" controls preload="metadata" src={artifact.href}></video>
             {/if}
-          {:else if artifact.nativeTransfer && mediaBlobType(artifact)}
+          {:else if artifact.nativeTransfer && mediaBlobType(artifact)?.startsWith("image/")}
             <div class="grid justify-items-center gap-3 p-8 text-center text-sm text-muted-foreground">
               {#if failure}
                 <ErrorCard {failure} onRetry={() => onRetry(artifact.artifact_id)} />
@@ -64,6 +64,8 @@
                 <p>Loading media preview…</p>
               {/if}
             </div>
+          {:else if artifact.nativeTransfer && artifact.kind !== "image"}
+            <p class="p-8 text-center text-sm text-muted-foreground">Open plays this recording in the system player.</p>
           {:else}
             <p class="p-8 text-center text-sm text-muted-foreground">Preview unavailable for this media artifact.</p>
           {/if}

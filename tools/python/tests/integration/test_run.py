@@ -119,6 +119,37 @@ class RunTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
+    def test_system_selection_needs_a_workload_row_beside_its_peak(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory()
+        try:
+            directory = Path(temporary_directory.name).resolve()
+            (directory / "tools").mkdir()
+            (directory / "tools/project.toml").write_text("", encoding="utf-8")
+            build = directory / "build"
+            (build / "bench").mkdir(parents=True)
+            artifact = {
+                "reason": "compiler-artifact",
+                "target": {"name": "storage", "kind": ["bench"]},
+                "manifest_path": "benches/Cargo.toml",
+                "executable": "build/storage",
+            }
+            (build / "bench/compiler.json").write_text(json.dumps(artifact), encoding="utf-8")
+            with (
+                patch.dict(os.environ, {"GITHUB_SHA": "a" * 40}),
+                patch.object(lanes, "preflight"),
+                patch.object(archive, "_toolchain", return_value="fixture"),
+                patch.object(benchmark, "_codegen", return_value={}),
+                patch.object(archive, "fixtures"),
+                patch.object(paths, "output", return_value=build),
+                patch.object(benchmark, "_system", return_value=(0, 4096)),
+            ):
+                with self.assertRaisesRegex(policy.TestError, "no system benchmark produced results"):
+                    benchmark.run(directory, "system", False, [])
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(benchmark.run(directory, "system", False, ["--test"]), 0)
+        finally:
+            temporary_directory.cleanup()
+
     def test_completed_story_measurements_preserve_results(self) -> None:
         for language in ("python", "typescript", "javascript"):
             for instrumented in (False, True):

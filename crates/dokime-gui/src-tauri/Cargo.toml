@@ -83,9 +83,6 @@ serde_json = { workspace = true }
 harmos-runtime = { workspace = true }
 tempfile = { workspace = true }
 
-# Parsing
-percent-encoding = { version = "2.3.2" }
-
 # Concurrency
 
 # Async

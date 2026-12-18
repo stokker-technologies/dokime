@@ -16,14 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::error::Error;
 use std::io::{Cursor, Read};
 
 // Third Party Imports
 use harmos_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::FileMetadata;
+use harmos_protocol::model::FileReference;
 use harmos_protocol::model::PageRequest;
+use prost::Message;
 use sha2::Digest;
 use sha2::Sha256;
 use tokio::time;
@@ -118,37 +120,44 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
             }
             assert_eq!(Sha256::digest(&bytes_out).as_slice(), archived.sha256);
             let mut archive = ZipArchive::new(Cursor::new(bytes_out.clone()))?;
-            let manifest: serde_json::Value = serde_json::from_reader(archive.by_name("manifest.json")?)?;
-            assert_eq!(manifest["version"], 1);
-            // Each File Sits Under Its Output Path, and data/files.json Lists Its Native Reference
-            let listed: serde_json::Value = serde_json::from_reader(archive.by_name("data/files.json")?)?;
-            let mut references = BTreeSet::new();
+            // Each File Sits Under Its Output Path, and the Catalog Lists It Once With Its Native Reference
+            let (_directory, catalog) = super::support::catalog(&bytes_out)?;
+            let mut query =
+                catalog.prepare("SELECT path,role,size,sha256,reference,artifact FROM files WHERE role IN ('artifact','file')")?;
+            let listed = query
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, Vec<u8>>(3)?,
+                        row.get::<_, Vec<u8>>(4)?,
+                        row.get::<_, Option<Vec<u8>>>(5)?,
+                    ))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
             let mut retained_content = 0;
-            for file in listed.as_array().unwrap() {
-                let path = file["path"].as_str().unwrap();
-                assert!(["files/", "artifacts/", "media/"].iter().any(|directory| path.starts_with(directory)));
+            for (path, role, size, sha256, embedded, stored) in listed {
+                assert!(["artifacts/", "media/"].iter().any(|directory| path.starts_with(directory)));
                 let mut original = Vec::new();
-                archive.by_name(path)?.read_to_end(&mut original)?;
-                let member = manifest["entries"].as_array().unwrap().iter().find(|member| member["path"] == path).unwrap();
-                let embedded = &file["reference"];
-                assert!(references.insert(embedded.to_string()));
-                assert_eq!(embedded["metadata"]["scope"], format!("execution/{execution}"));
-                assert_eq!(embedded["length"], original.len() as u64);
-                assert_eq!(member["size"], original.len());
-                assert_eq!(member["sha256"], Sha256::digest(&original).iter().map(|byte| format!("{byte:02x}")).collect::<String>());
-                if file["artifact_id"] == artifact.artifact_id.as_str() {
-                    assert!(path.ends_with(&format!("/{}", artifact.filename)) && !path.starts_with("files/"));
-                    assert_eq!(embedded["metadata"]["id"], reference.metadata.as_ref().unwrap().id);
+                archive.by_name(&path)?.read_to_end(&mut original)?;
+                let embedded = FileReference::decode(embedded.as_slice())?;
+                assert_eq!(embedded.metadata.as_ref().unwrap().scope.as_deref(), Some(format!("execution/{execution}").as_str()));
+                assert_eq!((embedded.length, size as usize), (original.len() as u64, original.len()));
+                assert_eq!(sha256, Sha256::digest(&original).to_vec());
+                if let Some(stored) = stored {
+                    let stored = dokime_storage::StoredArtifact::decode(stored.as_slice())?;
+                    assert_eq!(role, "artifact");
+                    assert_eq!(stored.artifact.as_ref().unwrap().artifact_id, artifact.artifact_id);
+                    assert!(path.ends_with(&format!("/{}", artifact.filename)));
+                    assert_eq!(embedded.metadata.as_ref().unwrap().id, reference.metadata.as_ref().unwrap().id);
                     assert_eq!(original, bytes);
                     retained_content += 1;
                 }
             }
-            assert!(manifest["entries"].as_array().unwrap().iter().all(|member| !member["path"].as_str().unwrap().ends_with(".pb")));
+            assert!(archive.file_names().filter_map(Result::ok).all(|member| !member.ends_with(".pb") && !member.ends_with(".json")));
             assert_eq!(retained_content, 1);
-            let evidence: serde_json::Value = serde_json::from_reader(archive.by_name("data/artifacts.json")?)?;
-            assert_eq!(evidence.as_array().unwrap().len(), 1);
-            assert_eq!(evidence[0]["artifact"]["artifact_id"], artifact.artifact_id);
-            assert_eq!(evidence[0]["request"]["file"]["metadata"]["id"], reference.metadata.as_ref().unwrap().id);
+            drop(query);
 
             // Deleting the Sealed Execution Removes the Files It Owns
             assert_eq!(client.files.read(reference.clone(), 0, 64).await?.data, b"replacement\n");

@@ -26,6 +26,10 @@ run = ['cmake --preset release', 'cmake --build --preset release']
 description = "Run the Test Client"
 run = "build/dokime-client"
 
+[tasks.check]
+description = "Check the Plugin's Declarations"
+run = "dokime plugin check ."
+
 [tasks.dev]
 description = "Start Plugin Development"
-run = "dokime dev --plugin ."
+run = "dokime plugin dev ."

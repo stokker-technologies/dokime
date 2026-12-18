@@ -833,6 +833,16 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let reader = storage.open_retained_snapshot(&retained_samples).await?;
     let independent_samples = reader.retain(None).await?;
     drop(reader);
+    let index = IndexDefinition {
+        name: Identifier::new("sample-values")?,
+        version: 1,
+        source: ColumnSource {
+            kind: ColumnKind::Stream,
+            schema: sample_columns.schema.clone(),
+        },
+        columns: vec!["payload.value".into()],
+    };
+    storage.set_index_definition(&index, None, false, limits(), &Cancellation::default()).await?;
     let delete_samples = MutationId {
         window: storage.mutation_window()?.id,
         key: Identifier::new("delete-columnar-scope")?,
@@ -944,6 +954,16 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
         |row| row.get(0),
     )?;
     assert_eq!(sample_ranges, 0);
+    // Reclaimed Samples Take Their Index Entries With Them.
+    let (entries, orphans): (i64, i64) = connection.query_row(
+        "SELECT count(*),count(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM storage_rows r WHERE r.position=i.position)
+         AND NOT EXISTS(SELECT 1 FROM storage_sample_ranges r WHERE r.first<=i.position AND i.position<=r.last))
+         FROM storage_index_entries i",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert!(entries > 0);
+    assert_eq!(orphans, 0);
     let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let storage = StorageManager::with_catalog(catalog.clone(), backends, settings)?;
     storage

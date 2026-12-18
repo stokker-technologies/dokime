@@ -161,9 +161,14 @@ class SaveAndReopenEvidenceStory(IsolatedAsyncioTestCase):
         (alone,) = Evidence.open(single).executions
         self.assertEqual(alone.records("example.reading", row_type=Reading).read(), readings)
 
-        # A Changed Member Fails Verification
-        changed = next(extracted.glob("executions/*/data/records.json"))
+        # Opening Checks Structure Only; verify() Hashes, So a Changed Member Fails There and a Missing One Fails to Open
+        Evidence.open(extracted).verify()
+        changed = next(extracted.glob("executions/*/telemetry/*.arrow"))
         changed.write_bytes(changed.read_bytes() + b"\n")
+        reopened = Evidence.open(extracted)
+        with self.assertRaises(ValueError):
+            reopened.verify()
+        changed.unlink()
         with self.assertRaises(ValueError):
             Evidence.open(extracted)
 

@@ -11,7 +11,6 @@
 [tools]
 cmake = "4.2.8"
 ninja = "1.13.2"
-"pipx:clang-format" = "21.1.8"
 
 # === Entry Points === #
 
@@ -60,11 +59,6 @@ hide = true
 description = "Build the Installed C++ Package Consumer"
 usage = 'arg "[args]" var=#true'
 run = 'uv run --no-sync --project ../../tools/python python tools/sdk.py consumer {% for arg in usage.args %}"{{arg}}" {% endfor %}'
-
-[tasks.generate]
-description = "Generate or Check C++ Bindings"
-usage = 'flag "--write"'
-run = 'uv run --no-sync --project ../../tools/python python -m dokime_tools.build.protocol --language cpp{% if not usage.write %} --check{% endif %}'
 
 [tasks."test:created"]
 hide = true

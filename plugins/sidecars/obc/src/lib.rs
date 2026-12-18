@@ -28,10 +28,9 @@ pub mod suites;
 // Third Party Imports
 
 // Local Imports
-use dokime::plugin::{Plugin, PluginStream};
+use dokime::plugin::Plugin;
 use dokime::{Declarations, Result};
-use streams::measurement::MeasurementObserver;
-use suites::benchmark::{self, exact_values::MeterObserver, observers::ComputationObserver, plots::SurveyObserver};
+use suites::benchmark;
 use suites::soak;
 
 /* === Constants === */
@@ -55,15 +54,9 @@ pub const IDENTIFIER: &str = "obc";
 /// Compose the Plugin-Level Catalogs and the Execution-Owned Templates.
 pub fn plugin() -> Result<Plugin> {
     let (operations, state) = operations::catalog()?;
-    let observers = [
-        PluginStream::observer::<MeasurementObserver>(),
-        PluginStream::observer::<SurveyObserver>(),
-        PluginStream::window_observer::<MeterObserver>(),
-        PluginStream::window_observer::<ComputationObserver>(),
-    ];
     Ok(Plugin {
         id: IDENTIFIER.into(),
-        streams: observers.into_iter().chain(benchmark::streams::observers()).chain(soak::observers()).collect(),
+        streams: benchmark::streams::observers().chain(soak::observers()).collect(),
         records: soak::records().into(),
         suites: suites::catalog().into(),
         operations: operations.into(),

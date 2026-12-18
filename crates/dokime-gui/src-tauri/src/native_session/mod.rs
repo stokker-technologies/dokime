@@ -160,28 +160,6 @@ pub(crate) fn trusted_application_url(url: &url::Url, config: &tauri::Config) ->
         && url.password().is_none()
 }
 
-pub async fn desktop_open_backend_log(
-    window: tauri::WebviewWindow, state: tauri::State<'_, DesktopSessionControl>, app: tauri::AppHandle,
-) -> Result<(), String> {
-    use tauri::Manager;
-    use tauri_plugin_opener::OpenerExt;
-
-    // Trust Only the Main Application Window
-    let url = window.url().map_err(|error| error.to_string())?;
-    if window.label() != "main" || !trusted_application_url(&url, window.app_handle().config()) {
-        return Err("Only the main application window may open the backend log.".into());
-    }
-
-    // Open the Recorded Log
-    let log = state.0.startup_log().ok_or("No failed backend start has a log file to open.")?;
-    // The opener forks a launcher process; keep it off the async workers.
-    tauri::async_runtime::spawn_blocking(move || {
-        app.opener().open_path(log.to_string_lossy(), None::<&str>).map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
 /* === Private Functions === */
 
 fn owned_storage_root(window: &tauri::WebviewWindow) -> Result<storage::StorageRoot, DesktopSessionError> {

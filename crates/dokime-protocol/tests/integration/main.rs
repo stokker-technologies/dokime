@@ -12,7 +12,7 @@
 /* === Modules === */
 
 mod execution_origin;
-mod generated_code_matches_proto;
+mod protocol_values;
 
 /* === Re-Exports === */
 
