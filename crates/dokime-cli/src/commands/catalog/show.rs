@@ -53,8 +53,6 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         .suites
         .get_with(
             args.suite,
-            "",
-            0,
             SuitesGetOptions {
                 context: settings.context()?,
                 ..Default::default()

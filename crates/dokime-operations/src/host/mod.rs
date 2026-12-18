@@ -11,7 +11,6 @@
 
 /* === Modules === */
 
-pub mod aggregates;
 pub mod backend;
 pub mod cases;
 pub mod catalog_inventory;
