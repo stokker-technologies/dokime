@@ -22,5 +22,9 @@ public sealed partial class DataExpression
   public static implicit operator DataExpression(double number) => new() { Literal = new Value { Number = number } };
 
   private static DataExpression Combine(DataExpression left, ArithmeticOperator op, DataExpression right) =>
-    new() { Label = left.Label, Arithmetic = new ArithmeticExpression { Left = left.Clone(), Operator = op, Right = right.Clone() } };
+    new()
+    {
+      Label = left.Label,
+      Arithmetic = new ArithmeticExpression { Left = left.Clone(), Operator = op, Right = right.Clone() }
+    };
 }
