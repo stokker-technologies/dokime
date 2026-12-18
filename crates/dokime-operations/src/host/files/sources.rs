@@ -19,7 +19,6 @@ pub(crate) use harmos_runtime::storage::sources::{Change, Chunk, Cursor, Source,
 
 // Standard Library Imports
 use std::collections::BTreeSet;
-use std::error::Error as _;
 use std::sync::Arc;
 
 // Third Party Imports
@@ -85,16 +84,7 @@ pub(crate) fn newest(mut files: Vec<SourceFile>, maximum: usize) -> Listing {
 
 /// A Source Refusal Naming the Action: Transient Failures Are Retryable, Anything Else Corrects the Source.
 pub(crate) fn failure(action: &str, error: storage::Error) -> Error {
-    let mut message = format!("{action}: {error}");
-    let mut cause = error.source();
-    while let Some(source) = cause {
-        let text = source.to_string();
-        if !message.contains(&text) {
-            message.push_str(": ");
-            message.push_str(&text);
-        }
-        cause = source.source();
-    }
+    let message = format!("{action}: {}", harmos_runtime::failure::Report(&error));
     match error.backend_failure() {
         Some(BackendFailure::Transient) | None => Error::Unavailable(message),
         Some(_) => Error::Invalid(message),

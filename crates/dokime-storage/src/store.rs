@@ -75,7 +75,7 @@ pub const LEASE: &str = "local.lock";
 pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 9;
+pub(crate) const FORMAT_VERSION: i32 = 10;
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);

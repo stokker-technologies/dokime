@@ -118,15 +118,27 @@ export function runtimeStateOf(frame: Pick<RuntimeStateFrame, "overview">): stri
   return cursor ? JSON.stringify(cursor, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value)) : null;
 }
 
+/**
+ * What Open Documents Show: Their Evidence and the Runtime State. Telemetry Is
+ * Excluded, Because Plot Cards Follow It Through Their Own Watches, So Sample
+ * Flushes Alone Never Re-Read a Document.
+ */
+export function documentStateOf(frame: Pick<RuntimeStateFrame, "overview">): string | null {
+  const overview = frame.overview;
+  if (!overview) return null;
+  const { telemetry: _telemetry, ...evidence } = overview.evidenceCounts ?? {};
+  return JSON.stringify([evidence, overview.observedCursor], (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value));
+}
+
 /** Evidence Can Advance Without Changing Runtime State. */
 export function createEvidenceRefresh(refresh: () => void, intervalMs: number) {
   const throttled = createThrottledRefresh(refresh, intervalMs);
-  let observed: string | undefined;
+  let observed: string | null | undefined;
   return {
-    observe(frame: Pick<RuntimeStateFrame, "resolvedAt" | "opening">): void {
-      const revision = JSON.stringify(frame.resolvedAt, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value));
-      if (revision === observed && !frame.opening) return;
-      observed = revision;
+    observe(frame: Pick<RuntimeStateFrame, "overview" | "opening">): void {
+      const state = documentStateOf(frame);
+      if (state === observed && !frame.opening) return;
+      observed = state;
       throttled.request();
     },
     now: throttled.now,

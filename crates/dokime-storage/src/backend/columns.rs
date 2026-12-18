@@ -244,15 +244,17 @@ impl Columns {
                 .iter()
                 .zip(flat.columns())
                 .map(|(field, column)| {
-                    let finite = column
-                        .as_any()
-                        .downcast_ref::<Float64Array>()
-                        .map(|column| column.iter().flatten().filter(|value| value.is_finite()).collect::<Vec<_>>())
-                        .unwrap_or_default();
+                    // Predicates Prune Chunks by Their Finite Float Bounds; Other Columns Keep Only Their Size.
+                    let range = column.as_any().downcast_ref::<Float64Array>().and_then(|column| {
+                        column.iter().flatten().filter(|value| value.is_finite()).fold(None, |range, value| match range {
+                            None => Some((value, value)),
+                            Some((minimum, maximum)) => Some((f64::min(minimum, value), f64::max(maximum, value))),
+                        })
+                    });
                     let column = Column {
                         bytes: bytes_of(column.as_ref()),
-                        minimum: finite.iter().copied().reduce(f64::min),
-                        maximum: finite.iter().copied().reduce(f64::max),
+                        minimum: range.map(|range| range.0),
+                        maximum: range.map(|range| range.1),
                     };
                     (field.name().clone(), column)
                 })

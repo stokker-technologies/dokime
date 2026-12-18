@@ -165,17 +165,23 @@ pub(super) fn current(connection: &Connection, schema: &Identifier, item: &Objec
     data.as_deref().map(decode::<ObjectEntry>).transpose().map(|entry| entry.map(|entry| entry.version))
 }
 
-/// The positions a cut can see: single rows, and stream sample ranges kept as ranges rather than expanded row by row.
-pub(super) struct Visible {
-    rows: BTreeSet<u64>,
-    /// Inclusive, in ascending order of their first position.
-    ranges: Vec<(u64, u64)>,
+/// The Positions a Cut Can See: Single Object or Record Rows, or a Stream's Sample Ranges Kept as Ranges Rather Than Expanded
+/// Row by Row.
+pub(super) enum Visible {
+    Rows(BTreeSet<u64>),
+    /// Inclusive, Disjoint and in Ascending Order of Their First Position.
+    Ranges(Vec<(u64, u64)>),
 }
 
 impl Visible {
     pub(super) fn contains(&self, position: &u64) -> bool {
-        let after = self.ranges.partition_point(|(start, _)| start <= position);
-        after > 0 && *position <= self.ranges[after - 1].1 || self.rows.contains(position)
+        match self {
+            Self::Rows(rows) => rows.contains(position),
+            Self::Ranges(ranges) => {
+                let after = ranges.partition_point(|(start, _)| start <= position);
+                after > 0 && *position <= ranges[after - 1].1
+            }
+        }
     }
 }
 
@@ -183,7 +189,7 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
     let kind = match source.kind {
         ColumnKind::Objects => 1,
         ColumnKind::Records => 2,
-        ColumnKind::Stream => 3,
+        ColumnKind::Stream => return visible_ranges(connection, source, first, last, at),
     };
     let mut query = connection
         .prepare(
@@ -193,41 +199,12 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
                         AND d.position>r.position AND d.position<=?3)",
         )
         .map_err(db)?;
-    let visible = query
+    let rows = query
         .query_map(params![integer(first)?, integer(last)?, integer(at)?, kind, text(&source.schema)?], |row| unsigned(row, 0))
         .map_err(db)?
         .collect::<result::Result<BTreeSet<_>, _>>()
         .map_err(db)?;
-    if source.kind == ColumnKind::Stream {
-        let mut ranges = connection
-            .prepare(
-                "SELECT r.first,r.last FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
-            AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2
-            AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?4)",
-            )
-            .map_err(db)?;
-        let ranges = ranges
-            .query_map(params![text(&source.schema)?, integer(first)?, integer(last)?, integer(at)?], |row| {
-                Ok((unsigned(row, 0)?, unsigned(row, 1)?))
-            })
-            .map_err(db)?
-            .collect::<result::Result<Vec<_>, _>>()
-            .map_err(db)?;
-        let mut ranges = ranges
-            .into_iter()
-            .map(|(start, end)| (start.max(first), end.min(last).min(at)))
-            .filter(|(start, end)| start <= end)
-            .collect::<Vec<_>>();
-        ranges.sort_unstable();
-        // Merge Overlaps So the Range Starting Nearest Below a Position Is the Only One That Can Hold It.
-        ranges.dedup_by(|next, kept| {
-            let overlaps = next.0 <= kept.1.saturating_add(1);
-            kept.1 = if overlaps { kept.1.max(next.1) } else { kept.1 };
-            overlaps
-        });
-        return Ok(Visible { rows: visible, ranges });
-    }
-    Ok(Visible { rows: visible, ranges: Vec::new() })
+    Ok(Visible::Rows(rows))
 }
 
 pub(super) fn reclaim(state: &mut State) -> Result<()> {
@@ -263,15 +240,6 @@ fn release(state: &mut State) -> Result<()> {
     tx.execute_batch("CREATE TEMP TABLE reclaim_rows(position INTEGER PRIMARY KEY);
         INSERT INTO reclaim_rows SELECT r.position FROM storage_row_deletions d CROSS JOIN storage_rows r ON r.position=d.position
         WHERE NOT EXISTS(SELECT 1 FROM storage_retained_cuts c WHERE c.position>=r.position AND c.position<d.deleted_at AND (c.scope IS NULL OR c.scope=r.scope));").map_err(db)?;
-    // Only the Spans Freed Now Can Leave a Chunk Unreferenced, So Reads Releasing Snapshots Never Sweep Every Chunk.
-    let mut freed = {
-        let mut query = tx
-            .prepare(
-                "SELECT schema_key,position,position FROM storage_rows WHERE kind=3 AND position IN(SELECT position FROM reclaim_rows)",
-            )
-            .map_err(db)?;
-        query.query_map([], span).map_err(db)?.collect::<result::Result<Vec<_>, _>>().map_err(db)?
-    };
     // A Deletion Marker Outlives Its Row Only Until Reclaim, So Each Close Visits Pending Deletions Alone.
     tx.execute_batch(
         "DELETE FROM storage_index_entries WHERE position IN(SELECT position FROM reclaim_rows);
@@ -280,6 +248,8 @@ fn release(state: &mut State) -> Result<()> {
         DROP TABLE reclaim_rows;",
     )
     .map_err(db)?;
+    // Only the Ranges Freed Now Can Leave a Chunk Unreferenced, So Reads Releasing Snapshots Never Sweep Every Chunk.
+    let mut freed: Vec<(String, u64, u64)> = Vec::new();
     {
         let mut query = tx
             .prepare(
@@ -299,6 +269,21 @@ fn release(state: &mut State) -> Result<()> {
         for (stream, first, last) in ranges {
             freed.push((schema.query_row([stream], |row| row.get(0)).map_err(db)?, first, last));
         }
+    }
+    // Index Entries Carry No Range, So One Pass Drops Every Entry Inside a Freed Range, However Finely Streams Interleave.
+    if !freed.is_empty() {
+        tx.execute_batch("CREATE TEMP TABLE reclaim_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL)").map_err(db)?;
+        let mut insert = tx.prepare("INSERT INTO reclaim_ranges VALUES(?1,?2)").map_err(db)?;
+        for (_, first, last) in &freed {
+            insert.execute(params![integer(*first)?, integer(*last)?]).map_err(db)?;
+        }
+        drop(insert);
+        tx.execute_batch(
+            "DELETE FROM storage_index_entries WHERE EXISTS(SELECT 1 FROM reclaim_ranges r
+            WHERE r.first=(SELECT max(first) FROM reclaim_ranges WHERE first<=storage_index_entries.position) AND storage_index_entries.position<=r.last);
+            DROP TABLE reclaim_ranges;",
+        )
+        .map_err(db)?;
     }
     // Only Streams Keep Arrow Chunks; One Is Reclaimed Once No Visible Sample Range Covers It.
     let mut candidates = BTreeMap::new();
@@ -330,7 +315,7 @@ fn release(state: &mut State) -> Result<()> {
     for (id, (source, (first, last, scope))) in candidates {
         let referenced: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND scope IS ?4 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+                "SELECT EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
                 AND s.scope IS ?4 AND r.first>=coalesce((SELECT max(o.first) FROM storage_sample_ranges o WHERE o.stream=r.stream AND o.first<=?2),0) AND r.first<=?3 AND r.last>=?2)",
                 params![text(&source.schema)?, integer(first)?, integer(last)?, scope],
                 |row| row.get(0),
@@ -377,9 +362,30 @@ fn release(state: &mut State) -> Result<()> {
 
 /* === Private Functions === */
 
-/// A Freed Position Span of One Schema.
-fn span(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, u64, u64)> {
-    Ok((row.get(0)?, unsigned(row, 1)?, unsigned(row, 2)?))
+/// A Stream's Sample Ranges a Cut Can See Within `first..=last`, Merged So Only the Range Starting Nearest Below a Position Can Hold It.
+fn visible_ranges(connection: &Connection, source: &ColumnSource, first: u64, last: u64, at: u64) -> Result<Visible> {
+    let mut query = connection
+        .prepare(
+            "SELECT r.first,r.last FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+        AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2
+        AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?4)",
+        )
+        .map_err(db)?;
+    let mut ranges = query
+        .query_map(params![text(&source.schema)?, integer(first)?, integer(last)?, integer(at)?], |row| {
+            Ok((unsigned(row, 0)?.max(first), unsigned(row, 1)?.min(last).min(at)))
+        })
+        .map_err(db)?
+        .collect::<result::Result<Vec<_>, _>>()
+        .map_err(db)?;
+    ranges.retain(|(start, end)| start <= end);
+    ranges.sort_unstable();
+    ranges.dedup_by(|next, kept| {
+        let overlaps = next.0 <= kept.1.saturating_add(1);
+        kept.1 = if overlaps { kept.1.max(next.1) } else { kept.1 };
+        overlaps
+    });
+    Ok(Visible::Ranges(ranges))
 }
 
 fn delete_scope(connection: &Connection, position: &StorageCursor, scope: &Identifier) -> Result<()> {
