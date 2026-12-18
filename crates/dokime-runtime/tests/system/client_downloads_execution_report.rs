@@ -112,6 +112,9 @@ fn client_downloads_execution_report() -> Result<(), Box<dyn Error>> {
                 identifier
             );
             assert!(!capture.executions[0].plots.as_ref().unwrap().envelopes.is_empty());
+            // The Report Carries the Answered Prompt Itself, Not Only the Records Naming It.
+            let prompts = capture.executions[0].prompts.iter().flat_map(|page| &page.prompts).collect::<Vec<_>>();
+            assert!(prompts.iter().any(|prompt| prompt.response.is_some()));
             process.close().await?;
 
             // Downloads Leave the Sealed Evidence Unchanged
