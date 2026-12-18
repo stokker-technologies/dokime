@@ -185,15 +185,14 @@ fn main() -> Result<()> {
     };
     let ramp = Step {
         id: "ramp".into(),
-        policy: OperationPolicy {
+        policy: Some(OperationPolicy {
             retries: Some(RetryPolicy {
                 total_attempts: 3,
-                initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
-                maximum: None,
-                deterministic_jitter: false,
+                initial: Duration::from_millis(100),
+                ..Default::default()
             }),
             ..Default::default()
-        },
+        }),
         replay_safe: true,
         ..Step::new("Ramp to Target", ramp)
     };
