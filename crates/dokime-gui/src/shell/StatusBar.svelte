@@ -26,7 +26,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { DropdownMenu, Popover } from "bits-ui";
-  import { SquareTerminal } from "lucide-svelte";
+  import { SquareTerminal } from "@lucide/svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
   import Badge from "../components/ui/Badge.svelte";
   import Button from "../components/ui/Button.svelte";
@@ -51,9 +51,7 @@
   const operations = $derived(summarizeOperations(props.operations));
 </script>
 
-{#snippet operationBar(
-  operation: BackendOperation,
-)}
+{#snippet operationBar(operation: BackendOperation)}
   <Progress
     aria-label={operation.label}
     value={operation.status === "running" ? operationPercent(operation) : 100}

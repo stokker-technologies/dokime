@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { LoaderCircle } from "lucide-svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import ErrorCard from "@/components/ErrorCard.svelte";
   import Button from "@/components/ui/Button.svelte";
   import DialogContent from "@/components/ui/DialogContent.svelte";

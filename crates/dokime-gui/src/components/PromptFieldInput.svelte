@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Plus, Trash2 } from "lucide-svelte";
+  import { Plus, Trash2 } from "@lucide/svelte";
   import { promptFieldDefault, type PromptValue } from "../lib/prompts";
   import type { PromptField } from "../lib/types";
   import Button from "./ui/Button.svelte";
@@ -34,12 +34,7 @@
   }
 </script>
 
-{#snippet scalar(
-  fieldId: string | undefined,
-  label: string,
-  entry: string,
-  update: (value: string) => void,
-)}
+{#snippet scalar(fieldId: string | undefined, label: string, entry: string, update: (value: string) => void)}
   {#if field.kind === "choice"}
     <SelectField id={fieldId} {label} class="w-full" value={entry} {options} disabled={field.readonly} onChange={update} />
   {:else}

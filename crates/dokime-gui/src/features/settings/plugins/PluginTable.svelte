@@ -17,7 +17,7 @@
 
 <script lang="ts">
   import { PluginState } from "@generated/host/model";
-  import { RotateCw, Settings2, Trash2 } from "lucide-svelte";
+  import { RotateCw, Settings2, Trash2 } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import ErrorCard from "../../../components/ErrorCard.svelte";
   import Badge from "../../../components/ui/Badge.svelte";

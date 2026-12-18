@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog, DropdownMenu } from "bits-ui";
-  import { Ellipsis } from "lucide-svelte";
+  import { Ellipsis } from "@lucide/svelte";
   import { untrack } from "svelte";
   import ErrorCard from "../../../components/ErrorCard.svelte";
   import Button from "../../../components/ui/Button.svelte";
@@ -124,10 +124,7 @@
   }
 </script>
 
-{#snippet choice(
-  identifier: string,
-  label: string,
-)}
+{#snippet choice(identifier: string, label: string)}
   <label for={`${id}-${identifier}`} class="flex items-center gap-2 text-sm">
     <Checkbox
       id={`${id}-${identifier}`}

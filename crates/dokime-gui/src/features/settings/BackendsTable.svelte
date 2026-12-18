@@ -2,7 +2,7 @@
 <script lang="ts">
   import type { Document } from "@generated/typescript/application-settings";
   import { Dialog, DropdownMenu } from "bits-ui";
-  import { Plug } from "lucide-svelte";
+  import { Plug } from "@lucide/svelte";
   import { onMount } from "svelte";
   import { sessionState, type SessionOwner } from "../../app/native-session/session-state.svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";

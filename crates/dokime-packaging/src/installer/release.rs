@@ -79,7 +79,7 @@ impl Release {
             Version::parse(version).map_err(|error| Error::Invalid(error.to_string()))?;
         }
         let tag = if version == NIGHTLY { version.to_owned() } else { format!("v{version}") };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let client =
             reqwest::Client::builder().https_only(true).user_agent("dokime").build().map_err(|error| Error::Invalid(error.to_string()))?;
         let repository = env!("CARGO_PKG_REPOSITORY")
@@ -262,7 +262,7 @@ mod tests {
     use super::*;
 
     fn client() -> reqwest::Client {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         reqwest::Client::builder().build().unwrap()
     }
 

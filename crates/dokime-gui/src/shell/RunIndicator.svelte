@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { createQueries, createQuery } from "@tanstack/svelte-query";
-  import { LoaderCircle } from "lucide-svelte";
+  import { LoaderCircle } from "@lucide/svelte";
   import type { ConnectedSession } from "../app/native-session/session";
   import Button from "../components/ui/Button.svelte";
   import { cycleDetailQueryOptions, executionDetailQueryOptions } from "../features/cycle/cycle-queries";

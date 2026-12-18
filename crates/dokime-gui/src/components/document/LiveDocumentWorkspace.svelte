@@ -151,9 +151,7 @@
   {reportDefaults}
   onPlotSettingsChange={workspace.scope?.cycleId ? onPlotSettingsChange : undefined}
 >
-  {#snippet cardOverride(
-    content,
-  )}
+  {#snippet cardOverride(content)}
     {#if content.card.kind === "media"}
       <div class="grid gap-3">
         {#if session && content.captureScope}

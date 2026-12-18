@@ -10,7 +10,7 @@
 </script>
 
 <script lang="ts">
-  import { Clipboard, ExternalLink } from "lucide-svelte";
+  import { Clipboard, ExternalLink } from "@lucide/svelte";
   import { compactPath } from "../lib/path-display";
   import Button from "./ui/Button.svelte";
 

@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { AudioLines, Download, ExternalLink, Image, Search, Video } from "lucide-svelte";
+  import { AudioLines, Download, ExternalLink, Image, Search, Video } from "@lucide/svelte";
   import { formatArtifactSize } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
   import type { ResolvedMediaGalleryArtifact } from "./media-gallery-model";

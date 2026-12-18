@@ -33,9 +33,7 @@
   )}
   {...attributes}
 >
-  {#snippet children({
-    thumbItems,
-  })}
+  {#snippet children({ thumbItems })}
     <span data-slot="slider-track" class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-muted">
       <Slider.Range data-slot="slider-range" class="absolute h-full bg-primary" />
     </span>
