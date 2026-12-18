@@ -1989,6 +1989,7 @@ dependencies = [
  "tonic",
  "tracing",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -2058,6 +2059,7 @@ dependencies = [
 name = "dokime-client-internal"
 version = "0.1.25"
 dependencies = [
+ "dokime",
  "dokime-protocol",
  "harmos",
  "harmos-protocol",
