@@ -68,20 +68,13 @@ pub struct Cycle {
     pub scope: Identifier,
     pub metadata: Protobuf,
     pub sealed: bool,
-    pub outcomes: Outcomes,
-    /// `dokime.host.v1.CyclePhase`.
-    pub phase: i32,
     pub paused: bool,
     pub archived: bool,
     pub continue_automatically: bool,
     pub created_ns: Option<i64>,
     pub started_ns: Option<i64>,
     pub updated_ns: Option<i64>,
-    pub seal_failure: Option<String>,
     pub rerun_of: Option<String>,
-    /// Encoded `harmos.model.v1.FileReference` of the Sealed Report and Archive; Empty Until Sealed.
-    pub report_file: Vec<u8>,
-    pub archive_file: Vec<u8>,
 }
 
 impl Cycle {
@@ -92,31 +85,15 @@ impl Cycle {
             scope,
             metadata,
             sealed: false,
-            outcomes: Outcomes::default(),
-            phase: 1,
             paused: false,
             archived: false,
             continue_automatically: false,
             created_ns: None,
             started_ns: None,
             updated_ns: None,
-            seal_failure: None,
             rerun_of: None,
-            report_file: Vec::new(),
-            archive_file: Vec::new(),
         }
     }
-}
-
-/// Attributed Seal Outcomes; Membership Is Always Read From Surviving Bindings.
-#[derive(harmos_domain::Message, Clone, Debug, Default, PartialEq)]
-pub struct Outcomes {
-    pub passed: u64,
-    pub failed: u64,
-    pub blocked: u64,
-    pub skipped: u64,
-    pub declared: u64,
-    pub not_evaluated: u64,
 }
 
 /* === Enums === */
