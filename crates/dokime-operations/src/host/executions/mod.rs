@@ -11,7 +11,6 @@
 
 /* === Modules === */
 
-pub mod cancel;
 pub mod commands;
 pub mod create;
 pub mod delete;

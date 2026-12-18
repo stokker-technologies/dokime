@@ -110,7 +110,7 @@ fn client_reads_interrupted_execution() -> Result<(), Box<dyn Error>> {
             .await?
             .execution
             .unwrap();
-        assert!(before.controls.unwrap().can_cancel);
+        assert!(before.controls.unwrap().running);
         let request = SamplesListRequest {
             scope: Some(EvidenceScope {
                 execution_id: Some(identifier.clone()),
@@ -149,7 +149,7 @@ fn client_reads_interrupted_execution() -> Result<(), Box<dyn Error>> {
                         Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Interrupted as i32));
         let controls = recovered.controls.as_ref().unwrap();
         assert!(controls.can_inspect && controls.can_export);
-        assert!(!controls.can_start && !controls.can_cancel);
+        assert!(!controls.can_start && !controls.running);
         assert_eq!(
             Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                 .evidence

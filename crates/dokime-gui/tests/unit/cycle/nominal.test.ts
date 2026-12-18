@@ -284,7 +284,7 @@ test("Execution Controls", () => {
   });
   const running = {
     canStart: true,
-    canCancel: true,
+    running: true,
     canInspect: true,
     canExport: true,
     canPause: false,

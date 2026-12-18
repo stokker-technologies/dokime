@@ -205,7 +205,7 @@ impl ExecutionManager {
                 dokime_protocol::host::ExecutionMode::Automatic
             } as i32,
             can_start: capabilities.start,
-            can_cancel: capabilities.cancel,
+            running: capabilities.running,
             can_inspect: capabilities.inspect,
             can_export: capabilities.export,
         })

@@ -139,7 +139,6 @@ class ExecutionsService final : public dokime::host::v1::Executions::Service {
 public:
   std::atomic<int> starts = 0;
   std::atomic<int> stops = 0;
-  std::atomic<int> cancels = 0;
   bool wrong_case = false;
   bool refuse_start = false;
   dokime::host::v1::ExecutionDetail value;
@@ -173,12 +172,6 @@ public:
   Status Stop(ServerContext *, const dokime::host::v1::ExecutionsStopRequest *,
               dokime::host::v1::ExecutionsStopResponse *response) override {
     ++stops;
-    *response->mutable_execution() = value;
-    return Status::OK;
-  }
-  Status Cancel(ServerContext *, const dokime::host::v1::ExecutionsCancelRequest *,
-                dokime::host::v1::ExecutionsCancelResponse *response) override {
-    ++cancels;
     *response->mutable_execution() = value;
     return Status::OK;
   }
@@ -457,11 +450,8 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   watch.close();
   REQUIRE(host.executions.starts == 1);
   REQUIRE(host.executions.stops == 0);
-  REQUIRE(host.executions.cancels == 0);
   execution.stop();
-  execution.cancel();
   REQUIRE(host.executions.stops == 1);
-  REQUIRE(host.executions.cancels == 1);
   cycle.seal();
   REQUIRE(cycle.phase() == "Sealed");
   client.close();

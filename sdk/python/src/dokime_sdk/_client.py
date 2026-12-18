@@ -922,11 +922,6 @@ class Execution:
         reply = await call("executions.stop", self._client._transport.executions.stop(self.identifier, request_id=identity), identity)
         self._observe(reply.execution, identity)
 
-    async def cancel(self, *, request_id: str | None = None) -> None:
-        identity = _identity(request_id)
-        reply = await call("executions.cancel", self._client._transport.executions.cancel(self.identifier, request_id=identity), identity)
-        self._observe(reply.execution, identity)
-
     async def seal(self, *, request_id: str | None = None) -> Outcome:
         """The Sealed Outcome, Returned Once Every Handler Handled Every Row the Sealed Execution Holds.
 
@@ -1032,7 +1027,7 @@ class _Reactions:
         self._registered.append(reaction)
         if self._started:
             self._follow(reaction)
-        elif self._execution._detail.controls.can_cancel:
+        elif self._execution._detail.controls.running:
             # The Execution Already Runs, as Last Observed, So Its Handlers Start Without Waiting for watch().
             self.start()
 

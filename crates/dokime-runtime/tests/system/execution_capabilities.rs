@@ -57,14 +57,14 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             let execution = cycle.executions[0].clone();
             host.next_prompt(&execution).await?;
             let active = host.capabilities(&execution)?;
-            assert!(active.cancel && active.inspect);
+            assert!(active.running && active.inspect);
             assert!(!active.start && !active.export);
             assert!(host.start_execution(&execution).await.is_err());
             host.stop_execution(&execution)?;
             cycle.wait().await?;
             let sealed = host.capabilities(&execution)?;
             assert!(sealed.inspect && sealed.export);
-            assert!(!sealed.start && !sealed.cancel);
+            assert!(!sealed.start && !sealed.running);
             assert!(host.start_execution(&execution).await.is_err());
             assert!(host.stop_execution(&execution).unwrap_err().to_string().to_lowercase().contains("stop"));
             let bytes = host.export_execution(&execution).await?;

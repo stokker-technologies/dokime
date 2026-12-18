@@ -467,7 +467,7 @@ async fn throughput(channel: Channel, endpoint: &str, streams: &[String], pid: u
         },
     )
     .await?;
-    if current.execution.as_ref().and_then(|execution| execution.controls.as_ref()).is_some_and(|controls| controls.can_cancel) {
+    if current.execution.as_ref().and_then(|execution| execution.controls.as_ref()).is_some_and(|controls| controls.running) {
         execution_handle.cancel().await?;
     }
     let mut watch = execution_handle.watch();

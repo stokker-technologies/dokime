@@ -114,7 +114,7 @@ fn execution_shutdown_joins_runs_after_observer_loss() -> Result<(), Box<dyn Err
                 assert_eq!(snapshot.execution.termination, Termination::Cancelled as i32);
                 assert!(host.streams_closed(execution)?);
                 assert!(snapshot.evidence.iter().any(|row| row.kind == "log" && row.operation == cleanup));
-                assert!(!host.capabilities(execution)?.cancel);
+                assert!(!host.capabilities(execution)?.running);
                 assert!(host.next_prompt(execution).await.is_err());
                 saved.push(snapshot);
             }
@@ -150,7 +150,7 @@ fn prompts_settle_answers_and_shutdown_waiters() -> Result<(), Box<dyn Error>> {
                 .await?;
             let cycle = host.start_cycle(vec![origin.clone()]).await?;
             let execution = cycle.executions[0].clone();
-            assert!(!host.capabilities(&execution)?.cancel);
+            assert!(!host.capabilities(&execution)?.running);
 
             // Stop Ends the Run at Once: Its Open Question Settles and Refuses Late Answers
             let question = host.next_prompt(&execution).await?;

@@ -143,7 +143,7 @@ pub(crate) async fn cycle(context: &Context, id: &str) -> Result<CycleSummary> {
     let mut paused = cycle.status == CycleStatus::Paused as i32;
     for row in &rows {
         let controls = context.host.controls(&row.execution.identifier)?;
-        running += u64::from(controls.can_cancel);
+        running += u64::from(controls.running);
         queued += u64::from(controls.can_start);
         paused |= controls.paused;
     }
@@ -235,7 +235,7 @@ pub(crate) async fn cases(context: &Context, cycle_id: &str) -> Result<Vec<CaseS
         entry.latest_execution_status = Some(summary.state);
         entry.latest_execution_outcome = snapshot.execution.outcome.clone();
         let controls = context.host.controls(&snapshot.execution.identifier)?;
-        entry.status = if controls.can_cancel {
+        entry.status = if controls.running {
             CaseStatus::Running
         } else if snapshot.state != ExecutionState::Sealed {
             CaseStatus::Queued

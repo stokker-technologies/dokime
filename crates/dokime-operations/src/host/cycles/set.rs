@@ -92,7 +92,7 @@ pub async fn handle(context: &Context, request: CyclesSetRequest) -> Result<Cycl
         cycle.continue_automatically = value.continue_automatically;
         for row in crate::host::execution_state::snapshots(context, &request.name)? {
             let controls = context.host.controls(&row.execution.identifier)?;
-            if controls.can_cancel && controls.paused != value.paused {
+            if controls.running && controls.paused != value.paused {
                 context
                     .host
                     .control_execution(&row.execution.identifier, if value.paused { RunAction::Pause } else { RunAction::Resume })?;

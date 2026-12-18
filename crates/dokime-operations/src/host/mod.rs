@@ -150,7 +150,6 @@ pub struct StartedCycle {
 /* === Enums === */
 
 pub enum RunAction {
-    Cancel,
     Pause,
     Resume,
     Stop,

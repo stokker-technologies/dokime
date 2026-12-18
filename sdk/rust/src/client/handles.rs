@@ -37,8 +37,8 @@ use tonic::Code;
 
 // Local Imports
 use super::mutations::{
-    self, ArtifactCreateOptions, CycleCreateOptions, CycleSealOptions, ExecutionCancelOptions, ExecutionCreateOptions,
-    ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
+    self, ArtifactCreateOptions, CycleCreateOptions, CycleSealOptions, ExecutionCreateOptions, ExecutionSealOptions, ExecutionStartOptions,
+    ExecutionStopOptions, NoteCreateOptions,
 };
 use super::{
     CaseSummary, CycleFilter, CycleOrder, CyclePhase, CycleSelection, CycleSummary, EvidenceSubject, ExecutionBinding, ExecutionDetail,
@@ -47,9 +47,9 @@ use super::{
 };
 use super::{
     CasesCreateOptions, CasesGetOptions, CasesParametersOptions, ContentArtifactsCreateOptions, CyclesCreateOptions, CyclesGetOptions,
-    CyclesSealOptions, CyclesWatchOptions, EvidenceArchiveOptions, EvidenceNotesCreateOptions, ExecutionsCancelOptions,
-    ExecutionsCreateOptions, ExecutionsGetOptions, ExecutionsProgressWatchOptions, ExecutionsSealOptions, ExecutionsStartOptions,
-    ExecutionsStopOptions, FilesGetOptions, FilesReadOptions,
+    CyclesSealOptions, CyclesWatchOptions, EvidenceArchiveOptions, EvidenceNotesCreateOptions, ExecutionsCreateOptions,
+    ExecutionsGetOptions, ExecutionsProgressWatchOptions, ExecutionsSealOptions, ExecutionsStartOptions, ExecutionsStopOptions,
+    FilesGetOptions, FilesReadOptions,
 };
 use super::{
     CasesListOptions, CyclesListOptions, ExecutionFilter, ExecutionOrder, ExecutionSelection, ExecutionState, ExecutionsListOptions,
@@ -1088,25 +1088,6 @@ impl Execution {
             .stop_with(
                 &self.identifier,
                 ExecutionsStopOptions {
-                    request_id: Some(mutations::request_id(options.request_id)?),
-                    context: self.client.context.clone(),
-                },
-            )
-            .await?;
-        self.observe(reply.execution)
-    }
-    pub async fn cancel(&self) -> Result<()> {
-        self.cancel_with(ExecutionCancelOptions::default()).await
-    }
-    pub async fn cancel_with(&self, options: ExecutionCancelOptions) -> Result<()> {
-        self.client.ensure_open()?;
-        let reply = self
-            .client
-            .resources
-            .executions
-            .cancel_with(
-                &self.identifier,
-                ExecutionsCancelOptions {
                     request_id: Some(mutations::request_id(options.request_id)?),
                     context: self.client.context.clone(),
                 },

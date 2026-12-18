@@ -65,7 +65,7 @@ pub async fn handle(context: &Context, request: CyclesSealRequest) -> Result<Cyc
             let execution = &row.execution.identifier;
             let controls = context.host.controls(execution)?;
             if controls.request_id.is_some()
-                || controls.can_cancel
+                || controls.running
                 || row.state != ExecutionState::Sealed && context.host.store().cut(execution)?.frontier != 0
             {
                 return Err(Error::Precondition(format!("Seal Cycle {}: Wait for Running Execution {execution} to Seal", request.name)));

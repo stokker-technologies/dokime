@@ -150,7 +150,6 @@ public:
   ProgressStream watch();
   ProgressStream run(std::optional<std::string> request_id = {});
   void stop(std::optional<std::string> request_id = {});
-  void cancel(std::optional<std::string> request_id = {});
   Outcome seal(std::optional<std::string> request_id = {});
   std::vector<std::uint8_t> evidence();
   Note note(const std::string &text, std::optional<std::string> request_id = {});

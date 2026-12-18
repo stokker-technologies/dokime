@@ -37,8 +37,8 @@ pub use handles::{
     RegisteredPlugin,
 };
 pub use mutations::{
-    ArtifactCreateOptions, CaseMaterializeOptions, CycleCreateOptions, CycleSealOptions, ExecutionCancelOptions, ExecutionCreateOptions,
-    ExecutionSealOptions, ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
+    ArtifactCreateOptions, CaseMaterializeOptions, CycleCreateOptions, CycleSealOptions, ExecutionCreateOptions, ExecutionSealOptions,
+    ExecutionStartOptions, ExecutionStopOptions, NoteCreateOptions,
 };
 pub use queries::{Follow, RecordRow, Records, SampleRow, Samples, Selector};
 pub use reactions::SampleReaction;

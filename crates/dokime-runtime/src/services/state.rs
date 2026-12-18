@@ -117,7 +117,7 @@ impl host::Host for State {
         match action {
             RunAction::Pause => self.host.pause_execution(execution, true),
             RunAction::Resume => self.host.pause_execution(execution, false),
-            RunAction::Cancel | RunAction::Stop => self.host.stop_execution(execution),
+            RunAction::Stop => self.host.stop_execution(execution),
         }
         .map_err(|error| Error::Precondition(error.to_string()))?;
         self.host.signal_change();
