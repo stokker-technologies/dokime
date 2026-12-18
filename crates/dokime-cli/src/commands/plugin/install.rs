@@ -63,8 +63,8 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: Settings
 pub(crate) async fn attach(bundle: &Path, endpoint: Option<String>, settings: &Settings, output: Option<bool>) -> Result<()> {
     let manifest = super::bundle::inspect(bundle)?;
     let plugin = manifest["identity"]["name"].as_str().ok_or("Install Plugin: Missing Bundle Identity")?;
-    // The Same Name the Host Gives a Bundle Dropped Into Its Plugins Folder, So the Plugin Keeps One Owner.
-    let name = dokime_packaging::bundle::entry_name(plugin);
+    // The Entry Runs Under the Plugin Identifier, as a Bundle Dropped Into the Host's Plugins Folder Does.
+    let name = plugin.to_owned();
     let client = settings.sdk(endpoint).await?;
     let mut file = File::open(bundle).await?;
     let length = file.metadata().await?.len();

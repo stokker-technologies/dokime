@@ -45,7 +45,7 @@ pub struct CaptureSuite;
 
 pub fn suite() -> Result<Suite> {
     Ok(Suite {
-        id: "example.capture".into(),
+        id: "starter_project.capture".into(),
         templates: vec![ConfirmationTestTemplate::template()],
         ..Suite::of::<CaptureSuite>()
     })
