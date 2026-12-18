@@ -18,7 +18,6 @@
 // Standard Library Imports
 
 // Third Party Imports
-use harmos_runtime::Failure;
 use tonic::Status;
 
 // Local Imports
@@ -48,7 +47,7 @@ pub enum Error {
     #[error(transparent)]
     Io(#[from] std::io::Error),
 
-    #[error("{}", status_message(.0))]
+    #[error("{}", dokime_runtime::failure_text(&dokime_runtime::status_failure(.0)))]
     Status(#[from] Status),
 
     #[error(transparent)]
@@ -121,12 +120,5 @@ impl From<String> for Error {
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-fn status_message(status: &Status) -> String {
-    match Failure::decode(status.details()) {
-        Ok(failure) => format!("{status}: {}", dokime::harmos::model::Failure::from(&failure).message),
-        Err(_) => status.to_string(),
-    }
-}
 
 /* === Tests === */
