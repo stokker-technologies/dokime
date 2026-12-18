@@ -31,6 +31,7 @@ use super::{CycleReport, capture};
 use crate::host::files::transfer;
 use crate::host::storage::administration;
 use crate::{Error, Result, host::Context};
+use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::CyclesGetRequest;
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::ReportsCreateResponse;
@@ -123,7 +124,12 @@ pub(crate) async fn cycle(context: &Context, cycle: &str) -> Result<ReportsCreat
         frozen.map_err(|_| Error::Cancelled("Create Report: Reconnect After the Host Stops".into()))??;
     }
     let state = crate::host::cycles::get::handle(context, CyclesGetRequest { name: cycle.into(), ..Default::default() }).await?;
-    digest.update(state.cycle.unwrap_or_default().encode_to_vec());
+    // The Observed Cursor Moves With Every Host Change, Report Files Included, So It Never Names a Different Cycle.
+    let summary = CycleSummary {
+        observed_cursor: None,
+        ..state.cycle.unwrap_or_default()
+    };
+    digest.update(summary.encode_to_vec());
     let digest = digest.finalize().to_vec();
     let key = format!("cycle-report/{cycle}");
     let _admitted = context.reports.admit(&key).await;

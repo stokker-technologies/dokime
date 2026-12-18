@@ -113,7 +113,14 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
                     ..Default::default()
                 },
             )
-            .await?,
+            .await
+            .map(|mut state| {
+                // A Report Keeps What the Cycle Is, Not the Host's Change Counter at Render Time.
+                if let Some(summary) = state.cycle.as_mut() {
+                    summary.observed_cursor = None;
+                }
+                state
+            })?,
         ),
         appearance: Some(crate::host::backend::appearance::handle(context, host::BackendAppearanceRequest::default()).await?),
         ..Default::default()
