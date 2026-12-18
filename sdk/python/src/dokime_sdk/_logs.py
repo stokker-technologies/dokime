@@ -8,6 +8,7 @@
 import asyncio
 import inspect
 import logging
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, TextIO, cast, overload
@@ -72,6 +73,9 @@ class _Buffer:
             return
         token = _CURRENT.set(None)
         try:
+            # One Host Time Reading Dates the Whole Batch: Each Line Keeps Its Offset From the Moment It Was Logged.
+            host_ns = (await self.host.time.get()).ToNanoseconds()
+            local_ns = time.time_ns()
             for record in records:
                 severity = SEVERITY_DEBUG
                 if record.levelno >= logging.ERROR:
@@ -80,9 +84,8 @@ class _Buffer:
                     severity = SEVERITY_WARNING
                 elif record.levelno >= logging.INFO:
                     severity = SEVERITY_INFO
-                timestamp = await self.host.time.get()
                 source_at = Timestamp()
-                source_at.CopyFrom(timestamp)
+                source_at.FromNanoseconds(host_ns + int(record.created * 1e9) - local_ns)
                 text = record.getMessage()
                 if record.exc_info:
                     text += "\n" + logging.Formatter().formatException(record.exc_info)
