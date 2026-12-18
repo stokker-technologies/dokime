@@ -3,7 +3,6 @@
 #include "dokime/host/v1/access/certificates.pb.h"
 #include "dokime/host/v1/access/listener.pb.h"
 #include "dokime/host/v1/access/pairings.pb.h"
-#include "dokime/host/v1/aggregates.pb.h"
 #include "dokime/host/v1/backend.pb.h"
 #include "dokime/host/v1/backend/overview.pb.h"
 #include "dokime/host/v1/cases.pb.h"
@@ -81,35 +80,6 @@ inline constexpr auto VALUE_TYPE_TEXT = static_cast<::dokime::model::v1::ValueTy
 inline constexpr auto VALUE_TYPE_BYTES = static_cast<::dokime::model::v1::ValueType>(6);
 inline constexpr auto VALUE_TYPE_LIST = static_cast<::dokime::model::v1::ValueType>(7);
 inline constexpr auto VALUE_TYPE_DATETIME = static_cast<::dokime::model::v1::ValueType>(8);
-using ::dokime::model::v1::Aggregate;
-using ::dokime::model::v1::AggregateExpression;
-using ::dokime::model::v1::AtExpression;
-using ::dokime::model::v1::DataExpression;
-using ::dokime::model::v1::DocumentFilter;
-using ::dokime::model::v1::FieldReference;
-using ::dokime::model::v1::FilterOperator;
-using ::dokime::model::v1::TransformExpression;
-inline constexpr auto AGGREGATE_UNSPECIFIED = static_cast<::dokime::model::v1::Aggregate>(0);
-inline constexpr auto AGGREGATE_COUNT = static_cast<::dokime::model::v1::Aggregate>(1);
-inline constexpr auto AGGREGATE_SUM = static_cast<::dokime::model::v1::Aggregate>(2);
-inline constexpr auto AGGREGATE_MIN = static_cast<::dokime::model::v1::Aggregate>(3);
-inline constexpr auto AGGREGATE_MAX = static_cast<::dokime::model::v1::Aggregate>(4);
-inline constexpr auto AGGREGATE_MEAN = static_cast<::dokime::model::v1::Aggregate>(5);
-inline constexpr auto AGGREGATE_STDDEV = static_cast<::dokime::model::v1::Aggregate>(6);
-inline constexpr auto AGGREGATE_MEDIAN = static_cast<::dokime::model::v1::Aggregate>(7);
-inline constexpr auto AGGREGATE_PERCENTILE = static_cast<::dokime::model::v1::Aggregate>(8);
-inline constexpr auto AGGREGATE_FIRST = static_cast<::dokime::model::v1::Aggregate>(9);
-inline constexpr auto AGGREGATE_LAST = static_cast<::dokime::model::v1::Aggregate>(10);
-inline constexpr auto AGGREGATE_RMS = static_cast<::dokime::model::v1::Aggregate>(11);
-inline constexpr auto FILTER_OPERATOR_UNSPECIFIED = static_cast<::dokime::model::v1::FilterOperator>(0);
-inline constexpr auto FILTER_OPERATOR_EQ = static_cast<::dokime::model::v1::FilterOperator>(1);
-inline constexpr auto FILTER_OPERATOR_NE = static_cast<::dokime::model::v1::FilterOperator>(2);
-inline constexpr auto FILTER_OPERATOR_GT = static_cast<::dokime::model::v1::FilterOperator>(3);
-inline constexpr auto FILTER_OPERATOR_GE = static_cast<::dokime::model::v1::FilterOperator>(4);
-inline constexpr auto FILTER_OPERATOR_LT = static_cast<::dokime::model::v1::FilterOperator>(5);
-inline constexpr auto FILTER_OPERATOR_LE = static_cast<::dokime::model::v1::FilterOperator>(6);
-inline constexpr auto FILTER_OPERATOR_CONTAINS = static_cast<::dokime::model::v1::FilterOperator>(7);
-inline constexpr auto FILTER_OPERATOR_EXISTS = static_cast<::dokime::model::v1::FilterOperator>(8);
 using ::dokime::model::v1::ArtifactMetadata;
 using ::dokime::model::v1::ArtifactScope;
 using ::dokime::model::v1::EvidenceCondition;
@@ -174,6 +144,35 @@ inline constexpr auto FIELD_TYPE_SEVERITY = static_cast<::dokime::host::v1::Fiel
 inline constexpr auto FIELD_TYPE_OBJECT = static_cast<::dokime::host::v1::FieldType>(9);
 inline constexpr auto FIELD_TYPE_ARRAY = static_cast<::dokime::host::v1::FieldType>(10);
 using ::dokime::host::v1::content::ArtifactsCreateResponse;
+using ::dokime::model::v1::Aggregate;
+using ::dokime::model::v1::AggregateExpression;
+using ::dokime::model::v1::AtExpression;
+using ::dokime::model::v1::DataExpression;
+using ::dokime::model::v1::DocumentFilter;
+using ::dokime::model::v1::FieldReference;
+using ::dokime::model::v1::FilterOperator;
+using ::dokime::model::v1::TransformExpression;
+inline constexpr auto AGGREGATE_UNSPECIFIED = static_cast<::dokime::model::v1::Aggregate>(0);
+inline constexpr auto AGGREGATE_COUNT = static_cast<::dokime::model::v1::Aggregate>(1);
+inline constexpr auto AGGREGATE_SUM = static_cast<::dokime::model::v1::Aggregate>(2);
+inline constexpr auto AGGREGATE_MIN = static_cast<::dokime::model::v1::Aggregate>(3);
+inline constexpr auto AGGREGATE_MAX = static_cast<::dokime::model::v1::Aggregate>(4);
+inline constexpr auto AGGREGATE_MEAN = static_cast<::dokime::model::v1::Aggregate>(5);
+inline constexpr auto AGGREGATE_STDDEV = static_cast<::dokime::model::v1::Aggregate>(6);
+inline constexpr auto AGGREGATE_MEDIAN = static_cast<::dokime::model::v1::Aggregate>(7);
+inline constexpr auto AGGREGATE_PERCENTILE = static_cast<::dokime::model::v1::Aggregate>(8);
+inline constexpr auto AGGREGATE_FIRST = static_cast<::dokime::model::v1::Aggregate>(9);
+inline constexpr auto AGGREGATE_LAST = static_cast<::dokime::model::v1::Aggregate>(10);
+inline constexpr auto AGGREGATE_RMS = static_cast<::dokime::model::v1::Aggregate>(11);
+inline constexpr auto FILTER_OPERATOR_UNSPECIFIED = static_cast<::dokime::model::v1::FilterOperator>(0);
+inline constexpr auto FILTER_OPERATOR_EQ = static_cast<::dokime::model::v1::FilterOperator>(1);
+inline constexpr auto FILTER_OPERATOR_NE = static_cast<::dokime::model::v1::FilterOperator>(2);
+inline constexpr auto FILTER_OPERATOR_GT = static_cast<::dokime::model::v1::FilterOperator>(3);
+inline constexpr auto FILTER_OPERATOR_GE = static_cast<::dokime::model::v1::FilterOperator>(4);
+inline constexpr auto FILTER_OPERATOR_LT = static_cast<::dokime::model::v1::FilterOperator>(5);
+inline constexpr auto FILTER_OPERATOR_LE = static_cast<::dokime::model::v1::FilterOperator>(6);
+inline constexpr auto FILTER_OPERATOR_CONTAINS = static_cast<::dokime::model::v1::FilterOperator>(7);
+inline constexpr auto FILTER_OPERATOR_EXISTS = static_cast<::dokime::model::v1::FilterOperator>(8);
 using ::dokime::model::v1::AxisScale;
 using ::dokime::model::v1::BarArrangement;
 using ::dokime::model::v1::ColorScale;
@@ -415,28 +414,6 @@ using ::dokime::model::v1::Suites;
 using ::dokime::model::v1::SyncTransport;
 using ::dokime::model::v1::TestCaseTemplate;
 namespace client {
-using ::dokime::host::v1::AggregateReply;
-using ::dokime::host::v1::AggregatesGetResponse;
-using ::dokime::host::v1::QueryAggregate;
-using ::dokime::host::v1::QueryFilter;
-using ::dokime::host::v1::QueryFilterOperator;
-using ::dokime::host::v1::QueryRow;
-using ::dokime::host::v1::QuerySource;
-inline constexpr auto QUERY_FILTER_OPERATOR_UNSPECIFIED = static_cast<::dokime::host::v1::QueryFilterOperator>(0);
-inline constexpr auto QUERY_FILTER_OPERATOR_EQ = static_cast<::dokime::host::v1::QueryFilterOperator>(1);
-inline constexpr auto QUERY_FILTER_OPERATOR_NEQ = static_cast<::dokime::host::v1::QueryFilterOperator>(2);
-inline constexpr auto QUERY_FILTER_OPERATOR_IN = static_cast<::dokime::host::v1::QueryFilterOperator>(3);
-inline constexpr auto QUERY_FILTER_OPERATOR_GT = static_cast<::dokime::host::v1::QueryFilterOperator>(4);
-inline constexpr auto QUERY_FILTER_OPERATOR_GTE = static_cast<::dokime::host::v1::QueryFilterOperator>(5);
-inline constexpr auto QUERY_FILTER_OPERATOR_LT = static_cast<::dokime::host::v1::QueryFilterOperator>(6);
-inline constexpr auto QUERY_FILTER_OPERATOR_LTE = static_cast<::dokime::host::v1::QueryFilterOperator>(7);
-inline constexpr auto QUERY_FILTER_OPERATOR_IS_NULL = static_cast<::dokime::host::v1::QueryFilterOperator>(8);
-inline constexpr auto QUERY_SOURCE_UNSPECIFIED = static_cast<::dokime::host::v1::QuerySource>(0);
-inline constexpr auto QUERY_SOURCE_CYCLES = static_cast<::dokime::host::v1::QuerySource>(1);
-inline constexpr auto QUERY_SOURCE_CASES = static_cast<::dokime::host::v1::QuerySource>(2);
-inline constexpr auto QUERY_SOURCE_EXECUTIONS = static_cast<::dokime::host::v1::QuerySource>(3);
-inline constexpr auto QUERY_SOURCE_STEPS = static_cast<::dokime::host::v1::QuerySource>(4);
-inline constexpr auto QUERY_SOURCE_RECORDS = static_cast<::dokime::host::v1::QuerySource>(5);
 using ::dokime::host::v1::ArchiveScope;
 using ::dokime::host::v1::CycleFilter;
 using ::dokime::host::v1::CycleOrder;

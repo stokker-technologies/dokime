@@ -1,7 +1,5 @@
 // @generated from protocol descriptors; do not edit.
 pub use crate::wire::host::AbsoluteTimeFormat;
-pub use crate::wire::host::AggregateReply;
-pub use crate::wire::host::AggregatesGetResponse;
 pub use crate::wire::host::AppearanceLogo;
 pub use crate::wire::host::AppearanceSnapshot;
 pub use crate::wire::host::ApplicationAppearance;
@@ -152,11 +150,6 @@ pub use crate::wire::host::PromptView;
 pub use crate::wire::host::PromptsGetResponse;
 pub use crate::wire::host::PromptsListResponse;
 pub use crate::wire::host::PromptsWatchResponse;
-pub use crate::wire::host::QueryAggregate;
-pub use crate::wire::host::QueryFilter;
-pub use crate::wire::host::QueryFilterOperator;
-pub use crate::wire::host::QueryRow;
-pub use crate::wire::host::QuerySource;
 pub use crate::wire::host::RecordDisplay;
 pub use crate::wire::host::RecordField;
 pub use crate::wire::host::RecordIcon;

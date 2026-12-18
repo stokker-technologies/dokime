@@ -2,11 +2,10 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [55, 71, 121, 168, 64, 87, 51, 238, 227, 209, 29, 156, 6, 140, 24, 153, 13, 45, 146, 190, 73, 30, 171, 185, 93, 16, 75, 165, 226, 37, 50, 229];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [83, 10, 68, 86, 119, 152, 189, 30, 156, 179, 55, 100, 84, 143, 165, 2, 115, 211, 229, 14, 172, 127, 206, 29, 120, 231, 216, 26, 160, 140, 100, 3];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
-        "/dokime.host.v1.Aggregates/Get" => Box::pin(session.call::<host::AggregatesGetRequest, host::AggregatesGetResponse>("/dokime.host.v1.Aggregates/Get", payload)).await,
         "/dokime.host.v1.Backend/Appearance" => Box::pin(session.call::<host::BackendAppearanceRequest, host::BackendAppearanceResponse>("/dokime.host.v1.Backend/Appearance", payload)).await,
         "/dokime.host.v1.Cases/Create" => Box::pin(session.call::<host::CasesCreateRequest, host::CasesCreateResponse>("/dokime.host.v1.Cases/Create", payload)).await,
         "/dokime.host.v1.Cases/Delete" => Box::pin(session.call::<host::CasesDeleteRequest, host::CasesDeleteResponse>("/dokime.host.v1.Cases/Delete", payload)).await,

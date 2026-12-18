@@ -74,13 +74,6 @@ import dokime_sdk._generated.proto.host.v1.plugins.secrets_pb2
 import dokime_sdk._generated.proto.host.v1.secrets_pb2
 import dokime_sdk._generated.proto.host.v1.settings_pb2
 import dokime_sdk._generated.proto.model.v1.metadata_pb2
-from dokime_sdk._generated.proto.host.v1.aggregates_pb2 import (
-    AggregatesGetRequest,
-    AggregatesGetResponse,
-    QueryAggregate,
-    QueryFilter,
-    QuerySource,
-)
 from dokime_sdk._generated.proto.host.v1.backend.overview_pb2 import (
     OverviewGetRequest,
     OverviewGetResponse,
@@ -1811,37 +1804,6 @@ class AccessResource:
     @property
     def pairings(self) -> AccessPairingsResource:
         return self._resource_pairings
-
-
-class AggregatesResource:
-    def __init__(self, channel: Channel) -> None:
-        self._channel = channel
-
-    async def get(
-        self,
-        source: QuerySource,
-        filters: Sequence[QueryFilter],
-        group_by: Sequence[str],
-        aggregates: Sequence[QueryAggregate],
-        limit: int,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> AggregatesGetResponse:
-        request = AggregatesGetRequest(source=source, filters=filters, group_by=group_by, aggregates=aggregates, limit=limit, at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.Aggregates/Get",
-            request,
-            AggregatesGetResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="aggregates.get",
-        )
-        return response
 
 
 class BackendResource:
@@ -3802,7 +3764,6 @@ class Client(_connection.Connection):
         super().__init__(channel)
         self._channel = channel
         self._resource_access = AccessResource(channel)
-        self._resource_aggregates = AggregatesResource(channel)
         self._resource_backend = BackendResource(channel)
         self._resource_cases = CasesResource(channel)
         self._resource_content = ContentResource(channel)
@@ -3829,10 +3790,6 @@ class Client(_connection.Connection):
     @property
     def access(self) -> AccessResource:
         return self._resource_access
-
-    @property
-    def aggregates(self) -> AggregatesResource:
-        return self._resource_aggregates
 
     @property
     def backend(self) -> BackendResource:
