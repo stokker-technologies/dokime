@@ -127,7 +127,7 @@ pub async fn handle(context: &Context, request: TraceabilityWatchRequest) -> Res
                 }
             };
             if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                terminal.send(Err(tonic::Status::deadline_exceeded("Watch Traceability: Operation Deadline Expired")));
+                terminal.send(Err(crate::host::reopen("Watch Traceability")));
             }
         });
         Ok(tokio_stream::wrappers::ReceiverStream::new(output))

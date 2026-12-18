@@ -15,7 +15,6 @@ import assert from "node:assert/strict";
 
 // Third Party Imports
 import { create, fromBinary, toBinary, toJson } from "@bufbuild/protobuf";
-import { render } from "@testing-library/svelte";
 import { FieldDescriptorProto_Type, FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
 import {
   ArchiveScope,
@@ -31,33 +30,34 @@ import {
   StreamMatchOperator,
 } from "@generated/host/model";
 import { QueryClient, QueryObserver } from "@tanstack/svelte-query";
+import { render } from "@testing-library/svelte";
 import { createRawSnippet } from "svelte";
 import { beforeEach, onTestFinished, test, vi } from "vitest";
-
+import { observeRuntime } from "@/app/live/runtime-stream";
 // Local Imports
 import type { ConnectedSession } from "@/app/native-session/session";
-import { observeRuntime } from "@/app/live/runtime-stream";
-import { toast } from "@/lib/notifications";
-import { normalizeRpcError } from "@/lib/rpc/errors";
-import { hubStore } from "@/stores/hub-store";
-import { readFileReference } from "@/lib/api/native-content";
-import { openNativeExecutionProgressStream, openNativeRuntimeStream } from "@/lib/api/native-observation";
-import { previewNativeTestCycle } from "@/lib/api/native-planning";
-import { fetchNativePendingPrompts, respondNativePrompt } from "@/lib/api/native-prompts";
-import { NativeIntegerValue, NativeNumberValue } from "@/lib/api/native-values";
-import { jsonToNativeValue, nativeValueToJson } from "@/lib/host/values";
-import { fetchNativeDocument } from "../../../src/lib/api/native-document-session";
-import { projectExecutionStatus } from "@/lib/api/native-planning-projection";
 import ControlCard from "@/features/cycle/ControlCard.svelte";
 import { cycleControlState, executionControlState } from "@/features/cycle/control-model";
 import { invalidateRuntimeProjectionQueries } from "@/features/cycle/server-state";
 import { workflowQueryKeys } from "@/features/cycle/workflow-query-keys";
+import { readFileReference } from "@/lib/api/native-content";
 import {
   appendNativeCaseAttempt,
   sealNativeTestCycle,
   startNativeTestExecution,
   stopNativeTestExecution,
 } from "@/lib/api/native-execution";
+import { openNativeExecutionProgressStream, openNativeRuntimeStream } from "@/lib/api/native-observation";
+import { previewNativeTestCycle } from "@/lib/api/native-planning";
+import { projectExecutionStatus } from "@/lib/api/native-planning-projection";
+import { fetchNativePendingPrompts, respondNativePrompt } from "@/lib/api/native-prompts";
+import { NativeIntegerValue, NativeNumberValue } from "@/lib/api/native-values";
+import { jsonToNativeValue, nativeValueToJson } from "@/lib/host/values";
+import { toast } from "@/lib/notifications";
+import { HOST_REOPEN, normalizeRpcError } from "@/lib/rpc/errors";
+import { FailureSchema } from "@/lib/rpc/generated/errors";
+import { hubStore } from "@/stores/hub-store";
+import { fetchNativeDocument } from "../../../src/lib/api/native-document-session";
 
 /* === Re-Exports === */
 
@@ -510,9 +510,13 @@ test("A Host Deadline Reopens the Runtime Watch at Once, Silently", async () => 
     vi.useRealTimers();
   });
   const connected = { identity: session, own: () => () => {}, queryClient: new QueryClient() } as unknown as ConnectedSession;
-  const deadline = (message: string) => normalizeRpcError({ kind: "grpc", detail: { code: 4, message, details: [] } });
+  const deadline = (message: string, code = "") =>
+    normalizeRpcError({
+      kind: "grpc",
+      detail: { code: 4, message, details: Array.from(toBinary(FailureSchema, create(FailureSchema, { code, message }))) },
+    });
   const endings = [
-    [deadline("Backend Overview Watch: Reopen After Its Deadline"), 2, 0, "connected"],
+    [deadline("Backend Overview Watch: Reopen After Its Deadline", HOST_REOPEN), 2, 0, "connected"],
     [deadline("The call ran out of time."), 1, 1, "reconnecting"],
   ] as const;
   for (const [ending, opens, notices, connection] of endings) {

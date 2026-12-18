@@ -20,7 +20,6 @@
 // Third Party Imports
 use harmos_protocol::model::Failure;
 use tokio_stream::wrappers::ReceiverStream;
-use tonic::Status;
 
 // Local Imports
 use crate::{
@@ -154,7 +153,7 @@ pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<O
             }
         };
         if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-            let _ = sender.try_send(Err(Status::deadline_exceeded("Watch Samples: Reopen After Its Deadline")));
+            let _ = sender.try_send(Err(crate::host::reopen("Watch Samples")));
         }
     });
     Ok(ReceiverStream::new(output))

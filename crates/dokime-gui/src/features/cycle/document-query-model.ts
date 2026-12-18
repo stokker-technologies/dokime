@@ -20,8 +20,8 @@
 
 /* === Local Imports === */
 
-import type { DocumentViewNode, DocumentViewPayload } from "@/lib/types";
 import { failureOf, type NotificationFailure } from "@/lib/notification-details";
+import type { DocumentViewNode, DocumentViewPayload } from "@/lib/types";
 
 /* === Constants === */
 
@@ -44,11 +44,10 @@ export type EvidencePaneState =
 
 /* === Public Functions === */
 
-/** Whether the backend refused the read for load rather than for a fault. */
+/** Whether the read was refused for load rather than for a fault: the desktop bridge was busy, or the host was unavailable. */
 export function isBusyRefusal(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  if ((error as { kind?: unknown }).kind === "busy") return true;
-  return error instanceof Error && /\bbusy\b/i.test(error.message);
+  const failure = error as { kind?: unknown; detail?: { code?: unknown } } | null;
+  return failure?.kind === "busy" || (failure?.kind === "grpc" && failure.detail?.code === 14);
 }
 
 /** TanStack Query `retry`: busy refusals keep retrying, other failures retry once. */
