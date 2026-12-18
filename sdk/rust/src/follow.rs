@@ -377,7 +377,10 @@ mod tests {
         const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)")];
 
         fn source(&self) -> Source {
-            Source::plugin("/var/log").include("*.log")
+            Source {
+                include: vec!["*.log".into()],
+                ..Source::plugin("/var/log")
+            }
         }
     }
 
@@ -399,7 +402,10 @@ mod tests {
 
     impl BinaryObserver for TraceObserver {
         fn source(&self) -> Source {
-            Source::plugin("/var/trace").include("*.bin")
+            Source {
+                include: vec!["*.bin".into()],
+                ..Source::plugin("/var/trace")
+            }
         }
 
         async fn sample(&mut self, _: &operations::Context, data: Bytes) -> Result<i64> {

@@ -158,7 +158,10 @@ fn caller(host: &Host, execution: &str) -> Context {
 }
 
 fn logs(directory: &Path) -> Option<Source> {
-    Some(Source::host(directory.to_string_lossy()).include("*.log"))
+    Some(Source {
+        include: vec!["*.log".into()],
+        ..Source::host(directory.to_string_lossy())
+    })
 }
 
 // Writes Beside the Target, Then Renames Over It, So a Live Pass Never Sees a Partial File.
@@ -450,7 +453,7 @@ fn a_mirror_keeps_one_artifact_per_file_holding_its_latest_version() -> Proof {
         let host = Host::open(root.path(), settings(), operations()).await?;
         let context = execution(&host, "execution")?;
         let request = CapturesMirrorRequest {
-            source: logs(device.path()).map(Source::newest),
+            source: logs(device.path()).map(|source| Source { newest: true, ..source }),
             output: "mirror".into(),
             interval_ms: INTERVAL_MS,
         };
@@ -499,7 +502,11 @@ fn a_copy_takes_each_selected_file_once() -> Proof {
         fs::write(device.path().join("skipped.bin"), b"binary")?;
         let host = Host::open(root.path(), settings(), operations()).await?;
         let context = execution(&host, "execution")?;
-        let tree = Source::host(device.path().to_string_lossy()).include("**/*.txt").exclude("**/secret.txt");
+        let tree = Source {
+            include: vec!["**/*.txt".into()],
+            exclude: vec!["**/secret.txt".into()],
+            ..Source::host(device.path().to_string_lossy())
+        };
         let copied = captures::copy::handle(
             &context,
             CapturesCopyRequest {
@@ -527,7 +534,10 @@ fn a_copy_takes_each_selected_file_once() -> Proof {
 
         // An Exclude Without an Include Is Refused Before Anything Is Listed
         let unanchored = CapturesCopyRequest {
-            source: Some(Source::host(device.path().to_string_lossy()).exclude("**/secret.txt")),
+            source: Some(Source {
+                exclude: vec!["**/secret.txt".into()],
+                ..Source::host(device.path().to_string_lossy())
+            }),
             output: "refused".into(),
         };
         let refused = captures::copy::handle(&context, unanchored).await;
