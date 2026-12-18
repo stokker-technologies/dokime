@@ -19,6 +19,7 @@
 
 // Local Imports
 use super::ConnectionError;
+use harmos_runtime::failure::Report;
 
 /* === Constants === */
 
@@ -44,7 +45,8 @@ impl From<super::host::Error> for ConnectionError {
             Error::IncompleteIdentity => Self::IncompatibleApi,
             Error::Superseded => Self::Superseded,
             Error::Disconnected => Self::NotConnected,
-            Error::Host(_) | Error::Transport(_) => Self::Transport,
+            Error::Transport(error) => Self::Transport { cause: Report(&error).to_string() },
+            Error::Host(error) => Self::BackendUnavailable { cause: Report(&error).to_string() },
         }
     }
 }
@@ -55,10 +57,22 @@ pub(super) fn rpc_error(status: tonic::Status) -> ConnectionError {
     match status.code() {
         tonic::Code::Unauthenticated => ConnectionError::Unauthenticated,
         tonic::Code::PermissionDenied => ConnectionError::PermissionDenied,
-        _ => ConnectionError::Transport,
+        _ => ConnectionError::BackendUnavailable { cause: status.message().into() },
     }
 }
 
 /* === Private Functions === */
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_host_refusal_keeps_the_hosts_own_reason() {
+        let refused = ConnectionError::from(super::super::host::Error::Rpc(tonic::Status::failed_precondition("Open Store: Disk Full")));
+        assert_eq!(refused, ConnectionError::BackendUnavailable { cause: "Open Store: Disk Full".into() });
+        assert_eq!(rpc_error(tonic::Status::unauthenticated("Pair Again")), ConnectionError::Unauthenticated);
+    }
+}
