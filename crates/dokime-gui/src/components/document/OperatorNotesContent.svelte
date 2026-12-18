@@ -24,12 +24,7 @@
   const addNote = createMutation(
     () => ({
       mutationFn: (text: string) => createNativeNote(session.identity, text, scope),
-      onSuccess: async () => {
-        await Promise.all([
-          session.queryClient.invalidateQueries({ queryKey: workflowQueryKeys.notes() }),
-          session.queryClient.invalidateQueries({ queryKey: workflowQueryKeys.runtimeShell() }),
-        ]);
-      },
+      onSuccess: () => session.queryClient.invalidateQueries({ queryKey: workflowQueryKeys.notes() }),
     }),
     client,
   );

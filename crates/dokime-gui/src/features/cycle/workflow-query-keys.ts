@@ -17,10 +17,8 @@ export const workflowQueryKeys = {
     [...workflowQueryKeys.all, "documents", "execution", cycleId ?? "", executionId ?? ""] as const,
   executionDetails: () => [...workflowQueryKeys.all, "execution-detail"] as const,
   executionDetail: (executionId: string | null = null) => [...workflowQueryKeys.all, "execution-detail", executionId ?? ""] as const,
-  health: () => [...workflowQueryKeys.all, "health"] as const,
   notes: () => [...workflowQueryKeys.all, "notes"] as const,
   prompts: () => [...workflowQueryKeys.all, "prompts"] as const,
-  runtimeShell: () => [...workflowQueryKeys.all, "runtime-shell"] as const,
   traceability: (scope?: Wire<EvidenceScope> | null) =>
     scope ? ([...workflowQueryKeys.all, "traceability", scope] as const) : ([...workflowQueryKeys.all, "traceability"] as const),
 };

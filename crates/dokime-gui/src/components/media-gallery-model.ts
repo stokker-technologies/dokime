@@ -52,7 +52,6 @@ export type MediaGalleryArtifact = {
 export type MediaGalleryProps = {
   artifacts: MediaGalleryArtifact[];
   emptyMessage: string;
-  runDir?: string | null;
 };
 
 export type ResolvedMediaGalleryArtifact = MediaGalleryArtifact & {
@@ -80,7 +79,6 @@ export function artifactContentKey(artifact: MediaGalleryArtifact): string {
 /** The Gallery Value For a Media Artifact, or Null When It Is Not Media. */
 export function resolveMediaArtifact(
   artifact: MediaGalleryArtifact,
-  runDir: string | null | undefined,
   previewUrl: string | undefined,
   native: boolean,
 ): ResolvedMediaGalleryArtifact | null {
@@ -89,7 +87,7 @@ export function resolveMediaArtifact(
   return {
     ...artifact,
     kind,
-    displayPath: artifactDisplayPath(artifact, runDir),
+    displayPath: artifactDisplayPath(artifact),
     href: artifact.href ?? artifact.downloadHref ?? previewUrl ?? null,
     downloadHref: artifact.downloadHref ?? artifact.href ?? null,
     nativeTransfer: native && !artifact.href && !artifact.downloadHref,

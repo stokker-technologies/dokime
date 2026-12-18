@@ -291,8 +291,6 @@ inline constexpr auto EVIDENCE_CARD_NOTES = static_cast<::dokime::model::v1::Evi
 inline constexpr auto EVIDENCE_CARD_RECORDS = static_cast<::dokime::model::v1::EvidenceCard>(5);
 inline constexpr auto EVIDENCE_CARD_ARTIFACTS = static_cast<::dokime::model::v1::EvidenceCard>(6);
 inline constexpr auto EVIDENCE_CARD_MEDIA = static_cast<::dokime::model::v1::EvidenceCard>(7);
-inline constexpr auto EVIDENCE_CARD_HEALTH = static_cast<::dokime::model::v1::EvidenceCard>(8);
-inline constexpr auto EVIDENCE_CARD_STREAM_CONTEXT = static_cast<::dokime::model::v1::EvidenceCard>(9);
 using ::dokime::host::v1::EvidenceStatisticsResponse;
 using ::dokime::host::v1::Output;
 using ::dokime::host::v1::Statistics;
@@ -741,8 +739,6 @@ inline constexpr auto DOCUMENT_CARD_KIND_NOTES = static_cast<::dokime::host::v1:
 inline constexpr auto DOCUMENT_CARD_KIND_RECORDS = static_cast<::dokime::host::v1::DocumentCardKind>(9);
 inline constexpr auto DOCUMENT_CARD_KIND_ARTIFACTS = static_cast<::dokime::host::v1::DocumentCardKind>(10);
 inline constexpr auto DOCUMENT_CARD_KIND_MEDIA = static_cast<::dokime::host::v1::DocumentCardKind>(11);
-inline constexpr auto DOCUMENT_CARD_KIND_HEALTH = static_cast<::dokime::host::v1::DocumentCardKind>(12);
-inline constexpr auto DOCUMENT_CARD_KIND_TELEMETRY_CONTEXT = static_cast<::dokime::host::v1::DocumentCardKind>(13);
 inline constexpr auto DOCUMENT_DENSITY_UNSPECIFIED = static_cast<::dokime::host::v1::DocumentDensity>(0);
 inline constexpr auto DOCUMENT_DENSITY_COMPACT = static_cast<::dokime::host::v1::DocumentDensity>(1);
 inline constexpr auto DOCUMENT_DENSITY_NORMAL = static_cast<::dokime::host::v1::DocumentDensity>(2);

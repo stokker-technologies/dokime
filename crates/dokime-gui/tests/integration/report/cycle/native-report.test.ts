@@ -16,21 +16,8 @@
 
 // Standard Library Imports
 import assert from "node:assert/strict";
-
-// Third Party Imports
-import { fireEvent, render } from "@testing-library/svelte";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
-import { onTestFinished, test, vi } from "vitest";
-import { createRawSnippet } from "svelte";
-
-// Local Imports
-import ReportShell from "@/report/ReportShell.svelte";
-import ReportCycleWorkspace from "@/report/ReportCycleWorkspace.svelte";
-import { NativeIntegerValue } from "@/lib/api/native-values";
-import { defaultBrand } from "@/lib/brand";
-import { materializeReport, readReportCapture, reportOutcome } from "@/report/native-report";
-import { applyReportAppearance } from "@/report/report-appearance";
 import {
   ArtifactState,
   ArtifactsGetResponseSchema,
@@ -39,18 +26,32 @@ import {
   CycleStatus,
   DocumentCardKind,
   DocumentsGetResponseSchema,
-  PlotCartesianMode,
-  PlotKind,
   ExecutionState,
   FileReferenceSchema,
   LogoVariant,
   LogsAppendRequestSchema,
+  PlotCartesianMode,
+  PlotKind,
+  PromptKind,
+  PromptsListResponseSchema,
   RecordsListResponseSchema,
   ReportCaptureSchema,
   ReportFileSchema,
   ResultStatus,
   StepStatus,
 } from "@generated/host/model";
+// Third Party Imports
+import { fireEvent, render } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
+import { onTestFinished, test, vi } from "vitest";
+import { NativeIntegerValue } from "@/lib/api/native-values";
+import { defaultBrand } from "@/lib/brand";
+import { promptMarkers } from "@/plots/prompt-markers";
+import { materializeReport, readReportCapture, reportOutcome } from "@/report/native-report";
+import ReportCycleWorkspace from "@/report/ReportCycleWorkspace.svelte";
+// Local Imports
+import ReportShell from "@/report/ReportShell.svelte";
+import { applyReportAppearance } from "@/report/report-appearance";
 
 /* === Re-Exports === */
 
@@ -69,6 +70,7 @@ async function nativeReport() {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", toBinary(FileDescriptorSetSchema, types)));
   const scope = { cycleId: "cycle", executionId: "execution" };
   const metadata = { identifier: "value", label: "Value" };
+  const attempts = { identifier: "attempts", label: "Attempts" };
   const exact = 9_007_199_254_740_993n;
   const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
   return create(ReportCaptureSchema, {
@@ -109,7 +111,7 @@ async function nativeReport() {
               frame: { kind: { case: "header", value: { scope, documentId: "default", metadata, frontiers: { processEpoch: "epoch" } } } },
             },
             { frame: { kind: { case: "card", value: { metadata, body: { kind: { case: "summary", value: { groupCount: 1n } } } } } } },
-            { frame: { kind: { case: "groupDefinition", value: { cardId: "value", ordinal: 0n, tileCount: 1n, metadata } } } },
+            { frame: { kind: { case: "groupDefinition", value: { cardId: "value", ordinal: 0n, tileCount: 2n, metadata } } } },
             {
               frame: {
                 kind: {
@@ -126,6 +128,20 @@ async function nativeReport() {
             },
             {
               frame: {
+                kind: {
+                  case: "tileDefinition",
+                  value: {
+                    cardId: "value",
+                    groupOrdinal: 0n,
+                    ordinal: 1n,
+                    metadata: attempts,
+                    value: { kind: { case: "parameter", value: "attempts" } },
+                  },
+                },
+              },
+            },
+            {
+              frame: {
                 kind: { case: "binding", value: { sourceId: "value", metadata, result: { kind: { case: "pending", value: true } } } },
               },
             },
@@ -134,7 +150,7 @@ async function nativeReport() {
                 kind: { case: "layoutNode", value: { ordinal: 0n, node: { kind: { case: "placement", value: { cardId: "value" } } } } },
               },
             },
-            { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 7n } } } },
+            { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 8n } } } },
             { frame: { kind: { case: "evidenceCut", value: { cut: { store: "store", epoch: "execution", position: 7n } } } } },
             {
               frame: {
@@ -144,7 +160,7 @@ async function nativeReport() {
                 },
               },
             },
-            { frame: { kind: { case: "summaryGroup", value: { cardId: "value", ordinal: 0n, tileCount: 1n, metadata } } } },
+            { frame: { kind: { case: "summaryGroup", value: { cardId: "value", ordinal: 0n, tileCount: 2n, metadata } } } },
             {
               frame: {
                 kind: {
@@ -159,13 +175,96 @@ async function nativeReport() {
                 },
               },
             },
+            {
+              frame: {
+                kind: {
+                  case: "summaryTile",
+                  value: {
+                    cardId: "value",
+                    groupOrdinal: 0n,
+                    ordinal: 1n,
+                    metadata: attempts,
+                    value: { kind: { case: "unsignedInteger", value: 2n } },
+                  },
+                },
+              },
+            },
             { frame: { kind: { case: "cardComplete", value: "value" } } },
-            { frame: { kind: { case: "completion", value: { ...counts, frameCount: 13n } } } },
+            { frame: { kind: { case: "completion", value: { ...counts, frameCount: 15n } } } },
           ],
         },
       },
     ],
   });
+}
+
+/** A Report Whose Document Declares One Plot, Before Its Frames Are Added. */
+async function plotReport(plotType: PlotKind) {
+  const capture = await nativeReport();
+  const execution = capture.executions[0];
+  const header = execution.document?.frames[0];
+  assert.ok(header);
+  const metadata = { identifier: "captured-plot", label: "Captured Plot" };
+  const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
+  execution.document = create(DocumentsGetResponseSchema, {
+    frames: [
+      header,
+      {
+        frame: {
+          kind: {
+            case: "card",
+            value: { metadata, body: { kind: { case: "owner", value: { kind: DocumentCardKind.PLOT, plotId: metadata.identifier } } } },
+          },
+        },
+      },
+      {
+        frame: {
+          kind: {
+            case: "binding",
+            value: { sourceId: metadata.identifier, metadata, result: { kind: { case: "pending", value: true } } },
+          },
+        },
+      },
+      {
+        frame: { kind: { case: "layoutNode", value: { node: { kind: { case: "placement", value: { cardId: metadata.identifier } } } } } },
+      },
+      { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 5n } } } },
+      { frame: { kind: { case: "evidenceCut", value: { cut: { store: "store", epoch: "execution", position: 7n } } } } },
+      {
+        frame: {
+          kind: {
+            case: "binding",
+            value: {
+              sourceId: metadata.identifier,
+              metadata,
+              result: {
+                kind: {
+                  case: "plot",
+                  value: {
+                    metadata,
+                    request: {
+                      plotId: metadata.identifier,
+                      plotType,
+                      stream: "samples",
+                      ...(plotType === PlotKind.HEAT_STRIP
+                        ? {
+                            cellExpression: { kind: { case: "stream", value: { identifier: "samples", field: "cell" } } },
+                            facetExpression: { kind: { case: "stream", value: { identifier: "samples", field: "facet" } } },
+                          }
+                        : {}),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      { frame: { kind: { case: "cardComplete", value: metadata.identifier } } },
+      { frame: { kind: { case: "completion", value: { ...counts, frameCount: 9n } } } },
+    ],
+  });
+  return capture;
 }
 
 /* === Entry Point === */
@@ -188,7 +287,21 @@ test("Embedded Protobuf Uses the Live Document and Value Decoders", async () => 
   }
 });
 
-test("Execution Reports Keep Records Without a Case Tag", async () => {
+test("A Report Shows Its Summary Values in Authored Order", async () => {
+  const { source } = await materializeReport(await nativeReport());
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  const tiles = [...container.querySelectorAll<HTMLElement>("[data-document-metric]")];
+  assert.deepEqual(
+    tiles.map((tile) => [tile.dataset.documentMetric, tile.querySelector<HTMLElement>("[data-exact-value]")?.dataset.exactValue]),
+    [
+      ["value", "9007199254740993"],
+      ["attempts", "2"],
+    ],
+  );
+});
+
+test("Execution Reports Keep and Search Records Without a Case Tag", async () => {
   const capture = await nativeReport();
   capture.records.push(
     create(RecordsListResponseSchema, {
@@ -207,76 +320,55 @@ test("Execution Reports Keep Records Without a Case Tag", async () => {
   assert.equal(source.records.length, 1);
   const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
   onTestFinished(unmount);
-  const records = container.querySelectorAll('[data-testid="record-rows"] [data-window-row]');
-  assert.equal(records.length, 1);
+  const records = () => container.querySelectorAll('[data-testid="record-rows"] [data-window-row]').length;
+  assert.equal(records(), 1);
+  const search = container.querySelector<HTMLInputElement>('input[aria-label="Search Records"]');
+  assert.ok(search, "a report searches its records like the live page");
+  await fireEvent.input(search, { target: { value: "absent" } });
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /No records match the current filters/));
+  await fireEvent.input(search, { target: { value: "captured*" } });
+  await vi.waitFor(() => assert.equal(records(), 1));
+  assert.ok(container.querySelector('[aria-label="Record Level"]'), "the timeline filters by level");
+  assert.equal(container.querySelector('[aria-label="Console"]'), null, "the records are listed once");
+});
+
+test("A Report Reads Its Prompts and Answers From the Host's Prompt List", async () => {
+  const capture = await nativeReport();
+  const scope = { cycleId: "cycle", executionId: "execution" };
+  const asked = (promptId: string, label: string, seconds: bigint) => ({
+    promptId,
+    kind: PromptKind.CONFIRMATION,
+    createdAt: { seconds },
+    scope,
+    definition: { metadata: { identifier: "fixture.load", label }, actions: [{ identifier: "0", label: "Continue" }] },
+  });
+  capture.executions[0].prompts.push(
+    create(PromptsListResponseSchema, {
+      prompts: [{ prompt: asked("p1", "Connect the Load", 2n), response: { promptId: "p1", action: "0", submittedAt: { seconds: 5n } } }],
+    }),
+    create(PromptsListResponseSchema, { prompts: [{ prompt: asked("p2", "Remove the Load", 7n) }] }),
+  );
+  const { source } = await materializeReport(capture);
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  const rows = [...container.querySelectorAll("[data-answered-prompt]")];
+  assert.equal(rows.length, 1, "a prompt nobody answered has no answer row");
+  assert.match(rows[0].textContent ?? "", /Connect the Load\s*Continue/);
+  assert.deepEqual(
+    promptMarkers(source.prompts).map((marker) => [marker.kind, marker.x, marker.title]),
+    [
+      ["asked", 2, "Connect the Load"],
+      ["answered", 5, "Connect the Load"],
+      ["asked", 7, "Remove the Load"],
+    ],
+  );
 });
 
 test("Captured Plot Bindings Preserve Categories and Sample Instants", async () => {
   for (const plotType of [PlotKind.BAR, PlotKind.PIE, PlotKind.TRAJECTORY, PlotKind.HEAT_STRIP, PlotKind.XY]) {
-    const capture = await nativeReport();
+    const capture = await plotReport(plotType);
     const execution = capture.executions[0];
-    const header = execution.document?.frames[0];
-    assert.ok(header);
     const metadata = { identifier: "captured-plot", label: "Captured Plot" };
-    const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
-    execution.document = create(DocumentsGetResponseSchema, {
-      frames: [
-        header,
-        {
-          frame: {
-            kind: {
-              case: "card",
-              value: { metadata, body: { kind: { case: "owner", value: { kind: DocumentCardKind.PLOT, plotId: metadata.identifier } } } },
-            },
-          },
-        },
-        {
-          frame: {
-            kind: {
-              case: "binding",
-              value: { sourceId: metadata.identifier, metadata, result: { kind: { case: "pending", value: true } } },
-            },
-          },
-        },
-        {
-          frame: { kind: { case: "layoutNode", value: { node: { kind: { case: "placement", value: { cardId: metadata.identifier } } } } } },
-        },
-        { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 5n } } } },
-        { frame: { kind: { case: "evidenceCut", value: { cut: { store: "store", epoch: "execution", position: 7n } } } } },
-        {
-          frame: {
-            kind: {
-              case: "binding",
-              value: {
-                sourceId: metadata.identifier,
-                metadata,
-                result: {
-                  kind: {
-                    case: "plot",
-                    value: {
-                      metadata,
-                      request: {
-                        plotId: metadata.identifier,
-                        plotType,
-                        stream: "samples",
-                        ...(plotType === PlotKind.HEAT_STRIP
-                          ? {
-                              cellExpression: { kind: { case: "stream", value: { identifier: "samples", field: "cell" } } },
-                              facetExpression: { kind: { case: "stream", value: { identifier: "samples", field: "facet" } } },
-                            }
-                          : {}),
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-        { frame: { kind: { case: "cardComplete", value: metadata.identifier } } },
-        { frame: { kind: { case: "completion", value: { ...counts, frameCount: 9n } } } },
-      ],
-    });
     const xy = plotType === PlotKind.XY;
     const coordinates = xy || plotType === PlotKind.TRAJECTORY;
     const timed = coordinates || plotType === PlotKind.HEAT_STRIP;
@@ -329,7 +421,8 @@ test("Captured Plot Bindings Preserve Categories and Sample Instants", async () 
       assert.equal(declaration?.cell_expression?.kind.case, "stream");
       assert.equal(declaration?.facet_expression?.kind.case, "stream");
     }
-    const payload = source.plotPayloads("execution").plots[metadata.identifier];
+    const payload = source.plotStates("execution").get(metadata.identifier)?.payload;
+    assert.ok(payload);
     if (xy) {
       assert.deepEqual(payload.cartesian?.series[0], { x: [2, 2], y: [3, 9], instants: ["1970-01-01T00:00:01Z", "1970-01-01T00:00:02Z"] });
     } else {
@@ -350,10 +443,20 @@ test("Captured Plot Bindings Preserve Categories and Sample Instants", async () 
       assert.equal(host.querySelector("[data-playback-instant]")?.getAttribute("data-playback-instant"), "1970-01-01T00:00:01Z");
       if (!xy) {
         assert.ok(host.querySelector<HTMLElement>("[data-cell]")?.title.includes(" · 3 · "));
-        assert.equal(source.plotPayloads("execution").plots[metadata.identifier].series[0].points[1].y, 9);
+        assert.equal(payload.series[0].points[1].y, 9);
       }
     }
   }
+});
+
+test("A Plot Whose Data Was Not Captured Says So Instead of Waiting", async () => {
+  const capture = await plotReport(PlotKind.BAR);
+  capture.executions[0].plots = create(ReportCaptureSchema, { executions: [{ plots: {} }] }).executions[0].plots;
+  const { source } = await materializeReport(capture);
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  assert.match(container.textContent ?? "", /Plot Unavailable.*not saved with the report/s);
+  assert.doesNotMatch(container.textContent ?? "", /Waiting/);
 });
 
 test("Incomplete Embedded Documents Are Refused by the Live Assembler", async () => {

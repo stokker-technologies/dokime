@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
-  import type { DocumentViewPlot, JsonObject, TelemetryStream } from "../../lib/types";
+  import type { DocumentViewPlot, JsonObject } from "../../lib/types";
   import { columnLabel, documentPlotSpec } from "../../plots/grouping";
   import { type LivePlotState, plotWaitingLabel, staleFrame } from "../../plots/live-frames";
   import { STREAM_ERROR } from "../../plots/plot-placeholder";
@@ -22,20 +22,17 @@
     parameters,
     plotPalette,
     state,
-    telemetry,
   }: {
     descriptor: DocumentViewPlot;
     parameters?: JsonObject | null;
     plotPalette: readonly string[];
     state: LivePlotState;
-    telemetry?: Record<string, TelemetryStream> | null;
   }): PlotCardSpec {
     const spec = documentPlotSpec({
       parameters,
       payload: state.payload,
       plot: descriptor,
       plotPalette,
-      telemetry,
     });
 
     // A drawn frame keeps drawing through a failed refresh; only a plot that never loaded shows the failure.
@@ -115,7 +112,6 @@
     resetKey,
     titleRepeated,
     liveState,
-    telemetry,
     viewportMode,
     reportDefaults,
   }: {
@@ -127,7 +123,6 @@
     resetKey?: string;
     titleRepeated: boolean;
     liveState: LivePlotState;
-    telemetry?: Record<string, TelemetryStream> | null;
     viewportMode: PlotViewportMode;
     reportDefaults?: ReportDefaults;
   } = $props();
@@ -147,7 +142,7 @@
     if (!eager && !visible) {
       return cachedPlot;
     }
-    const spec = { ...livePlotSpec({ descriptor, parameters, plotPalette, state: liveState, telemetry }), traceEditor };
+    const spec = { ...livePlotSpec({ descriptor, parameters, plotPalette, state: liveState }), traceEditor };
     // Prompts Use Wall-Clock Coordinates.
     const marked = spec.timeAxis && !spec.xElapsedUnit ? { ...spec, promptMarkers: prompts } : spec;
     cachedPlot = titleRepeated ? { ...marked, titleRepeated } : marked;

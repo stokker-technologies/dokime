@@ -155,20 +155,7 @@ export type DocumentViewCard = {
   refreshing?: boolean;
   failure?: NotificationFailure;
   card_id: string;
-  kind:
-    | "result"
-    | "overview"
-    | "table"
-    | "traceability"
-    | "telemetry_context"
-    | "criteria"
-    | "steps"
-    | "plots"
-    | "notes"
-    | "records"
-    | "health"
-    | "artifacts"
-    | "media";
+  kind: "result" | "overview" | "table" | "traceability" | "criteria" | "steps" | "plots" | "notes" | "records" | "artifacts" | "media";
   title: string;
   metadata?: {
     uuid?: string | null;

@@ -25,7 +25,8 @@ import { test, vi } from "vitest";
 
 // Local Imports
 import type { ConnectedSession } from "@/app/native-session/session";
-import NativeArtifactTree from "@/components/NativeArtifactTree.svelte";
+import ArtifactTree from "@/components/ArtifactTree.svelte";
+import { nativeArtifactSource } from "@/components/native-artifact-source";
 import { mapArtifactMetadata } from "@/lib/api/native-content-projection";
 
 /* === Constants === */
@@ -107,10 +108,11 @@ test("Growing Artifact Follow", async () => {
     identity: { generation: "1", isCurrent: () => true },
     own: () => () => {},
   } as unknown as ConnectedSession;
-  const view = render(NativeArtifactTree, {
+  const source = nativeArtifactSource(session);
+  const view = render(ArtifactTree, {
     artifacts: [mapArtifactMetadata(artifact(ArtifactState.GROWING, 5n))],
     emptyMessage: "",
-    session,
+    source,
   });
   const row = view.getByRole("button", { name: /console\.log/u });
   assert.match(row.textContent ?? "", /Live · 5 B/u);
@@ -140,6 +142,6 @@ test("Growing Artifact Follow", async () => {
   await waitFor(() => assert.match(status(), /Finished · 11 B/u));
   assert.equal(host.get.mock.calls.length, 1);
   assert.equal(records.cancel.mock.calls.length, 1);
-  await view.rerender({ artifacts: [mapArtifactMetadata(artifact(ArtifactState.COMPLETE, 11n))], emptyMessage: "", session });
+  await view.rerender({ artifacts: [mapArtifactMetadata(artifact(ArtifactState.COMPLETE, 11n))], emptyMessage: "", source });
   assert.match(view.getByRole("button", { name: /console\.log/u }).textContent ?? "", /Finished · 11 B/u);
 });

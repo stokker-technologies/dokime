@@ -1,24 +1,10 @@
 // @vitest-environment happy-dom
 // Dokime — SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { embeddedArtifactSource } from "@/components/artifact-source";
 
 // "Größe" in Windows-1252: valid Western text, invalid UTF-8.
 const WESTERN = Uint8Array.from([0x47, 0x72, 0xf6, 0xdf, 0x65]);
-
-vi.mock("@/lib/api/native-content", () => ({
-  followNativeArtifact: vi.fn(),
-  openNativeArtifactWindows: vi.fn(async () => ({})),
-}));
-vi.mock("@/lib/artifact-paging", async (original) => ({
-  ...(await original<typeof import("@/lib/artifact-paging")>()),
-  pageArtifact: vi.fn(async () => ({
-    data: WESTERN,
-    startOffset: 0,
-    nextOffset: WESTERN.length,
-    observedSizeBytes: WESTERN.length,
-    stop: "complete",
-  })),
-}));
 
 describe("Text File Encoding", () => {
   it("opens every artifact row as text and keeps the default app one click away", async () => {
@@ -45,13 +31,13 @@ describe("Text File Encoding", () => {
     const { default: TextArtifactViewer } = await import("@/components/TextArtifactViewer.svelte");
     const view = render(TextArtifactViewer, {
       props: {
-        session: { identity: {} } as never,
+        source: embeddedArtifactSource,
         artifact: {
           artifact_id: "sizes",
           label: "Sizes",
           path: "sizes.dat",
           size_bytes: WESTERN.length,
-          href: "",
+          href: `data:text/plain;base64,${btoa(String.fromCharCode(...WESTERN))}`,
           downloadHref: "",
         } as never,
         open: true,

@@ -3,17 +3,15 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { testSuitesQueryOptions } from "../../components/suite-picker/server-state";
   import ArtifactUploadButton from "../../components/ArtifactUploadButton.svelte";
-  import MediaGalleryView from "../../components/MediaGalleryView.svelte";
-  import NativeArtifactTree from "../../components/NativeArtifactTree.svelte";
-  import { nativeMediaTransfers } from "../../components/native-media-transfers";
+  import { nativeArtifactSource } from "../../components/native-artifact-source";
   import OperatorNotes from "../../components/document/OperatorNotes.svelte";
   import OperatorNotesContent from "../../components/document/OperatorNotesContent.svelte";
   import { createExecutionProgress } from "../../app/live/execution-progress.svelte";
   import type { LiveExecutionProgress } from "../../app/live/execution-progress";
-  import type { HubLiveState, PromptRequest, TestCyclePlan } from "../../lib/types";
+  import type { PromptRequest, TestCyclePlan } from "../../lib/types";
   import type { FocusMode } from "../../shell/focus-mode";
   import PageChrome from "../../shell/PageChrome.svelte";
-  import { answeredPromptQueryOptions, type createCycleCommands, executionDetailQueryOptions } from "./cycle-queries";
+  import { type createCycleCommands, executionDetailQueryOptions } from "./cycle-queries";
   import { type CycleExecutionRow, isUnstartedExecution } from "./cycle-workspace-model";
   import DocumentPagination from "./DocumentPagination.svelte";
   import { createScopedDocumentQuery } from "./document-query.svelte";
@@ -28,6 +26,7 @@
   import NodeActionCluster from "./NodeActionCluster.svelte";
   import type { ExecutionMenu } from "./node-menu";
   import { createPlotWindow } from "./plot-window-state";
+  import { answeredPrompts } from "./prompt-banner-model";
   import PromptQueue from "./PromptQueue.svelte";
 
   let {
@@ -37,7 +36,6 @@
     focus,
     plan,
     row,
-    snapshot,
     titlePrefix,
     label,
     onRename,
@@ -53,7 +51,6 @@
     focus: FocusMode;
     plan: TestCyclePlan;
     row: CycleExecutionRow;
-    snapshot: HubLiveState | null;
     titlePrefix: string;
     label: string;
     onRename: ((label: string) => Promise<unknown>) | null;
@@ -64,13 +61,16 @@
     progress: LiveExecutionProgress | null;
   } = $props();
 
-  const session = () => context.session;
+  // A New Context, Such As A Theme Change, Keeps The Same Session, So Open Files Are Not Read Again.
+  const connected = $derived(context.session);
+  const session = () => connected;
   const client = () => session().queryClient;
   const plotWindow = createPlotWindow();
   const suites = createQuery(() => testSuitesQueryOptions(session().identity), client);
   const pluginAvailable = $derived(
     suites.data?.some((suite) => suite.members.some((template) => template.template_id === row.case.templateId)),
   );
+  // The Summary Carries No Times or Steps, So It Stands In Only Until the Detail Arrives.
   const started = $derived(row.execution && !isUnstartedExecution(row.execution.status) ? row.execution : null);
   const startedId = $derived(started?.test_execution_id ?? null);
   const scope = $derived(startedId ? { cycleId, executionId: startedId } : { cycleId, caseId: row.case.caseId });
@@ -86,9 +86,6 @@
       return execution;
     },
     live: true,
-    get snapshot() {
-      return snapshot;
-    },
     get scope() {
       return scope;
     },
@@ -96,7 +93,7 @@
       return { case: row.case.testCase?.parameters, execution: execution?.parameters };
     },
     get noteElapsedStart() {
-      return started?.started_at ?? plan.test_cycle.started_at;
+      return execution?.started_at ?? plan.test_cycle.started_at;
     },
     plotWindow,
     get traceabilityExportName() {
@@ -113,10 +110,6 @@
   );
   const executionId = $derived(row.execution?.test_execution_id ?? null);
   const pagePrompts = $derived(executionPagePrompts(prompts, executionId));
-  const answered = createQuery(
-    () => ({ ...answeredPromptQueryOptions(session().identity, cycleId, executionId), enabled: executionId !== null }),
-    client,
-  );
   const commanded = $derived(execution ?? row.execution);
   const selectedProgress = createExecutionProgress(session, () => (startedId === observedExecutionId ? null : startedId));
   const actions = $derived(
@@ -135,7 +128,7 @@
   );
   const primaryAction = $derived(actions?.state.actions[0]);
   const reportSubject = $derived(executionId ? { executionId, label: titlePrefix + label, sealed: commanded?.sealed === true } : null);
-  const transfers = $derived(nativeMediaTransfers(session()));
+  const artifactSource = $derived(nativeArtifactSource(session()));
   const onRetry = (cardId?: string) => void documentQuery.retryCard(cardId);
 </script>
 
@@ -174,10 +167,11 @@
   {titlePrefix}
   {label}
   {onRename}
-  {started}
+  started={execution}
   {surface}
   {pane}
   {plotWindow}
+  {artifactSource}
   {onRetry}
   traceabilitySave={context.traceabilitySave}
 >
@@ -190,26 +184,18 @@
     {/if}
   {/snippet}
   {#snippet promptQueue()}
-    <PromptQueue prompts={pagePrompts} answered={answered.data ?? []} steps={surface.view.stepRecords} session={session()} />
+    <PromptQueue prompts={pagePrompts} answered={answeredPrompts(surface.prompts)} steps={surface.stepRecords} session={session()} />
   {/snippet}
   {#snippet notesContent()}
     {#if startedId}
-      <OperatorNotesContent notes={surface.view.notes} {scope} session={session()} />
+      <OperatorNotesContent notes={surface.notes} {scope} session={session()} />
     {:else}
-      <OperatorNotes notes={surface.view.notes} />
-    {/if}
-  {/snippet}
-  {#snippet mediaContent()}
-    {#if surface.shared.mediaArtifacts.length}
-      <MediaGalleryView artifacts={surface.shared.mediaArtifacts} emptyMessage="" {transfers} />
+      <OperatorNotes notes={surface.notes} />
     {/if}
   {/snippet}
   {#snippet artifactsAction()}
     {#if startedId}
       <ArtifactUploadButton {cycleId} executionId={startedId} session={session()} />
     {/if}
-  {/snippet}
-  {#snippet artifactsContent()}
-    <NativeArtifactTree artifacts={surface.shared.artifacts} emptyMessage="" session={session()} />
   {/snippet}
 </ExecutionSectionsView>

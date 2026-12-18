@@ -44,7 +44,7 @@
 {:else}
   <section class="grid min-w-0 gap-3" aria-label="Captured Records">
     {#if query.data.records.length}
-      <RecordTimeline live={false} records={decoded(query.data.records)} />
+      <RecordTimeline records={decoded(query.data.records)} />
     {:else}
       <p class="text-muted-foreground">No records were captured with this execution.</p>
     {/if}

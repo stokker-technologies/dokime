@@ -36,8 +36,6 @@ class DocumentCardKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DOCUMENT_CARD_KIND_RECORDS: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_ARTIFACTS: _ClassVar[DocumentCardKind]
     DOCUMENT_CARD_KIND_MEDIA: _ClassVar[DocumentCardKind]
-    DOCUMENT_CARD_KIND_HEALTH: _ClassVar[DocumentCardKind]
-    DOCUMENT_CARD_KIND_TELEMETRY_CONTEXT: _ClassVar[DocumentCardKind]
 
 class DocumentDensity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -101,8 +99,6 @@ DOCUMENT_CARD_KIND_NOTES: DocumentCardKind
 DOCUMENT_CARD_KIND_RECORDS: DocumentCardKind
 DOCUMENT_CARD_KIND_ARTIFACTS: DocumentCardKind
 DOCUMENT_CARD_KIND_MEDIA: DocumentCardKind
-DOCUMENT_CARD_KIND_HEALTH: DocumentCardKind
-DOCUMENT_CARD_KIND_TELEMETRY_CONTEXT: DocumentCardKind
 DOCUMENT_DENSITY_UNSPECIFIED: DocumentDensity
 DOCUMENT_DENSITY_COMPACT: DocumentDensity
 DOCUMENT_DENSITY_NORMAL: DocumentDensity

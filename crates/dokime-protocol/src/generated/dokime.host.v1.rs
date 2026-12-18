@@ -5913,8 +5913,6 @@ pub enum DocumentCardKind {
     Records = 9,
     Artifacts = 10,
     Media = 11,
-    Health = 12,
-    TelemetryContext = 13,
 }
 impl DocumentCardKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -5935,8 +5933,6 @@ impl DocumentCardKind {
             Self::Records => "DOCUMENT_CARD_KIND_RECORDS",
             Self::Artifacts => "DOCUMENT_CARD_KIND_ARTIFACTS",
             Self::Media => "DOCUMENT_CARD_KIND_MEDIA",
-            Self::Health => "DOCUMENT_CARD_KIND_HEALTH",
-            Self::TelemetryContext => "DOCUMENT_CARD_KIND_TELEMETRY_CONTEXT",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5954,8 +5950,6 @@ impl DocumentCardKind {
             "DOCUMENT_CARD_KIND_RECORDS" => Some(Self::Records),
             "DOCUMENT_CARD_KIND_ARTIFACTS" => Some(Self::Artifacts),
             "DOCUMENT_CARD_KIND_MEDIA" => Some(Self::Media),
-            "DOCUMENT_CARD_KIND_HEALTH" => Some(Self::Health),
-            "DOCUMENT_CARD_KIND_TELEMETRY_CONTEXT" => Some(Self::TelemetryContext),
             _ => None,
         }
     }

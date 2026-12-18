@@ -10,7 +10,6 @@
   export type ArtifactTreeProps = {
     artifacts: ArtifactTreeInput[];
     emptyMessage: string;
-    runDir?: string | null;
   };
 </script>
 
@@ -29,7 +28,7 @@
     Image,
   } from "@lucide/svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import { type ArtifactTreeFolder, buildArtifactTree, formatArtifactSize, isLocalFileHref } from "../lib/artifact-tree";
+  import { type ArtifactTreeFolder, buildArtifactTree, formatArtifactSize } from "../lib/artifact-tree";
   import { artifactLabel } from "../lib/dashboard";
   import { mediaArtifactKind } from "../lib/media";
   import { failureOf } from "../lib/notification-details";
@@ -42,7 +41,7 @@
     onPreview?: (artifact: ArtifactTreeFile) => void;
   };
 
-  let { artifacts, emptyMessage, runDir, actions, onPreview }: Props = $props();
+  let { artifacts, emptyMessage, actions, onPreview }: Props = $props();
   let pending = $state(false);
   const expandedFolders = new SvelteSet<string>();
   let openError = $state<{ artifactId: string; message: string } | null>(null);
@@ -50,7 +49,7 @@
   const tree = $derived.by(() => {
     // Each Artifact Stays Listed, So Mirrored Versions of One File Show Side by Side.
     const visible = new Map(artifacts.map((artifact) => [artifact.artifact_id, artifact]));
-    return buildArtifactTree([...visible.values()], runDir);
+    return buildArtifactTree([...visible.values()]);
   });
   const count = $derived(folderFileCount(tree));
   const rowClass = "grid min-h-7 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-1";
@@ -230,7 +229,7 @@
         </Button>
       </span>
     {:else if downloadHref}
-      <a class={downloadClass} download href={downloadHref} title={isLocalFileHref(href) ? "Download Artifact" : "Open Download Link"}>
+      <a class={downloadClass} download href={downloadHref} title="Download Artifact">
         <Download size={14} />
       </a>
     {/if}

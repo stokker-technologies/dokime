@@ -7,10 +7,11 @@
   import { inputClass } from "../components/ui/input-style";
   import SelectField from "../components/ui/SelectField.svelte";
   import { toggleVariants } from "../components/ui/toggle-variants";
+  import { recordLevelOptions } from "../lib/record-display";
   import { cn } from "../lib/utils";
   import type { ConsoleState } from "../stores/ui-store";
   import type { ConsoleRecords } from "./console-buffer";
-  import { type ConsoleScope, consoleLevelOptions, visibleConsoleRecords } from "./console-view-model";
+  import { type ConsoleScope, visibleConsoleRecords } from "./console-view-model";
   import ConsoleRecordList from "./ConsoleRecordList.svelte";
 
   type Props = {
@@ -127,7 +128,7 @@
         class="w-32"
         size="sm"
         value={drawer.level}
-        options={consoleLevelOptions}
+        options={recordLevelOptions}
         onChange={(level) => setConsoleState({ level })}
       />
 

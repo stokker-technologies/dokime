@@ -21,8 +21,7 @@ import { createMutation, type QueryClient } from "@tanstack/svelte-query";
 /* === Local Imports === */
 
 import type { ConnectedSession } from "@/app/native-session/session";
-import type { SessionIdentity } from "@/lib/rpc/transport";
-import type { PromptRequest } from "@/lib/types";
+import { reportFilename } from "@/features/cycle/cycle-workspace-model";
 import { deliverNativeArtifact } from "@/lib/api/native-delivery";
 import {
   appendNativeCaseAttempt,
@@ -42,13 +41,10 @@ import {
   stopNativeTestExecution,
   updateNativeTestCyclePolicy,
 } from "@/lib/api/native-execution";
-import { fetchNativeRuntimeShell } from "@/lib/api/native-observation";
-import { fetchNativeAnsweredPrompts, fetchNativePendingPrompts } from "@/lib/api/native-prompts";
+import { fetchNativePendingPrompts } from "@/lib/api/native-prompts";
 import { downloadNativeReport } from "@/lib/api/native-reports";
-import { reportFilename } from "@/features/cycle/cycle-workspace-model";
+import type { SessionIdentity } from "@/lib/rpc/transport";
 import { invalidateWorkflowResourceQueries } from "./server-state";
-import { executionPagePrompts } from "./execution-sections-model";
-import { answeredPromptRequests } from "./prompt-banner-model";
 import { workflowQueryKeys } from "./workflow-query-keys";
 
 /* === Private Functions === */
@@ -71,14 +67,6 @@ export function executionDetailQueryOptions(identity: SessionIdentity, execution
   };
 }
 
-/** The live runtime as this cycle sees it, never another cycle's. */
-export function cycleRuntimeQueryOptions(identity: SessionIdentity, cycleId: string) {
-  return {
-    queryFn: () => fetchNativeRuntimeShell(identity, cycleId),
-    queryKey: [...workflowQueryKeys.runtimeShell(), cycleId, identity.generation],
-  };
-}
-
 /** The label of the cycle this one reruns for its lineage link. */
 export function cycleLabelQueryOptions(identity: SessionIdentity, cycleId: string | null) {
   return {
@@ -92,15 +80,6 @@ export function cyclePromptQueryOptions(identity: SessionIdentity, cycleId: stri
   return {
     queryFn: () => fetchNativePendingPrompts(identity, { cycleId }),
     queryKey: [...workflowQueryKeys.prompts(), cycleId, identity.generation],
-  };
-}
-
-/** The prompts a page has answered, read from the host's prompt list: an execution's own, or the cycle's — `null`. */
-export function answeredPromptQueryOptions(identity: SessionIdentity, cycleId: string, executionId: string | null) {
-  return {
-    queryFn: () => fetchNativeAnsweredPrompts(identity, cycleId),
-    queryKey: [...workflowQueryKeys.prompts(), cycleId, "answered", identity.generation],
-    select: (prompts: PromptRequest[]) => answeredPromptRequests(executionPagePrompts(prompts, executionId)),
   };
 }
 

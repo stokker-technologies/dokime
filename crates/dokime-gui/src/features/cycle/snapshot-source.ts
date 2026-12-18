@@ -11,25 +11,20 @@
 
 /* === Local Imports === */
 
+import type { ResultStatus } from "@generated/host/model";
 import type {
   ArtifactRecord,
   DocumentViewPayload,
-  HealthItem,
-  HubLiveState,
   HubRecord,
   OperatorNote,
-  PlotPayload,
+  PromptRequest,
   TestCyclePlan,
   TestExecution,
   TraceabilitySnapshot,
 } from "@/lib/types";
+import type { LivePlotStates } from "@/plots/live-frames";
 
 /* === Types === */
-
-/** The captured plot payloads a frozen document is drawn from. */
-export type FrozenPlotPayloads = {
-  plots: Record<string, PlotPayload>;
-};
 
 /**
  * One cycle, frozen. Every member is already a GUI projection type: the
@@ -41,16 +36,18 @@ export type CycleSnapshotSource = {
   generatedAt: string | null;
   plan: TestCyclePlan | null;
   executions: TestExecution[];
-  runtimeShell: HubLiveState | null;
+  /** The cycle's own verdict, or null before one is reached. */
+  result: ResultStatus | null;
   records: HubRecord[];
   notes: OperatorNote[];
-  health: HealthItem[];
+  prompts: PromptRequest[];
   artifacts: ArtifactRecord[];
   /** The artifacts one attempt produced, as the live execution artifact read returns them. */
   executionArtifacts: (executionId: string | null) => ArtifactRecord[];
   /** The selected execution's document, or the cycle's own for `null`. */
   document: (executionId: string | null) => DocumentViewPayload | null;
-  plotPayloads: (executionId: string | null) => FrozenPlotPayloads;
+  /** Every plot the selected document declares, with its captured frame or why it has none. */
+  plotStates: (executionId: string | null) => LivePlotStates;
   traceability: (executionId: string | null) => TraceabilitySnapshot | null;
   /** Notices about evidence interpretation in the combined report. */
   warnings?: string[];
