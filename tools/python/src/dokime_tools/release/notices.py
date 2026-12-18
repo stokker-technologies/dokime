@@ -57,8 +57,8 @@ DOWNLOAD_MAX_DELAY_S = 30
 SHELL_LICENSE_SOURCES = {
     (
         "@bufbuild/protobuf",
-        "2.16.0",
-    ): "https://raw.githubusercontent.com/bufbuild/protobuf-es/b3b232f7f466eda27c66e8f63c82f930578b6cc6/LICENSE",
+        "2.17.0",
+    ): "https://raw.githubusercontent.com/bufbuild/protobuf-es/01a8c3b7c95d17758c641b2b9e8ee2f14a3ee9d7/LICENSE",
 }
 
 # These Published npm Versions Declare MIT but Publish No License Text Upstream; Their Manifest Author Holds the Copyright.
