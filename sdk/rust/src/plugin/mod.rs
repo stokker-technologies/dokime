@@ -50,7 +50,6 @@ use tokio::{runtime::Builder, signal};
 // Local Imports
 use crate::SecretDeclaration;
 use crate::SecretsDeclarations;
-use crate::SettingDeclaration;
 use crate::SettingsDeclarations;
 use crate::context::{self, Executions};
 use crate::message::Wire;
@@ -65,6 +64,7 @@ use crate::template::validate_names;
 use crate::testing::Selected;
 use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
 use crate::{PromptDefinitions, RecordContracts, Suites};
+use crate::{Setting, SettingDeclaration};
 use crate::{authoring, client, configuration, follow};
 
 /* === Constants === */
@@ -96,7 +96,7 @@ pub struct Plugin {
     pub streams: Vec<PluginStream>,
     pub lanes: Vec<Lane>,
     pub resources: Vec<PluginResource>,
-    pub settings: Vec<SettingDeclaration>,
+    pub settings: Vec<Setting>,
     pub secrets: Vec<SecretDeclaration>,
     /// The shared store this plugin offers, through which hosts sync sealed executions.
     pub store: Option<SyncStore>,
@@ -593,7 +593,7 @@ impl Plugin {
             assembled = (resource.0)(assembled);
         }
         for setting in self.settings {
-            assembled = assembled.setting(setting);
+            assembled = assembled.setting(setting.into());
         }
         for secret in self.secrets {
             assembled = assembled.secret(secret);

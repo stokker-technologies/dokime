@@ -8,7 +8,7 @@ namespace Dokime.Operations;
 public abstract class Settings
 {
   private Harmos.SettingValues? values;
-  public abstract IReadOnlyList<Harmos.SettingDeclaration> Declarations
+  public abstract IReadOnlyList<Setting> Declarations
   {
     get;
   }
@@ -30,4 +30,58 @@ public abstract class Settings
     };
     return result is T typed ? typed : throw new ArgumentException($"Read Settings: Save the Declared Type for {name}");
   }
+}
+
+/// <summary>A Plugin Setting Operators Edit on the Host; Each Kind Carries Its Default, Bounds and Choices, Which the Host Enforces.</summary>
+public abstract record Setting(string Name, string Title, string Description, bool Required)
+{
+  internal abstract Harmos.SettingDeclaration ToWire();
+
+  private protected Harmos.SettingDeclaration Declare<T>(T value, T? minimum, T? maximum, IReadOnlyList<T>? choices, Func<T, Harmos.SettingValue> wrap)
+    where T : struct
+  {
+    var declaration = Declare(wrap(value), choices?.Select(wrap));
+    declaration.Minimum = minimum is { } low ? wrap(low) : null;
+    declaration.Maximum = maximum is { } high ? wrap(high) : null;
+    return declaration;
+  }
+
+  private protected Harmos.SettingDeclaration Declare(Harmos.SettingValue value, IEnumerable<Harmos.SettingValue>? choices)
+  {
+    var declaration = new Harmos.SettingDeclaration { Name = Name, Title = Title, Description = Description, Default = value, Required = Required };
+    declaration.Choices.AddRange(choices ?? []);
+    return declaration;
+  }
+}
+
+public sealed record FlagSetting(string Name, string Title, bool Default, string Description = "", bool Required = false)
+  : Setting(Name, Title, Description, Required)
+{
+  internal override Harmos.SettingDeclaration ToWire() => Declare(new Harmos.SettingValue { Flag = Default }, null);
+}
+
+public sealed record IntegerSetting(string Name, string Title, long Default, long? Minimum = null, long? Maximum = null,
+    IReadOnlyList<long>? Choices = null, string Description = "", bool Required = false) : Setting(Name, Title, Description, Required)
+{
+  internal override Harmos.SettingDeclaration ToWire() => Declare(Default, Minimum, Maximum, Choices, value => new Harmos.SettingValue { Integer = value });
+}
+
+public sealed record NumberSetting(string Name, string Title, double Default, double? Minimum = null, double? Maximum = null,
+    IReadOnlyList<double>? Choices = null, string Description = "", bool Required = false) : Setting(Name, Title, Description, Required)
+{
+  internal override Harmos.SettingDeclaration ToWire() => Declare(Default, Minimum, Maximum, Choices, value => new Harmos.SettingValue { Number = value });
+}
+
+public sealed record TextSetting(string Name, string Title, string Default, IReadOnlyList<string>? Choices = null, string Description = "",
+    bool Required = false) : Setting(Name, Title, Description, Required)
+{
+  internal override Harmos.SettingDeclaration ToWire() =>
+    Declare(new Harmos.SettingValue { Text = Default }, Choices?.Select(value => new Harmos.SettingValue { Text = value }));
+}
+
+public sealed record DurationSetting(string Name, string Title, TimeSpan Default, TimeSpan? Minimum = null, TimeSpan? Maximum = null,
+    IReadOnlyList<TimeSpan>? Choices = null, string Description = "", bool Required = false) : Setting(Name, Title, Description, Required)
+{
+  internal override Harmos.SettingDeclaration ToWire() =>
+    Declare(Default, Minimum, Maximum, Choices, value => new Harmos.SettingValue { Duration = Duration.FromTimeSpan(value) });
 }

@@ -81,7 +81,7 @@ impl Context {
     async fn interval_ms(&self, output: &str, interval: Interval) -> Result<u32> {
         let interval = match interval {
             Interval::Every(interval) => interval,
-            Interval::Setting(setting) => self.duration_setting(&setting).await?,
+            Interval::Setting(setting) => self.setting::<Duration>(&setting).await?,
         };
         u32::try_from(interval.as_millis()).map_err(|_| Error::Invalid(format!("Start Capture {output}: Supply an Interval Below 49 Days")))
     }

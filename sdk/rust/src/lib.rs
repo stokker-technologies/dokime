@@ -63,7 +63,7 @@ pub use dokime_derive::{Message, Parameters, Record, Row};
 pub use dokime_protocol::documents;
 pub use dokime_protocol::parameters;
 pub use exports::*;
-pub use operations::{OperationPolicy, RetryPolicy};
+pub use operations::{OperationPolicy, RetryPolicy, Setting, SettingKind, SettingType};
 pub use payload::Payload;
 
 pub use plugin::Plugin;

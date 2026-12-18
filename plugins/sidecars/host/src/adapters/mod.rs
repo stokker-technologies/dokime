@@ -137,7 +137,7 @@ pub fn catalog() -> Result<Vec<Operation>> {
     let read = Operation {
         description: "Report Every Network Adapter With Its Kind, Status, Addresses, Gateways, DNS Servers and DHCP State.".into(),
         ..Operation::new(ADAPTERS, Visibility::Public, async |ctx: &Context, _: AdaptersRead| {
-            let timeout = ctx.duration_setting(NETWORK_PROBE_TIMEOUT).await?;
+            let timeout = ctx.setting::<Duration>(NETWORK_PROBE_TIMEOUT).await?;
             snapshot(timeout).await
         })
     };

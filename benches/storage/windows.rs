@@ -34,7 +34,7 @@ use super::publication::{Fixture, settings};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{PromptAction, SettingDeclaration};
+use dokime::{PromptAction, Setting, SettingKind};
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_runtime::{HostSettings, PluginProcess, SchedulerClock, services};
 use prost::Message;
@@ -150,7 +150,6 @@ pub fn serve() -> Result<()> {
     let (streams, period) = layout.split_once(':').ok_or_else(|| Error::Invalid("Serve Window Benchmark: Use streams:period_ns".into()))?;
     let streams = streams.parse::<u64>().map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?;
     let period = Duration::from_nanos(period.parse::<u64>().map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?);
-    let window = prost_types::Duration::try_from(MHZ_WINDOW).map_err(|error| Error::Invalid(format!("Serve Window Benchmark: {error}")))?;
     let identifiers: Vec<String> = (0..streams).map(|index| format!("storage.windows.level_stream_{index:03}")).collect();
     let template = Template {
         id: "windows".into(),
@@ -178,16 +177,17 @@ pub fn serve() -> Result<()> {
             PluginStream::window_observer_as(identifier, label, LevelObserver::<false>::default)
         }
     });
-    let sample_window = SettingDeclaration {
-        minimum: None,
-        maximum: None,
+    let sample_window = Setting {
         name: "sample_window".into(),
         title: "Sample Window".into(),
         description: "Sampling time one window of a 1 MHz stream covers".into(),
-        default: Some(dokime::SettingValue {
-            value: Some(dokime::setting_value::Value::Duration(window)),
-        }),
-        ..Default::default()
+        kind: SettingKind::Duration {
+            default: MHZ_WINDOW,
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     Plugin {
         id: "storage.windows".into(),
