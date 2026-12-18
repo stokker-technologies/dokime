@@ -225,6 +225,8 @@ def classify(settings: dict, executables: dict[str, str], name: str) -> dict:
         return {"kind": "notices", "os": "any", "arch": "any", "format": "txt"}
     if name == "SHA256SUMS":
         return {"kind": "checksums", "os": "any", "arch": "any", "format": "txt"}
+    if name == "dokime.schema.json":
+        return {"kind": "schema", "os": "any", "arch": "any", "format": "json"}
     if name == "CHANGELOG.md":
         return {"kind": "changelog", "os": "any", "arch": "any", "format": "md"}
     os_name, arch = _platform(name)

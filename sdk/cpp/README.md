@@ -21,10 +21,10 @@ With the [`dokime` command](https://github.com/stokker-technologies/dokime#insta
 installed, create a starter that downloads and verifies the matching package:
 
 ```sh
-dokime new my-project --lang cpp
+dokime plugin new my-project --lang cpp
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
 Authoring libraries include `dokime/dokime.hpp` or `dokime/plugin.hpp` and link `Dokime::Plugin`,

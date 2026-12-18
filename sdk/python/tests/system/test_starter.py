@@ -117,6 +117,7 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
         flags = 0x08000000 if os.name == "nt" else 0
         process = await asyncio.create_subprocess_exec(
             str(binary),
+            "plugin",
             "new",
             str(project),
             "--lang",

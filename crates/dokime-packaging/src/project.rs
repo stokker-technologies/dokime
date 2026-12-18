@@ -29,6 +29,7 @@ use harmos_runtime::bundle::{Identity, validate_launch};
 use ignore::WalkBuilder;
 use reqwest::Url;
 use roxmltree::Document;
+use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use spdx::Expression;
@@ -45,24 +46,35 @@ use crate::Result;
 
 /* === Structs === */
 
-#[derive(Debug, Deserialize, Serialize)]
+/// A Plugin Project's dokime.toml.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(title = "Dokime Plugin Project")]
 pub struct PluginManifest {
+    /// Identity and catalog metadata.
     pub plugin: PluginMetadata,
+    /// The Dokime versions the plugin runs on.
     pub compatibility: Option<Compatibility>,
+    /// How Dokime builds and starts the plugin.
     pub scripts: Scripts,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PluginMetadata {
+    /// Name shown to operators.
     pub label: Option<String>,
+    /// Semantic version of the plugin.
     pub version: Option<String>,
+    /// One-line summary shown by Dokime and a plugin catalog.
     pub description: Option<String>,
     pub authors: Option<Vec<Author>>,
+    /// SPDX license expression.
     pub license: Option<String>,
+    /// Source repository URL.
     pub repository: Option<String>,
 
+    /// Keys read from the native project file (pyproject.toml, Cargo.toml, .csproj or CMakeLists.txt) unless set here.
     #[serde(default)]
     pub dynamic: Vec<String>,
 
@@ -70,28 +82,35 @@ pub struct PluginMetadata {
     pub tags: Vec<String>,
 
     pub publisher: Option<String>,
+    /// SVG or PNG icon, relative to the project root.
     pub icon: Option<PathBuf>,
+    /// Markdown readme, relative to the project root.
     pub readme: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Author {
     pub name: String,
     pub email: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Compatibility {
+    /// Semantic version requirement on Dokime, such as ">=0.1.25".
     pub dokime: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+/// Set exactly one of executable or launch.
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Scripts {
+    /// Program and arguments that build the plugin before it starts or is bundled.
     pub build: Option<Vec<String>>,
+    /// Built plugin executable, relative to the project root.
     pub executable: Option<PathBuf>,
+    /// Program and arguments that start the plugin, run in the project root.
     pub launch: Option<Vec<String>>,
 }
 
@@ -474,6 +493,11 @@ impl PluginMetadata {
 }
 
 /* === Public Functions === */
+
+/// The JSON Schema of dokime.toml, Published With Each Release for Editors.
+pub fn manifest_schema() -> serde_json::Value {
+    schemars::schema_for!(PluginManifest).to_value()
+}
 
 pub fn check_compatibility(requirement: Option<&str>, version: &str) -> Result<()> {
     let Some(requirement) = requirement else {
