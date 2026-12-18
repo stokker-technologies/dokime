@@ -952,12 +952,14 @@ class HostSecretsResource:
 
     async def delete(
         self, names: list[str], expected_revision: bytes, *, request_id: str | None = None, policy: OperationPolicy | None = None
-    ) -> SecretsDeleteResponse:
+    ) -> Receipt:
         request = SecretsDeleteRequest(
             names=names, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
         )
         response = await self._context._call(_SECRETS_DELETE, request, policy=policy)
-        return response
+        if not response.HasField("receipt"):
+            raise ValueError("Read SECRETS_DELETE: Missing Payload")
+        return response.receipt
 
 
 class HostTimeResource:

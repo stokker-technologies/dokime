@@ -725,7 +725,7 @@ internal sealed class HostSecretsResource(Context context)
     var response = await context.Operation(HostContracts.SecretsSet, request, policy, cancellationToken);
     return response;
   }
-  public async Task<global::Dokime.Clients.SecretsDeleteResponse> Delete(IReadOnlyList<string> names, ByteString expected_revision, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Harmos.Receipt> Delete(IReadOnlyList<string> names, ByteString expected_revision, string? request_id = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.SecretsDeleteRequest
     {
@@ -734,6 +734,6 @@ internal sealed class HostSecretsResource(Context context)
     };
     request.Names.Add(names);
     var response = await context.Operation(HostContracts.SecretsDelete, request, policy, cancellationToken);
-    return response;
+    return response.Receipt ?? throw new InvalidOperationException("Read SecretsDelete: Missing Payload");
   }
 }

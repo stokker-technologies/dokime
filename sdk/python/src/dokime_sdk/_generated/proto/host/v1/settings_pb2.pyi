@@ -140,17 +140,15 @@ class ApplicationSettings(_message.Message, metaclass=GeneratedProtocolMessageTy
     REPORT_FIELD_NUMBER: _ClassVar[int]
     CLIENT_FIELD_NUMBER: _ClassVar[int]
     TELEMETRY_FIELD_NUMBER: _ClassVar[int]
-    LISTENER_FIELD_NUMBER: _ClassVar[int]
     SYNC_FIELD_NUMBER: _ClassVar[int]
     WORKSTATION_FIELD_NUMBER: _ClassVar[int]
     appearance: ApplicationAppearance
     report: ReportDefaults
     client: ClientPreferences
     telemetry: TelemetryPreferences
-    listener: RemoteListenerSettings
     sync: SyncSettings
     workstation: WorkstationSettings
-    def __init__(self, appearance: _Optional[_Union[ApplicationAppearance, _Mapping]] = ..., report: _Optional[_Union[ReportDefaults, _Mapping]] = ..., client: _Optional[_Union[ClientPreferences, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryPreferences, _Mapping]] = ..., listener: _Optional[_Union[RemoteListenerSettings, _Mapping]] = ..., sync: _Optional[_Union[SyncSettings, _Mapping]] = ..., workstation: _Optional[_Union[WorkstationSettings, _Mapping]] = ...) -> None: ...
+    def __init__(self, appearance: _Optional[_Union[ApplicationAppearance, _Mapping]] = ..., report: _Optional[_Union[ReportDefaults, _Mapping]] = ..., client: _Optional[_Union[ClientPreferences, _Mapping]] = ..., telemetry: _Optional[_Union[TelemetryPreferences, _Mapping]] = ..., sync: _Optional[_Union[SyncSettings, _Mapping]] = ..., workstation: _Optional[_Union[WorkstationSettings, _Mapping]] = ...) -> None: ...
 
 @final
 class BootstrapPaths(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -266,21 +264,6 @@ class ManualRefresh(_message.Message, metaclass=GeneratedProtocolMessageType):
 class OnDemandRefresh(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     def __init__(self) -> None: ...
-
-@final
-class RemoteListenerSettings(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    ENABLED_FIELD_NUMBER: _ClassVar[int]
-    ADDRESS_FIELD_NUMBER: _ClassVar[int]
-    TLS_ENABLED_FIELD_NUMBER: _ClassVar[int]
-    AUTHENTICATION_ENABLED_FIELD_NUMBER: _ClassVar[int]
-    CERTIFICATE_NAMES_FIELD_NUMBER: _ClassVar[int]
-    enabled: bool
-    address: str
-    tls_enabled: bool
-    authentication_enabled: bool
-    certificate_names: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, enabled: _Optional[bool] = ..., address: _Optional[str] = ..., tls_enabled: _Optional[bool] = ..., authentication_enabled: _Optional[bool] = ..., certificate_names: _Optional[_Iterable[str]] = ...) -> None: ...
 
 @final
 class ReportDefaults(_message.Message, metaclass=GeneratedProtocolMessageType):

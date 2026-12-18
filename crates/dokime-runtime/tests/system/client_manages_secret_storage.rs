@@ -152,7 +152,7 @@ fn client_manages_secret_storage() -> Result<(), Box<dyn Error>> {
                 .snapshot
                 .unwrap();
             assert_eq!(secrets.get(metadata.identifier.clone()).await?.value.unwrap().value.as_ref(), Some(&secret));
-            let cleaned = secrets
+            secrets
                 .delete_with(
                     vec![metadata.identifier],
                     imported.generation.to_be_bytes().to_vec(),
@@ -162,7 +162,6 @@ fn client_manages_secret_storage() -> Result<(), Box<dyn Error>> {
                     },
                 )
                 .await?;
-            assert!(!cleaned.cleanup_pending);
             assert!(secrets.list().await?.entries.is_empty());
             process.close().await?;
             Ok::<(), Box<dyn Error>>(())
