@@ -17,6 +17,7 @@ import assert from "node:assert/strict";
 import { create } from "@bufbuild/protobuf";
 // Local Imports
 import {
+  ArithmeticOperator,
   ElapsedUnit,
   EvidenceScopeSchema,
   LineStyle,
@@ -1926,7 +1927,13 @@ test("Reference Values Resolve Constants Parameters and Tolerances Per Case in L
   assert.deepEqual(descriptor, original);
 });
 
-test("Reference Expressions Apply Numeric Maps in Order", () => {
+test("Reference Expressions Apply Arithmetic in Order", () => {
+  const number = (value: number) => ({ label: "", kind: { case: "literal", value: { kind: { case: "number", value } } } });
+  const step = (left: unknown, operator: ArithmeticOperator, right: unknown) => ({
+    label: "",
+    kind: { case: "arithmetic", value: { left, operator, right } },
+  });
+  const target = { label: "", kind: { case: "parameter", value: "target" } };
   const plot = {
     plot_id: "mapped-reference",
     title: "Mapped Reference",
@@ -1934,51 +1941,15 @@ test("Reference Expressions Apply Numeric Maps in Order", () => {
     plot_type: "xy",
     y: ["value"],
     reference_lines: [
-      {
-        value: {
-          expression: {
-            label: "",
-            kind: {
-              case: "transform",
-              value: {
-                kind: { case: "offset", value: -1 },
-                input: {
-                  label: "",
-                  kind: {
-                    case: "transform",
-                    value: { kind: { case: "scale", value: 2 }, input: { label: "", kind: { case: "parameter", value: "target" } } },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
+      { value: { expression: step(step(target, ArithmeticOperator.MULTIPLY, number(2)), ArithmeticOperator.SUBTRACT, number(1)) } },
     ],
     reference_bands: [
       {
-        center: {
-          expression: {
-            label: "",
-            kind: {
-              case: "transform",
-              value: {
-                kind: { case: "scale", value: 2 },
-                input: {
-                  label: "",
-                  kind: {
-                    case: "transform",
-                    value: { kind: { case: "offset", value: -1 }, input: { label: "", kind: { case: "parameter", value: "target" } } },
-                  },
-                },
-              },
-            },
-          },
-        },
+        center: { expression: step(step(target, ArithmeticOperator.SUBTRACT, number(1)), ArithmeticOperator.MULTIPLY, number(2)) },
         tolerance: { constant: 1 },
       },
     ],
-  } as DocumentViewPlot;
+  } as unknown as DocumentViewPlot;
   const live = documentPlotSpec({ plot, payload: null, parameters: { target: 5 } });
   assert.equal(live.referenceLines[0].value, 9);
   assert.deepEqual([live.referenceBands[0].min, live.referenceBands[0].max], [7, 9]);

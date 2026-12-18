@@ -110,7 +110,7 @@ impl ValueType {
 pub struct DataExpression {
     #[prost(string, tag = "1")]
     pub label: ::prost::alloc::string::String,
-    #[prost(oneof = "data_expression::Kind", tags = "2, 3, 4, 5, 6, 7, 8, 9")]
+    #[prost(oneof = "data_expression::Kind", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
     pub kind: ::core::option::Option<data_expression::Kind>,
 }
 /// Nested message and enum types in `DataExpression`.
@@ -134,6 +134,8 @@ pub mod data_expression {
         Transform(::prost::alloc::boxed::Box<super::TransformExpression>),
         #[prost(message, tag = "9")]
         Literal(super::Value),
+        #[prost(message, tag = "10")]
+        Arithmetic(::prost::alloc::boxed::Box<super::ArithmeticExpression>),
     }
 }
 #[allow(clippy::all)]
@@ -156,10 +158,20 @@ pub struct AggregateExpression {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ArithmeticExpression {
+    #[prost(message, optional, boxed, tag = "1")]
+    pub left: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
+    #[prost(enumeration = "ArithmeticOperator", tag = "2")]
+    pub operator: i32,
+    #[prost(message, optional, boxed, tag = "3")]
+    pub right: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TransformExpression {
     #[prost(message, optional, boxed, tag = "1")]
     pub input: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
-    #[prost(oneof = "transform_expression::Kind", tags = "2, 3, 4, 5, 6, 7")]
+    #[prost(oneof = "transform_expression::Kind", tags = "2, 3, 4, 7")]
     pub kind: ::core::option::Option<transform_expression::Kind>,
 }
 /// Nested message and enum types in `TransformExpression`.
@@ -173,10 +185,6 @@ pub mod transform_expression {
         TimeBetween(::prost::alloc::string::String),
         #[prost(bool, tag = "4")]
         PerCase(bool),
-        #[prost(double, tag = "5")]
-        Scale(f64),
-        #[prost(double, tag = "6")]
-        Offset(f64),
         #[prost(message, tag = "7")]
         At(super::AtExpression),
     }
@@ -252,6 +260,42 @@ impl Aggregate {
             "AGGREGATE_FIRST" => Some(Self::First),
             "AGGREGATE_LAST" => Some(Self::Last),
             "AGGREGATE_RMS" => Some(Self::Rms),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ArithmeticOperator {
+    Unspecified = 0,
+    Add = 1,
+    Subtract = 2,
+    Multiply = 3,
+    Divide = 4,
+}
+impl ArithmeticOperator {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ARITHMETIC_OPERATOR_UNSPECIFIED",
+            Self::Add => "ARITHMETIC_OPERATOR_ADD",
+            Self::Subtract => "ARITHMETIC_OPERATOR_SUBTRACT",
+            Self::Multiply => "ARITHMETIC_OPERATOR_MULTIPLY",
+            Self::Divide => "ARITHMETIC_OPERATOR_DIVIDE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ARITHMETIC_OPERATOR_UNSPECIFIED" => Some(Self::Unspecified),
+            "ARITHMETIC_OPERATOR_ADD" => Some(Self::Add),
+            "ARITHMETIC_OPERATOR_SUBTRACT" => Some(Self::Subtract),
+            "ARITHMETIC_OPERATOR_MULTIPLY" => Some(Self::Multiply),
+            "ARITHMETIC_OPERATOR_DIVIDE" => Some(Self::Divide),
             _ => None,
         }
     }

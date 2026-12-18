@@ -56,6 +56,7 @@ use crate::{
 };
 use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::model::Aggregate;
+use dokime_protocol::model::ArithmeticOperator;
 use dokime_protocol::model::DataExpression;
 use dokime_protocol::model::FieldReference;
 use dokime_protocol::model::FilterOperator;
@@ -595,20 +596,6 @@ impl Evaluation<'_> {
                         reference.field = if reference.field.is_empty() { field.clone() } else { format!("{}.{}", reference.field, field) };
                         self.bound_value(&input, batch, row, depth + 1, binding)?
                     }
-                    Some(transform_expression::Kind::Scale(_) | transform_expression::Kind::Offset(_)) => {
-                        let value = self.bound_value(input, batch, row, depth + 1, binding)?;
-                        if matches!(value, ScalarValue::Missing | ScalarValue::Null) {
-                            return Ok(value);
-                        }
-                        let number = scalar::number(&value).ok_or(Error::Data("Transform Expression: Select a Numeric Value"))?;
-                        let number = match transform.kind.as_ref() {
-                            Some(transform_expression::Kind::Scale(factor)) => number * factor,
-                            Some(transform_expression::Kind::Offset(offset)) => number + offset,
-                            _ => unreachable!(),
-                        };
-                        // An Overflowing Result Is a Missing Value.
-                        if number.is_finite() { ScalarValue::Float(number) } else { ScalarValue::Null }
-                    }
                     Some(transform_expression::Kind::PerCase(true)) => self.value(input, batch, row, depth + 1)?,
                     Some(transform_expression::Kind::At(_)) => {
                         let reference = telemetry_field(input)?;
@@ -645,6 +632,30 @@ impl Evaluation<'_> {
                 )?;
                 self.aggregates.borrow_mut().insert(key, value.clone());
                 value
+            }
+            Some(Kind::Arithmetic(arithmetic)) => {
+                let operand = |side: &Option<Box<DataExpression>>| {
+                    let side = side.as_deref().ok_or(Error::Data("supply both arithmetic operands"))?;
+                    self.bound_value(side, batch, row, depth + 1, binding)
+                };
+                let (left, right) = (operand(&arithmetic.left)?, operand(&arithmetic.right)?);
+                if matches!(left, ScalarValue::Missing | ScalarValue::Null) {
+                    return Ok(left);
+                }
+                if matches!(right, ScalarValue::Missing | ScalarValue::Null) {
+                    return Ok(right);
+                }
+                let number = |value| scalar::number(value).ok_or(Error::Data("Arithmetic Expression: Select Numeric Operands"));
+                let (left, right) = (number(&left)?, number(&right)?);
+                let number = match ArithmeticOperator::try_from(arithmetic.operator) {
+                    Ok(ArithmeticOperator::Add) => left + right,
+                    Ok(ArithmeticOperator::Subtract) => left - right,
+                    Ok(ArithmeticOperator::Multiply) => left * right,
+                    Ok(ArithmeticOperator::Divide) => left / right,
+                    _ => return Err(Error::Data("select an arithmetic operator")),
+                };
+                // Division by Zero and an Overflowing Result Are a Missing Value.
+                if number.is_finite() { ScalarValue::Float(number) } else { ScalarValue::Null }
             }
             _ => return Err(Error::Data("select an expression")),
         })
@@ -793,8 +804,13 @@ fn foldable(expression: &DataExpression) -> bool {
     match expression.kind.as_ref() {
         Some(Kind::Stream(_) | Kind::Record(_)) => true,
         Some(Kind::Transform(t)) => {
-            use transform_expression::Kind::{At, Detail, Offset, Scale};
-            matches!(t.kind, Some(At(_) | Detail(_) | Offset(_) | Scale(_))) && t.input.as_deref().is_none_or(foldable)
+            use transform_expression::Kind::{At, Detail};
+            matches!(t.kind, Some(At(_) | Detail(_))) && t.input.as_deref().is_none_or(foldable)
+        }
+        // A Whole-Run Aggregate Operand Moves as the Run Grows, so Only Literal Operands Fold.
+        Some(Kind::Arithmetic(_)) => {
+            expression.operands().all(|operand| matches!(operand.kind, Some(Kind::Literal(_))) || foldable(operand))
+                && expression.operands().any(foldable)
         }
         _ => false,
     }
@@ -811,9 +827,9 @@ fn collect_intervals(expression: &DataExpression, pairs: &mut BTreeSet<(String, 
                 collect_intervals(input, pairs);
             }
         }
-        Some(data_expression::Kind::Aggregate(a)) => {
-            if let Some(input) = a.input.as_deref() {
-                collect_intervals(input, pairs);
+        Some(data_expression::Kind::Aggregate(_) | data_expression::Kind::Arithmetic(_)) => {
+            for operand in expression.operands() {
+                collect_intervals(operand, pairs);
             }
         }
         _ => (),
@@ -881,7 +897,12 @@ fn collect(expression: &DataExpression, sources: &mut BTreeMap<Binding, BTreeSet
                 collect(input, sources, depth + 1)?;
             }
         }
-        Some(Kind::Aggregate(_)) => (),
+        Some(Kind::Arithmetic(_)) => {
+            for operand in expression.operands() {
+                collect(operand, sources, depth + 1)?;
+            }
+        }
+        // An Aggregate Reduces Its Own Input Over the Whole Run, Outside the Plotted Rows.
         _ => (),
     }
     Ok(())

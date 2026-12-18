@@ -25,6 +25,14 @@ class Aggregate(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AGGREGATE_LAST: _ClassVar[Aggregate]
     AGGREGATE_RMS: _ClassVar[Aggregate]
 
+class ArithmeticOperator(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    ARITHMETIC_OPERATOR_UNSPECIFIED: _ClassVar[ArithmeticOperator]
+    ARITHMETIC_OPERATOR_ADD: _ClassVar[ArithmeticOperator]
+    ARITHMETIC_OPERATOR_SUBTRACT: _ClassVar[ArithmeticOperator]
+    ARITHMETIC_OPERATOR_MULTIPLY: _ClassVar[ArithmeticOperator]
+    ARITHMETIC_OPERATOR_DIVIDE: _ClassVar[ArithmeticOperator]
+
 class FilterOperator(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     FILTER_OPERATOR_UNSPECIFIED: _ClassVar[FilterOperator]
@@ -48,6 +56,11 @@ AGGREGATE_PERCENTILE: Aggregate
 AGGREGATE_FIRST: Aggregate
 AGGREGATE_LAST: Aggregate
 AGGREGATE_RMS: Aggregate
+ARITHMETIC_OPERATOR_UNSPECIFIED: ArithmeticOperator
+ARITHMETIC_OPERATOR_ADD: ArithmeticOperator
+ARITHMETIC_OPERATOR_SUBTRACT: ArithmeticOperator
+ARITHMETIC_OPERATOR_MULTIPLY: ArithmeticOperator
+ARITHMETIC_OPERATOR_DIVIDE: ArithmeticOperator
 FILTER_OPERATOR_UNSPECIFIED: FilterOperator
 FILTER_OPERATOR_EQ: FilterOperator
 FILTER_OPERATOR_NE: FilterOperator
@@ -70,6 +83,7 @@ class DataExpression(_message.Message, metaclass=GeneratedProtocolMessageType):
     AGGREGATE_FIELD_NUMBER: _ClassVar[int]
     TRANSFORM_FIELD_NUMBER: _ClassVar[int]
     LITERAL_FIELD_NUMBER: _ClassVar[int]
+    ARITHMETIC_FIELD_NUMBER: _ClassVar[int]
     label: str
     stream: FieldReference
     record: FieldReference
@@ -79,7 +93,8 @@ class DataExpression(_message.Message, metaclass=GeneratedProtocolMessageType):
     aggregate: AggregateExpression
     transform: TransformExpression
     literal: _scalar_pb2.Value
-    def __init__(self, label: _Optional[str] = ..., stream: _Optional[_Union[FieldReference, _Mapping]] = ..., record: _Optional[_Union[FieldReference, _Mapping]] = ..., parameter: _Optional[str] = ..., dimension: _Optional[str] = ..., artifact: _Optional[str] = ..., aggregate: _Optional[_Union[AggregateExpression, _Mapping]] = ..., transform: _Optional[_Union[TransformExpression, _Mapping]] = ..., literal: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ...) -> None: ...
+    arithmetic: ArithmeticExpression
+    def __init__(self, label: _Optional[str] = ..., stream: _Optional[_Union[FieldReference, _Mapping]] = ..., record: _Optional[_Union[FieldReference, _Mapping]] = ..., parameter: _Optional[str] = ..., dimension: _Optional[str] = ..., artifact: _Optional[str] = ..., aggregate: _Optional[_Union[AggregateExpression, _Mapping]] = ..., transform: _Optional[_Union[TransformExpression, _Mapping]] = ..., literal: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., arithmetic: _Optional[_Union[ArithmeticExpression, _Mapping]] = ...) -> None: ...
 
 @final
 class FieldReference(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -102,23 +117,30 @@ class AggregateExpression(_message.Message, metaclass=GeneratedProtocolMessageTy
     def __init__(self, input: _Optional[_Union[DataExpression, _Mapping]] = ..., kind: _Optional[_Union[Aggregate, str]] = ..., percentile: _Optional[float] = ...) -> None: ...
 
 @final
+class ArithmeticExpression(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    LEFT_FIELD_NUMBER: _ClassVar[int]
+    OPERATOR_FIELD_NUMBER: _ClassVar[int]
+    RIGHT_FIELD_NUMBER: _ClassVar[int]
+    left: DataExpression
+    operator: ArithmeticOperator
+    right: DataExpression
+    def __init__(self, left: _Optional[_Union[DataExpression, _Mapping]] = ..., operator: _Optional[_Union[ArithmeticOperator, str]] = ..., right: _Optional[_Union[DataExpression, _Mapping]] = ...) -> None: ...
+
+@final
 class TransformExpression(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     INPUT_FIELD_NUMBER: _ClassVar[int]
     DETAIL_FIELD_NUMBER: _ClassVar[int]
     TIME_BETWEEN_FIELD_NUMBER: _ClassVar[int]
     PER_CASE_FIELD_NUMBER: _ClassVar[int]
-    SCALE_FIELD_NUMBER: _ClassVar[int]
-    OFFSET_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     input: DataExpression
     detail: str
     time_between: str
     per_case: bool
-    scale: float
-    offset: float
     at: AtExpression
-    def __init__(self, input: _Optional[_Union[DataExpression, _Mapping]] = ..., detail: _Optional[str] = ..., time_between: _Optional[str] = ..., per_case: _Optional[bool] = ..., scale: _Optional[float] = ..., offset: _Optional[float] = ..., at: _Optional[_Union[AtExpression, _Mapping]] = ...) -> None: ...
+    def __init__(self, input: _Optional[_Union[DataExpression, _Mapping]] = ..., detail: _Optional[str] = ..., time_between: _Optional[str] = ..., per_case: _Optional[bool] = ..., at: _Optional[_Union[AtExpression, _Mapping]] = ...) -> None: ...
 
 @final
 class AtExpression(_message.Message, metaclass=GeneratedProtocolMessageType):

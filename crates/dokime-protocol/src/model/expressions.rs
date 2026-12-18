@@ -16,18 +16,37 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::ops::{Add, Div, Mul, Sub};
 
 // Third Party Imports
 
 // Local Imports
 use crate::model::{
-    Aggregate, AggregateExpression, AtExpression, DataExpression, FieldReference, TransformExpression, data_expression,
-    transform_expression,
+    Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, AtExpression, DataExpression, FieldReference,
+    TransformExpression, Value, data_expression, transform_expression, value,
 };
 
 /* === Constants === */
 
 /* === Macros === */
+
+/// Arithmetic Operators Over Expressions, With a Number on Either Side.
+macro_rules! arithmetic {
+    ($trait:ident, $method:ident, $operator:ident) => {
+        impl<Right: Into<DataExpression>> $trait<Right> for DataExpression {
+            type Output = DataExpression;
+            fn $method(self, right: Right) -> DataExpression {
+                self.arithmetic(ArithmeticOperator::$operator, right.into())
+            }
+        }
+        impl $trait<DataExpression> for f64 {
+            type Output = DataExpression;
+            fn $method(self, right: DataExpression) -> DataExpression {
+                DataExpression::from(self).arithmetic(ArithmeticOperator::$operator, right)
+            }
+        }
+    };
+}
 
 /* === Type Aliases === */
 
@@ -72,14 +91,6 @@ impl DataExpression {
         self
     }
 
-    pub fn scale(self, factor: f64) -> Self {
-        self.transform(transform_expression::Kind::Scale(factor))
-    }
-
-    pub fn offset(self, value: f64) -> Self {
-        self.transform(transform_expression::Kind::Offset(value))
-    }
-
     pub fn detail(self, field: impl Into<String>) -> Self {
         self.transform(transform_expression::Kind::Detail(field.into()))
     }
@@ -113,8 +124,26 @@ impl DataExpression {
                 _ => transform.input.as_deref()?.at_record(),
             },
             data_expression::Kind::Aggregate(aggregate) => aggregate.input.as_deref()?.at_record(),
+            // A Whole-Run Aggregate Operand Is One Value, so Only a Per-Row Operand Samples the Row.
+            data_expression::Kind::Arithmetic(_) => self.per_row_operands().find_map(Self::at_record),
             _ => None,
         }
+    }
+
+    /// The Arithmetic Operands Read Row by Row: Every Operand but Whole-Run Aggregates.
+    pub fn per_row_operands(&self) -> impl Iterator<Item = &DataExpression> {
+        self.operands().filter(|operand| !matches!(operand.kind, Some(data_expression::Kind::Aggregate(_))))
+    }
+
+    /// The Expressions This One Is Computed From: a Transform's or Aggregate's Input, or Both Arithmetic Operands.
+    pub fn operands(&self) -> impl Iterator<Item = &DataExpression> {
+        let (first, second) = match self.kind.as_ref() {
+            Some(data_expression::Kind::Transform(transform)) => (transform.input.as_deref(), None),
+            Some(data_expression::Kind::Aggregate(aggregate)) => (aggregate.input.as_deref(), None),
+            Some(data_expression::Kind::Arithmetic(arithmetic)) => (arithmetic.left.as_deref(), arithmetic.right.as_deref()),
+            _ => (None, None),
+        };
+        first.into_iter().chain(second)
     }
 
     /// Every Stream and Record Type the Expression Reads, Including Records That Sample or Time It.
@@ -125,28 +154,18 @@ impl DataExpression {
     }
 
     fn collect_sources<'a>(&'a self, sources: &mut Vec<ExpressionSource<'a>>) {
-        let input = match self.kind.as_ref() {
-            Some(data_expression::Kind::Stream(reference)) => {
-                sources.push(ExpressionSource::Stream(&reference.identifier));
-                None
-            }
-            Some(data_expression::Kind::Record(reference)) => {
-                sources.push(ExpressionSource::Record(&reference.identifier));
-                None
-            }
-            Some(data_expression::Kind::Aggregate(aggregate)) => aggregate.input.as_deref(),
-            Some(data_expression::Kind::Transform(transform)) => {
-                match transform.kind.as_ref() {
-                    Some(transform_expression::Kind::At(at)) => sources.push(ExpressionSource::Record(&at.record_type)),
-                    Some(transform_expression::Kind::TimeBetween(previous)) => sources.push(ExpressionSource::Record(previous)),
-                    _ => (),
-                }
-                transform.input.as_deref()
-            }
-            _ => None,
-        };
-        if let Some(input) = input {
-            input.collect_sources(sources);
+        match self.kind.as_ref() {
+            Some(data_expression::Kind::Stream(reference)) => sources.push(ExpressionSource::Stream(&reference.identifier)),
+            Some(data_expression::Kind::Record(reference)) => sources.push(ExpressionSource::Record(&reference.identifier)),
+            Some(data_expression::Kind::Transform(transform)) => match transform.kind.as_ref() {
+                Some(transform_expression::Kind::At(at)) => sources.push(ExpressionSource::Record(&at.record_type)),
+                Some(transform_expression::Kind::TimeBetween(previous)) => sources.push(ExpressionSource::Record(previous)),
+                _ => (),
+            },
+            _ => (),
+        }
+        for operand in self.operands() {
+            operand.collect_sources(sources);
         }
     }
 
@@ -179,6 +198,18 @@ impl DataExpression {
             Some(data_expression::Kind::Aggregate(aggregate)) => {
                 aggregate.input.as_deref().ok_or_else(|| invalid("Supply the Aggregate Input"))?.validate_at(depth + 1)
             }
+            Some(data_expression::Kind::Arithmetic(arithmetic)) => {
+                if !matches!(
+                    ArithmeticOperator::try_from(arithmetic.operator),
+                    Ok(ArithmeticOperator::Add | ArithmeticOperator::Subtract | ArithmeticOperator::Multiply | ArithmeticOperator::Divide)
+                ) {
+                    return Err(invalid("Select an Arithmetic Operator"));
+                }
+                let left = arithmetic.left.as_deref().ok_or_else(|| invalid("Supply the Left Operand"))?;
+                let right = arithmetic.right.as_deref().ok_or_else(|| invalid("Supply the Right Operand"))?;
+                left.validate_at(depth + 1)?;
+                right.validate_at(depth + 1)
+            }
             _ => Ok(()),
         }
     }
@@ -186,16 +217,7 @@ impl DataExpression {
     fn is_telemetry(&self) -> bool {
         match self.kind.as_ref() {
             Some(data_expression::Kind::Stream(_)) => true,
-            Some(data_expression::Kind::Transform(transform))
-                if matches!(
-                    transform.kind,
-                    Some(
-                        transform_expression::Kind::Scale(_)
-                            | transform_expression::Kind::Offset(_)
-                            | transform_expression::Kind::Detail(_)
-                    )
-                ) =>
-            {
+            Some(data_expression::Kind::Transform(transform)) if matches!(transform.kind, Some(transform_expression::Kind::Detail(_))) => {
                 transform.input.as_deref().is_some_and(Self::is_telemetry)
             }
             _ => false,
@@ -270,7 +292,43 @@ impl DataExpression {
     pub fn rms(self) -> Self {
         self.aggregate(Aggregate::Rms)
     }
+
+    pub fn first(self) -> Self {
+        self.aggregate(Aggregate::First)
+    }
+
+    pub fn last(self) -> Self {
+        self.aggregate(Aggregate::Last)
+    }
+
+    fn arithmetic(self, operator: ArithmeticOperator, right: DataExpression) -> Self {
+        let label = self.label.clone();
+        let arithmetic = ArithmeticExpression {
+            left: Some(Box::new(self)),
+            operator: operator as i32,
+            right: Some(Box::new(right)),
+        };
+        Self {
+            label,
+            kind: Some(data_expression::Kind::Arithmetic(Box::new(arithmetic))),
+        }
+    }
 }
+
+/// A Number Is a Literal Operand, So `voltage - 12.0` and `voltage - voltage.median()` Read Alike.
+impl From<f64> for DataExpression {
+    fn from(number: f64) -> Self {
+        Self {
+            label: String::new(),
+            kind: Some(data_expression::Kind::Literal(Value { kind: Some(value::Kind::Number(number)) })),
+        }
+    }
+}
+
+arithmetic!(Add, add, Add);
+arithmetic!(Sub, sub, Subtract);
+arithmetic!(Mul, mul, Multiply);
+arithmetic!(Div, div, Divide);
 
 /* === Public Functions === */
 

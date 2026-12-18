@@ -18,6 +18,7 @@ from typing import ClassVar, Self, cast
 # Third Party Imports
 # Local Imports
 from .._generated.proto.model.v1.expressions_pb2 import Aggregate as AggregateMessage
+from .._generated.proto.model.v1.expressions_pb2 import ArithmeticOperator as ArithmeticOperatorMessage
 from .._generated.proto.model.v1.expressions_pb2 import (
     AtExpression,
     DataExpression,
@@ -113,6 +114,8 @@ class Aggregate(IntEnum):
     STDDEV = AggregateMessage.Value("AGGREGATE_STDDEV")
     MEDIAN = AggregateMessage.Value("AGGREGATE_MEDIAN")
     PERCENTILE = AggregateMessage.Value("AGGREGATE_PERCENTILE")
+    FIRST = AggregateMessage.Value("AGGREGATE_FIRST")
+    LAST = AggregateMessage.Value("AGGREGATE_LAST")
     RMS = AggregateMessage.Value("AGGREGATE_RMS")
 
 
@@ -139,11 +142,45 @@ class Expression:
         value.label = label
         return type(self)(value)
 
-    def scale(self, factor: float) -> Self:
-        return self._transform(TransformExpression(scale=factor))
+    # Arithmetic Combines Row by Row; an Aggregate Operand Is One Value Over the Whole Run (`v - v.median()`).
+    def __add__(self, other: "Expression | float") -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_ADD)
 
-    def offset(self, value: float) -> Self:
-        return self._transform(TransformExpression(offset=value))
+    def __radd__(self, other: float) -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_ADD, reflected=True)
+
+    def __sub__(self, other: "Expression | float") -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_SUBTRACT)
+
+    def __rsub__(self, other: float) -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_SUBTRACT, reflected=True)
+
+    def __mul__(self, other: "Expression | float") -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_MULTIPLY)
+
+    def __rmul__(self, other: float) -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_MULTIPLY, reflected=True)
+
+    def __truediv__(self, other: "Expression | float") -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_DIVIDE)
+
+    def __rtruediv__(self, other: float) -> Self:
+        return self._arithmetic(other, ArithmeticOperatorMessage.ARITHMETIC_OPERATOR_DIVIDE, reflected=True)
+
+    def _arithmetic(self, other: "Expression | float", operator: ArithmeticOperatorMessage, *, reflected: bool = False) -> Self:
+        if isinstance(other, Expression):
+            operand = other.message
+        elif isinstance(other, (int, float)) and not isinstance(other, bool):
+            operand = DataExpression()
+            operand.literal.number = float(other)
+        else:
+            raise TypeError("arithmetic combines an expression with an expression or a number")
+        left, right = (operand, self.message) if reflected else (self.message, operand)
+        value = DataExpression(label=self.message.label)
+        value.arithmetic.left.CopyFrom(left)
+        value.arithmetic.operator = operator
+        value.arithmetic.right.CopyFrom(right)
+        return type(self)(value)
 
     def detail(self, name: str) -> Self:
         return self._transform(TransformExpression(detail=name))
@@ -201,6 +238,12 @@ class Expression:
 
     def rms(self) -> Self:
         return self.aggregate(Aggregate.RMS)
+
+    def first(self) -> Self:
+        return self.aggregate(Aggregate.FIRST)
+
+    def last(self) -> Self:
+        return self.aggregate(Aggregate.LAST)
 
 
 class Trace:

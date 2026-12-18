@@ -47,6 +47,8 @@ pub use crate::wire::model::AnswerBinaryPredicate;
 pub use crate::wire::model::AnswerOperator;
 pub use crate::wire::model::AnswerPredicate;
 pub use crate::wire::model::AnswerRule;
+pub use crate::wire::model::ArithmeticExpression;
+pub use crate::wire::model::ArithmeticOperator;
 pub use crate::wire::model::ArtifactMetadata;
 pub use crate::wire::model::ArtifactScope;
 pub use crate::wire::model::ArtifactState;

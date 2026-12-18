@@ -734,9 +734,9 @@ mod tests {
         document_layout_node_node,
     };
     use dokime_protocol::model::{
-        Aggregate, AggregateExpression, Card, DataExpression, Document, Downsample, FieldReference, Import, Metadata, Origin, Plot,
-        PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis, TransformExpression, Value, card, data_expression,
-        origin, transform_expression, value,
+        Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, Card, DataExpression, Document, Downsample,
+        FieldReference, Import, Metadata, Origin, Plot, PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis, Value,
+        card, data_expression, origin, value,
     };
     use dokime_storage::{Evidence, Execution, Sample, Store};
     use harmos_protocol::model::{Declarations, StreamDeclaration};
@@ -1145,9 +1145,10 @@ mod tests {
         let scaled = Trace {
             y: Some(DataExpression {
                 label: String::new(),
-                kind: Some(data_expression::Kind::Transform(Box::new(TransformExpression {
-                    input: Some(Box::new(column.clone())),
-                    kind: Some(transform_expression::Kind::Scale(1000.0)),
+                kind: Some(data_expression::Kind::Arithmetic(Box::new(ArithmeticExpression {
+                    left: Some(Box::new(column.clone())),
+                    operator: ArithmeticOperator::Multiply as i32,
+                    right: Some(Box::new(DataExpression::from(1000.0))),
                 }))),
             }),
             ..Default::default()

@@ -18,6 +18,7 @@ import dokime_sdk.templates
 
 # Third Party Imports
 # Local Imports
+from dokime_sdk._generated.proto.model.v1.expressions_pb2 import ArithmeticOperator
 from dokime_sdk.templates import (
     Contour,
     Document,
@@ -49,6 +50,25 @@ from dokime_sdk.templates import (
 
 
 class DocumentStory(unittest.TestCase):
+    def test_arithmetic_combines_rows_with_whole_run_aggregates(self) -> None:
+        voltage = dokime_sdk.templates.field("supply", "voltage")
+        reading = Trace(voltage - voltage.median())
+        aggregates = [voltage.count(), voltage.sum(), voltage.min(), voltage.max(), voltage.mean(), voltage.std()]
+        aggregates += [voltage.median(), voltage.percentile(95), voltage.rms(), voltage.first(), voltage.last()]
+        spread = (voltage - voltage.mean()) / voltage.std()
+        document = Document("Supply", sections=[Section("Voltage", cards=[TimeSeries("Deviation", traces=[reading])])]).message
+        reopened = type(document).FromString(document.SerializeToString())
+        arithmetic = reopened.sections[0].cards[0].plot.traces[0].y.arithmetic
+        self.assertEqual(arithmetic.left, voltage.message)
+        self.assertEqual(arithmetic.operator, ArithmeticOperator.ARITHMETIC_OPERATOR_SUBTRACT)
+        self.assertEqual(arithmetic.right.aggregate.kind, int(dokime_sdk.templates.Aggregate.MEDIAN))
+        self.assertEqual(len({int(a.message.aggregate.kind) for a in aggregates}), len(dokime_sdk.templates.Aggregate))
+        self.assertEqual(spread.message.arithmetic.operator, ArithmeticOperator.ARITHMETIC_OPERATOR_DIVIDE)
+        self.assertEqual((2 - voltage).message.arithmetic.left.literal.number, 2.0)
+        self.assertEqual((voltage * 2).message.arithmetic.right.literal.number, 2.0)
+        with self.assertRaises(TypeError):
+            cast(Any, voltage) + "1"
+
     def test_telemetry_at_record_histograms_roundtrip(self) -> None:
         sampled = dokime_sdk.templates.field("readings", "value").at("status")
         plots = [
@@ -95,7 +115,7 @@ class DocumentStory(unittest.TestCase):
     def test_compose_serialize_and_reopen(self) -> None:
         # Build A Contour And Playback Grid From A Declared Stream.
         samples = Stream("example.samples")
-        reading = samples.field("temperature").scale(2.0)
+        reading = samples.field("temperature") * 2.0
         contour = Contour(
             "Temperature",
             x=samples.field("x"),
@@ -118,8 +138,8 @@ class DocumentStory(unittest.TestCase):
         reopened = type(document.message).FromString(document.message.SerializeToString())
         surface, playback, summary = reopened.sections[0].cards
         (trace,) = surface.plot.traces
-        self.assertEqual(trace.z.transform.input.stream.identifier, "example.samples")
-        self.assertEqual(trace.z.transform.scale, 2.0)
+        self.assertEqual(trace.z.arithmetic.left.stream.identifier, "example.samples")
+        self.assertEqual(trace.z.arithmetic.right.literal.number, 2.0)
         self.assertEqual(trace.y.stream.field, "y")
         self.assertEqual(playback.plot.grid.frame.stream.field, "frame")
         self.assertEqual(summary.summary.tiles[0].value.aggregate.input, reading.message)

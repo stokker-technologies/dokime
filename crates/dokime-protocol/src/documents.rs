@@ -428,6 +428,7 @@ fn expression_label(value: &DataExpression) -> String {
         Some(Kind::Stream(field) | Kind::Record(field)) => field.field.clone(),
         Some(Kind::Transform(transform)) => transform.input.as_deref().map_or_else(|| "Value".into(), expression_label),
         Some(Kind::Aggregate(aggregate)) => aggregate.input.as_deref().map_or_else(|| "Value".into(), expression_label),
+        Some(Kind::Arithmetic(arithmetic)) => arithmetic.left.as_deref().map_or_else(|| "Value".into(), expression_label),
         _ => "Value".into(),
     }
 }

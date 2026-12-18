@@ -84,6 +84,8 @@ inline constexpr auto VALUE_TYPE_LIST = static_cast<::dokime::model::v1::ValueTy
 inline constexpr auto VALUE_TYPE_DATETIME = static_cast<::dokime::model::v1::ValueType>(8);
 using ::dokime::model::v1::Aggregate;
 using ::dokime::model::v1::AggregateExpression;
+using ::dokime::model::v1::ArithmeticExpression;
+using ::dokime::model::v1::ArithmeticOperator;
 using ::dokime::model::v1::AtExpression;
 using ::dokime::model::v1::DataExpression;
 using ::dokime::model::v1::DocumentFilter;
@@ -102,6 +104,11 @@ inline constexpr auto AGGREGATE_PERCENTILE = static_cast<::dokime::model::v1::Ag
 inline constexpr auto AGGREGATE_FIRST = static_cast<::dokime::model::v1::Aggregate>(9);
 inline constexpr auto AGGREGATE_LAST = static_cast<::dokime::model::v1::Aggregate>(10);
 inline constexpr auto AGGREGATE_RMS = static_cast<::dokime::model::v1::Aggregate>(11);
+inline constexpr auto ARITHMETIC_OPERATOR_UNSPECIFIED = static_cast<::dokime::model::v1::ArithmeticOperator>(0);
+inline constexpr auto ARITHMETIC_OPERATOR_ADD = static_cast<::dokime::model::v1::ArithmeticOperator>(1);
+inline constexpr auto ARITHMETIC_OPERATOR_SUBTRACT = static_cast<::dokime::model::v1::ArithmeticOperator>(2);
+inline constexpr auto ARITHMETIC_OPERATOR_MULTIPLY = static_cast<::dokime::model::v1::ArithmeticOperator>(3);
+inline constexpr auto ARITHMETIC_OPERATOR_DIVIDE = static_cast<::dokime::model::v1::ArithmeticOperator>(4);
 inline constexpr auto FILTER_OPERATOR_UNSPECIFIED = static_cast<::dokime::model::v1::FilterOperator>(0);
 inline constexpr auto FILTER_OPERATOR_EQ = static_cast<::dokime::model::v1::FilterOperator>(1);
 inline constexpr auto FILTER_OPERATOR_NE = static_cast<::dokime::model::v1::FilterOperator>(2);

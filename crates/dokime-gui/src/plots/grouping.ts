@@ -17,6 +17,7 @@ import { type StatisticValue, scaleStatisticValue } from "../lib/statistics";
 import type { DocumentReferenceBand, DocumentReferenceLine, DocumentViewPlot, PlotPayload, TelemetryStream } from "../lib/types";
 import { numericValue } from "../lib/utils";
 import { elapsedColumnUnit } from "./axis";
+import { arithmetic } from "./expression";
 import { histogramAxes } from "./histogram-axes";
 import { traceField } from "./traces";
 import type { PlotCardSpec } from "./types";
@@ -104,7 +105,7 @@ export function documentPlotSpec({
     booleanAxis:
       plot.plot_type === "time_series" &&
       plot.y.length > 0 &&
-      !plot.y_expressions?.some((expression) => expression.kind.case === "transform" || expression.kind.case === "aggregate") &&
+      !plot.y_expressions?.some((expression) => ["transform", "aggregate", "arithmetic"].includes(expression.kind.case ?? "")) &&
       plot.y.every((field) =>
         telemetry?.[plot.stream]?.spec?.columns.some((column) => column.name === field && column.value_type === "boolean"),
       ),
@@ -281,11 +282,12 @@ function referenceExpression(
   const source = value.kind;
   if (source.case === "stream") return numberValue(latestSample(telemetry, source.value.identifier || plot.stream)?.[source.value.field]);
   if (source.case === "parameter") return numberValue(parameters?.[source.value]);
-  if (source.case !== "transform" || !source.value.input) return null;
-  const input = referenceExpression(source.value.input, plot, telemetry, parameters);
-  if (input === null) return null;
-  const transform = source.value.kind;
-  const result = transform.case === "scale" ? input * transform.value : transform.case === "offset" ? input + transform.value : null;
+  if (source.case === "literal") return source.value.kind.case === "number" ? numberValue(source.value.kind.value) : null;
+  if (source.case !== "arithmetic" || !source.value.left || !source.value.right) return null;
+  const left = referenceExpression(source.value.left, plot, telemetry, parameters);
+  const right = referenceExpression(source.value.right, plot, telemetry, parameters);
+  if (left === null || right === null) return null;
+  const result = arithmetic(source.value.operator, left, right);
   return result !== null && Number.isFinite(result) ? result : null;
 }
 

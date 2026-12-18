@@ -2227,7 +2227,7 @@ async fn heat_strip_projection_applies_filters_cuts_and_indexed_source_bounds() 
     let source = FieldReference::new("readings");
     let request = PlotRequest {
         stream: "readings".into(),
-        y_expressions: vec![source.field("value").scale(2.0)],
+        y_expressions: vec![source.field("value") * 2.0],
         cell_expression: Some(source.field("value")),
         facet_expression: Some(source.field("label")),
         filters: vec![PlotFilter {
@@ -2444,5 +2444,63 @@ async fn position_rows_summarize_exactly() -> Result<()> {
     let through = store.accepted_frontier("execution")?;
     let statistics = store.numeric_statistics(&NumericWindow { field: "sequence", ..numeric_at(through) })?;
     assert_eq!(statistics.count, 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arithmetic_combines_rows_with_whole_run_aggregates() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    store.create(&fixture::execution())?;
+    store.open_stream("execution", "readings")?;
+    let mut samples = fixture::samples(5);
+    for (sample, value) in samples.iter_mut().zip([1, 2, 3, 4, 10]) {
+        sample.row = Row { value, label: "group".into() }.encode_to_vec();
+    }
+    store.append_samples("execution", &samples).await?;
+    store.flush().await?;
+    let cut = store.cut("execution")?;
+    let value = FieldReference::new("readings").field("value");
+    let numbers = |expression: &DataExpression| -> Result<Vec<f64>> {
+        let (values, _) = store.document_distinct(&cut, expression, None, &[], 0, 16)?;
+        let mut numbers = values
+            .into_iter()
+            .map(|value| match value.kind {
+                Some(value::Kind::Number(number)) => number,
+                other => panic!("expected a number, got {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        numbers.sort_by(f64::total_cmp);
+        Ok(numbers)
+    };
+
+    // Each Row Is Offset by the Median of the Whole Run, and Literals Combine on Either Side.
+    assert_eq!(numbers(&(value.clone() - value.clone().median()))?, vec![-2.0, -1.0, 0.0, 1.0, 7.0]);
+    assert_eq!(numbers(&(2.0 * value.clone() + 1.0))?, vec![3.0, 5.0, 7.0, 9.0, 21.0]);
+    assert_eq!(numbers(&((value.clone() - value.clone().mean()) / value.clone().max()))?, vec![-0.3, -0.2, -0.1, 0.0, 0.6]);
+
+    // Arithmetic Over Aggregates Alone Is One Value, for Every Reducer.
+    let range = value.clone().max() - value.clone().min();
+    assert_eq!(store.document_value(&cut, &range)?.kind, Some(value::Kind::Number(9.0)));
+    for (aggregate, expected) in [
+        (value.clone().count(), 5.0),
+        (value.clone().sum(), 20.0),
+        (value.clone().min(), 1.0),
+        (value.clone().max(), 10.0),
+        (value.clone().mean(), 4.0),
+        (value.clone().median(), 3.0),
+        (value.clone().percentile(100.0), 10.0),
+        (value.clone().first(), 1.0),
+        (value.clone().last(), 10.0),
+    ] {
+        assert_eq!(store.document_value(&cut, &(aggregate - 1.0))?.kind, Some(value::Kind::Number(expected - 1.0)));
+    }
+    for aggregate in [value.clone().std(), value.clone().rms()] {
+        let Some(value::Kind::Number(number)) = store.document_value(&cut, &(aggregate * 0.0))?.kind else { panic!("numeric spread") };
+        assert_eq!(number, 0.0);
+    }
+
+    // Division by Zero Is a Missing Value, Never an Infinity.
+    assert!(numbers(&(value.clone() / 0.0))?.is_empty());
     Ok(())
 }
