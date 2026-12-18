@@ -556,7 +556,7 @@ pub(super) fn document() -> Document {
         plot(
             format!("{stream}.series"),
             TimeSeries {
-                traces: vec![Trace::new(FieldReference::new(stream).field("value"))],
+                y: vec![Trace::from(FieldReference::new(stream).field("value"))],
                 ..Default::default()
             },
         )
@@ -601,7 +601,7 @@ pub(super) fn document() -> Document {
                         "wifi.channels".into(),
                         HeatStrip {
                             cells: Some(FieldReference::new("wifi").field("channel")),
-                            traces: vec![Trace::new(FieldReference::new("wifi").field("rssi_dbm"))],
+                            y: vec![Trace::from(FieldReference::new("wifi").field("rssi_dbm"))],
                             ..Default::default()
                         },
                     ),
@@ -615,7 +615,7 @@ pub(super) fn document() -> Document {
                     plot(
                         "wifi.series".into(),
                         TimeSeries {
-                            traces: vec![Trace::new(FieldReference::new("wifi").field("rssi_dbm"))],
+                            y: vec![Trace::from(FieldReference::new("wifi").field("rssi_dbm"))],
                             ..Default::default()
                         },
                     ),

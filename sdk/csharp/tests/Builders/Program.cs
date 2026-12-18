@@ -25,7 +25,7 @@ var surface = new Contour
   Label = "Temperature Map",
   Id = "temperature.map",
   X = Expressions.Field("scan", "position_x"),
-  Traces = [new Dokime.Documents.Trace(Expressions.Field("scan", "position_y")) { Z = input.Scale(2).Offset(-1) }],
+  Y = [new Dokime.Documents.Trace(Expressions.Field("scan", "position_y")) { Z = input.Scale(2).Offset(-1) }],
   Reduction = Reduction.Mean,
   Render = ContourRender.Bands,
   ReferenceBands = [band],
@@ -48,7 +48,7 @@ var playback = new Grid(Expressions.Field("scan", "row"), Expressions.Field("sca
   Rows = [new GridAxisEntry { Key = "sensor", Label = "Sensor" }],
   Columns = [new GridAxisEntry { Key = "site", Label = "Site" }],
 };
-Dokime.Plot grid = new Dokime.Documents.GridChart { Traces = [new(Expressions.Field("scan", "value"))], Grid = playback, Reduction = Reduction.Max };
+Dokime.Plot grid = new Dokime.Documents.GridChart { Y = [Expressions.Field("scan", "value")], Grid = playback, Reduction = Reduction.Max };
 if (grid.Grid.Frame.Stream.Field != "timestamp" || grid.Reduction != Reduction.Max || grid.Metadata.Label != "value")
   throw new InvalidOperationException("canonical grid bindings differ");
 Parameter voltage = new Number("voltage", "Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
@@ -64,7 +64,7 @@ if (decodedParameter.Min != 0.0 || decodedParameter.Max != 300.0 || decodedParam
     ladder.Expression.Literal.List.Values[1].Number != 20.0 || ladder.MinItems != 1 || ladder.MaxItems != 8 ||
     open.HasMin || open.HasMax || open.Expression is not null)
   throw new InvalidOperationException("Parameters: Restore Types, Expansion and Bounds");
-var line = new TimeSeries { Label = "Voltage", Id = "voltage", Unit = "V", Columns = 6, Traces = [new(Expressions.Field("samples", "voltage"))] };
+var line = new TimeSeries { Label = "Voltage", Id = "voltage", Unit = "V", Columns = 6, Y = [Expressions.Field("samples", "voltage")] };
 var cards = new Dokime.Documents.Section("Values") { Cards = [line, new Records { Id = "records" }] }.ToMessage().Cards;
 if (cards[0].Plot.Traces.Count != 1 || cards[0].Layout.Columns != 6 || cards[0].Metadata.Identifier != "voltage" ||
     cards[1].Evidence != EvidenceCard.Records || cards[1].Metadata.Identifier != "records")
@@ -79,7 +79,7 @@ Console.SetError(standardError);
 if (!warnings.ToString().Contains("\"Summary\" in Section \"Point\"") || !warnings.ToString().Contains("Section \"Setup\""))
   throw new InvalidOperationException("Documents: Warn About Cards Sharing an Identity");
 
-var cells = new HeatStrip { Traces = [new(Expressions.Field("scan", "value"))], Cells = Expressions.Field("scan", "cell"), Facet = Expressions.Field("scan", "facet") };
+var cells = new HeatStrip { Y = [Expressions.Field("scan", "value")], Cells = Expressions.Field("scan", "cell"), Facet = Expressions.Field("scan", "facet") };
 if (cells.ToMessage().Reduction != Reduction.Last)
   throw new InvalidOperationException("Heat Strip: Preserve the Default Reducer");
 foreach (var reduction in new[] { Reduction.Last, Reduction.Max, Reduction.Mean, Reduction.Count })
