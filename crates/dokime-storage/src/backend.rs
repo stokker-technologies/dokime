@@ -82,6 +82,9 @@ use crate::gate::{self, ReadGate};
 
 /* === Constants === */
 
+/// A Stream File Unwritten This Long Is Closed Until Its Next Append.
+const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+
 const FORMAT: &str = "dokime.columnar.v5";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
@@ -100,6 +103,8 @@ struct BackendSettings {
     pub previews: crate::PreviewSettings,
     /// The Longest a Sample File's Advanced Previews Stay Unsaved.
     pub preview_interval: std::time::Duration,
+    /// How Long a Stream File Stays Open Without Writes.
+    pub stream_idle: std::time::Duration,
 }
 
 #[cfg(test)]
@@ -111,6 +116,7 @@ impl BackendSettings {
             chunk_bytes: NonZeroUsize::new(4096).unwrap(),
             previews: defaults.previews,
             preview_interval: defaults.flush_interval,
+            stream_idle: std::time::Duration::ZERO,
         }
     }
 }
@@ -193,6 +199,7 @@ impl Backend {
                 chunk_bytes: settings.pending_bytes,
                 previews: settings.previews,
                 preview_interval: settings.flush_interval,
+                stream_idle: STREAM_IDLE,
             },
             clock,
             store.gate.clone(),
