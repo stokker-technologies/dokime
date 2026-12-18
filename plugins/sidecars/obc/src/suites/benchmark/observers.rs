@@ -142,7 +142,7 @@ async fn capture(ctx: &Context) -> Result<()> {
     suites::wait(ctx, &bench, samples).await
 }
 async fn captured(ctx: &Context) -> Result<bool> {
-    Ok(ctx.statistics("samples", "value", "").await?.is_some_and(|statistics| statistics.count > 0))
+    Ok(ctx.statistics("samples", "value").read().await?.is_some_and(|statistics| statistics.count > 0))
 }
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();
