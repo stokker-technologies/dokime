@@ -159,10 +159,10 @@ pub enum RunAction {
 
 /// One Applied Plugin Edit the Host Root Keeps.
 pub enum PluginEdit {
-    /// The Entry Now Runs This Bundle, Staged in the Plugins Folder, or This Remote Address.
-    Placed {
+    /// A Plugin Served Elsewhere Runs Under `name`; Only an Address the Host Should Reconnect to After a Restart Is Kept.
+    Remote {
         name: String,
-        source: PluginSource,
+        address: Option<String>,
         enabled: bool,
     },
     Enabled {
@@ -176,11 +176,6 @@ pub enum PluginEdit {
     Removed {
         name: String,
     },
-}
-
-pub enum PluginSource {
-    Bundle(std::path::PathBuf),
-    Remote(String),
 }
 
 /* === Traits === */
@@ -212,6 +207,12 @@ pub trait Host: Send + Sync {
     ///
     /// The caller holds [`Context::plugin_folder`] across the edit and this call.
     async fn record_plugin(&self, edit: PluginEdit) -> Result<()>;
+    /// Install or Upgrade a Bundle Staged in the Plugins Folder Under Its Plugin Identifier, and Wait Until It Is Ready.
+    ///
+    /// A nonempty `name` must be that identifier.
+    ///
+    /// The running bundle stops first and returns when the new one fails. The caller holds [`Context::plugin_folder`].
+    async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry>;
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>>;
     async fn refresh_plugin_states(&self) -> Result<()>;
     fn suites(&self) -> Result<Vec<(String, Suite)>>;

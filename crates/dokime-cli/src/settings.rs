@@ -26,7 +26,6 @@ use std::{
 
 // Third Party Imports
 use serde::Deserialize;
-use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
@@ -215,13 +214,6 @@ impl Settings {
             input_items: self.stream_buffer,
             input_bytes: self.message_bytes,
         }
-    }
-    pub fn request<T>(&self, value: T) -> Request<T> {
-        let mut request = Request::new(value);
-        if let Some(authorization) = self.pairing.as_ref().and_then(|pairing| pairing.authorization().expect("Validated Pairing Key")) {
-            request.metadata_mut().insert("authorization", authorization);
-        }
-        request
     }
     pub async fn sdk(&self, endpoint: Option<String>) -> Result<Client> {
         let channel = self.channel(endpoint).await?;

@@ -27,7 +27,7 @@ use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
 use super::support::bundles::{bundle, upload};
 use dokime::{EvidenceScope, MapValue};
-use dokime_client_internal::{Client, EvidenceSamplesListOptions, PluginsWatchOptions};
+use dokime_client_internal::{Client, EvidenceSamplesListOptions};
 use dokime_protocol::host::evidence::SampleRow;
 use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue, plugin_placement};
 
@@ -110,47 +110,22 @@ fn client_upgrades_managed_plugin_with_streams() -> Result<(), Box<dyn Error>> {
             let client = Client::from_channel(channel, support::client_settings())?;
             let first = placement(&client, bundle(&executable, "thermal", "1.0.0")?).await?;
             let installed = client.plugins.create("thermal", first, PluginValue { enabled: true }).await?.entry.unwrap();
-            let installed = support::plugin_state(&client.plugins, installed, PluginState::Ready).await?;
+            assert_eq!(installed.state, PluginState::Ready as i32);
             let recorded = run(&client).await?;
             let before = temperatures(&client, &recorded).await?;
             assert!(!before.is_empty(), "the first bundle publishes temperatures");
 
-            // A Second Entry Cannot Take Over the Installed Plugin's Streams
+            // A Bundle Runs Only Under the Plugin Identifier It Declares, So No Second Entry Can Claim Its Streams
             let duplicate = placement(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
-            let mut duplicate = client.plugins.create("thermal_copy", duplicate, PluginValue { enabled: true }).await?.entry.unwrap();
-            let mut watching = client
-                .plugins
-                .watch_with(PluginsWatchOptions {
-                    name: Some(duplicate.name.clone()),
-                    ..Default::default()
-                })
-                .await?;
-            while duplicate.failure.is_none() {
-                watching.next().await?.ok_or("Await Duplicate Failure: Watch Closed")?;
-                duplicate = client.plugins.get("thermal_copy").await?.entry.unwrap();
-            }
-            drop(watching);
-            let refused = &duplicate.failure.as_ref().unwrap().message;
-            assert!(refused.contains("already registered") || refused.contains("belongs to another plugin"), "{refused}");
-            // Windows Holds the Refused Process's Folder Briefly After It Exits; the Delete Asks to Be Retried Until Then.
-            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
-            loop {
-                let entry = client.plugins.get("thermal_copy").await?.entry.unwrap();
-                match client.plugins.delete(entry.name, entry.revision).await {
-                    Ok(_) => break,
-                    Err(error) if format!("{error:?}").contains("installation_in_use") && tokio::time::Instant::now() < deadline => {
-                        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-                    }
-                    Err(error) => return Err(error.into()),
-                }
-            }
+            let refused = client.plugins.create("thermal_copy", duplicate, PluginValue { enabled: true }).await.unwrap_err();
+            assert!(format!("{refused:?}").contains("Install It Under That Name"), "{refused:?}");
+            assert_eq!(client.plugins.list().await?.entries.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["thermal"]);
 
             // Upgrading the Installed Entry Keeps Its Streams and Recorded Evidence
-            let stopped = client.plugins.set("thermal", PluginValue { enabled: false }, installed.revision).await?.entry.unwrap();
+            // Installing the Newer Bundle Upgrades the Running Plugin in One Call That Answers Once It Is Ready
             let second = placement(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
-            let replaced = client.plugins.replace("thermal", second, stopped.revision).await?.entry.unwrap();
-            let upgraded = client.plugins.set("thermal", PluginValue { enabled: true }, replaced.revision).await?.entry.unwrap();
-            let upgraded = support::plugin_state(&client.plugins, upgraded, PluginState::Ready).await?;
+            let upgraded = client.plugins.create("thermal", second, PluginValue { enabled: true }).await?.entry.unwrap();
+            assert_eq!(upgraded.state, PluginState::Ready as i32);
             assert_eq!(upgraded.description.as_ref().unwrap().version, "2.0.0");
             assert_eq!(temperatures(&client, &recorded).await?, before, "the earlier execution stays readable");
             assert!(client.executions.get(recorded.clone()).await?.execution.is_some());
