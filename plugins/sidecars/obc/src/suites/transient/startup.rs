@@ -169,13 +169,12 @@ async fn inrush(ctx: &Context) -> Result<()> {
     let checkpoint = (total / 2).max(1);
     bench.sequence(checkpoint, total);
     if ctx.parameter::<bool>("continuous")? {
-        // Observe Until a Host Stop or Cancellation Ends the Step
-        while !ctx.stop_requested() {
+        // Observe Until a Host Stop Cancels the Step
+        loop {
             suites::wait(ctx, &bench, total).await?;
             let produced = bench.index();
             ctx.progress(produced, produced, "Observing Continuously").await?;
         }
-        return Ok(());
     }
     let produced = bench.index();
     suites::wait(ctx, &bench, checkpoint.saturating_sub(produced)).await?;
@@ -265,7 +264,7 @@ async fn accepted(ctx: &Context) -> Result<bool> {
     let bench = ctx.get::<Bench>()?;
     let unfaulted = bench.fault().is_none();
     if ctx.parameter("continuous")? {
-        return Ok(unfaulted && sample_count(ctx, measurement::SAMPLES, "").await? > 0);
+        return Ok(unfaulted && sample_count(ctx, measurement::SAMPLES).await? > 0);
     }
     let completed = charger::completed();
     let Some(completed) = charger::last(ctx, &completed).await? else {
@@ -273,7 +272,7 @@ async fn accepted(ctx: &Context) -> Result<bool> {
     };
     // Check / Number of Saved Rows and Operator Acceptance
     let total = bench.samples_for(ctx.parameter("duration_s")?)?;
-    Ok(sample_count(ctx, measurement::SAMPLES, "").await? >= total && completed.accepted)
+    Ok(sample_count(ctx, measurement::SAMPLES).await? >= total && completed.accepted)
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

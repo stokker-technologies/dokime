@@ -56,6 +56,7 @@ time = { workspace = true, optional = true }
 
 # Serialization
 base64 = { workspace = true }
+schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
@@ -78,7 +79,7 @@ roxmltree = { workspace = true }
 
 # Networking
 reqwest = { workspace = true }
-rustls = { workspace = true, optional = true, features = ["ring"] }
+rustls = { workspace = true, optional = true, features = ["aws_lc_rs"] }
 
 # Storage
 

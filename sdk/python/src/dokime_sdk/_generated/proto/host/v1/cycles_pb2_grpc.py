@@ -120,7 +120,7 @@ class CyclesServicer:
         raise NotImplementedError('Method not implemented!')
 
     def Seal(self, request, context):
-        """Admit cycle sealing and return once; observe completion through Cycles.Watch.
+        """Seal the cycle: unstarted executions seal as Not Run and the cycle takes no new work.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')

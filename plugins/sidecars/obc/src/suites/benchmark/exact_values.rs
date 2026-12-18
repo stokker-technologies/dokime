@@ -119,7 +119,7 @@ pub fn template() -> Template {
         parameters: [duration].into_iter().collect(),
         records: charger::catalog().into_iter().chain([contracts().into()]).collect(),
         prompts: vec![prompt()],
-        streams: vec![TemplateStream::observer::<MeterObserver>()],
+        streams: vec![TemplateStream::window_observer::<MeterObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {
@@ -193,7 +193,7 @@ async fn confirmation(ctx: &Context) -> Result<()> {
     Ok(())
 }
 async fn exact(ctx: &Context) -> Result<bool> {
-    let Some(statistics) = ctx.statistics("meter", "energy_register", "").await? else {
+    let Some(statistics) = ctx.statistics("meter", "energy_register").read().await? else {
         return Ok(false);
     };
     let exact = |value: Option<Value>| matches!(value.and_then(|value| value.kind), Some(value::Kind::UnsignedInteger(REGISTER)));

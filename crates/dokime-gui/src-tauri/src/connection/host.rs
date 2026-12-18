@@ -11,15 +11,15 @@
 
 /* === Modules === */
 
-mod pairing;
+pub(crate) mod pairing;
 #[rustfmt::skip]
 mod operations;
 
 
 /* === Re-Exports === */
 
+pub use dokime_sdk::Pairing;
 pub(crate) use operations::DESCRIPTOR_SHA256;
-pub use pairing::Pairing;
 
 /* === Imports === */
 
@@ -51,12 +51,11 @@ use dokime_sdk::StorageTransferSettings;
 use harmos_protocol::host::plugin_placement;
 
 use super::ConnectionTarget;
-use dokime_client_internal::{CallOptions, FilesDeleteOptions, PluginsCreateOptions, PluginsDeleteOptions, PluginsListOptions};
-use dokime_client_internal::{PluginsGetOptions, PluginsWatchOptions};
-use dokime_client_internal::{PluginsReplaceOptions, PluginsSetOptions};
+use dokime_client_internal::{CallOptions, PluginsCreateOptions, PluginsWatchOptions};
+use dokime_runtime::{failure_text, status_failure};
 use dokime_sdk::FileReference;
 use harmos_protocol::host::PluginEntry;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue};
+use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginValue};
 
 use dokime_runtime::{HostSettings, services};
 
@@ -70,6 +69,9 @@ use dokime_client_internal::host::StatusGetResponse;
 use dokime_client_internal::{Client, ClientSettings};
 
 /* === Constants === */
+
+/// How Long an Install May Take: the Host Answers Once the Plugin Is Ready, and a First Start May Build Its Environment.
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(360);
 
 /* === Macros === */
 
@@ -169,7 +171,7 @@ impl Session {
                 Self::connect(endpoint, None, settings).await
             }
             super::ConnectionTarget::Remote { pairing_file } => {
-                let pairing = Arc::new(Pairing::read(Path::new(pairing_file))?);
+                let pairing = Arc::new(pairing::read(Path::new(pairing_file))?);
                 let mut failure = None;
                 for endpoint in &pairing.endpoints {
                     match Self::connect(endpoint, Some(pairing.clone()), settings).await {
@@ -188,193 +190,35 @@ impl Session {
         R::decode(bytes.as_slice()).map_err(|error| Status::data_loss(error.to_string()).into())
     }
 
-    /// Install a managed bundle, or upgrade the managed entry already serving its plugin in place.
+    /// Install a managed bundle, or upgrade the plugin it declares in place.
     ///
-    /// An upgrade keeps the entry, so the plugin keeps owning its streams and declarations and
-    /// recorded executions keep reading them. The old bundle stops before the new one starts, a
-    /// failed start restores the old bundle, and the old content is deleted only once the new
-    /// bundle is ready. Leftover entries of earlier failed installs of the plugin are removed too.
+    /// The host stops the running bundle, starts the new one and answers once it is ready; when the new
+    /// bundle fails it brings the previous one back and answers with the failure.
     pub async fn install_plugin(&self, plugin: &str, file: FileReference) -> Result<PluginEntry, Error> {
         let sha256 = file.sha256.clone();
         let placement = PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file.clone()), sha256 })),
+            kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file), sha256 })),
         };
-        let mut installed = self.plugins().await?.into_iter().filter(|entry| serves(entry, plugin)).collect::<Vec<_>>();
-        // The Ready, Enabled Entry Is the One Owning the Plugin's Streams.
-        installed.sort_by_key(|entry| (entry.state != PluginState::Ready as i32, !enabled(entry)));
-        if installed.is_empty() {
-            let options = PluginsCreateOptions {
-                origin: None,
-                request_id: None,
-                sdk_version: None,
-                context: self.call_options()?,
-            };
-            let reply = self
-                .execute(
-                    "Plugins.Create",
-                    self.client.plugins.create_with(plugin.to_owned(), placement, PluginValue { enabled: true }, options),
-                )
-                .await?;
-            let entry = reply.entry.ok_or_else(|| Status::data_loss("Install Plugin: Host Omitted Its Entry"))?;
-            return self.plugin_ready(entry).await;
-        }
-        let previous = installed.remove(0);
-        let entry = match self.upgrade_plugin(&previous, placement).await {
-            Ok(entry) => entry,
-            Err(error) => {
-                self.release_bundle(plugin, &file).await;
-                return Err(error);
-            }
+        let installing = self.with_timeout(INSTALL_TIMEOUT);
+        let options = PluginsCreateOptions {
+            origin: None,
+            request_id: None,
+            sdk_version: None,
+            context: installing.call_options()?,
         };
-        // The Upgrade Has Succeeded; Cleanup Failures Leave Only Unused Content Behind.
-        for stale in installed {
-            let options = PluginsDeleteOptions { context: self.call_options()? };
-            let deleted =
-                self.execute("Plugins.Delete", self.client.plugins.delete_with(stale.name.clone(), stale.revision.clone(), options));
-            if let Err(error) = deleted.await {
-                tracing::warn!(plugin = %stale.name, %error, "Remove Leftover Plugin Entry After Upgrade");
-                continue;
-            }
-            if let Some(content) = managed_content(&stale) {
-                self.release_bundle(&stale.name, content).await;
-            }
-        }
-        if let Some(content) = managed_content(&previous) {
-            self.release_bundle(&previous.name, content).await;
-        }
-        Ok(entry)
-    }
-
-    async fn upgrade_plugin(&self, previous: &PluginEntry, placement: PluginPlacement) -> Result<PluginEntry, Error> {
-        let name = &previous.name;
-        let mut current = previous.clone();
-        let upgraded = async {
-            if enabled(&current) {
-                current = self.set_plugin(name, false, current.revision.clone()).await?;
-            }
-            let options = PluginsReplaceOptions {
-                request_id: None,
-                context: self.call_options()?,
-            };
-            let reply = self
-                .execute("Plugins.Replace", self.client.plugins.replace_with(name, placement, current.revision.clone(), options))
-                .await?;
-            current = reply.entry.ok_or_else(|| Status::data_loss("Upgrade Plugin: Host Omitted Its Entry"))?;
-            if !enabled(previous) {
-                return Ok(current.clone());
-            }
-            let started = self.set_plugin(name, true, current.revision.clone()).await?;
-            self.plugin_ready(started).await
-        }
-        .await;
-        let Err(error) = upgraded else {
-            return upgraded;
-        };
-        // Restore the Previous Bundle and Enablement; Its Content Is Still Retained.
-        let restored = async {
-            let mut current = self.plugin(name).await?;
-            if enabled(&current) {
-                current = self.set_plugin(name, false, current.revision).await?;
-            }
-            if current.placement != previous.placement {
-                let options = PluginsReplaceOptions {
-                    request_id: None,
-                    context: self.call_options()?,
-                };
-                let placement = previous.placement.clone().unwrap_or_default();
-                let reply =
-                    self.execute("Plugins.Replace", self.client.plugins.replace_with(name, placement, current.revision, options)).await?;
-                current = reply.entry.ok_or_else(|| Status::data_loss("Restore Plugin: Host Omitted Its Entry"))?;
-            }
-            if enabled(previous) {
-                let started = self.set_plugin(name, true, current.revision).await?;
-                self.plugin_ready(started).await?;
-            }
-            Ok::<_, Error>(())
-        }
-        .await;
-        if let Err(restore) = restored {
-            tracing::error!(plugin = %name, %error, %restore, "Restore Previous Plugin After Failed Upgrade");
-        }
-        Err(error)
-    }
-
-    // Wait Until the Entry Is Ready, Failing With Its Reported Failure When It Stops Instead.
-    async fn plugin_ready(&self, mut entry: PluginEntry) -> Result<PluginEntry, Error> {
-        let options = PluginsWatchOptions {
-            name: Some(entry.name.clone()),
-            context: self.call_options()?,
-            ..Default::default()
-        };
-        let mut watch = self.execute("Plugins.Watch", self.client.plugins.watch_with(options)).await?;
-        while entry.state != PluginState::Ready as i32 {
-            if matches!(PluginState::try_from(entry.state), Ok(PluginState::Unavailable | PluginState::Stopped)) {
-                // Harmos Reports Every Failed Activation; a Stopped Entry Without One Was Turned Off.
-                let mut failure = entry.failure.unwrap_or_else(|| model::Failure {
-                    code: "plugin_disabled".into(),
-                    message: "The plugin was turned off before it finished starting.".into(),
-                    action: "Turn the plugin on, then install the bundle again".into(),
-                    plugin: entry.name.clone(),
-                    ..Default::default()
-                });
-                failure.plugin = entry.name.clone();
-                let status = Status::with_details(Code::FailedPrecondition, &failure.message, failure.encode_to_vec().into());
-                log_failure("Plugins.Create", status.code(), &failure, &entry.name);
-                return Err(status.into());
-            }
-            self.execute("Plugins.Watch", watch.next())
-                .await?
-                .ok_or_else(|| Status::unavailable("Install Plugin: Plugin Watch Closed Before Readiness"))?;
-            entry = self.plugin(&entry.name).await?;
-        }
-        Ok(entry)
-    }
-
-    async fn plugins(&self) -> Result<Vec<PluginEntry>, Error> {
-        let options = PluginsListOptions {
-            context: self.call_options()?,
-            ..Default::default()
-        };
-        Ok(self.execute("Plugins.List", self.client.plugins.list_with(options)).await?.entries)
-    }
-
-    async fn plugin(&self, name: &str) -> Result<PluginEntry, Error> {
-        let options = PluginsGetOptions {
-            context: self.call_options()?,
-            ..Default::default()
-        };
-        let reply = self.execute("Plugins.Get", self.client.plugins.get_with(name, options)).await?;
-        Ok(reply.entry.ok_or_else(|| Status::not_found("Install Plugin: Plugin Entry Was Removed"))?)
-    }
-
-    async fn set_plugin(&self, name: &str, enabled: bool, revision: Vec<u8>) -> Result<PluginEntry, Error> {
-        let options = PluginsSetOptions { context: self.call_options()? };
-        let reply = self.execute("Plugins.Set", self.client.plugins.set_with(name, PluginValue { enabled }, revision, options)).await?;
-        Ok(reply.entry.ok_or_else(|| Status::data_loss("Set Plugin: Host Omitted Its Entry"))?)
-    }
-
-    // Delete Bundle Content No Entry Uses Any Longer.
-    async fn release_bundle(&self, plugin: &str, content: &FileReference) {
-        let released = async {
-            if self.plugins().await?.iter().filter_map(managed_content).any(|retained| retained.position == content.position) {
-                return Ok(());
-            }
-            let options = FilesDeleteOptions {
-                request_id: None,
-                context: self.call_options()?,
-            };
-            self.execute("Files.Delete", self.client.files.delete_with(content.clone(), options)).await.map(drop)
-        }
-        .await;
-        if let Err(error) = released {
-            tracing::warn!(%plugin, %error, "Delete Unused Plugin Bundle");
-        }
+        let reply = installing
+            .execute(
+                "Plugins.Create",
+                installing.client.plugins.create_with(plugin.to_owned(), placement, PluginValue { enabled: true }, options),
+            )
+            .await?;
+        Ok(reply.entry.ok_or_else(|| Status::data_loss("Install Plugin: Host Omitted Its Entry"))?)
     }
 
     pub fn call_options(&self) -> Result<CallOptions, Error> {
         let mut options = CallOptions::default();
         if let Some(pairing) = &self.pairing {
-            options.metadata.insert("authorization", pairing.authorization()?);
+            options.metadata.insert("authorization", pairing::authorization(pairing)?);
         }
         Ok(options)
     }
@@ -432,7 +276,7 @@ impl Session {
         let mut request = Request::new(message);
         request.set_timeout(self.read_timeout);
         if let Some(pairing) = &self.pairing {
-            request.metadata_mut().insert("authorization", pairing.authorization()?);
+            request.metadata_mut().insert("authorization", pairing::authorization(pairing)?);
         }
         Ok(request)
     }
@@ -599,10 +443,9 @@ impl Session {
     async fn connect(endpoint: &str, pairing: Option<Arc<Pairing>>, settings: &ConnectionSettings) -> Result<Self, Error> {
         let mut transport = Endpoint::from_shared(endpoint.to_owned())?.connect_timeout(settings.connect_timeout);
         if let Some(pairing) = &pairing {
-            transport = transport.tls_config(
-                tonic::transport::ClientTlsConfig::new()
-                    .ca_certificate(tonic::transport::Certificate::from_pem(pairing.certificate_pem.as_bytes())),
-            )?;
+            transport = transport.tls_config(tonic::transport::ClientTlsConfig::new().ca_certificate(
+                tonic::transport::Certificate::from_pem(pairing.certificate_pem.as_deref().unwrap_or_default().as_bytes()),
+            ))?;
         }
         let channel = transport.connect().await?;
         let client = Client::from_channel(channel.clone(), settings.client)?;
@@ -702,7 +545,7 @@ impl Connection {
     }
 
     pub async fn attach_remote(&mut self, pairing: Pairing) -> Result<Session, Error> {
-        pairing.validate()?;
+        pairing::validate(&pairing)?;
         self.close().await?;
         let pairing = Arc::new(pairing);
         let mut failure = None;
@@ -808,29 +651,6 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
 /// The WebView always receives one generated `harmos.model.v1.Failure` protobuf in
 /// `error.detail.details`, including plain statuses. Postcard is a host carrier
 /// encoding, never a desktop wire contract. Unknown bytes remain support diagnostics.
-pub(crate) fn status_failure(status: &Status) -> model::Failure {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-
-    let bytes = status.details();
-    let decoded = if bytes.first() == Some(&1) {
-        harmos_runtime::Failure::decode(bytes).ok().map(|failure| model::Failure::from(&failure))
-    } else if bytes.is_empty() {
-        None
-    } else {
-        model::Failure::decode(bytes).ok()
-    };
-    decoded.unwrap_or_else(|| model::Failure {
-        code: status.code().to_string(),
-        message: if bytes.is_empty() { status.message().into() } else { format!("gRPC {}: {}", status.code() as i32, status.message()) },
-        diagnostics: if bytes.is_empty() {
-            String::new()
-        } else {
-            format!("Undecodable Host Details (Base64): {}", STANDARD.encode(bytes))
-        },
-        ..Default::default()
-    })
-}
-
 fn log_plugin_failure(entry: &PluginEntry, seen: &mut HashMap<String, (u64, model::Failure)>) -> bool {
     let Some(failure) = &entry.failure else {
         seen.remove(&entry.name);
@@ -851,38 +671,12 @@ fn log_plugin_failure(entry: &PluginEntry, seen: &mut HashMap<String, (u64, mode
     true
 }
 
-// A Managed Entry Installed From a Bundle of This Plugin, Matched by Its Advertised Identity.
-fn serves(entry: &PluginEntry, plugin: &str) -> bool {
-    managed_content(entry).is_some()
-        && (entry.description.as_ref().is_some_and(|description| description.id == plugin) || entry.name == plugin)
-}
-
-/// The Entry Name Serving a Bundle Identity.
-///
-/// Harmos keys stream ownership to the entry name, so a plugin reinstalled after its removal must
-/// come back under the same name to keep its streams. A bundle identity need not be a valid owner
-/// name, so the name is derived from its digest.
-fn managed_content(entry: &PluginEntry) -> Option<&FileReference> {
-    match entry.placement.as_ref()?.kind.as_ref()? {
-        plugin_placement::Kind::Managed(managed) => managed.content.as_ref(),
-        _ => None,
-    }
-}
-
-fn enabled(entry: &PluginEntry) -> bool {
-    entry.value.as_ref().is_some_and(|value| value.enabled)
-}
-
 fn log_failure(operation: &str, code: Code, failure: &model::Failure, plugin: &str) {
     let mut current = Some(failure);
     let mut plugin = plugin;
-    let mut action = "";
     while let Some(cause) = current {
         if plugin.is_empty() {
             plugin = &cause.plugin;
-        }
-        if action.is_empty() {
-            action = &cause.action;
         }
         current = cause.cause.as_deref();
     }
@@ -892,9 +686,9 @@ fn log_failure(operation: &str, code: Code, failure: &model::Failure, plugin: &s
             model::Classification::Refused | model::Classification::Cancelled | model::Classification::TimedOut
         );
     if !expected && matches!(code, Code::Internal | Code::Unknown | Code::DataLoss) {
-        tracing::error!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure.message, action, plugin);
+        tracing::error!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure_text(failure), plugin);
     } else {
-        tracing::warn!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure.message, action, plugin);
+        tracing::warn!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure_text(failure), plugin);
     }
 }
 
@@ -1027,7 +821,7 @@ mod tests {
         for value in [&failure.code, &failure.message, &failure.action, &failure.plugin] {
             assert!(text.contains(value));
         }
-        for field in ["operation=", "code=", "action=", "plugin="] {
+        for field in ["operation=", "code=", "plugin="] {
             assert!(text.contains(field));
         }
         assert!(!text.contains(&failure.diagnostics));

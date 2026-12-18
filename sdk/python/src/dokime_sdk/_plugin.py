@@ -30,7 +30,7 @@ import harmos
 import harmos.plugin
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
-from harmos import VISIBILITY_PROTECTED, Declarations, OperationPolicy
+from harmos import VISIBILITY_PROTECTED, Declarations
 from harmos.plugin import Catalog, Lane, Publisher, Window, observer, operation, publisher, window_observer
 
 # Local Imports
@@ -98,6 +98,11 @@ class Plugin:
         self.identifier = build_identifier(type(self).__name__, getattr(type(self), "identifier", None), class_name=True)
         self._label = self.label if self.label is not None else build_label(type(self).__name__)
         self._version = self.version if self.version is not None else _distribution_version(type(self))
+        # Templates Declare the Observers and Records They Use; the Plugin Lists Only Those No Template Uses.
+        templates = [template for suite in self.suites for template in getattr(suite, "templates", ())]
+        selected = (item for template in templates for item in getattr(template, "streams", ()))
+        self._observers = _unique((*self.observers, *(item for item in selected if isinstance(item, type) and issubclass(item, Observer))))
+        records = _unique((*self.records, *(item for template in templates for item in getattr(template, "records", ()))))
         # Each Text Observer Writes Its Hits to a `<observer>.match` Record the Plugin Declares for It.
         self._matches = {
             declaration: Record(
@@ -105,11 +110,11 @@ class Plugin:
                 f"{declaration.label or build_label(declaration.__name__)} Match",
                 f"{build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)}.match",
             )
-            for declaration in self.observers
+            for declaration in self._observers
             if isinstance(declaration, type) and issubclass(declaration, TextObserver)
         }
         self._retired_follows: list[int] = []
-        self._plugin_records = (*self.records, *self._matches.values())
+        self._plugin_records = (*records, *self._matches.values())
         self._record_identities: dict[int, str] = {}
         record_names: dict[str, str] = {}
         for record in self._plugin_records:
@@ -123,8 +128,6 @@ class Plugin:
         self._suites = tuple(bind_suite(item, self.identifier, record_names) for item in tuple(self.suites))
         for suite in self._suites:
             for template in suite.templates:
-                if any(id(item) not in self._record_identities for item in template.records):
-                    raise ValueError("Declare Template Record: List It in the Plugin's records")
                 template._identifiers.update(self._record_identities)
         self._operations = tuple(self.operations)
         plugin_methods: dict[str, object] = {}
@@ -177,7 +180,7 @@ class Plugin:
             for kind, definitions in lifecycle:
                 for position, definition in enumerate(definitions):
                     methods[f"{kind}_{index}_{position}"] = self._execution(
-                        template, kind, definition.handler, getattr(definition, "retries", 0), definition.policy
+                        template, kind, definition.handler, definition.policy, definition.replay_safe
                     )
         self._streams: dict[int, str] = {}
         requires = tuple(host_requirement(item) for item in HostOperation)
@@ -193,7 +196,6 @@ class Plugin:
             self._streams[id(method)] = identity
             self._streams[id(declaration)] = identity
             methods[f"plugin_stream_{index}"] = self._stream(name, method)
-        self._observers = tuple(self.observers)
         for index, declaration in enumerate(self._observers):
             if not isinstance(declaration, type) or not issubclass(declaration, Observer):
                 raise TypeError("Declare Observers: Supply Observer Classes")
@@ -214,10 +216,7 @@ class Plugin:
         for template in templates:
             for declaration in template.streams:
                 if isinstance(declaration, type):
-                    selected = self._streams.get(id(declaration))
-                    if selected is None:
-                        raise ValueError("Use Observer: Declare Its Class on the Plugin")
-                    template._identifiers[id(declaration)] = selected
+                    template._identifiers[id(declaration)] = self._streams[id(declaration)]
         methods["initialize"] = self._lifecycle("initialize")
         methods["finalize"] = self._lifecycle("finalize")
         adapter = type("DokimeOperations", (), methods)()
@@ -332,8 +331,8 @@ class Plugin:
         template: _Template,
         kind: str,
         handler: Callable[..., object] | None = None,
-        retries: int = 0,
         policy: dokime_sdk.operations.OperationPolicy | None = None,
+        replay_safe: bool = False,
     ) -> Callable[..., Awaitable[Message]]:
         contracts: dict[str, tuple[type[Message], type[Message]]] = {
             "step": (StepsExecuteRequest, StepsExecuteResponse),
@@ -394,17 +393,13 @@ class Plugin:
                     self._sessions.pop(key, None)
 
         identity = template.resolve(handler) if handler is not None else template._lifecycle[kind]
-        wire_policy = policy._definition() if policy is not None else None
-        if retries:
-            wire_policy = wire_policy or OperationPolicy()
-            wire_policy.retries.total_attempts = retries + 1
         return operation(
             identity,
             request=request_type,
             response=response_type,
             visibility=VISIBILITY_PROTECTED,
-            policy=wire_policy,
-            replay_safe=bool(retries or policy is not None and policy.retries is not None),
+            policy=policy._definition() if policy is not None else None,
+            replay_safe=replay_safe,
         )(execute)
 
     def _observer(self, declaration: type[Observer[Any]], identity: str) -> Callable[..., Awaitable[Message]]:
@@ -538,6 +533,11 @@ class Plugin:
 
 
 # === Private Functions === #
+
+
+def _unique[T](items: Sequence[T]) -> tuple[T, ...]:
+    """Keep the First of Each Declaration Several Templates Share, by Identity."""
+    return tuple({id(item): item for item in items}.values())
 
 
 def _build(template: _Template, parameters: Mapping[str, Value]) -> Materialization:

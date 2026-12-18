@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 // Third Party Imports
 use harmos_protocol::model::{Declarations, ReadCut, ResourceRevision};
@@ -31,7 +31,6 @@ use dokime_protocol::host::CaseActions;
 use dokime_protocol::host::CaseParameter;
 use dokime_protocol::host::CaseStatus;
 use dokime_protocol::host::CaseSummary;
-use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::CycleStatus;
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::ExecutionDetail;
@@ -50,7 +49,7 @@ use dokime_protocol::model::Termination;
 use dokime_protocol::model::TestCase;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::origin::Kind;
-use dokime_storage::{ExecutionCut, ExecutionSnapshot, ExecutionState};
+use dokime_storage::{CycleRow, ExecutionCut, ExecutionSnapshot, ExecutionState};
 
 /* === Constants === */
 
@@ -108,7 +107,7 @@ pub(crate) fn case(origin: &Origin) -> Result<&TestCase> {
 }
 /// The Cycle's Executions in Admission Order, Read Through the Cycle's Own Index.
 pub(crate) fn snapshots(context: &Context, cycle: &str) -> Result<Vec<ExecutionSnapshot>> {
-    context.host.store().cycle_executions(cycle)?.iter().map(|id| read(context, id)).collect()
+    Ok(context.host.store().cycle_rows(cycle)?.into_iter().map(|row| row.snapshot).collect())
 }
 pub(crate) fn summary(context: &Context, snapshot: &ExecutionSnapshot) -> Result<ExecutionSummary> {
     let (case_id, _, archived) = context.host.store().execution_presentation(&snapshot.execution.identifier)?;
@@ -118,151 +117,74 @@ pub(crate) fn summary(context: &Context, snapshot: &ExecutionSnapshot) -> Result
     Ok(summary)
 }
 pub(crate) async fn cycle(context: &Context, id: &str) -> Result<CycleSummary> {
-    let rows = snapshots(context, id)?;
-    let mut cycle = crate::host::cycles::stored::get(context, id)
-        .await?
-        .or_else(|| {
-            (!rows.is_empty()).then(|| CycleSummary {
-                cycle_id: id.into(),
-                ..Default::default()
-            })
-        })
-        .ok_or_else(|| Error::NotFound("Inspect Cycle: Select an Existing Cycle".into()))?;
-    if cycle.metadata.as_ref().is_none_or(|metadata| metadata.label.is_empty()) {
-        for row in &rows {
-            if let Some((Some(metadata), _)) = template_metadata(row)?
-                && !metadata.label.is_empty()
-            {
-                cycle.metadata = Some(metadata);
-                break;
-            }
-        }
-    }
-    let mut running = 0;
-    let mut queued = 0;
-    let mut paused = cycle.status == CycleStatus::Paused as i32;
-    for row in &rows {
-        let controls = context.host.controls(&row.execution.identifier)?;
-        running += u64::from(controls.can_cancel);
-        queued += u64::from(controls.can_start);
-        paused |= controls.paused;
-    }
-    let cases = cases::storage::list(context, id).await?;
-    let counts = projection::counts(rows.iter().filter_map(|row| row.execution.outcome.as_ref()));
-    let mut result = ResultSummary {
-        status: counts.result_status.unwrap_or(ResultStatus::Pending as i32),
-        declared: counts.declared_count as u32,
-        not_evaluated: counts.not_evaluated_count as u32,
-        ..Default::default()
-    };
-    for row in &rows {
-        if let Some(Attribution::Evaluated(outcome)) = row.execution.outcome.as_ref().and_then(|outcome| outcome.attribution.as_ref()) {
-            match ResultStatus::try_from(outcome.status).unwrap_or_default() {
-                ResultStatus::Passed => result.passed += 1,
-                ResultStatus::Failed => result.failed += 1,
-                ResultStatus::Blocked => result.blocked += 1,
-                _ => {}
-            }
-        }
-    }
-    cycle.case_count = cases.len() as u64;
-    cycle.execution_count = rows.len() as u64;
-    cycle.running_count = running;
-    cycle.queued_count = queued;
-    if cycle.sealed {
-        cycle.phase = CyclePhase::Sealed as i32;
-    } else if !matches!(CyclePhase::try_from(cycle.phase), Ok(CyclePhase::Sealing | CyclePhase::SealFailed)) {
-        cycle.phase = CyclePhase::Active as i32;
-    }
-    cycle.status = if paused {
-        CycleStatus::Paused
-    } else if running > 0 {
-        CycleStatus::Running
-    } else if queued > 0 || rows.is_empty() {
-        CycleStatus::Ready
-    } else if result.failed > 0 {
-        CycleStatus::Failed
-    } else {
-        CycleStatus::Completed
-    } as i32;
-    cycle.result = Some(result);
-    cycle.observed_cursor = Some(observed(context));
-    Ok(cycle)
+    let rows = context.host.store().cycle_rows(id)?;
+    let saved = saved(context, id, &rows).await?;
+    let case_count = cases::storage::list(context, id, &bound(&rows)).await?.len() as u64;
+    summarize(context, saved, &rows, case_count)
 }
+/// Every Cycle, Read With One Pass Over the Stored Cases and One Indexed Read per Cycle.
 pub(crate) async fn cycles(context: &Context) -> Result<Vec<CycleSummary>> {
-    let mut ids: BTreeSet<_> = crate::host::cycles::stored::list(context).await?.into_iter().map(|cycle| cycle.cycle_id).collect();
+    let mut saved: BTreeMap<_, _> =
+        crate::host::cycles::stored::list(context).await?.into_iter().map(|cycle| (cycle.cycle_id.clone(), cycle)).collect();
+    let mut ids: BTreeSet<_> = saved.keys().cloned().collect();
     ids.extend(context.host.store().execution_cycles()?);
-    let mut cycles = Vec::new();
+    let keys = cases::storage::keys(context).await?;
+    let root = keys.get("");
+    let mut cycles = Vec::with_capacity(ids.len());
     for id in ids {
-        cycles.push(cycle(context, &id).await?);
+        let rows = context.host.store().cycle_rows(&id)?;
+        let registered = keys.get(&id).map_or(0, HashSet::len);
+        let adopted = bound(&rows).iter().filter(|case| root.is_some_and(|root| root.contains(*case))).count();
+        let cycle = saved.remove(&id).unwrap_or_else(|| CycleSummary {
+            cycle_id: id.clone(),
+            ..Default::default()
+        });
+        cycles.push(summarize(context, cycle, &rows, (registered + adopted) as u64)?);
     }
     Ok(cycles)
 }
+/// Whether the Cycle Is Sealed, Read From Its Saved Record.
+pub(crate) async fn sealed(context: &Context, id: &str) -> Result<bool> {
+    match crate::host::cycles::stored::get(context, id).await? {
+        Some(cycle) => Ok(cycle.sealed),
+        None if context.host.store().cycle_executions(id)?.is_empty() => {
+            Err(Error::NotFound("Inspect Cycle: Select an Existing Cycle".into()))
+        }
+        None => Ok(false),
+    }
+}
+/// How Many Cases the Cycle Holds.
+pub(crate) async fn case_count(context: &Context, id: &str) -> Result<u64> {
+    let rows = context.host.store().cycle_rows(id)?;
+    Ok(cases::storage::list(context, id, &bound(&rows)).await?.len() as u64)
+}
 pub(crate) async fn cases(context: &Context, cycle_id: &str) -> Result<Vec<CaseSummary>> {
-    cycle(context, cycle_id).await?;
-    let mut cases: BTreeMap<_, _> = cases::storage::list(context, cycle_id)
+    let rows = context.host.store().cycle_rows(cycle_id)?;
+    saved(context, cycle_id, &rows).await?;
+    let mut attempts = HashMap::<_, Vec<_>>::new();
+    for row in &rows {
+        attempts.entry(row.case_id.as_str()).or_default().push(row);
+    }
+    cases::storage::list(context, cycle_id, &bound(&rows))
         .await?
         .into_iter()
         .map(|case| {
-            (
-                case.case_id.clone(),
-                CaseSummary {
-                    case_id: case.case_id,
-                    template_id: case.template_id,
-                    suite_id: case.suite_id,
-                    metadata: case.metadata,
-                    ordinal: case.ordinal,
-                    status: CaseStatus::Planned as i32,
-                    actions: Some(CaseActions {
-                        delete: true,
-                        unavailable_reasons: Vec::new(),
-                    }),
-                    ..Default::default()
-                },
-            )
+            let rows = attempts.get(case.case_id.as_str()).map(Vec::as_slice).unwrap_or_default();
+            case_summary(context, case, rows)
         })
-        .collect();
-    for snapshot in snapshots(context, cycle_id)? {
-        if !matches!(snapshot.execution.origin.as_ref().and_then(|origin| origin.kind.as_ref()), Some(Kind::PluginRun(_))) {
-            continue;
-        }
-        let summary = summary(context, &snapshot)?;
-        let Some(entry) = cases.get_mut(&summary.case_id) else {
-            continue;
-        };
-        entry.attempt_count += 1;
-        entry.latest_execution_id = Some(snapshot.execution.identifier.clone());
-        entry.latest_execution_status = Some(summary.state);
-        entry.latest_execution_outcome = snapshot.execution.outcome.clone();
-        let controls = context.host.controls(&snapshot.execution.identifier)?;
-        entry.status = if controls.can_cancel {
-            CaseStatus::Running
-        } else if snapshot.state != ExecutionState::Sealed {
-            CaseStatus::Queued
-        } else {
-            match snapshot.execution.outcome.as_ref().and_then(|outcome| outcome.attribution.as_ref()) {
-                Some(Attribution::Evaluated(outcome)) if outcome.status == ResultStatus::Passed as i32 => CaseStatus::Passed,
-                Some(Attribution::Evaluated(_)) => CaseStatus::Failed,
-                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32 => CaseStatus::NotRun,
-                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Cancelled as i32 => CaseStatus::Cancelled,
-                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Stopped as i32 => CaseStatus::Stopped,
-                _ => CaseStatus::Interrupted,
-            }
-        } as i32;
-        entry.actions = Some(CaseActions {
-            delete: false,
-            unavailable_reasons: vec!["The Case Has Execution Evidence".into()],
-        });
-    }
-    let mut cases: Vec<_> = cases.into_values().collect();
-    cases.sort_by(|left, right| left.ordinal.cmp(&right.ordinal).then_with(|| left.case_id.cmp(&right.case_id)));
-    Ok(cases)
+        .collect()
 }
-pub(crate) async fn planned(context: &Context, cycle: &str, case: &str) -> Result<PlannedCase> {
-    if !cases(context, cycle).await?.iter().any(|entry| entry.case_id == case) {
-        return Err(Error::NotFound("Inspect Case: Select a Case in This Cycle".into()));
+/// A Case of the Cycle With Its Summary, Read Without Rebuilding the Whole Cycle.
+pub(crate) async fn planned(context: &Context, cycle: &str, case: &str) -> Result<(PlannedCase, CaseSummary)> {
+    let missing = || Error::NotFound("Inspect Case: Select a Case in This Cycle".into());
+    let (owner, planned) = cases::storage::find(context, case).await?.ok_or_else(missing)?;
+    let rows = context.host.store().cycle_rows(cycle)?;
+    let attempts: Vec<_> = rows.iter().filter(|row| row.case_id == case).collect();
+    if owner != cycle && !(owner.is_empty() && !attempts.is_empty()) {
+        return Err(missing());
     }
-    cases::storage::read(context, case, Some(cycle)).await
+    let summary = case_summary(context, planned.clone(), &attempts)?;
+    Ok((planned, summary))
 }
 
 pub(crate) fn parameters(parameters: &HashMap<String, Value>) -> Vec<CaseParameter> {
@@ -359,6 +281,130 @@ pub(crate) fn template_metadata(snapshot: &ExecutionSnapshot) -> Result<Option<(
         }
     }
     Ok(None)
+}
+
+/// The Saved Cycle, or a Bare One for a Cycle Known Only by Its Executions.
+async fn saved(context: &Context, id: &str, rows: &[CycleRow]) -> Result<CycleSummary> {
+    crate::host::cycles::stored::get(context, id)
+        .await?
+        .or_else(|| {
+            (!rows.is_empty()).then(|| CycleSummary {
+                cycle_id: id.into(),
+                ..Default::default()
+            })
+        })
+        .ok_or_else(|| Error::NotFound("Inspect Cycle: Select an Existing Cycle".into()))
+}
+
+/// The Case IDs the Cycle's Executions Bind.
+fn bound(rows: &[CycleRow]) -> HashSet<String> {
+    rows.iter().map(|row| row.case_id.clone()).collect()
+}
+
+fn summarize(context: &Context, mut cycle: CycleSummary, rows: &[CycleRow], case_count: u64) -> Result<CycleSummary> {
+    if cycle.metadata.as_ref().is_none_or(|metadata| metadata.label.is_empty()) {
+        for row in rows {
+            if let Some((Some(metadata), _)) = template_metadata(&row.snapshot)?
+                && !metadata.label.is_empty()
+            {
+                cycle.metadata = Some(metadata);
+                break;
+            }
+        }
+    }
+    let mut running = 0;
+    let mut queued = 0;
+    let mut paused = cycle.status == CycleStatus::Paused as i32;
+    for row in rows {
+        let controls = context.host.controls(&row.snapshot.execution.identifier)?;
+        running += u64::from(controls.running);
+        queued += u64::from(controls.can_start);
+        paused |= controls.paused;
+    }
+    let counts = projection::counts(rows.iter().filter_map(|row| row.snapshot.execution.outcome.as_ref()));
+    let mut result = ResultSummary {
+        status: counts.result_status.unwrap_or(ResultStatus::Pending as i32),
+        declared: counts.declared_count as u32,
+        not_evaluated: counts.not_evaluated_count as u32,
+        ..Default::default()
+    };
+    for row in rows {
+        if let Some(Attribution::Evaluated(outcome)) =
+            row.snapshot.execution.outcome.as_ref().and_then(|outcome| outcome.attribution.as_ref())
+        {
+            match ResultStatus::try_from(outcome.status).unwrap_or_default() {
+                ResultStatus::Passed => result.passed += 1,
+                ResultStatus::Failed => result.failed += 1,
+                ResultStatus::Blocked => result.blocked += 1,
+                _ => {}
+            }
+        }
+    }
+    cycle.case_count = case_count;
+    cycle.execution_count = rows.len() as u64;
+    cycle.running_count = running;
+    cycle.queued_count = queued;
+    cycle.status = if paused {
+        CycleStatus::Paused
+    } else if running > 0 {
+        CycleStatus::Running
+    } else if queued > 0 || rows.is_empty() {
+        CycleStatus::Ready
+    } else if result.failed > 0 {
+        CycleStatus::Failed
+    } else {
+        CycleStatus::Completed
+    } as i32;
+    cycle.result = Some(result);
+    cycle.observed_cursor = Some(observed(context));
+    Ok(cycle)
+}
+
+/// A Planned Case's Summary From Its Executions (`rows`, in Admission Order).
+fn case_summary(context: &Context, case: PlannedCase, rows: &[&CycleRow]) -> Result<CaseSummary> {
+    let mut entry = CaseSummary {
+        case_id: case.case_id,
+        template_id: case.template_id,
+        suite_id: case.suite_id,
+        metadata: case.metadata,
+        ordinal: case.ordinal,
+        status: CaseStatus::Planned as i32,
+        actions: Some(CaseActions {
+            delete: true,
+            unavailable_reasons: Vec::new(),
+        }),
+        ..Default::default()
+    };
+    for row in rows {
+        let snapshot = &row.snapshot;
+        if !matches!(snapshot.execution.origin.as_ref().and_then(|origin| origin.kind.as_ref()), Some(Kind::PluginRun(_))) {
+            continue;
+        }
+        let controls = context.host.controls(&snapshot.execution.identifier)?;
+        entry.attempt_count += 1;
+        entry.latest_execution_id = Some(snapshot.execution.identifier.clone());
+        entry.latest_execution_status = Some(projection::summary(snapshot, controls.clone()).state);
+        entry.latest_execution_outcome = snapshot.execution.outcome.clone();
+        entry.status = if controls.running {
+            CaseStatus::Running
+        } else if snapshot.state != ExecutionState::Sealed {
+            CaseStatus::Queued
+        } else {
+            match snapshot.execution.outcome.as_ref().and_then(|outcome| outcome.attribution.as_ref()) {
+                Some(Attribution::Evaluated(outcome)) if outcome.status == ResultStatus::Passed as i32 => CaseStatus::Passed,
+                Some(Attribution::Evaluated(_)) => CaseStatus::Failed,
+                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32 => CaseStatus::NotRun,
+                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Cancelled as i32 => CaseStatus::Cancelled,
+                Some(Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Stopped as i32 => CaseStatus::Stopped,
+                _ => CaseStatus::Interrupted,
+            }
+        } as i32;
+        entry.actions = Some(CaseActions {
+            delete: false,
+            unavailable_reasons: vec!["The Case Has Execution Evidence".into()],
+        });
+    }
+    Ok(entry)
 }
 
 fn existing_cut(context: &Context, id: &str) -> Result<ExecutionCut> {

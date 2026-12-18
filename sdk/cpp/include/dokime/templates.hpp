@@ -27,39 +27,54 @@
 
 namespace dokime::templates {
 class TestTemplate {};
+// Names a Step's Identifier, Policy and Replay Safety; Retries Take Effect Only When It Is Replay Safe.
+struct StepOptions {
+  std::optional<std::string> identifier{};
+  std::optional<operations::OperationPolicy> policy{};
+  bool replay_safe = false;
+  bool repeatable = false;
+};
 struct Step : Declaration {
   std::function<void(Context &)> run;
-  std::uint32_t retries = 0;
+  std::optional<operations::OperationPolicy> policy{};
+  bool replay_safe = false;
   bool repeatable = false;
-  Step(std::string name, std::string label, std::function<void(Context &)> run, std::optional<std::string> identifier = {},
-       std::uint32_t retries = 0, bool repeatable = false)
-      : Declaration(std::move(name), std::move(label), std::move(identifier)), run(std::move(run)), retries(retries),
-        repeatable(repeatable) {}
-  template <auto Method>
-  static Step method(std::string label, std::optional<std::string> identifier = {}, std::uint32_t retries = 0, bool repeatable = false) {
+  Step(std::string name, std::string label, std::function<void(Context &)> run, StepOptions options = {})
+      : Declaration(std::move(name), std::move(label), std::move(options.identifier)), run(std::move(run)),
+        policy(std::move(options.policy)), replay_safe(options.replay_safe), repeatable(options.repeatable) {}
+  template <auto Method> static Step method(std::string label, StepOptions options = {}) {
     Step value(
         detail::method_name<Method>(), std::move(label),
         [](Context &context) {
           auto instance = context.instance<decltype(detail::member_owner(Method))>();
           ((*instance).*Method)(context);
         },
-        std::move(identifier), retries, repeatable);
+        std::move(options));
     value.key = detail::Member<Method>::key;
     return value;
   }
 };
+// Names a Criterion's Identifier, Policy and Replay Safety.
+struct CriterionOptions {
+  std::optional<std::string> identifier{};
+  std::optional<operations::OperationPolicy> policy{};
+  bool replay_safe = false;
+};
 struct Criterion : Declaration {
   std::function<bool(Context &)> evaluate;
-  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, std::optional<std::string> identifier = {})
-      : Declaration(std::move(name), std::move(label), std::move(identifier)), evaluate(std::move(evaluate)) {}
-  template <auto Method> static Criterion method(std::string label, std::optional<std::string> identifier = {}) {
+  std::optional<operations::OperationPolicy> policy{};
+  bool replay_safe = false;
+  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, CriterionOptions options = {})
+      : Declaration(std::move(name), std::move(label), std::move(options.identifier)), evaluate(std::move(evaluate)),
+        policy(std::move(options.policy)), replay_safe(options.replay_safe) {}
+  template <auto Method> static Criterion method(std::string label, CriterionOptions options = {}) {
     Criterion value(
         detail::method_name<Method>(), std::move(label),
         [](Context &context) {
           auto instance = context.instance<decltype(detail::member_owner(Method))>();
           return ((*instance).*Method)(context);
         },
-        std::move(identifier));
+        std::move(options));
     value.key = detail::Member<Method>::key;
     return value;
   }
@@ -155,6 +170,18 @@ private:
                      std::shared_ptr<dokime::detail::PluginState>)>
       register_;
 };
+// The Members a Template Composes; Template::from<T> Takes Them as Named Fields.
+struct TemplateOptions {
+  std::optional<std::string> identifier{};
+  std::vector<Parameter> parameters{};
+  std::vector<Document> documents{};
+  std::vector<FileParameter> files{};
+  std::vector<Step> steps{};
+  std::vector<Criterion> criteria{};
+  std::vector<TemplateRecord> records{};
+  std::vector<TemplateStream> streams{};
+  std::vector<PromptDeclaration> prompts{};
+};
 struct Template : Declaration {
   std::type_index type{typeid(void)};
   std::vector<Parameter> parameters;
@@ -170,10 +197,18 @@ struct Template : Declaration {
   std::function<void(Case &, const google::protobuf::Map<std::string, Value> &)> materialize;
   Template(std::string name, std::string label = {}, std::optional<std::string> identifier = {})
       : Declaration(std::move(name), std::move(label), std::move(identifier)) {}
-  template <class T> static Template from(std::string label = {}, std::optional<std::string> identifier = {}) {
+  template <class T> static Template from(std::string label = {}, TemplateOptions options = {}) {
     static_assert(std::is_base_of_v<TestTemplate, T>, "Declare Template: Derive the Author Class From TestTemplate");
-    Template value(detail::type_name<T>(), std::move(label), std::move(identifier));
+    Template value(detail::type_name<T>(), std::move(label), std::move(options.identifier));
     value.type = typeid(T);
+    value.parameters = std::move(options.parameters);
+    value.documents = std::move(options.documents);
+    value.files = std::move(options.files);
+    value.steps = std::move(options.steps);
+    value.criteria = std::move(options.criteria);
+    value.records = std::move(options.records);
+    value.streams = std::move(options.streams);
+    value.prompts = std::move(options.prompts);
     if constexpr (requires(T &instance, Context &context) { instance.initialize(context); })
       value.initialize = [](Context &context) {
         context.instance<T>()->initialize(context);

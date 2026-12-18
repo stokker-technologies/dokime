@@ -7,57 +7,13 @@
 # ***
 
 [[advisory]]
-ecosystem = "pnpm"
-id = "GHSA-4x64-245j-54h4"
-package = "css-what"
-version = "7.0.0"
-fixed = "await upstream svgo on css-what 8.1"
-category = "vulnerability"
-reason = "Reviewed 2026-12-10: GHSA-4x64-245j-54h4 (raw CSS delimiters re-emitted in selectors) affects css-what >=2.0.0 <8.1.0 and is fixed only in 8.1.0, a major release. The only path is the docs site build: docs -> astro -> svgo 4.1.0 -> css-what 7.0.0, also through css-select 6.0.0. Latest svgo 4.1.0 still requires css-what ^7.0.0 and css-select ^6.0.0, so no fixed version is reachable within its requirements. svgo parses only the repository's own SVG assets at build time; no product package ships css-what. Accept this exact version until svgo moves to css-what 8.1; update the lockfile then. Advisory: https://github.com/advisories/GHSA-4x64-245j-54h4."
-owner = "orchestrator"
-expires = 2026-12-24
-
-[[advisory]]
-ecosystem = "pnpm"
-id = "GHSA-2xp8-p559-r942"
-package = "css-what"
-version = "7.0.0"
-fixed = "await upstream svgo on css-what 8.1"
-category = "vulnerability"
-reason = "Reviewed 2026-12-10: GHSA-2xp8-p559-r942 (deeply nested selectors overflow the parser stack) affects css-what >=2.0.0 <8.1.0 and is fixed only in 8.1.0, a major release. The only path is the docs site build: docs -> astro -> svgo 4.1.0 -> css-what 7.0.0, also through css-select 6.0.0. Latest svgo 4.1.0 still requires css-what ^7.0.0 and css-select ^6.0.0, so no fixed version is reachable within its requirements. svgo parses only the repository's own SVG assets at build time; no product package ships css-what. Accept this exact version until svgo moves to css-what 8.1; update the lockfile then. Advisory: https://github.com/advisories/GHSA-2xp8-p559-r942."
-owner = "orchestrator"
-expires = 2026-12-24
-
-[[advisory]]
-ecosystem = "pnpm"
-id = "GHSA-9j36-46c5-8qff"
-package = "css-what"
-version = "7.0.0"
-fixed = "await upstream svgo on css-what 8.1"
-category = "vulnerability"
-reason = "Reviewed 2026-12-10: GHSA-9j36-46c5-8qff (serializing deeply nested selector ASTs exhausts the stack) affects css-what >=2.0.0 <8.1.0 and is fixed only in 8.1.0, a major release. The only path is the docs site build: docs -> astro -> svgo 4.1.0 -> css-what 7.0.0, also through css-select 6.0.0. Latest svgo 4.1.0 still requires css-what ^7.0.0 and css-select ^6.0.0, so no fixed version is reachable within its requirements. svgo parses only the repository's own SVG assets at build time; no product package ships css-what. Accept this exact version until svgo moves to css-what 8.1; update the lockfile then. Advisory: https://github.com/advisories/GHSA-9j36-46c5-8qff."
-owner = "orchestrator"
-expires = 2026-12-24
-
-[[advisory]]
 ecosystem = "cargo"
 id = "RUSTSEC-2026-0543"
 package = "chrono"
-version = "0.4.45"
+version = "0.4.46"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
 reason = "Re-reviewed 2026-12-16: the advisory still lists no patched version and covers all chrono releases, including 0.4.46; arrow-array 60 still requires chrono. Renewed one week. Reviewed 2026-11-17: RUSTSEC-2026-0543 marks all chrono versions unmaintained and lists no patched release. cargo update -p chrono retains 0.4.45 as the latest compatible release. dokime-storage and harmos-query/harmos-storage consume arrow-array 60.1.0, which requires chrono 0.4.40 or newer. Accept this exact version while the Arrow owners replace chrono with a maintained alternative; upgrade the dependency chain when that replacement is available. Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0543.html."
-owner = "orchestrator"
-expires = 2026-12-23
-
-[[advisory]]
-ecosystem = "cargo"
-id = "RUSTSEC-2024-0370"
-package = "proc-macro-error"
-version = "1.0.4"
-fixed = "replace unmaintained dependency"
-category = "unmaintained"
-reason = "Re-reviewed 2026-12-16: tauri 2.13.1 (2026-12-13) now requires gtk ^0.19 and webkit2gtk ^3, which reach the fixed, maintained glib 0.22; Dokime still pins tauri 2.12.5, and moving the desktop to tauri 2.13 is its own upgrade. Renewed one week for that upgrade. Reviewed 2026-11-16: RustSec reports no patched proc-macro-error version. dokime-gui -> tauri 2.12.5 -> gtk 0.18.2 -> glib 0.18.5 -> glib-macros 0.18.5 -> proc-macro-error, and gtk 0.18.2 -> gtk3-macros 0.18.2 -> proc-macro-error. Latest stable tauri 2.12.6 still requires gtk 0.18; gtk 0.19.0 uses maintained glib 0.22 but cannot satisfy that requirement. Tauri 3.0.0-alpha.6 offers an optional GTK4 path, requiring a separate desktop runtime migration. Upgrade when the stable desktop stack adopts maintained GTK bindings; proc-macro-error itself has no fixed upstream version."
 owner = "orchestrator"
 expires = 2026-12-23
 
@@ -68,9 +24,9 @@ package = "paste"
 version = "1.0.15"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
-reason = "Reviewed 2026-11-19: RUSTSEC-2024-0436 lists no patched paste version; cargo update -p paste retains 1.0.15. dokime-packaging -> tauri-bundler 2.10.6 -> image 0.25.10 -> ravif 0.13.0 -> rav1e 0.8.1 -> paste 1.0.15. tauri-bundler requires image ^0.25 with its default AVIF feature, and rav1e requires paste ^1.0; tauri-bundler exposes no AVIF feature switch and no newer compatible patch is available. No finding-free version is reachable within tauri-bundler 2.10.6's requirements. The product never requests AVIF encoding: crates/dokime-packaging/src/installer/native.rs:205-207 writes PNG/ICO icons and :225-234 passes only those icons; artwork.rs:49-55 encodes ICO frames as PNG and :72 writes BMP. Accept this exact build-time macro dependency until upstream replaces paste or makes AVIF optional. Advisory: https://rustsec.org/advisories/RUSTSEC-2024-0436.html."
+reason = "Re-reviewed 2026-12-18: tauri-bundler 2.11.1 (latest stable) still requires image ^0.25 with default AVIF, so rav1e still reaches paste 1.0.15; renewed one week. Reviewed 2026-11-19: RUSTSEC-2024-0436 lists no patched paste version; cargo update -p paste retains 1.0.15. dokime-packaging -> tauri-bundler 2.10.6 -> image 0.25.10 -> ravif 0.13.0 -> rav1e 0.8.1 -> paste 1.0.15. tauri-bundler requires image ^0.25 with its default AVIF feature, and rav1e requires paste ^1.0; tauri-bundler exposes no AVIF feature switch and no newer compatible patch is available. No finding-free version is reachable within tauri-bundler 2.10.6's requirements. The product never requests AVIF encoding: crates/dokime-packaging/src/installer/native.rs:205-207 writes PNG/ICO icons and :225-234 passes only those icons; artwork.rs:49-55 encodes ICO frames as PNG and :72 writes BMP. Accept this exact build-time macro dependency until upstream replaces paste or makes AVIF optional. Advisory: https://rustsec.org/advisories/RUSTSEC-2024-0436.html."
 owner = "orchestrator"
-expires = 2026-12-19
+expires = 2026-12-26
 
 [[advisory]]
 ecosystem = "cargo"
@@ -79,9 +35,9 @@ package = "crypto-bigint"
 version = "0.5.5"
 fixed = ">=0.7.6"
 category = "vulnerability"
-reason = "Reviewed 2026-11-19: RUSTSEC-2026-0387 is fixed in crypto-bigint >=0.7.6; cargo update -p crypto-bigint retains 0.5.5. dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (default signature-pgp) -> pgp 0.20.0 -> cx448 0.1.1 -> crypto-bigint 0.5.5; pgp also reaches crypto-bigint through elliptic-curve 0.13.8. cx448 requires ^0.5.5 and elliptic-curve requires ^0.5, excluding 0.7.6; no fixed version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The product never asks the bundler to PGP-sign RPMs: crates/dokime-packaging/src/installer/native.rs:231-237 leaves RPM signing settings at defaults, :309 passes no_sign(true), and :352-360 rejects inherited TAURI_SIGNING_RPM_KEY and passphrase before bundling. The bundler's RPM signer requires that environment key; explicit product RPM signing invokes external rpmsign at native.rs:694-699. Accept this exact version while the unused internal signer remains unreachable. Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0387.html."
+reason = "Re-reviewed 2026-12-18: tauri-bundler 2.11.1 (latest stable) still requires rpm 0.30.2 (latest) with signature-pgp, so pgp 0.20 still reaches crypto-bigint 0.5.5; renewed one week. Reviewed 2026-11-19: RUSTSEC-2026-0387 is fixed in crypto-bigint >=0.7.6; cargo update -p crypto-bigint retains 0.5.5. dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (default signature-pgp) -> pgp 0.20.0 -> cx448 0.1.1 -> crypto-bigint 0.5.5; pgp also reaches crypto-bigint through elliptic-curve 0.13.8. cx448 requires ^0.5.5 and elliptic-curve requires ^0.5, excluding 0.7.6; no fixed version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The product never asks the bundler to PGP-sign RPMs: crates/dokime-packaging/src/installer/native.rs:231-237 leaves RPM signing settings at defaults, :309 passes no_sign(true), and :352-360 rejects inherited TAURI_SIGNING_RPM_KEY and passphrase before bundling. The bundler's RPM signer requires that environment key; explicit product RPM signing invokes external rpmsign at native.rs:694-699. Accept this exact version while the unused internal signer remains unreachable. Advisory: https://rustsec.org/advisories/RUSTSEC-2026-0387.html."
 owner = "orchestrator"
-expires = 2026-12-19
+expires = 2026-12-26
 
 [[advisory]]
 ecosystem = "cargo"
@@ -90,9 +46,9 @@ package = "ml-dsa"
 version = "0.0.4"
 fixed = ">=0.1.0-rc.3"
 category = "vulnerability"
-reason = "Reviewed 2026-11-19: RUSTSEC-2025-0144 is fixed in ml-dsa >=0.1.0-rc.3; cargo update -p ml-dsa retains 0.0.4. dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (default signature-pgp) -> pgp 0.20.0 (draft-pqc) -> ml-dsa 0.0.4. tauri-bundler requires rpm ^0.30, rpm requires pgp ^0.20.0 with draft-pqc, and pgp requires ml-dsa ^0.0.4, excluding 0.1.0-rc.3; no fixed version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The product never asks the bundler to PGP-sign RPMs: crates/dokime-packaging/src/installer/native.rs:231-237 leaves RPM signing settings at defaults, :309 passes no_sign(true), and :352-360 rejects inherited TAURI_SIGNING_RPM_KEY and passphrase before bundling. The bundler's RPM signer requires that environment key; explicit product RPM signing invokes external rpmsign at native.rs:694-699. Accept this exact version while the unused internal signer remains unreachable. Advisory: https://rustsec.org/advisories/RUSTSEC-2025-0144.html."
+reason = "Re-reviewed 2026-12-18: tauri-bundler 2.11.1 (latest stable) still requires rpm 0.30.2 (latest) with signature-pgp, so pgp 0.20 still reaches ml-dsa 0.0.4; renewed one week. Reviewed 2026-11-19: RUSTSEC-2025-0144 is fixed in ml-dsa >=0.1.0-rc.3; cargo update -p ml-dsa retains 0.0.4. dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (default signature-pgp) -> pgp 0.20.0 (draft-pqc) -> ml-dsa 0.0.4. tauri-bundler requires rpm ^0.30, rpm requires pgp ^0.20.0 with draft-pqc, and pgp requires ml-dsa ^0.0.4, excluding 0.1.0-rc.3; no fixed version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The product never asks the bundler to PGP-sign RPMs: crates/dokime-packaging/src/installer/native.rs:231-237 leaves RPM signing settings at defaults, :309 passes no_sign(true), and :352-360 rejects inherited TAURI_SIGNING_RPM_KEY and passphrase before bundling. The bundler's RPM signer requires that environment key; explicit product RPM signing invokes external rpmsign at native.rs:694-699. Accept this exact version while the unused internal signer remains unreachable. Advisory: https://rustsec.org/advisories/RUSTSEC-2025-0144.html."
 owner = "orchestrator"
-expires = 2026-12-19
+expires = 2026-12-26
 
 [[advisory]]
 ecosystem = "cargo"
@@ -101,9 +57,9 @@ package = "rsa"
 version = "0.9.10"
 fixed = ">=0.10.0"
 category = "vulnerability"
-reason = "Reviewed 2026-11-19: RUSTSEC-2023-0071 is fixed in rsa >=0.10.0; cargo update -p rsa retains 0.9.10. dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (default signature-pgp) -> pgp 0.20.0 -> rsa 0.9.10, and dokime-packaging -> tauri-bundler 2.10.6 -> tauri-macos-sign 2.4.3 -> rsa 0.9.10. pgp requires rsa ^0.9.10 and tauri-macos-sign requires ^0.9, excluding 0.10.0; no fixed version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The product never asks the bundler to PGP-sign RPMs or sign for macOS: crates/dokime-packaging/src/installer/native.rs:290-292 selects only NSIS/DEB/RPM, :309 passes no_sign(true), and :352-360 rejects inherited TAURI_SIGNING_RPM_KEY and passphrase before bundling. The bundler's RPM signer requires that environment key; explicit product RPM signing invokes external rpmsign at native.rs:694-699. Accept this exact version while both internal signing paths remain unreachable. Advisory: https://rustsec.org/advisories/RUSTSEC-2023-0071.html."
+reason = "Re-reviewed 2026-12-18: tauri-bundler 2.11.1 (latest stable) still requires rpm 0.30.2 (latest) with signature-pgp, so pgp 0.20 still reaches rsa 0.9.10; renewed one week. Reviewed 2026-11-19: RUSTSEC-2023-0071 is fixed in rsa >=0.10.0; cargo update -p rsa retains 0.9.10. dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (default signature-pgp) -> pgp 0.20.0 -> rsa 0.9.10, and dokime-packaging -> tauri-bundler 2.10.6 -> tauri-macos-sign 2.4.3 -> rsa 0.9.10. pgp requires rsa ^0.9.10 and tauri-macos-sign requires ^0.9, excluding 0.10.0; no fixed version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The product never asks the bundler to PGP-sign RPMs or sign for macOS: crates/dokime-packaging/src/installer/native.rs:290-292 selects only NSIS/DEB/RPM, :309 passes no_sign(true), and :352-360 rejects inherited TAURI_SIGNING_RPM_KEY and passphrase before bundling. The bundler's RPM signer requires that environment key; explicit product RPM signing invokes external rpmsign at native.rs:694-699. Accept this exact version while both internal signing paths remain unreachable. Advisory: https://rustsec.org/advisories/RUSTSEC-2023-0071.html."
 owner = "orchestrator"
-expires = 2026-12-19
+expires = 2026-12-26
 
 [[advisory]]
 ecosystem = "cargo"
@@ -118,27 +74,27 @@ expires = 2026-12-31
 
 [[license]]
 package = "libbz2-rs-sys"
-version = "0.2.7"
+version = "0.2.8"
 license = "bzip2-1.0.6"
 fixed = "replace upstream dependency or license"
-reason = "Reviewed 2026-11-19: dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (bzip2-compression) -> bzip2 0.6.1 -> libbz2-rs-sys 0.2.7; rpm's default signature-pgp also reaches bzip2 through pgp 0.20.0. cargo update -p libbz2-rs-sys advances 0.2.6 to 0.2.7, which retains bzip2-1.0.6; no license-clean version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The bundler exposes no RPM compression dependency switch. crates/dokime-packaging/src/installer/native.rs:231-237 leaves RPM compression at its default gzip and :262-281 changes only files/dependencies; :352-360 rejects internal PGP signing keys. Accept the permissive bzip2-1.0.6 terms only for this exact crate/version and retain its complete license text in generated notices. Cargo Deny has the matching per-crate exception; Cargo About consumes this entry as its per-crate accepted license."
+reason = "Re-reviewed 2026-12-18: cargo update moves libbz2-rs-sys to 0.2.8, which keeps bzip2-1.0.6; tauri-bundler 2.11.1 (latest stable) still requires rpm 0.30.2. Renewed one week. Reviewed 2026-11-19: dokime-packaging -> tauri-bundler 2.10.6 -> rpm 0.30.2 (bzip2-compression) -> bzip2 0.6.1 -> libbz2-rs-sys 0.2.7; rpm's default signature-pgp also reaches bzip2 through pgp 0.20.0. cargo update -p libbz2-rs-sys advances 0.2.6 to 0.2.7, which retains bzip2-1.0.6; no license-clean version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The bundler exposes no RPM compression dependency switch. crates/dokime-packaging/src/installer/native.rs:231-237 leaves RPM compression at its default gzip and :262-281 changes only files/dependencies; :352-360 rejects internal PGP signing keys. Accept the permissive bzip2-1.0.6 terms only for this exact crate/version and retain its complete license text in generated notices. Cargo Deny has the matching per-crate exception; Cargo About consumes this entry as its per-crate accepted license."
 owner = "orchestrator"
-expires = 2026-12-19
+expires = 2026-12-26
 
 [[license]]
 package = "libfuzzer-sys"
 version = "0.4.13"
 license = "NCSA"
 fixed = "replace upstream dependency or license"
-reason = "Reviewed 2026-11-19: dokime-packaging -> tauri-bundler 2.10.6 -> image 0.25.10 (default AVIF) -> ravif 0.13.0 -> rav1e 0.8.1 -> libfuzzer-sys 0.4.13 under cfg(fuzzing). cargo update -p libfuzzer-sys retains 0.4.13 with NCSA; no license-clean version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The bundler exposes no AVIF dependency switch. The fuzzing-only crate is not compiled for product builds, and the product never requests AVIF encoding: crates/dokime-packaging/src/installer/native.rs:205-207 writes PNG/ICO icons and :225-234 passes only those icons; artwork.rs:49-55 encodes ICO frames as PNG and :72 writes BMP. Accept the permissive NCSA terms only for this exact crate/version and retain its complete license text in generated notices. Cargo Deny has the matching per-crate exception; Cargo About consumes this entry as its per-crate accepted license."
+reason = "Re-reviewed 2026-12-18: tauri-bundler 2.11.1 (latest stable) still requires image ^0.25 with default AVIF; renewed one week. Reviewed 2026-11-19: dokime-packaging -> tauri-bundler 2.10.6 -> image 0.25.10 (default AVIF) -> ravif 0.13.0 -> rav1e 0.8.1 -> libfuzzer-sys 0.4.13 under cfg(fuzzing). cargo update -p libfuzzer-sys retains 0.4.13 with NCSA; no license-clean version is reachable within tauri-bundler 2.10.6's requirements and no newer compatible bundler patch is available. The bundler exposes no AVIF dependency switch. The fuzzing-only crate is not compiled for product builds, and the product never requests AVIF encoding: crates/dokime-packaging/src/installer/native.rs:205-207 writes PNG/ICO icons and :225-234 passes only those icons; artwork.rs:49-55 encodes ICO frames as PNG and :72 writes BMP. Accept the permissive NCSA terms only for this exact crate/version and retain its complete license text in generated notices. Cargo Deny has the matching per-crate exception; Cargo About consumes this entry as its per-crate accepted license."
 owner = "orchestrator"
-expires = 2026-12-19
+expires = 2026-12-26
 
 [[advisory]]
 ecosystem = "cargo"
 id = "RUSTSEC-2026-0371"
 package = "zbus_names"
-version = "4.3.4"
+version = "4.3.5"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
 reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zbus_names version; the maintained replacement is zbus 6's names module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zbus_names 4.3.4; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zbus_names 4.3.4. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
@@ -149,7 +105,7 @@ expires = 2026-12-23
 ecosystem = "cargo"
 id = "RUSTSEC-2026-0370"
 package = "zvariant"
-version = "5.15.0"
+version = "5.15.1"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
 reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant version; the maintained replacement is zbus 6's wire module. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
@@ -160,20 +116,9 @@ expires = 2026-12-23
 ecosystem = "cargo"
 id = "RUSTSEC-2026-0372"
 package = "zvariant_derive"
-version = "5.15.0"
+version = "5.15.1"
 fixed = "replace unmaintained dependency"
 category = "unmaintained"
 reason = "Re-reviewed 2026-12-16: tauri-plugin-opener 2.7.3 and zbus-secret-service-keyring-store 1.0.1 are still the latest stable releases and still require zbus 5. Renewed one week. Reviewed 2026-11-16: RustSec reports no patched zvariant_derive version; the maintained replacement is zbus 6's derive macros. dokime-gui -> tauri-plugin-opener 2.7.2 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0; dokime-runtime -> keyring 4.2.0 -> zbus-secret-service-keyring-store 1.0.1 -> zbus 5.19.0 -> zvariant 5.15.0 -> zvariant_derive 5.15.0. Latest opener 2.7.3 (also 3.0.0-alpha.3) and latest keyring store 1.0.1 still require zbus 5, including their upstream branches. Upgrade both owners when they adopt zbus 6; no compatible upstream replacement exists."
-owner = "orchestrator"
-expires = 2026-12-23
-
-[[advisory]]
-ecosystem = "cargo"
-id = "RUSTSEC-2024-0429"
-package = "glib"
-version = "0.18.5"
-fixed = ">=0.20.0"
-category = "unsound"
-reason = "Re-reviewed 2026-12-16: tauri 2.13.1 (2026-12-13) now requires gtk ^0.19 and webkit2gtk ^3, which reach the fixed, maintained glib 0.22; Dokime still pins tauri 2.12.5, and moving the desktop to tauri 2.13 is its own upgrade. Renewed one week for that upgrade. Reviewed 2026-11-16: RUSTSEC-2024-0429 is fixed in glib >=0.20.0. dokime-gui -> tauri 2.12.5 -> gtk 0.18.2 -> glib 0.18.5, also through webkit2gtk. Latest stable tauri 2.12.6 still requires gtk 0.18, which requires glib 0.18; the upstream 0.18 branch retains the unsound iterator. gtk 0.19.0 uses fixed glib 0.22 but cannot satisfy that stable requirement. Tauri 3.0.0-alpha.6 offers an optional GTK4 path, requiring a separate desktop runtime migration. Renewed by the owner on 2026-11-16 for the stable Tauri 2 stack: the fixed GLib is reachable only through the Tauri 3 prerelease migration."
 owner = "orchestrator"
 expires = 2026-12-23

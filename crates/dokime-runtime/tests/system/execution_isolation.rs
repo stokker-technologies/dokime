@@ -655,7 +655,7 @@ fn execution_isolation() -> Result<(), Box<dyn Error>> {
                 let record = RecordsAppendRequest::decode(records[0].payload.as_slice())?;
                 let attempt = support::Attempt::decode(record.payload.as_slice())?;
                 assert_eq!(attempt.value, value);
-                assert!(host.cancel(&snapshot.execution.identifier).is_err());
+                assert!(host.stop_execution(&snapshot.execution.identifier).is_err());
             }
             host.shutdown().await?;
             Ok::<(), Box<dyn Error>>(())

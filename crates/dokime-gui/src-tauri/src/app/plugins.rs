@@ -102,6 +102,10 @@ pub async fn desktop_plugin_install_file<R: tauri::Runtime>(
     // Keep The Native Command Small Even When Called Outside The Bindings Adapter.
     Box::pin(async move {
         let lease = admit(&window, &state, &generation)?;
+        let organization = app.try_state::<super::organization::OrganizationState>();
+        if organization.is_some_and(|organization| !organization.enforced().allows_plugin_install()) {
+            return Err("Your organization's policy turns off plugin installs".into());
+        }
         let path = if drop {
             dropped.take(window.label())?
         } else {
@@ -159,7 +163,7 @@ pub async fn install(
     }
     let session = lease.client();
     let client = session.client();
-    let name = format!("plugin_{:032x}", rand::random::<u128>());
+    let name = format!("plugin_{}", uuid::Uuid::now_v7().simple());
     let metadata = FileMetadata {
         id: name.clone(),
         media_type: "application/vnd.dokime.plugin".into(),

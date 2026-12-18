@@ -20,10 +20,12 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 // Third Party Imports
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
 // Local Imports
@@ -43,11 +45,17 @@ pub(crate) const DIRECTORY: &str = "telemetry";
 /* === Structs === */
 
 /// The Writer's Open Stream Files and the Checkpoints Their Uncommitted Appends Roll Back To.
+///
+/// A file stays open while its stream is written; one left unused for `idle` is closed, with its
+/// previews saved, so a long-lived root holds only its live streams. The next append resumes it.
 pub(super) struct Files {
     root: PathBuf,
     open: HashMap<i64, Writer>,
+    used: HashMap<i64, Instant>,
     touched: HashMap<i64, Checkpoint>,
     previews: super::previews::Previews,
+    idle: Duration,
+    swept: Instant,
 }
 
 /* === Enums === */
@@ -65,8 +73,11 @@ impl Files {
         Self {
             root: database.parent().map(|parent| parent.join(DIRECTORY)).unwrap_or_default(),
             open: HashMap::new(),
+            used: HashMap::new(),
             touched: HashMap::new(),
             previews: super::previews::Previews::new(history, settings.previews, settings.preview_interval, settings.chunk_rows.get()),
+            idle: settings.stream_idle,
+            swept: Instant::now(),
         }
     }
 
@@ -101,10 +112,14 @@ impl Files {
     /// Make Every Appended Batch Durable and Record Each File's New Committed End and Closed Chunks' Preview Pyramids,
     /// Built Meanwhile, in the Open Transaction.
     pub(super) fn sync(&mut self, connection: &Connection) -> Result<()> {
+        // Each File Syncs on Its Own Core; Only Recording the Ends Needs the Connection.
+        let touched = &self.touched;
+        self.open
+            .par_iter_mut()
+            .filter(|(file, _)| touched.contains_key(file))
+            .try_for_each(|(_, writer)| writer.sync().map_err(product))?;
         for file in self.touched.keys() {
-            let writer = self.open.get_mut(file).expect("touched stream files stay open");
-            writer.sync().map_err(product)?;
-            let checkpoint = writer.checkpoint();
+            let checkpoint = self.open[file].checkpoint();
             connection
                 .execute(
                     "UPDATE storage_stream_files SET end=?2,hash=?3 WHERE id=?1",
@@ -112,7 +127,35 @@ impl Files {
                 )
                 .map_err(db)?;
         }
-        self.previews.save(connection)
+        self.previews.save(connection)?;
+        self.close_idle(connection)
+    }
+
+    /// Close the Files Unused for `idle`, Saving Their Previews in the Open Transaction; a Failed Commit Leaves Both to
+    /// Be Rebuilt From What Committed.
+    fn close_idle(&mut self, connection: &Connection) -> Result<()> {
+        let now = Instant::now();
+        if now.duration_since(self.swept) < self.idle {
+            return Ok(());
+        }
+        self.swept = now;
+        let idle = self
+            .used
+            .iter()
+            .filter(|(file, used)| now.duration_since(**used) >= self.idle && !self.touched.contains_key(*file))
+            .map(|(file, _)| *file)
+            .collect::<Vec<_>>();
+        self.previews.close(connection, &idle)?;
+        for file in idle {
+            self.open.remove(&file);
+            self.used.remove(&file);
+        }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn open_files(&self) -> usize {
+        self.open.len()
     }
 
     /// Settle a Write's Appends: After a Commit They Join Each File's Committed Prefix; After a Failure Each File Is
@@ -136,6 +179,7 @@ impl Files {
         self.previews.forget(files);
         for file in files {
             self.open.remove(file);
+            self.used.remove(file);
             let path = path(&self.root, *file);
             match fs::remove_file(&path) {
                 Ok(()) => ipc::sync_parent(&path).map_err(product)?,
@@ -154,6 +198,7 @@ impl Files {
             .optional()
             .map_err(db)?;
         if let Some((file, end, hash)) = existing {
+            self.used.insert(file, Instant::now());
             if !self.open.contains_key(&file) {
                 // Resuming Truncates Any Bytes a Crash Left After the Committed End.
                 let checkpoint = Checkpoint { end, hash };
@@ -178,19 +223,35 @@ impl Files {
             .execute("UPDATE storage_stream_files SET end=?2,hash=?3 WHERE id=?1", params![file, integer(checkpoint.end)?, checkpoint.hash])
             .map_err(db)?;
         self.open.insert(file, writer);
+        self.used.insert(file, Instant::now());
         Ok(file)
     }
 }
 
 /* === Public Functions === */
 
-/// Read and Verify One Chunk's Projected Columns From Its Stream File.
-pub(super) fn read(root: &Path, file: i64, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {
+/// Read and Verify One Chunk's Projected Columns, Its Messages Between `offset` and `end`, From Its Stream File.
+pub(super) fn read(
+    root: &Path, file: i64, (offset, end, hash): (u64, u64, &[u8]), projection: &Projection, maximum: usize,
+) -> Result<RecordBatch> {
     let path = path(root, file);
     let handle = File::open(&path).map_err(|source| Error::backend("Open Stream File", BackendFailure::Corrupt, source))?;
-    // Reading the Buffer Verifies Its Digest Against the Catalog.
-    let buffer = ipc::read_query_buffer(&mut BufReader::new(handle), index, maximum).map_err(product)?;
-    ipc::decode_query_buffer(&buffer, index, projection, maximum).map_err(product)
+    let messages = ipc::read_span(&mut BufReader::new(handle), offset, end, hash, maximum).map_err(product)?;
+    let batches = messages
+        .iter()
+        .map(|(buffer, index)| ipc::decode_query_buffer(buffer, index, projection, maximum).map_err(product))
+        .collect::<Result<Vec<_>>>()?;
+    match batches.as_slice() {
+        [batch] => Ok(batch.clone()),
+        _ => arrow_select::concat::concat_batches(
+            &batches
+                .first()
+                .ok_or_else(|| Error::backend("Read Arrow Chunk", BackendFailure::Corrupt, std::io::Error::other("chunk holds no batch")))?
+                .schema(),
+            &batches,
+        )
+        .map_err(|source| Error::backend("Read Arrow Chunk", BackendFailure::Corrupt, source)),
+    }
 }
 
 /* === Private Functions === */
@@ -204,3 +265,54 @@ fn product(source: crate::Error) -> Error {
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::{Int64Array, RecordBatch};
+    use harmos_storage::{Identifier, StoreHistory};
+    use rusqlite::Connection;
+
+    use super::Files;
+    use crate::backend::{BackendSettings, create_layout};
+    use crate::ipc;
+
+    #[test]
+    fn idle_stream_files_close_and_resume_at_their_committed_end() {
+        // Two Streams Written in Turn With No Idle Allowance.
+        let root = tempfile::tempdir().unwrap();
+        let database = root.path().join("storage.sqlite3");
+        let mut connection = Connection::open(&database).unwrap();
+        create_layout(&connection).unwrap();
+        let history = StoreHistory {
+            store: Identifier::new("store").unwrap(),
+            epoch: Identifier::new("epoch").unwrap(),
+        };
+        let mut files = Files::new(&database, history, BackendSettings::small());
+        let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![1, 2, 3])) as _)]).unwrap();
+        let encoded = ipc::encode(&batch.schema(), &batch).unwrap();
+        let mut write = |files: &mut Files, source: &str| {
+            let tx = connection.transaction().unwrap();
+            let (file, _) = files.append(&tx, source, None, batch.schema(), &encoded).unwrap();
+            files.sync(&tx).unwrap();
+            tx.commit().unwrap();
+            files.settle(true);
+            file
+        };
+
+        // Writing One Stream Closes the Other, Which Its Next Append Resumes at Its Committed End.
+        let first = write(&mut files, "first");
+        let second = write(&mut files, "second");
+        assert_eq!(files.open_files(), 1);
+        assert_eq!(write(&mut files, "first"), first);
+        assert_eq!(files.open_files(), 1);
+        for file in [first, second] {
+            let end: i64 = Connection::open(&database)
+                .unwrap()
+                .query_row("SELECT end FROM storage_stream_files WHERE id=?1", [file], |row| row.get(0))
+                .unwrap();
+            assert_eq!(std::fs::metadata(super::path(files.root(), file)).unwrap().len(), end as u64);
+        }
+    }
+}

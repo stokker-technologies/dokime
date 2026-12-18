@@ -85,16 +85,20 @@ The desktop installers also put `dokime` on your PATH and include the default pl
 Create a Python plugin project and run it against a disposable host:
 
 ```sh
-dokime new my-project --lang python
+dokime plugin new my-project --lang python
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
-`dokime new` writes a project with a plugin, a client and tests. `dokime dev`
+`dokime plugin new` writes a project with a plugin, a client and tests. `dokime plugin dev`
 builds the plugin, starts a temporary host with it attached, prints the host's
 endpoint and opens the desktop when it is installed. Pass `--no-desktop` to run
 only the host. The host's data is removed when you stop it.
+`dokime plugin check` builds the plugin and checks its declarations without a
+host: identifiers, the operations templates call, the streams, records and
+fields their documents read, and labels. Each starter's `mise run check` runs it,
+and `dokime plugin bundle` refuses a plugin it finds errors in.
 
 When the plugin is ready, bundle it and install it on a long-running host:
 
@@ -116,14 +120,14 @@ Run `dokime --help` or `dokime <command> --help` for every command and option.
 ## SDKs
 
 Each SDK authors plugins and drives a running host as a client.
-`dokime new <path> --lang <language>` creates a starter project for each of them.
+`dokime plugin new <path> --lang <language>` creates a starter project for each of them.
 
 | Language | Package | Install | Guide |
 | --- | --- | --- | --- |
 | Python 3.13+ | [`dokime-sdk`](https://pypi.org/project/dokime-sdk/) | `uv add dokime-sdk` | [Python SDK](sdk/python/README.md) |
 | Rust | [`dokime`](https://crates.io/crates/dokime) | `cargo add dokime` | [Rust SDK](sdk/rust/README.md) |
 | C# (.NET 10) | [`Dokime`](https://www.nuget.org/packages/Dokime) | `dotnet add package Dokime` | [C# SDK](sdk/csharp/README.md) |
-| C++20 | `Dokime::Plugin`, `Dokime::Client` | [Release archive](https://github.com/stokker-technologies/dokime/releases) via `dokime new <path> --lang cpp` | [C++ SDK](sdk/cpp/README.md) |
+| C++20 | `Dokime::Plugin`, `Dokime::Client` | [Release archive](https://github.com/stokker-technologies/dokime/releases) via `dokime plugin new <path> --lang cpp` | [C++ SDK](sdk/cpp/README.md) |
 
 A Python plugin looks like this:
 
@@ -179,7 +183,7 @@ mise run build
 `mise run build -- --package dokime-cli` builds only the command-line tool, and
 `mise run docs:serve` previews the documentation site. The SDKs have their own
 tasks under `sdk/<language>`; run `mise -C sdk/python tasks` to list them.
-`dokime new <path> --lang <language> --from .` creates a starter that uses this
+`dokime plugin new <path> --lang <language> --from .` creates a starter that uses this
 checkout's SDK.
 
 Dokime is pre-1.0. APIs and storage formats can change between releases, and a

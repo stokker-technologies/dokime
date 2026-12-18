@@ -14,7 +14,7 @@
 import assert from "node:assert/strict";
 
 // Third Party Imports
-import { create } from "@bufbuild/protobuf";
+import { create, toBinary } from "@bufbuild/protobuf";
 // Local Imports
 import {
   ArithmeticOperator,
@@ -43,7 +43,8 @@ import { mapNativePlotWatchPage, type NativePlotStreamMessage, type NativePlotSt
 import { NativeApiLimitError } from "@/lib/api/native-values";
 import { formatNumber, formatTime, formatUnitLabel } from "@/lib/format";
 import { jsonToNativeValue } from "@/lib/host/values";
-import { normalizeRpcError } from "@/lib/rpc/errors";
+import { HOST_REOPEN, normalizeRpcError } from "@/lib/rpc/errors";
+import { FailureSchema } from "@/lib/rpc/generated/errors";
 import {
   formatSummaryValue,
   nearestDrawnPoint,
@@ -632,8 +633,12 @@ test("A Resync or Host Deadline Reopens the Watch at Once Without a Failure Noti
   assert.ok(Object.values(view.states()).every((state) => state.status === "live" && state.revision === 1));
 
   // The Host Ends A Long Watch At Its Deadline With A Reopen Request; A Read Past Its Deadline Is Slowness, Not A Failure.
-  const deadline = (message: string) => normalizeRpcError({ kind: "grpc", detail: { code: 4, message, details: [] } });
-  await updatePlots(async () => view.streams[1].fail(deadline("Plots.Snapshots.Watch: Reopen After Its Deadline")));
+  const deadline = (message: string, code = "") =>
+    normalizeRpcError({
+      kind: "grpc",
+      detail: { code: 4, message, details: Array.from(toBinary(FailureSchema, create(FailureSchema, { code, message }))) },
+    });
+  await updatePlots(async () => view.streams[1].fail(deadline("Plots.Snapshots.Watch: Reopen After Its Deadline", HOST_REOPEN)));
   await vi.advanceTimersByTimeAsync(0);
   assert.equal(refreshFixture.watch.mock.calls.length, 3, "a host deadline reopens without a back-off");
   assert.equal(refreshFixture.notify.mock.calls.length, 0);

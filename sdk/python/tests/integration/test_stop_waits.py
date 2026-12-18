@@ -38,8 +38,7 @@ class WaitTemplate(TestTemplate):
     async def wait(self, ctx: Context) -> None:
         owner = cast(WaitPlugin, ctx.plugin)
         owner.entered.set()
-        while not ctx.stop_requested:
-            await ctx.sleep(timedelta(hours=3))
+        await ctx.sleep(timedelta(hours=3))
         owner.completed = True
 
     @criterion("Completed Normally")
@@ -87,9 +86,10 @@ class StopWaitStory(IsolatedAsyncioTestCase):
         async for _ in execution.watch():
             pass
         outcome = await execution.seal()
+        # Stop Cancels the Step Where It Waits; Only Cleanup Still Runs.
         self.assertEqual(outcome.termination, Termination.STOPPED)
-        self.assertTrue(owner.completed)
-        self.assertTrue(owner.evaluated)
+        self.assertFalse(owner.completed)
+        self.assertFalse(owner.evaluated)
         self.assertEqual(owner.termination, Termination.STOPPED)
         await cycle.seal()
 

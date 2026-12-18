@@ -19,7 +19,9 @@ using dokime::PromptDefinitions;
 using dokime::RecordContracts;
 using dokime::Suite;
 using dokime::Suites;
+using dokime::operations::OperationPolicy;
 using dokime::operations::OperationValue;
+using dokime::operations::RetryPolicy;
 using dokime::operations::Settings;
 using dokime::operations::Visibility;
 using dokime::templates::Case;
@@ -61,11 +63,10 @@ public:
     return true;
   }
   static Template definition() {
-    auto value = Template::from<HTTPAccuracyTestTemplate>();
-    value.records = {accepted_reading};
-    value.prompts.push_back(question);
-    value.steps.push_back(Step::method<&HTTPAccuracyTestTemplate::readVoltage>("Completely Different Label", {}, 2));
-    value.criteria.push_back(Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label"));
+    auto read = Step::method<&HTTPAccuracyTestTemplate::readVoltage>(
+        "Completely Different Label",
+        {.policy = OperationPolicy{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}}, .replay_safe = true});
+    auto ok = Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label");
     Observer<double> observer{temperature,
                               [](Context &) {
                                 return 20.0;
@@ -74,8 +75,8 @@ public:
                               {},
                               {}};
     observer.interval.set_seconds(1);
-    value.streams = {observer};
-    return value;
+    return Template::from<HTTPAccuracyTestTemplate>(
+        {}, {.steps = {read}, .criteria = {ok}, .records = {accepted_reading}, .streams = {observer}, .prompts = {question}});
   }
 };
 class VoltageTestTemplate : public dokime::templates::TestTemplate {
@@ -83,10 +84,8 @@ public:
   inline static const Record<int64_t> reading{"reading", "Reading", "exact"};
   void read_voltage(Context &) {}
   static Template definition() {
-    auto value = Template::from<VoltageTestTemplate>();
-    value.records = {reading};
-    value.steps.push_back(Step::method<&VoltageTestTemplate::read_voltage>("Read", "take"));
-    return value;
+    auto read = Step::method<&VoltageTestTemplate::read_voltage>("Read", {.identifier = "take"});
+    return Template::from<VoltageTestTemplate>({}, {.steps = {read}, .records = {reading}});
   }
 };
 } // namespace
@@ -111,10 +110,7 @@ template <class T> void roundtrip(const T &value) {
 class AccuracySuite : public Suite {
 public:
   static Suite definition() {
-    auto value = Suite::from<AccuracySuite>();
-    value.identifier = "example.accuracy";
-    value.templates = {HTTPAccuracyTestTemplate::definition()};
-    return value;
+    return Suite::from<AccuracySuite>({}, {.identifier = "example.accuracy", .templates = {HTTPAccuracyTestTemplate::definition()}});
   }
 };
 class ExamplePlugin : public Plugin {
@@ -266,29 +262,29 @@ TEST_CASE("Materialized Instances Share Qualification and Refuse Undeclared Hand
                     invalid_argument);
 }
 
-TEST_CASE("Retry Policies Require Positive Backoff Before Composition") {
-  OperationValue<string, string> echo{.identifier = "policy.echo", .handler = [](dokime::operations::Context &, string request) {
-                                        return request;
-                                      }};
-  const auto serve = [&echo] {
-    return Plugin("policy", "1.0.0", {.operations = {echo}}).describe();
-  };
-  dokime::operations::OperationPolicy policy;
-  policy.attempts = 2;
-  echo.policy = policy;
-  REQUIRE_THROWS_AS(serve(), invalid_argument);
-  policy.backoff = milliseconds(20);
-  policy.timeout = seconds(3);
-  echo.policy = policy;
-  echo.replay_safe = true;
-  REQUIRE_NOTHROW(serve());
-  policy.backoff = duration<double>(numeric_limits<double>::infinity());
-  echo.policy = policy;
-  REQUIRE_THROWS_AS(serve(), invalid_argument);
+TEST_CASE("Operation Policies Encode Every Field and Leave Validation to the Host") {
+  const OperationPolicy value{.timeout = seconds(3),
+                              .attempt_timeout = seconds(1),
+                              .cancellation_timeout = milliseconds(500),
+                              .retries = RetryPolicy{.total_attempts = 2, .initial = milliseconds(20), .maximum = milliseconds(80)}};
+  const auto policy = dokime::operations::detail::encode_policy(value);
+  REQUIRE(policy.timeout().seconds() == 3);
+  REQUIRE(policy.attempt_timeout().seconds() == 1);
+  REQUIRE(policy.cancellation_timeout().nanos() == 500000000);
+  REQUIRE(policy.retries().total_attempts() == 2);
+  REQUIRE(policy.retries().initial().nanos() == 20000000);
+  REQUIRE(policy.retries().maximum().nanos() == 80000000);
+  OperationValue<string, string> echo{.identifier = "policy.echo",
+                                      .handler =
+                                          [](dokime::operations::Context &, string request) {
+                                            return request;
+                                          },
+                                      .policy = value,
+                                      .replay_safe = true};
+  REQUIRE_NOTHROW(Plugin("policy", "1.0.0", {.operations = {echo}}).describe());
 }
 
 TEST_CASE("No Retry Sends One Attempt Without Overriding Timeouts") {
-  using dokime::operations::OperationPolicy;
   const auto policy = dokime::operations::detail::encode_policy(OperationPolicy::no_retry());
   REQUIRE(policy.retries().total_attempts() == 1);
   REQUIRE_FALSE(policy.retries().has_initial());

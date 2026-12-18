@@ -49,7 +49,6 @@ use crate::{
     Error, Result,
     host::{Context, files, storage::administration},
 };
-use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::content::{ArtifactsCreateRequest, ArtifactsCreateResponse};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState};
 use dokime_storage::persisted::{self, Administration, Scope};
@@ -185,9 +184,7 @@ pub(crate) async fn retained(context: &Context, file: &FileReference) -> Result<
             for scope in scopes.iter().flatten() {
                 let Some((kind, owner)) = scope.split_once('/') else { continue };
                 let sealed = match kind {
-                    "cycle" | "cycle-seal" => crate::host::cycles::stored::get(context, owner)
-                        .await?
-                        .is_some_and(|cycle| cycle.sealed || cycle.phase == CyclePhase::Sealing as i32),
+                    "cycle" => crate::host::cycles::stored::get(context, owner).await?.is_some_and(|cycle| cycle.sealed),
                     "execution" => context.host.store().metadata(owner)?.state != ExecutionState::Open,
                     _ => false,
                 };
@@ -514,7 +511,7 @@ pub(crate) async fn record(
     let bytes = NonZeroUsize::new(context.settings.message_bytes).unwrap();
     let sequence = key.rsplit('/').next().unwrap_or_default();
     let (_, marker, _) = administration::get_object::<Administration>(context, &scope_key(stored, sequence), None).await?;
-    let expected = [crate::lifecycle::io::token(&revision, bytes)?, crate::lifecycle::io::token(&marker, bytes)?];
+    let expected = [administration::token(&revision, bytes)?, administration::token(&marker, bytes)?];
     commit(context, key, scope, None, Some(expected), stored, request_id).await?;
     Ok(Some(replaced))
 }

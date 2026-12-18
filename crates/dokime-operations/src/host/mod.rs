@@ -24,7 +24,6 @@ pub mod execution_state;
 pub mod executions;
 pub mod files;
 pub(crate) mod follow;
-pub mod media;
 pub mod paging;
 pub mod planning;
 pub mod plots;
@@ -106,15 +105,37 @@ pub struct ClientSettings {
     pub message_bytes: usize,
     pub stream_buffer: usize,
 }
+/// Admits One Holder per Key at a Time; Different Keys Proceed Together.
+#[derive(Default)]
+pub struct Admissions(std::sync::Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>);
+
+impl Admissions {
+    pub async fn admit(&self, key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            held.retain(|_, lock| lock.strong_count() > 0);
+            match held.get(key).and_then(std::sync::Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(Mutex::new(()));
+                    held.insert(key.into(), Arc::downgrade(&lock));
+                    lock
+                }
+            }
+        };
+        lock.lock_owned().await
+    }
+}
+
 #[derive(Clone)]
 pub struct Context {
     pub administration: Arc<Mutex<()>>,
     /// Admits One Plugin Edit or Plugins Folder Scan at a Time, So the Folder and the Live Entries Agree.
     pub plugin_folder: Arc<Mutex<()>>,
-    /// Admits One Frozen Report Render at a Time, So a Download Joins the Seal's.
-    pub reports: Arc<Mutex<()>>,
-    /// Admits One Evidence Archive Build at a Time, So an Export Joins the Seal's.
-    pub archives: Arc<Mutex<()>>,
+    /// Admits One Frozen Report Render per Execution, So a Download Joins the Seal's While Other Executions Render.
+    pub reports: Arc<Admissions>,
+    /// Admits One Evidence Archive Build per Execution, So an Export Joins the Seal's While Other Executions Build.
+    pub archives: Arc<Admissions>,
     /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
     pub imports: Arc<Mutex<()>>,
     pub sync: Arc<sync::Shared>,
@@ -151,7 +172,6 @@ pub struct StartedCycle {
 /* === Enums === */
 
 pub enum RunAction {
-    Cancel,
     Pause,
     Resume,
     Stop,
@@ -159,10 +179,10 @@ pub enum RunAction {
 
 /// One Applied Plugin Edit the Host Root Keeps.
 pub enum PluginEdit {
-    /// The Entry Now Runs This Bundle, Staged in the Plugins Folder, or This Remote Address.
-    Placed {
+    /// A Plugin Served Elsewhere Runs Under `name`; Only an Address the Host Should Reconnect to After a Restart Is Kept.
+    Remote {
         name: String,
-        source: PluginSource,
+        address: Option<String>,
         enabled: bool,
     },
     Enabled {
@@ -176,11 +196,6 @@ pub enum PluginEdit {
     Removed {
         name: String,
     },
-}
-
-pub enum PluginSource {
-    Bundle(std::path::PathBuf),
-    Remote(String),
 }
 
 /* === Traits === */
@@ -212,11 +227,16 @@ pub trait Host: Send + Sync {
     ///
     /// The caller holds [`Context::plugin_folder`] across the edit and this call.
     async fn record_plugin(&self, edit: PluginEdit) -> Result<()>;
+    /// Install or Upgrade a Bundle Staged in the Plugins Folder Under Its Plugin Identifier, and Wait Until It Is Ready.
+    ///
+    /// A nonempty `name` must be that identifier.
+    ///
+    /// The running bundle stops first and returns when the new one fails. The caller holds [`Context::plugin_folder`].
+    async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry>;
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>>;
     async fn refresh_plugin_states(&self) -> Result<()>;
     fn suites(&self) -> Result<Vec<(String, Suite)>>;
     async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin>;
-    async fn start(&self, origins: Vec<Origin>) -> Result<StartedCycle>;
     fn progress(&self, execution: &str) -> Result<watch::Receiver<Progress>>;
     fn pending(&self) -> Result<Vec<(String, PromptsCreateRequest)>>;
     fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()>;
@@ -302,23 +322,35 @@ pub fn status(error: Error) -> Status {
     }
     let code = match &error {
         Error::Unimplemented(_) => Code::Unimplemented,
-        Error::Permission(_) | Error::Storage(dokime_storage::Error::Permission(_)) => Code::PermissionDenied,
+        Error::Permission(_) => Code::PermissionDenied,
         Error::Deadline(_) => Code::DeadlineExceeded,
-        Error::NotFound(_) | Error::Storage(dokime_storage::Error::NotFound(_)) => Code::NotFound,
+        Error::NotFound(_) => Code::NotFound,
         Error::Precondition(_) | Error::Stale(_) => Code::FailedPrecondition,
         Error::Bound(_) => Code::ResourceExhausted,
-        Error::Conflict(_) | Error::Storage(dokime_storage::Error::Conflict(_)) => Code::Aborted,
+        Error::Conflict(_) => Code::Aborted,
         Error::Unavailable(_) => Code::Unavailable,
         Error::Native { source, .. } if crate::native::transient(source) => Code::Unavailable,
         Error::Native { .. } => Code::Internal,
         Error::Cancelled(_) => Code::Cancelled,
-        Error::Storage(dokime_storage::Error::AlreadyExists(_)) => Code::AlreadyExists,
-        Error::Storage(_) => Code::FailedPrecondition,
-        _ => Code::InvalidArgument,
+        Error::Storage(error) => storage_code(error),
+        Error::Decode(_) | Error::Invalid(_) | Error::Caller(_) => Code::InvalidArgument,
     };
     let mut status = Status::new(code, error.to_string());
     status.set_source(Arc::new(error));
     status
+}
+/// The Code a Watch's Failure Carries When the Host Ends It at Its Deadline and Asks the Client to Reopen It.
+pub const REOPEN: &str = "watch_reopen";
+
+/// End a Watch at Its Deadline: the Routine End of a Long Stream, Which the Client Reopens Without Reporting a Failure.
+pub(crate) fn reopen(action: &str) -> Status {
+    let failure = model::Failure {
+        classification: model::Classification::TimedOut as i32,
+        code: REOPEN.into(),
+        message: format!("{action}: Reopen After Its Deadline"),
+        ..Default::default()
+    };
+    Status::with_details(Code::DeadlineExceeded, failure.message.clone(), failure.encode_to_vec().into())
 }
 pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T> {
     if reply.encoded_len() > context.settings.message_bytes {
@@ -328,6 +360,32 @@ pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T
 }
 
 /* === Private Functions === */
+
+/// A Request the Caller Can Correct Keeps a Caller Code; a Store That Fails Under a Valid Request Is the Host's Fault, Logged as an Error.
+fn storage_code(error: &dokime_storage::Error) -> Code {
+    use dokime_storage::Error;
+    match error {
+        Error::NotFound(_) => Code::NotFound,
+        Error::Permission(_) => Code::PermissionDenied,
+        Error::Conflict(_) => Code::Aborted,
+        Error::AlreadyExists(_) => Code::AlreadyExists,
+        Error::Invalid(_) => Code::InvalidArgument,
+        Error::Budget { .. } => Code::ResourceExhausted,
+        Error::Data(_) | Error::Incompatible(_) | Error::Settings { .. } => Code::FailedPrecondition,
+        Error::Corrupt(_) => Code::DataLoss,
+        error if error.transient() => Code::Unavailable,
+        Error::Worker(_)
+        | Error::Database(_)
+        | Error::Io(_)
+        | Error::Decode(_)
+        | Error::Arrow(_)
+        | Error::Query(_)
+        | Error::Engine(_)
+        | Error::Json(_)
+        | Error::Preview(_)
+        | Error::Zip(_) => Code::Internal,
+    }
+}
 
 /* === Tests === */
 
@@ -353,5 +411,29 @@ mod tests {
         let unavailable =
             harmos_runtime::operations::ServingError::Native(Arc::new(status(backend(harmos_runtime::BackendFailure::Transient))));
         assert_eq!(crate::native::classify(&unavailable), harmos_runtime::operations::FailureKind::Transient);
+    }
+
+    #[test]
+    fn a_watch_deadline_asks_for_a_reopen_by_code() {
+        let status = reopen("Watch Cases");
+        assert_eq!(status.code(), Code::DeadlineExceeded);
+        assert_eq!(model::Failure::decode(status.details()).unwrap().code, REOPEN);
+    }
+
+    #[test]
+    fn a_failing_store_is_a_host_fault() {
+        let io = Error::Storage(dokime_storage::Error::Io(std::io::Error::other("disk full")));
+        assert_eq!(status(io).code(), Code::Internal);
+        assert_eq!(status(Error::Storage(dokime_storage::Error::NotFound("Execution".into()))).code(), Code::NotFound);
+    }
+
+    #[tokio::test]
+    async fn admissions_hold_one_key_and_let_others_through() {
+        let admissions = Admissions::default();
+        let first = admissions.admit("a").await;
+        let _other = admissions.admit("b").await;
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(20), admissions.admit("a")).await.is_err());
+        drop(first);
+        let _again = admissions.admit("a").await;
     }
 }

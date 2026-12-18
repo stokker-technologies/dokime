@@ -179,13 +179,12 @@ pub fn channels() -> Vec<String> {
     (0..CHANNELS).map(|index| format!("{IDENTIFIER}.soak_telemetry_{index}")).collect()
 }
 
-/// The Soak Observers the Plugin Serves.
+/// The Soak Telemetry Channels the Plugin Serves; the Template Declares Its Own Observers.
 pub fn observers() -> impl Iterator<Item = PluginStream> {
-    let telemetry = channels()
+    channels()
         .into_iter()
         .enumerate()
-        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Soak Telemetry {index}"), Telemetry::default));
-    [PluginStream::observer::<DistanceObserver>(), PluginStream::text_observer::<DeviceLog>()].into_iter().chain(telemetry)
+        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Soak Telemetry {index}"), Telemetry::default))
 }
 
 /// The Soak Records the Plugin Declares.
@@ -208,7 +207,7 @@ pub fn suite() -> Suite {
             id: "recorded".into(),
             ..Criterion::new("Distance Recorded", recorded)
         }],
-        streams: [TemplateStream::observer::<DistanceObserver>(), TemplateStream::observer::<DeviceLog>()]
+        streams: [TemplateStream::observer::<DistanceObserver>(), TemplateStream::text_observer::<DeviceLog>()]
             .into_iter()
             .chain(channels().iter().map(TemplateStream::external))
             .collect(),
@@ -328,7 +327,7 @@ async fn track(ctx: &Context) -> Result<()> {
     let (mut lines, mut files, mut sequence) = (0u64, 1u64, 0u64);
     let (mut rotated, mut statused, mut mirrored, mut connected) = (started, started, started, started);
     let mut log = log_path(&root, files);
-    while started.elapsed() < duration && !ctx.stop_requested() {
+    while started.elapsed() < duration {
         lines += 1;
         let line = if lines.is_multiple_of(50) {
             format!("{lines} ERROR {} link quality dropped\n", lines % 7)
@@ -365,7 +364,7 @@ async fn track(ctx: &Context) -> Result<()> {
 }
 
 async fn recorded(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics("soak_distance", "meters", "track").await?;
+    let statistics = ctx.statistics("soak_distance", "meters").step(track).read().await?;
     Ok(statistics.is_some_and(|statistics| statistics.count > 0))
 }
 

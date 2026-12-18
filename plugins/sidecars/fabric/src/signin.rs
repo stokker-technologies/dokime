@@ -291,7 +291,7 @@ fn form(fields: &[(&str, &str)]) -> String {
 /// A Random URL-Safe Value of `bytes` Bytes, Such as a PKCE Verifier.
 fn random(bytes: usize) -> Result<String> {
     let mut buffer = vec![0; bytes];
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .secure_random
         .fill(&mut buffer)
         .map_err(|_| Error::Invalid("Sign In to Microsoft Fabric: Draw a Random Value".into()))?;

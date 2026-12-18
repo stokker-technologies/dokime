@@ -233,7 +233,8 @@ async fn adopt(context: &Context) -> Result<()> {
         let label = cycle.metadata.as_ref().map(|metadata| metadata.label.clone()).unwrap_or_default();
         changes.push(Change::cycle_label(&cycle.cycle_id, &label));
         changes.push(Change::cycle_archived(&cycle.cycle_id, cycle.archived));
-        for case in crate::host::cases::storage::list(context, &cycle.cycle_id).await? {
+        let bound = context.host.store().cycle_rows(&cycle.cycle_id)?.into_iter().map(|row| row.case_id).collect();
+        for case in crate::host::cases::storage::list(context, &cycle.cycle_id, &bound).await? {
             changes.push(Change::case(&cycle.cycle_id, &case));
         }
         changes.push(Change::cycle(&cycle));
@@ -407,7 +408,6 @@ async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
                     return Err(Error::Invalid(format!("Sync: Cycle {cycle} Arrived Under Another Identity")));
                 }
                 let summary = CycleSummary {
-                    phase: dokime_protocol::host::CyclePhase::Active as i32,
                     status: dokime_protocol::host::CycleStatus::Ready as i32,
                     updated_at: shared.created_at,
                     ..shared
@@ -430,8 +430,7 @@ async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
         }
         ["case", case] => {
             if entry.value.is_empty() {
-                let cycle = crate::host::cases::storage::cycle_of(context, case).await?;
-                if let Some(cycle) = cycle {
+                if let Some((cycle, _)) = crate::host::cases::storage::find(context, case).await? {
                     let request_id = format!("sync/case/{case}/{}", entry.clock);
                     // A Case Someone Already Ran Here Keeps Its Evidence; Only Unexecuted Cases Go.
                     match crate::host::cases::storage::delete(context, &cycle, case, &request_id).await {

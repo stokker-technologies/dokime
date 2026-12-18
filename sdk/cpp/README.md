@@ -21,10 +21,10 @@ With the [`dokime` command](https://github.com/stokker-technologies/dokime#insta
 installed, create a starter that downloads and verifies the matching package:
 
 ```sh
-dokime new my-project --lang cpp
+dokime plugin new my-project --lang cpp
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
 Authoring libraries include `dokime/dokime.hpp` or `dokime/plugin.hpp` and link `Dokime::Plugin`,
@@ -79,19 +79,16 @@ public:
     return ctx.records<&ConfirmationTestTemplate::confirm>(confirmation).last();
   }
   static dokime::templates::Template definition() {
-    auto value = dokime::templates::Template::from<ConfirmationTestTemplate>();
-    value.records = {confirmation};
-    value.steps = {dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm")};
-    value.criteria = {dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed")};
-    return value;
+    auto confirm = dokime::templates::Step::method<&ConfirmationTestTemplate::confirm>("Confirm");
+    auto confirmed = dokime::templates::Criterion::method<&ConfirmationTestTemplate::confirmed>("Confirmed");
+    return dokime::templates::Template::from<ConfirmationTestTemplate>({}, {.steps = {confirm}, .criteria = {confirmed}, .records = {confirmation}});
   }
 };
 
 class CaptureSuite : public dokime::Suite {
 public:
   static dokime::Suite definition() {
-    auto value = dokime::Suite::from<CaptureSuite>();
-    value.templates = {ConfirmationTestTemplate::definition()};
+    auto value = dokime::Suite::from<CaptureSuite>({}, {.templates = {ConfirmationTestTemplate::definition()}});
     return value;
   }
 };
@@ -243,7 +240,6 @@ From a [checkout of this repository](https://github.com/stokker-technologies/dok
 
 ```sh
 mise -C sdk/cpp run prepare
-mise -C sdk/cpp run generate
 mise -C sdk/cpp run format
 mise -C sdk/cpp run check -- --preset tests
 mise -C sdk/cpp run build -- --preset tests

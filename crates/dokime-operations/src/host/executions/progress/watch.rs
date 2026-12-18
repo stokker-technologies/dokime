@@ -169,7 +169,7 @@ pub async fn handle(context: &Context, request: ProgressWatchRequest) -> Result<
                 }
             };
             if time::timeout(timeout, work).await.is_err() {
-                terminal.send(Err(Status::deadline_exceeded("Watch Progress: Operation Deadline Expired")));
+                terminal.send(Err(crate::host::reopen("Watch Progress")));
             }
         });
         Ok(ReceiverStream::new(output))

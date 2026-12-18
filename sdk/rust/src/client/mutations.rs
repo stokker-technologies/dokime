@@ -60,11 +60,6 @@ pub struct ExecutionStopOptions {
 }
 
 #[derive(Default)]
-pub struct ExecutionCancelOptions {
-    pub request_id: Option<String>,
-}
-
-#[derive(Default)]
 pub struct ExecutionSealOptions {
     pub request_id: Option<String>,
 }

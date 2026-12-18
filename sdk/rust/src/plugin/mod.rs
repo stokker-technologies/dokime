@@ -39,6 +39,7 @@ use std::{
     collections::{HashMap, HashSet},
     env, error,
     marker::PhantomData,
+    mem,
     sync::Arc,
 };
 
@@ -49,7 +50,6 @@ use tokio::{runtime::Builder, signal};
 // Local Imports
 use crate::SecretDeclaration;
 use crate::SecretsDeclarations;
-use crate::SettingDeclaration;
 use crate::SettingsDeclarations;
 use crate::context::{self, Executions};
 use crate::message::Wire;
@@ -64,6 +64,7 @@ use crate::template::validate_names;
 use crate::testing::Selected;
 use crate::{Declarations, Error, Lane, Message, Payload, RecordContract, Result};
 use crate::{PromptDefinitions, RecordContracts, Suites};
+use crate::{Setting, SettingDeclaration};
 use crate::{authoring, client, configuration, follow};
 
 /* === Constants === */
@@ -95,7 +96,7 @@ pub struct Plugin {
     pub streams: Vec<PluginStream>,
     pub lanes: Vec<Lane>,
     pub resources: Vec<PluginResource>,
-    pub settings: Vec<SettingDeclaration>,
+    pub settings: Vec<Setting>,
     pub secrets: Vec<SecretDeclaration>,
     /// The shared store this plugin offers, through which hosts sync sealed executions.
     pub store: Option<SyncStore>,
@@ -113,7 +114,11 @@ pub struct Lifecycle(Box<dyn FnOnce(&'static str) -> stream::Registration + Send
 pub struct PluginRecord(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
 
 /// A plugin stream: a typed stream, a collection or an observer.
-pub struct PluginStream(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
+pub struct PluginStream {
+    // An Observer's Local Stream and Type, So Templates Sharing It Register It Once.
+    observer: Option<(String, TypeId)>,
+    apply: Box<dyn FnOnce(Assembled) -> Assembled + Send>,
+}
 
 /// A plugin-lived resource type.
 pub struct PluginResource(Box<dyn FnOnce(Assembled) -> Assembled + Send>);
@@ -130,6 +135,7 @@ struct Assembly {
     failure: Option<FailureMapper>,
     requirements: Vec<&'static str>,
     samplers: Vec<Sampler>,
+    observed: HashMap<String, TypeId>,
     follows: follow::Retired,
     collections: bool,
     dependencies: Vec<DependencyRegistration>,
@@ -222,6 +228,7 @@ impl Assembled {
                 failure: None,
                 requirements: Vec::new(),
                 samplers: Vec::new(),
+                observed: HashMap::new(),
                 follows: follow::Retired::default(),
                 collections: false,
                 dependencies: Vec::new(),
@@ -274,9 +281,25 @@ impl Assembled {
         self.assembly.dependencies.push(Box::new(|registrar| registrar.register(plugin::Descriptor::<T::Message>::new())));
         self
     }
+    // Register the Observers the Suite's Templates Declare, Once Each, Beside the Plugin's Own.
     fn suite(mut self, suite: Suite) -> Self {
-        self.assembly.suites.push(suite.bind());
-        self
+        let mut bound = suite.bind();
+        let declared = bound.templates.iter_mut().flat_map(|template| mem::take(&mut template.declared)).collect::<Vec<_>>();
+        self.assembly.suites.push(bound);
+        declared.into_iter().fold(self, Assembled::stream_declaration)
+    }
+    fn stream_declaration(mut self, stream: PluginStream) -> Self {
+        if let Some((identifier, kind)) = stream.observer {
+            match self.assembly.observed.insert(identifier.clone(), kind) {
+                Some(existing) if existing == kind => return self,
+                Some(_) => {
+                    self.assembly.errors.push(format!("Declare Observer {identifier}: Give Each Stream a Unique Identifier"));
+                    return self;
+                }
+                None => {}
+            }
+        }
+        (stream.apply)(self)
     }
     fn lane(mut self, lane: Lane) -> Self {
         self.assembly.lanes.push(lane);
@@ -416,6 +439,7 @@ impl Assembled {
             failure,
             requirements: _,
             samplers: _,
+            observed: _,
             follows: _,
             collections: _,
             dependencies,
@@ -569,13 +593,13 @@ impl Plugin {
             assembled = (resource.0)(assembled);
         }
         for setting in self.settings {
-            assembled = assembled.setting(setting);
+            assembled = assembled.setting(setting.into());
         }
         for secret in self.secrets {
             assembled = assembled.secret(secret);
         }
         for stream in self.streams {
-            assembled = (stream.0)(assembled);
+            assembled = assembled.stream_declaration(stream);
         }
         for operation in self.operations {
             assembled = assembled.operation(operation);
@@ -678,38 +702,44 @@ impl<T: Payload> From<Record<T>> for PluginRecord {
 
 impl<T: Message> From<Stream<T>> for PluginStream {
     fn from(stream: Stream<T>) -> Self {
-        Self(Box::new(move |plugin| plugin.stream(stream)))
+        Self::new(None, move |plugin| plugin.stream(stream))
     }
 }
 
 impl From<Collection> for PluginStream {
     /// Feed several streams from one measurement per tick, only while one of them has a listener.
     fn from(collection: Collection) -> Self {
-        Self(Box::new(move |plugin| plugin.collection(collection)))
+        Self::new(None, move |plugin| plugin.collection(collection))
     }
 }
 
 impl PluginStream {
-    /// Observer type `T`; templates select its stream with `TemplateStream::observer::<T>()`.
+    /// Observer type `T` for a stream no template declares; a template declares its own with `TemplateStream::observer::<T>()`.
     pub fn observer<T: Observer + Default>() -> Self {
-        Self(Box::new(Assembled::observer::<T>))
+        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::observer::<T>)
     }
     /// Text observer type `T` and its `<observer>.match` record.
     pub fn text_observer<T: TextObserver + Default>() -> Self {
-        Self(Box::new(Assembled::text_observer::<T>))
+        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::text_observer::<T>)
     }
     pub fn binary_observer<T: BinaryObserver + Default>() -> Self {
-        Self(Box::new(Assembled::binary_observer::<T>))
+        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::binary_observer::<T>)
     }
     pub fn window_observer<T: WindowObserver + Default>() -> Self {
-        Self(Box::new(Assembled::window_observer::<T>))
+        Self::new(Some(Self::key::<T>(T::identifier())), Assembled::window_observer::<T>)
     }
-    /// One of many streams sharing window observer type `T`; templates select each with `TemplateStream::external`.
+    /// One of many streams sharing window observer type `T`.
     pub fn window_observer_as<T: WindowObserver>(
         identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
     ) -> Self {
         let (identifier, label) = (identifier.into(), label.into());
-        Self(Box::new(move |plugin| plugin.window_observer_as(identifier, label, create)))
+        Self::new(Some(Self::key::<T>(identifier.clone())), move |plugin| plugin.window_observer_as(identifier, label, create))
+    }
+    fn new(observer: Option<(String, TypeId)>, apply: impl FnOnce(Assembled) -> Assembled + Send + 'static) -> Self {
+        Self { observer, apply: Box::new(apply) }
+    }
+    fn key<T: 'static>(identifier: String) -> (String, TypeId) {
+        (identifier, TypeId::of::<T>())
     }
 }
 

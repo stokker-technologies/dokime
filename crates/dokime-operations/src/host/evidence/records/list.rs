@@ -442,29 +442,27 @@ mod tests {
                 }),
                 ..Default::default()
             })?;
-            let append = |kind: &str, payload: Vec<u8>| {
-                store.append(
-                    "run",
-                    Evidence {
-                        kind: kind.into(),
-                        payload,
-                        ..Default::default()
-                    },
-                )
+            let evidence = |kind: &str, payload: Vec<u8>| Evidence {
+                kind: kind.into(),
+                payload,
+                ..Default::default()
             };
             let record = |value: u32| {
                 let request = RecordsAppendRequest {
                     payload: value.to_be_bytes().to_vec(),
                     ..Default::default()
                 };
-                append("record:reading", request.encode_to_vec())
+                evidence("record:reading", request.encode_to_vec())
             };
+            // One Batch Keeps the Run's Order Without Waiting a Commit per Record.
+            let mut run = Vec::new();
             for value in 0..older + 10 {
-                record(value).await?;
+                run.push(record(value));
                 if value % 10 == 0 {
-                    append("log", Vec::new()).await?;
+                    run.push(evidence("log", Vec::new()));
                 }
             }
+            store.append_all("run", &run).await?;
 
             // The Operator Opens the Newest Page With the Run's Population.
             let page = read(&store, &settings, &scope, newest.clone(), None)?;
@@ -481,7 +479,7 @@ mod tests {
             assert_eq!(read(&store, &settings, &scope, filtered, None)?.count, page.count);
 
             // A Reopened Watch Resumes From the Page's Cut and Delivers Only the Record Appended Since.
-            record(older + 10).await?;
+            store.append("run", record(older + 10)).await?;
             let resumed = read(&store, &settings, &scope, RecordsListRequest::default(), page.resolved_at.as_ref())?;
             assert_eq!(resumed.records.len(), 1);
             assert_eq!(resumed.records[0].payload, (older + 10).to_be_bytes());

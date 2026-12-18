@@ -32,8 +32,8 @@ use harmos_operations::plugins::settings::{List as SettingsList, Set as Settings
 use harmos_operations::plugins::{Create, Delete, Watch};
 use harmos_protocol::host::plugins::{SettingsListRequest, SettingsSetRequest as PluginSettingsSetRequest};
 use harmos_protocol::host::{
-    PluginDescription, PluginEntry, PluginManaged, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest,
-    PluginsDeleteRequest, PluginsWatchRequest, plugin_placement,
+    PluginDescription, PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest, PluginsDeleteRequest,
+    PluginsWatchRequest, plugin_placement,
 };
 use harmos_protocol::model::SettingValue;
 use harmos_protocol::model::{FileMetadata, FileReference, Receipt};
@@ -51,14 +51,12 @@ use crate::services::{self, Assembly, ClientSettings};
 use crate::{CaptureSettings, Cycle, Error, ExecutionCapabilities, PlacementSettings, Result, SchedulerClock, await_plugin_ready, process};
 use dokime_operations::host::content;
 use dokime_operations::host::credentials::CredentialNamespace;
-use dokime_operations::host::evidence::archive;
 use dokime_operations::host::evidence::notes;
 use dokime_operations::host::executions::import;
-use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_operations::host::plugins::pages;
 use dokime_operations::host::settings;
-use dokime_operations::host::{PluginEdit, PluginSource, cycles, executions};
+use dokime_operations::host::{PluginEdit, cycles, executions};
 use dokime_packaging::bundle;
 use dokime_protocol::host::backend::SyncStatus;
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, NoteWritable, NotesCreateRequest, OperatorNote};
@@ -67,11 +65,8 @@ use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandR
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::plugins::{PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse};
 use dokime_protocol::host::{ApplicationSettings, SettingsGetRequest, SettingsSetRequest, SyncSettings, WorkstationSettings};
-use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
-use dokime_protocol::host::{
-    EvidenceArchiveRequest, EvidenceSubject, ExecutionControls, ExecutionMode, ExecutionsImportRequest, FilesReadRequest,
-    PromptsCreateRequest, PromptsCreateResponse, evidence_subject,
-};
+use dokime_protocol::host::{CycleWritable, CyclesCreateRequest, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
+use dokime_protocol::host::{ExecutionControls, ExecutionMode, ExecutionsImportRequest, PromptsCreateRequest, PromptsCreateResponse};
 use dokime_protocol::host::{ExecutionWritable, ExecutionsGetRequest, ExecutionsGetResponse, ExecutionsSetRequest};
 use dokime_protocol::model::{Origin, Suites, Value};
 use dokime_storage::{self, ExecutionSnapshot, OutcomeCounts, StorageSettings, Store};
@@ -195,22 +190,14 @@ impl Host {
         };
         let bytes = bundle::create(executable, assets, identity, None)
             .map_err(|source| Error::Invalid(format!("Create Plugin Bundle: {source}")))?;
-        let content = self
-            .upload(
-                &bytes,
-                FileMetadata {
-                    media_type: "application/x-tar".into(),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        let placement = PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-                sha256: content.sha256.clone(),
-                content: Some(content),
-            })),
-        };
-        self.create_plugin(name.into(), placement, None).await
+        let context = self.plugin_context("Add Plugin")?;
+        let _edit = context.plugin_folder.clone().lock_owned().await;
+        let folder = self.plugins_folder();
+        fs::create_dir_all(&folder)?;
+        let staged = folder.join(format!(".{}.partial", Uuid::now_v7()));
+        fs::write(&staged, &bytes)?;
+        self.install_bundle(&staged, name, true).await?;
+        Ok(name.into())
     }
     async fn upload(&self, bytes: &[u8], metadata: FileMetadata) -> Result<FileReference> {
         let context = self
@@ -279,10 +266,9 @@ impl Host {
             .await?;
         // A Remote Entry Returns After a Restart From Its Saved Address; Development Executables Are Not Kept.
         if let Some(plugin_placement::Kind::Remote(remote)) = placement.kind {
-            let source = PluginSource::Remote(remote.url);
-            self.record_plugin(PluginEdit::Placed {
+            self.record_plugin(PluginEdit::Remote {
                 name: name.clone(),
-                source,
+                address: Some(remote.url),
                 enabled: true,
             })?;
         }
@@ -394,8 +380,18 @@ impl Host {
     pub async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin> {
         self.executions.materialize(plugin, template, parameters).await
     }
+    /// Create a Cycle of `origins` Through Cycles.Create, Then Launch All Its Executions Together.
     pub async fn start_cycle(&self, origins: Vec<Origin>) -> Result<Cycle> {
-        self.executions.start_cycle(origins).await
+        let context = self.context("Start Cycle")?;
+        let request = CyclesCreateRequest {
+            origins,
+            request_id: Uuid::now_v7().to_string(),
+            ..Default::default()
+        };
+        let created = cycles::create::handle(&context, request).await?;
+        let cycle = created.cycle.ok_or_else(|| Error::Invalid("Start Cycle: Return the Created Cycle".into()))?;
+        let executions = self.store().cycle_executions(&cycle.cycle_id)?;
+        self.executions.start_execution_mode(&executions, ExecutionMode::Automatic).await
     }
     pub fn capabilities(&self, execution: &str) -> Result<ExecutionCapabilities> {
         self.executions.capabilities(execution)
@@ -410,54 +406,13 @@ impl Host {
         self.executions.stop_execution(execution)
     }
     pub async fn start_execution_mode(&self, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
-        self.executions.start_execution_mode(execution, mode).await
+        self.executions.start_execution_mode(&[execution.into()], mode).await
     }
     pub async fn start_execution(&self, execution: &str) -> Result<Cycle> {
         self.start_execution_mode(execution, ExecutionMode::Automatic).await
     }
     pub async fn submit_execution_command(&self, request: CommandsCreateRequest) -> Result<ExecutionCommandReceipt> {
         self.executions.submit_execution_command(request).await
-    }
-    pub async fn export_execution(&self, execution: &str) -> Result<Vec<u8>> {
-        if !self.capabilities(execution)?.export {
-            return Err(Error::Invalid("Export Execution: Seal the Execution Before Exporting Evidence".into()));
-        }
-        let context = self
-            .executions
-            .inner
-            .context
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| Error::Invalid("Export Execution: Open the Host Before Reading Evidence".into()))?;
-        let response = archive::handle(
-            &context,
-            EvidenceArchiveRequest {
-                subject: Some(EvidenceSubject {
-                    kind: Some(evidence_subject::Kind::Execution(execution.into())),
-                }),
-                at: None,
-            },
-        )
-        .await?;
-        let file = response.file.ok_or_else(|| Error::Invalid("Export Execution: Restore Its Native Archive Reference".into()))?;
-        let mut bytes = Vec::new();
-        while (bytes.len() as u64) < file.length {
-            let response = read::handle(
-                &context,
-                FilesReadRequest {
-                    file: Some(file.clone()),
-                    offset: bytes.len() as u64,
-                    max_bytes: 0,
-                    at: None,
-                },
-            )
-            .await?;
-            if response.data.is_empty() {
-                return Err(Error::Invalid("Export Execution: Restore Its Complete Native Archive".into()));
-            }
-            bytes.extend(response.data);
-        }
-        Ok(bytes)
     }
     /// Store the Sealed Execution Another Host Exported, Returning Its Identifier.
     pub async fn import_execution(&self, archive: &[u8]) -> Result<String> {
@@ -630,9 +585,6 @@ impl Host {
     }
     pub fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()> {
         self.prompts.answer(execution, answer)
-    }
-    pub fn cancel(&self, execution: &str) -> Result<()> {
-        self.executions.cancel(execution)
     }
     pub fn changes(&self) -> Receiver<u64> {
         self.changed.subscribe()

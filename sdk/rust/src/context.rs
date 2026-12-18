@@ -37,6 +37,7 @@ use prost_types::Timestamp;
 // Local Imports
 use crate::client::{ArtifactCreateOptions, NoteCreateOptions, mutations, queries::Paging};
 use crate::operation::FutureResult;
+use crate::operations::SettingType;
 use crate::plugin::{
     HostContentArtifactsCreateOptions, HostDocumentsAppendPartsOptions, HostEvidenceNotesCreateOptions, HostEvidenceTraceabilityGetOptions,
     HostEvidenceTraceabilitySetOptions, HostExecutionsProgressSetOptions, HostPromptsCreateOptions, Question, Step,
@@ -55,8 +56,8 @@ use crate::{
 };
 use crate::{Error, Message, Result, data, requests, requests::Wire};
 use crate::{
-    ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, SettingValue, Severity, Statistics,
-    TraceabilityEntry, Value,
+    ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, Severity, Statistics, TraceabilityEntry,
+    Value,
 };
 use crate::{Origin, Termination, TestCase, origin};
 use crate::{Payload, authoring::build_identifier, payload};
@@ -130,6 +131,14 @@ impl<T: ReflectMessage + Default + 'static> Watching<T> {
 pub struct RecordsQuery<'a, T: Payload> {
     context: &'a Context,
     record: &'a Record<T>,
+    step: String,
+}
+
+/// A Stream Field Summary Within the Current Template.
+pub struct StatisticsQuery<'a> {
+    context: &'a Context,
+    stream: String,
+    field: String,
     step: String,
 }
 
@@ -347,12 +356,6 @@ impl Context {
     pub fn termination(&self) -> Option<Termination> {
         self.termination
     }
-    pub fn stop_requested(&self) -> bool {
-        match &self.transport {
-            Transport::Harmos(transport) => transport.wind_down_requested(),
-            Transport::Local(_) => false,
-        }
-    }
     pub(crate) fn with_termination(mut self, termination: i32) -> Result<Self> {
         self.termination = Some(Termination::try_from(termination).map_err(|_| Error::Invalid("Invalid Cleanup Termination".into()))?);
         Ok(self)
@@ -400,7 +403,7 @@ impl Context {
 
     pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
+            Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy.map(Into::into)).await?.0),
             Transport::Local(local) => {
                 let reply = local.host.call(Q::ID, prost::Message::encode_to_vec(&request)).await?;
                 <Q::Response as prost::Message>::decode(reply.as_slice()).map_err(|error| Error::Invalid(format!("{}: {error}", Q::ID)))
@@ -413,7 +416,7 @@ impl Context {
     }
     async fn call<Q: OperationInput>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy).await?),
+            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy.map(Into::into)).await?),
             Transport::Local(_) => Err(Error::failure(
                 ::harmos::Classification::Refused,
                 "testing_host_unsupported",
@@ -464,27 +467,15 @@ impl Context {
         }
     }
 
-    pub async fn settings<T: Message>(&self) -> Result<T> {
+    /// Read One Setting as the Type Its Declaration Gives, Such as the Duration an Observer's `interval_setting` Names.
+    pub async fn setting<T: SettingType>(&self, name: &str) -> Result<T> {
         let response = self.host().plugins.settings.list().await?;
-        data::decode_settings(response.value.ok_or_else(|| Error::Invalid("Read Settings: Missing Values".into()))?)
-    }
-
-    pub async fn setting(&self, identifier: &str) -> Result<SettingValue> {
-        let response = self.host().plugins.settings.list().await?;
-        response
+        let value = response
             .value
-            .and_then(|mut settings| settings.values.remove(identifier))
-            .ok_or_else(|| Error::Invalid(format!("Read Setting: Declare and Configure {identifier}")))
-    }
-
-    /// Read a Duration Setting, Such as the One an Observer's `interval_setting` Names.
-    pub async fn duration_setting(&self, identifier: &str) -> Result<Duration> {
-        match self.setting(identifier).await?.value {
-            Some(crate::setting_value::Value::Duration(duration)) => Duration::try_from(duration).map_err(|error| {
-                Error::Invalid(format!("Read Setting {identifier}: Configure a Nonnegative Duration in the Plugin Settings: {error}"))
-            }),
-            _ => Err(Error::Invalid(format!("Read Setting {identifier}: Configure a Duration in the Plugin Settings"))),
-        }
+            .and_then(|mut settings| settings.values.remove(name))
+            .and_then(|value| value.value)
+            .ok_or_else(|| Error::Invalid(format!("Read Setting {name}: Declare and Configure It")))?;
+        T::from_setting(value).ok_or_else(|| Error::Invalid(format!("Read Setting {name}: Save the Declared Type in the Plugin Settings")))
     }
 
     pub async fn prompt_answer(&self, prompt: impl Into<Question>, values: HashMap<String, Value>) -> Result<PromptAnswer> {
@@ -603,33 +594,16 @@ impl Context {
         }
     }
 
-    pub async fn statistics(
-        &self, stream: impl AsRef<str>, field: impl Into<String>, step: impl Into<String>,
-    ) -> Result<Option<Statistics>> {
-        Ok(self.statistics_with(stream, field, step, StatisticsReadOptions::default()).await?.value)
+    /// Summarize One Stream Field Over the Execution; Narrow It to One Step With `.step(..)`.
+    pub fn statistics(&self, stream: impl Into<String>, field: impl Into<String>) -> StatisticsQuery<'_> {
+        StatisticsQuery {
+            context: self,
+            stream: stream.into(),
+            field: field.into(),
+            step: String::new(),
+        }
     }
 
-    pub async fn statistics_with(
-        &self, stream: impl AsRef<str>, field: impl Into<String>, step: impl Into<String>, options: StatisticsReadOptions,
-    ) -> Result<StatisticsSnapshot> {
-        let step = step.into();
-        let response = self
-            .operation_with(
-                EvidenceStatisticsRequest {
-                    stream: self.case_stream(stream.as_ref())?,
-                    field: field.into(),
-                    at: options.at,
-                    step: if step.is_empty() { step } else { self.resolve(&step)? },
-                    ..Default::default()
-                },
-                None,
-            )
-            .await?;
-        Ok(StatisticsSnapshot {
-            value: response.statistics,
-            at: response.resolved_at,
-        })
-    }
     pub async fn progress(&self, completed: u64, total: u64, label: impl Into<String>) -> Result<()> {
         self.progress_with(completed, total, label, ProgressSetOptions::default()).await
     }
@@ -860,6 +834,37 @@ impl<T: Payload> RecordsQuery<'_, T> {
     }
 }
 
+impl StatisticsQuery<'_> {
+    pub fn step(mut self, step: impl Into<Step>) -> Self {
+        self.step = step.into().id;
+        self
+    }
+
+    pub async fn read(&self) -> Result<Option<Statistics>> {
+        Ok(self.snapshot(StatisticsReadOptions::default()).await?.value)
+    }
+
+    pub async fn snapshot(&self, options: StatisticsReadOptions) -> Result<StatisticsSnapshot> {
+        let response = self
+            .context
+            .operation_with(
+                EvidenceStatisticsRequest {
+                    stream: self.context.case_stream(&self.stream)?,
+                    field: self.field.clone(),
+                    at: options.at,
+                    step: if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? },
+                    ..Default::default()
+                },
+                None,
+            )
+            .await?;
+        Ok(StatisticsSnapshot {
+            value: response.statistics,
+            at: response.resolved_at,
+        })
+    }
+}
+
 impl Drop for EndExecution {
     fn drop(&mut self) {
         let mut executions = self.executions.lock().expect("Execution Store Poisoned");
@@ -1073,9 +1078,9 @@ mod tests {
             Execution::new(TestCase::default(), Origin::default()),
             Arc::new(()),
         );
-        assert_eq!(context.duration_setting("interval").await?, Duration::from_millis(2_500));
+        assert_eq!(context.setting::<Duration>("interval").await?, Duration::from_millis(2_500));
         for refused in ["negative", "label", "missing"] {
-            assert!(matches!(context.duration_setting(refused).await, Err(Error::Invalid(_))), "{refused}");
+            assert!(matches!(context.setting::<Duration>(refused).await, Err(Error::Invalid(_))), "{refused}");
         }
         Ok(())
     }

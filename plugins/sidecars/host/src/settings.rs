@@ -22,7 +22,7 @@ use std::time::Duration;
 
 // Local Imports
 use dokime::operations::Context;
-use dokime::{Error, OperationPolicy, Result, SettingDeclaration, SettingValue, setting_value};
+use dokime::{Error, OperationPolicy, Result, SettingKind};
 
 /* === Constants === */
 
@@ -427,51 +427,53 @@ impl Setting {
         }
     }
 
-    pub fn declaration(&self) -> SettingDeclaration {
-        let (minimum, maximum) = match self.kind {
-            Kind::Milliseconds { min, max, .. } => (
-                Some(setting_value::Value::Duration(duration(Duration::from_millis(min)))),
-                Some(setting_value::Value::Duration(duration(Duration::from_millis(max)))),
-            ),
-            Kind::Integer { min, max, .. } => (Some(setting_value::Value::Integer(min)), Some(setting_value::Value::Integer(max))),
-            Kind::Number { min, max, .. } => (min.map(setting_value::Value::Number), max.map(setting_value::Value::Number)),
-            Kind::Text { .. } => (None, None),
+    pub fn declaration(&self) -> dokime::Setting {
+        let kind = match self.kind {
+            Kind::Milliseconds { default, min, max } => SettingKind::Duration {
+                default: Duration::from_millis(default),
+                minimum: Some(Duration::from_millis(min)),
+                maximum: Some(Duration::from_millis(max)),
+                choices: Vec::new(),
+            },
+            Kind::Integer { default, min, max } => SettingKind::Integer {
+                default,
+                minimum: Some(min),
+                maximum: Some(max),
+                choices: Vec::new(),
+            },
+            Kind::Number { default, min, max } => SettingKind::Number {
+                default,
+                minimum: min,
+                maximum: max,
+                choices: Vec::new(),
+            },
+            Kind::Text { default } => SettingKind::Text {
+                default: default.into(),
+                choices: Vec::new(),
+            },
         };
-        SettingDeclaration {
+        dokime::Setting {
             name: self.name.into(),
             title: self.title.into(),
             description: self.description.into(),
-            default: Some(self.default_value()),
-            minimum: minimum.map(|value| SettingValue { value: Some(value) }),
-            maximum: maximum.map(|value| SettingValue { value: Some(value) }),
-            choices: Vec::new(),
+            kind,
             required: false,
         }
-    }
-
-    pub fn default_value(&self) -> SettingValue {
-        let value = match self.kind {
-            Kind::Milliseconds { default, .. } => setting_value::Value::Duration(duration(Duration::from_millis(default))),
-            Kind::Integer { default, .. } => setting_value::Value::Integer(default),
-            Kind::Number { default, .. } => setting_value::Value::Number(default),
-            Kind::Text { default } => setting_value::Value::Text(default.into()),
-        };
-        SettingValue { value: Some(value) }
     }
 }
 
 impl CpuLoad {
     pub async fn read(ctx: &Context) -> Result<Self> {
         let load = Self {
-            period: ctx.duration_setting(CPU_LOAD_PERIOD).await?,
-            sample_period: ctx.duration_setting(CPU_LOAD_SAMPLE_PERIOD).await?,
-            slice: ctx.duration_setting(CPU_LOAD_WORKER_SLICE).await?,
-            proportional_gain: number(ctx, CPU_LOAD_PROPORTIONAL_GAIN).await?,
-            integral_gain: number(ctx, CPU_LOAD_INTEGRAL_GAIN).await?,
-            integral_min: number(ctx, CPU_LOAD_INTEGRATOR_MINIMUM).await?,
-            integral_max: number(ctx, CPU_LOAD_INTEGRATOR_MAXIMUM).await?,
-            settlement: ctx.duration_setting(CPU_LOAD_WORKER_SETTLEMENT).await?,
-            batch_iterations: u32::try_from(integer(ctx, CPU_LOAD_WORKER_BATCH_ITERATIONS).await?)
+            period: ctx.setting::<Duration>(CPU_LOAD_PERIOD).await?,
+            sample_period: ctx.setting::<Duration>(CPU_LOAD_SAMPLE_PERIOD).await?,
+            slice: ctx.setting::<Duration>(CPU_LOAD_WORKER_SLICE).await?,
+            proportional_gain: ctx.setting::<f64>(CPU_LOAD_PROPORTIONAL_GAIN).await?,
+            integral_gain: ctx.setting::<f64>(CPU_LOAD_INTEGRAL_GAIN).await?,
+            integral_min: ctx.setting::<f64>(CPU_LOAD_INTEGRATOR_MINIMUM).await?,
+            integral_max: ctx.setting::<f64>(CPU_LOAD_INTEGRATOR_MAXIMUM).await?,
+            settlement: ctx.setting::<Duration>(CPU_LOAD_WORKER_SETTLEMENT).await?,
+            batch_iterations: u32::try_from(ctx.setting::<i64>(CPU_LOAD_WORKER_BATCH_ITERATIONS).await?)
                 .map_err(|_| Error::Invalid("Read CPU Load Settings: Configure a Smaller Worker Batch".into()))?,
         };
         load.validate()?;
@@ -499,16 +501,15 @@ impl CpuLoad {
 
 /// A Single-Attempt Operation Policy: the Whole Budget for One Attempt, Then the Cancellation Grace.
 pub fn policy(budget: Duration, grace: Duration) -> OperationPolicy {
-    let duration = |value: Duration| prost_types::Duration::try_from(value).ok();
     OperationPolicy {
-        timeout: duration(budget),
-        attempt_timeout: duration(budget),
-        cancellation_timeout: duration(grace),
+        timeout: Some(budget),
+        attempt_timeout: Some(budget),
+        cancellation_timeout: Some(grace),
         retries: None,
     }
 }
 
-pub fn catalog() -> Vec<SettingDeclaration> {
+pub fn catalog() -> Vec<dokime::Setting> {
     SETTINGS.iter().map(Setting::declaration).collect()
 }
 
@@ -518,37 +519,16 @@ pub async fn validate(ctx: &Context) -> Result<()> {
     Ok(())
 }
 
-pub async fn integer(ctx: &Context, name: &str) -> Result<i64> {
-    match ctx.setting(name).await?.value {
-        Some(setting_value::Value::Integer(value)) => Ok(value),
-        _ => Err(Error::Invalid(format!("Read Setting {name}: Configure an Integer in the Plugin Settings"))),
-    }
-}
-
-pub async fn number(ctx: &Context, name: &str) -> Result<f64> {
-    match ctx.setting(name).await?.value {
-        Some(setting_value::Value::Number(value)) => Ok(value),
-        _ => Err(Error::Invalid(format!("Read Setting {name}: Configure a Number in the Plugin Settings"))),
-    }
-}
-
-pub async fn text(ctx: &Context, name: &str) -> Result<String> {
-    match ctx.setting(name).await?.value {
-        Some(setting_value::Value::Text(value)) => Ok(value),
-        _ => Err(Error::Invalid(format!("Read Setting {name}: Configure a Text Value in the Plugin Settings"))),
-    }
-}
-
 /// A Text Selection Where Empty Means Any Available Choice.
 pub async fn selected(ctx: &Context, name: &str) -> Result<Option<String>> {
-    let value = text(ctx, name).await?;
+    let value = ctx.setting::<String>(name).await?;
     let value = value.trim();
     Ok((!value.is_empty()).then(|| value.to_owned()))
 }
 
 /// A Comma-Separated Text Selection Where Empty Means Every Available Choice.
 pub async fn selections(ctx: &Context, name: &str) -> Result<Vec<String>> {
-    Ok(split(&text(ctx, name).await?))
+    Ok(split(&ctx.setting::<String>(name).await?))
 }
 
 /// The Trimmed, Non-Empty Names of a Comma-Separated Selection.
@@ -561,12 +541,5 @@ pub fn setting(name: &str) -> Result<&'static Setting> {
 }
 
 /* === Private Functions === */
-
-fn duration(value: Duration) -> prost_types::Duration {
-    prost_types::Duration {
-        seconds: value.as_secs() as i64,
-        nanos: value.subsec_nanos() as i32,
-    }
-}
 
 /* === Tests === */

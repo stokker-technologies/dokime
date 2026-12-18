@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { CaseSensitive, ChevronDown, ChevronUp, Clipboard, Download, FileText, RefreshCw, Search } from "lucide-svelte";
+  import { CaseSensitive, ChevronDown, ChevronUp, Clipboard, Download, FileText, RefreshCw, Search } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
   import { followNativeArtifact, openNativeArtifactWindows } from "@/lib/api/native-content";
   import {
@@ -551,10 +551,10 @@
                 {index + 1}
               </span>
               <code class={wrap ? "block min-h-5 whitespace-pre-wrap break-words px-3" : "block min-h-5 whitespace-pre px-3"}
-                >{#each occurrenceKeys(
-                  markTextTokens(highlightTextLine(line, language), findRanges.get(index) ?? []),
-                  tokenSignature,
-                ) as { key, value: token } (key)}
+                >{#each occurrenceKeys(markTextTokens(highlightTextLine(line, language), findRanges.get(index) ?? []), tokenSignature) as {
+                  key,
+                  value: token,
+                } (key)}
                   <span
                     class={cn(tokenClassName(token.kind), markClassName(token.mark))}
                     data-find-mark={token.mark === "none" ? undefined : token.mark}

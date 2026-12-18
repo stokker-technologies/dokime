@@ -49,7 +49,7 @@ impl Target {
                 (endpoint.clone(), false)
             }
             ConnectionTarget::Remote { pairing_file } => {
-                let pairing = super::host::Pairing::read(Path::new(pairing_file)).map_err(ConnectionError::from)?;
+                let pairing = super::host::pairing::read(Path::new(pairing_file)).map_err(ConnectionError::from)?;
                 (pairing.endpoints[0].clone(), true)
             }
         };

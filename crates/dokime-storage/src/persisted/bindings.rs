@@ -17,19 +17,13 @@
 
 // Standard Library Imports
 use std::{
-    borrow::Cow,
     collections::BTreeMap,
     fmt::Display,
     num::{NonZeroU32, NonZeroUsize},
 };
 
 // Third Party Imports
-use arrow_array::StructArray;
-use harmos_domain::schema::{
-    Cardinality, Described,
-    graph::{Field, Kind, Schema},
-    identity,
-};
+use harmos_domain::schema::{Described, graph::Schema};
 use harmos_domain::{Identified, Identifier};
 use harmos_storage::{PayloadEncoding, SchemaKey};
 use prost::Message;
@@ -37,7 +31,6 @@ use prost_reflect::{DescriptorPool, DynamicMessage};
 use prost_types::FileDescriptorSet;
 
 // Local Imports
-use super::records::Record;
 use crate::{Error, Result};
 
 /* === Constants === */
@@ -54,16 +47,6 @@ pub struct Protobuf {
     pub message: String,
     pub descriptors: Vec<u8>,
     pub payload: Vec<u8>,
-}
-
-/// A Plugin Declaration's Native Graph and Its Frozen Product Decoding Binding.
-/// Samples Use This Graph Directly; They Never Persist a Protobuf Row Copy.
-#[derive(Clone, Debug)]
-pub struct Binding {
-    pub key: SchemaKey,
-    pub graph: Schema,
-    pub message: String,
-    pub descriptors: Vec<u8>,
 }
 
 /* === Enums === */
@@ -109,69 +92,6 @@ impl Protobuf {
         };
         saved.decode(bytes)?;
         Ok(saved)
-    }
-}
-
-impl Binding {
-    pub fn validate(&self, bytes: NonZeroUsize) -> Result<()> {
-        self.graph.prepare(&Default::default()).map_err(invalid)?;
-        let value = Protobuf {
-            message: self.message.clone(),
-            descriptors: self.descriptors.clone(),
-            payload: Vec::new(),
-        };
-        value.decode(bytes)?;
-        Ok(())
-    }
-
-    /// Compose the Product Context With a Plugin's Typed Value Without a Byte Envelope.
-    pub fn record(&self) -> Result<Self> {
-        let mut graph = Schema::from_declaration(Record::DEFINITION, &Default::default()).map_err(invalid)?;
-        let offset = graph.definitions.len();
-        for definition in &self.graph.definitions {
-            let fields = definition
-                .iter()
-                .cloned()
-                .map(|mut field| {
-                    if let Kind::Message { definition } = &mut field.kind {
-                        *definition += offset;
-                    }
-                    field
-                })
-                .collect();
-            graph.definitions.push(fields);
-        }
-        graph
-            .representations
-            .extend(self.graph.representations.iter().map(|(index, representation)| (index + offset, representation.clone())));
-        let tag = graph.definitions[graph.root]
-            .iter()
-            .map(|field| field.tag)
-            .max()
-            .unwrap_or(0)
-            .checked_add(1)
-            .ok_or_else(|| Error::Invalid("Declare Typed Record: Reserve a Value Field Tag".into()))?;
-        graph.definitions[graph.root].push(Field {
-            name: Cow::Borrowed("value"),
-            tag,
-            kind: Kind::Message { definition: self.graph.root + offset },
-            cardinality: Cardinality::Required,
-        });
-        graph.prepare(&Default::default()).map_err(invalid)?;
-        let digest = identity::fingerprint(graph.root().map_err(invalid)?, "postcard.v1").map_err(invalid)?;
-        let id = Identifier::new(format!("dokime.record/{}/{digest}", self.key.id)).map_err(invalid)?;
-        let version = NonZeroU32::new(1).unwrap();
-        let key = SchemaKey {
-            id,
-            version,
-            payload_encoding: PayloadEncoding::PostcardV1,
-        };
-        Ok(Self { key, graph, ..self.clone() })
-    }
-
-    /// Reuse the Library Codec for Typed Record or Sample Columns.
-    pub fn encode_columns(&self, payload: &StructArray, bytes: NonZeroUsize) -> Result<Vec<Vec<u8>>> {
-        harmos_storage::writes::convert::encode_payloads(&self.graph, payload, bytes).map_err(Error::Query)
     }
 }
 

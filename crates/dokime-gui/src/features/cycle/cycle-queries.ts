@@ -26,7 +26,6 @@ import type { PromptRequest } from "@/lib/types";
 import { deliverNativeArtifact } from "@/lib/api/native-delivery";
 import {
   appendNativeCaseAttempt,
-  cancelNativeTestExecution,
   deleteNativeTestCycleCases,
   fetchNativeCycleLabel,
   fetchNativeTestCycleDetail,
@@ -125,7 +124,6 @@ export function createCycleCommands(session: () => ConnectedSession, cycleId: ()
     pauseExecution: createMutation(() => options().pauseExecution, client),
     resumeExecution: createMutation(() => options().resumeExecution, client),
     stopExecution: createMutation(() => options().stopExecution, client),
-    cancelExecution: createMutation(() => options().cancelExecution, client),
     startExecution: createMutation(() => options().startExecution, client),
     newExecution: createMutation(() => options().newExecution, client),
     sealCycle: createMutation(() => options().sealCycle, client),
@@ -188,10 +186,6 @@ function cycleCommandOptions(identity: () => SessionIdentity, queryClient: Query
     },
     stopExecution: {
       mutationFn: (executionId: string) => stopNativeTestExecution(identity(), executionId),
-      onSettled: invalidateAll,
-    },
-    cancelExecution: {
-      mutationFn: (executionId: string) => cancelNativeTestExecution(identity(), executionId),
       onSettled: invalidateAll,
     },
     startExecution: {

@@ -37,6 +37,7 @@ dokime-protocol = { workspace = true }
 dokime-runtime = { workspace = true }
 
 # Git
+harmos-protocol = { workspace = true }
 harmos-runtime = { workspace = true }
 
 # Error Handling
@@ -72,7 +73,7 @@ tokio = { workspace = true, features = ["io-std", "process"] }
 
 # Networking
 reqwest = { workspace = true }
-rustls = { workspace = true, features = ["ring"] }
+rustls = { workspace = true, features = ["aws_lc_rs"] }
 tonic = { workspace = true }
 
 # Storage

@@ -14,7 +14,7 @@
 
 import { cycleState, type CycleState } from "@/features/cycle/cycle-workspace-model";
 import type { PromptRequest } from "@/lib/types";
-import { CyclePhase, CycleStatus } from "@generated/host/model";
+import { CycleStatus } from "@generated/host/model";
 import type { CycleSummary } from "@/lib/api/native-planning-projection";
 import { mapCycleStatus } from "@/lib/api/native-planning-projection";
 
@@ -42,7 +42,7 @@ export type CycleRow = {
   cycleId: string;
   executionCount: number;
   label: string;
-  phase: "Active" | "Sealing" | "SealFailed" | "Sealed" | "Unknown";
+  phase: "Active" | "Sealed";
   status: string;
   statusLabel: string;
   statusTone: "neutral" | "good" | "warn" | "bad";
@@ -74,22 +74,11 @@ export function cycleRows(cycles: CycleSummary[], attentionByCycleId: ReadonlyMa
       sealedCount: sealedCases(cycle),
       executionCount: Number(cycle.executionCount),
       label: cycle.metadata?.label || cycle.cycleId,
-      phase:
-        cycle.phase === CyclePhase.ACTIVE
-          ? "Active"
-          : cycle.phase === CyclePhase.SEALING
-            ? "Sealing"
-            : cycle.phase === CyclePhase.SEAL_FAILED
-              ? "SealFailed"
-              : cycle.phase === CyclePhase.SEALED
-                ? "Sealed"
-                : "Unknown",
+      phase: cycle.sealed ? "Sealed" : "Active",
       status:
-        cycle.status === CycleStatus.BLOCKED
-          ? "Blocked"
-          : mapCycleStatus(cycle.status) === "planned"
-            ? "Ready"
-            : mapCycleStatus(cycle.status).replace(/^./, (letter) => letter.toUpperCase()),
+        mapCycleStatus(cycle.status) === "planned"
+          ? "Ready"
+          : mapCycleStatus(cycle.status).replace(/^./, (letter) => letter.toUpperCase()),
       statusLabel: state.label,
       statusTone: STATE_TONES[state.variant],
       updatedAtIso: isoOrNull(timestampMs(cycle)),
@@ -112,7 +101,7 @@ export function promptCountsByCycle(prompts: readonly PromptRequest[]): Map<stri
 
 /** Group The Backend's Newest-First Cycle List For The Home Screen. */
 export function groupCycleRows(rows: CycleRow[]): CycleGroup[] {
-  const attention = rows.filter((row) => row.attentionCount > 0 || row.status === "Blocked" || row.phase === "SealFailed");
+  const attention = rows.filter((row) => row.attentionCount > 0 || row.status === "Blocked");
   const attentionIds = new Set(attention.map((row) => row.cycleId));
   const active = rows.filter((row) => !attentionIds.has(row.cycleId) && row.phase !== "Sealed");
   const activeIds = new Set(active.map((row) => row.cycleId));
@@ -170,16 +159,7 @@ export function applyFrozenOrder(rows: CycleRow[], frozenIds: readonly string[])
 /* === Private Functions === */
 
 function statePhase(cycle: CycleSummary): Parameters<typeof cycleState>[0] {
-  switch (cycle.phase) {
-    case CyclePhase.SEALING:
-      return "sealing";
-    case CyclePhase.SEAL_FAILED:
-      return "seal_failed";
-    case CyclePhase.SEALED:
-      return "sealed";
-    default:
-      return "active";
-  }
+  return cycle.sealed ? "sealed" : "active";
 }
 
 /**

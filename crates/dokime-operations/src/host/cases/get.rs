@@ -49,15 +49,11 @@ pub async fn handle(context: &Context, request: CasesGetRequest) -> Result<Cases
         let owner = Scope::Case(&request.name).identifier()?;
         let (mut reply, cut) =
             crate::host::views::read(context, owner, &format!("{ID}/{}/{}", request.parent, request.name), request.at.as_ref(), async {
-                let case = crate::host::execution_state::planned(context, &request.parent, &request.name).await?;
-                let summary = crate::host::execution_state::cases(context, &request.parent)
-                    .await?
-                    .into_iter()
-                    .find(|case| case.case_id == request.name);
+                let (case, summary) = crate::host::execution_state::planned(context, &request.parent, &request.name).await?;
                 let parameter_count = crate::host::execution_state::case(case.origin.as_ref().unwrap())?.parameters.len() as u64;
                 Ok(CasesGetResponse {
                     value: Some(CaseDetail {
-                        summary,
+                        summary: Some(summary),
                         parameter_count,
                         generation_index: case.ordinal,
                         observed_cursor: Some(crate::host::execution_state::observed(context)),

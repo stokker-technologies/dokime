@@ -13,13 +13,11 @@
 
 mod catalog;
 mod cycle;
-mod dev;
 mod doctor;
 mod download;
 mod execution;
 mod id_file;
 mod installer;
-mod new;
 mod operation;
 pub(crate) mod pairing;
 mod plan;
@@ -51,12 +49,9 @@ use crate::{Result, settings::Settings};
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
-    New(new::Args),
     Installer(installer::Args),
     /// Run a Dokime Host.
     Server(server::Args),
-    /// Run a Plugin Against a Disposable Development Host.
-    Dev(dev::Args),
 
     /// Bundle, Install and Manage Plugins.
     #[command(subcommand)]
@@ -105,10 +100,8 @@ pub(crate) enum Command {
 impl Command {
     pub fn action(&self) -> &'static str {
         match self {
-            Self::New(_) => "Create Project",
             Self::Installer(_) => "Package Installer",
             Self::Server(_) => "Start Host",
-            Self::Dev(_) => "Develop Plugin",
             Self::Plugin(command) => command.action(),
             Self::Proto(_) => "Export Protocol",
             Self::Catalog(command) => command.action(),
@@ -126,18 +119,18 @@ impl Command {
 /* === Public Functions === */
 
 pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings: Settings) -> Result<()> {
-    if !matches!(
-        command,
-        Command::Installer(_) | Command::New(_) | Command::Dev(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_)
-    ) {
-        settings.pairing = settings.remote.as_deref().map(pairing::File::read).transpose()?;
+    let local = match &command {
+        Command::Installer(_) | Command::Server(_) | Command::Doctor(_) | Command::Proto(_) => true,
+        Command::Plugin(command) => command.local(),
+        _ => false,
+    };
+    if !local {
+        settings.pairing = settings.remote.as_deref().map(pairing::read).transpose()?;
     }
     match command {
-        Command::New(args) => new::run(args, settings).await,
         Command::Installer(args) => installer::run(args).await,
-        Command::Dev(args) => Box::pin(dev::run(args, settings)).await,
         Command::Server(args) => Box::pin(server::run(args, endpoint, settings)).await,
-        Command::Plugin(command) => Box::pin(plugin::run(command, endpoint, settings)).await,
+        Command::Plugin(command) => plugin::run(command, endpoint, settings).await,
         Command::Proto(command) => proto::run(command),
         Command::Catalog(command) => catalog::run(command, endpoint, settings).await,
         Command::Plan(command) => plan::run(command, endpoint, settings).await,

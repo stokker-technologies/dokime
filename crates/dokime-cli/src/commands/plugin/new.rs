@@ -36,6 +36,10 @@ include!(concat!(env!("OUT_DIR"), "/examples.rs"));
 
 const DOKIME_TOOL: &str = "github:stokker-technologies/dokime";
 
+/// The dokime.toml Schema Each Release Attaches, Pinned to the Release That Created the Project.
+const SCHEMA: &str =
+    concat!("https://github.com/stokker-technologies/dokime/releases/download/v", env!("CARGO_PKG_VERSION"), "/dokime.schema.json");
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -109,7 +113,7 @@ pub(crate) async fn run(args: Args, settings: Settings) -> Result<()> {
         let digest = match args.sdk_sha256 {
             Some(digest) => digest,
             None => {
-                let _ = rustls::crypto::ring::default_provider().install_default();
+                let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
                 Client::builder()
                     .timeout(Duration::from_secs(settings.read_timeout_s))
                     .build()?
@@ -345,6 +349,10 @@ fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Optio
 }
 
 fn write_project(directory: &Path, mut outputs: Vec<(String, Vec<u8>)>) -> Result<()> {
+    // Editors That Read Taplo Directives Complete and Check dokime.toml Against This Release's Schema.
+    if let Some((_, bytes)) = outputs.iter_mut().find(|(relative, _)| relative == "dokime.toml") {
+        bytes.splice(0..0, format!("#:schema {SCHEMA}\n").into_bytes());
+    }
     // A Folder That Already Exists Keeps Every File; Only Its mise.toml Gains the Starter's Missing Tools and Tasks.
     let existed = directory.exists();
     let tools = directory.join("mise.toml");
@@ -933,8 +941,8 @@ mod tests {
 
     #[test]
     fn dokime_new_defaults_to_a_python_project_in_the_current_folder() {
-        let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(["dokime", "new"]).unwrap();
-        let Some(crate::commands::Command::New(args)) = cli.command else { panic!("Parse Create Project") };
+        let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(["dokime", "plugin", "new"]).unwrap();
+        let Some(crate::commands::Command::Plugin(super::super::Command::New(args))) = cli.command else { panic!("Parse Create Project") };
         assert_eq!(args.path, std::path::PathBuf::from("."));
         assert!(matches!(args.lang, Language::Python));
     }

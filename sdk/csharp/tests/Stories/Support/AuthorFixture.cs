@@ -36,7 +36,7 @@ public sealed class CaptureSuite : Suite
 public sealed class ConfirmationTestTemplate : TestTemplate, IAsyncDisposable
 {
   private ExamplePlugin? plugin;
-  public static readonly Record<bool> Confirmation = new("Confirmation");
+  public static readonly Record<bool> Confirmation = new(label: "Confirmation");
 
   [Step("Confirm")]
   public async Task Confirm(Context context)

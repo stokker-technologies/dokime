@@ -21,9 +21,6 @@ include!("dokime.host.v1.executions.rs");
 pub mod files {
 include!("dokime.host.v1.files.rs");
 }
-pub mod media {
-include!("dokime.host.v1.media.rs");
-}
 pub mod plots {
 include!("dokime.host.v1.plots.rs");
 }

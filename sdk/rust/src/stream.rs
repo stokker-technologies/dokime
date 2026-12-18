@@ -337,7 +337,7 @@ mod tests {
 
     use super::{Observer, Sampling, WindowObserver};
     use crate::operations;
-    use crate::plugin::{PluginStream, Window};
+    use crate::plugin::Window;
     use crate::templates::{Context, Step, Template, TemplateStream};
     use crate::testing::Harness;
     use crate::{Plugin, Result, Suite, card, data_expression, documents};
@@ -419,21 +419,21 @@ mod tests {
             let unused = ::harmos::plugin::Collection::operation(async |_, _| panic!("An Unobserved Collection Must Stay Idle"))
                 .stream(::harmos::plugin::Stream::<Reading>::new("observer.unused"))
                 .every(prost_types::Duration { seconds: 0, nanos: 1_000_000 });
+            let observer =
+                if windowed { TemplateStream::window_observer::<SharedWindow>() } else { TemplateStream::observer::<SharedReading>() };
             let template = Template {
                 id: "sample".into(),
-                streams: vec![TemplateStream::observer::<SharedReading>()],
+                streams: vec![observer],
                 steps: vec![Step {
                     id: "sample".into(),
                     ..Step::new("Sample", async |context: &Context| context.sleep(Duration::from_millis(3)).await)
                 }],
                 ..Template::of::<()>()
             };
-            let observer =
-                if windowed { PluginStream::window_observer::<SharedWindow>() } else { PluginStream::observer::<SharedReading>() };
             let plugin = Plugin {
                 id: "observer".into(),
                 state: crate::plugin::State::new(State { value: 23 }),
-                streams: vec![unused.into(), observer],
+                streams: vec![unused.into()],
                 suites: vec![Suite {
                     id: "observer.capture".into(),
                     templates: vec![template],
@@ -473,9 +473,9 @@ mod tests {
             documents: vec![document.into()],
             ..Template::of::<()>()
         };
+        // The Template's Own Declaration Registers the Observer; the Plugin Need Not Repeat It.
         let declarations = Plugin {
             id: "probe".into(),
-            streams: vec![PluginStream::observer::<HTTPProbeObserver>()],
             suites: vec![Suite {
                 id: "probe.probe".into(),
                 templates: vec![template],
@@ -492,22 +492,6 @@ mod tests {
         };
         let Some(data_expression::Kind::Stream(reference)) = &plot.traces[0].y.as_ref().unwrap().kind else { panic!("Stream Field") };
         assert_eq!(reference.identifier, "probe.http_probe_observer");
-        // Python Refuses a Template Selecting an Observer Its Plugin Does Not Declare.
-        let unregistered = Template {
-            id: "probe".into(),
-            streams: vec![TemplateStream::observer::<HTTPProbeObserver>()],
-            ..Template::of::<()>()
-        };
-        let plugin = Plugin {
-            id: "probe".into(),
-            suites: vec![Suite {
-                id: "probe.probe".into(),
-                templates: vec![unregistered],
-                ..Suite::of::<()>()
-            }],
-            ..Plugin::of::<()>("1.0.0")
-        };
-        assert!(plugin.declarations().is_err());
         Ok(())
     }
 

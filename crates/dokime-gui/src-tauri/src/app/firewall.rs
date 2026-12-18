@@ -92,10 +92,6 @@ pub async fn desktop_firewall(
     run(app, action, port, address.map(|address| address.ip().to_string()).unwrap_or_default()).await
 }
 
-pub async fn remove(app: AppHandle) -> Result<FirewallStatus, String> {
-    run(app, "Remove", 0, String::new()).await
-}
-
 /* === Private Functions === */
 
 async fn run(app: AppHandle, action: &'static str, port: u16, bind_address: String) -> Result<FirewallStatus, String> {

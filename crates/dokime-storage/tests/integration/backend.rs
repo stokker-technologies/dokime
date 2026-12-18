@@ -704,10 +704,8 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     storage.flush().await?;
     let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let deleted_chunks = {
-        let mut query = connection.prepare(
-            "SELECT first FROM arrow_chunks c WHERE EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream
-             WHERE s.scope=?1 AND r.first<=c.last AND r.last>=c.first)",
-        )?;
+        let mut query =
+            connection.prepare("SELECT first FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1")?;
         query.query_map([scope.as_str()], |row| row.get::<_, i64>(0))?.collect::<result::Result<Vec<_>, _>>()?
     };
     let proof = ScopeFixture {
@@ -811,6 +809,14 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let chunks: i64 = connection.query_row("SELECT count(*) FROM storage_file_chunks WHERE id='scoped-file'", [], |row| row.get(0))?;
     assert_eq!(chunks, 0);
+    // Reclaim Returns Free Pages to the Disk Once They Pass a Quarter of the Database.
+    let (vacuum, free, pages): (i64, i64, i64) = connection.query_row(
+        "SELECT auto_vacuum,freelist_count,page_count FROM pragma_auto_vacuum(),pragma_freelist_count(),pragma_page_count()",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(vacuum, 2);
+    assert!(free * 4 <= pages);
     assert!(!deleted_chunks.is_empty());
     for first in deleted_chunks {
         let kept: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM arrow_chunks WHERE first=?1)", [first], |row| row.get(0))?;
@@ -833,6 +839,16 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let reader = storage.open_retained_snapshot(&retained_samples).await?;
     let independent_samples = reader.retain(None).await?;
     drop(reader);
+    let index = IndexDefinition {
+        name: Identifier::new("sample-values")?,
+        version: 1,
+        source: ColumnSource {
+            kind: ColumnKind::Stream,
+            schema: sample_columns.schema.clone(),
+        },
+        columns: vec!["payload.value".into()],
+    };
+    storage.set_index_definition(&index, None, false, limits(), &Cancellation::default()).await?;
     let delete_samples = MutationId {
         window: storage.mutation_window()?.id,
         key: Identifier::new("delete-columnar-scope")?,
@@ -944,6 +960,16 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
         |row| row.get(0),
     )?;
     assert_eq!(sample_ranges, 0);
+    // Reclaimed Samples Take Their Index Entries With Them.
+    let (entries, orphans): (i64, i64) = connection.query_row(
+        "SELECT count(*),count(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM storage_rows r WHERE r.position=i.position)
+         AND NOT EXISTS(SELECT 1 FROM storage_sample_ranges r WHERE r.first<=i.position AND i.position<=r.last))
+         FROM storage_index_entries i",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    assert!(entries > 0);
+    assert_eq!(orphans, 0);
     let (backends, _lease) = Backend::open_with_execution(&store, catalog.clone(), Execution::default())?;
     let storage = StorageManager::with_catalog(catalog.clone(), backends, settings)?;
     storage
@@ -1316,7 +1342,7 @@ async fn sample_page_progress() -> StoryResult {
 
 #[tokio::test]
 async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResult {
-    // Two Appends to One Stream Scope Share One Arrow File; the Database Holds Only Their Index.
+    // Two Appends to One Stream Scope Share One Arrow File and Grow One Chunk; the Database Holds Only Its Index.
     let root = tempfile::tempdir()?;
     let store = Store::open(root.path())?;
     let (backends, lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
@@ -1346,7 +1372,7 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
         connection.query_row("SELECT (SELECT COUNT(*) FROM arrow_chunks),(SELECT end FROM storage_stream_files)", [], |row| {
             Ok((row.get(0)?, row.get(1)?))
         })?;
-    assert_eq!(chunks, 2);
+    assert_eq!(chunks, 1);
     assert_eq!(fs::metadata(&files[0])?.len(), end as u64);
 
     // Bytes a Crash Left After the Committed End Are Dropped Before the Next Append.
@@ -1370,6 +1396,48 @@ async fn stream_chunks_append_to_one_file_and_survive_a_torn_tail() -> StoryResu
     let end: i64 = connection.query_row("SELECT end FROM storage_stream_files", [], |row| row.get(0))?;
     assert_eq!(fs::metadata(&files[0])?.len(), end as u64);
     assert_eq!(streams()?, files);
+    backend.delete_snapshot(&snapshot).await?;
+    backend.delete_session().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn interleaved_scopes_page_every_sample_once() -> StoryResult {
+    // Two Scopes Append in Turns, So Each Scope's Growing Chunk Spans the Other's Positions.
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path())?;
+    let (backends, _lease) = Backend::open_with_execution(&store, ObjectCatalog::new(), Execution::default())?;
+    let backend = &backends.primary;
+    backend.create_session().await?;
+    let schema = schema(backend.get_history())?;
+    backend.append_schemas(StorageBatch::new(vec![schema.clone()]).into()).await?;
+    let mut expected = Vec::new();
+    let mut at = None;
+    for (turn, scope) in ["a", "b", "a", "b", "a"].into_iter().enumerate() {
+        let part = rows(&schema, 2 + 4 * turn as u64, 4, scope)?;
+        at = Some(backend.append_samples(StorageBatch::new(part.clone())).await?);
+        expected.extend(part);
+    }
+    let snapshot = backend.create_snapshot(&at.unwrap()).await?;
+
+    // An Unscoped Read Pages Through Both Scopes in Position Order Without Losing or Repeating a Sample.
+    let selection = StreamSelection {
+        scope: None,
+        ..selection(&schema.key, "a")?
+    };
+    let mut page = ScanPage {
+        after: 0,
+        rows: NonZeroUsize::new(3).unwrap(),
+        bytes: NonZeroUsize::new(1 << 20).unwrap(),
+    };
+    let mut read = Vec::new();
+    loop {
+        let next = backend.list_samples(&snapshot, &selection, page).await?;
+        let Some(last) = next.last() else { break };
+        page.after = last.record.position.sequence;
+        read.extend(next);
+    }
+    assert_eq!(read, expected);
     backend.delete_snapshot(&snapshot).await?;
     backend.delete_session().await?;
     Ok(())

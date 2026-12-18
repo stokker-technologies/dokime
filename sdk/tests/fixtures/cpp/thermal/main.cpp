@@ -25,6 +25,8 @@
 
 using dokime::Plugin;
 using dokime::authoring::Number;
+using dokime::operations::OperationPolicy;
+using dokime::operations::RetryPolicy;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Observer;
@@ -93,21 +95,25 @@ public:
     return columns;
   }
   static Template definition() {
-    auto value = Template::from<ThermalTestTemplate>("Thermal Cycle", "cycle");
-    value.parameters = {Number{.id = "limit", .label = "Limit", .default_value = 85}};
-    value.steps.push_back(Step::method<&ThermalTestTemplate::ramp>("Ramp to Target", "ramp", 2));
-    value.steps.push_back(Step::method<&ThermalTestTemplate::hold>("Hold", "hold"));
-    value.criteria.push_back(Criterion::method<&ThermalTestTemplate::within_limit>("Temperature Within Limit", "within_limit"));
-    Duration interval;
-    interval.set_seconds(1);
-    value.streams.emplace_back(Observer<Temperature>::method<&ThermalTestTemplate::sample_temperature>(temperature_stream, interval));
-
+    const OperationPolicy retried{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}};
+    auto ramp_step =
+        Step::method<&ThermalTestTemplate::ramp>("Ramp to Target", {.identifier = "ramp", .policy = retried, .replay_safe = true});
+    auto hold_step = Step::method<&ThermalTestTemplate::hold>("Hold", {.identifier = "hold"});
+    auto limit_check = Criterion::method<&ThermalTestTemplate::within_limit>("Temperature Within Limit", {.identifier = "within_limit"});
+    Duration second;
+    second.set_seconds(1);
+    auto temperature_observer = Observer<Temperature>::method<&ThermalTestTemplate::sample_temperature>(temperature_stream, second);
     // A 1 kHz Stream Answers Each Host Window at Once.
-    interval.set_seconds(0);
-    interval.set_nanos(1000000);
-    value.streams.emplace_back(
-        WindowObserver<Counter, CounterColumns>::method<&ThermalTestTemplate::sample_counter>(counter_stream, interval));
-    return value;
+    Duration millisecond;
+    millisecond.set_nanos(1000000);
+    auto counter_observer =
+        WindowObserver<Counter, CounterColumns>::method<&ThermalTestTemplate::sample_counter>(counter_stream, millisecond);
+    return Template::from<ThermalTestTemplate>("Thermal Cycle",
+                                               {.identifier = "cycle",
+                                                .parameters = {Number{.id = "limit", .label = "Limit", .default_value = 85}},
+                                                .steps = {ramp_step, hold_step},
+                                                .criteria = {limit_check},
+                                                .streams = {temperature_observer, counter_observer}});
   }
 
 private:

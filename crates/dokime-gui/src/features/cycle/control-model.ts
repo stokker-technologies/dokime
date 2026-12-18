@@ -41,7 +41,7 @@ import { executionStatusLabel, isTerminalExecutionStatus, isUnstartedExecution }
 /* === Types === */
 
 /** One lifecycle action of the execution's Control card, in card order. */
-export type ExecutionAction = "Start" | "Cancel" | "Pause" | "Resume" | "Stop" | "New Execution";
+export type ExecutionAction = "Start" | "Pause" | "Resume" | "Stop" | "New Execution";
 
 export type ExecutionPhase = "unstarted" | "queued" | "running" | "waiting" | "paused" | "stopping" | "finalizing" | "sealed";
 
@@ -75,11 +75,11 @@ export type ExecutionControlInput = {
 /** The cycle's Control card. */
 export type CycleControlState = {
   line: string;
-  /** Seal Cycle while the cycle is Active, Retry Seal and Archive once its seal failed, nothing once it seals. */
+  /** Seal Cycle while the cycle is Active, nothing once it seals. */
   actions: CycleAction[];
 };
 
-export type CycleAction = "Seal Cycle" | "Retry Seal" | "Archive";
+export type CycleAction = "Seal Cycle";
 
 export type CycleControlInput = {
   phase: TestCycle["phase"];
@@ -105,10 +105,7 @@ export function progressCount({ completed, phase, total }: { completed: number; 
 export function executionControlState(input: ExecutionControlInput): ExecutionControlState {
   const { controls, progress, status } = input;
   if (isUnstartedExecution(status)) {
-    const actions: ExecutionAction[] = [
-      ...(controls?.canStart ? ["Start" as const] : []),
-      ...(controls?.canCancel ? ["Cancel" as const] : []),
-    ];
+    const actions: ExecutionAction[] = controls?.canStart ? ["Start"] : [];
     if (status === "created") {
       return { actions, detail: null, line: "Queued · waits for the execution lane", phase: "queued" };
     }
@@ -171,16 +168,9 @@ export function executionControlState(input: ExecutionControlInput): ExecutionCo
 
 /**
  * The cycle's card: the member running now, or that none is, and Seal Cycle
- * while Active. A failed seal offers Retry Seal and Archive; its evidence
- * stays saved either way, and the card states the cause beneath.
+ * while Active.
  */
 export function cycleControlState({ phase, running }: CycleControlInput): CycleControlState {
-  if (phase === "sealing") {
-    return { actions: [], line: "Sealing · saving evidence" };
-  }
-  if (phase === "seal_failed") {
-    return { actions: ["Retry Seal", "Archive"], line: "Seal failed · evidence kept" };
-  }
   if (phase === "sealed") {
     return { actions: [], line: "Sealed · evidence saved" };
   }

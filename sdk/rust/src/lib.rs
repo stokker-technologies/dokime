@@ -12,6 +12,8 @@
 /* === Modules === */
 
 #[rustfmt::skip]
+// The Native Policies Below Shadow the Wire Policies This Generated List Names.
+#[allow(unused_imports)]
 mod exports;
 mod wire {
     pub(crate) use dokime_protocol::{host, model, plugin};
@@ -54,18 +56,19 @@ pub use ::harmos::{Error, Result};
 pub use client::{
     Attribution, Case, Client, ConnectionSettings, Cycle, Execution, Outcome, Progress, ProgressStream, connect, connect_with,
 };
-pub use client::{RegisteredPlugin, ResultStatus};
+pub use client::{PAIRING_BYTES, Pairing, RegisteredPlugin, ResultStatus};
 use context::Context;
 pub use data::FromValue;
 pub use dokime_derive::{Message, Parameters, Record, Row};
 pub use dokime_protocol::documents;
 pub use dokime_protocol::parameters;
 pub use exports::*;
+pub use operations::{OperationPolicy, RetryPolicy, Setting, SettingKind, SettingType};
 pub use payload::Payload;
 
 pub use plugin::Plugin;
 use record::Record;
-use stream::{Sampling, Stream};
+use stream::Stream;
 pub use suite::Suite;
 
 /* === Imports === */

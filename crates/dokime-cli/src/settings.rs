@@ -26,7 +26,6 @@ use std::{
 
 // Third Party Imports
 use serde::Deserialize;
-use tonic::Request;
 use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
@@ -59,7 +58,7 @@ pub(crate) struct Settings {
     pub remote: Option<PathBuf>,
 
     #[serde(skip)]
-    pub pairing: Option<pairing::File>,
+    pub pairing: Option<dokime::Pairing>,
     pub storage: Option<PathBuf>,
     pub telemetry_rows: NonZeroUsize,
     pub telemetry_interval_ms: u64,
@@ -216,21 +215,16 @@ impl Settings {
             input_bytes: self.message_bytes,
         }
     }
-    pub fn request<T>(&self, value: T) -> Request<T> {
-        let mut request = Request::new(value);
-        if let Some(pairing) = &self.pairing {
-            request.metadata_mut().insert("authorization", pairing.authorization().expect("Validated Pairing Key"));
-        }
-        request
-    }
     pub async fn sdk(&self, endpoint: Option<String>) -> Result<Client> {
         let channel = self.channel(endpoint).await?;
         Ok(Client::from_channel(channel, self.client())?)
     }
     pub fn context(&self) -> Result<CallOptions> {
         let mut context = CallOptions::default();
-        if let Some(pairing) = &self.pairing {
-            context.metadata.insert("authorization", pairing.authorization()?);
+        if let Some(pairing) = &self.pairing
+            && let Some(authorization) = pairing.authorization().map_err(|error| Error::Invalid(error.to_string()))?
+        {
+            context.metadata.insert("authorization", authorization);
         }
         Ok(context)
     }
@@ -247,7 +241,7 @@ impl Settings {
     }
     pub async fn channel(&self, endpoint: Option<String>) -> Result<Channel> {
         if let Some(pairing) = &self.pairing {
-            return pairing.channel(self).await;
+            return pairing::channel(pairing, self).await;
         }
         let endpoint = endpoint
             .ok_or_else(|| Error::Invalid("Supply --remote FILE, Set DOKIME_REMOTE, or Supply --endpoint http://HOST:PORT".into()))?;

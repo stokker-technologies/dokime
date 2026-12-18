@@ -117,7 +117,6 @@ public:
     auto *value = response->mutable_cycle();
     value->set_cycle_id("cycle");
     *value->mutable_metadata() = request->metadata();
-    value->set_phase(dokime::host::v1::CYCLE_PHASE_ACTIVE);
     return Status::OK;
   }
   Status List(ServerContext *, const dokime::host::v1::CyclesListRequest *request,
@@ -130,8 +129,11 @@ public:
     response->set_next_page_token(first || repeat ? "next" : "");
     return Status::OK;
   }
-  Status Seal(ServerContext *, const dokime::host::v1::CyclesSealRequest *, dokime::host::v1::CyclesSealResponse *response) override {
+  Status Seal(ServerContext *, const dokime::host::v1::CyclesSealRequest *request,
+              dokime::host::v1::CyclesSealResponse *response) override {
     response->set_seal("retained-seal");
+    response->mutable_cycle()->set_cycle_id(request->name());
+    response->mutable_cycle()->set_sealed(true);
     return Status::OK;
   }
 };
@@ -139,7 +141,6 @@ class ExecutionsService final : public dokime::host::v1::Executions::Service {
 public:
   std::atomic<int> starts = 0;
   std::atomic<int> stops = 0;
-  std::atomic<int> cancels = 0;
   bool wrong_case = false;
   bool refuse_start = false;
   dokime::host::v1::ExecutionDetail value;
@@ -173,12 +174,6 @@ public:
   Status Stop(ServerContext *, const dokime::host::v1::ExecutionsStopRequest *,
               dokime::host::v1::ExecutionsStopResponse *response) override {
     ++stops;
-    *response->mutable_execution() = value;
-    return Status::OK;
-  }
-  Status Cancel(ServerContext *, const dokime::host::v1::ExecutionsCancelRequest *,
-                dokime::host::v1::ExecutionsCancelResponse *response) override {
-    ++cancels;
     *response->mutable_execution() = value;
     return Status::OK;
   }
@@ -457,13 +452,10 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   watch.close();
   REQUIRE(host.executions.starts == 1);
   REQUIRE(host.executions.stops == 0);
-  REQUIRE(host.executions.cancels == 0);
   execution.stop();
-  execution.cancel();
   REQUIRE(host.executions.stops == 1);
-  REQUIRE(host.executions.cancels == 1);
   cycle.seal();
-  REQUIRE(cycle.phase() == "Sealed");
+  REQUIRE(cycle.sealed());
   client.close();
   client.close();
   REQUIRE_THROWS_AS(execution.refresh(), OperationError);

@@ -63,7 +63,8 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                 // Generate the SDK's Starter and Start the New Host
                 let directory = super::credentials::tempdir()?;
                 let project = directory.path().join(language);
-                super::run(&["new", project.to_str().unwrap(), "--lang", language, "--from", super::root().to_str().unwrap()]).await?;
+                super::run(&["plugin", "new", project.to_str().unwrap(), "--lang", language, "--from", super::root().to_str().unwrap()])
+                    .await?;
                 // Select the Development Input
                 let input = if language == "rust" {
                     let executable = super::fixtures().join(format!("rust{}", EXE_SUFFIX));
@@ -83,7 +84,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                 let credentials = super::credentials::CredentialStore::start(directory.path()).await?;
                 let mut host = super::command()
                     .envs(credentials.environment.iter().cloned())
-                    .args(["dev", "--no-desktop", "--plugin"])
+                    .args(["plugin", "dev", "--no-desktop"])
                     .arg(input)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
@@ -257,12 +258,11 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", appended, "--json"]).await?)?;
                     assert_eq!(completed["execution"]["outcome"]["evaluated"]["status"], "RESULT_STATUS_PASSED");
 
-                    // Stop the Other Execution at Its Prompt Boundary
+                    // Stop the Other Execution While Its Prompt Waits; Stop Settles the Question
                     let stopped = &manual_executions.executions[0].summary.as_ref().unwrap().execution_id;
                     super::run(&["--endpoint", &endpoint, "execution", "start", stopped]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "prompt", "next", stopped, "--json"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "stop", stopped]).await?;
-                    super::run(&["--endpoint", &endpoint, "execution", "prompt", "answer", stopped, "--action", "0", "--accepted"]).await?;
                     super::run(&["--endpoint", &endpoint, "execution", "wait", stopped]).await?;
                     let stopped_detail: Value =
                         serde_json::from_str(&super::run(&["--endpoint", &endpoint, "execution", "show", stopped, "--json"]).await?)?;

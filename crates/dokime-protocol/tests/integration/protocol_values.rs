@@ -7,7 +7,7 @@
  * ***
  */
 
-// Verify Checked-In Wire Bindings.
+// Verify Protocol Values and Their Wire Forms.
 
 /* === Modules === */
 
@@ -16,15 +16,11 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::{BTreeMap, BTreeSet};
-use std::error::Error;
-use std::fs;
-use std::path::Path;
+use std::collections::BTreeMap;
 
 // Third Party Imports
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue, plugin_placement};
 use harmos_protocol::model::{Callers, Declarations, OperationContract, OperationPolicy, Visibility};
-use harmos_protocol::plugin::InstanceGetResponse;
 use harmos_protocol::schema::method_callers;
 use heck::AsSnakeCase;
 use prost::Message;
@@ -43,7 +39,6 @@ use dokime_protocol::model::{
     Reduction, Step, TestCase, Value, XyInterval, card, data_expression, origin, value,
 };
 use dokime_protocol::plugin::{StepsExecuteRequest, StepsExecuteResponse};
-use dokime_protocol_generator::protocol;
 
 /* === Constants === */
 
@@ -100,66 +95,6 @@ fn plot_kind_validation_rejects_retired_and_undeclared_values() {
         assert_eq!(PlotKind::parse_name(kind.as_str_name()), Ok(kind));
         assert_eq!(PlotKind::from_declared_number(kind as i32), Ok(kind));
     }
-}
-
-#[test]
-fn generated_code_matches_proto() -> Result<(), Box<dyn Error>> {
-    // Regenerate Into Disposable Output.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output_root = root.join("target/generated/rust/dokime-protocol");
-    fs::create_dir_all(&output_root)?;
-    let output = tempfile::tempdir_in(output_root)?;
-    protocol::generate(&root, output.path())?;
-
-    // Match the Vendored Contract to Its Published Type Owner.
-    let published = InstanceGetResponse::default().descriptor().parent_file();
-    let vendored = dokime_protocol::descriptor_pool().get_file_by_name(published.name()).expect("vendored Harmos source");
-    let mut published = published.file_descriptor_proto().clone();
-    let mut vendored = vendored.file_descriptor_proto().clone();
-    published.source_code_info = None;
-    vendored.source_code_info = None;
-    assert_eq!(vendored, published);
-
-    // Compare the Complete Package Inventory, Including Retired Outputs.
-    let expected = fs::read_dir(output.path())?
-        .map(|entry| entry.map(|entry| entry.file_name()))
-        .collect::<Result<BTreeSet<_>, _>>()?
-        .into_iter()
-        .filter(|name| {
-            name.to_str().is_some_and(|name| {
-                name.ends_with(".rs") && !matches!(name, "reflection.rs" | "sources.rs") && !name.starts_with("harmos.")
-            })
-        })
-        .collect::<BTreeSet<_>>();
-    let existing = fs::read_dir(root.join("crates/dokime-protocol/src/generated"))?
-        .map(|entry| entry.map(|entry| entry.file_name()))
-        .collect::<Result<BTreeSet<_>, _>>()?;
-    assert_eq!(existing, expected, "Regenerate Protocol: Run mise run generate -- --protocol");
-
-    // Compare Protocol Outputs, Retaining Evidence on Failure.
-    for entry in fs::read_dir(output.path())? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name = name.to_str().ok_or("Generated Filename Is Not UTF-8")?;
-        if name.starts_with("harmos.") {
-            continue;
-        }
-        let destination = match name {
-            "descriptors.bin" | "reflection.rs" | "sources.rs" => Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(name),
-            _ => Path::new(env!("CARGO_MANIFEST_DIR")).join("src/generated").join(name),
-        };
-        let actual = fs::read(entry.path())?;
-        let expected = fs::read(&destination)?;
-        if actual != expected {
-            let output = output.keep();
-            panic!(
-                "generated Rust differs from {}; run mise run generate -- --protocol; evidence: {}",
-                destination.display(),
-                output.display()
-            );
-        }
-    }
-    Ok(())
 }
 
 #[test]

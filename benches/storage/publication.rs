@@ -263,11 +263,6 @@ pub fn serve() -> Result<()> {
     };
     Plugin {
         id: "storage.benchmark".into(),
-        streams: vec![
-            PluginStream::observer::<ReadingsObserver>(),
-            PluginStream::observer::<PulseObserver>(),
-            PluginStream::observer::<SpectrumObserver>(),
-        ],
         suites: vec![Suite {
             id: "storage.benchmark".into(),
             label: "Storage Benchmark".into(),

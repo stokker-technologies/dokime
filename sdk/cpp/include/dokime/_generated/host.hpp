@@ -236,8 +236,8 @@ struct HostSecretsResource {
   ::dokime::SecretsGetResponse get(const std::string &name, HostSecretsGetOptions options = {});
   ::dokime::SecretsSetResponse set(const std::string &name, const ::dokime::SecretWritable &value, const std::string &expected_revision,
                                    HostSecretsSetOptions options = {});
-  ::dokime::SecretsDeleteResponse delete_(const std::vector<std::string> &names, const std::string &expected_revision,
-                                          HostSecretsDeleteOptions options = {});
+  ::harmos::Receipt delete_(const std::vector<std::string> &names, const std::string &expected_revision,
+                            HostSecretsDeleteOptions options = {});
 };
 struct HostPromptsResource {
   Context context;
@@ -304,7 +304,7 @@ struct HostFilesCapturesResource {
                        HostFilesCapturesStreamOptions options = {});
   std::uint64_t mirror(const ::harmos::Source &source, const std::string &output, const std::uint32_t &interval_ms,
                        HostFilesCapturesMirrorOptions options = {});
-  ::dokime::plugin::host::files::CapturesStopResponse stop(const std::uint64_t &capture_id, HostFilesCapturesStopOptions options = {});
+  ::dokime::plugin::CapturesStopResponse stop(const std::uint64_t &capture_id, HostFilesCapturesStopOptions options = {});
 };
 struct HostFilesResource {
   Context context;

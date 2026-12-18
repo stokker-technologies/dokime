@@ -14,7 +14,8 @@ SDK dependencies stop at protocol. The host owns execution sequencing and cleanu
 
 The [Rust SDK](../../../docs/sdks/rust.md), [Python SDK](../../../sdk/python/README.md),
 [C# SDK](../../../docs/sdks/csharp.md) and [C++ SDK](../../../docs/sdks/cpp.md) own
-language examples. Generate projects with `dokime new <path> --lang <language>`.
+language examples. Generate projects with `dokime plugin new <path> --lang <language>`
+and run `dokime plugin check` (each starter's `mise run check`) before bundling.
 Use explicit invocation scope and operation visibility, pure materialization,
 execution-local resources and required cleanup. Query and document values retain
 protocol values; supported variants are documented in the execution-host guide.

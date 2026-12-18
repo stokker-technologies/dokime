@@ -54,7 +54,6 @@ use dokime_client_internal::ExecutionCommandPhase;
 use dokime_client_internal::ExecutionMode;
 use dokime_client_internal::ExecutionParameterSet;
 use dokime_client_internal::ExecutionState;
-use dokime_client_internal::ExecutionsCancelOptions;
 use dokime_client_internal::ExecutionsCommandsCreateOptions;
 use dokime_client_internal::ExecutionsCommandsGetOptions;
 use dokime_client_internal::ExecutionsCreateOptions;
@@ -62,9 +61,9 @@ use dokime_client_internal::ExecutionsGetOptions;
 use dokime_client_internal::ExecutionsProgressWatchOptions;
 use dokime_client_internal::ExecutionsSetOptions;
 use dokime_client_internal::ExecutionsStartOptions;
+use dokime_client_internal::ExecutionsStopOptions;
 use dokime_client_internal::RegisteredSelection;
 use dokime_client_internal::SelectionPlan;
-use dokime_client_internal::{ArchiveScope, CycleFilter, CyclePhase, CycleSelection};
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::executions::CommandsCreateRequest;
 use dokime_runtime::{PluginProcess, services};
@@ -553,7 +552,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
                 .unwrap()
                 .controls
                 .unwrap()
-                .can_cancel
+                .running
         );
         Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
             .executions
@@ -654,13 +653,6 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
                 },
             )
             .await?;
-        let mut completion = cycles.watch(CycleSelection { cycle_ids: vec![cycle.cycle_id.clone()], ..Default::default() }, CycleFilter { archive: Some(ArchiveScope::All as i32), ..Default::default() }, Default::default()).await?;
-        while let Some(frame) = completion.next().await? {
-            assert!(frame.resync_required.is_none());
-            let cycle = &frame.cycles[0];
-            assert_ne!(cycle.phase, CyclePhase::SealFailed as i32);
-            if cycle.sealed { break; }
-        }
         let sealed = cycles.get_with(cycle.cycle_id.clone(), CyclesGetOptions { at: None, ..Default::default() }).await?.cycle.unwrap();
         assert!(sealed.sealed && sealed.archived);
 
@@ -705,9 +697,9 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
         Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
             .executions
             .clone()
-            .cancel_with(
+            .stop_with(
                 run.clone(),
-                ExecutionsCancelOptions {
+                ExecutionsStopOptions {
                     request_id: Some(Uuid::now_v7().to_string()),
                     ..Default::default()
                 },
@@ -715,7 +707,7 @@ fn client_controls_execution_lifecycle() -> Result<(), Box<dyn Error>> {
             .await?;
         while watch.next().await?.is_some() {}
         assert!(
-            matches!(Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?.executions.clone().get(run).await?.execution.unwrap().outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Cancelled as i32)
+            matches!(Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?.executions.clone().get(run).await?.execution.unwrap().outcome.unwrap().attribution, Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::Stopped as i32)
         );
         drop(runtime);
         process.close().await?;
@@ -946,7 +938,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                         break;
                     }
                 }
-                client.executions.cancel(first.execution_id).await?;
+                client.executions.stop(first.execution_id).await?;
                 while progress.next().await?.is_some() {}
 
                 // The Visible Case Is Runnable Again in the Same Cycle After Interruption.
@@ -971,7 +963,7 @@ fn cycle_origins_remain_registered_for_another_execution() -> Result<(), Box<dyn
                             break;
                         }
                     }
-                    client.executions.cancel(next).await?;
+                    client.executions.stop(next).await?;
                     while progress.next().await?.is_some() {}
                 }
 

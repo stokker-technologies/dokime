@@ -16,7 +16,7 @@ import type { QueryClient } from "@tanstack/svelte-query";
 /* === Local Imports === */
 
 import type { ConnectedSession } from "@/app/native-session/session";
-import { invalidateRuntimeDocuments, invalidateRuntimeProjectionQueries } from "@/features/cycle/server-state";
+import { invalidateRuntimeProjectionQueries } from "@/features/cycle/server-state";
 import { workflowQueryKeys } from "@/features/cycle/workflow-query-keys";
 import { cyclesHomeQueryKeys } from "@/features/cycles-home/cycles-query-options";
 import { exploreQueryKeys } from "@/features/explore/explore-queries";
@@ -24,18 +24,10 @@ import type { RuntimeStateFrame } from "@/lib/api/native-observation";
 import { openNativeRuntimeStream } from "@/lib/api/native-observation";
 import { isClientCancellation, isHostReopen } from "@/lib/rpc/errors";
 import { type BackendOperationsPatch, hubStore } from "@/stores/hub-store";
-import {
-  createEvidenceRefresh,
-  createRuntimeProjectionRefreshCoordinator,
-  runtimeStateOf,
-  settledOf,
-  type RuntimeProjectionRefreshCoordinator,
-} from "./runtime-refresh";
+import { createRuntimeProjectionRefreshCoordinator, runtimeStateOf, type RuntimeProjectionRefreshCoordinator } from "./runtime-refresh";
 
 /* === Constants === */
 
-/** The Most Often a Running Cycle Re-Reads Its Open Documents. */
-const GUI_DOCUMENT_REFRESH_MS = 5_000;
 const GUI_RECONNECT_MS = 1_000;
 const EMPTY_OPERATIONS: NonNullable<BackendOperationsPatch["operations"]> = [];
 
@@ -52,19 +44,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
   let active = true;
   let stream: Awaited<ReturnType<typeof openNativeRuntimeStream>> | undefined;
   let retry: number | undefined;
-  const documentRefresh = createEvidenceRefresh(() => {
-    invalidateRuntimeDocuments(queryClient).catch((error: unknown) => {
-      if (!active || !session.identity.isCurrent()) {
-        return;
-      }
-      toast.error(failureOf(error, "Runtime Stream Failed"), { context: "background" });
-      setHubState({ error: failureOf(error, "Runtime Stream Failed").message });
-    });
-  }, GUI_DOCUMENT_REFRESH_MS);
-  /* A cycle that settles or seals re-reads its documents at once: live growth
-     is throttled, but the settled evidence must not wait behind it. */
-  let observedSettled: string | null = null;
-  let settled = false;
   const refreshCoordinator = createRuntimeProjectionRefreshCoordinator(async () => {
     await Promise.all([
       invalidateRuntimeProjectionQueries(queryClient),
@@ -75,10 +54,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
       // An Open History Page Follows Executions as They Start and Seal; Closed Ones Only Go Stale.
       queryClient.invalidateQueries({ queryKey: exploreQueryKeys.all }, { cancelRefetch: false }),
     ]);
-    if (settled) {
-      settled = false;
-      documentRefresh.now();
-    }
   });
 
   const connect = async () => {
@@ -98,12 +73,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
       for await (const frame of stream) {
         if (!active) {
           break;
-        }
-        documentRefresh.observe(frame);
-        const current = settledOf(frame);
-        if (current !== null && current !== observedSettled) {
-          settled ||= observedSettled !== null;
-          observedSettled = current;
         }
         observed = handleRuntimeFrame(
           frame,
@@ -143,7 +112,6 @@ export function observeRuntime(session: ConnectedSession): () => void {
       window.clearTimeout(retry);
     }
     refreshCoordinator.dispose();
-    documentRefresh.dispose();
     void stream?.cancel();
   };
 }

@@ -27,7 +27,7 @@ use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Setting, SettingKind};
 use dokime::{Severity, value};
 
 /* === Constants === */
@@ -185,15 +185,14 @@ fn main() -> Result<()> {
     };
     let ramp = Step {
         id: "ramp".into(),
-        policy: OperationPolicy {
+        policy: Some(OperationPolicy {
             retries: Some(RetryPolicy {
                 total_attempts: 3,
-                initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
-                maximum: None,
-                deterministic_jitter: false,
+                initial: Duration::from_millis(100),
+                ..Default::default()
             }),
             ..Default::default()
-        },
+        }),
         replay_safe: true,
         ..Step::new("Ramp to Target", ramp)
     };
@@ -213,11 +212,13 @@ fn main() -> Result<()> {
             ..Criterion::new("Temperature Within Limit", within_limit)
         }],
         cleanup: Some(Handler::new(cleanup)),
-        streams: vec![TemplateStream::observer::<TemperatureObserver>(), TemplateStream::observer::<CounterObserver>()],
+        streams: vec![TemplateStream::observer::<TemperatureObserver>(), TemplateStream::window_observer::<CounterObserver>()],
         documents: vec![report.into()],
         ..Template::of::<CycleTestTemplate>()
     };
-    let channels: Vec<String> = (0..128).map(|index| format!("thermal.channel_{index:03}")).collect();
+    let channels = (0..128).map(|index| {
+        TemplateStream::window_observer_as(format!("channel_{index:03}"), format!("Channel {index:03}"), CounterObserver::default)
+    });
     let load = Template {
         label: "Thermal Load".into(),
         parameters: TemplateParameters::of(LoadParameters { burst: false }),
@@ -231,24 +232,20 @@ fn main() -> Result<()> {
             case.streams.retain(|stream| stream.ends_with(".burst") == burst);
             Ok(case)
         })),
-        streams: channels.iter().map(TemplateStream::external).chain([TemplateStream::observer::<Burst>()]).collect(),
+        streams: channels.chain([TemplateStream::window_observer::<Burst>()]).collect(),
         ..Template::of::<LoadTestTemplate>()
     };
-    let observers = [PluginStream::observer::<TemperatureObserver>(), PluginStream::window_observer::<CounterObserver>()];
-    let channel_observers = channels
-        .iter()
-        .enumerate()
-        .map(|(index, channel)| PluginStream::window_observer_as(channel, format!("Channel {index:03}"), CounterObserver::default));
-    let load_interval = SettingDeclaration {
-        minimum: None,
-        maximum: None,
+    let load_interval = Setting {
         name: "load_interval".into(),
         title: "Load Interval".into(),
         description: String::new(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 0, nanos: 1_000_000 })),
-        }),
-        ..Default::default()
+        kind: SettingKind::Duration {
+            default: Duration::from_millis(1),
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "thermal.thermal".into(),
@@ -256,7 +253,6 @@ fn main() -> Result<()> {
         ..Suite::of::<ThermalSuite>()
     };
     let plugin = Plugin {
-        streams: observers.into_iter().chain(channel_observers).chain([PluginStream::window_observer::<Burst>()]).collect(),
         records: vec![Record::<Door>::new("door", "Door Check").into()],
         operations: vec![Operation::new("thermal.echo", Visibility::Public, echo)],
         settings: vec![load_interval],
@@ -301,8 +297,12 @@ fn counter(window: &Window) -> Result<CounterColumns> {
 }
 
 async fn within_limit(ctx: &Context) -> Result<bool> {
-    let stats =
-        ctx.statistics("temperature", "celsius", "hold").await?.ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
+    let stats = ctx
+        .statistics("temperature", "celsius")
+        .step(hold)
+        .read()
+        .await?
+        .ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
     let closed = ctx.records(&Record::<Door>::new("door", "Door Check")).step(hold).last_or_none().await?.is_some_and(|door| door.closed);
     Ok(stats.count > 0
         && matches!(stats.max.as_ref().and_then(|value| value.kind.as_ref()), Some(value::Kind::Number(value)) if *value <= ctx.get::<Bench>()?.limit)

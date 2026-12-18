@@ -22,7 +22,6 @@ use harmos_protocol::model::Failure;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{self, Instant};
 use tokio_stream::wrappers::ReceiverStream;
-use tonic::Status;
 
 // Local Imports
 use crate::Result;
@@ -45,8 +44,6 @@ pub(crate) enum Wakes {
     Runtime,
     /// Lifecycle Changes and Committed Evidence.
     Evidence,
-    /// Lifecycle Changes, Committed Evidence and Saved Samples.
-    Samples,
 }
 
 /* === Traits === */
@@ -80,7 +77,6 @@ pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> R
         let mut storage = match F::WAKES {
             Wakes::Runtime => None,
             Wakes::Evidence => Some(context.host.store().subscribe_evidence()),
-            Wakes::Samples => Some(context.host.store().subscribe()),
         };
         let mut runtime = context.host.changes();
         let first = followed.read(context).await?;
@@ -134,7 +130,7 @@ pub(crate) async fn follow<F: Followed>(context: &Context, mut followed: F) -> R
                 }
             };
             if time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(Status::deadline_exceeded(format!("{}: Reopen After Its Deadline", F::ID))));
+                let _ = sender.try_send(Err(crate::host::reopen(F::ID)));
             }
         });
         Ok(ReceiverStream::new(output))

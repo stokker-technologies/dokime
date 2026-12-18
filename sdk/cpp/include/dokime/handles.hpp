@@ -114,7 +114,7 @@ class Cycle {
 public:
   const std::string &identifier() const;
   const std::string &label() const;
-  std::string phase() const;
+  bool sealed() const;
   Execution execution(const Case &test_case, std::optional<std::string> request_id = {});
   Cycle &refresh();
   void seal(std::optional<std::string> request_id = {});
@@ -150,7 +150,6 @@ public:
   ProgressStream watch();
   ProgressStream run(std::optional<std::string> request_id = {});
   void stop(std::optional<std::string> request_id = {});
-  void cancel(std::optional<std::string> request_id = {});
   Outcome seal(std::optional<std::string> request_id = {});
   std::vector<std::uint8_t> evidence();
   Note note(const std::string &text, std::optional<std::string> request_id = {});

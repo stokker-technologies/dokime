@@ -18,17 +18,15 @@
 // Standard Library Imports
 use std::{
     collections::HashSet,
-    sync::{Mutex, Weak},
+    sync::{Arc, Mutex, Weak},
 };
 
 // Third Party Imports
-use harmos_operations::clock::WindDown;
-use harmos_runtime::{operations::OperationHost, plugin::grpc::ScopedBinding};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 // Local Imports
-use crate::{Error, Result, execution_manager::ExecutionManager, host::lock};
+use crate::{Error, Result, execution_manager::ExecutionManager, host::lock, streams::ExecutionTime};
 use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandAction, ExecutionCommandPhase, ExecutionCommandReceipt};
 use dokime_protocol::model::{TestCase, origin};
 
@@ -51,7 +49,8 @@ struct State {
     completed: HashSet<usize>,
     invoked: HashSet<usize>,
     command: Option<ExecutionCommandReceipt>,
-    wind_down: Vec<WindDown>,
+    /// The Run's Clock, Held While Paused; Attached Once the Run Opens It.
+    time: Option<Arc<ExecutionTime>>,
 }
 #[derive(Default)]
 pub(crate) struct RunControl {
@@ -66,41 +65,36 @@ pub(crate) struct RunControl {
 /* === Implementations === */
 
 impl RunControl {
-    pub(crate) fn bind(&self, binding: &ScopedBinding) -> Result<()> {
+    /// Attach the Run's Clock, Holding It at Once If the Run Was Paused Before It Started.
+    pub(crate) fn attach(&self, time: Arc<ExecutionTime>) -> Result<()> {
         let mut state = lock(&self.state)?;
-        if state.stopping {
-            binding.request_wind_down();
-        }
-        let wind_down = OperationHost::context(binding.operations()).get::<WindDown>().expect("bound scope wind-down").clone();
-        state.wind_down.push(wind_down);
+        time.pause.set_paused(state.paused && !state.stopping);
+        state.time = Some(time);
         Ok(())
     }
-    pub(crate) fn stop_requested(&self) -> Result<bool> {
-        Ok(lock(&self.state)?.stopping)
+    pub(crate) fn is_paused(&self) -> Result<bool> {
+        let state = lock(&self.state)?;
+        Ok(state.paused && !state.stopping)
     }
-    /// Resolve Once the Operator Has Asked the Run to Stop.
-    pub(crate) async fn stopped(&self) -> Result<()> {
+    /// Resolve With the Paused State Once It Differs From `current`.
+    pub(crate) async fn pause_changed(&self, current: bool) -> Result<bool> {
         loop {
             let changed = self.changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
-            if self.stop_requested()? {
-                return Ok(());
+            let paused = self.is_paused()?;
+            if paused != current {
+                return Ok(paused);
             }
             changed.await;
         }
     }
+    pub(crate) fn stop_requested(&self) -> Result<bool> {
+        Ok(lock(&self.state)?.stopping)
+    }
     pub(crate) fn is_running(&self) -> Result<bool> {
         let state = lock(&self.state)?;
         Ok(!state.phase.is_empty() && state.phase != "queued")
-    }
-    pub(crate) fn cancel(&self, cancellation: &CancellationToken) -> Result<()> {
-        let state = lock(&self.state)?;
-        if state.phase.is_empty() || state.phase == "queued" {
-            return Err(Error::Invalid("Cancel Execution: Wait Until the Queued Execution Is Running".into()));
-        }
-        cancellation.cancel();
-        Ok(())
     }
     pub(crate) fn interactive() -> Self {
         Self {
@@ -211,11 +205,12 @@ impl ExecutionManager {
                 dokime_protocol::host::ExecutionMode::Automatic
             } as i32,
             can_start: capabilities.start,
-            can_cancel: capabilities.cancel,
+            running: capabilities.running,
             can_inspect: capabilities.inspect,
             can_export: capabilities.export,
         })
     }
+    /// Pause or Resume a Run: Its Clock Stands Still While Paused, So Sleeps, Timeouts and Sample Windows Hold.
     pub fn pause_execution(&self, execution: &str, paused: bool) -> Result<()> {
         let active = lock(&self.inner.active)?;
         let active = active.get(execution).ok_or_else(|| Error::Invalid("Pause or Resume Execution: Select an Active Run".into()))?;
@@ -224,18 +219,25 @@ impl ExecutionManager {
             return Err(Error::Invalid("Pause or Resume Execution: Wait for the Stopping Run".into()));
         }
         state.paused = paused;
+        if let Some(time) = &state.time {
+            time.pause.set_paused(paused);
+        }
         active.control.changed.notify_waiters();
         self.signal_change();
         Ok(())
     }
+    /// Stop a Run Where It Is: Its Clock Ends, the Current Step Is Cancelled, and Only Its Cleanup Still Runs.
     pub fn stop_execution(&self, execution: &str) -> Result<()> {
         let active = lock(&self.inner.active)?;
         let active = active.get(execution).ok_or_else(|| Error::Invalid("Stop Execution: Select an Active Run".into()))?;
         let mut state = lock(&active.control.state)?;
         state.stopping = true;
-        for wind_down in &state.wind_down {
-            wind_down.request();
+        state.paused = false;
+        // Cleanup Runs on the Same Clock, So a Stopped Run's Clock Moves Again.
+        if let Some(time) = &state.time {
+            time.pause.set_paused(false);
         }
+        active.cancellation.cancel();
         active.control.changed.notify_waiters();
         self.signal_change();
         Ok(())

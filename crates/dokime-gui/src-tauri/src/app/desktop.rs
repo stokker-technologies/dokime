@@ -289,9 +289,7 @@ pub async fn desktop_pairing_create(
     let Some((path, overwrite)) = selected else { return Ok(None) };
     state.with_current(&status.generation, || ())?;
     let client = lease.client();
-    let mut created = create_remote_access(&client, label, enable).await?;
-    let bytes = serde_json::to_vec_pretty(&created).map(zeroize::Zeroizing::new);
-    zeroize::Zeroize::zeroize(&mut created.access_key);
+    let bytes = create_remote_access(&client, label).await?.to_bytes();
     let session = state.inner().clone();
     let generation = status.generation;
     let destination = path.clone();
@@ -316,7 +314,7 @@ pub async fn desktop_pairing_create(
         .await
         .map_err(|_| "Pairing file writer failed".to_owned())
         .and_then(|result| result),
-        Err(_) => Err("Pairing file could not be encoded".into()),
+        Err(error) => Err(error.to_string()),
     };
     if let Err(message) = saved {
         return Err(local(message).into());
@@ -325,54 +323,12 @@ pub async fn desktop_pairing_create(
 }
 
 pub async fn create_remote_access(
-    client: &crate::connection::host::Session, label: String, enable: bool,
+    client: &crate::connection::host::Session, label: String,
 ) -> Result<crate::connection::host::Pairing, crate::Error> {
-    use dokime_client_internal::{AccessListenerSetOptions, AccessPairingsCreateOptions, pairing_endpoints};
-    let refused = |message: String| crate::connection::ConnectionError::Registry { message, cause: None };
-    let current = client
-        .execute(
-            "Access.Listener.Get",
-            client.client().access.listener.get_with(AccessListenerGetOptions { context: client.call_options()? }),
-        )
-        .await?;
-    let mut value = current.value.ok_or_else(|| refused("Listener settings unavailable".into()))?;
-    let mut bound = current.bound_endpoint;
-    if enable {
-        value.enabled = true;
-        bound = client
-            .execute(
-                "Access.Listener.Set",
-                client.client().access.listener.set_with(
-                    value.clone(),
-                    current.revision,
-                    AccessListenerSetOptions { context: client.call_options()? },
-                ),
-            )
-            .await?
-            .bound_endpoint;
-    }
-    let endpoints = pairing_endpoints(&bound, &value.certificate_names).map_err(refused)?;
-    let created = client
-        .execute(
-            "Access.Pairings.Create",
-            client.client().access.pairings.create_with(label.clone(), AccessPairingsCreateOptions { context: client.call_options()? }),
-        )
-        .await?;
-    Ok(crate::connection::host::Pairing {
-        version: 1,
-        backend_identifier: client
-            .identity()
-            .status
-            .as_ref()
-            .and_then(|status| status.identity.as_ref())
-            .expect("ready host")
-            .host_id
-            .clone(),
-        label,
-        endpoints,
-        certificate_pem: created.pinned_certificate_pem,
-        access_key: created.credential,
-    })
+    let context = client.call_options()?;
+    let (pairing, _) =
+        client.execute("Access.Pairings.Create", dokime_client_internal::create_pairing(client.client(), &context, label)).await?;
+    Ok(pairing)
 }
 
 pub async fn desktop_save_document(

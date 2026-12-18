@@ -8,6 +8,7 @@ pub use crate::wire::host::evidence::TraceabilitySetResponse;
 pub use crate::wire::host::executions::ProgressSetResponse;
 pub use crate::wire::host::files::CapturesCopyResponse;
 pub use crate::wire::host::files::CapturesMirrorResponse;
+pub use crate::wire::host::files::CapturesStopResponse;
 pub use crate::wire::host::files::CapturesStreamResponse;
 pub use crate::wire::host::files::FollowedChunk;
 pub use crate::wire::host::files::FollowsCloseResponse;
@@ -35,10 +36,3 @@ pub use harmos_protocol::host::TimeSleepResponse;
 pub use harmos_protocol::host::plugins::SettingsListResponse;
 pub use harmos_protocol::host::plugins::StateGetResponse;
 pub use harmos_protocol::host::plugins::StatePutResponse;
-pub mod dokime {
-    pub mod host {
-        pub mod files {
-            pub use crate::wire::host::files::CapturesStopResponse;
-        }
-    }
-}

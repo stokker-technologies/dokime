@@ -87,6 +87,10 @@ def export(root: Path, profile: str) -> Path:
         f"bin/dokime-gui{suffix}": build / "bin" / f"dokime-gui{suffix}",
         **bundles,
     }
+    if suffix == ".exe":
+        # Group Policy and Intune Templates for the Settings an Organization Enforces.
+        source["policy/Dokime.admx"] = root / "assets/policy/Dokime.admx"
+        source["policy/en-US/Dokime.adml"] = root / "assets/policy/en-US/Dokime.adml"
     organization = root / "assets/organization"
     for path in organization.rglob("*"):
         if path.is_symlink() or path.is_junction():

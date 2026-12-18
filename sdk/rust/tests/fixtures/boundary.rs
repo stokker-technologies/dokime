@@ -25,7 +25,7 @@ use std::time::Duration;
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Setting, SettingKind};
 
 /* === Constants === */
 
@@ -189,7 +189,7 @@ fn main() -> Result<()> {
                 context.sleep(Duration::from_millis(context.parameters::<CaptureRows>()?.rows)).await
             })
         }],
-        streams: vec![TemplateStream::observer::<GrantedWindow<false>>(), TemplateStream::observer::<GrantedWindow<true>>()],
+        streams: vec![TemplateStream::window_observer::<GrantedWindow<false>>(), TemplateStream::window_observer::<GrantedWindow<true>>()],
         ..Template::of::<()>()
     };
     // The Step's 10 s Sleep Cuts the Hour-Long Overflow Window, While the Real-Clock Connection Demand Never Reaches Its End.
@@ -200,7 +200,7 @@ fn main() -> Result<()> {
             id: "capture".into(),
             ..Step::new("Capture", async |context: &Context| context.sleep(Duration::from_secs(10)).await)
         }],
-        streams: vec![TemplateStream::observer::<OverflowWindow>()],
+        streams: vec![TemplateStream::window_observer::<OverflowWindow>()],
         ..Template::of::<()>()
     };
     // The Lag Observer's Wait Advances a Controlled Clock While the Window Stays Unanswered, So the Stream Falls Behind
@@ -223,17 +223,20 @@ fn main() -> Result<()> {
                 Ok(())
             })
         }],
-        streams: vec![TemplateStream::observer::<LagWindow>()],
+        streams: vec![TemplateStream::window_observer::<LagWindow>()],
         ..Template::of::<()>()
     };
-    let window = |name: &str, title: &str, description: &str, seconds, nanos| SettingDeclaration {
+    let window = |name: &str, title: &str, description: &str, default| Setting {
         name: name.into(),
         title: title.into(),
         description: description.into(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds, nanos })),
-        }),
-        ..Default::default()
+        kind: SettingKind::Duration {
+            default,
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "execution.execution".into(),
@@ -243,16 +246,9 @@ fn main() -> Result<()> {
     };
     Plugin {
         id: "execution".into(),
-        streams: vec![
-            PluginStream::observer::<Boundary>(),
-            PluginStream::window_observer::<GrantedWindow<false>>(),
-            PluginStream::window_observer::<GrantedWindow<true>>(),
-            PluginStream::window_observer::<OverflowWindow>(),
-            PluginStream::window_observer::<LagWindow>(),
-        ],
         settings: vec![
-            window("overflow_window", "Overflow Window", "Sampling time one window of the overflow stream covers", 3600, 0),
-            window("sample_window", "Sample Window", "Sampling time one window of the setting stream covers", 0, 10_000_000),
+            window("overflow_window", "Overflow Window", "Sampling time one window of the overflow stream covers", Duration::from_secs(3600)),
+            window("sample_window", "Sample Window", "Sampling time one window of the setting stream covers", Duration::from_millis(10)),
         ],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")

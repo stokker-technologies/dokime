@@ -14,7 +14,6 @@
 import unittest
 from fractions import Fraction
 from hashlib import sha256
-from typing import ClassVar
 
 # Third Party Imports
 from google.protobuf.descriptor_pb2 import FileDescriptorSet
@@ -252,15 +251,15 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
             streams = (CaptureTestTemplateVoltage,)
             records = (flag,)
             report = Document("Report")
-            documents: ClassVar[list[Document]] = [report]
+            documents = [report]
 
         class CaptureSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [CaptureTestTemplate]
+            templates = [CaptureTestTemplate]
 
         class CapturePlugin(Plugin):
             observers = (CaptureTestTemplateVoltage,)
             version = "1.0.0"
-            suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
+            suites = [CaptureSuite]
             records = (flag,)
 
         owner = CapturePlugin()

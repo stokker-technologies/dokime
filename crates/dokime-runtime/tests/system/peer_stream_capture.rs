@@ -255,20 +255,20 @@ fn peer_stream_rows_decode_after_seal_and_bindings_release_after_cancellation() 
             servers.push((stop, task));
         }
 
-        // Complete and Cancel Runs; Every Peer Demand Must End Before the Run Seals.
+        // Complete and Stop Runs; Every Peer Demand Must End Before the Run Seals.
         for cancelled in [false, true] {
             let origin = host.materialize(&entries[0], "capture_fixture.capture.check", Default::default()).await?;
             let cycle = host.start_cycle(vec![origin]).await?;
             sampled.notified().await;
             entered.notified().await;
             if cancelled {
-                host.cancel(&cycle.executions[0])?;
+                host.stop_execution(&cycle.executions[0])?;
             } else {
                 proceed.notify_one();
             }
             let result = cycle.wait().await?;
             let snapshot = &result.executions[0];
-            assert_eq!(snapshot.execution.termination, if cancelled { Termination::Cancelled } else { Termination::Completed } as i32);
+            assert_eq!(snapshot.execution.termination, if cancelled { Termination::Stopped } else { Termination::Completed } as i32);
             assert_eq!(opened.load(Ordering::SeqCst), closed.load(Ordering::SeqCst));
             assert_eq!(snapshot.samples.len(), 1);
             let frozen = harmos_protocol::model::Declarations::decode(snapshot.execution.catalog.as_slice())?;

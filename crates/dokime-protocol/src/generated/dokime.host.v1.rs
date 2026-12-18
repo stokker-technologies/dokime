@@ -156,6 +156,7 @@ pub mod aggregates_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -273,6 +274,7 @@ pub mod aggregates_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with AggregatesServer.
@@ -610,8 +612,8 @@ pub struct CycleOrder {
 pub struct CycleSelection {
     #[prost(string, repeated, tag = "1")]
     pub cycle_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(enumeration = "CyclePhase", repeated, tag = "2")]
-    pub phases: ::prost::alloc::vec::Vec<i32>,
+    #[prost(bool, optional, tag = "2")]
+    pub sealed: ::core::option::Option<bool>,
     #[prost(message, optional, tag = "3")]
     pub created_at: ::core::option::Option<super::super::model::v1::Window>,
     #[prost(enumeration = "ArchiveScope", optional, tag = "4")]
@@ -648,8 +650,6 @@ pub struct CycleSummary {
     pub cycle_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
-    #[prost(enumeration = "CyclePhase", tag = "3")]
-    pub phase: i32,
     #[prost(enumeration = "CycleStatus", tag = "4")]
     pub status: i32,
     #[prost(uint64, tag = "5")]
@@ -676,14 +676,8 @@ pub struct CycleSummary {
     pub running_count: u64,
     #[prost(uint64, tag = "16")]
     pub queued_count: u64,
-    #[prost(string, optional, tag = "17")]
-    pub seal_failure: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "18")]
     pub rerun_of: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "19")]
-    pub report_file: ::core::option::Option<::harmos_protocol::model::FileReference>,
-    #[prost(message, optional, tag = "20")]
-    pub evidence_file: ::core::option::Option<::harmos_protocol::model::FileReference>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -772,52 +766,13 @@ impl ArchiveScope {
 #[allow(clippy::all)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
-pub enum CyclePhase {
-    Unspecified = 0,
-    Active = 1,
-    Sealing = 2,
-    Sealed = 3,
-    SealFailed = 4,
-}
-impl CyclePhase {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "CYCLE_PHASE_UNSPECIFIED",
-            Self::Active => "CYCLE_PHASE_ACTIVE",
-            Self::Sealing => "CYCLE_PHASE_SEALING",
-            Self::Sealed => "CYCLE_PHASE_SEALED",
-            Self::SealFailed => "CYCLE_PHASE_SEAL_FAILED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "CYCLE_PHASE_UNSPECIFIED" => Some(Self::Unspecified),
-            "CYCLE_PHASE_ACTIVE" => Some(Self::Active),
-            "CYCLE_PHASE_SEALING" => Some(Self::Sealing),
-            "CYCLE_PHASE_SEALED" => Some(Self::Sealed),
-            "CYCLE_PHASE_SEAL_FAILED" => Some(Self::SealFailed),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
 pub enum CycleStatus {
     Unspecified = 0,
     Ready = 1,
     Running = 2,
     Paused = 3,
-    Stopping = 4,
     Completed = 5,
     Failed = 6,
-    Blocked = 7,
-    Stopped = 8,
 }
 impl CycleStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -830,11 +785,8 @@ impl CycleStatus {
             Self::Ready => "CYCLE_STATUS_READY",
             Self::Running => "CYCLE_STATUS_RUNNING",
             Self::Paused => "CYCLE_STATUS_PAUSED",
-            Self::Stopping => "CYCLE_STATUS_STOPPING",
             Self::Completed => "CYCLE_STATUS_COMPLETED",
             Self::Failed => "CYCLE_STATUS_FAILED",
-            Self::Blocked => "CYCLE_STATUS_BLOCKED",
-            Self::Stopped => "CYCLE_STATUS_STOPPED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -844,11 +796,8 @@ impl CycleStatus {
             "CYCLE_STATUS_READY" => Some(Self::Ready),
             "CYCLE_STATUS_RUNNING" => Some(Self::Running),
             "CYCLE_STATUS_PAUSED" => Some(Self::Paused),
-            "CYCLE_STATUS_STOPPING" => Some(Self::Stopping),
             "CYCLE_STATUS_COMPLETED" => Some(Self::Completed),
             "CYCLE_STATUS_FAILED" => Some(Self::Failed),
-            "CYCLE_STATUS_BLOCKED" => Some(Self::Blocked),
-            "CYCLE_STATUS_STOPPED" => Some(Self::Stopped),
             _ => None,
         }
     }
@@ -900,6 +849,7 @@ pub mod cycles_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1135,6 +1085,7 @@ pub mod cycles_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with CyclesServer.
@@ -1671,6 +1622,7 @@ pub mod backend_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1812,6 +1764,7 @@ pub mod backend_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with BackendServer.
@@ -2648,6 +2601,7 @@ pub mod record_schemas_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -2789,6 +2743,7 @@ pub mod record_schemas_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with RecordSchemasServer.
@@ -3173,22 +3128,6 @@ pub struct ExecutionsStopResponse {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ExecutionsCancelRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub request_id: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ExecutionsCancelResponse {
-    #[prost(message, optional, tag = "1")]
-    pub execution: ::core::option::Option<ExecutionDetail>,
-    #[prost(message, optional, tag = "2")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ExecutionsSealRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
@@ -3321,7 +3260,7 @@ pub struct ExecutionControls {
     #[prost(bool, tag = "8")]
     pub can_start: bool,
     #[prost(bool, tag = "10")]
-    pub can_cancel: bool,
+    pub running: bool,
     #[prost(bool, tag = "11")]
     pub can_inspect: bool,
     #[prost(bool, tag = "12")]
@@ -3915,6 +3854,7 @@ pub mod executions_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -4166,30 +4106,6 @@ pub mod executions_client {
                 .insert(GrpcMethod::new("dokime.host.v1.Executions", "Stop"));
             self.inner.unary(req, path, codec).await
         }
-        pub async fn cancel(
-            &mut self,
-            request: impl tonic::IntoRequest<super::ExecutionsCancelRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ExecutionsCancelResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/dokime.host.v1.Executions/Cancel",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.host.v1.Executions", "Cancel"));
-            self.inner.unary(req, path, codec).await
-        }
         pub async fn seal(
             &mut self,
             request: impl tonic::IntoRequest<super::ExecutionsSealRequest>,
@@ -4320,6 +4236,7 @@ pub mod executions_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ExecutionsServer.
@@ -4375,13 +4292,6 @@ pub mod executions_server {
             request: tonic::Request<super::ExecutionsStopRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ExecutionsStopResponse>,
-            tonic::Status,
-        >;
-        async fn cancel(
-            &self,
-            request: tonic::Request<super::ExecutionsCancelRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ExecutionsCancelResponse>,
             tonic::Status,
         >;
         async fn seal(
@@ -4798,51 +4708,6 @@ pub mod executions_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = StopSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/dokime.host.v1.Executions/Cancel" => {
-                    #[allow(non_camel_case_types)]
-                    struct CancelSvc<T: Executions>(pub Arc<T>);
-                    impl<
-                        T: Executions,
-                    > tonic::server::UnaryService<super::ExecutionsCancelRequest>
-                    for CancelSvc<T> {
-                        type Response = super::ExecutionsCancelResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::ExecutionsCancelRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as Executions>::cancel(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = CancelSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(
@@ -5440,6 +5305,7 @@ pub mod cases_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -5673,6 +5539,7 @@ pub mod cases_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with CasesServer.
@@ -7053,6 +6920,7 @@ pub mod documents_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -7218,6 +7086,7 @@ pub mod documents_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with DocumentsServer.
@@ -7614,6 +7483,7 @@ pub mod evidence_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -7755,6 +7625,7 @@ pub mod evidence_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with EvidenceServer.
@@ -8092,6 +7963,7 @@ pub mod files_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -8277,6 +8149,7 @@ pub mod files_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with FilesServer.
@@ -8613,6 +8486,7 @@ pub mod invocations_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -8732,6 +8606,7 @@ pub mod invocations_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with InvocationsServer.
@@ -8917,6 +8792,7 @@ pub mod operations_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -9062,6 +8938,7 @@ pub mod operations_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with OperationsServer.
@@ -9318,6 +9195,7 @@ pub mod plugins_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -9613,6 +9491,7 @@ pub mod plugins_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with PluginsServer.
@@ -10223,6 +10102,7 @@ pub mod prompt_definitions_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -10364,6 +10244,7 @@ pub mod prompt_definitions_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with PromptDefinitionsServer.
@@ -10783,6 +10664,7 @@ pub mod prompts_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -10972,6 +10854,7 @@ pub mod prompts_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with PromptsServer.
@@ -11350,6 +11233,7 @@ pub mod suites_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -11490,6 +11374,7 @@ pub mod suites_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SuitesServer.
@@ -11915,6 +11800,7 @@ pub mod reports_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -12080,6 +11966,7 @@ pub mod reports_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ReportsServer.
@@ -12451,8 +12338,6 @@ pub struct SecretsDeleteRequest {
 pub struct SecretsDeleteResponse {
     #[prost(message, optional, tag = "1")]
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-    #[prost(bool, tag = "2")]
-    pub cleanup_pending: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -12541,8 +12426,6 @@ pub struct SecretSnapshot {
     pub generation: u64,
     #[prost(message, repeated, tag = "4")]
     pub entries: ::prost::alloc::vec::Vec<SecretSummary>,
-    #[prost(bool, tag = "5")]
-    pub cleanup_pending: bool,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -12598,6 +12481,7 @@ pub mod secrets_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -12859,6 +12743,7 @@ pub mod secrets_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SecretsServer.
@@ -13418,8 +13303,6 @@ pub struct ApplicationSettings {
     pub client: ::core::option::Option<ClientPreferences>,
     #[prost(message, optional, tag = "4")]
     pub telemetry: ::core::option::Option<TelemetryPreferences>,
-    #[prost(message, optional, tag = "5")]
-    pub listener: ::core::option::Option<RemoteListenerSettings>,
     #[prost(message, optional, tag = "7")]
     pub sync: ::core::option::Option<SyncSettings>,
     #[prost(message, optional, tag = "8")]
@@ -13534,20 +13417,6 @@ pub struct ManualRefresh {}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OnDemandRefresh {}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RemoteListenerSettings {
-    #[prost(bool, tag = "1")]
-    pub enabled: bool,
-    #[prost(string, tag = "2")]
-    pub address: ::prost::alloc::string::String,
-    #[prost(bool, tag = "3")]
-    pub tls_enabled: bool,
-    #[prost(bool, tag = "4")]
-    pub authentication_enabled: bool,
-    #[prost(string, repeated, tag = "5")]
-    pub certificate_names: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-}
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReportDefaults {
@@ -13827,6 +13696,7 @@ pub mod settings_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -13992,6 +13862,7 @@ pub mod settings_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SettingsServer.
@@ -14306,6 +14177,7 @@ pub mod status_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -14446,6 +14318,7 @@ pub mod status_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with StatusServer.
@@ -14726,6 +14599,7 @@ pub mod stream_schemas_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -14867,6 +14741,7 @@ pub mod stream_schemas_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
+        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with StreamSchemasServer.

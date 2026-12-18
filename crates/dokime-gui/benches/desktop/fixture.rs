@@ -71,7 +71,7 @@ use dokime_sdk::{Result, prelude::*};
 
 use dokime_sdk::{
     AxisScale, Card, ContourRender, Document, EvidenceScope, GridAxisEntry, GridChart, Metadata, Plot, PlotKind, PlotStyle, Reduction,
-    SettingDeclaration, SettingValue, card, setting_value,
+    Setting, SettingKind, card,
 };
 
 /* === Constants === */
@@ -403,20 +403,17 @@ pub fn serve() -> Result<()> {
         documents: vec![document(30), document(100)],
         ..Template::of::<()>()
     };
-    let interval = SettingDeclaration {
-        minimum: None,
-        maximum: None,
-        choices: Vec::new(),
-        required: false,
+    let interval = Setting {
         name: "sample_interval".into(),
         title: "Sample Interval".into(),
         description: "Canonical sample cadence for the three-day history".into(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration {
-                seconds: sample_ns() / 1_000_000_000,
-                nanos: (sample_ns() % 1_000_000_000) as i32,
-            })),
-        }),
+        kind: SettingKind::Duration {
+            default: Duration::from_nanos(sample_ns() as u64),
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "desktop.benchmark.pipeline".into(),
@@ -426,7 +423,6 @@ pub fn serve() -> Result<()> {
     };
     Plugin {
         id: "desktop.benchmark".into(),
-        streams: vec![PluginStream::observer::<SamplesObserver>()],
         settings: vec![interval],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")

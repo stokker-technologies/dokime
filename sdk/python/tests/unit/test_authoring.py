@@ -14,10 +14,8 @@
 # Standard Library Imports
 import json
 import unittest
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import ClassVar
 from unittest.mock import Mock, patch
 
 # Third Party Imports
@@ -88,12 +86,12 @@ class ConfirmationTestTemplate(TestTemplate):
 
 
 class CaptureSuite(Suite):
-    templates: ClassVar[list[type[TestTemplate]]] = [ConfirmationTestTemplate]
+    templates = [ConfirmationTestTemplate]
 
 
 class ExamplePlugin(Plugin):
     version = "0.1.5"
-    suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
+    suites = [CaptureSuite]
     records = (CONFIRMATION,)
 
 
@@ -186,9 +184,9 @@ class AuthoringStory(unittest.TestCase):
             identifier = "example"
             version = "1.0.0"
             suites = (LayoutSuite,)
-            records = (reading,)
             operations = (measure, read)
-            observers = (TrackingTestTemplateStatus, QualifiedPluginSystem)
+            # The Template Declares Its Record and Observer; the Plugin Lists Only the Observer No Template Uses.
+            observers = (QualifiedPluginSystem,)
 
         plugin = QualifiedPlugin()
         template = plugin._suites[0].templates[0]
@@ -217,8 +215,8 @@ class AuthoringStory(unittest.TestCase):
 
         class LanePlugin(Plugin):
             version = "1.0.0"
-            lanes: ClassVar[list[Lane]] = [instrument]
-            operations: ClassVar[list[Callable[..., object]]] = [measure]
+            lanes = [instrument]
+            operations = [measure]
 
         declarations = LanePlugin().declarations()
         self.assertEqual(len(declarations.lanes), 1)
@@ -229,7 +227,7 @@ class AuthoringStory(unittest.TestCase):
 
         class MissingLanePlugin(Plugin):
             version = "1.0.0"
-            operations: ClassVar[list[Callable[..., object]]] = [measure]
+            operations = [measure]
 
         self.assertRaises(ValueError, MissingLanePlugin)
 
@@ -275,10 +273,10 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(CONFIRMATION.identifier, "confirmation")
 
         class OtherSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ConfirmationTestTemplate]
+            templates = [ConfirmationTestTemplate]
 
         class OtherPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [OtherSuite]
+            suites = [OtherSuite]
             records = (CONFIRMATION,)
 
         other = OtherPlugin()._suites[0].templates[0]
@@ -297,10 +295,10 @@ class AuthoringStory(unittest.TestCase):
                 pass
 
         class HTTPAccuracySuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ReadHTTPVoltageTestTemplate]
+            templates = [ReadHTTPVoltageTestTemplate]
 
         class HTTPPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [HTTPAccuracySuite]
+            suites = [HTTPAccuracySuite]
             records = (reading,)
 
         plugin = HTTPPlugin()
@@ -320,7 +318,7 @@ class AuthoringStory(unittest.TestCase):
             self.assertRaises(ValueError, plugin)
 
         class DuplicatePlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [CaptureSuite, CaptureSuite]
+            suites = [CaptureSuite, CaptureSuite]
             records = (CONFIRMATION, CONFIRMATION)
 
         self.assertRaises(ValueError, DuplicatePlugin)
@@ -356,10 +354,10 @@ class AuthoringStory(unittest.TestCase):
                     case.step("Read", self.read, identifier=f"read_{channel}", channel=channel)
 
         class ChannelsSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ChannelsTestTemplate]
+            templates = [ChannelsTestTemplate]
 
         class ChannelsPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [ChannelsSuite]
+            suites = [ChannelsSuite]
 
         template = ChannelsPlugin()._suites[0].templates[0]
         parameters: dict[str, Scalar] = {"channels": [1, 2]}
@@ -383,7 +381,7 @@ class AuthoringStory(unittest.TestCase):
             return Voltage(volts=request.channel)
 
         class TypedPlugin(ExamplePlugin):
-            operations: ClassVar[list[Callable[..., object]]] = [readVoltage]
+            operations = [readVoltage]
 
         declaration = next(item for item in TypedPlugin().declarations().operations if item.id == "typed.read_voltage")
         self.assertEqual((declaration.request, declaration.response), ("dokime.user.Measure", "dokime.user.Voltage"))
@@ -407,39 +405,43 @@ class AuthoringStory(unittest.TestCase):
             handler.__annotations__ = {"ctx": dokime_sdk.operations.Context, "request": request, "return": reply}
             self.assertRaisesRegex(TypeError, f"^Declare Operation handler: {action}$", operation(), handler)
 
-    def test_policy_has_one_retry_source_and_requires_replay_safety(self) -> None:
+    def test_step_and_criterion_policies_reach_their_operations_unchanged(self) -> None:
         policy = OperationPolicy(retries=RetryPolicy(2, timedelta(milliseconds=100)))
-        self.assertRaises(ValueError, step, "Measure", retries=1, policy=policy)
-        self.assertRaises(ValueError, RetryPolicy, 0, timedelta())
-        self.assertRaises(ValueError, OperationPolicy, timeout=timedelta())
 
-    def test_retry_backoff_is_positive_at_operation_declaration(self) -> None:
-        async def measure(ctx: dokime_sdk.templates.Context) -> None:
-            pass
+        class RetriedTestTemplate(TestTemplate):
+            @step("Measure", policy=policy, replay_safe=True)
+            async def measure(self, ctx: dokime_sdk.templates.Context) -> None:
+                pass
 
-        async def evaluate(ctx: dokime_sdk.templates.Context) -> bool:
-            return True
+            @criterion("Evaluate", policy=policy)
+            async def evaluate(self, ctx: dokime_sdk.templates.Context) -> bool:
+                return True
 
-        self.assertRaisesRegex(ValueError, r"measure:.*policy\.retries\.initial", step("Measure", retries=1), measure)
-        for initial in (timedelta(), timedelta(milliseconds=-1)):
-            policy = OperationPolicy(retries=RetryPolicy(2, initial))
-            error = r"measure:.*retries\.initial"
-            self.assertRaisesRegex(ValueError, error, step("Measure", policy=policy), measure)
-            self.assertRaisesRegex(ValueError, r"evaluate:.*retries\.initial", criterion("Evaluate", policy=policy), evaluate)
+        class RetriedSuite(Suite):
+            templates = [RetriedTestTemplate]
+
+        class RetriedPlugin(ExamplePlugin):
+            suites = [RetriedSuite]
+
+        operations = {item.id.rsplit(".", 1)[-1]: item for item in RetriedPlugin().declarations().operations}
+        self.assertEqual(operations["measure"].policy, policy._definition())
+        self.assertEqual(operations["evaluate"].policy, policy._definition())
+        self.assertTrue(operations["measure"].replay_safe)
+        self.assertFalse(operations["evaluate"].replay_safe)
 
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
         class ReportTestTemplate(TestTemplate):
             report = Document("Report", sections=[Section("Measurements")])
-            documents: ClassVar[list[Document]] = [report]
+            documents = [report]
 
         class FirstSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ReportTestTemplate]
+            templates = [ReportTestTemplate]
 
         class SecondSuite(FirstSuite):
             pass
 
         class ReportPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [FirstSuite, SecondSuite]
+            suites = [FirstSuite, SecondSuite]
 
         plugin = ReportPlugin()
         first, second = [suite.templates[0] for suite in plugin._suites]

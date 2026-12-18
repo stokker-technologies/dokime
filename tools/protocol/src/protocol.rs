@@ -18,7 +18,6 @@
 // Standard Library Imports
 use std::{
     collections::BTreeSet,
-    env,
     error::Error,
     fs,
     path::{Path, PathBuf},
@@ -45,33 +44,8 @@ use heck::{ToSnakeCase, ToUpperCamelCase};
 
 /* === Public Functions === */
 
-pub fn compiler(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
-    // Prepared Tests Prefer Their Transferred Compiler; Source-Focused Tests Use the Pinned Package.
-    let vendor = env::var("TEST_PROFILE").ok().map(|profile| {
-        let target = format!("{}-{}", env::consts::OS, env::consts::ARCH);
-        root.join("target/build").join(profile).join(target).join("fixtures/inputs/vendor")
-    });
-    let (compiler, includes) = if let Some(vendor) = vendor.filter(|path| path.is_dir()) {
-        let platform = match (env::consts::OS, env::consts::ARCH) {
-            ("linux", "x86_64") => "linux-x86_64",
-            ("linux", "aarch64") => "linux-aarch_64",
-            ("macos", "x86_64") => "macos-x86_64",
-            ("macos", "aarch64") => "macos-aarch_64",
-            ("windows", _) => "win32",
-            other => panic!("no vendored protoc for {other:?}"),
-        };
-        let prefix = format!("protoc-bin-vendored-{platform}-");
-        let package = fs::read_dir(vendor)?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .find(|path| path.file_name().unwrap().to_string_lossy().starts_with(&prefix))
-            .expect("the transferred vendor inputs contain the pinned protobuf compiler");
-        let executable = if cfg!(windows) { "protoc.exe" } else { "protoc" };
-        (package.join("bin").join(executable), package.join("include"))
-    } else {
-        (protoc_bin_vendored::protoc_bin_path()?, protoc_bin_vendored::include_path()?)
-    };
+fn compiler() -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
+    let (compiler, includes) = (protoc_bin_vendored::protoc_bin_path()?, protoc_bin_vendored::include_path()?);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -85,7 +59,7 @@ pub fn compiler(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
 
 pub fn generate(root: &Path, output: &Path) -> Result<(), Box<dyn Error>> {
     let proto = root.join("target/protocol");
-    let (compiler, includes) = self::compiler(root)?;
+    let (compiler, includes) = compiler()?;
     let mut pending = vec![proto.join("dokime"), proto.join("harmos")];
     let mut inputs = Vec::new();
     while let Some(parent) = pending.pop() {

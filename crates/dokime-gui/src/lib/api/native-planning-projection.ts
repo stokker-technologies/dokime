@@ -20,7 +20,6 @@ import type * as hostModel from "@generated/host/model";
 import {
   CaseStatus,
   CriterionStatus,
-  CyclePhase,
   CycleStatus,
   ExecutionState,
   LiveExecutionState,
@@ -93,7 +92,7 @@ export function mapNativeCyclePlan(
     test_cycle: {
       test_cycle_id: summary.cycleId,
       title: summary.metadata?.label || summary.cycleId,
-      phase: mapCyclePhase(summary.phase),
+      phase: mapCyclePhase(summary),
       status: mapCycleStatus(summary.status),
       case_count: mappedCases.length,
       queue_count: mappedCases.length,
@@ -101,8 +100,7 @@ export function mapNativeCyclePlan(
       current_queue_item_id: active?.case_id ?? null,
       continue_automatically: summary.continueAutomatically,
       started_at: timestampIso(summary.startedAt),
-      finished_at: summary.phase === CyclePhase.SEALED ? timestampIso(summary.updatedAt) : null,
-      seal_failure: summary.sealFailure ?? null,
+      finished_at: summary.sealed ? timestampIso(summary.updatedAt) : null,
       rerun_of: summary.rerunOf ?? null,
       duration_s: durationSeconds(summary.startedAt, summary.updatedAt),
       duration_delta_s: null,
@@ -118,19 +116,8 @@ export function mapNativeCyclePlan(
   };
 }
 
-export function mapCyclePhase(phase: CycleSummary["phase"]): TestCycle["phase"] {
-  switch (phase) {
-    case CyclePhase.ACTIVE:
-      return "active";
-    case CyclePhase.SEALING:
-      return "sealing";
-    case CyclePhase.SEAL_FAILED:
-      return "seal_failed";
-    case CyclePhase.SEALED:
-      return "sealed";
-    default:
-      throw new Error("The cycle has no container phase.");
-  }
+export function mapCyclePhase(cycle: Pick<CycleSummary, "sealed">): TestCycle["phase"] {
+  return cycle.sealed ? "sealed" : "active";
 }
 
 export function mapNativeExecutionSummary(item: ExecutionSummary, cases: TestCase[], cycle: CycleSummary): TestExecution {
@@ -163,15 +150,10 @@ export function mapCycleStatus(status: CycleStatus | undefined): TestCyclePlan["
       return "running";
     case CycleStatus.PAUSED:
       return "paused";
-    case CycleStatus.STOPPING:
-      return "stopping";
     case CycleStatus.COMPLETED:
       return "completed";
     case CycleStatus.FAILED:
-    case CycleStatus.BLOCKED:
       return "failed";
-    case CycleStatus.STOPPED:
-      return "stopped";
     default:
       return "planned";
   }
@@ -287,7 +269,7 @@ export function mapCriterionStatus(status: CriterionStatus | undefined): StepExe
 }
 
 export function isNativeCycleLive(status: CycleStatus): boolean {
-  return [CycleStatus.RUNNING, CycleStatus.PAUSED, CycleStatus.STOPPING, CycleStatus.BLOCKED].includes(status);
+  return [CycleStatus.RUNNING, CycleStatus.PAUSED].includes(status);
 }
 
 /* === Private Functions === */

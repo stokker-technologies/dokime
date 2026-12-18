@@ -25,7 +25,6 @@ internal sealed class Client : IDisposable
   public ExecutionsResource Executions { get; }
   public FilesResource Files { get; }
   public InvocationsResource Invocations { get; }
-  public MediaResource Media { get; }
   public OperationsResource Operations { get; }
   public PlotsResource Plots { get; }
   public PluginsResource Plugins { get; }
@@ -52,7 +51,6 @@ internal sealed class Client : IDisposable
     Executions = new ExecutionsResource(invoker);
     Files = new FilesResource(invoker);
     Invocations = new InvocationsResource(invoker);
-    Media = new MediaResource(invoker);
     Operations = new OperationsResource(invoker);
     Plots = new PlotsResource(invoker);
     Plugins = new PluginsResource(invoker);
@@ -1698,28 +1696,6 @@ internal sealed class ExecutionsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.ExecutionsCancelResponse> Cancel(string name, string? requestId = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.ExecutionsCancelRequest
-    {
-      Name = name,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
-    };
-    var method = new Method<global::Dokime.Clients.ExecutionsCancelRequest, global::Dokime.Clients.ExecutionsCancelResponse>(MethodType.Unary, "dokime.host.v1.Executions", "Cancel",
-        Marshallers.Create<global::Dokime.Clients.ExecutionsCancelRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsCancelRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ExecutionsCancelResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsCancelResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.ExecutionsCancelResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call executions.cancel: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
   public async Task<global::Dokime.Clients.ExecutionsSealResponse> Seal(string name, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ExecutionsSealRequest
@@ -2309,143 +2285,6 @@ internal sealed class InvocationsResource
       throw new RpcException(new Status(error.StatusCode, "Call invocations.create: " + error.Status.Detail), error.Trailers);
     }
     return response.Payload;
-  }
-}
-internal sealed class MediaResource
-{
-  public MediaCapturesResource Captures { get; }
-  public MediaResource(CallInvoker invoker)
-  {
-    Captures = new MediaCapturesResource(invoker);
-  }
-}
-internal sealed class MediaCapturesResource
-{
-  private readonly CallInvoker invoker;
-  public MediaCapturesResource(CallInvoker invoker)
-  {
-    this.invoker = invoker;
-  }
-  public async Task<global::Dokime.Clients.MediaResources.CapturesCreateResponse> Create(global::Dokime.ArtifactScope scope, global::Dokime.Clients.MediaResources.CaptureKind kind, global::Dokime.Clients.MediaResources.RecordingAudio audio, uint? input = null, uint? camera = null, uint? display = null, uint? maximumSeconds = null, string? requestId = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.MediaResources.CapturesCreateRequest
-    {
-      Scope = scope,
-      Kind = kind,
-      Audio = audio,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
-    };
-    if (input is not null)
-    {
-      request.Input = input.Value;
-    }
-    if (camera is not null)
-    {
-      request.Camera = camera.Value;
-    }
-    if (display is not null)
-    {
-      request.Display = display.Value;
-    }
-    if (maximumSeconds is not null)
-    {
-      request.MaximumSeconds = maximumSeconds.Value;
-    }
-    var method = new Method<global::Dokime.Clients.MediaResources.CapturesCreateRequest, global::Dokime.Clients.MediaResources.CapturesCreateResponse>(MethodType.Unary, "dokime.host.v1.media.Captures", "Create",
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesCreateRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesCreateRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesCreateResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesCreateResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.MediaResources.CapturesCreateResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call media.captures.create: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async Task<global::Dokime.Clients.MediaResources.CapturesGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.MediaResources.CapturesGetRequest
-    {
-      Name = name,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.MediaResources.CapturesGetRequest, global::Dokime.Clients.MediaResources.CapturesGetResponse>(MethodType.Unary, "dokime.host.v1.media.Captures", "Get",
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesGetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesGetResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.MediaResources.CapturesGetResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call media.captures.get: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async IAsyncEnumerable<global::Dokime.Clients.MediaResources.CapturesWatchResponse> Watch(string name, global::Harmos.ReadCut? at = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
-  {
-    var request = new global::Dokime.Clients.MediaResources.CapturesWatchRequest
-    {
-      Name = name,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.MediaResources.CapturesWatchRequest, global::Dokime.Clients.MediaResources.CapturesWatchResponse>(MethodType.ServerStreaming, "dokime.host.v1.media.Captures", "Watch",
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesWatchRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesWatchRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesWatchResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesWatchResponse.Parser.ParseFrom(bytes)));
-    using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken, cancellationToken);
-    using var call = invoker.AsyncServerStreamingCall(method, null, context.WithCancellationToken(linked.Token), request);
-    while (true)
-    {
-      bool available;
-      try
-      {
-        available = await call.ResponseStream.MoveNext(linked.Token);
-      }
-      catch (RpcException error)
-      {
-        throw new RpcException(new Status(error.StatusCode, "Call media.captures.watch: " + error.Status.Detail), error.Trailers);
-      }
-      if (!available)
-      {
-        yield break;
-      }
-      var response = call.ResponseStream.Current;
-      yield return response;
-    }
-  }
-  public async Task<global::Dokime.Clients.MediaResources.CapturesStopResponse> Stop(string name, string? requestId = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.MediaResources.CapturesStopRequest
-    {
-      Name = name,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
-    };
-    var method = new Method<global::Dokime.Clients.MediaResources.CapturesStopRequest, global::Dokime.Clients.MediaResources.CapturesStopResponse>(MethodType.Unary, "dokime.host.v1.media.Captures", "Stop",
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesStopRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesStopRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.MediaResources.CapturesStopResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.MediaResources.CapturesStopResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.MediaResources.CapturesStopResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call media.captures.stop: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
   }
 }
 internal sealed class OperationsResource
@@ -3480,7 +3319,7 @@ internal sealed class SecretsResource
       yield return response;
     }
   }
-  public async Task<global::Dokime.Clients.SecretsDeleteResponse> Delete(IReadOnlyList<string> names, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
+  public async Task<global::Harmos.Receipt> Delete(IReadOnlyList<string> names, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.SecretsDeleteRequest
     {
@@ -3501,7 +3340,7 @@ internal sealed class SecretsResource
     {
       throw new RpcException(new Status(error.StatusCode, "Call secrets.delete: " + error.Status.Detail), error.Trailers);
     }
-    return response;
+    return response.Receipt ?? throw new InvalidOperationException("Read Secrets.Delete: Missing Payload");
   }
   public async Task<global::Dokime.Clients.SecretsExportResponse> Export(IReadOnlyList<string> names, ulong generation, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {

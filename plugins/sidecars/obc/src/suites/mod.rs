@@ -73,7 +73,7 @@ pub async fn wait(ctx: &Context, bench: &Bench, samples: u64) -> Result<()> {
     let target = bench.index() + samples;
     loop {
         let remaining = target.saturating_sub(bench.index());
-        if remaining == 0 || ctx.stop_requested() {
+        if remaining == 0 {
             return Ok(());
         }
         let count = u32::try_from(remaining).map_err(|_| Error::Invalid("Wait for Samples: Shorten the Run".into()))?;
@@ -163,8 +163,8 @@ pub fn read_supply(ctx: &Context) -> Result<Supply> {
 }
 
 /// The Measured Sample Count of a Stream, From Saved Evidence.
-pub async fn sample_count(ctx: &Context, stream: &str, step: &str) -> Result<u64> {
-    let statistics = ctx.statistics(stream, "voltage_v", step).await?;
+pub async fn sample_count(ctx: &Context, stream: &str) -> Result<u64> {
+    let statistics = ctx.statistics(stream, "voltage_v").read().await?;
     Ok(statistics.map_or(0, |statistics| statistics.count))
 }
 

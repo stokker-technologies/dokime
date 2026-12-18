@@ -145,7 +145,7 @@ public sealed class Cycle
   }
   public string Identifier => summary.CycleId;
   public string Label => summary.Metadata?.Label ?? "";
-  public string Phase => summary.Phase.ToString();
+  public bool Sealed => summary.Sealed;
   public async Task<Execution> ExecutionAsync(Case testCase, string? requestId = null, CancellationToken cancellationToken = default)
   {
     if (testCase.Client != client)
@@ -165,25 +165,9 @@ public sealed class Cycle
   public async Task SealAsync(string? requestId = null, CancellationToken cancellationToken = default)
   {
     var reply = await client.Transport.Cycles.Seal(Identifier, Client.Identity(requestId), client.Options(cancellationToken));
-    if (reply.Seal.Length > 0)
-    {
-      summary.Phase = CyclePhase.Sealed;
-      return;
-    }
-    await foreach (var frame in client.Transport.Cycles.Watch(new CycleSelection { CycleIds = { Identifier } }, new CycleFilter(), new CycleOrder(), context: client.Options(cancellationToken), cancellationToken: cancellationToken))
-    {
-      if (frame.ResyncRequired is not null)
-        throw new InvalidDataException("Seal Cycle: Reconnect and Read the Cycle After Resynchronization");
-      foreach (var observed in frame.Cycles.Where(value => value.CycleId == Identifier))
-      {
-        summary = observed.Clone();
-        if (summary.Phase == CyclePhase.Sealed)
-          return;
-        if (summary.Phase == CyclePhase.SealFailed)
-          throw new InvalidOperationException($"Seal Cycle: Resolve the Seal Failure and Retry: {summary.SealFailure}");
-      }
-    }
-    throw new InvalidDataException("Seal Cycle: Reconnect; Observation Ended Before Seal Settlement");
+    if (reply.Cycle is not { Sealed: true })
+      throw new InvalidDataException("Seal Cycle: Request the Sealed Cycle");
+    summary = reply.Cycle.Clone();
   }
   public Task<byte[]> EvidenceAsync(CancellationToken cancellationToken = default) => client.ArchiveAsync(new EvidenceSubject { Cycle = Identifier }, cancellationToken);
   public Task<Note> NoteAsync(string text, string? requestId = null, CancellationToken cancellationToken = default) =>
@@ -291,11 +275,6 @@ public sealed class Execution
   public async Task StopAsync(string? requestId = null, CancellationToken cancellationToken = default)
   {
     var reply = await client.Transport.Executions.Stop(Identifier, Client.Identity(requestId), client.Options(cancellationToken));
-    Observe(reply.Execution);
-  }
-  public async Task CancelAsync(string? requestId = null, CancellationToken cancellationToken = default)
-  {
-    var reply = await client.Transport.Executions.Cancel(Identifier, Client.Identity(requestId), client.Options(cancellationToken));
     Observe(reply.Execution);
   }
   public async Task<Outcome> SealAsync(string? requestId = null, CancellationToken cancellationToken = default)

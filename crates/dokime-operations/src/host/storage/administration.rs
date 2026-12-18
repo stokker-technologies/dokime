@@ -19,14 +19,16 @@
 use std::{fmt::Display, num::NonZeroUsize};
 
 // Third Party Imports
-use arrow_array::{Array, BinaryArray, StringArray};
+use arrow_array::{Array, BinaryArray, StringArray, StructArray};
 use harmos_operations::storage::{ColumnKind, ColumnPredicate, ColumnSelection, ColumnSource, ListColumnRows, ListColumnRowsRequest};
 use harmos_operations::storage::{GetObject, GetObjectRequest, SchemaInput, SetObject, SetObjectRequest, set_object_response::Outcome};
-use harmos_protocol::model::PageRequest;
+use harmos_operations::storage::{ListRows, ListRowsRequest, ObjectVersionToken, RowOutput};
+use harmos_protocol::model::{PageRequest, Position};
 use harmos_protocol::model::{ReadCut, Receipt};
 use harmos_query::arrow::ArrowBatch;
 use harmos_runtime::Identifier;
-use harmos_runtime::storage::{ObjectDefinition, ReadLimits, StoredObject};
+use harmos_runtime::storage::query::{ObjectSelection, ObjectVersions, Source};
+use harmos_runtime::storage::{ObjectDefinition, ReadLimits, StorageCursor, StoredObject, writes::convert};
 use prost::Message;
 use uuid::Uuid;
 
@@ -127,6 +129,63 @@ pub(crate) async fn set_object<O: StoredObject>(
         Some(Outcome::Conflict(_)) => Err(Error::Conflict(format!("Set {key}: Refresh Its Revision Before Saving"))),
         None => Err(Error::Precondition(format!("Set {key}: Return the Mutation Outcome"))),
     }
+}
+/// Every Native Object of One Shape, at Its Latest Revision, Decoded Page by Page at One Cut.
+pub(crate) async fn objects<O: StoredObject>(context: &Context) -> Result<Vec<O>> {
+    let definition = ObjectDefinition::of::<O>();
+    let schema = definition.schema().map_err(|cause| invalid("List Objects", cause))?;
+    let graph = definition.graph(&Default::default()).map_err(|cause| invalid("List Objects", cause))?;
+    let mut at = None;
+    let mut token = String::new();
+    let mut values = Vec::new();
+    loop {
+        let request = ListRowsRequest {
+            source: Some(Source::Objects(ObjectSelection {
+                schema: Some(schema.clone()),
+                key: None,
+                versions: ObjectVersions::Latest,
+                any_revision: false,
+            })),
+            merge: None,
+            at,
+            transforms: Vec::new(),
+            page: Some(PageRequest {
+                page_size: context.settings.page_items as u32,
+                page_token: token,
+                ..Default::default()
+            }),
+        };
+        let response = context.storage::<ListRows>(request).await?;
+        for row in &response.rows {
+            let RowOutput::Batch(data) = row else { continue };
+            let batch = ArrowBatch::from_ipc(data.clone()).map_err(|cause| invalid("List Objects", cause))?;
+            let payload = batch
+                .as_record_batch()
+                .column_by_name("payload")
+                .and_then(|column| column.as_any().downcast_ref::<StructArray>())
+                .ok_or_else(|| Error::Precondition("List Objects: Restore Their Typed Payload Columns".into()))?;
+            for payload in convert::encode_payloads(&graph, payload, bound(context)?).map_err(|cause| invalid("List Objects", cause))? {
+                values.push(O::decode(&payload).map_err(|cause| invalid("List Objects", cause))?);
+            }
+        }
+        at = response.resolved_at;
+        token = response.next_page_token;
+        if token.is_empty() {
+            return Ok(values);
+        }
+    }
+}
+/// The Version Token a Native Object Revision Names, So a Mutation Can Expect It.
+pub(crate) fn token(revision: &[u8], bytes: NonZeroUsize) -> Result<ObjectVersionToken> {
+    if revision.len() > bytes.get() {
+        return Err(Error::Bound("Read Object: Keep the Native Revision Within the Message Bound".into()));
+    }
+    let position = Position::decode(revision)?;
+    if position.sequence == 0 || position.encode_to_vec() != revision {
+        return Err(Error::Precondition("Read Object: Return Its Original Nonzero Object Revision".into()));
+    }
+    let position: StorageCursor = position.try_into().map_err(|cause| invalid("Read Object", cause))?;
+    Ok(ObjectVersionToken::new(position))
 }
 pub async fn scan(context: &Context, prefix: &str, at: Option<ReadCut>) -> Result<(Vec<Administration>, Option<ReadCut>)> {
     let schema = ObjectDefinition::of::<Administration>().schema().map_err(|cause| invalid("List Administration", cause))?;

@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+pub mod archive;
 mod attached;
 mod backend;
 mod client_reads;
@@ -39,6 +40,7 @@ mod records;
 mod report;
 mod resource_values;
 mod scalar;
+mod seal;
 mod serial;
 pub mod settings;
 mod store;
@@ -52,7 +54,7 @@ pub use backend::{Backend, BackendLease};
 pub use client_reads::EvidenceOwner;
 pub use content::{ArchivedContent, ArchivedNativeFile, CONTENT_CHUNK_BYTES, StoredArtifact};
 pub use error::Error;
-pub use execution::{Evidence, Execution, ExecutionSnapshot, ExecutionState, Sample};
+pub use execution::{CycleRow, Evidence, Execution, ExecutionSnapshot, ExecutionState, Sample};
 pub use frozen::{FrozenCatalog, frozen_schemas};
 pub use import::{Imported, ImportedArtifact};
 pub use outcome::OutcomeCounts;

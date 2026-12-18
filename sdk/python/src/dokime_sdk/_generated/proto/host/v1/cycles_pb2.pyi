@@ -9,7 +9,6 @@ from dokime_sdk._generated.proto.model.v1 import metadata_pb2 as _metadata_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as _callers_pb2
 from harmos._generated.proto.model.v1 import failure_pb2 as _failure_pb2
-from harmos._generated.proto.model.v1 import file_pb2 as _file_pb2
 from harmos._generated.proto.model.v1 import page_pb2 as _page_pb2
 from harmos._generated.proto.model.v1 import position_pb2 as _position_pb2
 from harmos._generated.proto.model.v1 import receipt_pb2 as _receipt_pb2
@@ -36,25 +35,14 @@ class ArchiveScope(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     ARCHIVE_SCOPE_ARCHIVED: _ClassVar[ArchiveScope]
     ARCHIVE_SCOPE_ALL: _ClassVar[ArchiveScope]
 
-class CyclePhase(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
-    __slots__ = ()
-    CYCLE_PHASE_UNSPECIFIED: _ClassVar[CyclePhase]
-    CYCLE_PHASE_ACTIVE: _ClassVar[CyclePhase]
-    CYCLE_PHASE_SEALING: _ClassVar[CyclePhase]
-    CYCLE_PHASE_SEALED: _ClassVar[CyclePhase]
-    CYCLE_PHASE_SEAL_FAILED: _ClassVar[CyclePhase]
-
 class CycleStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     CYCLE_STATUS_UNSPECIFIED: _ClassVar[CycleStatus]
     CYCLE_STATUS_READY: _ClassVar[CycleStatus]
     CYCLE_STATUS_RUNNING: _ClassVar[CycleStatus]
     CYCLE_STATUS_PAUSED: _ClassVar[CycleStatus]
-    CYCLE_STATUS_STOPPING: _ClassVar[CycleStatus]
     CYCLE_STATUS_COMPLETED: _ClassVar[CycleStatus]
     CYCLE_STATUS_FAILED: _ClassVar[CycleStatus]
-    CYCLE_STATUS_BLOCKED: _ClassVar[CycleStatus]
-    CYCLE_STATUS_STOPPED: _ClassVar[CycleStatus]
 
 class ResultStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -72,20 +60,12 @@ ARCHIVE_SCOPE_UNSPECIFIED: ArchiveScope
 ARCHIVE_SCOPE_UNARCHIVED: ArchiveScope
 ARCHIVE_SCOPE_ARCHIVED: ArchiveScope
 ARCHIVE_SCOPE_ALL: ArchiveScope
-CYCLE_PHASE_UNSPECIFIED: CyclePhase
-CYCLE_PHASE_ACTIVE: CyclePhase
-CYCLE_PHASE_SEALING: CyclePhase
-CYCLE_PHASE_SEALED: CyclePhase
-CYCLE_PHASE_SEAL_FAILED: CyclePhase
 CYCLE_STATUS_UNSPECIFIED: CycleStatus
 CYCLE_STATUS_READY: CycleStatus
 CYCLE_STATUS_RUNNING: CycleStatus
 CYCLE_STATUS_PAUSED: CycleStatus
-CYCLE_STATUS_STOPPING: CycleStatus
 CYCLE_STATUS_COMPLETED: CycleStatus
 CYCLE_STATUS_FAILED: CycleStatus
-CYCLE_STATUS_BLOCKED: CycleStatus
-CYCLE_STATUS_STOPPED: CycleStatus
 RESULT_STATUS_UNSPECIFIED: ResultStatus
 RESULT_STATUS_PENDING: ResultStatus
 RESULT_STATUS_PASSED: ResultStatus
@@ -269,16 +249,16 @@ class CycleOrder(_message.Message, metaclass=GeneratedProtocolMessageType):
 class CycleSelection(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     CYCLE_IDS_FIELD_NUMBER: _ClassVar[int]
-    PHASES_FIELD_NUMBER: _ClassVar[int]
+    SEALED_FIELD_NUMBER: _ClassVar[int]
     CREATED_AT_FIELD_NUMBER: _ClassVar[int]
     ARCHIVE_FIELD_NUMBER: _ClassVar[int]
     STATUSES_FIELD_NUMBER: _ClassVar[int]
     cycle_ids: _containers.RepeatedScalarFieldContainer[str]
-    phases: _containers.RepeatedScalarFieldContainer[CyclePhase]
+    sealed: bool
     created_at: _evidence_pb2.Window
     archive: ArchiveScope
     statuses: _containers.RepeatedScalarFieldContainer[CycleStatus]
-    def __init__(self, cycle_ids: _Optional[_Iterable[str]] = ..., phases: _Optional[_Iterable[_Union[CyclePhase, str]]] = ..., created_at: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., archive: _Optional[_Union[ArchiveScope, str]] = ..., statuses: _Optional[_Iterable[_Union[CycleStatus, str]]] = ...) -> None: ...
+    def __init__(self, cycle_ids: _Optional[_Iterable[str]] = ..., sealed: _Optional[bool] = ..., created_at: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., archive: _Optional[_Union[ArchiveScope, str]] = ..., statuses: _Optional[_Iterable[_Union[CycleStatus, str]]] = ...) -> None: ...
 
 @final
 class RerunCaseNotice(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -309,7 +289,6 @@ class CycleSummary(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     CYCLE_ID_FIELD_NUMBER: _ClassVar[int]
     METADATA_FIELD_NUMBER: _ClassVar[int]
-    PHASE_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     CASE_COUNT_FIELD_NUMBER: _ClassVar[int]
     EXECUTION_COUNT_FIELD_NUMBER: _ClassVar[int]
@@ -323,13 +302,9 @@ class CycleSummary(_message.Message, metaclass=GeneratedProtocolMessageType):
     SEALED_FIELD_NUMBER: _ClassVar[int]
     RUNNING_COUNT_FIELD_NUMBER: _ClassVar[int]
     QUEUED_COUNT_FIELD_NUMBER: _ClassVar[int]
-    SEAL_FAILURE_FIELD_NUMBER: _ClassVar[int]
     RERUN_OF_FIELD_NUMBER: _ClassVar[int]
-    REPORT_FILE_FIELD_NUMBER: _ClassVar[int]
-    EVIDENCE_FILE_FIELD_NUMBER: _ClassVar[int]
     cycle_id: str
     metadata: _metadata_pb2.Metadata
-    phase: CyclePhase
     status: CycleStatus
     case_count: int
     execution_count: int
@@ -343,11 +318,8 @@ class CycleSummary(_message.Message, metaclass=GeneratedProtocolMessageType):
     sealed: bool
     running_count: int
     queued_count: int
-    seal_failure: str
     rerun_of: str
-    report_file: _file_pb2.FileReference
-    evidence_file: _file_pb2.FileReference
-    def __init__(self, cycle_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., phase: _Optional[_Union[CyclePhase, str]] = ..., status: _Optional[_Union[CycleStatus, str]] = ..., case_count: _Optional[int] = ..., execution_count: _Optional[int] = ..., continue_automatically: _Optional[bool] = ..., observed_cursor: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., result: _Optional[_Union[ResultSummary, _Mapping]] = ..., archived: _Optional[bool] = ..., sealed: _Optional[bool] = ..., running_count: _Optional[int] = ..., queued_count: _Optional[int] = ..., seal_failure: _Optional[str] = ..., rerun_of: _Optional[str] = ..., report_file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ..., evidence_file: _Optional[_Union[_file_pb2.FileReference, _Mapping]] = ...) -> None: ...
+    def __init__(self, cycle_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., status: _Optional[_Union[CycleStatus, str]] = ..., case_count: _Optional[int] = ..., execution_count: _Optional[int] = ..., continue_automatically: _Optional[bool] = ..., observed_cursor: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., created_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., updated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., result: _Optional[_Union[ResultSummary, _Mapping]] = ..., archived: _Optional[bool] = ..., sealed: _Optional[bool] = ..., running_count: _Optional[int] = ..., queued_count: _Optional[int] = ..., rerun_of: _Optional[str] = ...) -> None: ...
 
 @final
 class ResultSummary(_message.Message, metaclass=GeneratedProtocolMessageType):

@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { PanelLeftClose, PanelLeftOpen } from "lucide-svelte";
+  import { PanelLeftClose, PanelLeftOpen } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import Button from "../components/ui/Button.svelte";
   import type { Brand } from "../lib/brand";

@@ -20,10 +20,10 @@ The [`dokime` command](https://github.com/stokker-technologies/dokime#install)
 creates a starter project and runs it against a disposable host:
 
 ```sh
-dokime new my-project --lang python
+dokime plugin new my-project --lang python
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
 The starter holds a confirmation suite, an echo operation and a client flow. See
@@ -133,16 +133,17 @@ declarations. Binding qualifies both identifiers in the expression. Reference
 lines and bands use the existing `plot.reference_line(...)` and
 `plot.reference_band(...)` builders and are placed explicitly in sections.
 
-Stop releases execution-scoped host waits normally. The current step finishes,
-criteria evaluate, cleanup runs and the execution seals with `Termination.STOPPED`,
-retaining streams and records. Author loops read `ctx.stop_requested`:
+Stop ends the execution where it is: the current step is cancelled, criteria do not
+evaluate, cleanup still runs and the execution seals with `Termination.STOPPED`,
+retaining the streams and records written so far. A step that runs until the
+operator stops it simply loops; Stop cancels it:
 
 ```python
-while not ctx.stop_requested:
+while True:
     await ctx.sleep(10)
 ```
 
-Cancel still aborts active work.
+Pause holds the execution's clock: `ctx.sleep` and sample windows wait until Resume.
 
 Handler exceptions become Permanent failures carrying their identity and exception text.
 Declare a plugin-level failure mapper for application exceptions:
@@ -470,7 +471,7 @@ temporary file for each read, so extract the archive to read large streams repea
 ## Starter
 
 [The starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/starter/) contains one uv project with an installed
-`src/starter_project/` package. `dokime new <name> --lang python` substitutes the
+`src/starter_project/` package. `dokime plugin new <name> --lang python` substitutes the
 project name and its normalized Python package name. There are no root entry
 scripts, argument parsing or shipped lockfile. The user's first `uv sync`
 creates the lock.

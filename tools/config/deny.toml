@@ -27,7 +27,7 @@ confidence-threshold = 0.93
 # Reviewed 2026-11-19: Bundler Dependency Paths and Review Deadlines Are in supply-chain-exceptions.toml.
 [[licenses.exceptions]]
 name = "libbz2-rs-sys"
-version = "=0.2.7"
+version = "=0.2.8"
 allow = ["bzip2-1.0.6"]
 
 [[licenses.exceptions]]

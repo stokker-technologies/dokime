@@ -108,7 +108,7 @@ def verify(root: Path, output: Path, version: str) -> list[Path]:
         if not expected or manifest != expected:
             differences = sorted(name for name in manifest.keys() | expected.keys() if manifest.get(name) != expected.get(name))
             raise ToolError(
-                "Build Wheel: Regenerate With mise run generate -- --protocol --language python, Then Rebuild; "
+                "Build Wheel: Regenerate With mise run generate -- --language python, Then Rebuild; "
                 "Python wheel protocol sources differ from target/protocol: " + ", ".join(differences)
             )
         required = {"dokime_sdk/_generated/surface.pb"}

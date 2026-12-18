@@ -590,19 +590,8 @@ const string &Cycle::identifier() const {
 const string &Cycle::label() const {
   return state_->summary.metadata().label();
 }
-string Cycle::phase() const {
-  switch (state_->summary.phase()) {
-  case client::CYCLE_PHASE_ACTIVE:
-    return "Active";
-  case client::CYCLE_PHASE_SEALING:
-    return "Sealing";
-  case client::CYCLE_PHASE_SEALED:
-    return "Sealed";
-  case client::CYCLE_PHASE_SEAL_FAILED:
-    return "Seal Failed";
-  default:
-    return "Unspecified";
-  }
+bool Cycle::sealed() const {
+  return state_->summary.sealed();
 }
 Cycle &Cycle::refresh() {
   client::CyclesGetOptions options;
@@ -655,30 +644,9 @@ void Cycle::seal(optional<string> request_id) {
   options.request_id = detail::mutation_identity(move(request_id));
   options.context = state_->client->context();
   const auto result = state_->client->transport->cycles.seal(identifier(), options);
-  if (!result.seal().empty()) {
-    state_->summary.set_phase(client::CYCLE_PHASE_SEALED);
-    state_->summary.set_sealed(true);
-    return;
-  }
-  client::CycleSelection selection;
-  selection.add_cycle_ids(identifier());
-  client::CyclesWatchOptions watching;
-  watching.context = state_->client->context();
-  auto watch = state_->client->transport->cycles.watch(selection, {}, {}, watching);
-  while (const auto frame = watch.next()) {
-    if (frame->has_resync_required())
-      throw OperationError(frame->resync_required());
-    for (const auto &summary : frame->cycles()) {
-      if (summary.cycle_id() != identifier())
-        continue;
-      state_->summary = summary;
-      if (phase() == "Sealed")
-        return;
-      if (phase() == "Seal Failed")
-        throw runtime_error("Seal Cycle: Resolve " + summary.seal_failure() + " and Retry Seal");
-    }
-  }
-  throw runtime_error("Seal Cycle: Reconnect to Observe Seal Settlement");
+  if (!result.cycle().sealed())
+    throw runtime_error("Seal Cycle: Read the Sealed Cycle");
+  state_->summary = result.cycle();
 }
 Executions::Executions(shared_ptr<detail::ClientState> client) : client_(move(client)) {}
 Execution Executions::get(const string &identifier) {
@@ -766,12 +734,6 @@ void Execution::stop(optional<string> request_id) {
   options.request_id = detail::mutation_identity(move(request_id));
   options.context = state_->client->context();
   state_->observe(state_->client->transport->executions.stop(identifier(), options).execution());
-}
-void Execution::cancel(optional<string> request_id) {
-  client::ExecutionsCancelOptions options;
-  options.request_id = detail::mutation_identity(move(request_id));
-  options.context = state_->client->context();
-  state_->observe(state_->client->transport->executions.cancel(identifier(), options).execution());
 }
 Outcome Execution::seal(optional<string> request_id) {
   client::ExecutionsSealOptions options;

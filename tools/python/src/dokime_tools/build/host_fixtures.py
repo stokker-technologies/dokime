@@ -22,7 +22,7 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 import dokime_tools.test.policy
-from dokime_tools.build import cargo, configuration, frontend, paths, protocol
+from dokime_tools.build import cargo, configuration, frontend, outputs, paths, protocol
 from dokime_tools.ci import transport
 from dokime_tools.package.staging import sync_output
 from dokime_tools.prepare import generated
@@ -35,6 +35,8 @@ from dokime_tools.test import archive
 
 # === Constants === #
 
+# Workspace Executables the Test Archive Already Compiles for Its Own Stories.
+STAGED = ("dokime", "dokime-host", "plugin-obc", "plugin-fabric")
 RUST_FIXTURES = (
     "dokime-rust-thermal",
     "dokime-rust-execution",
@@ -143,12 +145,11 @@ def build(profile: str, language: str = "auto", fixture: str | None = None) -> N
         )
         shutil.copy2(root / "target" / compiler_profile / f"content_fixture{extension}", output / f"content_fixture{extension}")
 
-        # Stage the Matching Product Host and Plugin Without Recompiling Them.
-        product = paths.output(root, "build", profile) / "bin"
-        for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
-            source = product / f"{name}{extension}"
-            if not source.is_file():
-                raise ValueError(f"Stage Host Fixtures: Run build:product --profile {profile} or Download Its build-cli Artifact: {source}")
+        # Stage the Command-Line Tool, Host and Plugins the Test Archive Compiled, So Fixtures Never Wait for the Product Build.
+        messages = archive.location(root, profile).with_name(archive.MESSAGES)
+        if not messages.is_file():
+            raise ValueError(f"Stage Host Fixtures: Build the Test Archive First: {messages}")
+        for source in outputs.executables(messages, STAGED).values():
             shutil.copy2(source, output / source.name)
 
         # Build Both Conformance Fixtures From the Resolved Library Source.

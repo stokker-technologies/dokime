@@ -21,7 +21,6 @@ import assert from "node:assert/strict";
 import { create } from "@bufbuild/protobuf";
 import {
   CasesCreateResponseSchema,
-  CyclePhase,
   CyclesGetResponseSchema,
   ExecutionState,
   ExecutionsCreateResponseSchema,
@@ -233,7 +232,7 @@ test("Append Returns the Admission Without Rebuilding the Cycle or Refreshing th
   let admission = create(ExecutionsCreateResponseSchema);
   boundary.unary.mockImplementation(async (path: string, _input: unknown, _output: unknown, _session: unknown, request) => {
     if (path.endsWith("Cycles/Get")) {
-      return create(CyclesGetResponseSchema, { cycle: { cycleId: "cycle", phase: CyclePhase.ACTIVE } });
+      return create(CyclesGetResponseSchema, { cycle: { cycleId: "cycle" } });
     }
     if (path.endsWith("Cases/Create")) {
       return create(CasesCreateResponseSchema, { cases: [{ caseId: "registered", suiteId: "suite", templateId: "template" }] });

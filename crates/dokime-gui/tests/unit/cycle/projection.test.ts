@@ -19,13 +19,7 @@ import { QueryClient, QueryObserver } from "@tanstack/svelte-query";
 import { test, vi } from "vitest";
 
 // Local Imports
-import {
-  createEvidenceRefresh,
-  createRuntimeProjectionRefreshCoordinator,
-  createThrottledRefresh,
-  runtimeStateOf,
-  settledOf,
-} from "@/app/live/runtime-refresh";
+import { createRuntimeProjectionRefreshCoordinator, runtimeStateOf } from "@/app/live/runtime-refresh";
 import { invalidateWorkflowDocuments } from "@/features/cycle/server-state";
 import { workflowQueryKeys } from "@/features/cycle/workflow-query-keys";
 import { executionControlState } from "@/features/cycle/control-model";
@@ -82,57 +76,6 @@ test("Runtime Refresh Can Retry After Failure", async () => {
   await coordinator.request();
   assert.equal(refresh.mock.calls.length, 2);
   coordinator.dispose();
-});
-
-test("Document Refresh Is Demand Driven and Bounded", () => {
-  vi.useFakeTimers();
-  const refresh = vi.fn();
-  const coordinator = createThrottledRefresh(refresh, 5_000);
-  try {
-    vi.advanceTimersByTime(30_000);
-    assert.equal(refresh.mock.calls.length, 0);
-    coordinator.request();
-    vi.advanceTimersByTime(4_999);
-    coordinator.request();
-    assert.equal(refresh.mock.calls.length, 0);
-    vi.advanceTimersByTime(1);
-    assert.equal(refresh.mock.calls.length, 1);
-    vi.advanceTimersByTime(30_000);
-    assert.equal(refresh.mock.calls.length, 1);
-    coordinator.request();
-    coordinator.dispose();
-    vi.advanceTimersByTime(5_000);
-    assert.equal(refresh.mock.calls.length, 1);
-  } finally {
-    coordinator.dispose();
-    vi.useRealTimers();
-  }
-});
-
-test("A Settled Run Refreshes Its Documents at Once", () => {
-  vi.useFakeTimers();
-  const refresh = vi.fn();
-  const coordinator = createThrottledRefresh(refresh, 5_000);
-  const frame = (running: bigint, passed: number, telemetry: bigint, sealed: boolean) =>
-    ({
-      overview: {
-        cycleSummaries: [create(CycleSummarySchema, { cycleId: "cycle", runningCount: running, result: { passed }, sealed })],
-        evidenceCounts: { telemetry },
-      },
-    }) as unknown as RuntimeStateFrame;
-  try {
-    assert.equal(settledOf(frame(2n, 0, 10n, false)), settledOf(frame(1n, 1, 20n, false)));
-    assert.notEqual(settledOf(frame(1n, 1, 20n, false)), settledOf(frame(0n, 2, 20n, false)));
-    assert.notEqual(settledOf(frame(0n, 2, 20n, false)), settledOf(frame(0n, 2, 20n, true)));
-    coordinator.request();
-    coordinator.now();
-    assert.equal(refresh.mock.calls.length, 1);
-    vi.advanceTimersByTime(5_000);
-    assert.equal(refresh.mock.calls.length, 1);
-  } finally {
-    coordinator.dispose();
-    vi.useRealTimers();
-  }
 });
 
 test("Durable Execution State Is Independent of Its Cycle", () => {
@@ -224,45 +167,6 @@ test("Runtime State Is Independent of Evidence Growth", () => {
   assert.notEqual(runtimeStateOf(frame(100n, 1)), runtimeStateOf(frame(100n, 2)));
   assert.notEqual(runtimeStateOf(frame(100n, 2)), runtimeStateOf(frame(100n, 2, "restarted")));
   assert.equal(runtimeStateOf({ overview: undefined }), null);
-});
-
-test("Live Evidence Refresh", () => {
-  vi.useFakeTimers();
-  const refresh = vi.fn();
-  const files = createEvidenceRefresh(refresh, 100);
-  const frame = (records: bigint, cursor = 1, telemetry = 0n) =>
-    ({
-      overview: {
-        evidenceCounts: { records, telemetry },
-        observedCursor: { positions: [], revisions: [{ name: "runtime/epoch", revision: Uint8Array.of(cursor) }] },
-      },
-    }) as unknown as RuntimeStateFrame;
-  try {
-    files.observe(frame(3n));
-    vi.advanceTimersByTime(100);
-    assert.equal(refresh.mock.calls.length, 1);
-    // Sample Flushes Alone Never Re-Read a Document.
-    files.observe(frame(3n, 1, 500n));
-    vi.advanceTimersByTime(1_000);
-    assert.equal(refresh.mock.calls.length, 1);
-    files.observe(frame(4n, 1, 500n));
-    files.observe(frame(5n, 1, 900n));
-    vi.advanceTimersByTime(100);
-    assert.equal(refresh.mock.calls.length, 2);
-    files.observe(frame(5n, 2, 900n));
-    vi.advanceTimersByTime(100);
-    assert.equal(refresh.mock.calls.length, 3);
-    files.observe({ ...frame(5n, 2, 900n), opening: true });
-    vi.advanceTimersByTime(100);
-    assert.equal(refresh.mock.calls.length, 4);
-    files.observe(frame(6n, 2));
-    files.dispose();
-    vi.advanceTimersByTime(1_000);
-    assert.equal(refresh.mock.calls.length, 4);
-  } finally {
-    files.dispose();
-    vi.useRealTimers();
-  }
 });
 
 test("Saved Capture Refreshes Active Execution Artifacts", async () => {
