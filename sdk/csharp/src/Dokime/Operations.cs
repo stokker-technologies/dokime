@@ -129,7 +129,7 @@ internal static class OperationRegistration
 
   private static void RegisterTyped<TRequest, TResponse>(Plugins.Plugin plugin, Delegate handler, OperationAttribute attribute, Lane? lane)
   {
-    var operation = new Operation<TRequest, TResponse>(attribute.Identifier, attribute.Visibility, attribute.Policy(), attribute.ReplaySafe, lane);
+    var operation = new Operation<TRequest, TResponse>(attribute.Identifier, attribute.Visibility, attribute.Resolve(handler.Method.DeclaringType!), attribute.ReplaySafe, lane);
     if (handler.Method.GetParameters().Length == 3)
     {
       var body = handler.Method.CreateDelegate<Func<Context, TRequest, CancellationToken, Task<TResponse>>>();

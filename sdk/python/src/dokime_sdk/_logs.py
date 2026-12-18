@@ -72,6 +72,9 @@ class _Buffer:
             return
         token = _CURRENT.set(None)
         try:
+            # One Host Time Reading Dates the Whole Batch; the Host Clock May Be an Execution's Own, So Local Offsets Do Not Apply.
+            source_at = Timestamp()
+            source_at.CopyFrom(await self.host.time.get())
             for record in records:
                 severity = SEVERITY_DEBUG
                 if record.levelno >= logging.ERROR:
@@ -80,9 +83,6 @@ class _Buffer:
                     severity = SEVERITY_WARNING
                 elif record.levelno >= logging.INFO:
                     severity = SEVERITY_INFO
-                timestamp = await self.host.time.get()
-                source_at = Timestamp()
-                source_at.CopyFrom(timestamp)
                 text = record.getMessage()
                 if record.exc_info:
                     text += "\n" + logging.Formatter().formatException(record.exc_info)

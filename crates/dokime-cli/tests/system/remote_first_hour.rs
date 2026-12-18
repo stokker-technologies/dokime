@@ -63,7 +63,8 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                 // Generate the SDK's Starter and Start the New Host
                 let directory = super::credentials::tempdir()?;
                 let project = directory.path().join(language);
-                super::run(&["new", project.to_str().unwrap(), "--lang", language, "--from", super::root().to_str().unwrap()]).await?;
+                super::run(&["plugin", "new", project.to_str().unwrap(), "--lang", language, "--from", super::root().to_str().unwrap()])
+                    .await?;
                 // Select the Development Input
                 let input = if language == "rust" {
                     let executable = super::fixtures().join(format!("rust{}", EXE_SUFFIX));
@@ -83,7 +84,7 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                 let credentials = super::credentials::CredentialStore::start(directory.path()).await?;
                 let mut host = super::command()
                     .envs(credentials.environment.iter().cloned())
-                    .args(["dev", "--no-desktop", "--plugin"])
+                    .args(["plugin", "dev", "--no-desktop"])
                     .arg(input)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())

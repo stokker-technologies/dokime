@@ -143,6 +143,18 @@ impl Previews {
         }
     }
 
+    /// Save and Drop the Running Previews of Files Closed for Idleness; a Later Write Reloads Them.
+    pub(super) fn close(&mut self, connection: &Connection, files: &[i64]) -> Result<()> {
+        for file in files {
+            if let Some(mut running) = self.open.remove(file)
+                && running.unsaved > 0
+            {
+                running.save(connection, *file)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn forget(&mut self, files: &[i64]) {
         for file in files {
             self.open.remove(file);

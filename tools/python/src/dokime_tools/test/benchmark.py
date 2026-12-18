@@ -15,12 +15,12 @@
 import hashlib
 import importlib.util
 import json
-import math
 import os
 import platform
 import shutil
 import sys
 import time
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -66,6 +66,7 @@ def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str], binary:
         "platform": [sys.platform, platform.machine(), platform.platform(), platform.processor()],
         "runner": os.environ.get("RUNNER_NAME", os.environ.get("CI_RUNNER_ID", platform.node())),
         "profile": "bench",
+        "codegen": _codegen(directory),
         "arguments": list(extra),
         "rustc": archive._toolchain(directory),
     }
@@ -73,14 +74,13 @@ def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str], binary:
     revision = os.environ.get("GITHUB_SHA") or dokime_tools.policy.execute(directory, ["git", "rev-parse", "HEAD"], capture=True).strip()
     document = reports.measurements(rows, tier, revision, rules.bench_regression_percent)
     dokime_tools.policy.write_json(directory / report.BENCHMARKS / name, document)
-    if not rows and "--test" not in extra:
+    # A Selection That Matched No Case Still Reports Its Process Peak; Only Workload Rows Count as Results.
+    if all(row["metric"] == "resident_peak" for row in rows) and "--test" not in extra:
         raise policy.TestError(f"Run Benchmark Tests: no {tier} benchmark produced results")
     regressed = False
     for row in document["benchmarks"]:
-        if row["baseline"] is None or row["threshold_percent"] is None:
-            continue
-        change = (row["value"] - row["baseline"]) / row["baseline"] * 100
-        if math.isfinite(change) and change > row["threshold_percent"]:
+        change = reports.regression(row)
+        if change is not None and row["threshold_percent"] is not None and change > row["threshold_percent"]:
             # A Refresh Records What dev Now Costs; Only A Comparison Against It Can Fail.
             regressed = not refresh
             print(f"benchmark regression: {row['bench']} {row['case']}: {change:.1f}% over {row['threshold_percent']}%")
@@ -181,6 +181,12 @@ def baseline_identity(identity: dict) -> str:
 
 
 # === Private Functions === #
+
+
+def _codegen(directory: Path) -> dict:
+    """The Release And Bench Profiles The Benches Build With; Counts Under Other Codegen Settings Are Not Comparable."""
+    profiles = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8")).get("profile", {})
+    return {name: profiles.get(name, {}) for name in ("release", "bench")}
 
 
 def _system(

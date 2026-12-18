@@ -138,7 +138,7 @@ impl Store {
 pub async fn load() -> Result<Document, ConnectionError> {
     tokio::task::spawn_blocking(|| Store::discover(None).and_then(|store| store.load()).map_err(persistence))
         .await
-        .map_err(|_| ConnectionError::BackendUnavailable)?
+        .map_err(|error| ConnectionError::BackendUnavailable { cause: error.to_string() })?
 }
 
 pub async fn desktop_backends_list() -> Result<Document, ConnectionError> {
@@ -158,7 +158,7 @@ pub async fn desktop_backend_import_pairing(
             .blocking_pick_file()
     })
     .await
-    .map_err(|_| ConnectionError::BackendUnavailable)?;
+    .map_err(|error| ConnectionError::BackendUnavailable { cause: error.to_string() })?;
     let Some(selected) = selected else { return Ok(None) };
     let path = selected.into_path().map_err(|error| ConnectionError::Registry { message: error.to_string(), cause: None })?;
     import_path(&app, &registry, path, identifier)
@@ -182,7 +182,7 @@ pub async fn import_path(
             Ok::<_, ConnectionError>(identifier.to_owned())
         })
         .await
-        .map_err(|_| ConnectionError::BackendUnavailable)??
+        .map_err(|error| ConnectionError::BackendUnavailable { cause: error.to_string() })??
     };
     app.state::<DesktopSessionControl>().select(BackendSelection::Profile { identifier }).await.map_err(session_error)?;
     let _ = app.emit("desktop://remote-imported", ());
@@ -200,7 +200,7 @@ pub async fn desktop_backend_remove(
         store.load().map_err(persistence)
     })
     .await
-    .map_err(|_| ConnectionError::BackendUnavailable)??;
+    .map_err(|error| ConnectionError::BackendUnavailable { cause: error.to_string() })??;
     owner.remove_profile(&removed_identifier).map_err(session_error)?;
     Ok(document)
 }
@@ -213,10 +213,19 @@ pub async fn desktop_backend_use(
 }
 
 pub fn session_error(error: crate::native_session::DesktopSessionError) -> ConnectionError {
-    match error {
-        crate::native_session::DesktopSessionError::Connection { error } => error,
-        _ => ConnectionError::BackendUnavailable,
-    }
+    use crate::native_session::DesktopSessionError;
+    let cause = match error {
+        DesktopSessionError::Connection { error } => return error,
+        DesktopSessionError::Archived { error, .. } => return session_error(*error),
+        DesktopSessionError::Superseded => return ConnectionError::Superseded,
+        DesktopSessionError::LocalBackendUnavailable => "This Desktop Attaches to a Backend Another Process Started".into(),
+        DesktopSessionError::ShuttingDown => "The Desktop Is Shutting Down".into(),
+        DesktopSessionError::BackendRunning { message, .. }
+        | DesktopSessionError::Startup { message, .. }
+        | DesktopSessionError::Shutdown { message }
+        | DesktopSessionError::StorageReset { message, .. } => message,
+    };
+    ConnectionError::BackendUnavailable { cause }
 }
 
 /* === Private Functions === */

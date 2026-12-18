@@ -33,7 +33,7 @@ use dokime::Metadata;
 use dokime::SecretWritable;
 use dokime_client_internal::Client;
 use dokime_client_internal::SecretsSetOptions;
-use dokime_runtime::credentials::Entry;
+use dokime_runtime::credentials::{Entry, Vault};
 use dokime_storage::Store;
 /* === Constants === */
 
@@ -45,17 +45,7 @@ use dokime_storage::Store;
 
 #[derive(serde::Deserialize)]
 struct AccessPointer {
-    key_slot: String,
-}
-
-#[derive(serde::Deserialize)]
-struct SecretPointer {
-    entries: Vec<SecretSlot>,
-}
-
-#[derive(serde::Deserialize)]
-struct SecretSlot {
-    slot: String,
+    revision: u64,
 }
 
 /* === Enums === */
@@ -67,6 +57,12 @@ struct SecretSlot {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// The Vault Entry Holding the Root's Current Access Key.
+fn access_key(store: &Store) -> (Vault, String) {
+    let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
+    (Vault::new(&super::support::namespace(), store.identity()), format!("access:{}", pointer.revision))
+}
 
 /* === Tests === */
 
@@ -84,32 +80,23 @@ fn concurrent_hosts_remove_native_credentials_across_processes() {
                             .await
                             .unwrap();
                         let store = Store::open(root.path()).unwrap();
-                        let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
-                        let name = format!("{}:{}", store.identity(), pointer.key_slot);
-                        assert!(
-                            !Entry::new(&super::support::namespace().service("access"), &name).unwrap().get_password().unwrap().is_empty()
-                        );
+                        let (vault, name) = access_key(&store);
+                        assert!(!vault.get(&name).unwrap().is_empty());
                         tokio::task::spawn_blocking(move || barrier.wait()).await.unwrap();
                         process.close().await.unwrap();
                         drop(store);
                         drop(root);
                         // Read the Native Store on This Thread After the Child Process Exits.
-                        assert!(matches!(
-                            Entry::new(&super::support::namespace().service("access"), &name).unwrap().get_password(),
-                            Err(keyring::Error::NoEntry)
-                        ));
-                        name
+                        assert!(matches!(vault.get(&name), Err(keyring::Error::NoEntry)));
+                        (vault, name)
                     }))
                 })
             })
             .collect();
         workers.into_iter().map(|worker| worker.join().unwrap()).collect::<Vec<_>>()
     });
-    for name in names {
-        assert!(matches!(
-            Entry::new(&super::support::namespace().service("access"), &name).unwrap().get_password(),
-            Err(keyring::Error::NoEntry)
-        ));
+    for (vault, name) in names {
+        assert!(matches!(vault.get(&name), Err(keyring::Error::NoEntry)));
     }
 }
 
@@ -122,21 +109,15 @@ fn failed_live_story_removes_its_access_credential() {
             let root = super::support::tempdir().unwrap();
             let _process = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &[]).await.unwrap();
             let store = Store::open(root.path()).unwrap();
-            let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
-            let host_id = fs::read_to_string(root.path().join("backend-id")).unwrap();
-            let name = format!("{host_id}:{}", pointer.key_slot);
-            let credential = Entry::new(&super::support::namespace().service("access"), &name).unwrap();
-            assert!(!credential.get_password().unwrap().is_empty());
-            *recorded.lock().unwrap() = Some((name, root.path().to_owned()));
+            let (vault, name) = access_key(&store);
+            assert!(!vault.get(&name).unwrap().is_empty());
+            *recorded.lock().unwrap() = Some((vault, name, root.path().to_owned()));
             panic!("Simulated Failure With a Live Host");
         }))
     });
     assert!(failure.is_err());
-    let (name, root) = created.lock().unwrap().take().expect("The Story Created Its Credential Before Failing");
-    assert!(matches!(
-        Entry::new(&super::support::namespace().service("access"), &name).unwrap().get_password(),
-        Err(keyring::Error::NoEntry)
-    ));
+    let (vault, name, root) = created.lock().unwrap().take().expect("The Story Created Its Credential Before Failing");
+    assert!(matches!(vault.get(&name), Err(keyring::Error::NoEntry)));
     assert!(!root.exists());
 }
 
@@ -173,39 +154,23 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                     )
                     .await?;
                 let store = Store::open(root.path())?;
-                let pointer: AccessPointer = store.host_settings().get("access")?.ok_or("Read Access Credential: Missing Publication")?;
-                let host_id = fs::read_to_string(root.path().join("backend-id"))?;
-                let access_account = format!("{host_id}:{}", pointer.key_slot);
-                let entry = Entry::new(&super::support::namespace().service("access"), &access_account)?;
-                assert!(!entry.get_password()?.is_empty());
-                let pointer: SecretPointer = store.host_settings().get("secrets")?.ok_or("Read Secret Credential: Missing Publication")?;
-                let secret_account = format!("{host_id}:{}", pointer.entries.first().ok_or("Read Secret Credential: Missing Slot")?.slot);
-                let secret = Entry::new(&super::support::namespace().service("shared-secrets"), &secret_account)?;
-                assert_eq!(secret.get_password()?, value);
+                let host_id = store.identity().to_owned();
+                let (vault, access) = access_key(&store);
+                assert!(!vault.get(&access)?.is_empty());
+                assert_eq!(vault.get("secret:story.access")?.as_str(), value);
                 drop(store);
 
                 // A Disposable Root Can Also Own a Nested Backend Root.
                 let nested = root.path().join("nested");
                 let child = super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&nested, &[]).await?;
                 let store = Store::open(&nested)?;
-                let pointer: AccessPointer = store.host_settings().get("access")?.ok_or("Read Nested Credential: Missing Publication")?;
-                let nested_host_id = fs::read_to_string(nested.join("backend-id"))?;
-                let nested_account = format!("{nested_host_id}:{}", pointer.key_slot);
-                let nested_entry = Entry::new(&super::support::namespace().service("access"), &nested_account)?;
-                assert!(!nested_entry.get_password()?.is_empty());
+                let nested_host_id = store.identity().to_owned();
+                let (nested_vault, nested_access) = access_key(&store);
+                assert!(!nested_vault.get(&nested_access)?.is_empty());
                 drop(store);
                 child.close().await?;
                 process.close().await?;
                 drop(Store::open(&root.path().join("storage-only"))?);
-
-                if fails {
-                    // The Durable Write Intent Also Owns Cleanup Without a Published Pointer.
-                    let store = Store::open(root.path())?;
-                    store.host_settings().delete("access")?;
-                    store.host_settings().delete("secrets")?;
-                    assert!(!entry.get_password()?.is_empty());
-                    assert!(!secret.get_password()?.is_empty());
-                }
 
                 // Finish or Unwind the Story Before Discarding Its Root
                 if fails {
@@ -219,17 +184,12 @@ fn credentials_leave_with_discarded_roots() -> Result<(), Box<dyn Error>> {
                 }
 
                 // Fresh Native Reads Confirm Every Created Name Is Gone, Including Root Claims.
-                for (owner, account) in [
-                    ("access", access_account),
-                    ("shared-secrets", secret_account),
-                    ("access", nested_account),
-                    ("root", host_id),
-                    ("root", nested_host_id),
-                ] {
-                    let service = super::support::namespace().service(owner);
-                    let credential = Entry::new(&service, &account)?;
-                    assert!(matches!(credential.get_password(), Err(keyring::Error::NoEntry)));
-                    eprintln!("Removed Test Credential: {account}.{service}");
+                for (vault, name) in [(&vault, access.as_str()), (&vault, "secret:story.access"), (&nested_vault, nested_access.as_str())] {
+                    assert!(matches!(vault.get(name), Err(keyring::Error::NoEntry)), "Remove Test Credential {name}");
+                }
+                for account in [host_id, nested_host_id] {
+                    let claim = Entry::new(&super::support::namespace().service("root"), &account)?;
+                    assert!(matches!(claim.get_password(), Err(keyring::Error::NoEntry)), "Remove Root Claim {account}");
                 }
             }
             Ok::<(), Box<dyn Error>>(())
@@ -288,11 +248,8 @@ fn copied_roots_never_remove_the_original_credentials() -> Result<(), Box<dyn Er
             server.close().await?;
             let store = Store::open(root.path())?;
             let host_id = store.identity().to_owned();
-            let access: AccessPointer = store.host_settings().get("access")?.ok_or("Read Access Credential: Missing Publication")?;
-            let access = Entry::new(&super::support::namespace().service("access"), &format!("{host_id}:{}", access.key_slot))?;
-            let pointer: SecretPointer = store.host_settings().get("secrets")?.ok_or("Read Secret Credential: Missing Publication")?;
-            let slot = &pointer.entries.first().ok_or("Read Secret Credential: Missing Slot")?.slot;
-            let secret = Entry::new(&super::support::namespace().service("shared-secrets"), &format!("{host_id}:{slot}"))?;
+            let (vault, access) = access_key(&store);
+            let secret = "secret:story.copy";
             drop(store);
 
             // A Full Folder Copy Carries the Identity and Catalogs but Cannot Remove or Use Them
@@ -308,18 +265,80 @@ fn copied_roots_never_remove_the_original_credentials() -> Result<(), Box<dyn Er
             )
             .await;
             assert!(opened.is_err());
-            assert!(!access.get_password()?.is_empty());
-            assert_eq!(secret.get_password()?, value);
+            assert!(!vault.get(&access)?.is_empty());
+            assert_eq!(vault.get(secret)?.as_str(), value);
 
             // The Copy Forgets Its Catalogs; the Original Still Owns and Removes Its Credentials
             dokime_runtime::services::detach_credentials(copy.path())?;
             drop(copy);
-            assert_eq!(secret.get_password()?, value);
+            assert_eq!(vault.get(secret)?.as_str(), value);
             dokime_runtime::services::remove_credentials(root.path(), &super::support::namespace())?;
-            assert!(matches!(access.get_password(), Err(keyring::Error::NoEntry)));
-            assert!(matches!(secret.get_password(), Err(keyring::Error::NoEntry)));
+            assert!(matches!(vault.get(&access), Err(keyring::Error::NoEntry)));
+            assert!(matches!(vault.get(secret), Err(keyring::Error::NoEntry)));
             Ok::<(), Box<dyn Error>>(())
         })
         .await?
     }))
+}
+
+#[test]
+fn earlier_keyring_slots_move_into_the_vault() -> Result<(), Box<dyn Error>> {
+    super::support::run(Box::pin(async {
+        tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
+            // A Root Saved by an Earlier Release Names Random Slots and Keeps Their Journals.
+            let root = super::support::tempdir()?;
+            serve(root.path()).await?.close().await?;
+            let store = Store::open(root.path())?;
+            let host_id = store.identity().to_owned();
+            let settings = store.host_settings().clone();
+            drop(store);
+            let namespace = super::support::namespace();
+            let earlier = |owner: &str, slot: &str| Entry::new(&namespace.service(owner), &format!("{host_id}:{slot}")).unwrap();
+            let mut access: serde_json::Value = settings.get("access")?.ok_or("Read Access: Missing Publication")?;
+            let vault = Vault::new(&namespace, &host_id);
+            let key = format!("access:{}", access["revision"]);
+            earlier("access", "access-slot").set_password(&vault.get(&key)?)?;
+            vault.delete(&key)?;
+            access["key_slot"] = "access-slot".into();
+            settings.save("access", &access)?;
+            settings.save("access-key-slots", &serde_json::json!({ "slots": ["access-slot", "retired-slot"] }))?;
+            earlier("access", "retired-slot").set_password("retired")?;
+            earlier("shared-secrets", "secret-slot").set_password("earlier value")?;
+            let catalog = serde_json::json!({
+                "generation": 4,
+                "host_id": host_id,
+                "entries": [{ "slot": "secret-slot", "metadata": { "identifier": "story.earlier", "label": "Earlier" } }],
+            });
+            settings.save("secrets", &catalog)?;
+            settings.save("secret-key-slots", &serde_json::json!({ "host_id": host_id, "slots": ["secret-slot"] }))?;
+
+            // Opening the Root Moves Every Value Into the Vault and Forgets the Slots.
+            let server = serve(root.path()).await?;
+            let secrets = Client::from_channel(
+                Endpoint::from_shared(format!("http://{}", server.endpoint()))?.connect().await?,
+                super::support::client_settings(),
+            )?
+            .secrets
+            .clone();
+            assert_eq!(secrets.get("story.earlier".to_owned()).await?.value.unwrap().value.as_deref(), Some("earlier value"));
+            server.close().await?;
+            for key in ["secret-key-slots", "access-key-slots"] {
+                assert!(!settings.contains(key)?, "Forget {key}");
+            }
+            let access: serde_json::Value = settings.get("access")?.ok_or("Read Access: Missing Publication")?;
+            assert!(access.get("key_slot").is_none());
+            for (owner, slot) in [("access", "access-slot"), ("access", "retired-slot"), ("shared-secrets", "secret-slot")] {
+                assert!(matches!(earlier(owner, slot).get_password(), Err(keyring::Error::NoEntry)), "Remove {owner} {slot}");
+            }
+            dokime_runtime::services::remove_credentials(root.path(), &namespace)?;
+            assert!(matches!(vault.get("secret:story.earlier"), Err(keyring::Error::NoEntry)));
+            Ok::<(), Box<dyn Error>>(())
+        })
+        .await?
+    }))
+}
+
+async fn serve(root: &Path) -> dokime_runtime::Result<dokime_runtime::services::Server> {
+    dokime_runtime::services::serve("127.0.0.1:0".parse().unwrap(), root, super::support::settings(), super::support::service_settings())
+        .await
 }

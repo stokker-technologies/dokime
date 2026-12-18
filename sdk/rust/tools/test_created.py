@@ -83,6 +83,7 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         environment["MISE_LOCKED"] = "0"
         process = await asyncio.create_subprocess_exec(
             str(binary),
+            "plugin",
             "new",
             str(project),
             "--lang",
@@ -169,8 +170,8 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         # Start Development Without a Desktop and Close Its Owned Host.
         process = await asyncio.create_subprocess_exec(
             str(binary),
+            "plugin",
             "dev",
-            "--plugin",
             str(project),
             "--no-desktop",
             env=environment,
@@ -314,7 +315,7 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         archive = ZipFile(saved)
         try:
             self.assertIsNone(archive.testzip())
-            self.assertIn("manifest.json", archive.namelist())
+            self.assertIn("evidence.sqlite3", archive.namelist())
         finally:
             archive.close()
 

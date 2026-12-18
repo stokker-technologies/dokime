@@ -370,3 +370,19 @@ fn fixture_root() -> PathBuf {
 }
 
 /* === Tests === */
+
+/// An Archive's Catalog, Copied Out of the Archive and Opened; Keep the Directory While the Connection Is Used.
+pub fn catalog(archive: &[u8]) -> Result<(tempfile::TempDir, rusqlite::Connection), Box<dyn Error>> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join(dokime_storage::archive::CATALOG);
+    std::io::copy(&mut zip.by_name(dokime_storage::archive::CATALOG)?, &mut std::fs::File::create(&path)?)?;
+    let connection = rusqlite::Connection::open(&path)?;
+    Ok((directory, connection))
+}
+
+/// The Execution an Execution Archive Holds.
+pub fn archived_execution(archive: &[u8]) -> Result<String, Box<dyn Error>> {
+    let (_directory, catalog) = catalog(archive)?;
+    Ok(catalog.query_row("SELECT identifier FROM archive WHERE subject='execution'", [], |row| row.get(0))?)
+}

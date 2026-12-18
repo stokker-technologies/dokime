@@ -29,7 +29,6 @@ use tempfile::NamedTempFile;
 
 // Local Imports
 use crate::{Result, error::Error, settings::Settings};
-use dokime_runtime::PluginProcess;
 
 /* === Constants === */
 
@@ -57,17 +56,12 @@ pub(crate) struct Args {
 /* === Public Functions === */
 
 pub(crate) async fn run(args: Args, _endpoint: Option<String>, settings: Settings) -> Result<()> {
-    // Build the Project and Freeze Its Own Description
-    let project = super::project::prepare(&args.folder).await?;
-    let mut process = PluginProcess::start(&project.root, false, &settings.placement()).await?;
-    let description = process.describe().await;
-    let closed = process.close().await;
-    // A Plugin That Crashes While Describing Itself Fails Both; Its Exit and Standard Error Come From the Close.
-    let mut description = match (description, closed) {
-        (Ok(description), Ok(())) => description,
-        (Err(described), Err(closed)) => return Err(Error::Invalid(format!("{described}\n{closed}"))),
-        (Err(error), Ok(())) | (Ok(_), Err(error)) => return Err(error.into()),
-    };
+    let (project, mut description) = super::project::describe(&args.folder, &settings).await?;
+    let findings = super::check::findings(&description.id, description.declarations.as_ref());
+    for finding in &findings {
+        eprintln!("{finding}");
+    }
+    super::check::refuse_errors("Bundle Plugin", &findings)?;
     if description.id.is_empty() || description.declarations.is_none() {
         return Err("Bundle Plugin: Make the Plugin Describe Its Identity and Declarations".into());
     }

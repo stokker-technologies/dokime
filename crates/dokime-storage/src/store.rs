@@ -75,7 +75,7 @@ pub const LEASE: &str = "local.lock";
 pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 9;
+pub(crate) const FORMAT_VERSION: i32 = 10;
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -83,8 +83,6 @@ static READ_TURN: AtomicUsize = AtomicUsize::new(0);
 /// the Other's Commit as It Would for a Shared Writer Lock (SQLite's Longest Busy Wait), Never Failing a Write as Busy.
 pub(crate) const WRITER_WAIT: std::time::Duration = std::time::Duration::from_millis(i32::MAX as u64);
 /// SQLite's Own Busy Backoff, in Milliseconds; Later Retries Repeat the Last Step.
-/// An Awaited Write Forces a Flush After at Most This Wait, So a Longer Telemetry Flush Interval Never Slows It.
-const SAVED_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 const BUSY_BACKOFF_MS: [u64; 12] = [1, 2, 5, 10, 15, 20, 25, 25, 25, 50, 50, 100];
 
 /* === Macros === */
@@ -102,8 +100,8 @@ pub struct Store {
     storage: Arc<OnceLock<StorageManager>>,
     /// The Runtime Storage Was Attached On; Synchronous Reads Outside Any Runtime Wait on It.
     runtime: Arc<OnceLock<tokio::runtime::Handle>>,
-    /// Serializes Request Replay Checks and Resource Revisions With the Writes They Admit.
-    pub(crate) requests: Arc<tokio::sync::Mutex<()>>,
+    /// Serializes Each Request's Replay Check, and Each Resource's Revisions, With the Write It Admits.
+    pub(crate) requests: crate::serial::Serial,
     /// Read-Only Connections, So Reads Never Queue Behind a Writer Waiting on the Shared Database; None in Read Sessions.
     readers: Option<Arc<[Mutex<Connection>]>>,
     pub(crate) database: Arc<PathBuf>,
@@ -137,8 +135,6 @@ pub struct Store {
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
-    /// Every Change, Saved Samples Included.
-    pub(crate) changed: Sender<u64>,
     /// Evidence and Lifecycle Changes; Samples Never Signal It.
     pub(crate) evidence: Sender<u64>,
     pub(crate) tally: Sender<Tally>,
@@ -210,6 +206,13 @@ impl Drop for Spill {
         if workspace.directory.as_ref() == Some(&self.0) {
             harmos_query::config::configure(harmos_query::config::QueryWorkspace { directory: None, ..workspace });
         }
+    }
+}
+
+impl Store {
+    /// A Private Folder in the Root's Spill Folder, Removed When Dropped and Cleared at the Next Open After a Crash.
+    pub(crate) fn scratch(&self) -> Result<tempfile::TempDir> {
+        Ok(tempfile::tempdir_in(&self.spill.0)?)
     }
 }
 
@@ -354,7 +357,7 @@ impl Store {
             connection: Arc::new(Mutex::new(connection)),
             storage: Arc::default(),
             runtime: Arc::default(),
-            requests: Arc::default(),
+            requests: Default::default(),
             readers: Some(readers),
             database: Arc::new(database),
             host_settings,
@@ -374,7 +377,6 @@ impl Store {
             live: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
             frozen: Arc::default(),
-            changed: watch::channel(0).0,
             evidence: watch::channel(0).0,
             tally: watch::channel(tally).0,
             gate,
@@ -441,7 +443,6 @@ impl Store {
             live: self.live.clone(),
             verified: self.verified.clone(),
             frozen: self.frozen.clone(),
-            changed: self.changed.clone(),
             evidence: self.evidence.clone(),
             tally: self.tally.clone(),
             gate: self.gate.clone(),
@@ -512,23 +513,18 @@ impl Store {
         }
         Ok(outcomes)
     }
-    pub fn export(&self, execution: &str) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.write_execution_archive(execution, &mut bytes, Default::default())?;
-        Ok(bytes)
-    }
 
     /// Evidence and Lifecycle Changes, Never a Sample's Admission or Flush.
     pub fn subscribe_evidence(&self) -> Receiver<u64> {
         self.evidence.subscribe()
     }
-    /// The Running Evidence and Saved Sample Counts; Each Change Signals Its Receivers.
+    /// The Running Evidence and Saved Sample Counts; Every Change, Saved Samples and Lifecycle Included, Signals Its Receivers.
     pub fn tally(&self) -> Receiver<Tally> {
         self.tally.subscribe()
     }
     pub(crate) fn evidence_changed(&self) {
         self.evidence.send_modify(|revision| *revision += 1);
-        self.changed.send_modify(|revision| *revision += 1);
+        self.tally.send_modify(|_| ());
     }
 
     pub fn require_run_open(&self, execution: &str) -> Result<()> {
@@ -581,17 +577,10 @@ impl Store {
     }
     /// Wait Until Storage Saved Everything Admitted Through `through`, Flushing It if the Next Paced Flush Is Not Soon.
     pub(crate) async fn saved(&self, through: &StorageCursor) -> Result<()> {
-        if through.sequence == 0 {
-            return Ok(());
-        }
-        let before = StorageCursor {
-            history: through.history.clone(),
-            sequence: through.sequence - 1,
-        };
-        // Storage Paces Its Flushes on the Host's Clock; a Held Clock Must Not Strand a Write, So Wall Time Bounds the Wait.
+        // An Awaited Write Saves at Once; Concurrent Writers Share the Flush That Covers Them, and Unawaited Samples Keep
+        // the Configured Flush Interval.
         let storage = self.storage()?;
-        let bound = self.settings.write_flush_interval.min(SAVED_WAIT);
-        if tokio::time::timeout(bound, storage.wait_saved_after(&before)).await.is_err() {
+        if storage.status().saved.sequence < through.sequence {
             storage.flush_until(through).await?;
         }
         Ok(())
@@ -617,6 +606,9 @@ impl Store {
         Ok(self.append_all(execution, slice::from_ref(&evidence)).await?[0])
     }
     /// Admit One Fact for a Request, or Return the Fact the Same Request Already Admitted.
+    ///
+    /// Only replays of the same request wait on one another; `fingerprint` names the request's content and is stored as
+    /// its digest.
     pub async fn append_requested(
         &self, execution: &str, operation: &str, request_id: &str, fingerprint: &[u8], evidence: Evidence,
     ) -> Result<(u64, Receipt)> {
@@ -624,7 +616,8 @@ impl Store {
             return Err(Error::Invalid(format!("{operation}: Supply a Request ID")));
         }
         let request = records::request(operation, request_id);
-        let _serial = self.requests.lock().await;
+        let fingerprint = records::fingerprint(fingerprint);
+        let _serial = self.requests.lock(format!("{execution}\n{}", request.as_str())).await;
         let saved = records::requested(&*self.reader()?, execution, &request)?;
         let position = if let Some(saved) = saved {
             if saved.fingerprint != fingerprint {
@@ -633,7 +626,7 @@ impl Store {
             saved.evidence.position
         } else {
             require_open(&*self.reader()?, execution)?;
-            let input = records::input(execution, &evidence, Some((request, fingerprint)), "")?;
+            let input = records::input(execution, &evidence, Some((request, &fingerprint)), "")?;
             let through = self.storage()?.append_records(vec![input]).await?;
             self.saved(&through).await?;
             self.committed([evidence.kind.as_str()]);

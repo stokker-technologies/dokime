@@ -599,11 +599,11 @@ fn failed_story_cleanup() {
     struct StoryFailure;
     #[derive(serde::Deserialize)]
     struct AccessPointer {
-        key_slot: String,
+        revision: u64,
     }
     let path = Arc::new(Mutex::new(PathBuf::new()));
     let observed = path.clone();
-    let credential = Arc::new(Mutex::new(String::new()));
+    let credential = Arc::new(Mutex::new(None));
     let recorded = credential.clone();
     let failure = std::panic::catch_unwind(|| {
         dokime_gui::test_support::run(async {
@@ -616,24 +616,17 @@ fn failed_story_cleanup() {
             owner.select(dokime_gui::native_session::BackendSelection::OwnedLocal).await.unwrap();
             let store = dokime_storage::Store::open(root.path()).unwrap();
             let pointer: AccessPointer = store.host_settings().get("access").unwrap().unwrap();
-            let name = format!("{}:{}", store.identity(), pointer.key_slot);
-            assert!(
-                !credentials::Entry::new(&dokime_gui::test_support::credentials().service("access"), &name)
-                    .unwrap()
-                    .get_password()
-                    .unwrap()
-                    .is_empty()
-            );
-            *recorded.lock().unwrap() = name;
+            let vault = credentials::Vault::new(&dokime_gui::test_support::credentials(), store.identity());
+            let name = format!("access:{}", pointer.revision);
+            assert!(!vault.get(&name).unwrap().is_empty());
+            *recorded.lock().unwrap() = Some((vault, name));
             drop(store);
             std::panic::panic_any(StoryFailure);
         })
     });
     assert!(failure.unwrap_err().is::<StoryFailure>());
-    let removed = credentials::Entry::new(&dokime_gui::test_support::credentials().service("access"), &credential.lock().unwrap())
-        .unwrap()
-        .get_password()
-        .map(drop);
+    let (vault, name) = credential.lock().unwrap().take().expect("The Story Saved Its Access Key");
+    let removed = vault.get(&name).map(drop);
     assert!(matches!(removed, Err(keyring::Error::NoEntry)), "Remove Failed Story Credential: {removed:?}");
     assert!(!path.lock().unwrap().exists());
 }

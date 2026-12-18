@@ -117,7 +117,6 @@ fn plugin() -> Plugin {
     };
     Plugin {
         id: "oven".into(),
-        streams: vec![PluginStream::observer::<OvenTemperature>()],
         suites: vec![Suite {
             id: "oven.oven".into(),
             label: "Oven".into(),

@@ -15,11 +15,6 @@ configuration = "{{ get_env(name='DOKIME_CSHARP_CONFIGURATION', default='Release
 [tools]
 dotnet = "10.0.403"
 
-[tasks."prepare:protocol"]
-hide = true
-description = "Restore the Pinned Protocol Compiler"
-run = ['"{{tools.dotnet.path}}/dotnet" restore tools/Protocol.csproj --locked-mode']
-
 [tasks."prepare:library"]
 hide = true
 description = "Stage the Locked Library Release Sources"
@@ -34,17 +29,10 @@ run = [
   '"{{tools.dotnet.path}}/dotnet" restore Dokime.slnx --configfile NuGet.Config {% if usage.refresh_lock %}--force-evaluate{% else %}--locked-mode{% endif %}',
 ]
 
-[tasks."generate"]
-description = "Verify Frozen C# Generation"
-usage = 'flag "--write"'
-run = [
-  'uv run --no-sync --project ../../tools/python python -m dokime_tools.build.protocol --language csharp{% if not usage.write %} --check{% endif %}',
-]
-
 [tasks."build"]
 description = "Build the C# Solution or a Selected Project"
 usage = 'flag "--project <project>" default="Dokime.slnx"'
-depends = ["restore", "generate"]
+depends = ["restore"]
 run = ['"{{tools.dotnet.path}}/dotnet" build "{{usage.project}}" --configuration {{vars.configuration}} --no-restore']
 
 [tasks."format"]
@@ -56,10 +44,9 @@ run = [
 ]
 
 [tasks."check"]
-description = "Check C# Formatting and Generated Clients"
+description = "Check C# Formatting and Client Surfaces"
 run = [
   'python tools/format.py "{{tools.dotnet.path}}/dotnet" --check',
-  'uv run --no-sync --project ../../tools/python python -m dokime_tools.build.protocol --language csharp --check',
   'python tools/check_clients.py',
   'uv run --no-sync --project ../../tools/python ruff check --select I,F401,E9 tools',
   'uv run --no-sync --project ../../tools/python ruff format --line-length 140 --check tools',
@@ -138,12 +125,4 @@ description = "Clean C# Compiler Outputs"
 run = [
   '"{{tools.dotnet.path}}/dotnet" clean Dokime.slnx --configuration {{vars.configuration}}',
   '"{{tools.dotnet.path}}/dotnet" clean examples/Starter/Example.slnx --configuration {{vars.configuration}}',
-]
-
-[tasks."check:generated"]
-hide = true
-description = "Compile the Generated Client and Plugin Consumer"
-run = [
-  '"{{tools.dotnet.path}}/dotnet" restore tests/Generation/Generation.csproj --configfile NuGet.Config --locked-mode',
-  '"{{tools.dotnet.path}}/dotnet" build tests/Generation/Generation.csproj --configuration Debug --no-restore',
 ]

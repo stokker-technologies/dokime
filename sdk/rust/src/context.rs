@@ -400,7 +400,7 @@ impl Context {
 
     pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
+            Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy.map(Into::into)).await?.0),
             Transport::Local(local) => {
                 let reply = local.host.call(Q::ID, prost::Message::encode_to_vec(&request)).await?;
                 <Q::Response as prost::Message>::decode(reply.as_slice()).map_err(|error| Error::Invalid(format!("{}: {error}", Q::ID)))
@@ -413,7 +413,7 @@ impl Context {
     }
     async fn call<Q: OperationInput>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy).await?),
+            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy.map(Into::into)).await?),
             Transport::Local(_) => Err(Error::failure(
                 ::harmos::Classification::Refused,
                 "testing_host_unsupported",

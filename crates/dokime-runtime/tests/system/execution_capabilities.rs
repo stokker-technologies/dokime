@@ -17,7 +17,6 @@
 
 // Standard Library Imports
 use std::error::Error;
-use std::io::Cursor;
 
 // Third Party Imports
 
@@ -67,10 +66,9 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             assert!(!sealed.start && !sealed.cancel);
             assert!(host.start_execution(&execution).await.is_err());
             assert!(host.cancel(&execution).unwrap_err().to_string().to_lowercase().contains("cancel"));
-            let bytes = host.export_execution(&execution).await?;
-            let mut archive = zip::ZipArchive::new(Cursor::new(&bytes))?;
-            let exported: serde_json::Value = serde_json::from_reader(archive.by_name("data/execution.json")?)?;
-            assert_eq!(exported[0]["identifier"], execution);
+            let mut bytes = Vec::new();
+            host.store().write_execution_archive(&execution, &mut bytes, Default::default())?;
+            assert_eq!(super::support::archived_execution(&bytes)?, execution);
 
             // Another Tester's Host Imports the Sealed Execution, Once, and Can Export It Again
             let other = super::support::tempdir()?;
@@ -83,9 +81,9 @@ fn execution_capabilities() -> Result<(), Box<dyn Error>> {
             let provenance = imported.execution.provenance.clone().expect("imported executions record where they ran");
             assert_eq!(provenance.seal, host.execution(&execution)?.seal);
             assert!(tester.capabilities(&execution)?.export);
-            let mut again = zip::ZipArchive::new(Cursor::new(tester.export_execution(&execution).await?))?;
-            let reexported: serde_json::Value = serde_json::from_reader(again.by_name("data/execution.json")?)?;
-            assert_eq!(reexported[0]["identifier"], execution);
+            let mut again = Vec::new();
+            tester.store().write_execution_archive(&execution, &mut again, Default::default())?;
+            assert_eq!(super::support::archived_execution(&again)?, execution);
             tester.shutdown().await?;
 
             // Running the Same Origin Again Creates New Evidence and Preserves the Earlier Execution

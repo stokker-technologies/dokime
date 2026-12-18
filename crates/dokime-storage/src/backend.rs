@@ -82,6 +82,9 @@ use crate::gate::{self, ReadGate};
 
 /* === Constants === */
 
+/// A Stream File Unwritten This Long Is Closed Until Its Next Append.
+const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
+
 const FORMAT: &str = "dokime.columnar.v5";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
@@ -100,6 +103,8 @@ struct BackendSettings {
     pub previews: crate::PreviewSettings,
     /// The Longest a Sample File's Advanced Previews Stay Unsaved.
     pub preview_interval: std::time::Duration,
+    /// How Long a Stream File Stays Open Without Writes.
+    pub stream_idle: std::time::Duration,
 }
 
 #[cfg(test)]
@@ -111,6 +116,7 @@ impl BackendSettings {
             chunk_bytes: NonZeroUsize::new(4096).unwrap(),
             previews: defaults.previews,
             preview_interval: defaults.flush_interval,
+            stream_idle: std::time::Duration::ZERO,
         }
     }
 }
@@ -193,6 +199,7 @@ impl Backend {
                 chunk_bytes: settings.pending_bytes,
                 previews: settings.previews,
                 preview_interval: settings.flush_interval,
+                stream_idle: STREAM_IDLE,
             },
             clock,
             store.gate.clone(),
@@ -998,7 +1005,7 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE INDEX IF NOT EXISTS arrow_file_end ON arrow_chunks(file,end_ns,first);
             CREATE TABLE IF NOT EXISTS stream_previews(file INTEGER NOT NULL REFERENCES storage_stream_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));
             CREATE TABLE IF NOT EXISTS chunk_buckets(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field,width)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, time_min INTEGER, time_max INTEGER, PRIMARY KEY(chunk,name));
+            CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, PRIMARY KEY(chunk,name));
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);
             CREATE INDEX IF NOT EXISTS storage_file_scope ON storage_files(scope,id);

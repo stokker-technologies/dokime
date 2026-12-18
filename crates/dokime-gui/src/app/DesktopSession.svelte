@@ -1,7 +1,5 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { releaseNativeMedia } from "../lib/api/native-delivery";
   import { type AppearanceSnapshot, organizationPack } from "../lib/brand";
   import { failureOf } from "../lib/notification-details";
   import { toast } from "../lib/notifications";
@@ -12,13 +10,6 @@
 
   let { owner, session }: { owner: NativeSession; session: ConnectedSession } = $props();
   let appearance = $state.raw<AppearanceSnapshot | null>(null);
-
-  onMount(() => {
-    const generation = session.identity.generation;
-    return () => {
-      void releaseNativeMedia(generation);
-    };
-  });
 
   // The Shell's Local Pack Already Styled the Page; Only a Shell Without One Reads the Host's Appearance.
   $effect(() => {

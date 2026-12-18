@@ -64,72 +64,8 @@ export function createRuntimeProjectionRefreshCoordinator(refresh: () => Promise
   };
 }
 
-/**
- * Coalesce requests into at most one refresh per interval. A refresh runs one
- * interval after the first request it absorbs, so the last request always has
- * a refresh that starts after it. `now` runs the refresh at once and absorbs
- * the pending request.
- */
-export function createThrottledRefresh(refresh: () => void, intervalMs: number): { request(): void; now(): void; dispose(): void } {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let disposed = false;
-
-  return {
-    request(): void {
-      if (disposed || timer !== undefined) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!disposed) refresh();
-      }, intervalMs);
-    },
-    now(): void {
-      if (disposed) return;
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-      refresh();
-    },
-    dispose(): void {
-      disposed = true;
-      if (timer !== undefined) clearTimeout(timer);
-      timer = undefined;
-    },
-  };
-}
-
-/**
- * The settled cycles a frame reports: those with nothing running or queued,
- * with their status, results and seal. Telemetry growth and runs finishing
- * inside a busy cycle leave it unchanged; a cycle that settles or seals changes it.
- */
-export function settledOf(frame: Pick<RuntimeStateFrame, "overview">): string | null {
-  const cycles = frame.overview?.cycleSummaries;
-  if (!cycles) return null;
-  return JSON.stringify(
-    cycles
-      .filter((cycle) => cycle.sealed || (cycle.runningCount === 0n && cycle.queuedCount === 0n))
-      .map((cycle) => [cycle.cycleId, cycle.phase, cycle.status, cycle.result, cycle.sealed]),
-    (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
-  );
-}
-
 /** Runtime Projections Follow Lifecycle Changes, Independently of Evidence Growth. */
 export function runtimeStateOf(frame: Pick<RuntimeStateFrame, "overview">): string | null {
   const cursor = frame.overview?.observedCursor;
   return cursor ? JSON.stringify(cursor, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value)) : null;
-}
-
-/** Evidence Can Advance Without Changing Runtime State. */
-export function createEvidenceRefresh(refresh: () => void, intervalMs: number) {
-  const throttled = createThrottledRefresh(refresh, intervalMs);
-  let observed: string | undefined;
-  return {
-    observe(frame: Pick<RuntimeStateFrame, "resolvedAt" | "opening">): void {
-      const revision = JSON.stringify(frame.resolvedAt, (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value));
-      if (revision === observed && !frame.opening) return;
-      observed = revision;
-      throttled.request();
-    },
-    now: throttled.now,
-    dispose: throttled.dispose,
-  };
 }

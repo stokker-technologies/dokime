@@ -43,5 +43,5 @@ select = ["E", "F", "I", "B", "UP"]
 module-name = "starter_project"
 
 [tool.uv.sources]
-# Resolve This Checkout's SDK; `dokime new` Removes This Table or Points It at the Chosen Checkout.
+# Resolve This Checkout's SDK; `dokime plugin new` Removes This Table or Points It at the Chosen Checkout.
 dokime-sdk = { path = "../..", editable = true }

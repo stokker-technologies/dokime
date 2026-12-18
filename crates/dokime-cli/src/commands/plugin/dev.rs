@@ -48,7 +48,7 @@ use dokime_runtime::{PluginProcess, STOP_GRACE, process, services};
 
 #[derive(clap::Args)]
 pub(crate) struct Args {
-    #[arg(long, help = "Bundle File or Plugin Folder Containing dokime.toml")]
+    #[arg(default_value = ".", help = "Bundle File or Plugin Folder Containing dokime.toml")]
     plugin: PathBuf,
 
     #[arg(long, help = "Start the Host and Plugin Without Looking for a Desktop")]
@@ -86,21 +86,21 @@ pub(crate) async fn run(args: Args, mut settings: Settings) -> Result<()> {
         let endpoint = {
             let activate = async {
                 let project = if input == DevelopmentInput::Project {
-                    Some(super::plugin::project::prepare(&plugin).await?)
+                    Some(super::project::prepare(&plugin).await?)
                 } else { None };
-                let started = super::server::start(root.path(), Some("127.0.0.1:0".into()), false, None, &settings, true).await?;
+                let started = super::super::server::start(root.path(), Some("127.0.0.1:0".into()), false, None, &settings, true).await?;
                 let endpoint = format!("http://{}", started.endpoint());
                 server = Some(started);
                 match input {
                     DevelopmentInput::Bundle => {
-                        super::plugin::install::attach(&plugin, Some(endpoint.clone()), &settings, None).await?;
+                        super::install::attach(&plugin, Some(endpoint.clone()), &settings, None).await?;
                     }
                     DevelopmentInput::Project => {
                         process = Some(PluginProcess::start(&plugin, true, &settings.placement()).await?);
                         let description = process.as_mut().ok_or("Develop Plugin: Retain Its Process")?.describe().await?;
                         project.as_ref().ok_or("Develop Plugin: Retain Its Manifest")?.resolve_metadata(&description.version)?;
                         let url = process.as_ref().ok_or("Develop Plugin: Retain Its Process")?.endpoint().to_owned();
-                        super::plugin::register::attach(url, Some(endpoint.clone()), &settings, None).await?;
+                        super::register::attach(url, Some(endpoint.clone()), &settings, None).await?;
                     }
                 }
                 Ok::<_, Error>(endpoint)

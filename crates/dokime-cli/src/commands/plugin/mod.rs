@@ -12,9 +12,12 @@
 /* === Modules === */
 
 mod bundle;
+mod check;
+mod dev;
 mod inspect;
 pub(super) mod install;
 mod list;
+mod new;
 pub(super) mod project;
 pub(super) mod register;
 mod remove;
@@ -25,6 +28,7 @@ mod secrets;
 /* === Imports === */
 
 // Standard Library Imports
+use std::pin::Pin;
 
 // Third Party Imports
 
@@ -44,6 +48,14 @@ use dokime_client_internal::{Client, PluginEntry, PluginsGetOptions, PluginsWatc
 
 #[derive(clap::Subcommand)]
 pub(crate) enum Command {
+    /// Create a Plugin Project From an SDK Starter.
+    New(new::Args),
+    /// Run a Plugin Against a Disposable Development Host.
+    Dev(dev::Args),
+    /// Check a Plugin Folder's Declarations Without Installing It.
+    Check(check::Args),
+    /// Print the JSON Schema of dokime.toml.
+    Schema,
     /// Remove an Installed or Registered Plugin.
     Remove(remove::Args),
     /// Inspect the Secrets a Plugin Declares.
@@ -69,6 +81,10 @@ pub(crate) enum Command {
 impl Command {
     pub(crate) fn action(&self) -> &'static str {
         match self {
+            Self::New(_) => "Create Plugin Project",
+            Self::Dev(_) => "Develop Plugin",
+            Self::Check(_) => "Check Plugin",
+            Self::Schema => "Print Plugin Project Schema",
             Self::Bundle(_) => "Bundle Plugin",
             Self::Inspect(_) => "Inspect Plugin",
             Self::Register(_) => "Register Plugin",
@@ -78,19 +94,33 @@ impl Command {
             Self::Secrets(_) => "Manage Plugin Secrets",
         }
     }
+
+    /// Commands That Work on a Local Project Folder and Never Reach a Paired Host.
+    pub(super) fn local(&self) -> bool {
+        matches!(self, Self::New(_) | Self::Dev(_) | Self::Check(_) | Self::Schema | Self::Bundle(_))
+    }
 }
 
 /* === Public Functions === */
 
-pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: Settings) -> Result<()> {
+/// A Plain Function, Not an Async One: Its Frame, Which Holds Every Arm's Future Before It Moves to the Heap in Debug
+/// Builds, Is Gone Before the Selected Command Polls, So Windows' 1 MiB Main Stack Only Carries the Running Command.
+pub(crate) fn run(command: Command, endpoint: Option<String>, settings: Settings) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
     match command {
-        Command::Remove(args) => remove::run(args, endpoint, settings).await,
-        Command::Secrets(args) => secrets::run(args, endpoint, settings).await,
-        Command::List(args) => list::run(args, endpoint, settings).await,
-        Command::Bundle(args) => bundle::run(args, endpoint, settings).await,
-        Command::Inspect(args) => inspect::run(args, endpoint, settings).await,
-        Command::Register(args) => register::run(args, endpoint, settings).await,
-        Command::Install(args) => install::run(args, endpoint, settings).await,
+        Command::New(args) => Box::pin(new::run(args, settings)),
+        Command::Dev(args) => Box::pin(dev::run(args, settings)),
+        Command::Check(args) => Box::pin(check::run(args, endpoint, settings)),
+        Command::Schema => Box::pin(async {
+            println!("{:#}", dokime_packaging::project::manifest_schema());
+            Ok(())
+        }),
+        Command::Remove(args) => Box::pin(remove::run(args, endpoint, settings)),
+        Command::Secrets(args) => Box::pin(secrets::run(args, endpoint, settings)),
+        Command::List(args) => Box::pin(list::run(args, endpoint, settings)),
+        Command::Bundle(args) => Box::pin(bundle::run(args, endpoint, settings)),
+        Command::Inspect(args) => Box::pin(inspect::run(args, endpoint, settings)),
+        Command::Register(args) => Box::pin(register::run(args, endpoint, settings)),
+        Command::Install(args) => Box::pin(install::run(args, endpoint, settings)),
     }
 }
 
@@ -169,10 +199,16 @@ mod tests {
     }
 
     #[test]
-    fn development_command_replaces_plugin_dev() {
-        assert!(Cli::try_parse_from(["dokime", "dev", "--plugin", "example.dokime"]).is_ok());
-        assert!(Cli::try_parse_from(["dokime", "plugin", "dev", "--executable", "plugin"]).is_err());
-        assert!(Cli::try_parse_from(["dokime", "dev"]).is_err());
+    fn authoring_commands_live_under_plugin() {
+        let cli = Cli::try_parse_from(["dokime", "plugin", "dev", "example.dokime"]).unwrap();
+        assert!(matches!(cli.command, Some(commands::Command::Plugin(super::Command::Dev(_)))));
+        let cli = Cli::try_parse_from(["dokime", "plugin", "check"]).unwrap();
+        assert!(matches!(cli.command, Some(commands::Command::Plugin(super::Command::Check(_)))));
+        let cli = Cli::try_parse_from(["dokime", "plugin", "new"]).unwrap();
+        assert!(matches!(cli.command, Some(commands::Command::Plugin(super::Command::New(_)))));
+        for retired in [&["dokime", "dev", "."][..], &["dokime", "new"], &["dokime", "plugin", "dev", "--plugin", "."]] {
+            assert!(Cli::try_parse_from(retired).is_err());
+        }
     }
 
     #[test]
@@ -190,6 +226,7 @@ mod tests {
             let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
             let arguments = vec![
                 "dokime".into(),
+                "plugin".into(),
                 "new".into(),
                 destination.to_string_lossy().into_owned(),
                 "--lang".into(),

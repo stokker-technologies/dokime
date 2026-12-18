@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+pub mod archive;
 mod attached;
 mod backend;
 mod client_reads;
@@ -39,6 +40,7 @@ mod records;
 mod report;
 mod resource_values;
 mod scalar;
+mod serial;
 pub mod settings;
 mod store;
 mod stream_windows;
