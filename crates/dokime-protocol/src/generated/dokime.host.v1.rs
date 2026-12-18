@@ -2474,6 +2474,8 @@ pub struct ExecutionsStepsRequest {
 pub struct ExecutionsStepsResponse {
     #[prost(message, repeated, tag = "1")]
     pub steps: ::prost::alloc::vec::Vec<ExecutionStep>,
+    #[prost(message, repeated, tag = "2")]
+    pub criteria: ::prost::alloc::vec::Vec<ExecutionCriterion>,
     #[prost(message, optional, tag = "90")]
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::Position>,
 }
@@ -2649,15 +2651,9 @@ pub struct ExecutionStep {
     #[prost(message, optional, tag = "5")]
     pub finished_at: ::core::option::Option<::prost_types::Timestamp>,
     #[prost(uint64, tag = "6")]
-    pub measurement_count: u64,
-    #[prost(uint64, tag = "7")]
-    pub criterion_count: u64,
-    #[prost(uint64, tag = "8")]
     pub ordinal: u64,
-    #[prost(message, optional, tag = "9")]
+    #[prost(message, optional, tag = "7")]
     pub detail: ::core::option::Option<Diagnostic>,
-    #[prost(message, repeated, tag = "10")]
-    pub criteria: ::prost::alloc::vec::Vec<StepCriterion>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2707,19 +2703,17 @@ pub struct ReportStatus {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct StepCriterion {
-    #[prost(string, tag = "1")]
-    pub criterion_id: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
+pub struct ExecutionCriterion {
+    #[prost(message, optional, tag = "1")]
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
+    #[prost(uint64, tag = "2")]
+    pub ordinal: u64,
     #[prost(enumeration = "CriterionStatus", tag = "3")]
     pub status: i32,
     #[prost(message, optional, tag = "4")]
-    pub observed: ::core::option::Option<super::super::model::v1::Value>,
+    pub evaluated_at: ::core::option::Option<::prost_types::Timestamp>,
     #[prost(string, optional, tag = "5")]
     pub message: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint64, tag = "6")]
-    pub ordinal: u64,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2832,8 +2826,8 @@ pub enum CriterionStatus {
     Pending = 1,
     Passed = 2,
     Failed = 3,
-    Indeterminate = 4,
-    Skipped = 5,
+    Errored = 4,
+    NotEvaluated = 5,
 }
 impl CriterionStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2846,8 +2840,8 @@ impl CriterionStatus {
             Self::Pending => "CRITERION_STATUS_PENDING",
             Self::Passed => "CRITERION_STATUS_PASSED",
             Self::Failed => "CRITERION_STATUS_FAILED",
-            Self::Indeterminate => "CRITERION_STATUS_INDETERMINATE",
-            Self::Skipped => "CRITERION_STATUS_SKIPPED",
+            Self::Errored => "CRITERION_STATUS_ERRORED",
+            Self::NotEvaluated => "CRITERION_STATUS_NOT_EVALUATED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2857,8 +2851,8 @@ impl CriterionStatus {
             "CRITERION_STATUS_PENDING" => Some(Self::Pending),
             "CRITERION_STATUS_PASSED" => Some(Self::Passed),
             "CRITERION_STATUS_FAILED" => Some(Self::Failed),
-            "CRITERION_STATUS_INDETERMINATE" => Some(Self::Indeterminate),
-            "CRITERION_STATUS_SKIPPED" => Some(Self::Skipped),
+            "CRITERION_STATUS_ERRORED" => Some(Self::Errored),
+            "CRITERION_STATUS_NOT_EVALUATED" => Some(Self::NotEvaluated),
             _ => None,
         }
     }

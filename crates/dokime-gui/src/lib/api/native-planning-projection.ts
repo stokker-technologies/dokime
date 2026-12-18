@@ -259,10 +259,10 @@ export function mapCriterionStatus(status: CriterionStatus | undefined): StepExe
       return "passed";
     case CriterionStatus.FAILED:
       return "failed";
-    case CriterionStatus.INDETERMINATE:
-      return "indeterminate";
-    case CriterionStatus.SKIPPED:
-      return "skipped";
+    case CriterionStatus.ERRORED:
+      return "errored";
+    case CriterionStatus.NOT_EVALUATED:
+      return "not_evaluated";
     default:
       return "pending";
   }

@@ -20,14 +20,19 @@ use std::collections::HashMap;
 
 // Third Party Imports
 use harmos_protocol::model::{History, Position};
+use prost::Message;
 
 // Local Imports
 use crate::host::{self, Context, execution_state};
 use crate::{Error, Result};
+use dokime_protocol::host::CriterionStatus;
+use dokime_protocol::host::ExecutionCriterion;
 use dokime_protocol::host::ExecutionStep;
 use dokime_protocol::host::ExecutionsStepsRequest;
 use dokime_protocol::host::ExecutionsStepsResponse;
 use dokime_protocol::host::StepStatus;
+use dokime_protocol::model::Criterion;
+use dokime_protocol::plugin::CriteriaEvaluateResponse;
 use dokime_storage::{ExecutionCut, ExecutionState, Store};
 
 /* === Constants === */
@@ -53,7 +58,11 @@ pub async fn handle(context: &Context, request: ExecutionsStepsRequest) -> Resul
         let store = context.host.store();
         let position = store.resource_value(&request.name, "progress", request.at.as_ref())?.resolved_at;
         let mut fixed = store.cut(&request.name)?;
-        fixed.frontier = position.sequence;
+        if position.sequence < fixed.frontier {
+            // A Sealed Execution Was Still Open at Every Earlier Position.
+            fixed.state = ExecutionState::Open;
+            fixed.frontier = position.sequence;
+        }
         response_at(&store, &fixed)
     })
     .await
@@ -94,9 +103,10 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
             status: status as i32,
             started_at: started.map(crate::host::projection::timestamp),
             finished_at: finished.map(crate::host::projection::timestamp),
-            ..Default::default()
+            detail: None,
         });
     }
+    let criteria = criteria_at(store, fixed, &case.criteria)?;
     let position = Position {
         history: Some(History {
             store: store.identity().into(),
@@ -104,10 +114,52 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
         }),
         sequence: fixed.frontier,
     };
-    Ok(ExecutionsStepsResponse { steps, resolved_at: Some(position) })
+    Ok(ExecutionsStepsResponse {
+        steps,
+        criteria,
+        resolved_at: Some(position),
+    })
 }
 
 /* === Private Functions === */
+
+/// Each Declared Criterion With Its Result Through the Cut, Read Through the Kind Index Alone.
+fn criteria_at(store: &Store, fixed: &ExecutionCut, declared: &[Criterion]) -> Result<Vec<ExecutionCriterion>> {
+    let marks = declared
+        .iter()
+        .map(|criterion| format!("criterion:{}", criterion.metadata.as_ref().map_or("", |metadata| &metadata.identifier)))
+        .flat_map(|mark| [format!("{mark}:failure"), mark])
+        .collect::<Vec<_>>();
+    let kinds = marks.iter().map(String::as_str).collect::<Vec<_>>();
+    let marked = store.evidence_of_kinds(&fixed.execution.identifier, &kinds, fixed.frontier)?;
+    declared
+        .iter()
+        .zip(marks.chunks_exact(2))
+        .enumerate()
+        .map(|(ordinal, (criterion, marks))| {
+            let mut result = ExecutionCriterion {
+                metadata: criterion.metadata.clone(),
+                ordinal: ordinal as u64,
+                ..Default::default()
+            };
+            let status = match marked.iter().rev().find(|entry| marks.contains(&entry.kind)) {
+                Some(entry) if entry.kind == marks[0] => {
+                    result.message = Some(String::from_utf8_lossy(&entry.payload).into_owned());
+                    CriterionStatus::Errored
+                }
+                Some(entry) => {
+                    result.evaluated_at = Some(crate::host::projection::timestamp(entry.receipt_ns));
+                    let passed = CriteriaEvaluateResponse::decode(entry.payload.as_slice())?.passed;
+                    if passed { CriterionStatus::Passed } else { CriterionStatus::Failed }
+                }
+                None if fixed.state == ExecutionState::Sealed => CriterionStatus::NotEvaluated,
+                None => CriterionStatus::Pending,
+            };
+            result.status = status as i32;
+            Ok(result)
+        })
+        .collect()
+}
 
 /* === Tests === */
 
@@ -115,7 +167,9 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
 mod tests {
     use std::error::Error;
 
-    use super::{StepStatus, Store, response_at};
+    use prost::Message;
+
+    use super::{CriteriaEvaluateResponse, Criterion, CriterionStatus, ExecutionState, StepStatus, Store, response_at};
     use crate::host::executions::parameters;
     use dokime_protocol::host::ExecutionParameterSet;
     use dokime_protocol::model::{Metadata, Origin, PluginRun, Step, TestCase, Value, origin, value};
@@ -216,6 +270,73 @@ mod tests {
         assert_eq!(inputs.resolved_at, running_response.resolved_at);
         assert!(outputs.parameters.is_empty());
         assert!(parameters::response_at(&store, &running, ExecutionParameterSet::Unspecified as i32).is_err());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn criteria_read_their_results_at_the_selected_cut() -> Result<(), Box<dyn Error>> {
+        // Create an Execution Whose Case Declares Four Criteria
+        let root = tempfile::tempdir()?;
+        let (store, _attached) = Store::open_attached(root.path()).await?;
+        let declared = ["level", "noise", "drift", "later"].map(|identifier| Criterion {
+            metadata: Some(Metadata {
+                identifier: identifier.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let run = PluginRun {
+            plugin: "plugin".into(),
+            template: "template".into(),
+            digest: vec![1],
+            started_at: Some(Default::default()),
+            test_case: Some(TestCase {
+                criteria: declared.into(),
+                ..Default::default()
+            }),
+        };
+        let execution = Execution {
+            identifier: "execution".into(),
+            cycle: "cycle".into(),
+            origin: Some(Origin { kind: Some(origin::Kind::PluginRun(run)) }),
+            ..Default::default()
+        };
+        store.create(&execution)?;
+        let pending = store.cut(&execution.identifier)?;
+
+        // One Passes, One Fails and One Raises an Error Before the Run Ends
+        let results = [
+            ("criterion:level", CriteriaEvaluateResponse { passed: true }.encode_to_vec()),
+            ("criterion:noise", CriteriaEvaluateResponse { passed: false }.encode_to_vec()),
+            ("criterion:drift:failure", b"Evaluate Drift: Connect the Reference".to_vec()),
+        ];
+        for (second, (kind, payload)) in (1..).zip(results) {
+            let evidence = Evidence {
+                kind: kind.into(),
+                payload,
+                receipt_ns: second * 1_000_000_000,
+                ..Default::default()
+            };
+            store.append(&execution.identifier, evidence).await?;
+        }
+        let evaluated = store.cut(&execution.identifier)?;
+        let mut sealed = store.cut(&execution.identifier)?;
+        sealed.state = ExecutionState::Sealed;
+
+        // Each Cut Keeps the Results It Had, in Declared Order
+        let statuses = |cut| -> crate::Result<Vec<_>> {
+            Ok(response_at(&store, cut)?.criteria.iter().map(|criterion| (criterion.ordinal, criterion.status())).collect())
+        };
+        use CriterionStatus::{Errored, Failed, NotEvaluated, Passed, Pending};
+        assert_eq!(statuses(&pending)?, [(0, Pending), (1, Pending), (2, Pending), (3, Pending)]);
+        assert_eq!(statuses(&evaluated)?, [(0, Passed), (1, Failed), (2, Errored), (3, Pending)]);
+        assert_eq!(statuses(&sealed)?, [(0, Passed), (1, Failed), (2, Errored), (3, NotEvaluated)]);
+
+        // A Result Carries Its Time, an Error Its Message
+        let criteria = response_at(&store, &evaluated)?.criteria;
+        assert_eq!(criteria[1].evaluated_at.as_ref().map(|at| at.seconds), Some(2));
+        assert_eq!(criteria[2].message(), "Evaluate Drift: Connect the Reference");
+        assert!(criteria[2].evaluated_at.is_none());
         Ok(())
     }
 }

@@ -252,6 +252,8 @@ message ExecutionsStepsRequest {
 // ExecutionsStepsResponse for Executions.Steps.
 message ExecutionsStepsResponse {
   repeated .dokime.host.v1.ExecutionStep steps = 1;
+  // The case's criteria in declared order, each with its result at the resolved position.
+  repeated .dokime.host.v1.ExecutionCriterion criteria = 2;
   .harmos.model.v1.Position resolved_at = 90;
 }
 
@@ -363,11 +365,8 @@ message ExecutionStep {
   .dokime.host.v1.StepStatus status = 3;
   .google.protobuf.Timestamp started_at = 4;
   .google.protobuf.Timestamp finished_at = 5;
-  uint64 measurement_count = 6;
-  uint64 criterion_count = 7;
-  uint64 ordinal = 8;
-  .dokime.host.v1.Diagnostic detail = 9;
-  repeated .dokime.host.v1.StepCriterion criteria = 10;
+  uint64 ordinal = 6;
+  .dokime.host.v1.Diagnostic detail = 7;
 }
 
 // ExecutionSummary value owned by this resource.
@@ -400,14 +399,15 @@ message ReportStatus {
   optional string failure = 2;
 }
 
-// StepCriterion value owned by this resource.
-message StepCriterion {
-  string criterion_id = 1;
-  .dokime.model.v1.Metadata metadata = 2;
+// ExecutionCriterion value owned by this resource.
+message ExecutionCriterion {
+  .dokime.model.v1.Metadata metadata = 1;
+  uint64 ordinal = 2;
   .dokime.host.v1.CriterionStatus status = 3;
-  .dokime.model.v1.Value observed = 4;
+  // When the criterion passed or failed.
+  .google.protobuf.Timestamp evaluated_at = 4;
+  // Why the evaluation ended without a result.
   optional string message = 5;
-  uint64 ordinal = 6;
 }
 
 // ExecutionWritable value owned by this resource.
@@ -466,8 +466,10 @@ enum CriterionStatus {
   CRITERION_STATUS_PENDING = 1;
   CRITERION_STATUS_PASSED = 2;
   CRITERION_STATUS_FAILED = 3;
-  CRITERION_STATUS_INDETERMINATE = 4;
-  CRITERION_STATUS_SKIPPED = 5;
+  // The evaluation raised an error, so it neither passed nor failed.
+  CRITERION_STATUS_ERRORED = 4;
+  // The execution was sealed before the criterion was evaluated.
+  CRITERION_STATUS_NOT_EVALUATED = 5;
 }
 
 // ExecutionMode choices.

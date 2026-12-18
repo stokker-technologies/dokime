@@ -574,9 +574,9 @@ fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.ReportStatus").expect("generated protocol descriptor")
 }
 }
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::StepCriterion {
+impl prost_reflect::ReflectMessage for crate::dokime::host::v1::ExecutionCriterion {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.StepCriterion").expect("generated protocol descriptor")
+crate::descriptor_pool().get_message_by_name("dokime.host.v1.ExecutionCriterion").expect("generated protocol descriptor")
 }
 }
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::ExecutionWritable {

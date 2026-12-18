@@ -43,8 +43,8 @@ class CriterionStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CRITERION_STATUS_PENDING: _ClassVar[CriterionStatus]
     CRITERION_STATUS_PASSED: _ClassVar[CriterionStatus]
     CRITERION_STATUS_FAILED: _ClassVar[CriterionStatus]
-    CRITERION_STATUS_INDETERMINATE: _ClassVar[CriterionStatus]
-    CRITERION_STATUS_SKIPPED: _ClassVar[CriterionStatus]
+    CRITERION_STATUS_ERRORED: _ClassVar[CriterionStatus]
+    CRITERION_STATUS_NOT_EVALUATED: _ClassVar[CriterionStatus]
 
 class ExecutionMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -114,8 +114,8 @@ CRITERION_STATUS_UNSPECIFIED: CriterionStatus
 CRITERION_STATUS_PENDING: CriterionStatus
 CRITERION_STATUS_PASSED: CriterionStatus
 CRITERION_STATUS_FAILED: CriterionStatus
-CRITERION_STATUS_INDETERMINATE: CriterionStatus
-CRITERION_STATUS_SKIPPED: CriterionStatus
+CRITERION_STATUS_ERRORED: CriterionStatus
+CRITERION_STATUS_NOT_EVALUATED: CriterionStatus
 EXECUTION_MODE_UNSPECIFIED: ExecutionMode
 EXECUTION_MODE_AUTOMATIC: ExecutionMode
 EXECUTION_MODE_INTERACTIVE: ExecutionMode
@@ -407,10 +407,12 @@ class ExecutionsStepsRequest(_message.Message, metaclass=GeneratedProtocolMessag
 class ExecutionsStepsResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     STEPS_FIELD_NUMBER: _ClassVar[int]
+    CRITERIA_FIELD_NUMBER: _ClassVar[int]
     RESOLVED_AT_FIELD_NUMBER: _ClassVar[int]
     steps: _containers.RepeatedCompositeFieldContainer[ExecutionStep]
+    criteria: _containers.RepeatedCompositeFieldContainer[ExecutionCriterion]
     resolved_at: _position_pb2.Position
-    def __init__(self, steps: _Optional[_Iterable[_Union[ExecutionStep, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.Position, _Mapping]] = ...) -> None: ...
+    def __init__(self, steps: _Optional[_Iterable[_Union[ExecutionStep, _Mapping]]] = ..., criteria: _Optional[_Iterable[_Union[ExecutionCriterion, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.Position, _Mapping]] = ...) -> None: ...
 
 @final
 class FrozenSchemas(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -585,22 +587,16 @@ class ExecutionStep(_message.Message, metaclass=GeneratedProtocolMessageType):
     STATUS_FIELD_NUMBER: _ClassVar[int]
     STARTED_AT_FIELD_NUMBER: _ClassVar[int]
     FINISHED_AT_FIELD_NUMBER: _ClassVar[int]
-    MEASUREMENT_COUNT_FIELD_NUMBER: _ClassVar[int]
-    CRITERION_COUNT_FIELD_NUMBER: _ClassVar[int]
     ORDINAL_FIELD_NUMBER: _ClassVar[int]
     DETAIL_FIELD_NUMBER: _ClassVar[int]
-    CRITERIA_FIELD_NUMBER: _ClassVar[int]
     step_id: str
     metadata: _metadata_pb2.Metadata
     status: StepStatus
     started_at: _timestamp_pb2.Timestamp
     finished_at: _timestamp_pb2.Timestamp
-    measurement_count: int
-    criterion_count: int
     ordinal: int
     detail: Diagnostic
-    criteria: _containers.RepeatedCompositeFieldContainer[StepCriterion]
-    def __init__(self, step_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., status: _Optional[_Union[StepStatus, str]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., measurement_count: _Optional[int] = ..., criterion_count: _Optional[int] = ..., ordinal: _Optional[int] = ..., detail: _Optional[_Union[Diagnostic, _Mapping]] = ..., criteria: _Optional[_Iterable[_Union[StepCriterion, _Mapping]]] = ...) -> None: ...
+    def __init__(self, step_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., status: _Optional[_Union[StepStatus, str]] = ..., started_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., finished_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., ordinal: _Optional[int] = ..., detail: _Optional[_Union[Diagnostic, _Mapping]] = ...) -> None: ...
 
 @final
 class ExecutionSummary(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -652,21 +648,19 @@ class ReportStatus(_message.Message, metaclass=GeneratedProtocolMessageType):
     def __init__(self, state: _Optional[_Union[ReportState, str]] = ..., failure: _Optional[str] = ...) -> None: ...
 
 @final
-class StepCriterion(_message.Message, metaclass=GeneratedProtocolMessageType):
+class ExecutionCriterion(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
-    CRITERION_ID_FIELD_NUMBER: _ClassVar[int]
     METADATA_FIELD_NUMBER: _ClassVar[int]
-    STATUS_FIELD_NUMBER: _ClassVar[int]
-    OBSERVED_FIELD_NUMBER: _ClassVar[int]
-    MESSAGE_FIELD_NUMBER: _ClassVar[int]
     ORDINAL_FIELD_NUMBER: _ClassVar[int]
-    criterion_id: str
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    EVALUATED_AT_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
-    status: CriterionStatus
-    observed: _scalar_pb2.Value
-    message: str
     ordinal: int
-    def __init__(self, criterion_id: _Optional[str] = ..., metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., observed: _Optional[_Union[_scalar_pb2.Value, _Mapping]] = ..., message: _Optional[str] = ..., ordinal: _Optional[int] = ...) -> None: ...
+    status: CriterionStatus
+    evaluated_at: _timestamp_pb2.Timestamp
+    message: str
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., ordinal: _Optional[int] = ..., status: _Optional[_Union[CriterionStatus, str]] = ..., evaluated_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., message: _Optional[str] = ...) -> None: ...
 
 @final
 class ExecutionWritable(_message.Message, metaclass=GeneratedProtocolMessageType):
