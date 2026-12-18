@@ -15,7 +15,6 @@ mod backend;
 mod fixture;
 mod import;
 mod query;
-mod report_integrity;
 mod resource_positions;
 mod telemetry;
 

@@ -765,7 +765,7 @@ class Cycle:
         async def attempt() -> bytes:
             reply = await call(
                 "reports.create",
-                self._client._transport.reports.create(ReportSubject(cycle=self.identifier), "", request_id=identity),
+                self._client._transport.reports.create(ReportSubject(cycle=self.identifier), request_id=identity),
                 identity,
             )
             if not reply.HasField("file"):

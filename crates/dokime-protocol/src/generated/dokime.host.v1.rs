@@ -10871,32 +10871,10 @@ pub mod suites_server {
     }
 }
 #[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ReportsGetRequest {
-    #[prost(message, optional, tag = "1")]
-    pub subject: ::core::option::Option<ReportSubject>,
-    #[prost(string, tag = "2")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "90")]
-    pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ReportsGetResponse {
-    #[prost(message, optional, tag = "1")]
-    pub report: ::core::option::Option<ReportMetadata>,
-    #[prost(message, optional, tag = "2")]
-    pub file: ::core::option::Option<::harmos_protocol::model::FileReference>,
-    #[prost(message, optional, tag = "90")]
-    pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
-}
-#[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReportsCreateRequest {
     #[prost(message, optional, tag = "1")]
     pub subject: ::core::option::Option<ReportSubject>,
-    #[prost(string, tag = "2")]
-    pub document_id: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub request_id: ::prost::alloc::string::String,
 }
@@ -10910,28 +10888,6 @@ pub struct ReportsCreateResponse {
     #[prost(message, optional, tag = "3")]
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
     #[prost(message, optional, tag = "4")]
-    pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct ReportsPublishRequest {
-    #[prost(string, tag = "1")]
-    pub name: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "2")]
-    pub subject: ::core::option::Option<ReportSubject>,
-    #[prost(bytes = "vec", tag = "3")]
-    pub expected_revision: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag = "4")]
-    pub request_id: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ReportsPublishResponse {
-    #[prost(message, optional, tag = "1")]
-    pub report: ::core::option::Option<ReportMetadata>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub seal: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag = "3")]
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
 }
 #[allow(clippy::all)]
@@ -11157,30 +11113,6 @@ pub mod reports_client {
             self.inner = self.inner.max_encoding_message_size(limit);
             self
         }
-        pub async fn get(
-            &mut self,
-            request: impl tonic::IntoRequest<super::ReportsGetRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ReportsGetResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/dokime.host.v1.Reports/Get",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.host.v1.Reports", "Get"));
-            self.inner.unary(req, path, codec).await
-        }
         pub async fn create(
             &mut self,
             request: impl tonic::IntoRequest<super::ReportsCreateRequest>,
@@ -11205,30 +11137,6 @@ pub mod reports_client {
                 .insert(GrpcMethod::new("dokime.host.v1.Reports", "Create"));
             self.inner.unary(req, path, codec).await
         }
-        pub async fn publish(
-            &mut self,
-            request: impl tonic::IntoRequest<super::ReportsPublishRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ReportsPublishResponse>,
-            tonic::Status,
-        > {
-            self.inner
-                .ready()
-                .await
-                .map_err(|e| {
-                    tonic::Status::unknown(
-                        format!("Service was not ready: {}", e.into()),
-                    )
-                })?;
-            let codec = tonic_prost::ProstCodec::default();
-            let path = http::uri::PathAndQuery::from_static(
-                "/dokime.host.v1.Reports/Publish",
-            );
-            let mut req = request.into_request();
-            req.extensions_mut()
-                .insert(GrpcMethod::new("dokime.host.v1.Reports", "Publish"));
-            self.inner.unary(req, path, codec).await
-        }
     }
 }
 /// Generated server implementations.
@@ -11245,25 +11153,11 @@ pub mod reports_server {
     /// Generated trait containing gRPC methods that should be implemented for use with ReportsServer.
     #[async_trait]
     pub trait Reports: std::marker::Send + std::marker::Sync + 'static {
-        async fn get(
-            &self,
-            request: tonic::Request<super::ReportsGetRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ReportsGetResponse>,
-            tonic::Status,
-        >;
         async fn create(
             &self,
             request: tonic::Request<super::ReportsCreateRequest>,
         ) -> std::result::Result<
             tonic::Response<super::ReportsCreateResponse>,
-            tonic::Status,
-        >;
-        async fn publish(
-            &self,
-            request: tonic::Request<super::ReportsPublishRequest>,
-        ) -> std::result::Result<
-            tonic::Response<super::ReportsPublishResponse>,
             tonic::Status,
         >;
     }
@@ -11343,51 +11237,6 @@ pub mod reports_server {
         }
         fn call(&mut self, req: http::Request<B>) -> Self::Future {
             match req.uri().path() {
-                "/dokime.host.v1.Reports/Get" => {
-                    #[allow(non_camel_case_types)]
-                    struct GetSvc<T: Reports>(pub Arc<T>);
-                    impl<
-                        T: Reports,
-                    > tonic::server::UnaryService<super::ReportsGetRequest>
-                    for GetSvc<T> {
-                        type Response = super::ReportsGetResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::ReportsGetRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as Reports>::get(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = GetSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
                 "/dokime.host.v1.Reports/Create" => {
                     #[allow(non_camel_case_types)]
                     struct CreateSvc<T: Reports>(pub Arc<T>);
@@ -11418,51 +11267,6 @@ pub mod reports_server {
                     let inner = self.inner.clone();
                     let fut = async move {
                         let method = CreateSvc(inner);
-                        let codec = tonic_prost::ProstCodec::default();
-                        let mut grpc = tonic::server::Grpc::new(codec)
-                            .apply_compression_config(
-                                accept_compression_encodings,
-                                send_compression_encodings,
-                            )
-                            .apply_max_message_size_config(
-                                max_decoding_message_size,
-                                max_encoding_message_size,
-                            );
-                        let res = grpc.unary(method, req).await;
-                        Ok(res)
-                    };
-                    Box::pin(fut)
-                }
-                "/dokime.host.v1.Reports/Publish" => {
-                    #[allow(non_camel_case_types)]
-                    struct PublishSvc<T: Reports>(pub Arc<T>);
-                    impl<
-                        T: Reports,
-                    > tonic::server::UnaryService<super::ReportsPublishRequest>
-                    for PublishSvc<T> {
-                        type Response = super::ReportsPublishResponse;
-                        type Future = BoxFuture<
-                            tonic::Response<Self::Response>,
-                            tonic::Status,
-                        >;
-                        fn call(
-                            &mut self,
-                            request: tonic::Request<super::ReportsPublishRequest>,
-                        ) -> Self::Future {
-                            let inner = Arc::clone(&self.0);
-                            let fut = async move {
-                                <T as Reports>::publish(&inner, request).await
-                            };
-                            Box::pin(fut)
-                        }
-                    }
-                    let accept_compression_encodings = self.accept_compression_encodings;
-                    let send_compression_encodings = self.send_compression_encodings;
-                    let max_decoding_message_size = self.max_decoding_message_size;
-                    let max_encoding_message_size = self.max_encoding_message_size;
-                    let inner = self.inner.clone();
-                    let fut = async move {
-                        let method = PublishSvc(inner);
                         let codec = tonic_prost::ProstCodec::default();
                         let mut grpc = tonic::server::Grpc::new(codec)
                             .apply_compression_config(

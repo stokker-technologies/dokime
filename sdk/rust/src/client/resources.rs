@@ -98,10 +98,6 @@ use dokime_protocol::host::RecordSchemasListResponse;
 use dokime_protocol::host::ReportSubject;
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::ReportsCreateResponse;
-use dokime_protocol::host::ReportsGetRequest;
-use dokime_protocol::host::ReportsGetResponse;
-use dokime_protocol::host::ReportsPublishRequest;
-use dokime_protocol::host::ReportsPublishResponse;
 use dokime_protocol::host::SecretImportChoice;
 use dokime_protocol::host::SecretWritable;
 use dokime_protocol::host::SecretsDeleteRequest;
@@ -1981,43 +1977,11 @@ impl Clone for SuitesListOptions {
     }
 }
 #[derive(Default)]
-pub struct ReportsGetOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for ReportsGetOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
 pub struct ReportsCreateOptions {
     pub request_id: Option<String>,
     pub context: CallOptions,
 }
 impl Clone for ReportsCreateOptions {
-    fn clone(&self) -> Self {
-        Self {
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ReportsPublishOptions {
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for ReportsPublishOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
@@ -5135,39 +5099,12 @@ impl Reports {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(&self, subject: ReportSubject, name: impl Into<String>) -> Result<ReportsGetResponse, tonic::Status> {
-        self.get_with(subject, name, ReportsGetOptions::default()).await
+    pub async fn create(&self, subject: ReportSubject) -> Result<ReportsCreateResponse, tonic::Status> {
+        self.create_with(subject, ReportsCreateOptions::default()).await
     }
-    pub async fn get_with(
-        &self, subject: ReportSubject, name: impl Into<String>, options: ReportsGetOptions,
-    ) -> Result<ReportsGetResponse, tonic::Status> {
-        let value = ReportsGetRequest {
-            subject: Some(subject),
-            name: name.into(),
-            at: options.at,
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ReportsGetRequest, ReportsGetResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.Reports/Get"),
-                request,
-                ReportsGetResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("reports.get", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn create(&self, subject: ReportSubject, document_id: impl Into<String>) -> Result<ReportsCreateResponse, tonic::Status> {
-        self.create_with(subject, document_id, ReportsCreateOptions::default()).await
-    }
-    pub async fn create_with(
-        &self, subject: ReportSubject, document_id: impl Into<String>, options: ReportsCreateOptions,
-    ) -> Result<ReportsCreateResponse, tonic::Status> {
+    pub async fn create_with(&self, subject: ReportSubject, options: ReportsCreateOptions) -> Result<ReportsCreateResponse, tonic::Status> {
         let value = ReportsCreateRequest {
             subject: Some(subject),
-            document_id: document_id.into(),
             request_id: match options.request_id {
                 Some(value) => value,
                 None => request_id()?,
@@ -5183,36 +5120,6 @@ impl Reports {
             )
             .await
             .map_err(|error| action_error("reports.create", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-    pub async fn publish(
-        &self, name: impl Into<String>, subject: ReportSubject, expected_revision: Vec<u8>,
-    ) -> Result<ReportsPublishResponse, tonic::Status> {
-        self.publish_with(name, subject, expected_revision, ReportsPublishOptions::default()).await
-    }
-    pub async fn publish_with(
-        &self, name: impl Into<String>, subject: ReportSubject, expected_revision: Vec<u8>, options: ReportsPublishOptions,
-    ) -> Result<ReportsPublishResponse, tonic::Status> {
-        let value = ReportsPublishRequest {
-            name: name.into(),
-            subject: Some(subject),
-            expected_revision,
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ReportsPublishRequest, ReportsPublishResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.Reports/Publish"),
-                request,
-                ReportsPublishResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("reports.publish", error))?;
         let response = response.into_inner();
         Ok(response)
     }

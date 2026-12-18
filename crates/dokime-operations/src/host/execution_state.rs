@@ -223,8 +223,7 @@ pub(crate) async fn detail(context: &Context, name: &str) -> Result<ExecutionDet
     let summary = summary(context, &snapshot)?;
     let outcomes = context.host.store().cycle_outcomes(&snapshot.execution.cycle)?;
     let cycle_counts = projection::counts(&outcomes);
-    let reports =
-        crate::host::reports::published::stored(context, name).await?.into_iter().map(|report| report.identifier).collect::<Vec<_>>();
+    let frozen = crate::host::reports::create::frozen(context, name).await?.is_some();
     let schemas = dokime_storage::frozen_schemas(&snapshot.execution.catalog)?;
     let (started_at, finished_at) = context.host.store().execution_times(name)?;
     let (admitted_suite, admitted_template) =
@@ -247,7 +246,7 @@ pub(crate) async fn detail(context: &Context, name: &str) -> Result<ExecutionDet
         controls: Some(controls),
         cycle_counts: Some(cycle_counts),
         report: Some(ReportStatus {
-            state: if reports.is_empty() { ReportState::Pending } else { ReportState::Ready } as i32,
+            state: if frozen { ReportState::Ready } else { ReportState::Pending } as i32,
             ..Default::default()
         }),
         cycle_id: snapshot.execution.cycle.clone(),

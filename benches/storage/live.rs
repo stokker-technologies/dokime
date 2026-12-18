@@ -131,7 +131,6 @@ impl Live {
         let request = ReportsCreateRequest {
             subject: Some(reports::subject()),
             request_id: "freeze".into(),
-            ..Default::default()
         };
         delivery.reports.create(request).await.unwrap();
         println!("Freeze Report | {} min | {:.6} ms", seconds / 60, started.elapsed().as_secs_f64() * 1000.0);

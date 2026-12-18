@@ -835,8 +835,6 @@ using ::dokime::host::v1::ReportFile;
 using ::dokime::host::v1::ReportMetadata;
 using ::dokime::host::v1::ReportOrigin;
 using ::dokime::host::v1::ReportsCreateResponse;
-using ::dokime::host::v1::ReportsGetResponse;
-using ::dokime::host::v1::ReportsPublishResponse;
 using ::dokime::host::v1::ReportSubject;
 using ::dokime::host::v1::SuitesGetResponse;
 using ::dokime::host::v1::SuitesListResponse;

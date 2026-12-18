@@ -730,17 +730,15 @@ mod tests {
 
             // The Next Download Creates the Report Once
             let host = Host::open(root.path(), settings, operations).await?;
-            assert!(host.reports("execution").await?.is_empty());
+            assert!(host.report("execution").await?.is_none());
             let download = ReportsCreateRequest {
                 subject: Some(ReportSubject {
                     kind: Some(report_subject::Kind::Execution("execution".into())),
                 }),
                 request_id: "download".into(),
-                ..Default::default()
             };
             let created = reports::create::handle(&host.assembly.as_ref().unwrap().context, download).await?;
-            let reports = host.reports("execution").await?.into_iter().map(|report| report.identifier).collect::<Vec<_>>();
-            assert_eq!(reports, vec![created.report.unwrap().identifier]);
+            assert_eq!(host.report("execution").await?.and_then(|report| report.file), created.file);
             host.shutdown().await?;
             Ok(())
         }))

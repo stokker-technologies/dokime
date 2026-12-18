@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [227, 118, 213, 7, 101, 173, 129, 32, 173, 53, 137, 44, 58, 75, 200, 186, 103, 92, 233, 205, 13, 174, 155, 155, 104, 186, 249, 233, 29, 3, 230, 112];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [146, 64, 179, 2, 44, 235, 96, 232, 153, 38, 218, 100, 245, 85, 237, 169, 159, 133, 58, 185, 66, 106, 179, 87, 207, 38, 105, 121, 255, 40, 59, 231];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -51,8 +51,6 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.RecordSchemas/Get" => Box::pin(session.call::<host::RecordSchemasGetRequest, host::RecordSchemasGetResponse>("/dokime.host.v1.RecordSchemas/Get", payload)).await,
         "/dokime.host.v1.RecordSchemas/List" => Box::pin(session.call::<host::RecordSchemasListRequest, host::RecordSchemasListResponse>("/dokime.host.v1.RecordSchemas/List", payload)).await,
         "/dokime.host.v1.Reports/Create" => Box::pin(session.call::<host::ReportsCreateRequest, host::ReportsCreateResponse>("/dokime.host.v1.Reports/Create", payload)).await,
-        "/dokime.host.v1.Reports/Get" => Box::pin(session.call::<host::ReportsGetRequest, host::ReportsGetResponse>("/dokime.host.v1.Reports/Get", payload)).await,
-        "/dokime.host.v1.Reports/Publish" => Box::pin(session.call::<host::ReportsPublishRequest, host::ReportsPublishResponse>("/dokime.host.v1.Reports/Publish", payload)).await,
         "/dokime.host.v1.Secrets/Delete" => Box::pin(session.call::<host::SecretsDeleteRequest, host::SecretsDeleteResponse>("/dokime.host.v1.Secrets/Delete", payload)).await,
         "/dokime.host.v1.Secrets/Export" => Box::pin(session.call::<host::SecretsExportRequest, host::SecretsExportResponse>("/dokime.host.v1.Secrets/Export", payload)).await,
         "/dokime.host.v1.Secrets/Get" => Box::pin(session.call::<host::SecretsGetRequest, host::SecretsGetResponse>("/dokime.host.v1.Secrets/Get", payload)).await,

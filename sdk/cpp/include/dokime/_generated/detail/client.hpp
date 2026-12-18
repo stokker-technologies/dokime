@@ -936,28 +936,10 @@ namespace dokime::host {
 using ::dokime::host::v1::Suites;
 }
 namespace dokime::host {
-using ::dokime::host::v1::ReportsGetRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::ReportsGetResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Reports;
-}
-namespace dokime::host {
 using ::dokime::host::v1::ReportsCreateRequest;
 }
 namespace dokime::host {
 using ::dokime::host::v1::ReportsCreateResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Reports;
-}
-namespace dokime::host {
-using ::dokime::host::v1::ReportsPublishRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::ReportsPublishResponse;
 }
 namespace dokime::host {
 using ::dokime::host::v1::Reports;

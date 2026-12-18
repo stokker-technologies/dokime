@@ -42,20 +42,10 @@ class ReportsStub:
         Args:
             channel: A grpc.Channel.
         """
-        self.Get = channel.unary_unary(
-                '/dokime.host.v1.Reports/Get',
-                request_serializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsGetRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsGetResponse.FromString,
-                _registered_method=True)
         self.Create = channel.unary_unary(
                 '/dokime.host.v1.Reports/Create',
                 request_serializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsCreateRequest.SerializeToString,
                 response_deserializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsCreateResponse.FromString,
-                _registered_method=True)
-        self.Publish = channel.unary_unary(
-                '/dokime.host.v1.Reports/Publish',
-                request_serializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsPublishRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsPublishResponse.FromString,
                 _registered_method=True)
 
 
@@ -69,22 +59,8 @@ class ReportsServicer:
     Owns the Reports resource on the host; callers are checked before handler admission.
     """
 
-    def Get(self, request, context):
-        """Read the Reports resource; admission and policy are owned by the executor.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def Create(self, request, context):
         """Create the Reports resource; admission and policy are owned by the executor.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
-    def Publish(self, request, context):
-        """Publish the Reports resource; admission and policy are owned by the executor.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -93,20 +69,10 @@ class ReportsServicer:
 
 def add_ReportsServicer_to_server(servicer, server):
     rpc_method_handlers = {
-            'Get': grpc.unary_unary_rpc_method_handler(
-                    servicer.Get,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsGetRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsGetResponse.SerializeToString,
-            ),
             'Create': grpc.unary_unary_rpc_method_handler(
                     servicer.Create,
                     request_deserializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsCreateRequest.FromString,
                     response_serializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsCreateResponse.SerializeToString,
-            ),
-            'Publish': grpc.unary_unary_rpc_method_handler(
-                    servicer.Publish,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsPublishRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_reports__pb2.ReportsPublishResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -127,33 +93,6 @@ class Reports:
     """
 
     @staticmethod
-    def Get(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/dokime.host.v1.Reports/Get',
-            dokime_dot_host_dot_v1_dot_reports__pb2.ReportsGetRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_reports__pb2.ReportsGetResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
     def Create(request,
             target,
             options=(),
@@ -170,33 +109,6 @@ class Reports:
             '/dokime.host.v1.Reports/Create',
             dokime_dot_host_dot_v1_dot_reports__pb2.ReportsCreateRequest.SerializeToString,
             dokime_dot_host_dot_v1_dot_reports__pb2.ReportsCreateResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def Publish(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/dokime.host.v1.Reports/Publish',
-            dokime_dot_host_dot_v1_dot_reports__pb2.ReportsPublishRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_reports__pb2.ReportsPublishResponse.FromString,
             options,
             channel_credentials,
             insecure,

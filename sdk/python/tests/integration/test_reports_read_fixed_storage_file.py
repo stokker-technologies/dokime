@@ -35,10 +35,9 @@ from dokime_sdk._generated.proto.host.v1.files_pb2 import (
 from dokime_sdk._generated.proto.host.v1.reports_pb2 import (
     ReportsCreateRequest,
     ReportsCreateResponse,
-    ReportsGetRequest,
-    ReportsPublishRequest,
+    ReportSubject,
 )
-from dokime_sdk._transfers import download_report
+from dokime_sdk._transfers import download
 from dokime_sdk.operations import OperationError
 
 # Type Checking Imports
@@ -60,18 +59,10 @@ class ReportStory(unittest.IsolatedAsyncioTestCase):
         digest = sha256(data).digest()
         mode = ["valid"]
         offsets = []
-        published = []
 
         class Reports(report_rpc.ReportsServicer):
-            async def Get(self, request: ReportsGetRequest, context: ServicerContext) -> Never:
-                await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Get Is Outside This Fixture")
-
             async def Create(self, request: ReportsCreateRequest, context: ServicerContext) -> ReportsCreateResponse:
                 return ReportsCreateResponse(file={"length": len(data), "sha256": digest})
-
-            async def Publish(self, request: ReportsPublishRequest, context: ServicerContext) -> Never:
-                published.append(request)
-                await context.abort(grpc.StatusCode.UNIMPLEMENTED, "Publish Report: Unexpected Mutation")
 
         class Files(storage_rpc.FilesServicer):
             async def Get(self, request: FilesGetRequest, context: ServicerContext) -> FilesGetResponse:
@@ -104,13 +95,13 @@ class ReportStory(unittest.IsolatedAsyncioTestCase):
         client = await connect(f"http://127.0.0.1:{port}")
         self.addAsyncCleanup(client.close)
 
-        self.assertEqual(await download_report(client._transport, "execution", document="evidence", max_bytes=2), data)
+        report = await client._transport.reports.create(ReportSubject(execution="execution"), request_id="report")
+        self.assertEqual(await download(client._transport, report.file, max_bytes=2), data)
         self.assertEqual(offsets, [0, 2, 4, 6])
         for value in ("identity", "corrupt", "gap"):
             mode[0] = value
             with self.assertRaises(OperationError):
-                await download_report(client._transport, "execution", document="evidence", max_bytes=2)
-        self.assertEqual(published, [])
+                await download(client._transport, report.file, max_bytes=2)
 
 
 # === Public Functions === #

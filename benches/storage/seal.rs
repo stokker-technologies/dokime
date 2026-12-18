@@ -223,7 +223,6 @@ async fn freeze(root: &TempDir, index: usize, seconds: usize, samples: usize, ti
             kind: Some(report_subject::Kind::Execution(execution.clone())),
         }),
         request_id: format!("freeze-{index}"),
-        ..Default::default()
     };
     clients.reports.create(request).await.unwrap();
     let report_ms = started.elapsed().as_secs_f64() * 1000.0;

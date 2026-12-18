@@ -104,27 +104,11 @@ enum ExtensionPolicy {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum ArtifactSource {
-    Artifact {
-        artifact_id: String,
-    },
-    ExecutionEvidence {
-        execution_id: String,
-    },
-    CycleEvidence {
-        cycle_id: String,
-    },
-    CycleReport {
-        cycle_id: String,
-
-        #[serde(default)]
-        name: String,
-    },
-    ExecutionReport {
-        execution_id: String,
-
-        #[serde(default)]
-        name: String,
-    },
+    Artifact { artifact_id: String },
+    ExecutionEvidence { execution_id: String },
+    CycleEvidence { cycle_id: String },
+    CycleReport { cycle_id: String },
+    ExecutionReport { execution_id: String },
 }
 
 // Where a delivery landed, and for a report whether it was sealed or rendered from current evidence.
@@ -867,14 +851,8 @@ mod tests {
     #[test]
     fn reports_require_saving_before_opening() {
         let sources = [
-            ArtifactSource::CycleReport {
-                cycle_id: "cycle".into(),
-                name: "report".into(),
-            },
-            ArtifactSource::ExecutionReport {
-                execution_id: "execution".into(),
-                name: "report".into(),
-            },
+            ArtifactSource::CycleReport { cycle_id: "cycle".into() },
+            ArtifactSource::ExecutionReport { execution_id: "execution".into() },
         ];
         for source in sources {
             let mut request = ArtifactDeliveryRequest {
