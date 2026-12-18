@@ -230,37 +230,35 @@ test("Live Evidence Refresh", () => {
   vi.useFakeTimers();
   const refresh = vi.fn();
   const files = createEvidenceRefresh(refresh, 100);
-  const frame = (phase: string, cursor = "1") =>
+  const frame = (records: bigint, cursor = 1, telemetry = 0n) =>
     ({
-      resolvedAt: {
-        positions: [{ history: { store: "runtime", epoch: "epoch" }, sequence: BigInt(cursor) }],
-        revisions: [{ name: "overview", revision: new TextEncoder().encode(phase) }],
+      overview: {
+        evidenceCounts: { records, telemetry },
+        observedCursor: { positions: [], revisions: [{ name: "runtime/epoch", revision: Uint8Array.of(cursor) }] },
       },
     }) as unknown as RuntimeStateFrame;
   try {
-    files.observe(frame("Receiving 3 B"));
+    files.observe(frame(3n));
     vi.advanceTimersByTime(100);
     assert.equal(refresh.mock.calls.length, 1);
-    files.observe(frame("Receiving 3 B"));
+    // Sample Flushes Alone Never Re-Read a Document.
+    files.observe(frame(3n, 1, 500n));
     vi.advanceTimersByTime(1_000);
     assert.equal(refresh.mock.calls.length, 1);
-    files.observe(frame("Receiving 4 B"));
-    files.observe(frame("Receiving 5 B"));
+    files.observe(frame(4n, 1, 500n));
+    files.observe(frame(5n, 1, 900n));
     vi.advanceTimersByTime(100);
     assert.equal(refresh.mock.calls.length, 2);
-    files.observe(frame("Saving"));
+    files.observe(frame(5n, 2, 900n));
     vi.advanceTimersByTime(100);
     assert.equal(refresh.mock.calls.length, 3);
-    files.observe(frame("Saving", "2"));
+    files.observe({ ...frame(5n, 2, 900n), opening: true });
     vi.advanceTimersByTime(100);
     assert.equal(refresh.mock.calls.length, 4);
-    files.observe({ ...frame("Saving", "2"), opening: true });
-    vi.advanceTimersByTime(100);
-    assert.equal(refresh.mock.calls.length, 5);
-    files.observe(frame("Finished", "2"));
+    files.observe(frame(6n, 2));
     files.dispose();
     vi.advanceTimersByTime(1_000);
-    assert.equal(refresh.mock.calls.length, 5);
+    assert.equal(refresh.mock.calls.length, 4);
   } finally {
     files.dispose();
     vi.useRealTimers();
