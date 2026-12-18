@@ -16,10 +16,10 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::error;
 
 // Third Party Imports
 use harmos_protocol::model::{Classification, Failure};
+use harmos_runtime::failure::Report;
 
 // Local Imports
 
@@ -46,7 +46,7 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    #[error("{}", library_failure(.0))]
+    #[error("{}", Report(.0))]
     Library(#[from] harmos_runtime::Error),
 
     #[error("Start Composed Services: {0}")]
@@ -149,17 +149,6 @@ pub fn failure_text(failure: &Failure) -> String {
 
 /* === Private Functions === */
 
-fn library_failure(error: &harmos_runtime::Error) -> String {
-    let mut message = error.to_string();
-    let mut cause = error::Error::source(error);
-    while let Some(source) = cause {
-        message.push_str(": ");
-        message.push_str(&source.to_string());
-        cause = source.source();
-    }
-    message
-}
-
 /* === Tests === */
 
 #[cfg(test)]
@@ -178,7 +167,7 @@ mod tests {
         let error = Error::from(runtime);
 
         assert!(error.to_string().contains(&diagnostic));
-        let runtime = error::Error::source(&error).unwrap().downcast_ref::<harmos_runtime::Error>().unwrap();
+        let runtime = std::error::Error::source(&error).unwrap().downcast_ref::<harmos_runtime::Error>().unwrap();
         let harmos_runtime::Error::OperationFailed { source, .. } = runtime else { panic!("expected an operation failure") };
         let native = source.downcast_ref::<io::Error>().unwrap();
         assert_eq!(native.raw_os_error(), Some(5));

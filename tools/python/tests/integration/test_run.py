@@ -101,6 +101,7 @@ class RunTests(unittest.TestCase):
                 patch.dict(os.environ, {"GITHUB_SHA": "a" * 40, "RUNNER_NAME": "runner-one"}),
                 patch.object(lanes, "preflight"),
                 patch.object(archive, "_toolchain", return_value="fixture"),
+                patch.object(benchmark, "_codegen", return_value={}),
                 patch.object(archive, "fixtures"),
                 patch.object(paths, "output", return_value=build),
                 patch.object(execution, "measure", side_effect=measure),

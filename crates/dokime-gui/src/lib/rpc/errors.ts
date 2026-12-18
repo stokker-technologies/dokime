@@ -1,24 +1,10 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
 
+import { connectionError, isConnectionKind } from "@/lib/connection-error";
 import type { ConnectionError } from "@/lib/contracts/connection";
 import type { ArtifactDeliveryError, DeliveryStage } from "@/lib/contracts/delivery";
 import type { RpcError } from "@/lib/contracts/rpc";
 import { rpcFailureDetails } from "./failure-details";
-
-const connectionErrorMessages: Record<Exclude<ConnectionError["kind"], "invalid_target" | "execution_rejected">, string> = {
-  registry: "The pairing files could not be read or updated.",
-  authentication_required: "The backend requires a valid pairing file.",
-  unauthenticated: "The backend requires a valid pairing file.",
-  permission_denied: "The backend refused this operation.",
-  transport: "The endpoint could not be reached or its TLS certificate could not be verified.",
-  incompatible_api: "The backend API is incompatible with this desktop version.",
-  identity_changed: "The backend identity does not match the expected identity.",
-  backend_unavailable: "The backend could not be reached.",
-  wait_timed_out: "The request wait deadline elapsed. Execution may still be running.",
-  superseded: "The connection request was replaced.",
-  not_connected: "The backend is not connected.",
-  generation_exhausted: "The connection session has expired.",
-};
 
 /** Canonical gRPC status names, indexed by numeric code. */
 const grpcCodeNames = [
@@ -51,7 +37,7 @@ const deliveryStageLabels: Record<DeliveryStage, string> = {
 };
 
 function connectionMessage(error: ConnectionError): string {
-  return "message" in error ? error.message : connectionErrorMessages[error.kind];
+  return "message" in error ? error.message : connectionError(error);
 }
 
 function rpcMessage(error: RpcError): string {
@@ -115,7 +101,7 @@ function isConnectionError(error: unknown): error is ConnectionError {
   if (kind === "invalid_target") {
     return "message" in error && typeof error.message === "string";
   }
-  return typeof kind === "string" && Object.hasOwn(connectionErrorMessages, kind);
+  return isConnectionKind(kind);
 }
 
 function isRpcError(error: unknown): error is RpcError {

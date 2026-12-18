@@ -120,7 +120,7 @@ pub enum Error {
     #[error("Connect to Host: {0}; check the endpoint and import a new pairing if its certificate changed")]
     Transport(#[from] tonic::transport::Error),
 
-    #[error("Host Request Failed: {0}")]
+    #[error("Host Request Failed: {}", .0.message())]
     Rpc(#[from] Status),
 
     #[error("Start Local Host: {0}")]
