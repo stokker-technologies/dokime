@@ -71,8 +71,8 @@ var cards = new Dokime.Documents.Section("Values") { Cards = [line, new Records 
 if (cards[0].Plot.Traces.Count != 1 || cards[0].Layout.Columns != 6 || cards[0].Metadata.Identifier != "voltage" ||
     cards[1].Evidence != EvidenceCard.Records || cards[1].Metadata.Identifier != "records")
   throw new InvalidOperationException("Cards: Preserve Their Owned Plot, Layout and Evidence Kind");
-var trio = new Layout { Widths = [1, 1, 1], Cards = [new Records { Id = "notes" }, new Text("Log", "Quiet."), new Traceability()] };
-var supply = new Layout { Widths = [2, 1], Columns = 8, Cards = [line with { Rows = 2 }, new Dokime.Documents.Summary(), trio] };
+var trio = new Dokime.Documents.Layout { Widths = [1, 1, 1], Cards = [new Records { Id = "notes" }, new Text("Log", "Quiet."), new Traceability()] };
+var supply = new Dokime.Documents.Layout { Widths = [2, 1], Columns = 8, Cards = [line with { Rows = 2 }, new Dokime.Documents.Summary(), trio] };
 var arranged = Dokime.Card.Parser.ParseFrom(supply.ToCard().ToByteArray());
 if (!arranged.Arrangement.Widths.SequenceEqual([2u, 1u]) || arranged.Layout.Columns != 8 || arranged.Arrangement.Cards[0].Layout.Rows != 2 ||
     arranged.Arrangement.Cards[1].Layout is not null || arranged.Arrangement.Cards[2].Arrangement.Cards.Count != 3)
