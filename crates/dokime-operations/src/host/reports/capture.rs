@@ -22,11 +22,13 @@ use std::time::Instant;
 
 // Third Party Imports
 use base64::{Engine, engine::general_purpose::STANDARD};
+use harmos_operations::storage::{GetFileBytes, GetFileBytesRequest};
 use harmos_protocol::model::{Declarations, FileReference, History, PageRequest, Position, ReadCut};
+use harmos_runtime::storage;
 use prost::Message;
 
 // Local Imports
-use super::PreparedReport;
+use crate::host::files::transfer;
 use crate::host::{Context, documents};
 use crate::{Error, Result};
 use dokime_protocol::host::{self, evidence, executions, plots};
@@ -49,15 +51,8 @@ use dokime_storage::ExecutionState;
 
 /* === Public Functions === */
 
-pub(super) async fn collect(
-    context: &Context, request: &host::ReportsCreateRequest,
-) -> Result<(host::ReportCapture, ReadCut, Option<PreparedReport>)> {
+pub(super) async fn collect(context: &Context, subject: &host::report_subject::Kind) -> Result<(host::ReportCapture, ReadCut)> {
     let phase = Instant::now();
-    let subject = request
-        .subject
-        .as_ref()
-        .and_then(|subject| subject.kind.as_ref())
-        .ok_or_else(|| Error::Invalid("Create Report: Select Its Execution or Cycle".into()))?;
     let store = context.host.store();
     let (reader, _cancellation) = store.read_session()?;
     let (cycle, execution) = match subject {
@@ -133,8 +128,8 @@ pub(super) async fn collect(
         appearance: Some(crate::host::backend::appearance::handle(context, host::BackendAppearanceRequest::default()).await?),
         ..Default::default()
     };
-    if execution.is_none()
-        && capture.cycle.as_ref().and_then(|cycle| cycle.cycle.as_ref()).is_some_and(|cycle| cycle.sealed)
+    // An Execution Report Is Frozen at Its Seal; a Cycle Report Is Sealed Once Its Cycle Is.
+    if (execution.is_some() || capture.cycle.as_ref().and_then(|cycle| cycle.cycle.as_ref()).is_some_and(|cycle| cycle.sealed))
         && let Some(report) = capture.report.as_mut()
     {
         report.origin = host::ReportOrigin::Sealed as i32;
@@ -175,7 +170,6 @@ pub(super) async fn collect(
     }
     tracing::debug!(phase = "planning", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let mut suites = BTreeSet::new();
-    let mut prepared = None;
     for cut in &cuts {
         let id = &cut.execution.identifier;
         let declarations = Declarations::decode(cut.execution.catalog.as_slice())?;
@@ -201,24 +195,14 @@ pub(super) async fn collect(
             cycle_id: cycle.clone(),
             execution_id: id.clone(),
         };
-        let (document, _) = context.host.current_document(&scope, &request.document_id)?;
-        prepared = Some(PreparedReport {
-            execution: id.clone(),
-            execution_seal: cut.seal.clone(),
-            document: Some(document.clone()),
-            ..Default::default()
-        });
+        let (document, _) = context.host.current_document(&scope, "")?;
         // The Document and Its Plots, the Execution Detail, Its Schemas and Its Traceability Read Concurrently.
         let documented = async {
             let phase = Instant::now();
             let sections = document.sections.len();
             let document = documents::get::response_at_with_reader(
                 context,
-                &host::DocumentsGetRequest {
-                    scope: Some(scope),
-                    document_id: request.document_id.clone(),
-                    ..Default::default()
-                },
+                &host::DocumentsGetRequest { scope: Some(scope), ..Default::default() },
                 document,
                 cut,
                 &reader,
@@ -445,7 +429,7 @@ pub(super) async fn collect(
     }
     let mut embedded = BTreeSet::new();
     capture.files.retain(|file| embedded.insert(file.file.as_ref().map(|file| (file.length, file.sha256.clone()))));
-    Ok((capture, resolved_at, prepared))
+    Ok((capture, resolved_at))
 }
 
 /// The Capture a Frozen Report Embeds, Read Back From Its HTML.
@@ -463,14 +447,33 @@ pub(super) fn embedded(html: &[u8]) -> Result<host::ReportCapture> {
 
 /// The Execution's Frozen Report Capture; Cycle Reports Freeze Their Executions Before Rendering.
 async fn frozen_capture(context: &Context, execution: &str) -> Result<host::ReportCapture> {
-    let (identifier, _) = super::create::frozen(context, execution)
+    let file = super::create::frozen(context, execution)
         .await?
-        .ok_or_else(|| Error::Precondition(format!("Create Report: Freeze Execution {execution}'s Report First")))?;
-    let report = super::published::verified(context, execution).await?.into_iter().find(|report| report.identifier == identifier);
-    let file = report
         .and_then(|report| report.file)
-        .ok_or_else(|| Error::Precondition("Create Report: Restore the Frozen Execution Report".into()))?;
-    embedded(&super::published::html(context, &file).await?)
+        .ok_or_else(|| Error::Precondition(format!("Create Report: Freeze Execution {execution}'s Report First")))?;
+    embedded(&html(context, &file).await?)
+}
+
+/// A Retained Report's HTML, Read in Chunks.
+async fn html(context: &Context, file: &FileReference) -> Result<Vec<u8>> {
+    let length = file.length;
+    let file = storage::FileReference::try_from(file.clone()).map_err(|cause| Error::Invalid(format!("Read Report: {cause}")))?;
+    let max_bytes = transfer::chunk_bytes(context).await? as u64;
+    let mut html = Vec::new();
+    while (html.len() as u64) < length {
+        let request = GetFileBytesRequest {
+            file: Some(file.clone()),
+            offset: html.len() as u64,
+            max_bytes,
+            at: None,
+        };
+        let response = context.storage::<GetFileBytes>(request).await?;
+        if response.data.is_empty() {
+            return Err(Error::Precondition("Read Report: Restore Its Complete File".into()));
+        }
+        html.extend(response.data);
+    }
+    Ok(html)
 }
 
 async fn read_file(context: &Context, file: &FileReference) -> Result<host::ReportFile> {

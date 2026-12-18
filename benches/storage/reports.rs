@@ -58,7 +58,7 @@ use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest};
 use dokime_protocol::host::reports_client::ReportsClient;
 use dokime_protocol::host::{
     DocumentScope, DocumentsGetRequest, EvidenceArchiveRequest, EvidenceSubject, FilesGetRequest, FilesReadRequest, ReportSubject,
-    ReportsCreateRequest, ReportsGetRequest, document_binding_result, document_frame_frame, evidence_subject, report_subject,
+    ReportsCreateRequest, document_binding_result, document_frame_frame, evidence_subject, report_subject,
 };
 use dokime_protocol::model::{
     Aggregate, Card, Document, EvidenceCard, FieldReference, Metadata, Origin, PluginRun, RecordContract, RecordContracts, Section, Suite,
@@ -228,7 +228,6 @@ impl Delivery {
             .create(ReportsCreateRequest {
                 subject: Some(subject()),
                 request_id: "sealed".into(),
-                ..Default::default()
             })
             .await
             .unwrap();
@@ -278,29 +277,18 @@ impl Delivery {
         slowest
     }
 
-    /// Download Report the Way the Desktop Does: Select the Report, Then Stream and Verify Its File.
+    /// Download Report the Way the Desktop Does: Create Returns the Report's File, Then Stream and Verify It.
     async fn report(&mut self, sequence: usize) -> FileReference {
-        let prepared = self
+        let created = self
             .reports
             .create(ReportsCreateRequest {
                 subject: Some(subject()),
                 request_id: format!("download-{sequence}"),
-                ..Default::default()
             })
             .await
             .unwrap()
             .into_inner();
-        let selected = self
-            .reports
-            .get(ReportsGetRequest {
-                subject: Some(subject()),
-                name: prepared.report.unwrap().identifier,
-                at: None,
-            })
-            .await
-            .unwrap()
-            .into_inner();
-        let reference = selected.file.unwrap();
+        let reference = created.file.unwrap();
         self.deliver(&reference).await;
         reference
     }

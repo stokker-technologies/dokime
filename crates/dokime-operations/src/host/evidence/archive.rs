@@ -40,7 +40,6 @@ use crate::{
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, AnnotationSelection, annotation_owner_owner};
 use dokime_protocol::host::evidence_subject;
 use dokime_protocol::host::{CycleSummary, EvidenceArchiveRequest, EvidenceArchiveResponse, EvidenceSubject};
-use dokime_protocol::host::{ReportSubject, ReportsCreateRequest, report_subject};
 use dokime_storage::persisted::Scope;
 use dokime_storage::{ArchivedContent, ArchivedNativeFile, ExecutionState};
 
@@ -149,19 +148,10 @@ pub async fn freeze_cycle(context: &Context, cycle: &str) -> Result<FileReferenc
             return Ok(saved);
         }
         let started = Instant::now();
-        let report = crate::host::reports::create::prepare(
-            &owned,
-            ReportsCreateRequest {
-                subject: Some(ReportSubject {
-                    kind: Some(report_subject::Kind::Cycle(cycle.clone())),
-                }),
-                request_id: crate::host::reports::create::sealed(&cycle),
-                ..Default::default()
-            },
-        )
-        .await?
-        .file
-        .ok_or_else(|| Error::Precondition("Download Evidence: Restore the Cycle's Report".into()))?;
+        let report = crate::host::reports::create::cycle(&owned, &cycle)
+            .await?
+            .file
+            .ok_or_else(|| Error::Precondition("Download Evidence: Restore the Cycle's Report".into()))?;
         let subject = EvidenceSubject {
             kind: Some(evidence_subject::Kind::Cycle(cycle.clone())),
         };
@@ -208,7 +198,10 @@ async fn build_archive(
     // Each Frozen Report Is Published Before the Archive's Read Snapshot Opens.
     match subject.kind.as_ref() {
         Some(evidence_subject::Kind::Execution(execution)) => {
-            let (_, report) = crate::host::reports::create::freeze(context, execution).await?;
+            let report = crate::host::reports::create::freeze(context, execution)
+                .await?
+                .file
+                .ok_or_else(|| Error::Precondition("Download Evidence: Restore the Frozen Report".into()))?;
             tracing::debug!(phase = "archive_report", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Archive Stage");
             phase = Instant::now();
             let cycle = context.host.store().metadata(execution)?.execution.cycle;
@@ -243,7 +236,10 @@ async fn build_archive(
                 for execution in executions {
                     after = execution.clone();
                     // Freeze First, So the Archive Lists the Report It Carries.
-                    let (_, report) = crate::host::reports::create::freeze(context, &execution).await?;
+                    let report = crate::host::reports::create::freeze(context, &execution)
+                        .await?
+                        .file
+                        .ok_or_else(|| Error::Precondition("Download Evidence: Restore the Frozen Report".into()))?;
                     let mut content = content(context, &execution, at.clone()).await?;
                     content.report = Some(native_file(context, report, at.clone())?);
                     files.insert(execution.clone(), content);

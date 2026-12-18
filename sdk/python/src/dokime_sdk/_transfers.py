@@ -30,7 +30,6 @@ from ._generated.proto.host.v1.files.uploads_pb2 import (
     UploadsDeleteResponse,
     UploadsPublishResponse,
 )
-from ._generated.proto.host.v1.reports_pb2 import ReportSubject
 from ._generated.proto.model.v1.evidence_pb2 import ArtifactScope
 from ._transport import call, invalid
 from ._values import Artifact, ArtifactState
@@ -133,19 +132,6 @@ async def upload_bytes(uploads: Uploads, data: bytes, *, metadata: FileMetadata,
         except (OperationError, AioRpcError, ValueError, OSError, RuntimeError) as cleanup:
             error.add_note(f"Abandon Upload Failed: {cleanup}")
         raise
-
-
-async def download_report(
-    client: dokime_sdk._generated.client.Client, execution: str, *, document: str = "", max_bytes: int, request_id: str | None = None
-) -> bytes:
-    if max_bytes <= 0:
-        raise ValueError("Download Report: Supply a Positive Read Limit")
-    report = await call(
-        "reports.create", client.reports.create(ReportSubject(execution=execution), document, request_id=request_id), request_id
-    )
-    if not report.HasField("file"):
-        raise invalid("reports.create", "The Host Returned No Report File")
-    return await download(client, report.file, max_bytes=max_bytes)
 
 
 async def download(client: dokime_sdk._generated.client.Client, file: FileReference, *, max_bytes: int | None = None) -> bytes:

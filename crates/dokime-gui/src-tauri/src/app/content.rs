@@ -27,7 +27,7 @@ use tokio::fs::{self, File};
 use tokio::io::AsyncWriteExt;
 
 // Local Imports
-use dokime_client_internal::{ContentArtifactsGetOptions, EvidenceArchiveOptions, FilesGetOptions, FilesReadOptions, ReportsGetOptions};
+use dokime_client_internal::{ContentArtifactsGetOptions, EvidenceArchiveOptions, FilesGetOptions, FilesReadOptions, ReportsCreateOptions};
 
 use super::desktop::ArtifactSource;
 use crate::connection::{SessionLease, host};
@@ -152,26 +152,18 @@ pub(crate) async fn fetch_verified(
             let reply = session.execute("Evidence.Archive", client.evidence.archive_with(subject, options)).await?;
             (reply.file, None)
         }
-        ArtifactSource::CycleReport { cycle_id, name } => {
-            let subject = ReportSubject {
-                kind: Some(report_subject::Kind::Cycle(cycle_id.clone())),
+        // Create Returns a Sealed Execution's Frozen Report, or the Cycle's Current Report.
+        ArtifactSource::CycleReport { .. } | ArtifactSource::ExecutionReport { .. } => {
+            let kind = match source {
+                ArtifactSource::CycleReport { cycle_id } => report_subject::Kind::Cycle(cycle_id.clone()),
+                ArtifactSource::ExecutionReport { execution_id } => report_subject::Kind::Execution(execution_id.clone()),
+                _ => unreachable!(),
             };
-            let options = ReportsGetOptions {
+            let options = ReportsCreateOptions {
+                request_id: Some(uuid::Uuid::now_v7().to_string()),
                 context: session.call_options()?,
-                ..Default::default()
             };
-            let reply = session.execute("Reports.Get", client.reports.get_with(subject, name.clone(), options)).await?;
-            (reply.file, reply.report.and_then(|report| ReportOrigin::try_from(report.origin).ok()))
-        }
-        ArtifactSource::ExecutionReport { execution_id, name } => {
-            let subject = ReportSubject {
-                kind: Some(report_subject::Kind::Execution(execution_id.clone())),
-            };
-            let options = ReportsGetOptions {
-                context: session.call_options()?,
-                ..Default::default()
-            };
-            let reply = session.execute("Reports.Get", client.reports.get_with(subject, name.clone(), options)).await?;
+            let reply = session.execute("Reports.Create", client.reports.create_with(ReportSubject { kind: Some(kind) }, options)).await?;
             (reply.file, reply.report.and_then(|report| ReportOrigin::try_from(report.origin).ok()))
         }
     };

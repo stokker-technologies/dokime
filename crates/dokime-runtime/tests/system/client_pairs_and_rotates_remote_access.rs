@@ -407,7 +407,7 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
             drop(documents);
 
             let reports = Client::from_channel(channel.clone(), super::support::client_settings())?.reports.clone();
-            assert_eq!(reports.create(Default::default(), String::new()).await.unwrap_err().code(), Code::Unauthenticated);
+            assert_eq!(reports.create(Default::default()).await.unwrap_err().code(), Code::Unauthenticated);
             let request = ReportsCreateRequest::default();
             let mut context_request = CallOptions::default();
             context_request.metadata.insert("authorization", key.parse()?);
@@ -415,7 +415,6 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                 reports
                     .create_with(
                         ((request.clone()).subject).unwrap_or_default(),
-                        (request.clone()).document_id,
                         ReportsCreateOptions {
                             request_id: Some((request.clone()).request_id),
                             context: context_request,

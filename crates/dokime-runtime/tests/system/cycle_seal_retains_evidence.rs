@@ -144,7 +144,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             let mut reports = Vec::new();
             let mut archives = Vec::new();
             for _ in 0..2 {
-                let report = client.reports.create(report_subject.clone(), "").await?.file.unwrap();
+                let report = client.reports.create(report_subject.clone()).await?.file.unwrap();
                 let archive = client.evidence.archive(evidence_subject.clone()).await?.file.unwrap();
                 assert!(client.files.delete(archive.clone()).await.is_err());
                 for (file, outputs) in [(report, &mut reports), (archive, &mut archives)] {
@@ -231,7 +231,7 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             let execution = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions.remove(0);
             assert!(matches!(execution.outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
             let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
-            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/sealed-cycle/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
+            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'report/%' AND scope LIKE '%cycle%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             assert_eq!((reports, archives), (1, 1));
             assert_eq!(fs::read(&report_directory)?, b"Obstruct Temporary Reports");
