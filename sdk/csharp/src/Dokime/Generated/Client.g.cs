@@ -1199,21 +1199,16 @@ internal sealed class EvidenceRecordsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.EvidenceResources.RecordsListResponse> List(string recordType, IReadOnlyList<uint> versions, global::Dokime.Window between, string step, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, bool latest, global::Dokime.Clients.EvidenceResources.RecordScope? scope = null, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.EvidenceResources.RecordsListResponse> List(string recordType, IReadOnlyList<uint> versions, global::Dokime.Window between, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, bool latest, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.EvidenceResources.RecordsListRequest
     {
       RecordType = recordType,
       Between = between,
-      Step = step,
       Selection = selection,
       Latest = latest,
     };
     request.Versions.Add(versions);
-    if (scope is not null)
-    {
-      request.Scope = scope;
-    }
     if (at is not null)
     {
       request.At = at;
@@ -1237,14 +1232,12 @@ internal sealed class EvidenceRecordsResource
     }
     return response;
   }
-  public async IAsyncEnumerable<global::Dokime.Clients.EvidenceResources.RecordsWatchResponse> Watch(global::Dokime.Clients.EvidenceResources.RecordScope scope, string recordType, IReadOnlyList<uint> versions, global::Dokime.Window between, string step, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+  public async IAsyncEnumerable<global::Dokime.Clients.EvidenceResources.RecordsWatchResponse> Watch(string recordType, IReadOnlyList<uint> versions, global::Dokime.Window between, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, CallOptions context = default, [EnumeratorCancellation] CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.EvidenceResources.RecordsWatchRequest
     {
-      Scope = scope,
       RecordType = recordType,
       Between = between,
-      Step = step,
       Selection = selection,
     };
     request.Versions.Add(versions);

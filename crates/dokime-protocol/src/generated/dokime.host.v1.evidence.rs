@@ -1540,16 +1540,12 @@ pub mod logs_server {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RecordsListRequest {
-    #[prost(message, optional, tag = "1")]
-    pub scope: ::core::option::Option<RecordScope>,
     #[prost(string, tag = "2")]
     pub record_type: ::prost::alloc::string::String,
     #[prost(uint32, repeated, tag = "3")]
     pub versions: ::prost::alloc::vec::Vec<u32>,
     #[prost(message, optional, tag = "4")]
     pub between: ::core::option::Option<super::super::super::model::v1::Window>,
-    #[prost(string, tag = "5")]
-    pub step: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "6")]
     pub selection: ::core::option::Option<CapturedRecordSelection>,
     #[prost(bool, tag = "7")]
@@ -1578,16 +1574,12 @@ pub struct RecordsListResponse {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct RecordsWatchRequest {
-    #[prost(message, optional, tag = "1")]
-    pub scope: ::core::option::Option<RecordScope>,
     #[prost(string, tag = "2")]
     pub record_type: ::prost::alloc::string::String,
     #[prost(uint32, repeated, tag = "3")]
     pub versions: ::prost::alloc::vec::Vec<u32>,
     #[prost(message, optional, tag = "4")]
     pub between: ::core::option::Option<super::super::super::model::v1::Window>,
-    #[prost(string, tag = "5")]
-    pub step: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "6")]
     pub selection: ::core::option::Option<CapturedRecordSelection>,
     #[prost(message, optional, tag = "90")]
@@ -1694,31 +1686,6 @@ pub struct CapturedRecordError {
     pub correlation_id: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "8")]
     pub diagnostics: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct CycleScope {
-    #[prost(string, tag = "1")]
-    pub cycle_id: ::prost::alloc::string::String,
-    #[prost(string, optional, tag = "2")]
-    pub execution_id: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RecordScope {
-    #[prost(oneof = "record_scope::Kind", tags = "1, 2")]
-    pub kind: ::core::option::Option<record_scope::Kind>,
-}
-/// Nested message and enum types in `RecordScope`.
-pub mod record_scope {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(string, tag = "1")]
-        Execution(::prost::alloc::string::String),
-        #[prost(message, tag = "2")]
-        Cycle(super::CycleScope),
-    }
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

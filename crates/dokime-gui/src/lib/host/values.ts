@@ -11,7 +11,6 @@
 
 /* === External Imports === */
 
-import type { EvidenceScope, RecordScope } from "@generated/host/model";
 import { ValueType, type Value } from "@generated/host/model";
 import type { Metadata } from "@generated/host/model";
 
@@ -160,10 +159,4 @@ export function valueTypeName(type: ValueType): string {
     default:
       return "unknown";
   }
-}
-
-export function nativeRecordScope(scope?: Wire<EvidenceScope> | null): Wire<RecordScope> | undefined {
-  if (scope?.cycleId) return { kind: { case: "cycle", value: { cycleId: scope.cycleId, executionId: scope.executionId ?? undefined } } };
-  if (scope?.executionId) return { kind: { case: "execution", value: scope.executionId } };
-  return undefined;
 }

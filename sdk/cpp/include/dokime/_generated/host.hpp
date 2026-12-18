@@ -72,7 +72,6 @@ struct HostEvidenceLogsAppendOptions {
   std::optional<::harmos::OperationPolicy> policy;
 };
 struct HostEvidenceRecordsListOptions {
-  std::optional<::dokime::RecordScope> scope;
   std::optional<::harmos::ReadCut> at;
   std::optional<::harmos::PageRequest> page;
   std::optional<::harmos::OperationPolicy> policy;
@@ -342,9 +341,8 @@ struct HostEvidenceRecordsResource {
   Context context;
   HostEvidenceRecordsResource(Context context_value) : context(context_value) {}
   ::dokime::RecordsListResponse list(const std::string &record_type, const std::vector<std::uint32_t> &versions,
-                                     const ::dokime::model::Window &between, const std::string &step,
-                                     const ::dokime::CapturedRecordSelection &selection, const bool &latest,
-                                     HostEvidenceRecordsListOptions options = {});
+                                     const ::dokime::model::Window &between, const ::dokime::CapturedRecordSelection &selection,
+                                     const bool &latest, HostEvidenceRecordsListOptions options = {});
   ::dokime::plugin::RecordsAppendResponse append(const std::string &execution, const std::string &kind, const std::string &payload,
                                                  const ::google::protobuf::Timestamp &source_at,
                                                  HostEvidenceRecordsAppendOptions options = {});

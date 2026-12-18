@@ -32,11 +32,10 @@ use tonic::transport::Endpoint;
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
 use super::support::bundles::upload;
+use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
-use dokime::RecordScope;
 use dokime::Value;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::DocumentScope;
 use dokime_client_internal::DocumentsGetOptions;
@@ -141,15 +140,16 @@ async fn records(
 ) -> Result<BTreeMap<String, Vec<DynamicMessage>>, Box<dyn Error>> {
     let detail = client.executions.get(execution.to_owned()).await?.execution.ok_or("Read Execution: Missing Detail")?;
     let pool = DescriptorPool::from_file_descriptor_set((*FrozenSchemaCache::default().get(client, &detail).await?).clone())?;
-    let scope = RecordScope {
-        kind: Some(record_scope::Kind::Execution(execution.to_owned())),
-    };
     let options = EvidenceRecordsListOptions {
-        scope: Some(scope),
         versions: Some(Vec::new()),
         between: Some(Default::default()),
-        step: Some(String::new()),
-        selection: Some(Default::default()),
+        selection: Some(CapturedRecordSelection {
+            scope: Some(EvidenceScope {
+                execution_id: Some(execution.to_owned()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let listed = client.evidence.records.list_with(String::new(), options).await?;

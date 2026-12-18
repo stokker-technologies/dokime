@@ -68,7 +68,7 @@ public sealed class AuthorRunsThePackagedStarter
           {
             Assert.Equal(HostContracts.EvidenceRecordsList.Contract.Id, child.Operation);
             var request = RecordsListRequest.Parser.ParseFrom(child.Payload);
-            Assert.Equal(step.Metadata.Identifier, request.Step);
+            Assert.Equal(step.Metadata.Identifier, request.Selection.Scope.StepId);
             return new RecordsListResponse { Last = new CapturedRecord { Payload = stored.Payload } }.ToByteString();
           });
       Assert.True(verdict.Passed);

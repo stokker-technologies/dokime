@@ -492,7 +492,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                     elif kind == "dokime.host.v1.evidence.Records/Append":
                         records[child.kind] = child.payload
                     elif kind == "dokime.host.v1.evidence.Records/List":
-                        self.assertEqual(child.step, "records.capture.capture.save")
+                        self.assertEqual(child.selection.scope.step_id, "records.capture.capture.save")
                         last = records.get(child.record_type)
                         response.count = int(last is not None)
                         if last is not None:

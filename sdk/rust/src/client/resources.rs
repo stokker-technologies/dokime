@@ -159,7 +159,6 @@ use dokime_protocol::host::evidence::NotesSetRequest;
 use dokime_protocol::host::evidence::NotesSetResponse;
 use dokime_protocol::host::evidence::NotesWatchRequest;
 use dokime_protocol::host::evidence::NotesWatchResponse;
-use dokime_protocol::host::evidence::RecordScope;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
 use dokime_protocol::host::evidence::RecordsWatchRequest;
@@ -1121,10 +1120,8 @@ impl Clone for EvidenceHealthEventsWatchOptions {
 }
 #[derive(Default)]
 pub struct EvidenceRecordsListOptions {
-    pub scope: Option<RecordScope>,
     pub versions: Option<Vec<u32>>,
     pub between: Option<Window>,
-    pub step: Option<String>,
     pub selection: Option<CapturedRecordSelection>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
@@ -1134,10 +1131,8 @@ pub struct EvidenceRecordsListOptions {
 impl Clone for EvidenceRecordsListOptions {
     fn clone(&self) -> Self {
         Self {
-            scope: self.scope.clone(),
             versions: self.versions.clone(),
             between: self.between,
-            step: self.step.clone(),
             selection: self.selection.clone(),
             latest: self.latest,
             at: self.at.clone(),
@@ -1153,7 +1148,6 @@ impl Clone for EvidenceRecordsListOptions {
 pub struct EvidenceRecordsWatchOptions {
     pub versions: Option<Vec<u32>>,
     pub between: Option<Window>,
-    pub step: Option<String>,
     pub selection: Option<CapturedRecordSelection>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
@@ -1164,7 +1158,6 @@ impl Clone for EvidenceRecordsWatchOptions {
         Self {
             versions: self.versions.clone(),
             between: self.between,
-            step: self.step.clone(),
             selection: self.selection.clone(),
             at: self.at.clone(),
             page: self.page.clone(),
@@ -3441,11 +3434,9 @@ impl EvidenceRecords {
         &self, record_type: impl Into<String>, options: EvidenceRecordsListOptions,
     ) -> Result<RecordsListResponse, tonic::Status> {
         let value = RecordsListRequest {
-            scope: options.scope,
             record_type: record_type.into(),
             versions: options.versions.unwrap_or_default(),
             between: options.between,
-            step: options.step.unwrap_or_default(),
             selection: options.selection,
             latest: options.latest.unwrap_or_default(),
             at: options.at,
@@ -3464,18 +3455,16 @@ impl EvidenceRecords {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn watch(&self, scope: RecordScope, record_type: impl Into<String>) -> Result<Watching<RecordsWatchResponse>, tonic::Status> {
-        self.watch_with(scope, record_type, EvidenceRecordsWatchOptions::default()).await
+    pub async fn watch(&self, record_type: impl Into<String>) -> Result<Watching<RecordsWatchResponse>, tonic::Status> {
+        self.watch_with(record_type, EvidenceRecordsWatchOptions::default()).await
     }
     pub async fn watch_with(
-        &self, scope: RecordScope, record_type: impl Into<String>, options: EvidenceRecordsWatchOptions,
+        &self, record_type: impl Into<String>, options: EvidenceRecordsWatchOptions,
     ) -> Result<Watching<RecordsWatchResponse>, tonic::Status> {
         let value = RecordsWatchRequest {
-            scope: Some(scope),
             record_type: record_type.into(),
             versions: options.versions.unwrap_or_default(),
             between: options.between,
-            step: options.step.unwrap_or_default(),
             selection: options.selection,
             at: options.at,
             page: options.page,

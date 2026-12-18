@@ -288,10 +288,8 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         String::new(),
                         EvidenceRecordsListOptions {
-                            scope: Some(Default::default()),
                             versions: Some(Default::default()),
                             between: Some(Default::default()),
-                            step: Some(String::new()),
                             selection: Some(Default::default()),
                             ..Default::default()
                         }
@@ -320,10 +318,8 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     (request.clone()).record_type,
                     EvidenceRecordsListOptions {
-                        scope: Some(((request.clone()).scope).unwrap_or_default()),
                         versions: Some((request.clone()).versions),
                         between: Some(((request.clone()).between).unwrap_or_default()),
-                        step: Some((request.clone()).step),
                         selection: Some(((request.clone()).selection).unwrap_or_default()),
                         latest: Some(request.latest),
                         at: (request.clone()).at,

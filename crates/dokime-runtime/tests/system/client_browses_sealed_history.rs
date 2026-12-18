@@ -204,10 +204,8 @@ fn client_browses_sealed_history() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(Default::default()),
                         versions: Some(Default::default()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
                         selection: Some(CapturedRecordSelection {
                             scope: Some(EvidenceScope {
                                 execution_id: Some(identifier.clone()),

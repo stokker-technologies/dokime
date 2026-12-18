@@ -69,12 +69,11 @@ use tonic::transport::Endpoint;
 
 // Local Imports
 use super::support::CredentialStore;
+use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
-use dokime::RecordScope;
 use dokime::Value;
 use dokime::model::Window;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_client_internal::EvidenceSamplesListOptions;
@@ -267,10 +266,14 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         "thermal.door",
                         EvidenceRecordsListOptions {
-                            scope: Some(RecordScope {
-                                kind: Some(record_scope::Kind::Execution(execution_id.clone())),
+                            selection: Some(CapturedRecordSelection {
+                                scope: Some(EvidenceScope {
+                                    execution_id: Some(execution_id.clone()),
+                                    step_id: Some("thermal.thermal.cycle.hold".into()),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
                             }),
-                            step: Some("thermal.thermal.cycle.hold".into()),
                             ..Default::default()
                         },
                     )
@@ -290,13 +293,15 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(execution_id.clone())),
+                        selection: Some(CapturedRecordSelection {
+                            scope: Some(EvidenceScope {
+                                execution_id: Some(execution_id.clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
                         }),
                         versions: Some(Vec::new()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
-                        selection: Some(Default::default()),
                         ..Default::default()
                     },
                 )
@@ -457,13 +462,15 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         String::new(),
                         EvidenceRecordsListOptions {
-                            scope: Some(RecordScope {
-                                kind: Some(record_scope::Kind::Execution(id.clone())),
+                            selection: Some(CapturedRecordSelection {
+                                scope: Some(EvidenceScope {
+                                    execution_id: Some(id.clone()),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
                             }),
                             versions: Some(Vec::new()),
                             between: Some(Default::default()),
-                            step: Some(String::new()),
-                            selection: Some(Default::default()),
                             ..Default::default()
                         },
                     )
@@ -494,13 +501,15 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         String::new(),
                         EvidenceRecordsListOptions {
-                            scope: Some(RecordScope {
-                                kind: Some(record_scope::Kind::Execution(execution_id.clone()))
+                            selection: Some(CapturedRecordSelection {
+                                scope: Some(EvidenceScope {
+                                    execution_id: Some(execution_id.clone()),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
                             }),
                             versions: Some(Vec::new()),
                             between: Some(Default::default()),
-                            step: Some(String::new()),
-                            selection: Some(Default::default()),
                             ..Default::default()
                         }
                     )

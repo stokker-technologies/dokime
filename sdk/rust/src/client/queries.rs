@@ -43,7 +43,7 @@ use super::{
 use crate::record::Record;
 use crate::stream::Stream;
 use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse};
-use crate::{Error, EvidenceScope, PageRequest, Payload, ReadCut, RecordScope, Result, payload, record_scope};
+use crate::{CapturedRecordSelection, Error, EvidenceScope, PageRequest, Payload, ReadCut, Result, payload};
 
 /* === Constants === */
 
@@ -271,8 +271,7 @@ impl<T: Payload> Records<T> {
             .list_with(
                 name,
                 EvidenceRecordsListOptions {
-                    scope: Some(self.scope()),
-                    step: Some(self.step.clone()),
+                    selection: Some(self.selection()),
                     at,
                     page: Some(page),
                     context: client.context.clone(),
@@ -282,9 +281,14 @@ impl<T: Payload> Records<T> {
             .await?)
     }
 
-    fn scope(&self) -> RecordScope {
-        RecordScope {
-            kind: Some(record_scope::Kind::Execution(self.execution.identifier().into())),
+    fn selection(&self) -> CapturedRecordSelection {
+        CapturedRecordSelection {
+            scope: Some(EvidenceScope {
+                execution_id: Some(self.execution.identifier().into()),
+                step_id: (!self.step.is_empty()).then(|| self.step.clone()),
+                ..Default::default()
+            }),
+            ..Default::default()
         }
     }
 }
@@ -439,10 +443,9 @@ impl<T: Payload + Send> Source<RecordRow<T>> for RecordSource<T> {
                 .evidence
                 .records
                 .watch_with(
-                    self.records.scope(),
                     &decoder.name,
                     EvidenceRecordsWatchOptions {
-                        step: Some(self.records.step.clone()),
+                        selection: Some(self.records.selection()),
                         context: client.context.clone(),
                         ..Default::default()
                     },

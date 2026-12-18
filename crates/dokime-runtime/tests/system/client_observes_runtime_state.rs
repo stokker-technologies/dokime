@@ -25,10 +25,9 @@ use tonic::transport::Endpoint;
 
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
+use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
-use dokime::RecordScope;
-use dokime::record_scope;
 use dokime_client_internal::BackendOverviewGetOptions;
 use dokime_client_internal::BackendOverviewWatchOptions;
 use dokime_client_internal::Client;
@@ -172,21 +171,22 @@ fn client_observes_runtime_state() -> Result<(), Box<dyn Error>> {
             let options = EvidenceRecordsWatchOptions {
                 versions: Some(Vec::new()),
                 between: Some(Default::default()),
-                step: Some(String::new()),
-                selection: Some(Default::default()),
+                selection: Some(CapturedRecordSelection {
+                    scope: Some(EvidenceScope {
+                        execution_id: Some(identifier.clone()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
                 ..Default::default()
             };
-            let scope = RecordScope {
-                kind: Some(record_scope::Kind::Execution(identifier.clone())),
-            };
-            let mut records = client.evidence.records.watch_with(scope.clone(), String::new(), options.clone()).await?;
+            let mut records = client.evidence.records.watch_with(String::new(), options.clone()).await?;
             let opened = records.next().await?.unwrap();
             assert!(opened.opening && !opened.records.is_empty());
 
             // A Watch Reopened at the Cut Its Client Holds Delivers Only Later Records
             let at = opened.resolved_at;
-            let mut resumed =
-                client.evidence.records.watch_with(scope, String::new(), EvidenceRecordsWatchOptions { at, ..options }).await?;
+            let mut resumed = client.evidence.records.watch_with(String::new(), EvidenceRecordsWatchOptions { at, ..options }).await?;
             assert!(resumed.next().await?.is_some_and(|frame| frame.opening && frame.records.is_empty()));
             process.close().await?;
             let mut stopped = false;

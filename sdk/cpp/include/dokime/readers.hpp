@@ -113,12 +113,15 @@ private:
     const auto message = templates::detail::payload_message<T>();
     detail::validate_schema(execution_, name_, message.GetDescriptor()->full_name());
     client::EvidenceRecordsListOptions options;
-    options.scope.emplace().set_execution(execution_->detail.summary().execution_id());
+    CapturedRecordSelection selection;
+    selection.mutable_scope()->set_execution_id(execution_->detail.summary().execution_id());
+    if (!step_.empty())
+      selection.mutable_scope()->set_step_id(step_);
     options.at = at_;
     options.page.emplace().set_page_size(size);
     options.page->set_page_token(token);
     options.context = execution_->client->context();
-    const auto result = execution_->client->transport->evidence.records.list(name_, {}, {}, step_, {}, false, options);
+    const auto result = execution_->client->transport->evidence.records.list(name_, {}, {}, selection, false, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Records: Retain the Original Evidence Cut");
     at_ = result.resolved_at();

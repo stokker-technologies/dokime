@@ -28,7 +28,6 @@ from ._authoring import Record, Stream
 from ._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecord,
     CapturedRecordSelection,
-    RecordScope,
     RecordsListResponse,
 )
 from ._generated.proto.host.v1.evidence.samples_pb2 import SamplesListResponse, TelemetrySample
@@ -60,11 +59,9 @@ class RecordsReader(Protocol):
         record_type: str,
         versions: list[int],
         between: Window,
-        step: str,
         selection: CapturedRecordSelection,
         latest: bool,
         *,
-        scope: RecordScope | None = None,
         at: ReadCut | None = None,
         page: PageRequest | None = None,
     ) -> RecordsListResponse: ...
@@ -117,6 +114,9 @@ class RecordsQuery[T: Payload]:
 
         return cls(name, context.execution, context._host.evidence.records, decode, step=step)
 
+    def _selection(self) -> CapturedRecordSelection:
+        return CapturedRecordSelection(scope=EvidenceScope(execution_id=self._execution, step_id=self._step or None))
+
     async def _page(self, cursor: PageRequest) -> RecordsListResponse:
         if self._live is not None:
             await _prepare(self._live, self._name)
@@ -126,10 +126,8 @@ class RecordsQuery[T: Payload]:
                 self._name,
                 [],
                 Window(),
-                self._step,
-                CapturedRecordSelection(),
+                self._selection(),
                 False,
-                scope=RecordScope(execution=self._execution),
                 at=self._at,
                 page=cursor,
             ),
@@ -196,7 +194,7 @@ class RecordsQuery[T: Payload]:
         records = execution._client._transport.evidence.records
         frames = reopen(
             "evidence.records.watch",
-            lambda: records.watch(RecordScope(execution=self._execution), self._name, [], Window(), self._step, CapturedRecordSelection()),
+            lambda: records.watch(self._name, [], Window(), self._selection()),
             execution._client._reconnect_timeout,
             closed=partial(_closed, execution),
         )
