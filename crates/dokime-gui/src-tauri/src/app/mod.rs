@@ -129,13 +129,6 @@ fn start_tauri_app(organization: organization::OrganizationState) -> tauri::Resu
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 window.state::<crate::rpc::Bridge>().cancel_owner(window.label());
-                // No single generation is authoritative at window teardown;
-                // drop the whole media preview cache rather than one slice
-                // of it.
-                let app = window.app_handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    media::release_all(&app).await;
-                });
             }
         })
         // A page that navigates or reloads abandons every call it made; its
@@ -147,7 +140,6 @@ fn start_tauri_app(organization: organization::OrganizationState) -> tauri::Resu
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
-    let builder = media::register(builder);
     #[cfg(feature = "updater")]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     let app = builder

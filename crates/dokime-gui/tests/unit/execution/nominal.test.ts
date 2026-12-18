@@ -701,38 +701,54 @@ test("Saved Report Artifacts Open a Preview Instead of Their data: Link", async 
   assert.equal(viewer?.querySelector('a[target="_blank"]'), null);
 });
 
-test("Native Media Loads Only the Current Preview", async () => {
+test("Native Media Loads Only the Current Image Thumbnail", async () => {
   const artifact = { artifact_id: "image", label: "Image", path: "media/image.png", media_type: "image/png" };
-  let completePending!: (url: string) => void;
-  const pending = new Promise<string>((resolve) => {
+  const recording = { artifact_id: "recording", label: "Recording", path: "media/recording.wav", media_type: "audio/wav" };
+  let completePending!: (thumbnail: Blob) => void;
+  const pending = new Promise<Blob>((resolve) => {
     completePending = resolve;
   });
-  const prepare = vi.fn(() => pending);
-  let completeCurrent!: (url: string) => void;
-  const current = new Promise<string>((resolve) => {
+  const thumbnail = vi.fn(() => pending);
+  let completeCurrent!: (thumbnail: Blob) => void;
+  const current = new Promise<Blob>((resolve) => {
     completeCurrent = resolve;
   });
-  const prepareCurrent = vi.fn(() => current);
-  const transfers = { generation: "1", isCurrent: () => true, open: vi.fn(), download: vi.fn(), prepare };
-  const { getByRole, rerender, unmount } = render(MediaGalleryView, { artifacts: [artifact], emptyMessage: "", transfers });
-  onTestFinished(unmount);
+  const thumbnailCurrent = vi.fn(() => current);
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  const transfers = { generation: "1", isCurrent: () => true, open: vi.fn(), download: vi.fn(), thumbnail };
+  const { getAllByRole, getByRole, rerender, unmount } = render(MediaGalleryView, {
+    artifacts: [artifact, recording],
+    emptyMessage: "",
+    transfers,
+  });
 
-  await fireEvent.click(getByRole("button", { name: "Inspect" }));
-  assert.equal(prepare.mock.calls.length, 1);
-  await rerender({ artifacts: [artifact], emptyMessage: "", transfers: { ...transfers, generation: "2", prepare: prepareCurrent } });
-  assert.equal(prepareCurrent.mock.calls.length, 0);
+  const [inspectImage, inspectRecording] = getAllByRole("button", { name: "Inspect" });
+  // A Recording Opens in the System Player; Only the Image Fetches a Thumbnail.
+  await fireEvent.click(inspectRecording);
+  assert.equal(thumbnail.mock.calls.length, 0);
+  await fireEvent.click(inspectImage);
+  assert.equal(thumbnail.mock.calls.length, 1);
+  await rerender({
+    artifacts: [artifact, recording],
+    emptyMessage: "",
+    transfers: { ...transfers, generation: "2", thumbnail: thumbnailCurrent },
+  });
+  assert.equal(thumbnailCurrent.mock.calls.length, 0);
 
-  completePending("data:image/png;base64,stale");
+  completePending(new Blob(["stale"], { type: "image/png" }));
   await pending;
   await tick();
-  assert.equal(prepareCurrent.mock.calls.length, 1);
+  assert.equal(thumbnailCurrent.mock.calls.length, 1);
   assert.equal(getByRole("dialog").querySelector("img"), null);
 
-  completeCurrent("data:image/png;base64,current");
+  completeCurrent(new Blob(["current"], { type: "image/png" }));
   await current;
   await tick();
-  assert.equal(getByRole("dialog").querySelector("img")?.getAttribute("src"), "data:image/png;base64,current");
-  assert.equal(prepareCurrent.mock.calls.length, 1);
+  const shown = getByRole("dialog").querySelector("img")?.getAttribute("src");
+  assert.match(shown ?? "", /^blob:/);
+  assert.equal(thumbnailCurrent.mock.calls.length, 1);
+  unmount();
+  assert.deepEqual(revoke.mock.calls, [[shown]]);
 });
 
 test("Note Preview Preserves the Draft and Submits It", async () => {

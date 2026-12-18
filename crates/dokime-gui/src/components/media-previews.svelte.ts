@@ -9,7 +9,8 @@ export type MediaTransfers = {
   isCurrent(): boolean;
   open(artifact: MediaGalleryArtifact): Promise<unknown>;
   download(artifact: MediaGalleryArtifact): Promise<unknown>;
-  prepare(artifact: MediaGalleryArtifact): Promise<string>;
+  /** A Bounded PNG Thumbnail; Only Images Have One. */
+  thumbnail(artifact: MediaGalleryArtifact): Promise<Blob>;
 };
 
 type Request = { artifact: MediaGalleryArtifact; key: string; transfers: MediaTransfers };
@@ -40,18 +41,24 @@ export function mediaPreviews(
   }
 
   async function load(id: string, request: Request) {
-    let preview: Preview;
+    let preview: Blob | NotificationFailure;
     try {
-      const url = await request.transfers.prepare(request.artifact);
-      preview = { url };
+      preview = await request.transfers.thumbnail(request.artifact);
     } catch (error) {
-      preview = { failure: failureOf(error, "Media Preview Unavailable") };
+      preview = failureOf(error, "Media Preview Unavailable");
     }
     if (desired.get(id) === request && request.transfers.isCurrent()) {
-      previews.set(id, preview);
+      previews.set(id, preview instanceof Blob ? { url: URL.createObjectURL(preview) } : { failure: preview });
     }
     active.delete(id);
     pump();
+  }
+
+  /** Forget One Preview, Releasing Its Object URL. */
+  function drop(id: string) {
+    const url = previews.get(id)?.url;
+    if (url) URL.revokeObjectURL(url);
+    previews.delete(id);
   }
 
   $effect(() => {
@@ -62,7 +69,8 @@ export function mediaPreviews(
     if (transfers) {
       for (const artifact of artifacts) {
         const id = artifact.artifact_id;
-        if (!requested.has(id) || artifact.href || artifact.downloadHref || !mediaBlobType(artifact)) {
+        // Audio and Video Open in the System Player; Only Images Have a Thumbnail.
+        if (!requested.has(id) || artifact.href || artifact.downloadHref || !mediaBlobType(artifact)?.startsWith("image/")) {
           continue;
         }
         const key = artifactContentKey(artifact);
@@ -76,7 +84,7 @@ export function mediaPreviews(
     untrack(() => {
       for (const [id, request] of desired) {
         if (next.get(id) !== request) {
-          previews.delete(id);
+          drop(id);
         }
       }
       desired = next;
@@ -84,14 +92,17 @@ export function mediaPreviews(
     });
   });
 
-  $effect(() => () => desired.clear());
+  $effect(() => () => {
+    desired.clear();
+    for (const id of [...previews.keys()]) drop(id);
+  });
 
   return {
     get(id: string) {
       return previews.get(id);
     },
     retry(id: string) {
-      previews.delete(id);
+      drop(id);
       pump();
     },
   };

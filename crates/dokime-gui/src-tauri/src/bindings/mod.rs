@@ -160,17 +160,11 @@ native_commands! {
         (generation: String, request: crate::app::desktop::ArtifactDeliveryRequest) -> Result<Option<crate::app::desktop::Delivered>, crate::app::content::DeliveryError>
         => crate::app::desktop::desktop_artifact_deliver;
 
-    // Materialize one verified artifact in the private media cache and return its preview URL path.
-    async desktop_media_prepare
+    // A bounded PNG thumbnail of one verified image artifact, as raw bytes.
+    async desktop_media_thumbnail
         [window: tauri::WebviewWindow, state: tauri::State<'_, crate::connection::ConnectionSession>, app: tauri::AppHandle]
-        (generation: String, source: crate::app::desktop::ArtifactSource) -> Result<String, String>
-        => crate::app::media::desktop_media_prepare;
-
-    // Release one generation's media cache.
-    async desktop_media_release
-        [state: tauri::State<'_, crate::connection::ConnectionSession>, app: tauri::AppHandle]
-        (generation: String) -> Result<(), String>
-        => crate::app::media::desktop_media_release;
+        (generation: String, source: crate::app::desktop::ArtifactSource) -> Result<tauri::ipc::Response, String>
+        => crate::app::media::desktop_media_thumbnail;
 
     // Stage the bundle just dropped on the window, or pick one natively; `None` when the operator cancels.
     async desktop_plugin_install_file
