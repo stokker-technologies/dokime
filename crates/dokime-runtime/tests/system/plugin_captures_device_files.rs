@@ -39,6 +39,7 @@ use dokime_protocol::model::ArtifactScope;
 use dokime_protocol::model::value;
 use dokime_runtime::PluginProcess;
 use dokime_runtime::services;
+use dokime_storage::CONTENT_CHUNK_BYTES;
 use harmos_protocol::host::PluginPlacement;
 use harmos_protocol::host::PluginRemote;
 use harmos_protocol::host::PluginValue;
@@ -147,7 +148,7 @@ async fn artifacts(client: &Client, execution: &str) -> Result<Artifacts, Box<dy
         let file = client.content.artifacts.get(artifact.artifact_id).await?.file.ok_or("Read Captured Artifact: Missing File")?;
         let mut bytes = Vec::new();
         while (bytes.len() as u64) < file.length {
-            bytes.extend(client.files.read(file.clone(), bytes.len() as u64, 1024).await?.data);
+            bytes.extend(client.files.read(file.clone(), bytes.len() as u64, CONTENT_CHUNK_BYTES as u64).await?.data);
         }
         contents.push((artifact.filename, bytes));
     }
