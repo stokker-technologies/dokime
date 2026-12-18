@@ -3313,9 +3313,9 @@ dependencies = [
 
 [[package]]
 name = "harmos"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32ccc7baef16dc05fb397df335df1f7ea7fb3536f09b20fa2da7f81737c11eaf"
+checksum = "c0affec59762992fb74b13c5f77472da01d0f96a79d2f7ddb98f03b3850ffdf9"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3336,9 +3336,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-domain"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05e5e69b0e4dd75f9c4033e764f769a2edff8d593a9492714eedf9d607c48e83"
+checksum = "09aad01205f02189ba7ce31faca6fab7de6eb4a2d4eb3d9265ad948ddd37aba3"
 dependencies = [
  "harmos-protocol",
  "harmos-sdk-derive",
@@ -3356,9 +3356,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-operations"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35d9e1e2170a00be1461dc6736e9998d9ab43b8eccaea6d29889dc2c636a7d47"
+checksum = "519bcf6b1c78bd3d489aa3616908d79ad42bb2f03c8bd38acbe139d0c7b9e1d8"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -3383,9 +3383,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-packaging"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf934326ffcb453df7e4f72c765dc38ac9628585d76e47322facb44792f65a04"
+checksum = "a3706d3c8ece42e70756d9006e8f89855e7cfbc132f50e8603bfe709de516f0a"
 dependencies = [
  "harmos-domain",
  "harmos-operations",
@@ -3402,9 +3402,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-protocol"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33ca133dc44cd15e353943b2a4cb1271341b9aa6fb370d15d5fb62833b43bc15"
+checksum = "c9bbab282e8e5bb40033696335ea609b127d70e8f76bdda5debb7aaf47d6e0bb"
 dependencies = [
  "globset",
  "prost",
@@ -3420,9 +3420,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-query"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c41fabe51e419107260cbd0dd21901652b7ff00010989b1ec556cf3f24367fc"
+checksum = "a0e1ba3fb65c95d046b08753f72ef07f41f6305475e562a06c8a91ebc8b3a74e"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -3444,9 +3444,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-runtime"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28f0ac8eae9750752fbbd10c54cdb962e796dd3f93dcf4ab4a1c9bbc87b9eb5d"
+checksum = "80bab5d1b227ab7574045c156c1309aebc61b0f49b9ce6d6a65417c73cdd2fd9"
 dependencies = [
  "bytes",
  "futures-core",
@@ -3478,7 +3478,9 @@ dependencies = [
  "tokio-rustls",
  "tonic",
  "tonic-reflection",
+ "tonic-web",
  "tower",
+ "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
  "windows-sys 0.61.2",
@@ -3486,9 +3488,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-sdk-derive"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b70dabdc0205b95bd4f2029daab7969ff2cf5f3461579c76b8580d0b8bebeed"
+checksum = "c3769964303cd728318d2051142929698b2e206ef12f802e2925c9a0dec7b96f"
 dependencies = [
  "proc-macro-crate 3.5.0",
  "proc-macro2",
@@ -3499,9 +3501,9 @@ dependencies = [
 
 [[package]]
 name = "harmos-storage"
-version = "0.1.38"
+version = "0.1.39"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8d7b6150e0b5b9724591aa4c39798be914bdd5ee134c0a26ea4f1fad914f3963"
+checksum = "39908ff413c09768417aed3b64be65727ae8d63833f00aa04c7435052790e0bb"
 dependencies = [
  "arrow-array",
  "arrow-data",
@@ -6779,7 +6781,7 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "tower",
- "tower-http",
+ "tower-http 0.6.11",
  "tower-service",
  "url",
  "wasm-bindgen",
@@ -8824,6 +8826,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "tonic-web"
+version = "0.14.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67eda80540de6fe4952090ef5b8cb6a8b0cd559dc60818ebb57d23e14b10966e"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "http",
+ "http-body",
+ "pin-project",
+ "tokio-stream",
+ "tonic",
+ "tower-layer",
+ "tower-service",
+ "tracing",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8858,6 +8878,21 @@ dependencies = [
  "tower-layer",
  "tower-service",
  "url",
+]
+
+[[package]]
+name = "tower-http"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08a05a66a4fdd61cbbe0a1d755ffe0ca6aba159dd4820936a0ff8a8278245b9c"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytes",
+ "http",
+ "percent-encoding",
+ "pin-project-lite",
+ "tower-layer",
+ "tower-service",
 ]
 
 [[package]]

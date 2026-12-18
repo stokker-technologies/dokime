@@ -329,6 +329,7 @@ pub fn status(error: Error) -> Status {
         Error::Bound(_) => Code::ResourceExhausted,
         Error::Conflict(_) | Error::Storage(dokime_storage::Error::Conflict(_)) => Code::Aborted,
         Error::Unavailable(_) => Code::Unavailable,
+        Error::Native { source, .. } if crate::native::transient(source) => Code::Unavailable,
         Error::Native { .. } => Code::Internal,
         Error::Cancelled(_) => Code::Cancelled,
         Error::Storage(dokime_storage::Error::AlreadyExists(_)) => Code::AlreadyExists,
@@ -352,7 +353,27 @@ pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T
 
 #[cfg(test)]
 mod tests {
-    use super::Admissions;
+    use super::*;
+
+    fn backend(kind: harmos_runtime::BackendFailure) -> Error {
+        Error::Native {
+            action: "Open Follow",
+            source: harmos_runtime::Error::Backend {
+                operation: "source",
+                kind,
+                source: "Connect FTP Server: no answer within 10s".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn a_transient_backend_failure_is_unavailable_not_internal() {
+        assert_eq!(status(backend(harmos_runtime::BackendFailure::Transient)).code(), Code::Unavailable);
+        assert_eq!(status(backend(harmos_runtime::BackendFailure::Permanent)).code(), Code::Internal);
+        let unavailable =
+            harmos_runtime::operations::ServingError::Native(Arc::new(status(backend(harmos_runtime::BackendFailure::Transient))));
+        assert_eq!(crate::native::classify(&unavailable), harmos_runtime::operations::FailureKind::Transient);
+    }
 
     #[tokio::test]
     async fn admissions_hold_one_key_and_let_others_through() {
