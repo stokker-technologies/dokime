@@ -399,7 +399,7 @@ export function isCycleInFlight(status: CycleLifecycle): boolean {
 }
 
 /** Every label `cycleState` gives, longest first; the Status column fits the first. */
-export const CYCLE_STATE_LABELS = ["Active · Waiting", "Active · Running", "Active · Idle", "Seal Failed", "Sealing", "Sealed"] as const;
+export const CYCLE_STATE_LABELS = ["Active · Waiting", "Active · Running", "Active · Idle", "Sealed"] as const;
 
 export type CycleState = {
   label: (typeof CYCLE_STATE_LABELS)[number];
@@ -409,18 +409,11 @@ export type CycleState = {
 /**
  * The cycle's own state, as its pill and label say it.
  *
- * An Active cycle is Idle, Running or Waiting for an operator; Sealing,
- * Sealed and Seal Failed close it. Seal Failed keeps the evidence and waits
- * for the operator to retry the seal or archive the cycle. An execution's outcome never reaches this label: a stopped
+ * An Active cycle is Idle, Running or Waiting for an operator; Sealed
+ * closes it. An execution's outcome never reaches this label: a stopped
  * or sealed run leaves its Active cycle Idle.
  */
 export function cycleState(phase: TestCycle["phase"], lifecycle: CycleLifecycle, waiting: boolean): CycleState {
-  if (phase === "sealing") {
-    return { label: "Sealing", variant: "warning" };
-  }
-  if (phase === "seal_failed") {
-    return { label: "Seal Failed", variant: "destructive" };
-  }
   if (phase === "sealed") {
     return { label: "Sealed", variant: "secondary" };
   }
@@ -433,9 +426,9 @@ export function cycleState(phase: TestCycle["phase"], lifecycle: CycleLifecycle,
   return { label: "Active · Idle", variant: "outline" };
 }
 
-/** Whether the cycle's seal has settled, sealed or failed: only then does it archive. */
+/** Whether the cycle is sealed: only then does it archive. */
 export function isCycleArchivable(phase: TestCycle["phase"]): boolean {
-  return phase === "sealed" || phase === "seal_failed";
+  return phase === "sealed";
 }
 
 export function executionStatusLabel(status: TestExecution["status"]): string {

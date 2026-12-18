@@ -26,7 +26,6 @@ pub use crate::wire::host::CriterionStatus;
 pub use crate::wire::host::CycleFilter;
 pub use crate::wire::host::CycleOrder;
 pub use crate::wire::host::CycleOrderKey;
-pub use crate::wire::host::CyclePhase;
 pub use crate::wire::host::CycleSelection;
 pub use crate::wire::host::CycleStatus;
 pub use crate::wire::host::CycleSummary;
