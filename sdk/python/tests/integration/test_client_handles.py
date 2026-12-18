@@ -69,13 +69,8 @@ from dokime_sdk.operations import OperationError
 class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.changed_binding = False
-        self.settled_seal = False
         self.archived_cycle = False
-        self.seal_failure = False
         self.execution_sealed = False
-        self.seal_release = asyncio.Event()
-        self.seal_release.set()
-        self.seal_started = asyncio.Event()
         self.outcome = executions_pb2.ExecutionOutcome(evaluated={"status": "RESULT_STATUS_PASSED", "reason": "Evaluated"})
         self.end_unsealed = False
         self.seal_answers: list[StatusCode] = []
@@ -83,7 +78,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         owner = self
         self.trace: list[Message] = []
         trace = self.trace
-        cycle = cycles_pb2.CycleSummary(cycle_id="cycle", metadata={"label": "Capture"}, phase="CYCLE_PHASE_ACTIVE")
+        cycle = cycles_pb2.CycleSummary(cycle_id="cycle", metadata={"label": "Capture"})
         detail = executions_pb2.ExecutionDetail(
             summary={"execution_id": "execution", "case_id": "case"},
             cycle_id="cycle",
@@ -143,36 +138,15 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
 
             async def Seal(self, request: cycles_pb2.CyclesSealRequest, context: ServicerContext) -> cycles_pb2.CyclesSealResponse:
                 trace.append(request)
-                if owner.settled_seal:
-                    return cycles_pb2.CyclesSealResponse(
-                        seal=b"settled", cycle={"cycle_id": "cycle", "phase": "CYCLE_PHASE_SEALED", "sealed": True}
-                    )
                 return cycles_pb2.CyclesSealResponse(
-                    cycle={"cycle_id": "cycle", "phase": "CYCLE_PHASE_SEALING", "archived": owner.archived_cycle}
+                    seal=b"sealed", cycle={"cycle_id": "cycle", "sealed": True, "archived": owner.archived_cycle}
                 )
 
             async def Watch(
                 self, request: cycles_pb2.CyclesWatchRequest, context: ServicerContext
             ) -> AsyncIterator[cycles_pb2.CyclesWatchResponse]:
                 trace.append(request)
-                if request.selection.cycle_ids:
-                    if owner.archived_cycle and request.filter.archive != cycles_pb2.ARCHIVE_SCOPE_ALL:
-                        yield cycles_pb2.CyclesWatchResponse()
-                        return
-                    yield cycles_pb2.CyclesWatchResponse(cycles=[{"cycle_id": "cycle", "phase": "CYCLE_PHASE_SEALING"}])
-                    owner.seal_started.set()
-                    await owner.seal_release.wait()
-                    if owner.seal_failure:
-                        yield cycles_pb2.CyclesWatchResponse(
-                            cycles=[{"cycle_id": "cycle", "phase": "CYCLE_PHASE_SEAL_FAILED", "seal_failure": "storage"}]
-                        )
-                    else:
-                        yield cycles_pb2.CyclesWatchResponse(
-                            cycles=[{"cycle_id": "cycle", "phase": "CYCLE_PHASE_SEALED", "sealed": True, "archived": owner.archived_cycle}]
-                        )
-                    return
                 yield cycles_pb2.CyclesWatchResponse(cycles=[cycle])
-                cycle.phase = cycles_pb2.CYCLE_PHASE_SEALED
                 cycle.sealed = True
                 yield cycles_pb2.CyclesWatchResponse(cycles=[cycle])
 
@@ -430,29 +404,14 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(execution.case.identifier, "case")
         self.assertEqual(execution._detail.summary.case_id, "case")
 
-    async def test_settled_cycle_seal_needs_no_observation(self) -> None:
-        cycle = await self.client.cycles.get("cycle")
-        self.settled_seal = True
-        self.trace.clear()
-        await cycle.seal(request_id="settled-seal")
-        self.assertEqual(self.trace, [cycles_pb2.CyclesSealRequest(name="cycle", request_id="settled-seal")])
-        self.assertEqual(cycle.phase, "Sealed")
-
-    async def test_archived_cycle_seal_waits_for_completion_and_surfaces_materialization_failure(self) -> None:
+    async def test_cycle_seal_answers_at_once(self) -> None:
         self.archived_cycle = True
         cycle = await self.client.cycles.get("cycle")
-        self.seal_release.clear()
-        pending = asyncio.create_task(cycle.seal())
-        await self.seal_started.wait()
-        self.assertFalse(pending.done())
-        self.seal_release.set()
-        await pending
-        self.assertTrue(cycle._summary.sealed)
+        self.trace.clear()
+        await cycle.seal(request_id="seal")
+        self.assertEqual(self.trace, [cycles_pb2.CyclesSealRequest(name="cycle", request_id="seal")])
+        self.assertTrue(cycle.sealed)
         self.assertTrue(cycle._summary.archived)
-        self.seal_failure = True
-        with self.assertRaises(OperationError):
-            await cycle.seal()
-        self.assertFalse(cycle._summary.sealed)
 
     async def test_cycle_downloads_select_the_retained_archive_and_report(self) -> None:
         cycle = await self.client.cycles.get("cycle")
@@ -532,7 +491,7 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         note = await execution.note("Execution Note", request_id="execution-note")
         self.assertEqual((note.cycle, note.execution), ("cycle", "execution"))
         await cycle.seal(request_id="seal-id")
-        self.assertEqual(cycle.phase, "Sealed")
+        self.assertTrue(cycle.sealed)
         self.assertEqual(await cycle.evidence(), self.data)
         self.assertEqual(await execution.evidence(), self.data)
         archive = [item for item in self.trace if isinstance(item, evidence_pb2.EvidenceArchiveRequest)]

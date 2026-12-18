@@ -107,7 +107,7 @@ export function settledOf(frame: Pick<RuntimeStateFrame, "overview">): string | 
   return JSON.stringify(
     cycles
       .filter((cycle) => cycle.sealed || (cycle.runningCount === 0n && cycle.queuedCount === 0n))
-      .map((cycle) => [cycle.cycleId, cycle.phase, cycle.status, cycle.result, cycle.sealed]),
+      .map((cycle) => [cycle.cycleId, cycle.status, cycle.result, cycle.sealed]),
     (_, value: unknown) => (typeof value === "bigint" ? value.toString() : value),
   );
 }

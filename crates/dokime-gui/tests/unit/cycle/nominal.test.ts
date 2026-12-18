@@ -96,19 +96,19 @@ function execution(fields: Record<string, unknown>): Execution {
 test("Active Containers Persist", () => {
   const rows = [
     { cycleId: "finished-run", phase: "Active", status: "Completed", attentionCount: 0 },
-    { cycleId: "saving-evidence", phase: "Sealing", status: "Stopped", attentionCount: 0 },
+    { cycleId: "stopped-run", phase: "Active", status: "Stopped", attentionCount: 0 },
     { cycleId: "history", phase: "Sealed", status: "Completed", attentionCount: 0 },
-    { cycleId: "unreadable", phase: "SealFailed", status: "Stopped", attentionCount: 0 },
+    { cycleId: "asking", phase: "Active", status: "Running", attentionCount: 1 },
   ] as CycleRow[];
   const groups = groupCycleRows(rows);
   assert.deepEqual(
     groups.find((group) => group.id === "active")?.rows.map((row) => row.cycleId),
-    ["finished-run", "saving-evidence"],
+    ["finished-run", "stopped-run"],
   );
-  // A Failed Seal Waits On The Operator: Retry Or Archive
+  // An Open Prompt Waits On The Operator
   assert.deepEqual(
     groups.find((group) => group.id === "attention")?.rows.map((row) => row.cycleId),
-    ["unreadable"],
+    ["asking"],
   );
   assert.deepEqual(
     groups.find((group) => group.id === "recent")?.rows.map((row) => row.cycleId),
@@ -135,24 +135,15 @@ test("Cycle State", () => {
   assert.notEqual(waiting.label, idle.label);
   assert.notEqual(waiting.label, running.label);
 
-  // The Closing Phases Name Only Themselves
-  const closing = ["sealing", "sealed", "seal_failed"] as const;
-  for (const phase of closing) {
-    const state = cycleState(phase, "stopping", true);
-    assert.equal(cycleState(phase, "failed", false).label, state.label);
-    assert.notEqual(state.label, idle.label);
-    assert.notEqual(state.label, running.label);
-    assert.notEqual(state.label, waiting.label);
-    for (const other of closing) {
-      if (other !== phase) {
-        assert.notEqual(cycleState(other, "stopping", true).label, state.label);
-      }
-    }
+  // Sealed Names Only Itself
+  const sealed = cycleState("sealed", "stopping", true);
+  assert.equal(cycleState("sealed", "failed", false).label, sealed.label);
+  for (const other of [idle, running, waiting]) {
+    assert.notEqual(sealed.label, other.label);
   }
-  assert.equal(cycleState("seal_failed", "stopped", true).variant, "destructive");
 
-  // Only a Settled Seal, Sealed or Failed, Archives
-  assert.deepEqual((["active", "sealing", "seal_failed", "sealed"] as const).filter(isCycleArchivable), ["seal_failed", "sealed"]);
+  // Only a Sealed Cycle Archives
+  assert.deepEqual((["active", "sealed"] as const).filter(isCycleArchivable), ["sealed"]);
 });
 
 test("Status Pill", () => {

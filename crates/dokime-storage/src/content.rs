@@ -32,7 +32,6 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter, write::FullFileOptions
 // Local Imports
 use crate::persisted::Scope;
 use crate::{Error, Evidence, Execution, Report, Result, StatisticsRead, Store};
-use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::content::ArtifactsCreateRequest;
 use dokime_protocol::host::evidence::OperatorNote;
@@ -168,9 +167,6 @@ impl Store {
         let cycle = summary.cycle_id.clone();
         let cycle = cycle.as_str();
         summary.sealed = true;
-        summary.phase = CyclePhase::Sealed as i32;
-        summary.report_file = None;
-        summary.evidence_file = None;
         let timestamp = summary.updated_at.as_ref().ok_or(Error::Data("Export Cycle: Retry Its Seal to Establish Its Seal Timestamp"))?;
         let options = archive_options(timestamp)?;
         let mut archive = ZipWriter::new_stream(output);

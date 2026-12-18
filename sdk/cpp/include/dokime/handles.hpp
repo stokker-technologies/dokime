@@ -114,7 +114,7 @@ class Cycle {
 public:
   const std::string &identifier() const;
   const std::string &label() const;
-  std::string phase() const;
+  bool sealed() const;
   Execution execution(const Case &test_case, std::optional<std::string> request_id = {});
   Cycle &refresh();
   void seal(std::optional<std::string> request_id = {});

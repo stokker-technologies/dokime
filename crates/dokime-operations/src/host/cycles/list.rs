@@ -104,7 +104,7 @@ pub async fn handle(context: &Context, request: CyclesListRequest) -> Result<Cyc
             if let Some(selection) = &request.selection {
                 selected.retain(|cycle| {
                     (selection.cycle_ids.is_empty() || selection.cycle_ids.contains(&cycle.cycle_id))
-                        && (selection.phases.is_empty() || selection.phases.contains(&cycle.phase))
+                        && selection.sealed.is_none_or(|sealed| sealed == cycle.sealed)
                 });
             }
             Ok(CyclesListResponse { cycles: selected, ..Default::default() })

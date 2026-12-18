@@ -31,7 +31,7 @@ mod types;
 
 pub(crate) use ::harmos::client::{CallOptions, Watching};
 pub use connection::{ConnectionSettings, connect, connect_with};
-pub use dokime_protocol::host::{CyclePhase, ExecutionState, ResultStatus};
+pub use dokime_protocol::host::{ExecutionState, ResultStatus};
 pub use handles::{
     Attribution, Case, Cycle, CyclesQuery, Execution, ExecutionsQuery, Outcome, PluginRegisterOptions, Progress, ProgressStream,
     RegisteredPlugin,

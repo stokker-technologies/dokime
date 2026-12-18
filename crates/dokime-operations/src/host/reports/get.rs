@@ -52,33 +52,9 @@ pub const ID: &str = "dokime.host.v1.Reports/Get";
 
 pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<ReportsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        if let Some(Kind::Cycle(name)) = request.subject.as_ref().and_then(|subject| subject.kind.as_ref())
-            && let Some(cycle) = crate::host::cycles::stored::get(context, name).await?
-            && cycle.sealed
-            && (request.name.is_empty()
-                || cycle.report_file.as_ref().and_then(|file| file.metadata.as_ref()).is_some_and(|metadata| metadata.id == request.name))
-        {
-            let file = cycle
-                .report_file
-                .ok_or_else(|| Error::Precondition(format!("Get Report: Restore the Retained Report for Sealed Cycle {name}")))?;
-            let key =
-                file.metadata.as_ref().ok_or_else(|| Error::Precondition("Get Report: Restore Its Retained Identity".into()))?.id.clone();
-            let (prepared, _) = administration::message::<PreparedReport>(context, &key).await?;
-            let saved = prepared.response.ok_or_else(|| Error::Precondition("Get Report: Restore Its Retained Capture".into()))?;
-            let mut report = saved.report;
-            if let Some(report) = report.as_mut() {
-                report.origin = ReportOrigin::Sealed as i32;
-            }
-            return Ok(ReportsGetResponse {
-                report,
-                file: Some(file),
-                resolved_at: saved.resolved_at,
-            });
-        }
         let mut temporary = None;
         if !request.name.is_empty() {
-            temporary =
-                administration::message::<PreparedReport>(context, &request.name).await?.0.response.and_then(|response| response.file);
+            temporary = administration::message::<PreparedReport>(context, &request.name).await?.0.response;
         }
         if request.name.is_empty()
             && let Some(Kind::Cycle(cycle)) = request.subject.as_ref().and_then(|subject| subject.kind.as_ref())
@@ -87,12 +63,17 @@ pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<Rep
             let (entries, _) = administration::scan(context, "prepared-report/", None).await?;
             for entry in entries.into_iter().rev() {
                 if entry.scope == scope {
-                    temporary = PreparedReport::decode(entry.payload.as_slice())?.response.and_then(|response| response.file);
+                    temporary = PreparedReport::decode(entry.payload.as_slice())?.response;
                     break;
                 }
             }
         }
-        let scope = match temporary.as_ref().and_then(|file| file.metadata.as_ref()).and_then(|metadata| metadata.scope.as_ref()) {
+        // A Prepared Report Keeps the Origin Its Capture Saw: Sealed Once Its Cycle Was Sealed.
+        let temporary = temporary.and_then(|response| {
+            let origin = response.report.map_or(ReportOrigin::Current as i32, |report| report.origin);
+            response.file.map(|file| (file, origin))
+        });
+        let scope = match temporary.as_ref().and_then(|(file, _)| file.metadata.as_ref()).and_then(|metadata| metadata.scope.as_ref()) {
             Some(scope) => Identifier::new(scope.clone())
                 .map_err(|source| Error::Invalid(format!("Get Report: Restore Its Storage Scope: {source}")))?,
             None => match request.subject.as_ref().and_then(|subject| subject.kind.as_ref()) {
@@ -117,7 +98,7 @@ pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<Rep
             };
             let report = reports.into_iter().find(|report| request.name.is_empty() || report.identifier == request.name);
             let Some(report) = report else {
-                let reference = temporary.ok_or_else(|| {
+                let (reference, origin) = temporary.ok_or_else(|| {
                     Error::NotFound(
                         "Get Report: Use Download Report to Create and Save a Report First (Reports/Create for API Clients)".into(),
                     )
@@ -132,7 +113,7 @@ pub async fn handle(context: &Context, request: ReportsGetRequest) -> Result<Rep
                             None => String::new(),
                         },
                         test_execution_id: execution.cloned(),
-                        origin: ReportOrigin::Current as i32,
+                        origin,
                         ..Default::default()
                     }),
                     resolved_at: None,

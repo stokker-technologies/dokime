@@ -77,7 +77,6 @@ use dokime_operations::host::Context;
 use dokime_operations::host::HostIdentity;
 use dokime_operations::host::content;
 use dokime_operations::host::credentials::CredentialNamespace;
-use dokime_operations::host::cycles::seal;
 use dokime_operations::host::executions::commands;
 use dokime_operations::host::files::captures::Captures;
 use dokime_operations::host::files::follows::Follows;
@@ -382,8 +381,6 @@ pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings
         .set(Arc::downgrade(&runtime))
         .map_err(|_| Error::Invalid("Bind Execution Runtime: Assemble Once".into()))?;
     host.executions.inner.library_plugins.set(plugins).map_err(|_| Error::Invalid("Bind Execution Plugins: Assemble Once".into()))?;
-    // Retire Dead Attempts Before Recovery Reads, Growing Artifacts Included, Can Retain Their Native Bytes.
-    seal::recover(&context).await?;
     host.executions.recover().await?;
     let now = host.now_ns();
     commands::recover(
@@ -525,15 +522,9 @@ async fn observe_plugins(
 mod tests {
     use std::{env, env::consts::EXE_SUFFIX, error::Error, num::NonZeroUsize, sync::Arc, time::Duration};
 
-    use harmos_operations::storage::{
-        AppendFileBytes, AppendFileBytesRequest, CompoundOutcome, CreateFileProduction, CreateFileProductionRequest, CreateFileWriter,
-        CreateFileWriterRequest, DeleteScope, DeleteScopeRequest, Info, InfoRequest, ListFileProductions, ListFileProductionsRequest,
-    };
     use harmos_protocol::host::PluginState;
-    use harmos_protocol::model::{Declarations, PageRequest, StorageTransferSettings, StreamDeclaration};
+    use harmos_protocol::model::{Declarations, StorageTransferSettings, StreamDeclaration};
     use harmos_protocol::policy::UNBOUNDED;
-    use harmos_runtime::Identifier;
-    use harmos_runtime::storage::{FileMetadata, MutationId};
     use harmos_runtime::streams::Item;
     use prost::Message;
     use prost_types::Timestamp;
@@ -549,7 +540,7 @@ mod tests {
     use dokime_operations::host::storage::administration;
     use dokime_protocol::host::executions::{ExecutionCommandAction, ExecutionCommandPhase, ExecutionCommandReceipt};
     use dokime_protocol::host::plots::{PlotRequest, SnapshotsWatchRequest};
-    use dokime_protocol::host::{CycleSummary, ExecutionOutcome, ReportSubject, ReportsCreateRequest, report_subject};
+    use dokime_protocol::host::{ExecutionOutcome, ReportSubject, ReportsCreateRequest, report_subject};
     use dokime_protocol::model::{EvidenceScope, Import, Origin, PluginRun, Termination, origin};
     use dokime_storage::persisted::Scope;
     use dokime_storage::storage_defaults;
@@ -734,188 +725,6 @@ mod tests {
             let created = reports::create::handle(&host.assembly.as_ref().unwrap().context, download).await?;
             let reports = host.reports("execution").await?.into_iter().map(|report| report.identifier).collect::<Vec<_>>();
             assert_eq!(reports, vec![created.report.unwrap().identifier]);
-            host.shutdown().await?;
-            Ok(())
-        }))
-    }
-
-    #[test]
-    fn seal_upload_recovery_discovers_lost_responses_and_settles_exact_scope_pages() -> Result<(), Box<dyn Error>> {
-        credentials::run(Box::pin(async {
-            // Open a Host With One-Production Recovery Pages.
-            let root = credentials::tempdir()?;
-            let installation = credentials::tempdir()?;
-            let settings = HostSettings {
-                installation: Some(installation.path().to_path_buf()),
-                placement: PlacementSettings {
-                    reconnect_delay: Duration::from_secs(1),
-                    stream_window: NonZeroUsize::new(8).unwrap(),
-                    interval_window: crate::INTERVAL_WINDOW,
-                    interval_lag: crate::INTERVAL_LAG,
-                    message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
-                    plugin_load: crate::PLUGIN_LOAD,
-                },
-                storage: storage_defaults(),
-                clock: Arc::new(ControlledClock::new(1_000_000_000)),
-                capture: CaptureSettings::default(),
-                credentials: credentials::namespace(),
-            };
-            let operations = ClientSettings {
-                read_timeout: crate::PLUGINS_TIMEOUT,
-                mutation_timeout: crate::PLUGINS_TIMEOUT,
-                watch_timeout: UNBOUNDED,
-                max_cases: 1000,
-                page_items: 1,
-                message_bytes: settings.placement.message_bytes.get(),
-                stream_buffer: settings.placement.stream_window.get(),
-            };
-            let host = Host::open(root.path(), settings.clone(), operations.clone()).await?;
-            let context = &host.assembly.as_ref().unwrap().context;
-            let window = context.storage::<Info>(InfoRequest {}).await?.mutations.unwrap().id;
-            let mutation = |key: &str| -> Result<MutationId, Box<dyn Error>> {
-                Ok(MutationId {
-                    window: window.clone(),
-                    key: Identifier::new(key)?,
-                })
-            };
-            let scope = Scope::CycleSeal("cycle").identifier()?;
-
-            // Lose Every Create Response, Leaving Only Native Production Ownership.
-            for id in ["upload-a", "upload-b", "upload-c"] {
-                context
-                    .storage::<CreateFileProduction>(CreateFileProductionRequest {
-                        metadata: Some(FileMetadata {
-                            id: Identifier::new(id)?,
-                            scope: Some(scope.clone()),
-                            media_type: "application/octet-stream".into(),
-                            expected_length: None,
-                            expected_sha256: None,
-                        }),
-                        mutation: Some(mutation(id)?),
-                    })
-                    .await?;
-            }
-
-            // Rediscover One Writer, Fence Its Generation and Save Accepted Bytes.
-            let first = context
-                .storage::<ListFileProductions>(ListFileProductionsRequest {
-                    scope: scope.clone(),
-                    page: Some(PageRequest { page_size: 1, ..Default::default() }),
-                    at: None,
-                })
-                .await?;
-            assert_eq!(first.productions.len(), 1);
-            assert!(!first.next_page_token.is_empty());
-            let original = first.productions[0].session.clone();
-            let resumed = context
-                .storage::<CreateFileWriter>(CreateFileWriterRequest {
-                    session: Some(original.clone()),
-                    mutation: Some(mutation("resume")?),
-                })
-                .await?
-                .production
-                .unwrap();
-            assert!(resumed.session.generation > original.generation);
-            context
-                .storage::<AppendFileBytes>(AppendFileBytesRequest {
-                    session: Some(resumed.session),
-                    offset: 0,
-                    data: b"accepted".to_vec(),
-                    mutation: Some(mutation("append")?),
-                })
-                .await?;
-
-            // Keep a Prefix-Related Scope and a Completed Cycle Independent.
-            let retained_bytes = b"retained";
-            let mut retained = None;
-            for (id, owner) in [("foreign", "cycle/other"), ("completed", "completed")] {
-                let created = context
-                    .storage::<CreateFileProduction>(CreateFileProductionRequest {
-                        metadata: Some(FileMetadata {
-                            id: Identifier::new(id)?,
-                            scope: Some(Scope::CycleSeal(owner).identifier()?),
-                            media_type: "application/octet-stream".into(),
-                            expected_length: None,
-                            expected_sha256: None,
-                        }),
-                        mutation: Some(mutation(id)?),
-                    })
-                    .await?
-                    .production
-                    .unwrap();
-                if id == "foreign" {
-                    context
-                        .storage::<AppendFileBytes>(AppendFileBytesRequest {
-                            session: Some(created.session.clone()),
-                            offset: 0,
-                            data: retained_bytes.to_vec(),
-                            mutation: Some(mutation("retain-bytes")?),
-                        })
-                        .await?;
-                    retained = context
-                        .storage::<CreateFileWriter>(CreateFileWriterRequest {
-                            session: Some(created.session),
-                            mutation: Some(mutation("retain-writer")?),
-                        })
-                        .await?
-                        .production
-                        .map(|production| production.session);
-                }
-            }
-            let retained = retained.unwrap();
-            host.save_cycle(&CycleSummary {
-                cycle_id: "cycle".into(),
-                ..Default::default()
-            })
-            .await?;
-            host.save_cycle(&CycleSummary {
-                cycle_id: "completed".into(),
-                sealed: true,
-                ..Default::default()
-            })
-            .await?;
-            host.shutdown().await?;
-            drop(host);
-
-            // Startup Settles Every Discovered Page Before Exact-Scope Deletion.
-            let host = Host::open(root.path(), settings, operations).await?;
-            let context = &host.assembly.as_ref().unwrap().context;
-            let page = context
-                .storage::<ListFileProductions>(ListFileProductionsRequest {
-                    scope: scope.clone(),
-                    page: None,
-                    at: None,
-                })
-                .await?;
-            assert!(page.productions.is_empty());
-            assert!(page.next_page_token.is_empty());
-            let window = context.storage::<Info>(InfoRequest {}).await?.mutations.unwrap().id;
-            let deleted = context
-                .storage::<DeleteScope>(DeleteScopeRequest {
-                    scope,
-                    mutation: Some(MutationId {
-                        window,
-                        key: Identifier::new("delete-settled")?,
-                    }),
-                })
-                .await?;
-            assert!(matches!(deleted.outcome, CompoundOutcome::Applied { .. }));
-            for owner in ["cycle/other", "completed"] {
-                let page = context
-                    .storage::<ListFileProductions>(ListFileProductionsRequest {
-                        scope: Scope::CycleSeal(owner).identifier()?,
-                        page: None,
-                        at: None,
-                    })
-                    .await?;
-                assert_eq!(page.productions.len(), 1);
-                if owner == "cycle/other" {
-                    let production = &page.productions[0];
-                    assert_eq!(production.session, retained);
-                    assert_eq!(production.accepted_length, retained_bytes.len() as u64);
-                    assert_eq!(production.durable_length, retained_bytes.len() as u64);
-                }
-            }
             host.shutdown().await?;
             Ok(())
         }))

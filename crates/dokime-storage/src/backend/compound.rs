@@ -426,7 +426,7 @@ mod tests {
         )
         .unwrap();
         backend.create_session().await.unwrap();
-        let scope = Scope::CycleSeal("cycle").identifier().unwrap();
+        let scope = Scope::Cycle("cycle").identifier().unwrap();
         let metadata = FileMetadata {
             id: Identifier::new("upload").unwrap(),
             scope: Some(scope.clone()),
@@ -438,7 +438,7 @@ mod tests {
         let other = backend
             .create_file_production(&FileMetadata {
                 id: Identifier::new("other-upload").unwrap(),
-                scope: Some(Scope::CycleSeal("cycle/other").identifier().unwrap()),
+                scope: Some(Scope::Cycle("cycle/other").identifier().unwrap()),
                 ..metadata
             })
             .await
