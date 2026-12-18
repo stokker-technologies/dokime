@@ -84,7 +84,8 @@
                 {actions.downloadingId === artifact.artifact_id ? "Saving…" : "Download"}
               </Button>
             {:else}
-              {#if artifact.href}
+              <!-- An Embedded File Has No Page of Its Own To Open, Only Bytes To Save. -->
+              {#if artifact.href && !artifact.href.startsWith("data:")}
                 <a
                   class={outlineLink}
                   data-slot="button"
@@ -99,7 +100,14 @@
                 </a>
               {/if}
               {#if artifact.downloadHref}
-                <a class={outlineLink} data-slot="button" data-size="sm" data-variant="outline" href={artifact.downloadHref}>
+                <a
+                  class={outlineLink}
+                  data-slot="button"
+                  data-size="sm"
+                  data-variant="outline"
+                  download={artifact.displayPath.split("/").at(-1)}
+                  href={artifact.downloadHref}
+                >
                   <Download data-icon="inline-start" size={14} />
                   Download
                 </a>
