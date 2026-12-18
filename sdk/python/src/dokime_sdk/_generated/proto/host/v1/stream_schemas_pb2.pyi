@@ -17,13 +17,11 @@ class StreamSchemasGetRequest(_message.Message, metaclass=GeneratedProtocolMessa
     __slots__: tuple[str, ...]
     NAME_FIELD_NUMBER: _ClassVar[int]
     PARENT_FIELD_NUMBER: _ClassVar[int]
-    SCHEMA_VERSION_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     name: str
     parent: str
-    schema_version: int
     at: _position_pb2.ReadCut
-    def __init__(self, name: _Optional[str] = ..., parent: _Optional[str] = ..., schema_version: _Optional[int] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., parent: _Optional[str] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class StreamSchemasGetResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

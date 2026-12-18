@@ -103,11 +103,6 @@ fn encoded_invocations_share_product_handlers_and_enforce_callers() -> Result<()
             let refused = client.invocations.create(id, contract.fingerprint().0.to_vec(), Vec::new()).await.unwrap_err();
             assert_eq!(refused.code(), Code::PermissionDenied);
         }
-        for id in ["dokime.host.v1.Aggregates/Get"] {
-            let contract = client.operations.get(id).await?.contract.ok_or("Discover Unsupported Operation: Missing Contract")?;
-            let refused = client.invocations.create(id, contract.fingerprint, Vec::new()).await.unwrap_err();
-            assert_eq!(refused.code(), Code::Unimplemented);
-        }
         server.close().await?;
         Ok(())
     }))

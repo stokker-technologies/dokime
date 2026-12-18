@@ -3,7 +3,6 @@
 #include "dokime/host/v1/access/certificates.grpc.pb.h"
 #include "dokime/host/v1/access/listener.grpc.pb.h"
 #include "dokime/host/v1/access/pairings.grpc.pb.h"
-#include "dokime/host/v1/aggregates.grpc.pb.h"
 #include "dokime/host/v1/backend.grpc.pb.h"
 #include "dokime/host/v1/backend/overview.grpc.pb.h"
 #include "dokime/host/v1/cases.grpc.pb.h"
@@ -98,15 +97,6 @@ using ::harmos::host::v1::access::PairingsDeleteResponse;
 }
 namespace dokime::host::access {
 using ::dokime::host::v1::access::Pairings;
-}
-namespace dokime::host {
-using ::dokime::host::v1::AggregatesGetRequest;
-}
-namespace dokime::host {
-using ::dokime::host::v1::AggregatesGetResponse;
-}
-namespace dokime::host {
-using ::dokime::host::v1::Aggregates;
 }
 namespace dokime::host {
 using ::dokime::host::v1::CyclesGetRequest;

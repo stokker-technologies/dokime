@@ -39,8 +39,6 @@ service Suites {
 // SuitesGetRequest for Suites.Get.
 message SuitesGetRequest {
   string name = 1;
-  string parent = 2;
-  uint32 schema_version = 3;
   optional .harmos.model.v1.ReadCut at = 90;
 }
 
@@ -52,7 +50,6 @@ message SuitesGetResponse {
 
 // SuitesListRequest for Suites.List.
 message SuitesListRequest {
-  string parent = 1;
   optional .harmos.model.v1.ReadCut at = 90;
 }
 

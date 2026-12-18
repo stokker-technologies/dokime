@@ -809,7 +809,7 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
     ]);
     let suite = client
         .suites
-        .list(String::new())
+        .list()
         .await?
         .values
         .into_iter()

@@ -45,9 +45,7 @@ pub const ID: &str = "dokime.host.v1.PromptDefinitions/Get";
 
 pub async fn handle(context: &Context, request: PromptDefinitionsGetRequest) -> Result<PromptDefinitionsGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        let reply =
-            crate::host::prompt_definitions::list::handle(context, PromptDefinitionsListRequest { parent: request.parent, at: request.at })
-                .await?;
+        let reply = crate::host::prompt_definitions::list::handle(context, PromptDefinitionsListRequest { at: request.at }).await?;
         let value = reply
             .values
             .into_iter()

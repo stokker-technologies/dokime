@@ -27,7 +27,7 @@ from harmos._generated.proto.model.v1 import callers_pb2 as harmos_dot_model_dot
 from harmos._generated.proto.model.v1 import position_pb2 as harmos_dot_model_dot_v1_dot_position__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\'dokime/host/v1/prompt_definitions.proto\x12\x0e\x64okime.host.v1\x1a\x1d\x64okime/model/v1/prompts.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1eharmos/model/v1/position.proto\"\x85\x01\n\x1bPromptDefinitionsGetRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\x12\x0e\n\x06parent\x18\x02 \x01(\t\x12\x16\n\x0eschema_version\x18\x03 \x01(\r\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"u\n\x1cPromptDefinitionsGetResponse\x12&\n\x05value\x18\x01 \x01(\x0b\x32\x17.dokime.model.v1.Prompt\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"`\n\x1cPromptDefinitionsListRequest\x12\x0e\n\x06parent\x18\x01 \x01(\t\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"w\n\x1dPromptDefinitionsListResponse\x12\'\n\x06values\x18\x01 \x03(\x0b\x32\x17.dokime.model.v1.Prompt\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut2\xe6\x01\n\x11PromptDefinitions\x12\x66\n\x03Get\x12+.dokime.host.v1.PromptDefinitionsGetRequest\x1a,.dokime.host.v1.PromptDefinitionsGetResponse\"\x04\xc8\xf3\x18\x01\x12i\n\x04List\x12,.dokime.host.v1.PromptDefinitionsListRequest\x1a-.dokime.host.v1.PromptDefinitionsListResponse\"\x04\xc8\xf3\x18\x01\x42\x11\xaa\x02\x0e\x44okime.Clientsb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\'dokime/host/v1/prompt_definitions.proto\x12\x0e\x64okime.host.v1\x1a\x1d\x64okime/model/v1/prompts.proto\x1a\x1dharmos/model/v1/callers.proto\x1a\x1eharmos/model/v1/position.proto\"]\n\x1bPromptDefinitionsGetRequest\x12\x0c\n\x04name\x18\x01 \x01(\t\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"u\n\x1cPromptDefinitionsGetResponse\x12&\n\x05value\x18\x01 \x01(\x0b\x32\x17.dokime.model.v1.Prompt\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut\"P\n\x1cPromptDefinitionsListRequest\x12)\n\x02\x61t\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCutH\x00\x88\x01\x01\x42\x05\n\x03_at\"w\n\x1dPromptDefinitionsListResponse\x12\'\n\x06values\x18\x01 \x03(\x0b\x32\x17.dokime.model.v1.Prompt\x12-\n\x0bresolved_at\x18Z \x01(\x0b\x32\x18.harmos.model.v1.ReadCut2\xe6\x01\n\x11PromptDefinitions\x12\x66\n\x03Get\x12+.dokime.host.v1.PromptDefinitionsGetRequest\x1a,.dokime.host.v1.PromptDefinitionsGetResponse\"\x04\xc8\xf3\x18\x01\x12i\n\x04List\x12,.dokime.host.v1.PromptDefinitionsListRequest\x1a-.dokime.host.v1.PromptDefinitionsListResponse\"\x04\xc8\xf3\x18\x01\x42\x11\xaa\x02\x0e\x44okime.Clientsb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -39,14 +39,14 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_PROMPTDEFINITIONS'].methods_by_name['Get']._serialized_options = b'\310\363\030\001'
   _globals['_PROMPTDEFINITIONS'].methods_by_name['List']._loaded_options = None
   _globals['_PROMPTDEFINITIONS'].methods_by_name['List']._serialized_options = b'\310\363\030\001'
-  _globals['_PROMPTDEFINITIONSGETREQUEST']._serialized_start=154
-  _globals['_PROMPTDEFINITIONSGETREQUEST']._serialized_end=287
-  _globals['_PROMPTDEFINITIONSGETRESPONSE']._serialized_start=289
-  _globals['_PROMPTDEFINITIONSGETRESPONSE']._serialized_end=406
-  _globals['_PROMPTDEFINITIONSLISTREQUEST']._serialized_start=408
-  _globals['_PROMPTDEFINITIONSLISTREQUEST']._serialized_end=504
-  _globals['_PROMPTDEFINITIONSLISTRESPONSE']._serialized_start=506
-  _globals['_PROMPTDEFINITIONSLISTRESPONSE']._serialized_end=625
-  _globals['_PROMPTDEFINITIONS']._serialized_start=628
-  _globals['_PROMPTDEFINITIONS']._serialized_end=858
+  _globals['_PROMPTDEFINITIONSGETREQUEST']._serialized_start=153
+  _globals['_PROMPTDEFINITIONSGETREQUEST']._serialized_end=246
+  _globals['_PROMPTDEFINITIONSGETRESPONSE']._serialized_start=248
+  _globals['_PROMPTDEFINITIONSGETRESPONSE']._serialized_end=365
+  _globals['_PROMPTDEFINITIONSLISTREQUEST']._serialized_start=367
+  _globals['_PROMPTDEFINITIONSLISTREQUEST']._serialized_end=447
+  _globals['_PROMPTDEFINITIONSLISTRESPONSE']._serialized_start=449
+  _globals['_PROMPTDEFINITIONSLISTRESPONSE']._serialized_end=568
+  _globals['_PROMPTDEFINITIONS']._serialized_start=571
+  _globals['_PROMPTDEFINITIONS']._serialized_end=801
 # @@protoc_insertion_point(module_scope)
