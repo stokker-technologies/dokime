@@ -3,9 +3,7 @@ from typing import final
 
 import datetime
 
-from dokime_sdk._generated.proto.host.v1 import record_schemas_pb2 as _record_schemas_pb2
 from dokime_sdk._generated.proto.model.v1 import evidence_pb2 as _evidence_pb2
-from dokime_sdk._generated.proto.model.v1 import expressions_pb2 as _expressions_pb2
 from dokime_sdk._generated.proto.model.v1 import scalar_pb2 as _scalar_pb2
 from google.protobuf import timestamp_pb2 as _timestamp_pb2
 from harmos._generated.proto.model.v1 import callers_pb2 as _callers_pb2
@@ -30,7 +28,6 @@ class SamplesListRequest(_message.Message, metaclass=GeneratedProtocolMessageTyp
     SOURCES_FIELD_NUMBER: _ClassVar[int]
     SIGNALS_FIELD_NUMBER: _ClassVar[int]
     BETWEEN_FIELD_NUMBER: _ClassVar[int]
-    BUCKET_FIELD_NUMBER: _ClassVar[int]
     LATEST_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
@@ -41,24 +38,21 @@ class SamplesListRequest(_message.Message, metaclass=GeneratedProtocolMessageTyp
     sources: _containers.RepeatedScalarFieldContainer[str]
     signals: _containers.RepeatedScalarFieldContainer[str]
     between: _evidence_pb2.Window
-    bucket: BucketRequest
     latest: bool
     at: _position_pb2.ReadCut
     page: _page_pb2.PageRequest
-    def __init__(self, scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ..., streams: _Optional[_Iterable[str]] = ..., versions: _Optional[_Iterable[int]] = ..., fields: _Optional[_Iterable[str]] = ..., sources: _Optional[_Iterable[str]] = ..., signals: _Optional[_Iterable[str]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., bucket: _Optional[_Union[BucketRequest, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ..., streams: _Optional[_Iterable[str]] = ..., versions: _Optional[_Iterable[int]] = ..., fields: _Optional[_Iterable[str]] = ..., sources: _Optional[_Iterable[str]] = ..., signals: _Optional[_Iterable[str]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
 
 @final
 class SamplesListResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SAMPLES_FIELD_NUMBER: _ClassVar[int]
-    SCHEMA_FIELD_NUMBER: _ClassVar[int]
     RESOLVED_AT_FIELD_NUMBER: _ClassVar[int]
     NEXT_PAGE_TOKEN_FIELD_NUMBER: _ClassVar[int]
-    samples: _containers.RepeatedCompositeFieldContainer[SampleRow]
-    schema: _record_schemas_pb2.Schema
+    samples: _containers.RepeatedCompositeFieldContainer[TelemetrySample]
     resolved_at: _position_pb2.ReadCut
     next_page_token: str
-    def __init__(self, samples: _Optional[_Iterable[_Union[SampleRow, _Mapping]]] = ..., schema: _Optional[_Union[_record_schemas_pb2.Schema, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
+    def __init__(self, samples: _Optional[_Iterable[_Union[TelemetrySample, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., next_page_token: _Optional[str] = ...) -> None: ...
 
 @final
 class SamplesWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -70,7 +64,6 @@ class SamplesWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageTy
     SOURCES_FIELD_NUMBER: _ClassVar[int]
     SIGNALS_FIELD_NUMBER: _ClassVar[int]
     BETWEEN_FIELD_NUMBER: _ClassVar[int]
-    BUCKET_FIELD_NUMBER: _ClassVar[int]
     LATEST_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
@@ -81,89 +74,23 @@ class SamplesWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageTy
     sources: _containers.RepeatedScalarFieldContainer[str]
     signals: _containers.RepeatedScalarFieldContainer[str]
     between: _evidence_pb2.Window
-    bucket: BucketRequest
     latest: bool
     at: _position_pb2.ReadCut
     page: _page_pb2.PageRequest
-    def __init__(self, scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ..., streams: _Optional[_Iterable[str]] = ..., versions: _Optional[_Iterable[int]] = ..., fields: _Optional[_Iterable[str]] = ..., sources: _Optional[_Iterable[str]] = ..., signals: _Optional[_Iterable[str]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., bucket: _Optional[_Union[BucketRequest, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
+    def __init__(self, scope: _Optional[_Union[_evidence_pb2.EvidenceScope, _Mapping]] = ..., streams: _Optional[_Iterable[str]] = ..., versions: _Optional[_Iterable[int]] = ..., fields: _Optional[_Iterable[str]] = ..., sources: _Optional[_Iterable[str]] = ..., signals: _Optional[_Iterable[str]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
 
 @final
 class SamplesWatchResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     SAMPLES_FIELD_NUMBER: _ClassVar[int]
-    SCHEMA_FIELD_NUMBER: _ClassVar[int]
     RESOLVED_AT_FIELD_NUMBER: _ClassVar[int]
     OPENING_FIELD_NUMBER: _ClassVar[int]
     RESYNC_REQUIRED_FIELD_NUMBER: _ClassVar[int]
-    samples: _containers.RepeatedCompositeFieldContainer[SampleRow]
-    schema: _record_schemas_pb2.Schema
+    samples: _containers.RepeatedCompositeFieldContainer[TelemetrySample]
     resolved_at: _position_pb2.ReadCut
     opening: bool
     resync_required: _failure_pb2.Failure
-    def __init__(self, samples: _Optional[_Iterable[_Union[SampleRow, _Mapping]]] = ..., schema: _Optional[_Union[_record_schemas_pb2.Schema, _Mapping]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ...) -> None: ...
-
-@final
-class Bucket(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    START_FIELD_NUMBER: _ClassVar[int]
-    END_FIELD_NUMBER: _ClassVar[int]
-    EXECUTION_ID_FIELD_NUMBER: _ClassVar[int]
-    STREAM_FIELD_NUMBER: _ClassVar[int]
-    SOURCE_FIELD_NUMBER: _ClassVar[int]
-    VERSIONS_FIELD_NUMBER: _ClassVar[int]
-    SAMPLE_COUNT_FIELD_NUMBER: _ClassVar[int]
-    FIELDS_FIELD_NUMBER: _ClassVar[int]
-    start: _timestamp_pb2.Timestamp
-    end: _timestamp_pb2.Timestamp
-    execution_id: str
-    stream: str
-    source: str
-    versions: _containers.RepeatedScalarFieldContainer[int]
-    sample_count: int
-    fields: _containers.RepeatedCompositeFieldContainer[BucketValue]
-    def __init__(self, start: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., end: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., execution_id: _Optional[str] = ..., stream: _Optional[str] = ..., source: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., sample_count: _Optional[int] = ..., fields: _Optional[_Iterable[_Union[BucketValue, _Mapping]]] = ...) -> None: ...
-
-@final
-class BucketRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    EVERY_NANOS_FIELD_NUMBER: _ClassVar[int]
-    AGGREGATE_FIELD_NUMBER: _ClassVar[int]
-    every_nanos: int
-    aggregate: _expressions_pb2.Aggregate
-    def __init__(self, every_nanos: _Optional[int] = ..., aggregate: _Optional[_Union[_expressions_pb2.Aggregate, str]] = ...) -> None: ...
-
-@final
-class BucketValue(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    FIELD_FIELD_NUMBER: _ClassVar[int]
-    COUNT_FIELD_NUMBER: _ClassVar[int]
-    VALUE_FIELD_NUMBER: _ClassVar[int]
-    UNIT_FIELD_NUMBER: _ClassVar[int]
-    REDUCER_FIELD_NUMBER: _ClassVar[int]
-    field: str
-    count: int
-    value: StatisticValue
-    unit: str
-    reducer: _expressions_pb2.Aggregate
-    def __init__(self, field: _Optional[str] = ..., count: _Optional[int] = ..., value: _Optional[_Union[StatisticValue, _Mapping]] = ..., unit: _Optional[str] = ..., reducer: _Optional[_Union[_expressions_pb2.Aggregate, str]] = ...) -> None: ...
-
-@final
-class SampleRow(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    RAW_FIELD_NUMBER: _ClassVar[int]
-    BUCKET_FIELD_NUMBER: _ClassVar[int]
-    raw: TelemetrySample
-    bucket: Bucket
-    def __init__(self, raw: _Optional[_Union[TelemetrySample, _Mapping]] = ..., bucket: _Optional[_Union[Bucket, _Mapping]] = ...) -> None: ...
-
-@final
-class StatisticValue(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    COUNT_FIELD_NUMBER: _ClassVar[int]
-    NUMBER_FIELD_NUMBER: _ClassVar[int]
-    count: int
-    number: float
-    def __init__(self, count: _Optional[int] = ..., number: _Optional[float] = ...) -> None: ...
+    def __init__(self, samples: _Optional[_Iterable[_Union[TelemetrySample, _Mapping]]] = ..., resolved_at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., opening: _Optional[bool] = ..., resync_required: _Optional[_Union[_failure_pb2.Failure, _Mapping]] = ...) -> None: ...
 
 @final
 class TelemetrySample(_message.Message, metaclass=GeneratedProtocolMessageType):

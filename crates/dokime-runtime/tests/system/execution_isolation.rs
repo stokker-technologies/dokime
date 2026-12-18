@@ -46,9 +46,8 @@ use uuid::Uuid;
 
 // Local Imports
 use super::{client_runs_thermal_suite_over_grpc::HostProcess, support};
-use dokime::record_scope::Kind;
 use dokime::{
-    ArtifactScope, EvidenceScope, FileReference, Import, Metadata, Origin, RecordScope, Step, Suites, Termination, TestCase,
+    ArtifactScope, CapturedRecordSelection, EvidenceScope, FileReference, Import, Metadata, Origin, Step, Suites, Termination, TestCase,
     TestCaseTemplate, origin, value,
 };
 use dokime_client_internal::Client;
@@ -200,7 +199,10 @@ impl Instance for ScopeProbe {
                         ..Default::default()
                     };
                     let records = RecordsListRequest {
-                        scope: selected.clone().map(|execution| RecordScope { kind: Some(Kind::Execution(execution)) }),
+                        selection: Some(CapturedRecordSelection {
+                            scope: scope.clone(),
+                            ..Default::default()
+                        }),
                         ..Default::default()
                     };
                     let traceability = TraceabilityGetRequest { scope, ..Default::default() };

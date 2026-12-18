@@ -503,17 +503,12 @@ Receipt HostFilesResource::delete_(const FileReference &file, HostFilesDeleteOpt
   return response;
 }
 ::dokime::RecordsListResponse HostEvidenceRecordsResource::list(const string &record_type, const vector<uint32_t> &versions,
-                                                                const Window &between, const string &step,
-                                                                const CapturedRecordSelection &selection, const bool &latest,
-                                                                HostEvidenceRecordsListOptions options) {
+                                                                const Window &between, const CapturedRecordSelection &selection,
+                                                                const bool &latest, HostEvidenceRecordsListOptions options) {
   RecordsListRequest request;
-  if (options.scope) {
-    *request.mutable_scope() = *options.scope;
-  }
   request.set_record_type(record_type);
   request.mutable_versions()->Assign(versions.begin(), versions.end());
   *request.mutable_between() = between;
-  request.set_step(step);
   *request.mutable_selection() = selection;
   request.set_latest(latest);
   if (options.at) {

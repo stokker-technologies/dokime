@@ -118,7 +118,7 @@ TEST_CASE("Capture Prompts Records and Reads Plain Values Over the Carrier") {
     }
     if (operation == "dokime.host.v1.evidence.Records/List") {
       const auto request = harmos::plugin::decode<dokime::host::v1::evidence::RecordsListRequest>(bytes);
-      check(request.record_type() == "starter_project.confirmation" && request.step() == "starter_project.capture.confirmation.confirm",
+      check(request.record_type() == "starter_project.confirmation" && request.selection().scope().step_id() == "starter_project.capture.confirmation.confirm",
             "Query Declaration Was Not Resolved");
       dokime::host::v1::evidence::RecordsListResponse response;
       if (has_record)

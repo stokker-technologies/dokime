@@ -21,7 +21,6 @@ import type { CapturedRecord, RecordPage } from "@/lib/api/native-record-project
 import { decodeFrozenRecords, mapNativeRecord } from "@/lib/api/native-record-projection";
 
 import * as rpc from "@/lib/host/client";
-import { nativeRecordScope } from "@/lib/host/values";
 import type { Wire } from "@/lib/rpc/canonical";
 
 type Cursor = NonNullable<RecordPage["resolvedAt"]>;
@@ -60,7 +59,6 @@ export type RecordTail = { records: HubRecord[]; cursor: Cursor | null; total: n
  */
 export async function fetchNativeRecordTail(session: SessionIdentity, scope: Wire<EvidenceScope> | null): Promise<RecordTail> {
   const reply = await rpc.evidenceRecordsList(session, {
-    scope: nativeRecordScope(scope),
     selection: { scope: scope ?? undefined, recordTypes: [], sources: [], severities: [] },
     latest: true,
     page: { pageSize: RECORD_TAIL, pageToken: "" },
@@ -101,7 +99,6 @@ export async function openNativeRecordStream(
   after?: Cursor | null,
 ): Promise<NativeStream<{ records: HubRecord[]; cursor: Cursor | null }>> {
   const reader = await rpc.evidenceRecordsWatch(session, {
-    scope: nativeRecordScope(scope),
     selection: { scope: scope ?? undefined, recordTypes: [], sources: [], severities: [] },
     at: after ?? undefined,
   });

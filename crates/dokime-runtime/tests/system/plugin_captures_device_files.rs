@@ -28,10 +28,10 @@ use prost::Message;
 use tonic::transport::Endpoint;
 
 // Local Imports
-use dokime::RecordScope;
+use dokime::CapturedRecordSelection;
+use dokime::EvidenceScope;
 use dokime::Termination;
 use dokime::Value;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_protocol::host::execution_outcome::Attribution;
@@ -120,13 +120,15 @@ async fn record<T: Message + Default>(client: &Client, execution: &str) -> Resul
         .list_with(
             String::new(),
             EvidenceRecordsListOptions {
-                scope: Some(RecordScope {
-                    kind: Some(record_scope::Kind::Execution(execution.to_owned())),
+                selection: Some(CapturedRecordSelection {
+                    scope: Some(EvidenceScope {
+                        execution_id: Some(execution.to_owned()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
                 }),
                 versions: Some(Vec::new()),
                 between: Some(Default::default()),
-                step: Some(String::new()),
-                selection: Some(Default::default()),
                 ..Default::default()
             },
         )

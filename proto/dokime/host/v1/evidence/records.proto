@@ -47,13 +47,11 @@ service Records {
 // === Requests and Responses === //
 
 // RecordsListRequest for Records.List.
-// Clients supply scope; a plugin may omit it and may select only its own execution. record_type replaces the former kind selector.
+// Clients supply an execution or cycle in selection.scope; a plugin may omit it and may select only its own execution. record_type replaces the former kind selector.
 message RecordsListRequest {
-  optional .dokime.host.v1.evidence.RecordScope scope = 1;
   string record_type = 2;
   repeated uint32 versions = 3;
   .dokime.model.v1.Window between = 4;
-  string step = 5;
   .dokime.host.v1.evidence.CapturedRecordSelection selection = 6;
   // The newest matching records that fit the page, oldest first, without a continuation.
   bool latest = 7;
@@ -78,11 +76,9 @@ message RecordsListResponse {
 // RecordsWatchRequest for Records.Watch.
 // With at, a cut an earlier list or frame returned, the watch delivers only records after it; without, it replays from the start.
 message RecordsWatchRequest {
-  .dokime.host.v1.evidence.RecordScope scope = 1;
   string record_type = 2;
   repeated uint32 versions = 3;
   .dokime.model.v1.Window between = 4;
-  string step = 5;
   .dokime.host.v1.evidence.CapturedRecordSelection selection = 6;
   optional .harmos.model.v1.ReadCut at = 90;
   optional .harmos.model.v1.PageRequest page = 91;
@@ -156,20 +152,6 @@ message CapturedRecordError {
   optional string trace_id = 6;
   optional string correlation_id = 7;
   optional string diagnostics = 8;
-}
-
-// CycleScope value owned by this resource.
-message CycleScope {
-  string cycle_id = 1;
-  optional string execution_id = 2;
-}
-
-// RecordScope value owned by this resource.
-message RecordScope {
-  oneof kind {
-    string execution = 1;
-    .dokime.host.v1.evidence.CycleScope cycle = 2;
-  }
 }
 
 // CapturedRecordSelection value owned by this resource.

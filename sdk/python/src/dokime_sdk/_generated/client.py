@@ -154,14 +154,12 @@ from dokime_sdk._generated.proto.host.v1.evidence.notes_pb2 import (
 )
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecordSelection,
-    RecordScope,
     RecordsListRequest,
     RecordsListResponse,
     RecordsWatchRequest,
     RecordsWatchResponse,
 )
 from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import (
-    BucketRequest,
     SamplesListRequest,
     SamplesListResponse,
     SamplesWatchRequest,
@@ -807,11 +805,9 @@ class EvidenceRecordsResource:
         record_type: str,
         versions: Sequence[int],
         between: Window,
-        step: str,
         selection: CapturedRecordSelection,
         latest: bool,
         *,
-        scope: RecordScope | None = None,
         at: ReadCut | None = None,
         page: PageRequest | None = None,
         call_metadata: Metadata | None = None,
@@ -819,15 +815,7 @@ class EvidenceRecordsResource:
         credentials: CallCredentials | None = None,
     ) -> RecordsListResponse:
         request = RecordsListRequest(
-            scope=scope,
-            record_type=record_type,
-            versions=versions,
-            between=between,
-            step=step,
-            selection=selection,
-            latest=latest,
-            at=at,
-            page=page,
+            record_type=record_type, versions=versions, between=between, selection=selection, latest=latest, at=at, page=page
         )
         response = await unary(
             self._channel,
@@ -843,11 +831,9 @@ class EvidenceRecordsResource:
 
     async def watch(
         self,
-        scope: RecordScope,
         record_type: str,
         versions: Sequence[int],
         between: Window,
-        step: str,
         selection: CapturedRecordSelection,
         *,
         at: ReadCut | None = None,
@@ -856,9 +842,7 @@ class EvidenceRecordsResource:
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> AsyncGenerator[RecordsWatchResponse]:
-        request = RecordsWatchRequest(
-            scope=scope, record_type=record_type, versions=versions, between=between, step=step, selection=selection, at=at, page=page
-        )
+        request = RecordsWatchRequest(record_type=record_type, versions=versions, between=between, selection=selection, at=at, page=page)
         call = stream(
             self._channel,
             "/dokime.host.v1.evidence.Records/Watch",
@@ -890,7 +874,6 @@ class EvidenceSamplesResource:
         sources: Sequence[str],
         signals: Sequence[str],
         between: Window,
-        bucket: BucketRequest,
         latest: bool,
         *,
         at: ReadCut | None = None,
@@ -907,7 +890,6 @@ class EvidenceSamplesResource:
             sources=sources,
             signals=signals,
             between=between,
-            bucket=bucket,
             latest=latest,
             at=at,
             page=page,
@@ -933,7 +915,6 @@ class EvidenceSamplesResource:
         sources: Sequence[str],
         signals: Sequence[str],
         between: Window,
-        bucket: BucketRequest,
         latest: bool,
         *,
         at: ReadCut | None = None,
@@ -950,7 +931,6 @@ class EvidenceSamplesResource:
             sources=sources,
             signals=signals,
             between=between,
-            bucket=bucket,
             latest=latest,
             at=at,
             page=page,

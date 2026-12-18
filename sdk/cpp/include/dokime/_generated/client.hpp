@@ -217,7 +217,6 @@ struct EvidenceHealthEventsWatchOptions {
   std::shared_ptr<grpc::ClientContext> context;
 };
 struct EvidenceRecordsListOptions {
-  std::optional<::dokime::RecordScope> scope;
   std::optional<::harmos::ReadCut> at;
   std::optional<::harmos::PageRequest> page;
   std::shared_ptr<grpc::ClientContext> context;
@@ -866,17 +865,12 @@ struct EvidenceRecordsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit EvidenceRecordsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
   ::dokime::RecordsListResponse list(const std::string &record_type, const std::vector<std::uint32_t> &versions,
-                                     const ::dokime::model::Window &between, const std::string &step,
-                                     const ::dokime::CapturedRecordSelection &selection, const bool &latest,
-                                     client::EvidenceRecordsListOptions options = {}) {
+                                     const ::dokime::model::Window &between, const ::dokime::CapturedRecordSelection &selection,
+                                     const bool &latest, client::EvidenceRecordsListOptions options = {}) {
     detail::packages::dokime::host::evidence::RecordsListRequest request;
-    if (options.scope) {
-      *request.mutable_scope() = *options.scope;
-    }
     request.set_record_type(record_type);
     request.mutable_versions()->Assign(versions.begin(), versions.end());
     *request.mutable_between() = between;
-    request.set_step(step);
     *request.mutable_selection() = selection;
     request.set_latest(latest);
     if (options.at) {
@@ -893,17 +887,13 @@ struct EvidenceRecordsResource {
     }
     return response;
   }
-  ::harmos::ClientStream<::dokime::client::RecordsWatchResponse> watch(const ::dokime::RecordScope &scope, const std::string &record_type,
-                                                                       const std::vector<std::uint32_t> &versions,
-                                                                       const ::dokime::model::Window &between, const std::string &step,
-                                                                       const ::dokime::CapturedRecordSelection &selection,
-                                                                       client::EvidenceRecordsWatchOptions options = {}) {
+  ::harmos::ClientStream<::dokime::client::RecordsWatchResponse>
+  watch(const std::string &record_type, const std::vector<std::uint32_t> &versions, const ::dokime::model::Window &between,
+        const ::dokime::CapturedRecordSelection &selection, client::EvidenceRecordsWatchOptions options = {}) {
     detail::packages::dokime::host::evidence::RecordsWatchRequest request;
-    *request.mutable_scope() = scope;
     request.set_record_type(record_type);
     request.mutable_versions()->Assign(versions.begin(), versions.end());
     *request.mutable_between() = between;
-    request.set_step(step);
     *request.mutable_selection() = selection;
     if (options.at) {
       *request.mutable_at() = *options.at;
@@ -933,8 +923,8 @@ struct EvidenceSamplesResource {
   ::dokime::client::SamplesListResponse list(const ::dokime::EvidenceScope &scope, const std::vector<std::string> &streams,
                                              const std::vector<std::uint32_t> &versions, const std::vector<std::string> &fields,
                                              const std::vector<std::string> &sources, const std::vector<std::string> &signals,
-                                             const ::dokime::model::Window &between, const ::dokime::client::BucketRequest &bucket,
-                                             const bool &latest, client::EvidenceSamplesListOptions options = {}) {
+                                             const ::dokime::model::Window &between, const bool &latest,
+                                             client::EvidenceSamplesListOptions options = {}) {
     detail::packages::dokime::host::evidence::SamplesListRequest request;
     *request.mutable_scope() = scope;
     request.mutable_streams()->Assign(streams.begin(), streams.end());
@@ -943,7 +933,6 @@ struct EvidenceSamplesResource {
     request.mutable_sources()->Assign(sources.begin(), sources.end());
     request.mutable_signals()->Assign(signals.begin(), signals.end());
     *request.mutable_between() = between;
-    *request.mutable_bucket() = bucket;
     request.set_latest(latest);
     if (options.at) {
       *request.mutable_at() = *options.at;
@@ -962,8 +951,7 @@ struct EvidenceSamplesResource {
   ::harmos::ClientStream<::dokime::client::SamplesWatchResponse>
   watch(const ::dokime::EvidenceScope &scope, const std::vector<std::string> &streams, const std::vector<std::uint32_t> &versions,
         const std::vector<std::string> &fields, const std::vector<std::string> &sources, const std::vector<std::string> &signals,
-        const ::dokime::model::Window &between, const ::dokime::client::BucketRequest &bucket, const bool &latest,
-        client::EvidenceSamplesWatchOptions options = {}) {
+        const ::dokime::model::Window &between, const bool &latest, client::EvidenceSamplesWatchOptions options = {}) {
     detail::packages::dokime::host::evidence::SamplesWatchRequest request;
     *request.mutable_scope() = scope;
     request.mutable_streams()->Assign(streams.begin(), streams.end());
@@ -972,7 +960,6 @@ struct EvidenceSamplesResource {
     request.mutable_sources()->Assign(sources.begin(), sources.end());
     request.mutable_signals()->Assign(signals.begin(), signals.end());
     *request.mutable_between() = between;
-    *request.mutable_bucket() = bucket;
     request.set_latest(latest);
     if (options.at) {
       *request.mutable_at() = *options.at;

@@ -23,25 +23,21 @@ DESCRIPTOR: _descriptor.FileDescriptor
 @final
 class RecordsListRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
-    SCOPE_FIELD_NUMBER: _ClassVar[int]
     RECORD_TYPE_FIELD_NUMBER: _ClassVar[int]
     VERSIONS_FIELD_NUMBER: _ClassVar[int]
     BETWEEN_FIELD_NUMBER: _ClassVar[int]
-    STEP_FIELD_NUMBER: _ClassVar[int]
     SELECTION_FIELD_NUMBER: _ClassVar[int]
     LATEST_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
-    scope: RecordScope
     record_type: str
     versions: _containers.RepeatedScalarFieldContainer[int]
     between: _evidence_pb2.Window
-    step: str
     selection: CapturedRecordSelection
     latest: bool
     at: _position_pb2.ReadCut
     page: _page_pb2.PageRequest
-    def __init__(self, scope: _Optional[_Union[RecordScope, _Mapping]] = ..., record_type: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., step: _Optional[str] = ..., selection: _Optional[_Union[CapturedRecordSelection, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
+    def __init__(self, record_type: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., selection: _Optional[_Union[CapturedRecordSelection, _Mapping]] = ..., latest: _Optional[bool] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
 
 @final
 class RecordsListResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -63,23 +59,19 @@ class RecordsListResponse(_message.Message, metaclass=GeneratedProtocolMessageTy
 @final
 class RecordsWatchRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
-    SCOPE_FIELD_NUMBER: _ClassVar[int]
     RECORD_TYPE_FIELD_NUMBER: _ClassVar[int]
     VERSIONS_FIELD_NUMBER: _ClassVar[int]
     BETWEEN_FIELD_NUMBER: _ClassVar[int]
-    STEP_FIELD_NUMBER: _ClassVar[int]
     SELECTION_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     PAGE_FIELD_NUMBER: _ClassVar[int]
-    scope: RecordScope
     record_type: str
     versions: _containers.RepeatedScalarFieldContainer[int]
     between: _evidence_pb2.Window
-    step: str
     selection: CapturedRecordSelection
     at: _position_pb2.ReadCut
     page: _page_pb2.PageRequest
-    def __init__(self, scope: _Optional[_Union[RecordScope, _Mapping]] = ..., record_type: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., step: _Optional[str] = ..., selection: _Optional[_Union[CapturedRecordSelection, _Mapping]] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
+    def __init__(self, record_type: _Optional[str] = ..., versions: _Optional[_Iterable[int]] = ..., between: _Optional[_Union[_evidence_pb2.Window, _Mapping]] = ..., selection: _Optional[_Union[CapturedRecordSelection, _Mapping]] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ..., page: _Optional[_Union[_page_pb2.PageRequest, _Mapping]] = ...) -> None: ...
 
 @final
 class RecordsWatchResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -186,24 +178,6 @@ class CapturedRecordError(_message.Message, metaclass=GeneratedProtocolMessageTy
     correlation_id: str
     diagnostics: str
     def __init__(self, message: _Optional[str] = ..., code: _Optional[str] = ..., source: _Optional[str] = ..., cause_chain: _Optional[_Iterable[_Union[CapturedErrorCause, _Mapping]]] = ..., stacktrace_attachment: _Optional[str] = ..., trace_id: _Optional[str] = ..., correlation_id: _Optional[str] = ..., diagnostics: _Optional[str] = ...) -> None: ...
-
-@final
-class CycleScope(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    CYCLE_ID_FIELD_NUMBER: _ClassVar[int]
-    EXECUTION_ID_FIELD_NUMBER: _ClassVar[int]
-    cycle_id: str
-    execution_id: str
-    def __init__(self, cycle_id: _Optional[str] = ..., execution_id: _Optional[str] = ...) -> None: ...
-
-@final
-class RecordScope(_message.Message, metaclass=GeneratedProtocolMessageType):
-    __slots__: tuple[str, ...]
-    EXECUTION_FIELD_NUMBER: _ClassVar[int]
-    CYCLE_FIELD_NUMBER: _ClassVar[int]
-    execution: str
-    cycle: CycleScope
-    def __init__(self, execution: _Optional[str] = ..., cycle: _Optional[_Union[CycleScope, _Mapping]] = ...) -> None: ...
 
 @final
 class CapturedRecordSelection(_message.Message, metaclass=GeneratedProtocolMessageType):

@@ -31,9 +31,9 @@ use tonic::transport::Endpoint;
 
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
+use dokime::CapturedRecordSelection;
+use dokime::EvidenceScope;
 use dokime::MapValue;
-use dokime::RecordScope;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_client_internal::ExecutionsSchemasGetOptions;
@@ -120,13 +120,15 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(executions[0].clone())),
+                        selection: Some(CapturedRecordSelection {
+                            scope: Some(EvidenceScope {
+                                execution_id: Some(executions[0].clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
                         }),
                         versions: Some(Vec::new()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
-                        selection: Some(Default::default()),
                         ..Default::default()
                     },
                 )
@@ -138,13 +140,15 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(executions[1].clone())),
+                        selection: Some(CapturedRecordSelection {
+                            scope: Some(EvidenceScope {
+                                execution_id: Some(executions[1].clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
                         }),
                         versions: Some(Vec::new()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
-                        selection: Some(Default::default()),
                         ..Default::default()
                     },
                 )

@@ -38,12 +38,12 @@ use tonic::Status;
 use super::reconnect::Reconnect;
 use super::{
     EvidenceRecordsListOptions, EvidenceRecordsWatchOptions, EvidenceSamplesListOptions, EvidenceSamplesWatchOptions, Execution,
-    ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching, sample_row,
+    ExecutionDetail, ExecutionState, FrozenSchemaCache, TelemetrySample, Watching,
 };
 use crate::record::Record;
 use crate::stream::Stream;
 use crate::wire::host::evidence::{CapturedRecord, RecordsListResponse};
-use crate::{Error, EvidenceScope, PageRequest, Payload, ReadCut, RecordScope, Result, payload, record_scope};
+use crate::{CapturedRecordSelection, Error, EvidenceScope, PageRequest, Payload, ReadCut, Result, payload};
 
 /* === Constants === */
 
@@ -271,8 +271,7 @@ impl<T: Payload> Records<T> {
             .list_with(
                 name,
                 EvidenceRecordsListOptions {
-                    scope: Some(self.scope()),
-                    step: Some(self.step.clone()),
+                    selection: Some(self.selection()),
                     at,
                     page: Some(page),
                     context: client.context.clone(),
@@ -282,9 +281,14 @@ impl<T: Payload> Records<T> {
             .await?)
     }
 
-    fn scope(&self) -> RecordScope {
-        RecordScope {
-            kind: Some(record_scope::Kind::Execution(self.execution.identifier().into())),
+    fn selection(&self) -> CapturedRecordSelection {
+        CapturedRecordSelection {
+            scope: Some(EvidenceScope {
+                execution_id: Some(self.execution.identifier().into()),
+                step_id: (!self.step.is_empty()).then(|| self.step.clone()),
+                ..Default::default()
+            }),
+            ..Default::default()
         }
     }
 }
@@ -320,7 +324,7 @@ impl<T: Payload> Samples<T> {
                 )
                 .await?;
             for row in page.samples {
-                rows.push(decoder.sample(raw(row.kind)?)?);
+                rows.push(decoder.sample(row)?);
             }
             if !paging.advance(page.resolved_at, page.next_page_token)? {
                 break;
@@ -439,10 +443,9 @@ impl<T: Payload + Send> Source<RecordRow<T>> for RecordSource<T> {
                 .evidence
                 .records
                 .watch_with(
-                    self.records.scope(),
                     &decoder.name,
                     EvidenceRecordsWatchOptions {
-                        step: Some(self.records.step.clone()),
+                        selection: Some(self.records.selection()),
                         context: client.context.clone(),
                         ..Default::default()
                     },
@@ -488,7 +491,7 @@ impl<T: Payload + Send> Source<SampleRow<T>> for SampleSource<T> {
                 if frame.resync_required.is_some() {
                     return Ok(None);
                 }
-                let samples = frame.samples.into_iter().map(|row| raw(row.kind).map(|sample| (sample.sequence, sample)));
+                let samples = frame.samples.into_iter().map(|sample| Ok((sample.sequence, sample)));
                 batch(&mut after, samples, |sample| decoder.sample(sample))
             }))
         })
@@ -566,13 +569,6 @@ fn resolve(detail: &ExecutionDetail, selector: &str) -> Result<String> {
         _ if matches.iter().any(|name| *name == selector) => Ok(selector.into()),
         _ => Err(Error::Invalid(format!("Select Evidence: Name {selector} in Full; Several Frozen Identities End With It"))),
     }
-}
-
-fn raw(kind: Option<sample_row::Kind>) -> Result<TelemetrySample> {
-    let Some(sample_row::Kind::Raw(sample)) = kind else {
-        return Err(Error::Invalid("Read Samples: Return Raw Rows for an Unbucketed Query".into()));
-    };
-    Ok(sample)
 }
 
 // Decode Only the Rows Beyond the Last One Followed; a Reopened Pass Replays the Rest.
