@@ -291,7 +291,35 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             tracing::debug!(phase = "traceability", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
             Ok::<_, Error>(pages)
         };
-        let ((document, envelopes), detail, schemas, traceability) = tokio::try_join!(documented, detail, schemas, traceability)?;
+        // The Execution's Prompts and Answers, So Answer Rows and Plot Markers Read One History.
+        let prompts = async {
+            let phase = Instant::now();
+            let mut pages = Vec::new();
+            let mut at = None;
+            let mut token = String::new();
+            loop {
+                let reply = crate::host::prompts::list::handle(
+                    context,
+                    host::PromptsListRequest {
+                        execution_id: Some(id.clone()),
+                        at: at.clone(),
+                        page: Some(PageRequest { page_token: token, ..Default::default() }),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+                at = reply.resolved_at.clone();
+                token = reply.next_page_token.clone();
+                pages.push(reply);
+                if token.is_empty() {
+                    break;
+                }
+            }
+            tracing::debug!(phase = "prompts", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
+            Ok::<_, Error>(pages)
+        };
+        let ((document, envelopes), detail, schemas, traceability, prompts) =
+            tokio::try_join!(documented, detail, schemas, traceability, prompts)?;
         let captured = host::ReportExecution {
             detail: Some(detail),
             inputs: Some(crate::host::executions::parameters::response_at(&reader, cut, host::ExecutionParameterSet::Inputs as i32)?),
@@ -308,6 +336,7 @@ pub(super) async fn collect(context: &Context, subject: &host::report_subject::K
             }),
             schemas,
             traceability,
+            prompts,
         };
         capture.executions.push(captured);
     }

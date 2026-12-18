@@ -10982,6 +10982,8 @@ pub struct ReportExecution {
     pub traceability: ::prost::alloc::vec::Vec<evidence::TraceabilityGetResponse>,
     #[prost(message, repeated, tag = "9")]
     pub schemas: ::prost::alloc::vec::Vec<executions::SchemasGetResponse>,
+    #[prost(message, repeated, tag = "10")]
+    pub prompts: ::prost::alloc::vec::Vec<PromptsListResponse>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

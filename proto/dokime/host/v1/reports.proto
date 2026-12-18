@@ -22,6 +22,7 @@ import "dokime/host/v1/executions.proto";
 import "dokime/host/v1/executions/schemas.proto";
 import "dokime/host/v1/files.proto";
 import "dokime/host/v1/plots/snapshots.proto";
+import "dokime/host/v1/prompts.proto";
 import "dokime/host/v1/suites.proto";
 import "dokime/model/v1/metadata.proto";
 import "google/protobuf/timestamp.proto";
@@ -121,6 +122,8 @@ message ReportExecution {
   .dokime.host.v1.plots.SnapshotsListResponse plots = 6;
   repeated .dokime.host.v1.evidence.TraceabilityGetResponse traceability = 7;
   repeated .dokime.host.v1.executions.SchemasGetResponse schemas = 9;
+  // Every prompt the execution raised, with its answer, as Prompts.List returns them.
+  repeated .dokime.host.v1.PromptsListResponse prompts = 10;
   reserved 8;
   reserved "files";
 }
