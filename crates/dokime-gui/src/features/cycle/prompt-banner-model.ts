@@ -20,12 +20,13 @@
  * meets everywhere. The level scale is the record severity scale, and the tone
  * follows the contract's own `tone_for`: Info is the info tone, not the muted
  * neutral a record row falls back to, because a prompt always wants an answer.
- * The module imports types only, so a node test can load it directly.
  */
 
 /* === Local Imports === */
 
 import type { EvidenceScope } from "@generated/host/model";
+import { NativeNumberValue } from "@/lib/api/native-values";
+import { formatRecordValue } from "@/lib/record-display";
 import type { Wire } from "@/lib/rpc/canonical";
 import type { PromptRequest, PromptResponse, Severity } from "@/lib/types";
 
@@ -160,5 +161,6 @@ function answerValue(value: unknown): string {
   if (value === null || value === undefined) {
     return "-";
   }
-  return typeof value === "object" ? JSON.stringify(value) : String(value);
+  // A Number Reads as It Was Typed, Not Rounded for Display.
+  return typeof value === "object" && !(value instanceof NativeNumberValue) ? formatRecordValue(value) : String(value);
 }
