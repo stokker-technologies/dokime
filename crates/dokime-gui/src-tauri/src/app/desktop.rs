@@ -228,7 +228,7 @@ pub async fn desktop_pairing_create(
                 .blocking_show()
         })
         .await
-        .map_err(|_| ConnectionError::BackendUnavailable)?
+        .map_err(|error| ConnectionError::BackendUnavailable { cause: error.to_string() })?
     } else {
         true
     };
@@ -284,7 +284,7 @@ pub async fn desktop_pairing_create(
         }
     })
     .await
-    .map_err(|_| ConnectionError::BackendUnavailable)?
+    .map_err(|error| ConnectionError::BackendUnavailable { cause: error.to_string() })?
     .map_err(local)?;
     let Some((path, overwrite)) = selected else { return Ok(None) };
     state.with_current(&status.generation, || ())?;

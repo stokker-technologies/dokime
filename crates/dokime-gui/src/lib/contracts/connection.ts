@@ -66,10 +66,10 @@ export type ConnectionError =
   | { kind: "authentication_required" }
   | { kind: "unauthenticated" }
   | { kind: "permission_denied" }
-  | { kind: "transport" }
+  | { kind: "transport"; cause: string }
   | { kind: "incompatible_api" }
   | { kind: "identity_changed" }
-  | { kind: "backend_unavailable" }
+  | { kind: "backend_unavailable"; cause: string }
   | {
       kind: "execution_rejected";
       code: string;
