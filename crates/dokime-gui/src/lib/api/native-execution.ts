@@ -175,8 +175,8 @@ async function loadNativeExecution(session: SessionIdentity, executionId: string
   const detail = required(reply.execution, "Get Execution");
   const inputs = (await rpc.executionsParameters(session, { name: executionId, set: ExecutionParameterSet.INPUTS })).parameters;
   const outputs = (await rpc.executionsParameters(session, { name: executionId, set: ExecutionParameterSet.OUTPUTS })).parameters;
-  const steps = (await rpc.executionsSteps(session, { name: executionId })).steps;
-  return { detail, inputs, outputs, steps: steps.map((step) => ({ step, criteria: step.criteria })) };
+  const { steps, criteria } = await rpc.executionsSteps(session, { name: executionId });
+  return { detail, inputs, outputs, steps, criteria };
 }
 
 async function replaceExecutions(

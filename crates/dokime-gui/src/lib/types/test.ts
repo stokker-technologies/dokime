@@ -331,7 +331,7 @@ export type TestExecution = {
 };
 
 export type StepResult = {
-  status: "pending" | "running" | "passed" | "failed" | "indeterminate" | "skipped" | "stopped";
+  status: "pending" | "running" | "passed" | "failed" | "errored" | "not_evaluated" | "skipped" | "stopped";
   reason?: string | null;
   code?: number | null;
   details: JsonObject;
@@ -362,7 +362,7 @@ export type StepExecutionRecord = {
   step_id: string;
   method_name: string;
   order: number;
-  status: "pending" | "running" | "passed" | "failed" | "indeterminate" | "skipped" | "stopped";
+  status: StepResult["status"];
   result: StepResult;
   started_at: string;
   finished_at: string;

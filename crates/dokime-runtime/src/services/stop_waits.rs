@@ -30,7 +30,7 @@ use dokime::plugin::State;
 use dokime::templates::{Context, Criterion, Handler, Producer, Record, Step, Stream, Template};
 use dokime::{Plugin, Suite, Termination};
 use dokime_operations::host::ClientSettings;
-use dokime_protocol::host::{CaseStatus, CasesListRequest, evidence::RecordsAppendRequest};
+use dokime_protocol::host::{CaseStatus, CasesListRequest, CriterionStatus, ExecutionsStepsRequest, evidence::RecordsAppendRequest};
 use dokime_storage::ExecutionState;
 use dokime_test_support::credentials;
 
@@ -58,6 +58,7 @@ struct Reading {
 
 struct Probe {
     sampled: Notify,
+    raises: bool,
 }
 
 /* === Enums === */
@@ -107,6 +108,9 @@ async fn wait(context: &Context) -> dokime::Result<()> {
 
 async fn evaluate(context: &Context) -> dokime::Result<bool> {
     context.record(&Record::new("evaluated", "Evaluated"), true).await?;
+    if context.plugin::<Probe>()?.raises {
+        return Err(dokime::Error::Invalid("Evaluate: Connect the Reference".into()));
+    }
     Ok(true)
 }
 
@@ -115,7 +119,7 @@ async fn evaluate(context: &Context) -> dokime::Result<bool> {
 #[test]
 fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
     credentials::run(Box::pin(async {
-        for action in ["stop", "pause", "complete"] {
+        for action in ["stop", "pause", "complete", "raise"] {
             // Start a Real Host With a Manually Advanced Execution Clock.
             let root = credentials::tempdir()?;
             let clock = ManualClock {
@@ -192,7 +196,10 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             };
             let plugin = Plugin {
                 id: "wait_fixture".into(),
-                state: State::new(Probe { sampled: Notify::new() }),
+                state: State::new(Probe {
+                    sampled: Notify::new(),
+                    raises: action == "raise",
+                }),
                 suites: vec![Suite {
                     id: "wait_fixture.suite".into(),
                     label: "Waits".into(),
@@ -231,7 +238,11 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
             };
             let result = run.wait().await?;
             let snapshot = &result.executions[0];
-            let termination = if action == "stop" { Termination::Stopped } else { Termination::Completed };
+            let (termination, criterion, status) = match action {
+                "stop" => (Termination::Stopped, CriterionStatus::NotEvaluated, CaseStatus::Stopped),
+                "raise" => (Termination::Failed, CriterionStatus::Errored, CaseStatus::Failed),
+                _ => (Termination::Completed, CriterionStatus::Passed, CaseStatus::Passed),
+            };
             let settled = action != "stop";
             assert_eq!(snapshot.state, ExecutionState::Sealed);
             assert_eq!(snapshot.execution.termination, termination as i32);
@@ -247,7 +258,12 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
                 let after = Reading::decode(after.payload.as_slice())?;
                 assert_eq!(after.value, woke);
             }
-            assert_eq!(snapshot.evidence.iter().any(|row| row.kind == "criterion:wait_fixture.suite.wait.evaluate"), settled);
+            // A Criterion Says Whether It Passed, Raised an Error or Was Never Evaluated.
+            let request = ExecutionsStepsRequest { name: execution.clone(), at: None };
+            let context = &host.assembly.as_ref().unwrap().context;
+            let read = dokime_operations::host::executions::steps::handle(context, request).await?;
+            assert_eq!(read.criteria[0].status(), criterion);
+            assert_eq!(read.criteria[0].message().contains("Connect the Reference"), action == "raise");
             assert!(!snapshot.samples.is_empty());
             assert!(host.streams_closed(&execution)?);
             let cases = dokime_operations::host::cases::list::handle(
@@ -258,7 +274,7 @@ fn stop_ends_and_pause_holds_the_run_clock() -> Result<(), Box<dyn Error>> {
                 },
             )
             .await?;
-            assert_eq!(cases.cases[0].status, if action == "stop" { CaseStatus::Stopped } else { CaseStatus::Passed } as i32);
+            assert_eq!(cases.cases[0].status, status as i32);
 
             // Release Only the Listener and Host This Test Owns.
             registered.unregister().await?;

@@ -32,20 +32,18 @@ use arrow_array::{
 use arrow_buffer::NullBuffer;
 use arrow_ipc::writer::StreamWriter;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit};
-use prost::Message;
 use prost_types::Timestamp;
 
 // Local Imports
 use super::layouts::{layouts, table_name};
 use super::transport::Transport;
-use crate::host::{Context, execution_state};
+use crate::host::Context;
 use crate::{Error, Result};
 use dokime_protocol::host::{
-    CyclesGetRequest, ExecutionOutcome, ExecutionParameterSet, ExecutionsGetRequest, ExecutionsParametersRequest, ExecutionsStepsRequest,
-    ResultStatus, StepStatus, execution_outcome,
+    CriterionStatus, CyclesGetRequest, ExecutionOutcome, ExecutionParameterSet, ExecutionsGetRequest, ExecutionsParametersRequest,
+    ExecutionsStepsRequest, ResultStatus, StepStatus, execution_outcome,
 };
 use dokime_protocol::model::{Termination, value};
-use dokime_protocol::plugin::CriteriaEvaluateResponse;
 use dokime_storage::{ExecutionCut, Store, frozen_schemas};
 
 /* === Constants === */
@@ -311,34 +309,27 @@ async fn project(context: &Context, execution: &str) -> Result<Vec<Part>> {
             ("evaluated_at", stamp()),
         ],
     );
-    let store = context.host.store();
-    let cut = store.cut(execution)?;
-    if let Some(origin) = cut.execution.origin.as_ref() {
-        let kinds = execution_state::case(origin)?
-            .criteria
-            .iter()
-            .map(|criterion| criterion.metadata.clone().unwrap_or_default())
-            .collect::<Vec<_>>();
-        let marks = kinds.iter().map(|metadata| format!("criterion:{}", metadata.identifier)).collect::<Vec<_>>();
-        let evaluated = store.evidence_of_kinds(execution, &marks.iter().map(String::as_str).collect::<Vec<_>>(), cut.frontier)?;
-        for (ordinal, (metadata, mark)) in kinds.iter().zip(&marks).enumerate() {
-            let result = evaluated.iter().rev().find(|evidence| &evidence.kind == mark);
-            let passed = result.map(|evidence| CriteriaEvaluateResponse::decode(evidence.payload.as_slice())).transpose()?;
-            criteria.push(vec![
-                text(execution),
-                text(&metadata.identifier),
-                count(ordinal as u64),
-                text(&metadata.label),
-                Cell::Flag(passed.map(|response| response.passed)),
-                time(result.map(|evidence| crate::host::projection::timestamp(evidence.receipt_ns))),
-            ]);
-        }
+    for criterion in read.criteria {
+        let passed = match criterion.status() {
+            CriterionStatus::Passed => Some(true),
+            CriterionStatus::Failed => Some(false),
+            _ => None,
+        };
+        let metadata = criterion.metadata.unwrap_or_default();
+        criteria.push(vec![
+            text(execution),
+            text(&metadata.identifier),
+            count(criterion.ordinal),
+            text(&metadata.label),
+            Cell::Flag(passed),
+            time(criterion.evaluated_at),
+        ]);
     }
 
     // Each Document's Layout, for a Store That Draws Reports to Lay Them Out Over These Tables.
     let mut reports =
         Table::new("reports", &["report_id"], &[("report_id", DataType::Utf8), ("label", DataType::Utf8), ("layout", DataType::Utf8)]);
-    for layout in layouts(&cut)? {
+    for layout in layouts(&context.host.store().cut(execution)?)? {
         reports.push(vec![text(&layout.identifier), text(&layout.label), text(&layout.layout.to_string())]);
     }
 

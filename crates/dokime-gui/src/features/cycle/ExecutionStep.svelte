@@ -16,13 +16,13 @@
   const startedAt = $derived(record.started_at);
   const ticking = $derived(live && running && record.record_type === "step");
   const duration = $derived(
-    documentLayout
-      ? running || record.status === "pending"
-        ? null
-        : formatDuration(record.duration_s)
-      : record.record_type === "step"
+    record.record_type === "criterion"
+      ? ""
+      : !documentLayout
         ? durationText(record, live, elapsed)
-        : "",
+        : running || record.status === "pending"
+          ? ""
+          : formatDuration(record.duration_s),
   );
   const message = $derived(
     record.record_type === "criterion" && typeof record.result.details.message === "string" ? record.result.details.message : null,
@@ -53,7 +53,7 @@
     </span>
     {#if documentLayout && duration}
       <span class="mt-1 block text-xs leading-tight text-muted-foreground">{duration}</span>
-    {:else if !documentLayout && message}
+    {:else if message}
       <span class="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{message}</span>
     {/if}
     {#if record.detail}
@@ -70,6 +70,6 @@
     {#if running}
       <LoaderCircle aria-hidden="true" class="animate-spin motion-reduce:animate-none" size={10} />
     {/if}
-    {record.status}
+    {record.status.replaceAll("_", " ")}
   </Badge>
 </li>
