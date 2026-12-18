@@ -76,9 +76,7 @@ export function cycleRows(cycles: CycleSummary[], attentionByCycleId: ReadonlyMa
       label: cycle.metadata?.label || cycle.cycleId,
       phase: cycle.sealed ? "Sealed" : "Active",
       status:
-        mapCycleStatus(cycle.status) === "planned"
-          ? "Ready"
-          : mapCycleStatus(cycle.status).replace(/^./, (letter) => letter.toUpperCase()),
+        mapCycleStatus(cycle.status) === "planned" ? "Ready" : mapCycleStatus(cycle.status).replace(/^./, (letter) => letter.toUpperCase()),
       statusLabel: state.label,
       statusTone: STATE_TONES[state.variant],
       updatedAtIso: isoOrNull(timestampMs(cycle)),
