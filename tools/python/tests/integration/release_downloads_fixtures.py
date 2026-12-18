@@ -52,6 +52,7 @@ EXPECTED = {
     "dokime-docs-nightly.zip": ("docs", "any", "any", "zip"),
     "dokime-proto-0.1.3.zip": ("proto", "any", "any", "zip"),
     "dokime-reports-0.1.3.zip": ("reports", "any", "any", "zip"),
+    "dokime.schema.json": ("schema", "any", "any", "json"),
     "unexpected.bin": ("other", "any", "any", "bin"),
 }
 

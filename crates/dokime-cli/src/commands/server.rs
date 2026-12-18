@@ -76,7 +76,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: Settings
     Ok(())
 }
 
-pub(super) async fn start(
+pub(crate) async fn start(
     storage: &Path, endpoint: Option<String>, controlled_clock: bool, env_file: Option<&Path>, settings: &Settings, console: bool,
 ) -> Result<Server> {
     // Resolve Every Environment Read Before the Host Starts

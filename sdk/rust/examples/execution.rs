@@ -180,7 +180,6 @@ fn main() -> Result<()> {
         ..Template::of::<CaptureTestTemplate>()
     };
     let plugin = Plugin {
-        streams: vec![PluginStream::observer::<ReadingObserver>()],
         suites: vec![Suite {
             id: "execution.execution".into(),
             templates: vec![template],

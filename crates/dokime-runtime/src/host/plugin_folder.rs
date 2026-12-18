@@ -136,21 +136,35 @@ impl Host {
                 Vec::new()
             }
         };
-        // Plugins Start Together: Each Waits for Its Own Readiness, Not for the Ones Listed Before It.
-        let mut starting = tokio::task::JoinSet::new();
-        for (name, path) in installed {
-            let host = self.clone();
-            starting.spawn(async move {
-                if let Err(error) = host.await_plugin_ready(&name).await {
-                    host.report_plugin_admission_failure(&path, format!("Start {name}: {error}"));
-                }
-            });
-        }
-        while starting.join_next().await.is_some() {}
         // Follow the Folders Only While a Host Is Assembled: Holding the Assembly Between Scans Would Keep the
         // Root, Its Backend and Its Plugins Alive After the Last Caller Dropped Its Host.
         let Some(assembly) = self.assembly.as_ref().map(Arc::downgrade) else { return };
         let idle = Self { assembly: None, ..self.clone() };
+        // The Host Serves Once Its Entries Are Installed; Each Plugin Shows Starting Until It Is Ready, and All Start Together.
+        let readiness = idle.clone();
+        let started = self.executions.spawn(async move {
+            let began = std::time::Instant::now();
+            let mut starting = tokio::task::JoinSet::new();
+            for (name, path) in installed {
+                let host = readiness.clone();
+                starting.spawn(async move {
+                    if let Err(error) = host.await_plugin_ready(&name).await {
+                        host.report_plugin_admission_failure(&path, format!("Start {name}: {error}"));
+                    }
+                });
+            }
+            let mut changes = readiness.changes();
+            loop {
+                tokio::select! {
+                    next = starting.join_next() => if next.is_none() { break },
+                    changed = changes.changed() => if changed.is_err() || readiness.is_shutting_down() { return },
+                }
+            }
+            tracing::info!(ms = began.elapsed().as_millis() as u64, "Folder Plugins Started");
+        });
+        if let Err(error) = started {
+            tracing::error!(%error, "Start the Folder Plugins");
+        }
         let watched = self.executions.spawn(async move {
             // Changes Only Wake the Loop to Notice Shutdown; Scans Keep Their Own Pace However Busy the Host Is.
             let mut changes = idle.changes();

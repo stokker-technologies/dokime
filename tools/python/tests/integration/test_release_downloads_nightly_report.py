@@ -79,6 +79,8 @@ class NightlyReportTests(unittest.TestCase):
             for value, baseline in ((float("nan"), 1.0), (1.0, float("inf"))):
                 with self.assertRaises(reports.policy.ToolError):
                     reports.measurements([{**micro[0], "value": value, "baseline": baseline}], "micro", "a" * 40, 10)
+            for baseline in (None, 0.0, -1.0):
+                self.assertIsNone(reports.regression({"value": 9.0, "baseline": baseline}))
         finally:
             directory_directory.cleanup()
 

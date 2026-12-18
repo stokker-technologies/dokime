@@ -186,9 +186,9 @@ class AuthoringStory(unittest.TestCase):
             identifier = "example"
             version = "1.0.0"
             suites = (LayoutSuite,)
-            records = (reading,)
             operations = (measure, read)
-            observers = (TrackingTestTemplateStatus, QualifiedPluginSystem)
+            # The Template Declares Its Record and Observer; the Plugin Lists Only the Observer No Template Uses.
+            observers = (QualifiedPluginSystem,)
 
         plugin = QualifiedPlugin()
         template = plugin._suites[0].templates[0]

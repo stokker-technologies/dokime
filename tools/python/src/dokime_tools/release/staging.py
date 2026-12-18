@@ -82,7 +82,17 @@ def assets(directory: Path, settings: dict, selected: str, tag: str, profile: st
         name = layout.asset_name(directory, settings, definition, selected, tag, source)
         if name is None:
             continue
-        reserved = {context.SUMS, context.STATE, context.INDEX, "CHANGELOG.md", "plugins.json", "upload.json", ".", ".."}
+        reserved = {
+            context.SUMS,
+            context.STATE,
+            context.INDEX,
+            "CHANGELOG.md",
+            "dokime.schema.json",
+            "plugins.json",
+            "upload.json",
+            ".",
+            "..",
+        }
         if not updater and (Path(name).name != name or name in reserved or "\\" in name or any(ord(character) < 32 for character in name)):
             raise policy.ToolError(f"Stage Release: invalid release asset name: {name}")
         if not source.is_file() or source.is_symlink():
@@ -197,9 +207,13 @@ def stage(
         if missing:
             raise policy.ToolError(f"Stage Release: Export Release Protocol: Missing Definitions: {', '.join(missing)}")
         contracts.package(exported, protocol)
+        # Editors Validate dokime.toml Against the Schema of the Release a Project Was Created With.
+        schema = root / context.SHARED / "dokime.schema.json"
+        schema.write_text(policy.execute(directory, [str(executable), "plugin", "schema"], capture=True), encoding="utf-8", newline="\n")
     finally:
         temporary_root_directory.close()
     files.append(describe(root, protocol))
+    files.append(describe(root, schema))
 
     compliance = root / context.SHARED / f"dokime-compliance-{tag[1:]}.zip"
     shell_inventory = sbom.shell(directory, root / context.SHARED)

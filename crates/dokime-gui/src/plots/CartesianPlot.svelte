@@ -747,16 +747,16 @@
 
   let laidOut = $state.raw(false);
 
-  const renderedSeries = $derived(limitRenderedSeries(series, cartesian));
+  const renderedSeries = $derived(limitRenderedSeries(series));
 
-  const backendCartesian = $derived(usableCartesianFrame(cartesian, renderedSeries, series));
+  const backendCartesian = $derived(usableCartesianFrame(cartesian, series.length));
 
   const chartFrame = $derived(backendCartesian ? chartFrameFromCartesian(backendCartesian, xScale, yScale) : null);
 
   // Read at Draw Time, So a New Frame Recolours Its Points Without Rebuilding the Chart.
   // Each Coloured Trace Has One Scale Across the Series It Splits Into.
   const pointColoring = $derived.by(() => {
-    const frame = cartesian;
+    const frame = backendCartesian;
     if (!pointColors || frame?.mode !== "faceted") {
       return null;
     }
@@ -789,9 +789,7 @@
 
   const rightAxis = $derived(renderedSeries.some((item) => rightKeys.has(item.key)));
 
-  const seriesKey = $derived(
-    renderedSeries.map((item) => `${series.indexOf(item)}:${item.key}:${item.label}:${seriesScale(item.key)}`).join("|"),
-  );
+  const seriesKey = $derived(renderedSeries.map((item, index) => `${index}:${item.key}:${item.label}:${seriesScale(item.key)}`).join("|"));
 
   const colorsKey = $derived(colors.join("|"));
 

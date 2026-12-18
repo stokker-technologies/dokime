@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{io::Read, path::PathBuf, sync::Arc};
+use std::{io::Read, path::PathBuf};
 use tonic::Status;
 
 // Third Party Imports
@@ -170,9 +170,7 @@ async fn find(
 ) -> crate::Result<DiscoveredOperation> {
     let result = client.operations.get_with(operation, OperationsGetOptions { context: settings.context()? }).await;
     result.map_err(|source| {
-        let mut status = Status::new(source.code(), format!("Discover {operation}: {source}"));
-        status.set_source(Arc::new(source));
-        status.into()
+        Status::with_details(source.code(), format!("Discover {operation}: {}", source.message()), source.details().to_vec().into()).into()
     })
 }
 

@@ -75,7 +75,7 @@ pub const LEASE: &str = "local.lock";
 pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 9;
+pub(crate) const FORMAT_VERSION: i32 = 10;
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -206,6 +206,13 @@ impl Drop for Spill {
         if workspace.directory.as_ref() == Some(&self.0) {
             harmos_query::config::configure(harmos_query::config::QueryWorkspace { directory: None, ..workspace });
         }
+    }
+}
+
+impl Store {
+    /// A Private Folder in the Root's Spill Folder, Removed When Dropped and Cleared at the Next Open After a Crash.
+    pub(crate) fn scratch(&self) -> Result<tempfile::TempDir> {
+        Ok(tempfile::tempdir_in(&self.spill.0)?)
     }
 }
 
@@ -505,11 +512,6 @@ impl Store {
             outcomes.push(execution.outcome.unwrap_or_default());
         }
         Ok(outcomes)
-    }
-    pub fn export(&self, execution: &str) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.write_execution_archive(execution, &mut bytes, Default::default())?;
-        Ok(bytes)
     }
 
     /// Evidence and Lifecycle Changes, Never a Sample's Admission or Flush.

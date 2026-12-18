@@ -16,8 +16,8 @@
 import assert from "node:assert/strict";
 import type uPlot from "uplot";
 import { test } from "vitest";
-import type { DocumentViewPlot } from "@/lib/types";
-import { paddedYRange, referenceYValues } from "@/plots/cartesian-frame";
+import type { DocumentViewPlot, PlotCartesianFrame, PlotSeries } from "@/lib/types";
+import { limitRenderedSeries, paddedYRange, referenceYValues, usableCartesianFrame } from "@/plots/cartesian-frame";
 import { drawReferenceBands } from "@/plots/CartesianPlot.svelte";
 import { plotColor, referenceColor } from "@/plots/colors";
 import { documentPlotSpec } from "@/plots/grouping";
@@ -153,4 +153,20 @@ test("Unresolved Band Bounds Are Neither Drawn nor Ranged", () => {
   const { plot, calls } = recordingPlot([0, 20]);
   drawReferenceBands(plot, [band], {} as Element, "currentColor");
   assert.equal(calls.filter(([name]) => name === "fillRect").length, 0);
+});
+
+test("A Plot Over the Series Limit Renders Its First 48 Declared Series", () => {
+  const series = Array.from(
+    { length: 50 },
+    (_, index) => ({ key: `s${index}`, label: `S${index}`, raw_points: 0, points: [] }) as unknown as PlotSeries,
+  );
+  // The Last Series Is the Densest, Yet Declared Order Decides What Renders.
+  const columns = series.map((_, index) => ({ x: index === 49 ? [0, 1, 2] : [0], y: index === 49 ? [1, 2, 3] : [index] }));
+  const cartesian = { mode: "faceted", signature: "fixture", point_count: 52, series: columns } as PlotCartesianFrame;
+  assert.deepEqual(
+    limitRenderedSeries(series).map(({ key }) => key),
+    series.slice(0, 48).map(({ key }) => key),
+  );
+  assert.deepEqual(usableCartesianFrame(cartesian, series.length)?.series, columns.slice(0, 48));
+  assert.equal(usableCartesianFrame(cartesian, 49), null);
 });
