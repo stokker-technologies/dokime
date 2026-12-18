@@ -3,6 +3,7 @@
   import { Dialog } from "bits-ui";
   import { Download, ExternalLink } from "@lucide/svelte";
   import { formatArtifactSize } from "../lib/artifact-tree";
+  import { isEmbeddedHref } from "./artifact-source";
   import { artifactLabel } from "../lib/dashboard";
   import type { NotificationFailure } from "../lib/notification-details";
   import ErrorCard from "./ErrorCard.svelte";
@@ -87,7 +88,7 @@
               </Button>
             {:else}
               <!-- An Embedded File Has No Page of Its Own To Open, Only Bytes To Save. -->
-              {#if artifact.href && !artifact.href.startsWith("data:")}
+              {#if artifact.href && !isEmbeddedHref(artifact.href)}
                 <a
                   class={outlineLink}
                   data-slot="button"

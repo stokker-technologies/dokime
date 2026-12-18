@@ -16,6 +16,7 @@
 
 // Standard Library Imports
 import assert from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
 import {
@@ -510,7 +511,13 @@ test("Embedded File Bytes Retain Their Resource Media Type and Digest", async ()
   };
   capture.artifacts.push(create(ArtifactsGetResponseSchema, { metadata, file }));
   const report = await materializeReport(capture);
-  assert.equal(report.source.executionArtifacts("execution")[0].href, "data:image/png;base64,AQID");
+  const href = report.source.executionArtifacts("execution")[0].href ?? "";
+  assert.match(href, /^blob:/u);
+  // Node's fetch does not read object URLs; the browser's does, and the report runs there.
+  const linked = resolveObjectURL(href);
+  assert.ok(linked);
+  assert.equal(linked.type, "image/png");
+  assert.deepEqual(new Uint8Array(await linked.arrayBuffer()), new Uint8Array([1, 2, 3]));
   data[0] ^= 1;
   await assert.rejects(materializeReport(capture));
 });

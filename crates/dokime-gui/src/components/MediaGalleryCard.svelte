@@ -2,6 +2,7 @@
 <script lang="ts">
   import { AudioLines, Download, ExternalLink, Image, Search, Video } from "@lucide/svelte";
   import { formatArtifactSize } from "../lib/artifact-tree";
+  import { isEmbeddedHref } from "./artifact-source";
   import { artifactLabel } from "../lib/dashboard";
   import type { ResolvedMediaGalleryArtifact } from "./media-gallery-model";
   import { buttonVariants } from "./ui/button-variants";
@@ -142,8 +143,8 @@
             <Download size={13} />
           </Button>
         {:else}
-          <!-- An Embedded File Opens Through Inspect; a data: Link Has No Page of Its Own. -->
-          {#if artifact.href && !artifact.href.startsWith("data:")}
+          <!-- An Embedded File Opens Through Inspect; an Embedded Link Has No Page of Its Own. -->
+          {#if artifact.href && !isEmbeddedHref(artifact.href)}
             <a
               class={ghostLink}
               data-slot="button"
