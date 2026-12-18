@@ -17,36 +17,27 @@
 
 // Standard Library Imports
 use std::num::NonZeroUsize;
-use std::time::Duration;
 
 // Third Party Imports
 use harmos_operations::storage::watch_file_production_response::Event;
 use harmos_operations::storage::{GetFileProduction, GetFileProductionRequest, WatchFileProduction, WatchFileProductionRequest};
-use harmos_protocol::model::{FileMetadata, FileReference, Upload, UploadState};
+use harmos_protocol::model::{FileReference, Upload, UploadState};
 use harmos_runtime::Identifier;
 use harmos_runtime::operations::{StreamSettings, native_stream};
-use harmos_runtime::storage::{FilePhase, StoragePolicy};
+use harmos_runtime::storage::{self, FilePhase, StorageFile};
 use prost::Message;
-use sha2::{Digest, Sha256};
-use tokio::time::Instant;
 use uuid::Uuid;
 
 // Local Imports
 use crate::host::Context;
 use crate::host::content::{artifact_identifier, artifact_scope, commit, owner, record, record_key};
-use crate::host::files::{self, transfer, uploads};
+use crate::host::files::{self, transfer};
 use crate::{Error, Result};
 use dokime_protocol::host::content::ArtifactsCreateRequest;
-use dokime_protocol::host::files::{
-    UploadsAppendRequest, UploadsCreateRequest, UploadsDeleteRequest, UploadsPublishRequest, UploadsResumeRequest,
-};
 use dokime_protocol::model::{ArtifactMetadata, ArtifactScope, ArtifactState, CaptureGap, CaptureGapReason};
 use dokime_storage::{Evidence, ExecutionState, StoredArtifact};
 
 /* === Constants === */
-
-// What Harmos 0.1.34 Says When It Refuses a Writer for Good; It Reports These as Invalid Input Without a Distinct Kind.
-const LOST_WRITER: [&str; 3] = ["expired or fenced", "session unavailable or expired", "production is abandoned"];
 
 /* === Macros === */
 
@@ -55,19 +46,18 @@ const LOST_WRITER: [&str; 3] = ["expired or fenced", "session unavailable or exp
 /* === Structs === */
 
 /// One Execution Artifact That Only Ever Grows Until It Closes; Readers See It at Once With Its Live Size.
+///
+/// It writes through a native storage producer, which holds its writer for as long as it lives however quiet its
+/// source is; dropping it leaves the production to storage's resume timeout, after which settling closes it.
 pub struct GrowingArtifact {
     context: Context,
     request: ArtifactsCreateRequest,
     artifact: ArtifactMetadata,
     upload: Upload,
+    file: StorageFile,
     /// Prefix of This Upload's Request Identities; Each Upload of a Continued Artifact Has Its Own.
     writes: String,
-    chunk_bytes: usize,
-    digest: Sha256,
     length: u64,
-    /// When Storage Last Saw Its Writer; It Abandons an Upload Idle for Its File Session Timeout.
-    renewed: Instant,
-    renewals: u64,
 }
 
 /* === Enums === */
@@ -83,53 +73,18 @@ impl GrowingArtifact {
     }
     /// Extends the Artifact by `bytes`; Readers Following Its Upload See the New Size, and No Runtime Change Is Raised.
     pub async fn append(&mut self, bytes: &[u8]) -> Result<()> {
-        for data in bytes.chunks(self.chunk_bytes) {
-            let request = UploadsAppendRequest {
-                upload: Some(self.upload.clone()),
-                offset: self.length,
-                data: data.to_vec(),
-                request_id: format!("{}/append/{}", self.writes, self.length),
-            };
-            let response = uploads::append::handle(&self.context, request).await?;
-            self.upload = response.upload.ok_or_else(|| Error::Precondition("Append Artifact: Return Its Live Upload".into()))?;
-            self.digest.update(data);
-            self.length += data.len() as u64;
-            self.renewed = Instant::now();
-            self.context.artifacts.grown(&self.artifact.artifact_id, Some(self.length));
-        }
-        Ok(())
-    }
-    /// Renews the Upload's Writer When It Has Been Idle Long Enough That Storage Could Abandon It Before the Next Call.
-    ///
-    /// A quiet source can leave an artifact without appends for longer than the file session timeout; without renewal
-    /// storage abandons the upload and the artifact can no longer close.
-    pub async fn keep_alive(&mut self) -> Result<()> {
-        if self.renewed.elapsed() < renewal_interval() {
+        if bytes.is_empty() {
             return Ok(());
         }
-        self.renewals += 1;
-        let request = UploadsResumeRequest {
-            upload: Some(self.upload.clone()),
-            request_id: format!("{}/renew/{}", self.writes, self.renewals),
-        };
-        let response = uploads::resume::handle(&self.context, request).await?;
-        self.upload = response.upload.ok_or_else(|| Error::Precondition("Renew Artifact: Return Its Live Upload".into()))?;
-        self.renewed = Instant::now();
+        self.file.write_all(bytes.to_vec()).await.map_err(native_error)?;
+        self.length += bytes.len() as u64;
+        self.context.artifacts.grown(&self.artifact.artifact_id, Some(self.length));
         Ok(())
     }
     /// Publishes Every Appended Byte and Adds the Final Complete Record.
-    /// Renews a Writer Left Quiet First, So a Close Queued Behind Others Still Finds Its Session.
     pub async fn close(mut self) -> Result<ArtifactMetadata> {
-        self.keep_alive().await?;
-        let request = UploadsPublishRequest {
-            upload: Some(self.upload),
-            length: self.length,
-            sha256: self.digest.finalize().to_vec(),
-            request_id: format!("{}/publish", self.writes),
-        };
-        let file = uploads::publish::handle(&self.context, request).await?;
-        let file = file.upload.ok_or_else(|| Error::Precondition("Close Artifact: Return Its Published File".into()))?;
-        complete(&self.context, self.request, self.artifact, file, &format!("{}/close", self.writes)).await
+        let file = self.file.finish().await.map_err(native_error)?;
+        complete(&self.context, self.request, self.artifact, file.into(), &format!("{}/close", self.writes)).await
     }
 }
 
@@ -171,7 +126,7 @@ pub async fn continue_artifact(context: &Context, scope: ArtifactScope, filename
         return Err(Error::Precondition("Continue Artifact: Restore Its Complete Record".into()));
     };
     let previous = request.file.take().ok_or_else(|| Error::Precondition("Continue Artifact: Restore Its Published File".into()))?;
-    let (upload, chunk_bytes) = start(context, &owner, content_type, &writes).await?;
+    let (upload, file) = produce(context, &owner, content_type).await?;
     let mut continued = GrowingArtifact {
         context: context.clone(),
         request,
@@ -182,12 +137,9 @@ pub async fn continue_artifact(context: &Context, scope: ArtifactScope, filename
             ..artifact
         },
         upload,
+        file,
         writes,
-        chunk_bytes,
-        digest: Sha256::new(),
         length: 0,
-        renewed: Instant::now(),
-        renewals: 0,
     };
     let copied = async {
         let mut reader = transfer::NativeReader::new(context, previous.clone(), None)?;
@@ -215,11 +167,7 @@ pub async fn continue_artifact(context: &Context, scope: ArtifactScope, filename
         Ok(_) => previous,
         Err(error) if super::names(context, &identifier, &continued.upload.id).await => return Err(error),
         Err(error) => {
-            let request = UploadsDeleteRequest {
-                upload: Some(continued.upload),
-                request_id: format!("{}/discard", continued.writes),
-            };
-            if let Err(cleanup) = uploads::delete::handle(context, request).await {
+            if let Err(cleanup) = continued.file.abort().await {
                 tracing::warn!(artifact = %identifier, error = %cleanup, "Continue Artifact: Remove Its Unrecorded Upload");
             }
             return Err(error);
@@ -315,19 +263,6 @@ pub(crate) async fn live(context: &Context, upload: &Upload) -> Result<Upload> {
     Ok(transfer::progress(file, progress, response.writer_generation, response.accepted_length, durable))
 }
 
-/// Whether Storage Refused an Artifact's Writer for Good Because It Expired, Was Fenced or Its Production Was Abandoned.
-///
-/// Harmos reports these as invalid input or a conflict with no distinct storage kind, so only the native failure's message
-/// names them.
-pub fn writer_lost(error: &Error) -> bool {
-    matches!(error, Error::Native { .. }) && LOST_WRITER.iter().any(|reason| error.to_string().contains(reason))
-}
-
-/// How Often an Idle Growing Artifact Renews Its Writer: a Third of the File Session Timeout the Host Composes Storage With.
-pub fn renewal_interval() -> Duration {
-    StoragePolicy::default().file_session_timeout / 3
-}
-
 /* === Private Functions === */
 
 async fn interrupted(context: &Context, stored: StoredArtifact) -> Result<()> {
@@ -366,7 +301,7 @@ async fn open(
     let owner = owner(context, &mut request)?;
     let _guard = context.administration.lock().await;
     crate::host::evidence::require_open(context, None, Some(&execution), "Open Artifact").await?;
-    let (upload, chunk_bytes) = start(context, &owner, content_type, &writes).await?;
+    let (upload, file) = produce(context, &owner, content_type).await?;
     let artifact = ArtifactMetadata {
         artifact_id: artifact_identifier(&owner, &request.request_id),
         upload_id: upload.id.clone(),
@@ -391,33 +326,34 @@ async fn open(
         request,
         artifact,
         upload,
+        file,
         writes,
-        chunk_bytes,
-        digest: Sha256::new(),
         length: 0,
-        renewed: Instant::now(),
-        renewals: 0,
     })
 }
 
-// Starts an Unpublished Upload in the Owner's Scope, Returning It and Its Chunk Size.
-async fn start(context: &Context, owner: &Identifier, content_type: &str, writes: &str) -> Result<(Upload, usize)> {
-    let created = uploads::create::derived(
-        context,
-        UploadsCreateRequest {
-            metadata: Some(FileMetadata {
-                id: String::new(),
-                scope: Some(owner.to_string()),
-                media_type: content_type.into(),
-                expected_length: None,
-                expected_sha256: None,
-            }),
-            request_id: format!("{writes}/create"),
-        },
-    )
-    .await?;
-    let upload = created.upload.ok_or_else(|| Error::Precondition("Open Artifact: Return Its Live Upload".into()))?;
-    Ok((upload, usize::try_from(created.chunk_bytes).unwrap_or(usize::MAX).max(1)))
+// Starts a Native Production in the Owner's Scope, Returning Its Upload as Readers Find It and Its Writer.
+async fn produce(context: &Context, owner: &Identifier, content_type: &str) -> Result<(Upload, StorageFile)> {
+    let id = Identifier::new(format!("growing-{}", Uuid::now_v7())).map_err(|source| Error::Invalid(format!("Open Artifact: {source}")))?;
+    let metadata = storage::FileMetadata {
+        id,
+        scope: Some(owner.clone()),
+        media_type: content_type.into(),
+        expected_length: None,
+        expected_sha256: None,
+    };
+    let store = context.host.store();
+    let file = store.storage()?.produce_file(metadata).await.map_err(native_error)?;
+    let session = file.session().ok_or_else(|| Error::Precondition("Open Artifact: Return Its Live Upload".into()))?;
+    let upload = Upload {
+        id: session.id.to_string(),
+        history: Some(session.history.clone().into()),
+        writer_generation: session.generation,
+        accepted_length: 0,
+        durable_length: 0,
+        state: UploadState::Producing as i32,
+    };
+    Ok((upload, file))
 }
 
 // Records the Complete Version That Supersedes the Growing One.
@@ -454,32 +390,13 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
     let attempt = format!("{}/settle/{}", request.request_id, Uuid::now_v7());
     let file = match live(context, &upload).await {
         Ok(current) if current.state == UploadState::Producing as i32 => {
-            let resumed = uploads::resume::handle(
-                context,
-                UploadsResumeRequest {
-                    upload: Some(current),
-                    request_id: format!("{attempt}/resume"),
-                },
-            )
-            .await?
-            .upload
-            .ok_or_else(|| Error::Precondition("Close Artifact: Claim Its Abandoned Writer".into()))?;
-            let length = resumed.accepted_length;
-            let sha256 =
-                crate::host::complete("Close Artifact", context.settings.watch_timeout, durable_digest(context, &resumed, length)).await?;
-            let published = UploadsPublishRequest {
-                upload: Some(resumed),
-                length,
-                sha256,
-                request_id: format!("{attempt}/publish"),
-            };
-            uploads::publish::handle(context, published)
-                .await?
-                .upload
-                .ok_or_else(|| Error::Precondition("Close Artifact: Return Its Published File".into()))?
+            // Claiming the Writer Fences Any Other, Then Every Byte Storage Accepted Is Published.
+            let store = context.host.store();
+            let mut file = store.storage()?.resume_file(&transfer::session(Some(current))?).await.map_err(native_error)?;
+            file.finish().await.map_err(native_error)?.into()
         }
         // Storage Gave Up on the Writer; the Artifact Still Closes, So It Never Blocks Export.
-        Ok(current) if current.state == UploadState::Abandoned as i32 => salvage(context, &request, &artifact, &attempt, &current).await?,
+        Ok(current) if current.state == UploadState::Abandoned as i32 => salvage(context, &request, &artifact, &current).await?,
         // Publication Finished but Its Final Record Was Lost.
         lookup => {
             let scope = artifact_scope(request.scope.as_ref().unwrap_or(&ArtifactScope::default()))?;
@@ -495,16 +412,9 @@ async fn abandoned(context: &Context, stored: StoredArtifact) -> Result<Artifact
     complete(context, request, artifact, file, &format!("{attempt}/close")).await
 }
 
-// Hashes the First `length` Durable Bytes of a Live Upload.
-async fn durable_digest(context: &Context, upload: &Upload, length: u64) -> Result<Vec<u8>> {
-    let mut digest = Sha256::new();
-    durable(context, upload, length, |data| digest.update(data)).await?;
-    Ok(digest.finalize().to_vec())
-}
-
 // Publishes What an Abandoned Upload Still Serves as a New File, Usually Nothing; a Gap Marks Where Its Bytes Stop.
 async fn salvage(
-    context: &Context, request: &ArtifactsCreateRequest, artifact: &ArtifactMetadata, attempt: &str, abandoned: &Upload,
+    context: &Context, request: &ArtifactsCreateRequest, artifact: &ArtifactMetadata, abandoned: &Upload,
 ) -> Result<FileReference> {
     let mut bytes = Vec::new();
     let read = durable(context, abandoned, abandoned.durable_length, |data| bytes.extend_from_slice(data));
@@ -513,46 +423,12 @@ async fn salvage(
         bytes.clear();
     }
     let scope = artifact_scope(request.scope.as_ref().unwrap_or(&ArtifactScope::default()))?;
-    let created = uploads::create::derived(
-        context,
-        UploadsCreateRequest {
-            metadata: Some(FileMetadata {
-                id: String::new(),
-                scope: Some(scope.to_string()),
-                media_type: request.content_type.clone(),
-                expected_length: None,
-                expected_sha256: None,
-            }),
-            request_id: format!("{attempt}/salvage"),
-        },
-    )
-    .await?;
-    let mut upload = created.upload.ok_or_else(|| Error::Precondition("Close Artifact: Return Its Salvage Upload".into()))?;
-    let chunk = usize::try_from(created.chunk_bytes).unwrap_or(usize::MAX).max(1);
-    let mut offset = 0;
-    for data in bytes.chunks(chunk) {
-        let request = UploadsAppendRequest {
-            upload: Some(upload),
-            offset,
-            data: data.to_vec(),
-            request_id: format!("{attempt}/salvage/{offset}"),
-        };
-        upload = uploads::append::handle(context, request)
-            .await?
-            .upload
-            .ok_or_else(|| Error::Precondition("Close Artifact: Return Its Salvage Upload".into()))?;
-        offset += data.len() as u64;
+    let (_, mut file) = produce(context, &scope, &request.content_type).await?;
+    let offset = bytes.len() as u64;
+    if !bytes.is_empty() {
+        file.write_all(bytes).await.map_err(native_error)?;
     }
-    let published = UploadsPublishRequest {
-        upload: Some(upload),
-        length: offset,
-        sha256: Sha256::digest(&bytes).to_vec(),
-        request_id: format!("{attempt}/salvage/publish"),
-    };
-    let file = uploads::publish::handle(context, published)
-        .await?
-        .upload
-        .ok_or_else(|| Error::Precondition("Close Artifact: Return Its Published File".into()))?;
+    let file = file.finish().await.map_err(native_error)?.into();
     if let Some(execution) = request.scope.as_ref().and_then(|scope| scope.execution_id.as_deref())
         && context.host.store().metadata(execution)?.state == ExecutionState::Open
     {
@@ -584,6 +460,11 @@ async fn gap(context: &Context, execution: &str, path: &str, offset: u64) -> Res
         )
         .await?;
     Ok(())
+}
+
+// A Native Storage Failure.
+fn native_error(source: storage::Error) -> Error {
+    Error::Storage(source.into())
 }
 
 // Feeds the First `length` Durable Bytes of an Upload to `sink`.
