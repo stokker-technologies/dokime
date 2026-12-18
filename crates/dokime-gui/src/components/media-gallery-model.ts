@@ -42,6 +42,7 @@ export type MediaGalleryArtifact = {
   media_type?: string | null;
   description?: string | null;
   size_bytes?: number | null;
+  created_at?: string | null;
   stream_state?: ArtifactLifecycle | null;
   group_id?: string | null;
   group_label?: string | null;

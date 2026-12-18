@@ -648,6 +648,23 @@ test("Media Cards and Tree Share Live Uploads", () => {
   assert.equal(tree.folders[0].files.find((file) => file.artifact_id === "image")?.fileName, name);
 });
 
+test("Media Gallery Shows the Newest Capture First", () => {
+  const capture = (name: string, created_at: string) => ({
+    artifact_id: name,
+    label: name,
+    path: `media/${name}`,
+    created_at,
+    href: "blob:x",
+  });
+  const artifacts = [capture("first.png", "2026-12-18T05:00:00Z"), capture("latest.png", "2026-12-18T06:00:00Z")];
+  const { container, unmount } = render(MediaGalleryView, { artifacts, emptyMessage: "" });
+  onTestFinished(unmount);
+  assert.deepEqual(
+    [...container.querySelectorAll("h3")].map((title) => title.textContent),
+    ["latest.png", "first.png"],
+  );
+});
+
 test("Artifact Tree Lists Media and Previews It on Click", async () => {
   const onPreview = vi.fn();
   const actions = { open: vi.fn(), download: vi.fn() };
