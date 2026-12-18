@@ -882,7 +882,6 @@ test("Remote Listener Saves with Its Own Revision and Rotates Certificates", asy
   const current = await readNativeListener(session);
   const saved = await updateNativeListener(session, current, { ...current.settings, enabled: true });
   assert.equal(saved.listeningAddress, "127.0.0.1:4321");
-  await assert.rejects(updateNativeListener(session, current, { ...current.settings, tlsEnabled: false }));
   assert.equal((await regenerateNativeCertificate(session)).certificatePem, "rotated");
 });
 

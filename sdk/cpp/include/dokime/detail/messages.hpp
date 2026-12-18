@@ -985,7 +985,6 @@ using ::dokime::host::v1::HostCardStatus;
 using ::dokime::host::v1::HostCardTone;
 using ::dokime::host::v1::ManualRefresh;
 using ::dokime::host::v1::OnDemandRefresh;
-using ::dokime::host::v1::RemoteListenerSettings;
 using ::dokime::host::v1::ReportDefaults;
 using ::dokime::host::v1::SettingsCard;
 using ::dokime::host::v1::SettingsCardRefreshPolicy;

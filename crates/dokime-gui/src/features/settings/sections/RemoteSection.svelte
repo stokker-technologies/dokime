@@ -4,18 +4,17 @@
   import type { ConnectedSession } from "@/app/native-session/session";
   import ErrorCard from "@/components/ErrorCard.svelte";
   import Button from "@/components/ui/Button.svelte";
-  import { regenerateNativeCertificate, updateNativeListener } from "@/lib/api/native-remote";
+  import Input from "@/components/ui/Input.svelte";
+  import Switch from "@/components/ui/Switch.svelte";
+  import { readNativeListener, regenerateNativeCertificate, updateNativeListener } from "@/lib/api/native-remote";
   import { commands } from "@/lib/desktop/commands";
   import { failureOf } from "@/lib/notification-details";
   import { toast } from "@/lib/notifications";
   import { isTauriDesktop } from "@/lib/surface-environment";
-  import { preferencesKey, preferencesQuery } from "../application-preferences";
-  import type { ScopedPreferencesSnapshot } from "@/lib/api/native-remote";
-  import ApplicationPreferences from "../ApplicationPreferences.svelte";
   import SettingsCard from "../SettingsCard.svelte";
   import SettingsRow from "../SettingsRow.svelte";
   import FirewallNotice from "./FirewallNotice.svelte";
-  import { commitListener, listenerRunning, type ListenerStatus } from "./remote-listener";
+  import { commitListener, listenerRunning, type ListenerChange, type ListenerStatus } from "./remote-listener";
 
   let {
     session,
@@ -32,22 +31,26 @@
   const canManage = $derived(
     isTauriDesktop() && session?.snapshot.connection.backend?.methods.includes("/dokime.host.v1.access.Listener/Get"),
   );
-  const queryKey = $derived(preferencesKey("backend", session?.identity.generation));
+  const queryKey = $derived(["settings", "remote", session?.identity.generation ?? "offline"] as const);
   const query = createQuery(
     () => ({
-      ...preferencesQuery("backend", session),
-      enabled: Boolean(canManage),
-      select: (snapshot: ScopedPreferencesSnapshot) => snapshot.listener,
+      queryKey,
+      queryFn: () => {
+        if (!session) throw new Error("Connect to a host to read its remote access settings.");
+        return readNativeListener(session.identity);
+      },
+      enabled: Boolean(canManage && session),
+      retry: false,
     }),
     () => queryClient,
   );
   let busy = $state(false);
-  let preferencesPending = $state(false);
-  const disabled = $derived(busy || preferencesPending);
+  let addressError = $state<string>();
+  const disabled = $derived(busy);
 
   function publish(updated: ListenerStatus, owner: ConnectedSession, key: readonly unknown[]) {
     assertCurrent(owner);
-    owner.queryClient.setQueryData<ScopedPreferencesSnapshot>(key, (snapshot) => snapshot && { ...snapshot, listener: updated });
+    owner.queryClient.setQueryData<ListenerStatus>(key, updated);
     return updated;
   }
 
@@ -76,7 +79,7 @@
     }
   }
 
-  async function restart() {
+  async function apply(change: ListenerChange) {
     const status = query.data;
     if (!status?.settings) {
       return;
@@ -84,11 +87,31 @@
     await run(async (owner, key) => {
       await commitListener({
         status,
-        change: {},
+        change,
         send: async (request) => publish(await updateNativeListener(owner.identity, status, request), owner, key),
         fail: (description, error) => fail("Remote Access Change Failed", description, error),
       });
     });
+  }
+
+  function applyAddress(value: string) {
+    const address = value.trim();
+    const port = Number(address.slice(address.lastIndexOf(":") + 1));
+    if (!/^.+:\d+$/.test(address) || port < 1 || port > 65535) {
+      addressError = "Enter a host and port from 1 to 65535.";
+      return;
+    }
+    addressError = undefined;
+    if (address !== query.data?.settings.address) {
+      void apply({ address });
+    }
+  }
+
+  function applyNames(value: string) {
+    const certificateNames = value.split(/[\s,]+/).filter(Boolean);
+    if (certificateNames.join(",") !== query.data?.settings.certificateNames.join(",")) {
+      void apply({ certificateNames });
+    }
   }
 
   async function regenerate() {
@@ -124,13 +147,6 @@
     </SettingsRow>
   </SettingsCard>
 {:else}
-  <ApplicationPreferences
-    {session}
-    {queryClient}
-    {advanced}
-    section="remote"
-    onPendingChange={(pending) => (preferencesPending = pending)}
-  />
   {#if query.isPending}
     <SettingsCard title="Remote Access">
       <SettingsRow label="Remote Settings">
@@ -157,11 +173,50 @@
         {queryClient}
       />
     {/if}
-    <SettingsCard title="Effective Listener State">
+    <SettingsCard title="Listener">
       {#snippet footer()}
-        <Button variant="outline" {disabled} onclick={restart}>Restart Listener</Button>
+        <Button variant="outline" {disabled} onclick={() => apply({})}>Restart Listener</Button>
       {/snippet}
-      <SettingsRow label="Status" description="Saved preferences take effect when the listener restarts." error={status.error}>
+      <SettingsRow label="Listener Enabled" description="Allow paired remote clients over TLS." for="remote-enabled">
+        <Switch
+          id="remote-enabled"
+          aria-label="Listener Enabled"
+          {disabled}
+          checked={status.settings.enabled}
+          onCheckedChange={(enabled) => apply({ enabled })}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Listener Address"
+        description="Host and port to bind, for example 0.0.0.0:8765."
+        for="remote-address"
+        error={addressError}
+      >
+        <Input
+          id="remote-address"
+          aria-label="Listener Address"
+          aria-invalid={Boolean(addressError)}
+          {disabled}
+          value={status.settings.address}
+          onchange={(event) => applyAddress(event.currentTarget.value)}
+        />
+      </SettingsRow>
+      {#if advanced}
+        <SettingsRow
+          label="Certificate Names"
+          description="DNS names or IP addresses separated by commas. Regenerate the certificate to apply."
+          for="remote-names"
+        >
+          <Input
+            id="remote-names"
+            aria-label="Certificate Names"
+            {disabled}
+            value={status.settings.certificateNames.join(", ")}
+            onchange={(event) => applyNames(event.currentTarget.value)}
+          />
+        </SettingsRow>
+      {/if}
+      <SettingsRow label="Status" error={status.error}>
         <span role="status">{listenerRunning(status) ? status.listeningAddress : "Stopped"}</span>
       </SettingsRow>
     </SettingsCard>

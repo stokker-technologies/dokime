@@ -33,7 +33,6 @@ use dokime_protocol::host::TelemetryPreferences;
 use dokime_protocol::host::ThemeMode;
 use dokime_protocol::host::WorkstationSettings;
 use dokime_protocol::model::Downsample;
-use harmos_protocol::model::ReadCut;
 use std::time::Duration;
 
 /* === Constants === */
@@ -55,8 +54,8 @@ pub(crate) const KEY: &str = "preferences";
 
 /* === Public Functions === */
 
-// Product Defaults Are Copied from the Old Application Preferences; Delete the Old Owner at Cutover.
-pub(crate) fn initial() -> SettingsGetResponse {
+/// The Declared Defaults, Composed Without Opening Storage, Credentials or Transports.
+pub fn initial() -> SettingsGetResponse {
     SettingsGetResponse {
         revision: Vec::new(),
         value: Some(ApplicationSettings {
@@ -76,7 +75,6 @@ pub(crate) fn initial() -> SettingsGetResponse {
                 request_timeout_ms: 30_000,
             }),
             telemetry: Some(TelemetryPreferences { interval_ms: 1000 }),
-            listener: None,
             sync: Some(SyncSettings {
                 plugin: String::new(),
                 interval_ms: 60_000,
@@ -88,11 +86,15 @@ pub(crate) fn initial() -> SettingsGetResponse {
 }
 
 /// Settings Live in `settings.toml` and Keep No History, So Every Read Returns the Current Value.
-pub(crate) async fn read(context: &Context, _at: Option<ReadCut>) -> Result<SettingsGetResponse> {
+pub(crate) fn read(context: &Context) -> Result<SettingsGetResponse> {
     let initial = initial().value.unwrap();
     let (saved, revision) = crate::host::settings::saved::read::<ApplicationSettings>(context, KEY)?;
     let mut value = if revision.is_empty() { initial.clone() } else { saved };
-    // Settings Saved Before Sync Existed Start With Its Defaults.
+    // A Section the Saved Table Lacks Takes Its Default.
+    value.appearance = value.appearance.or(initial.appearance);
+    value.report = value.report.or(initial.report);
+    value.client = value.client.or(initial.client);
+    value.telemetry = value.telemetry.or(initial.telemetry);
     value.sync = value.sync.or(initial.sync);
     value.workstation = value.workstation.or(initial.workstation);
     Ok(SettingsGetResponse {
@@ -104,7 +106,7 @@ pub(crate) async fn read(context: &Context, _at: Option<ReadCut>) -> Result<Sett
 
 /// Who Runs Executions Here and on Which Machine, as Display Names: the Saved Names, Else the Signed-In User and the Computer Name.
 pub async fn workstation(context: &Context) -> Result<(String, String)> {
-    let saved = read(context, None).await?.value.and_then(|value| value.workstation).unwrap_or_default();
+    let saved = read(context)?.value.and_then(|value| value.workstation).unwrap_or_default();
     let named = |name: String| Some(name.trim().to_owned()).filter(|name| !name.is_empty());
     let user = || ["USERNAME", "USER"].into_iter().find_map(|name| std::env::var(name).ok().and_then(named));
     let operator = named(saved.operator).or_else(user).unwrap_or_else(|| "Operator".into());
@@ -142,9 +144,6 @@ pub(crate) fn validate(settings: &ApplicationSettings) -> Result<()> {
         && (workstation.operator.chars().count() > 80 || workstation.machine.chars().count() > 80)
     {
         return Err(invalid("Keep the Operator and Machine Names Under 80 Characters"));
-    }
-    if settings.listener.is_some() {
-        return Err(invalid("Configure the Listener Through Access.Listener.Set"));
     }
     Ok(())
 }

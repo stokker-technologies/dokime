@@ -15,14 +15,14 @@
 
 /* === Imports === */
 
-use dokime_client_internal::{AccessListenerGetOptions, RemoteListenerSettings, SettingsGetOptions, SettingsSetOptions, host};
+use dokime_client_internal::{SettingsGetOptions, SettingsSetOptions, host};
 use dokime_protocol::host::SettingsSetRequest;
 
 use crate::connection::{ConnectionSession, host::Session};
 use crate::native_session::DesktopSessionControl;
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::State;
 
 /* === Constants === */
 
@@ -65,13 +65,11 @@ pub async fn desktop_settings_read(
         ..Default::default()
     };
     let snapshot = client.execute("Settings.Get", client.client().settings.get_with(options)).await.map_err(command_error)?;
-    let snapshot = with_listener(&client, snapshot).await?;
     Ok(tauri::ipc::Response::new(snapshot.encode_to_vec()))
 }
 
 pub async fn desktop_settings_update(
-    app: AppHandle, owner: State<'_, DesktopSessionControl>, connection: State<'_, ConnectionSession>, scope: SettingsScope,
-    update: Vec<u8>,
+    owner: State<'_, DesktopSessionControl>, connection: State<'_, ConnectionSession>, scope: SettingsScope, update: Vec<u8>,
 ) -> Result<tauri::ipc::Response, SettingsCommandError> {
     let client = client(&owner, &connection, scope).await?;
     if update.len() > crate::rpc::protocol::FRAME_BYTES as usize {
@@ -92,17 +90,9 @@ pub async fn desktop_settings_update(
     let proposed = update.value.as_ref().ok_or_else(|| SettingsCommandError::Validation {
         message: "Save Preferences: Supply Settings".into(),
     })?;
-    if proposed.listener != previous.listener {
-        return Err(SettingsCommandError::Validation {
-            message: "Save Preferences: Configure Remote Access Through Its Listener Resource".into(),
-        });
-    }
     let valid = match scope {
         SettingsScope::Local => {
-            proposed.report == previous.report
-                && proposed.telemetry == previous.telemetry
-                && proposed.listener == previous.listener
-                && proposed.sync == previous.sync
+            proposed.report == previous.report && proposed.telemetry == previous.telemetry && proposed.sync == previous.sync
         }
         SettingsScope::Backend => proposed.appearance == previous.appearance && proposed.client == previous.client,
     };
@@ -122,21 +112,11 @@ pub async fn desktop_settings_update(
         .execute("Settings.Set", client.client().settings.set_with(value, update.expected_revision, options))
         .await
         .map_err(command_error)?;
-    let saved = with_listener(
-        &client,
-        host::SettingsGetResponse {
-            value: saved.value,
-            revision: saved.revision,
-            resolved_at: None,
-        },
-    )
-    .await?;
-    if saved.value.as_ref().and_then(|settings| settings.listener.as_ref()).is_some_and(|listener| !listener.enabled)
-        && matches!(owner.status().ownership, crate::native_session::BackendOwnership::OwnedLocal)
-        && let Err(error) = super::firewall::remove(app).await
-    {
-        tracing::warn!(%error, "Firewall cleanup could not complete");
-    }
+    let saved = host::SettingsGetResponse {
+        value: saved.value,
+        revision: saved.revision,
+        resolved_at: None,
+    };
     if matches!(scope, SettingsScope::Local)
         && let Some(preferences) = saved.value.as_ref().and_then(|settings| settings.client)
     {
@@ -154,30 +134,6 @@ async fn client(
         return owner.local_client().await.map_err(|error| SettingsCommandError::Persistence { message: format!("{error:?}") });
     }
     connection.lease(&connection.status().generation).map(|lease| lease.client()).map_err(|_| SettingsCommandError::Disconnected)
-}
-
-// Access Owns Listener State; Application Preferences Only Project Its Current Value.
-async fn with_listener(
-    client: &Session, mut snapshot: host::SettingsGetResponse,
-) -> Result<host::SettingsGetResponse, SettingsCommandError> {
-    let options = AccessListenerGetOptions {
-        context: client.call_options().map_err(command_error)?,
-    };
-    let listener = client.execute("Access.Listener.Get", client.client().access.listener.get_with(options)).await.map_err(command_error)?;
-    let value = listener.value.ok_or_else(|| SettingsCommandError::Validation {
-        message: "Read Preferences: Host Omitted Its Listener Value".into(),
-    })?;
-    let settings = snapshot.value.as_mut().ok_or_else(|| SettingsCommandError::Validation {
-        message: "Read Preferences: Host Omitted Application Settings".into(),
-    })?;
-    settings.listener = Some(RemoteListenerSettings {
-        enabled: value.enabled,
-        address: value.endpoint,
-        certificate_names: value.certificate_names,
-        tls_enabled: true,
-        authentication_enabled: true,
-    });
-    Ok(snapshot)
 }
 
 fn command_error(error: crate::connection::host::Error) -> SettingsCommandError {

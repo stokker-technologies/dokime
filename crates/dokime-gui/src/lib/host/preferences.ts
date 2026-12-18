@@ -96,15 +96,7 @@ export async function savePreferences(scope: SettingsScope, update: PreferencesU
 function snapshot(bytes: ArrayBuffer): PreferencesSnapshot {
   const reply = fromBinary(SettingsGetResponseSchema, new Uint8Array(bytes));
   const settings = reply.value;
-  if (
-    !settings?.appearance ||
-    !settings.client ||
-    !settings.listener ||
-    !settings.report ||
-    !settings.telemetry ||
-    !settings.sync ||
-    !settings.workstation
-  )
+  if (!settings?.appearance || !settings.client || !settings.report || !settings.telemetry || !settings.sync || !settings.workstation)
     throw new Error("Read Preferences: Host Omitted a Settings Section; Reconnect and Retry");
   const themeMode = Object.entries(themeModes).find(([, value]) => value === settings.appearance?.themeMode)?.[0] as
     | ApplicationSettings["appearance"]["theme_mode"]
@@ -124,13 +116,6 @@ function snapshot(bytes: ArrayBuffer): PreferencesSnapshot {
       client: {
         connect_timeout_ms: safeNumber(settings.client.connectTimeoutMs, "Connect Timeout"),
         request_timeout_ms: safeNumber(settings.client.requestTimeoutMs, "Request Timeout"),
-      },
-      listener: {
-        address: settings.listener.address,
-        enabled: settings.listener.enabled,
-        tls_enabled: settings.listener.tlsEnabled,
-        authentication_enabled: settings.listener.authenticationEnabled,
-        certificate_names: settings.listener.certificateNames,
       },
       report: {
         plot_points: settings.report.plotPoints,
