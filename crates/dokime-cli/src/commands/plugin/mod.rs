@@ -28,6 +28,7 @@ mod secrets;
 /* === Imports === */
 
 // Standard Library Imports
+use std::pin::Pin;
 
 // Third Party Imports
 
@@ -102,22 +103,24 @@ impl Command {
 
 /* === Public Functions === */
 
-pub(crate) async fn run(command: Command, endpoint: Option<String>, settings: Settings) -> Result<()> {
+/// A Plain Function, Not an Async One: Its Frame, Which Holds Every Arm's Future Before It Moves to the Heap in Debug
+/// Builds, Is Gone Before the Selected Command Polls, So Windows' 1 MiB Main Stack Only Carries the Running Command.
+pub(crate) fn run(command: Command, endpoint: Option<String>, settings: Settings) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> {
     match command {
-        Command::New(args) => new::run(args, settings).await,
-        Command::Dev(args) => Box::pin(dev::run(args, settings)).await,
-        Command::Check(args) => check::run(args, endpoint, settings).await,
-        Command::Schema => {
+        Command::New(args) => Box::pin(new::run(args, settings)),
+        Command::Dev(args) => Box::pin(dev::run(args, settings)),
+        Command::Check(args) => Box::pin(check::run(args, endpoint, settings)),
+        Command::Schema => Box::pin(async {
             println!("{:#}", dokime_packaging::project::manifest_schema());
             Ok(())
-        }
-        Command::Remove(args) => remove::run(args, endpoint, settings).await,
-        Command::Secrets(args) => secrets::run(args, endpoint, settings).await,
-        Command::List(args) => list::run(args, endpoint, settings).await,
-        Command::Bundle(args) => bundle::run(args, endpoint, settings).await,
-        Command::Inspect(args) => inspect::run(args, endpoint, settings).await,
-        Command::Register(args) => register::run(args, endpoint, settings).await,
-        Command::Install(args) => install::run(args, endpoint, settings).await,
+        }),
+        Command::Remove(args) => Box::pin(remove::run(args, endpoint, settings)),
+        Command::Secrets(args) => Box::pin(secrets::run(args, endpoint, settings)),
+        Command::List(args) => Box::pin(list::run(args, endpoint, settings)),
+        Command::Bundle(args) => Box::pin(bundle::run(args, endpoint, settings)),
+        Command::Inspect(args) => Box::pin(inspect::run(args, endpoint, settings)),
+        Command::Register(args) => Box::pin(register::run(args, endpoint, settings)),
+        Command::Install(args) => Box::pin(install::run(args, endpoint, settings)),
     }
 }
 
