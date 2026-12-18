@@ -6,28 +6,27 @@
 #
 # ***
 
-"""Saved Evidence Archives Verified Against Their Manifests and Read Offline."""
+"""Saved Evidence Archives: One SQLite Catalog Beside Standard Arrow Files, Read Offline."""
 
 # === Imports === #
 
 # Standard Library Imports
 import json
-import re
+import sqlite3
+from contextlib import closing
 from collections.abc import Callable, Sequence
 from hashlib import sha256
 from importlib.util import find_spec
-from io import BytesIO
 from pathlib import Path, PurePosixPath
-from shutil import rmtree
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory
+from concurrent.futures import ThreadPoolExecutor
 from types import MappingProxyType
-from typing import IO, TYPE_CHECKING, Any, ClassVar, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast, overload
 from zipfile import BadZipFile, ZipFile
 
 # Third Party Imports
 # Local Imports
 from ._payloads import Model, Payload
-from ._transport import invalid
 from ._values import RecordRow, SampleRow
 
 # Type Checking Imports
@@ -38,10 +37,11 @@ if TYPE_CHECKING:
 
 # === Constants === #
 
-# A Cycle Archive Holds One Folder per Execution; an Execution Archive Holds Its One Execution at the Root.
-_EXECUTION = re.compile(r"(?:executions/[^/]+/)?data/execution\.json")
+# The Catalog at Every Archive's Root, and the Only Layout Version This Reader Opens.
+_CATALOG = "evidence.sqlite3"
+_FORMAT = 1
 
-# Members Hash in Chunks, So Verifying a Multi-Gigabyte Stream Never Loads It Whole.
+# Files Hash in Chunks, So Verifying a Multi-Gigabyte Stream Never Loads It Whole.
 _CHUNK_BYTES = 1 << 20
 
 # === Types === #
@@ -50,45 +50,72 @@ _CHUNK_BYTES = 1 << 20
 
 
 class Evidence:
-    """A Saved Cycle or Execution Archive, or the Folder It Was Extracted To, Verified Against Every Manifest When Opened."""
+    """A Saved Cycle or Execution Archive, or the Folder It Was Extracted To; Opening Checks Its Catalog, verify() Hashes Its Files."""
 
-    def __init__(self, executions: tuple["OfflineExecution", ...]) -> None:
+    def __init__(self, root: Path, folder: TemporaryDirectory[str] | None, executions: tuple["OfflineExecution", ...]) -> None:
+        self._root = root
+        self._folder = folder
         self.executions = executions
 
     @classmethod
     def open(cls, path: str | Path) -> "Evidence":
         root = Path(path).absolute()
+        if not root.is_dir():
+            # A Zip Is Extracted Once; Its Folder Lives as Long as the Evidence Read From It.
+            try:
+                with ZipFile(root) as archive:
+                    folder = TemporaryDirectory(prefix="dokime-evidence-", ignore_cleanup_errors=True)
+                    archive.extractall(folder.name)
+            except (BadZipFile, OSError) as error:
+                raise ValueError("Open Evidence: Select a Saved evidence.zip or the Folder It Was Extracted To") from error
+            # Every Execution Holds the Folder, So It Outlives Whichever of Them Is Still Read.
+            return cls._open(Path(folder.name), folder)
+        return cls._open(root, None)
+
+    @classmethod
+    def _open(cls, root: Path, folder: TemporaryDirectory[str] | None) -> "Evidence":
+        catalog = root / _CATALOG
+        if not catalog.is_file():
+            raise ValueError(f"Open Evidence: Select an Archive or Folder Holding {_CATALOG}")
         try:
-            members = _Members(root)
-        except BadZipFile as error:
-            raise ValueError("Open Evidence: Select a Saved evidence.zip or the Folder It Was Extracted To") from error
-        try:
-            names = members.names()
-            _verify(names, members.open)
-            prefixes = sorted(name.removesuffix("data/execution.json") for name in names if _EXECUTION.fullmatch(name))
-            executions = tuple(OfflineExecution(root, prefix, members.load(f"{prefix}data/execution.json")[0]) for prefix in prefixes)
+            with _connect(catalog) as connection:
+                (format,) = connection.execute("SELECT format FROM archive").fetchone()
+                if format != _FORMAT:
+                    raise ValueError(f"Select an Archive in Catalog Format {_FORMAT}, Not {format}")
+                _members(root, connection)
+                rows = connection.execute("SELECT id,source FROM executions ORDER BY ordinal").fetchall()
+                executions = tuple(OfflineExecution(root, folder, identifier, source, connection) for identifier, source in rows)
+        except sqlite3.Error as error:
+            raise ValueError(f"Open Evidence: Restore a Valid Catalog; {error}") from error
         except ValueError as error:
             raise ValueError(f"Open Evidence: {error}") from error
-        except (KeyError, TypeError) as error:
-            raise ValueError(f"Open Evidence: Select an Archive a Current Host Sealed; It Lacks {error}") from error
-        finally:
-            members.close()
-        return cls(executions)
+        return cls(root, folder, executions)
+
+    def verify(self) -> None:
+        """Hash Every File the Catalog Lists and Raise ValueError Unless Each Matches Its Size and SHA-256."""
+        try:
+            with _connect(self._root / _CATALOG) as connection:
+                _verify(self._root, connection)
+        except ValueError as error:
+            raise ValueError(f"Verify Evidence: {error}") from error
 
 
 class OfflineExecution:
     """One Saved Execution; Its Record Types and Streams Are the Schemas It Froze."""
 
-    def __init__(self, root: Path, prefix: str, execution: dict[str, Any]) -> None:
+    def __init__(
+        self, root: Path, folder: TemporaryDirectory[str] | None, identifier: str, source: str, connection: sqlite3.Connection
+    ) -> None:
         self._root = root
-        self._prefix = prefix
-        self.identifier: str = execution["identifier"]
+        self._folder = folder
+        self.identifier = identifier
         # Rows Belong to the Plugin That Ran the Execution, or to an Import, as the Host Serves Them.
-        run = (execution["origin"] or {}).get("plugin_run")
-        self._source: str = run["plugin"] if run is not None else "import"
-        schemas = execution["schemas"]
-        self._records: dict[str, int] = {row["record_type"]: row["schema_version"] for row in schemas["records"]}
-        self._streams: dict[str, int] = {row["stream"]: row["schema_version"] for row in schemas["streams"]}
+        self._source = source
+        schemas = connection.execute("SELECT kind,name,version FROM schemas WHERE execution=? ORDER BY rowid", (identifier,)).fetchall()
+        self._records: dict[str, int] = {name: version for kind, name, version in schemas if kind == "record"}
+        self._streams: dict[str, int] = {name: version for kind, name, version in schemas if kind == "stream"}
+        files = connection.execute("SELECT stream,path FROM files WHERE execution=? AND role='telemetry'", (identifier,)).fetchall()
+        self._files: dict[str, str] = dict(files)
         self.record_types = tuple(self._records)
         self.streams = tuple(self._streams)
 
@@ -112,15 +139,9 @@ class OfflineExecution:
             raise ModuleNotFoundError("Read Samples: Install dokime-sdk[polars]", name="polars")
         return OfflineSamples(self, stream, fields)
 
-    def _load(self, name: str) -> list[dict[str, Any]]:
-        members = _Members(self._root)
-        try:
-            # An Archive Writes No File for a Kind the Execution Never Recorded.
-            if self._prefix + name not in members.names():
-                return []
-            return members.load(self._prefix + name)
-        finally:
-            members.close()
+    def _query(self, sql: str, parameters: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+        with _connect(self._root / _CATALOG) as connection:
+            return connection.execute(sql, parameters).fetchall()
 
 
 class OfflineRecords[T: Payload]:
@@ -134,29 +155,25 @@ class OfflineRecords[T: Payload]:
     def read(self, *, limit: int = 0) -> list[RecordRow[T]]:
         if limit < 0:
             raise ValueError("Read Records: Supply a Nonnegative Limit")
-        rows = self._rows()
-        return rows[:limit] if limit else rows
+        return self._rows("ORDER BY position" + (f" LIMIT {int(limit)}" if limit else ""))
 
     def count(self) -> int:
-        return len(self._rows())
+        execution = self._execution
+        sql = "SELECT COUNT(*) FROM records WHERE execution=? AND record_type=?"
+        return int(execution._query(sql, (execution.identifier, self._name))[0][0])
 
     def last(self) -> T:
-        rows = self._rows()
+        rows = self._rows("ORDER BY position DESC LIMIT 1")
         if not rows:
             raise ValueError("Read Records: Select a Record Type This Execution Captured")
-        return rows[-1].value
+        return rows[0].value
 
-    def _rows(self) -> list[RecordRow[T]]:
+    def _rows(self, order: str) -> list[RecordRow[T]]:
         execution = self._execution
+        sql = f"SELECT position,source_ns,receipt_ns,value FROM records WHERE execution=? AND record_type=? {order}"
         rows: list[RecordRow[T]] = []
-        for entry in execution._load("data/records.json"):
-            if entry["kind"] != f"record:{self._name}":
-                continue
-            payload = entry["payload"]
-            # A Record Carries Its Source Time, or the Host Times It at Admission.
-            at = payload.get("source_at")
-            timestamp_ns = entry["source_ns"] if at is None else at["seconds"] * 1_000_000_000 + at["nanos"]
-            value = payload["payload"]
+        for position, source_ns, receipt_ns, text in execution._query(sql, (execution.identifier, self._name)):
+            value = json.loads(text)
             if self._row_type is not None:
                 try:
                     value = self._row_type.model_validate(value)
@@ -164,10 +181,10 @@ class OfflineRecords[T: Payload]:
                     raise ValueError(f"Read Records: Supply a row_type Matching the Frozen {self._name} Fields; {error}") from error
             rows.append(
                 RecordRow(
-                    f"{execution.identifier}:{entry['position']}",
-                    entry["position"],
-                    timestamp_ns,
-                    entry["receipt_ns"],
+                    f"{execution.identifier}:{position}",
+                    position,
+                    source_ns,
+                    receipt_ns,
                     self._name,
                     execution._records[self._name],
                     execution._source,
@@ -262,116 +279,57 @@ class OfflineSamples:
         return sorted(name for name in declared if not self._fields or name in self._fields)
 
     def _scan(self, query: "Callable[[polars.LazyFrame], polars.LazyFrame]") -> "polars.DataFrame | None":
-        """Run One Query Over the Stream's Arrow File; a Zipped File Is Copied to a Temporary Folder First."""
+        """Run One Query Over the Stream's Arrow File, Which the Catalog Names."""
         import polars
 
         execution = self._execution
-        member = f"{execution._prefix}telemetry/{self._stream.replace('.', '-')}.arrow"
-        members = _Members(execution._root)
-        directory = mkdtemp(prefix="dokime-evidence-")
-        try:
-            path = members.path(member, directory)
-            # A Declared Stream the Execution Never Sampled Has No File.
-            return None if path is None else query(polars.scan_ipc(path)).collect()
-        finally:
-            members.close()
-            rmtree(directory)
-
-
-class _Members:
-    """The Members of a Saved Archive: a Zip File or the Folder It Was Extracted To; close() Releases a Zip."""
-
-    def __init__(self, root: Path) -> None:
-        self._root = root
-        self._archive = None if root.is_dir() else ZipFile(root)
-
-    def names(self) -> list[str]:
-        if self._archive is not None:
-            return self._archive.namelist()
-        return sorted(path.relative_to(self._root).as_posix() for path in self._root.rglob("*") if path.is_file())
-
-    def open(self, name: str) -> IO[bytes]:
-        if self._archive is not None:
-            return self._archive.open(name)
-        return (self._root / name).open("rb")
-
-    def load(self, name: str) -> list[dict[str, Any]]:
-        return json.loads(_read(self.open(name)))
-
-    def path(self, name: str, directory: str) -> Path | None:
-        if self._archive is not None:
-            return Path(self._archive.extract(name, directory)) if name in self._archive.namelist() else None
-        path = self._root / name
-        return path if path.is_file() else None
-
-    def close(self) -> None:
-        if self._archive is not None:
-            self._archive.close()
+        # A Declared Stream the Execution Never Sampled Has No File.
+        member = execution._files.get(self._stream)
+        return None if member is None else query(polars.scan_ipc(execution._root / member)).collect()
 
 
 # === Public Functions === #
 
-
-def verify_archive(data: bytes) -> bytes:
-    """Verify a Downloaded Archive's Members Against Every Manifest."""
-    archive = None
-    try:
-        archive = ZipFile(BytesIO(data))
-        _verify(archive.namelist(), archive.open)
-    except (BadZipFile, KeyError, TypeError, ValueError) as source:
-        raise invalid("evidence.archive", f"Verify Evidence Archive: {source}") from source
-    finally:
-        if archive is not None:
-            archive.close()
-    return data
-
-
 # === Private Functions === #
 
 
-def _verify(names: Sequence[str], open_member: Callable[[str], IO[bytes]]) -> None:
-    """Verify Each Member Against Every Manifest That Lists It, Hashing Each Member Once and in Chunks."""
-    if len(names) != len(set(names)) or "manifest.json" not in names:
-        raise ValueError("Restore a Unique Archive Inventory and Root Manifest")
-    digests: dict[str, tuple[int, str]] = {}
-    for manifest_name in names:
-        if PurePosixPath(manifest_name).name != "manifest.json":
-            continue
-        prefix = manifest_name.removesuffix("manifest.json")
-        manifest = json.loads(_read(open_member(manifest_name)))
-        expected = {name for name in names if name.startswith(prefix) and name not in (prefix, manifest_name)}
-        listed: set[str] = set()
-        for entry in manifest["entries"]:
-            name = prefix + entry["path"]
-            if name not in expected or name in listed:
-                raise ValueError(f"Restore the Exact Member Inventory of {manifest_name}; It Lists {name}")
-            if name not in digests:
-                digests[name] = _digest(open_member(name))
-            if digests[name] != (entry["size"], entry["sha256"]):
-                raise ValueError(f"Restore {name} Matching Its Manifest Digest")
-            listed.add(name)
-        unlisted = sorted(expected - listed)
-        if unlisted:
-            raise ValueError(f"Restore Every Member of {manifest_name}; It Omits {unlisted[0]}")
+def _connect(path: Path) -> "closing[sqlite3.Connection]":
+    """Open the Catalog Read-Only; the Connection Closes When Its Block Ends."""
+    return closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True))
 
 
-def _digest(source: IO[bytes]) -> tuple[int, str]:
-    try:
+def _members(root: Path, connection: sqlite3.Connection) -> list[tuple[str, Path, int, bytes]]:
+    """Every File the Catalog Lists, Each Inside the Folder and Present, With Its Recorded Size and SHA-256."""
+    members = []
+    for member, size, expected in connection.execute("SELECT path,size,sha256 FROM files WHERE path IS NOT NULL"):
+        relative = PurePosixPath(member)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError(f"Restore a Catalog Naming Only Files Inside the Archive; It Lists {member}")
+        path = root.joinpath(*relative.parts)
+        if not path.is_file():
+            raise ValueError(f"Restore {member}, Which the Catalog Lists")
+        members.append((member, path, size, expected))
+    return members
+
+
+def _verify(root: Path, connection: sqlite3.Connection) -> None:
+    """Hash Every Listed File on Every Core, in Chunks, Against Its Recorded Size and SHA-256."""
+
+    def matches(path: Path, size: int, expected: bytes) -> bool:
         digest = sha256()
-        size = 0
-        while chunk := source.read(_CHUNK_BYTES):
-            digest.update(chunk)
-            size += len(chunk)
-        return size, digest.hexdigest()
-    finally:
-        source.close()
+        length = 0
+        with path.open("rb") as source:
+            while chunk := source.read(_CHUNK_BYTES):
+                digest.update(chunk)
+                length += len(chunk)
+        return (length, digest.digest()) == (size, expected)
 
-
-def _read(source: IO[bytes]) -> bytes:
-    try:
-        return source.read()
-    finally:
-        source.close()
+    members = _members(root, connection)
+    with ThreadPoolExecutor() as pool:
+        results = pool.map(lambda entry: matches(*entry[1:]), members)
+        for (member, *_), matched in zip(members, results, strict=True):
+            if not matched:
+                raise ValueError(f"Restore {member} Matching Its Catalog Digest")
 
 
 # === Entry Point === #

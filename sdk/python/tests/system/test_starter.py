@@ -32,7 +32,7 @@ from starter_project.plugin import ExamplePlugin
 from starter_project.plugin.suites.capture.confirmation import CONFIRMATION, ConfirmationTestTemplate
 
 # Local Imports
-from dokime_sdk import Client, PromptAnswer, PromptQuestion, ResultStatus
+from dokime_sdk import Client, Evidence, PromptAnswer, PromptQuestion, ResultStatus
 
 # Type Checking Imports
 
@@ -89,12 +89,10 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
         try:
             self.assertIn("report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/report.html", archive.namelist())
-            self.assertIn("executions/01 Confirmation/data/records.json", archive.namelist())
-            self.assertIn("executions/01 Confirmation/telemetry/starter_project-temperature.arrow", archive.namelist())
-            self.assertIn(
-                "record:starter_project.confirmation",
-                [row["kind"] for row in json.loads(archive.read("executions/01 Confirmation/data/records.json"))],
-            )
+            self.assertIn("evidence.sqlite3", archive.namelist())
+            self.assertIn("executions/01 Confirmation/telemetry/001 starter_project.temperature.arrow", archive.namelist())
+            (saved_execution,) = _reopen(evidence).executions
+            self.assertGreater(saved_execution.records("starter_project.confirmation").count(), 0)
             self.assertEqual(await cycle.report(), archive.read("report.html"))
             self.assertEqual(sha256(evidence).digest(), sha256(await cycle.evidence()).digest())
             self.assertIsNone(archive.testzip())
@@ -254,15 +252,12 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
         try:
             self.assertIsNone(archive.testzip())
             self.assertEqual(archive.namelist(), retained.namelist())
-            self.assertIn("manifest.json", archive.namelist())
             self.assertIn("report.html", archive.namelist())
             self.assertIn("executions/01 Confirmation/report.html", archive.namelist())
-            self.assertIn("executions/01 Confirmation/data/records.json", archive.namelist())
-            self.assertIn("executions/01 Confirmation/telemetry/created_starter-temperature.arrow", archive.namelist())
-            self.assertIn(
-                "record:created_starter.confirmation",
-                [row["kind"] for row in json.loads(archive.read("executions/01 Confirmation/data/records.json"))],
-            )
+            self.assertIn("evidence.sqlite3", archive.namelist())
+            self.assertIn("executions/01 Confirmation/telemetry/001 created_starter.temperature.arrow", archive.namelist())
+            (saved_execution,) = Evidence.open(saved).executions
+            self.assertGreater(saved_execution.records("created_starter.confirmation").count(), 0)
             self.assertEqual(archive.read("report.html"), await cycle.report())
             for name in archive.namelist():
                 self.assertEqual(archive.read(name), retained.read(name), name)
@@ -273,6 +268,15 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
 
 
 # === Public Functions === #
+
+
+def _reopen(evidence: bytes) -> Evidence:
+    """Open Downloaded Evidence Bytes as a Saved Archive."""
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "evidence.zip"
+        path.write_bytes(evidence)
+        return Evidence.open(path)
+
 
 # === Private Functions === #
 

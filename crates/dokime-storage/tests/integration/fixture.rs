@@ -120,6 +120,16 @@ pub fn samples(count: usize) -> Vec<Sample> {
         .collect()
 }
 
+/// An Archive's Catalog, Copied Out of the Archive and Opened; the Directory Lives as Long as the Connection Is Used.
+pub fn catalog(archive: &[u8]) -> dokime_storage::Result<(tempfile::TempDir, rusqlite::Connection)> {
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive))?;
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join(dokime_storage::archive::CATALOG);
+    std::io::copy(&mut zip.by_name(dokime_storage::archive::CATALOG)?, &mut std::fs::File::create(&path)?)?;
+    let connection = rusqlite::Connection::open(&path)?;
+    Ok((directory, connection))
+}
+
 /* === Private Functions === */
 
 /* === Tests === */
