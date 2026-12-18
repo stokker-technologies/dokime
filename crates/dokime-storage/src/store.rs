@@ -48,7 +48,7 @@ use uuid::Uuid;
 use crate::gate::{self, Pass, ReadGate};
 use crate::settings::Settings;
 use crate::telemetry::aggregates::SummaryReads;
-use crate::{Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
+use crate::{CycleRow, Error, Evidence, Execution, ExecutionSnapshot, ExecutionState, Result, StatisticsRead, storage_defaults};
 use crate::{StorageSettings, expressions, frozen, records, telemetry};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::execution_outcome;
@@ -492,6 +492,30 @@ impl Store {
         let connection = self.reader()?;
         let mut statement = connection.prepare("SELECT id FROM executions WHERE cycle=?1 ORDER BY rowid")?;
         Ok(statement.query_map([cycle], |row| row.get(0))?.collect::<result::Result<_, _>>()?)
+    }
+    /// The Cycle's Executions in Admission Order With Their Case Bindings, in One Indexed Read.
+    pub fn cycle_rows(&self, cycle: &str) -> Result<Vec<CycleRow>> {
+        let connection = self.reader()?;
+        let mut statement =
+            connection.prepare("SELECT state,payload,seal,case_id,archived FROM executions WHERE cycle=?1 ORDER BY rowid")?;
+        let rows = statement
+            .query_map([cycle], |row| Ok((row.get::<_, i32>(0)?, row.get::<_, Vec<u8>>(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?
+            .collect::<result::Result<Vec<_>, _>>()?;
+        rows.into_iter()
+            .map(|(state, payload, seal, case_id, archived)| {
+                Ok(CycleRow {
+                    snapshot: ExecutionSnapshot {
+                        execution: Execution::decode(payload.as_slice())?,
+                        state: ExecutionState::stored(state)?,
+                        evidence: Vec::new(),
+                        samples: Vec::new(),
+                        seal,
+                    },
+                    case_id,
+                    archived,
+                })
+            })
+            .collect()
     }
     /// Every Cycle That Holds an Execution.
     pub fn execution_cycles(&self) -> Result<Vec<String>> {

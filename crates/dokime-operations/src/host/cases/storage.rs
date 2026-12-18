@@ -16,12 +16,13 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashSet, num::NonZeroUsize, result};
+use std::collections::{HashMap, HashSet};
+use std::{num::NonZeroUsize, result};
 
 // Third Party Imports
 use arrow_array::{Array, BinaryArray, StringArray};
 use harmos_operations::storage::{
-    ColumnKind, ColumnSelection, ColumnSource, GetObject, GetObjectRequest, ListColumnRows, ListColumnRowsRequest,
+    ColumnKind, ColumnPredicate, ColumnSelection, ColumnSource, GetObject, GetObjectRequest, ListColumnRows, ListColumnRowsRequest,
 };
 use harmos_operations::storage::{CompoundOutcome, Mutate, MutateRequest, MutationId, MutationItem};
 use harmos_operations::storage::{Info, InfoRequest};
@@ -74,7 +75,7 @@ pub(crate) async fn register(
     if let Some(saved) = registration(context, request_id, plan).await? {
         return Ok(saved);
     }
-    if !cycle.is_empty() && execution_state::cycle(context, cycle).await?.sealed {
+    if !cycle.is_empty() && execution_state::sealed(context, cycle).await? {
         return Err(Error::Precondition("Register Selection: Select an Unsealed Cycle".into()));
     }
     let key = registration_key(request_id);
@@ -113,33 +114,92 @@ pub(crate) async fn register(
 }
 
 pub(crate) async fn read(context: &Context, identifier: &str, cycle: Option<&str>) -> Result<PlannedCase> {
-    let case = read_object::<Case>(context, identifier).await?.ok_or_else(|| {
+    let (owner, case) = find(context, identifier).await?.ok_or_else(|| {
         Error::NotFound(format!("Read Case {identifier}: Reload the Cycle and Register Its Template Before Running Again"))
     })?;
-    if cycle.is_some_and(|cycle| !case.cycle.is_empty() && case.cycle != cycle) {
+    if cycle.is_some_and(|cycle| !owner.is_empty() && owner != cycle) {
         return Err(Error::Invalid("Read Case: Select a Case Registered for This Cycle".into()));
     }
-    Ok(PlannedCase::decode(case.payload.as_slice())?)
+    Ok(case)
 }
 
-pub(crate) async fn list(context: &Context, cycle: &str) -> Result<Vec<PlannedCase>> {
-    let mut bound = HashSet::new();
-    let mut after = String::new();
-    loop {
-        let executions =
-            context.host.store().cycle_execution_page(cycle, &after, NonZeroUsize::new(context.settings.page_items).unwrap())?;
-        if executions.is_empty() {
-            break;
-        }
-        for execution in executions {
-            let (case, _, _) = context.host.store().execution_presentation(&execution)?;
-            bound.insert(case);
-            after = execution;
+/// A Stored Case and the Cycle It Was Registered For (Empty for a Root Case), or None Once It Is Gone.
+pub(crate) async fn find(context: &Context, identifier: &str) -> Result<Option<(String, PlannedCase)>> {
+    read_object::<Case>(context, identifier).await?.map(|case| Ok((case.cycle, PlannedCase::decode(case.payload.as_slice())?))).transpose()
+}
+
+/// The Cycle's Cases: Those Registered for It, Plus Root Cases Its Executions Bound (`bound` Case IDs).
+pub(crate) async fn list(context: &Context, cycle: &str, bound: &HashSet<String>) -> Result<Vec<PlannedCase>> {
+    let mut cases = Vec::new();
+    let mut found = HashSet::new();
+    if !cycle.is_empty() {
+        for (_, key, case) in scan(context, Some(cycle), true).await? {
+            found.insert(key);
+            cases.extend(case);
         }
     }
+    for key in bound.iter().filter(|key| !key.is_empty() && !found.contains(*key)) {
+        if let Some(case) = read_object::<Case>(context, key).await?
+            && (case.cycle.is_empty() || case.cycle == cycle)
+        {
+            cases.push(PlannedCase::decode(case.payload.as_slice())?);
+        }
+    }
+    cases.sort_by(|left, right| left.ordinal.cmp(&right.ordinal).then_with(|| left.case_id.cmp(&right.case_id)));
+    Ok(cases)
+}
+
+/// Every Stored Case's ID by the Cycle It Was Registered For, Read Without Decoding Plans.
+pub(crate) async fn keys(context: &Context) -> Result<HashMap<String, HashSet<String>>> {
+    let mut keys = HashMap::<_, HashSet<_>>::new();
+    for (cycle, key, _) in scan(context, None, false).await? {
+        keys.entry(cycle).or_default().insert(key);
+    }
+    Ok(keys)
+}
+
+pub(crate) async fn delete(context: &Context, cycle: &str, identifier: &str, request_id: &str) -> Result<Receipt> {
+    if context.host.store().cycle_rows(cycle)?.iter().any(|row| row.case_id == identifier) {
+        return Err(Error::Precondition("Delete Case: Only Unexecuted Cases Can Be Removed".into()));
+    }
+    if find(context, identifier).await?.is_none_or(|(owner, _)| owner != cycle) {
+        return Err(Error::NotFound("Delete Case: Select an Unexecuted Case in This Cycle".into()));
+    }
+    crate::host::storage::delete_scope(context, Scope::Case(identifier), "Delete Case", request_id).await
+}
+
+/* === Private Functions === */
+
+/// Store a Case Another Host Registered, Unless It Is Already Here.
+pub(crate) async fn adopt(context: &Context, cycle: &str, planned: &PlannedCase) -> Result<()> {
+    if read_object::<Case>(context, &planned.case_id).await?.is_some() {
+        return Ok(());
+    }
+    let case = Case {
+        key: planned.case_id.clone(),
+        scope: Scope::Case(&planned.case_id).identifier()?,
+        cycle: cycle.into(),
+        payload: planned.encode_to_vec(),
+    };
+    let request_id = format!("sync/case/{}", planned.case_id);
+    let request = MutateRequest {
+        mutation: Some(transfer::mutation(context, "Adopt Case", &request_id).await?),
+        items: vec![MutationItem::Create(value(context, &case)?)],
+    };
+    // A Concurrent Adoption of the Same Case Stored the Same Value.
+    context.storage::<Mutate>(request).await?;
+    Ok(())
+}
+
+/// Stored Cases as (Cycle, ID, Plan), Narrowed to `cycle` by the Cycle Column; Plans Decode Only When `plans` Is Set.
+async fn scan(context: &Context, cycle: Option<&str>, plans: bool) -> Result<Vec<(String, String, Option<PlannedCase>)>> {
     let schema = ObjectDefinition::of::<Case>()
         .schema()
         .map_err(|source| Error::Invalid(format!("List Cases: Restore Their Frozen Schema: {source}")))?;
+    let mut columns = vec!["payload.cycle".to_owned(), "payload.key".to_owned()];
+    if plans {
+        columns.push("payload.payload".into());
+    }
     let mut at = None;
     let mut token = String::new();
     let mut cases = Vec::new();
@@ -151,8 +211,13 @@ pub(crate) async fn list(context: &Context, cycle: &str) -> Result<Vec<PlannedCa
                         kind: ColumnKind::Objects,
                         schema: schema.clone(),
                     }),
-                    columns: vec!["payload.cycle".into(), "payload.payload".into()],
-                    predicate: None,
+                    columns: columns.clone(),
+                    predicate: cycle.map(|cycle| ColumnPredicate {
+                        column: "payload.cycle".into(),
+                        lower: None,
+                        upper: None,
+                        prefix: Some(cycle.into()),
+                    }),
                     time: None,
                     start: 0,
                     work: Some(ReadLimits {
@@ -176,81 +241,38 @@ pub(crate) async fn list(context: &Context, cycle: &str) -> Result<Vec<PlannedCa
             let batch = ArrowBatch::from_ipc(page.batch.data)
                 .map_err(|source| Error::Invalid(format!("List Cases: Restore Their Frozen Values: {source}")))?;
             let batch = batch.as_record_batch();
-            let cycles = batch
-                .column_by_name("payload.cycle")
-                .and_then(|column| column.as_any().downcast_ref::<StringArray>())
-                .ok_or_else(|| Error::Precondition("List Cases: Restore Their Cycle Column".into()))?;
-            let payloads = batch
-                .column_by_name("payload.payload")
-                .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
-                .ok_or_else(|| Error::Precondition("List Cases: Restore Their Frozen Payload Column".into()))?;
+            let text = |name: &str| {
+                batch
+                    .column_by_name(name)
+                    .and_then(|column| column.as_any().downcast_ref::<StringArray>())
+                    .ok_or_else(|| Error::Precondition(format!("List Cases: Restore Their {name} Column")))
+            };
+            let (cycles, keys) = (text("payload.cycle")?, text("payload.key")?);
+            let payloads = plans
+                .then(|| {
+                    batch
+                        .column_by_name("payload.payload")
+                        .and_then(|column| column.as_any().downcast_ref::<BinaryArray>())
+                        .ok_or_else(|| Error::Precondition("List Cases: Restore Their Frozen Payload Column".into()))
+                })
+                .transpose()?;
             for index in 0..cycles.len() {
-                if cycles.is_null(index) || payloads.is_null(index) {
+                if cycles.is_null(index) || keys.is_null(index) || payloads.is_some_and(|payloads| payloads.is_null(index)) {
                     return Err(Error::Precondition("List Cases: Restore Every Frozen Case Field".into()));
                 }
-                let case = PlannedCase::decode(payloads.value(index))?;
-                if cycles.value(index) == cycle || (cycles.value(index).is_empty() && bound.contains(&case.case_id)) {
-                    cases.push(case);
+                // The Prefix Also Matches Longer Cycle IDs; Keep Exact Matches Only.
+                if cycle.is_some_and(|cycle| cycles.value(index) != cycle) {
+                    continue;
                 }
+                let plan = payloads.map(|payloads| PlannedCase::decode(payloads.value(index))).transpose()?;
+                cases.push((cycles.value(index).to_owned(), keys.value(index).to_owned(), plan));
             }
         }
         token = response.next_page_token;
         if token.is_empty() {
-            break;
+            return Ok(cases);
         }
     }
-    cases.sort_by(|left, right| left.ordinal.cmp(&right.ordinal).then_with(|| left.case_id.cmp(&right.case_id)));
-    Ok(cases)
-}
-
-pub(crate) async fn delete(context: &Context, cycle: &str, identifier: &str, request_id: &str) -> Result<Receipt> {
-    let cases = list(context, cycle).await?;
-    if !cases.iter().any(|case| case.case_id == identifier) {
-        return Err(Error::NotFound("Delete Case: Select an Unexecuted Case in This Cycle".into()));
-    }
-    let mut after = String::new();
-    loop {
-        let page = context.host.store().cycle_execution_page(cycle, &after, NonZeroUsize::new(context.settings.page_items).unwrap())?;
-        if page.is_empty() {
-            break;
-        }
-        for execution in page {
-            let (case, _, _) = context.host.store().execution_presentation(&execution)?;
-            if case == identifier {
-                return Err(Error::Precondition("Delete Case: Only Unexecuted Cases Can Be Removed".into()));
-            }
-            after = execution;
-        }
-    }
-    crate::host::storage::delete_scope(context, Scope::Case(identifier), "Delete Case", request_id).await
-}
-
-/* === Private Functions === */
-
-/// The Cycle a Stored Case Belongs To, or None Once It Is Gone.
-pub(crate) async fn cycle_of(context: &Context, identifier: &str) -> Result<Option<String>> {
-    Ok(read_object::<Case>(context, identifier).await?.map(|case| case.cycle))
-}
-
-/// Store a Case Another Host Registered, Unless It Is Already Here.
-pub(crate) async fn adopt(context: &Context, cycle: &str, planned: &PlannedCase) -> Result<()> {
-    if read_object::<Case>(context, &planned.case_id).await?.is_some() {
-        return Ok(());
-    }
-    let case = Case {
-        key: planned.case_id.clone(),
-        scope: Scope::Case(&planned.case_id).identifier()?,
-        cycle: cycle.into(),
-        payload: planned.encode_to_vec(),
-    };
-    let request_id = format!("sync/case/{}", planned.case_id);
-    let request = MutateRequest {
-        mutation: Some(transfer::mutation(context, "Adopt Case", &request_id).await?),
-        items: vec![MutationItem::Create(value(context, &case)?)],
-    };
-    // A Concurrent Adoption of the Same Case Stored the Same Value.
-    context.storage::<Mutate>(request).await?;
-    Ok(())
 }
 
 async fn read_object<T: StoredObject>(context: &Context, key: &str) -> Result<Option<T>> {
