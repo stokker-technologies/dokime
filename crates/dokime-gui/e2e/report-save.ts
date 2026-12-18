@@ -131,7 +131,7 @@ export async function printReportSaveTimings() {
       const delivery =
         logs
           .split("\n")
-          .filter((line) => line.includes("Content Delivered") && line.includes("file=prepared-report/"))
+          .filter((line) => line.includes("Content Delivered") && line.includes("file=report/"))
           .at(-1) ?? "";
       const published =
         logs
@@ -156,7 +156,6 @@ export async function printReportSaveTimings() {
         label: save.label,
         total_ms: save.milliseconds,
         host_creation_ms: save.creationMs,
-        host_publication_ms: Number(save.events.findLast((event) => event.message === "Report Published")?.fields.publication_ms ?? 0),
         native_picker_ms: milliseconds(picker, "picker_ms"),
         transfer_ms: milliseconds(delivery, "request_ms") + milliseconds(delivery, "transfer_ms"),
         write_ms: milliseconds(delivery, "write_ms") + milliseconds(published, "write_publish_ms"),
@@ -166,14 +165,13 @@ export async function printReportSaveTimings() {
         transfer_ms: number;
         write_ms: number;
         remainder_ms: number;
-        host_publication_ms: number;
         native_picker_ms: number;
       };
       timing.remainder_ms = timing.total_ms - timing.host_creation_ms - timing.transfer_ms - timing.write_ms;
-      timing.observation_ms = timing.remainder_ms - timing.host_publication_ms - timing.native_picker_ms;
+      timing.observation_ms = timing.remainder_ms - timing.native_picker_ms;
       timing.native_admission_ms = calls.length ? calls.reduce((sum, call) => sum + call.admission_ms, 0) : null;
       timing.native_rpc_overhead_ms = calls.length
-        ? calls.reduce((sum, call) => sum + call.request_ms, 0) - timing.host_creation_ms - timing.host_publication_ms
+        ? calls.reduce((sum, call) => sum + call.request_ms, 0) - timing.host_creation_ms
         : null;
       process.stdout.write(`Report Save Timing: ${JSON.stringify(timing)}\n`);
       process.stdout.write(`Report Save Observation: ${JSON.stringify({ label: save.label, ...save.observation })}\n`);

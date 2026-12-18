@@ -243,15 +243,9 @@ try {
 
   // Each Native Owner Saves and Reopens the Same Verified Sealed Report.
   const subject = { execution: executionId };
-  const frozen = await call(a, "Reports", "Get", { subject });
+  const frozen = await call(a, "Reports", "Create", { subject, requestId: crypto.randomUUID() });
   const preview = await call(a, "Reports", "Create", { subject, requestId: crypto.randomUUID() });
   assert.equal(preview.file.sha256, frozen.file.sha256, "Create Returns the Report Its Seal Froze");
-  await call(a, "Reports", "Publish", {
-    subject,
-    name: preview.file.metadata.id,
-    expectedRevision: preview.file.sha256,
-    requestId: crypto.randomUUID(),
-  });
   const hashes = [],
     archives = [];
   for (const [name, gui] of [

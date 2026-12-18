@@ -26,7 +26,7 @@ use prost_types::Timestamp;
 // Local Imports
 use dokime_protocol::{
     host::{
-        ReportMetadata, ReportOrigin, ReportsGetResponse,
+        ReportMetadata, ReportOrigin, ReportsCreateResponse,
         evidence::{CapturedRecord, RecordsListResponse, SamplesListResponse, TelemetrySample},
         plots::{NullableNumber, PlotColumn, PlotFrame},
     },
@@ -48,7 +48,7 @@ enum Fixture {
     Records(Box<RecordsListResponse>),
     Samples(SamplesListResponse),
     Plot(PlotFrame),
-    Report(Box<ReportsGetResponse>),
+    Report(Box<ReportsCreateResponse>),
 }
 
 /* === Traits === */
@@ -71,7 +71,7 @@ impl Fixture {
             Self::Records(_) => RecordsListResponse::decode(bytes).map(|message| Self::Records(Box::new(message))),
             Self::Samples(_) => SamplesListResponse::decode(bytes).map(Self::Samples),
             Self::Plot(_) => PlotFrame::decode(bytes).map(Self::Plot),
-            Self::Report(_) => ReportsGetResponse::decode(bytes).map(|message| Self::Report(Box::new(message))),
+            Self::Report(_) => ReportsCreateResponse::decode(bytes).map(|message| Self::Report(Box::new(message))),
         };
         decoded.expect("Decode the Encoded Protocol Fixture")
     }
@@ -174,7 +174,7 @@ fn plot() -> Fixture {
 }
 
 fn report() -> Fixture {
-    Fixture::Report(Box::new(ReportsGetResponse {
+    Fixture::Report(Box::new(ReportsCreateResponse {
         report: Some(ReportMetadata {
             test_cycle_id: "00000000-0000-7000-8000-000000000002".into(),
             test_execution_id: Some("00000000-0000-7000-8000-000000000001".into()),

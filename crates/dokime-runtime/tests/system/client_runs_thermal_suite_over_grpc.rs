@@ -388,7 +388,6 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     ReportSubject {
                         kind: Some(report_subject::Kind::Execution(execution_id.clone())),
                     },
-                    String::new(),
                     ReportsCreateOptions {
                         request_id: Some("thermal-preview".into()),
                         ..Default::default()

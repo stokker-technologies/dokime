@@ -25,8 +25,9 @@ use prost::Message;
 // Local Imports
 use crate::{Error, Host, Result};
 use dokime_protocol::host::DocumentScope;
+use dokime_protocol::host::ReportsCreateResponse;
 use dokime_protocol::model::{Card, Document, EvidenceCard, Metadata, Section, Suites, card, origin};
-use dokime_storage::{ExecutionCut, Report, Store};
+use dokime_storage::{ExecutionCut, Store};
 
 /* === Constants === */
 
@@ -139,10 +140,10 @@ impl Host {
         Ok((document, cut))
     }
 
-    /// An Execution's Published Reports, Verified Against Their Seals.
-    pub async fn reports(&self, execution: &str) -> Result<Vec<Report>> {
-        let context = self.executions.context("Read Reports")?;
-        Ok(dokime_operations::host::reports::published::verified(&context, execution).await?)
+    /// A Sealed Execution's Frozen Report, Once Its Seal or First Reader Froze It.
+    pub async fn report(&self, execution: &str) -> Result<Option<ReportsCreateResponse>> {
+        let context = self.executions.context("Read Report")?;
+        Ok(dokime_operations::host::reports::create::frozen(&context, execution).await?)
     }
 }
 

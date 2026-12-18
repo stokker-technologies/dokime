@@ -167,8 +167,6 @@ pub use crate::wire::host::ReportState;
 pub use crate::wire::host::ReportStatus;
 pub use crate::wire::host::ReportSubject;
 pub use crate::wire::host::ReportsCreateResponse;
-pub use crate::wire::host::ReportsGetResponse;
-pub use crate::wire::host::ReportsPublishResponse;
 pub use crate::wire::host::RerunCaseNotice;
 pub use crate::wire::host::ResultStatus;
 pub use crate::wire::host::ResultSummary;

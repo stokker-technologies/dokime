@@ -281,15 +281,7 @@ from dokime_sdk._generated.proto.host.v1.record_schemas_pb2 import (
     RecordSchemasListRequest,
     RecordSchemasListResponse,
 )
-from dokime_sdk._generated.proto.host.v1.reports_pb2 import (
-    ReportsCreateRequest,
-    ReportsCreateResponse,
-    ReportsGetRequest,
-    ReportsGetResponse,
-    ReportsPublishRequest,
-    ReportsPublishResponse,
-    ReportSubject,
-)
+from dokime_sdk._generated.proto.host.v1.reports_pb2 import ReportsCreateRequest, ReportsCreateResponse, ReportSubject
 from dokime_sdk._generated.proto.host.v1.secrets_pb2 import (
     SecretImportChoice,
     SecretsDeleteRequest,
@@ -3230,42 +3222,16 @@ class ReportsResource:
     def __init__(self, channel: Channel) -> None:
         self._channel = channel
 
-    async def get(
-        self,
-        subject: ReportSubject,
-        name: str,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> ReportsGetResponse:
-        request = ReportsGetRequest(subject=subject, name=name, at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.Reports/Get",
-            request,
-            ReportsGetResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="reports.get",
-        )
-        return response
-
     async def create(
         self,
         subject: ReportSubject,
-        document_id: str,
         *,
         request_id: str | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> ReportsCreateResponse:
-        request = ReportsCreateRequest(
-            subject=subject, document_id=document_id, request_id=request_id if request_id is not None else str(uuid4())
-        )
+        request = ReportsCreateRequest(subject=subject, request_id=request_id if request_id is not None else str(uuid4()))
         response = await unary(
             self._channel,
             "/dokime.host.v1.Reports/Create",
@@ -3275,35 +3241,6 @@ class ReportsResource:
             timeout=timeout,
             credentials=credentials,
             action="reports.create",
-        )
-        return response
-
-    async def publish(
-        self,
-        name: str,
-        subject: ReportSubject,
-        expected_revision: bytes,
-        *,
-        request_id: str | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> ReportsPublishResponse:
-        request = ReportsPublishRequest(
-            name=name,
-            subject=subject,
-            expected_revision=expected_revision,
-            request_id=request_id if request_id is not None else str(uuid4()),
-        )
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.Reports/Publish",
-            request,
-            ReportsPublishResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="reports.publish",
         )
         return response
 

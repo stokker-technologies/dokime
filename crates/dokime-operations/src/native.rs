@@ -369,8 +369,6 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::record_schemas::get::Operation>, settings.read_timeout),
         (factory::<host::record_schemas::list::Operation>, settings.read_timeout),
         (factory::<host::reports::create::Operation>, settings.mutation_timeout),
-        (factory::<host::reports::get::Operation>, settings.read_timeout),
-        (factory::<host::reports::publish::Operation>, settings.mutation_timeout),
         (factory::<host::secrets::delete::Operation>, settings.mutation_timeout),
         (factory::<host::secrets::export::Operation>, settings.read_timeout),
         (factory::<host::secrets::get::Operation>, settings.read_timeout),

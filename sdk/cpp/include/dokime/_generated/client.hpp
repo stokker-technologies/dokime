@@ -429,15 +429,7 @@ struct SuitesListOptions {
   std::optional<::harmos::ReadCut> at;
   std::shared_ptr<grpc::ClientContext> context;
 };
-struct ReportsGetOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
 struct ReportsCreateOptions {
-  std::optional<std::string> request_id;
-  std::shared_ptr<grpc::ClientContext> context;
-};
-struct ReportsPublishOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
@@ -2504,48 +2496,16 @@ struct RecordSchemasResource {
 struct ReportsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit ReportsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::ReportsGetResponse get(const ::dokime::client::ReportSubject &subject, const std::string &name,
-                                           client::ReportsGetOptions options = {}) {
-    detail::packages::dokime::host::ReportsGetRequest request;
-    *request.mutable_subject() = subject;
-    request.set_name(name);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::ReportsGetResponse response;
-    const auto status = detail::packages::dokime::host::Reports::NewStub(channel)->Get(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("reports.get", status, *context);
-    }
-    return response;
-  }
-  ::dokime::client::ReportsCreateResponse create(const ::dokime::client::ReportSubject &subject, const std::string &document_id,
+  ::dokime::client::ReportsCreateResponse create(const ::dokime::client::ReportSubject &subject,
                                                  client::ReportsCreateOptions options = {}) {
     detail::packages::dokime::host::ReportsCreateRequest request;
     *request.mutable_subject() = subject;
-    request.set_document_id(document_id);
     request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
     auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
     detail::packages::dokime::host::ReportsCreateResponse response;
     const auto status = detail::packages::dokime::host::Reports::NewStub(channel)->Create(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("reports.create", status, *context);
-    }
-    return response;
-  }
-  ::dokime::client::ReportsPublishResponse publish(const std::string &name, const ::dokime::client::ReportSubject &subject,
-                                                   const std::string &expected_revision, client::ReportsPublishOptions options = {}) {
-    detail::packages::dokime::host::ReportsPublishRequest request;
-    request.set_name(name);
-    *request.mutable_subject() = subject;
-    request.set_expected_revision(expected_revision);
-    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::ReportsPublishResponse response;
-    const auto status = detail::packages::dokime::host::Reports::NewStub(channel)->Publish(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("reports.publish", status, *context);
     }
     return response;
   }

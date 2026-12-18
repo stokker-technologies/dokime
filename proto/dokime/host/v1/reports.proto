@@ -42,43 +42,20 @@ option csharp_namespace = "Dokime.Clients";
 
 // Owns the Reports resource on the host; callers are checked before handler admission.
 service Reports {
-  // Read the Reports resource; admission and policy are owned by the executor.
-  rpc Get(.dokime.host.v1.ReportsGetRequest) returns (.dokime.host.v1.ReportsGetResponse) {
-    option (harmos.model.v1.callers) = CLIENTS;
-  }
   // Create the Reports resource; admission and policy are owned by the executor.
   rpc Create(.dokime.host.v1.ReportsCreateRequest) returns (.dokime.host.v1.ReportsCreateResponse) {
-    option (harmos.model.v1.callers) = CLIENTS;
-  }
-  // Publish the Reports resource; admission and policy are owned by the executor.
-  rpc Publish(.dokime.host.v1.ReportsPublishRequest) returns (.dokime.host.v1.ReportsPublishResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
 }
 
 // === Requests and Responses === //
 
-// ReportsGetRequest for Reports.Get.
-message ReportsGetRequest {
-  .dokime.host.v1.ReportSubject subject = 1;
-  string name = 2;
-  optional .harmos.model.v1.ReadCut at = 90;
-}
-
-// ReportsGetResponse for Reports.Get.
-message ReportsGetResponse {
-  .dokime.host.v1.ReportMetadata report = 1;
-  .harmos.model.v1.FileReference file = 2;
-  .harmos.model.v1.ReadCut resolved_at = 90;
-}
-
 // ReportsCreateRequest for Reports.Create. The selected executions must be sealed.
-// An empty document ID on a sealed cycle returns its retained report.
+// A sealed execution's report is frozen once; a cycle's report is kept until one of its executions or the cycle changes.
 message ReportsCreateRequest {
   .dokime.host.v1.ReportSubject subject = 1;
-  string document_id = 2;
-  reserved 3;
-  reserved "at";
+  reserved 2, 3;
+  reserved "document_id", "at";
   string request_id = 4;
 }
 
@@ -88,21 +65,6 @@ message ReportsCreateResponse {
   .harmos.model.v1.FileReference file = 2;
   .harmos.model.v1.ReadCut resolved_at = 3;
   .harmos.model.v1.Receipt receipt = 4;
-}
-
-// ReportsPublishRequest for Reports.Publish.
-message ReportsPublishRequest {
-  string name = 1;
-  .dokime.host.v1.ReportSubject subject = 2;
-  bytes expected_revision = 3;
-  string request_id = 4;
-}
-
-// ReportsPublishResponse for Reports.Publish.
-message ReportsPublishResponse {
-  .dokime.host.v1.ReportMetadata report = 1;
-  bytes seal = 2;
-  .harmos.model.v1.Receipt receipt = 3;
 }
 
 // === Resources === //

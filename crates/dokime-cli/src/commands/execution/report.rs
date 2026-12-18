@@ -59,7 +59,7 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
         context: settings.context()?,
         request_id: Some(settings.request_id(None)?),
     };
-    let report = client.reports.create_with(subject, "", options).await?;
+    let report = client.reports.create_with(subject, options).await?;
     let reference = report.file.ok_or("Fetch Report: Missing File Reference")?;
     crate::commands::download::save(&client, &settings, reference, &args.out, "Fetch Report").await
 }

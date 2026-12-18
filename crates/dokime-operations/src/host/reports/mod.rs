@@ -13,9 +13,6 @@
 
 mod capture;
 pub mod create;
-pub mod get;
-pub mod publish;
-pub mod published;
 
 /* === Re-Exports === */
 
@@ -28,7 +25,6 @@ use prost::Message;
 
 // Local Imports
 use dokime_protocol::host::ReportsCreateResponse;
-use dokime_protocol::model::Document;
 
 /* === Constants === */
 
@@ -38,19 +34,18 @@ use dokime_protocol::model::Document;
 
 /* === Structs === */
 
+/// A Cycle's Current Report, the Digest of the Executions and Cycle It Captured, and the Report It Replaced.
 #[derive(Clone, PartialEq, Message)]
-pub(crate) struct PreparedReport {
-    #[prost(string, tag = "1")]
-    execution: String,
+pub(crate) struct CycleReport {
+    #[prost(bytes = "vec", tag = "1")]
+    digest: Vec<u8>,
 
     #[prost(message, optional, tag = "2")]
-    document: Option<Document>,
-
-    #[prost(bytes = "vec", tag = "3")]
-    execution_seal: Vec<u8>,
-
-    #[prost(message, optional, tag = "5")]
     response: Option<ReportsCreateResponse>,
+
+    /// Released When This Report Is Replaced, So a Download Started From It Still Finishes.
+    #[prost(message, optional, tag = "3")]
+    previous: Option<harmos_protocol::model::FileReference>,
 }
 
 /* === Enums === */

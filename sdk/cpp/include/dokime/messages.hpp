@@ -773,8 +773,6 @@ using ::dokime::detail::payloads::client::ReportFile;
 using ::dokime::detail::payloads::client::ReportMetadata;
 using ::dokime::detail::payloads::client::ReportOrigin;
 using ::dokime::detail::payloads::client::ReportsCreateResponse;
-using ::dokime::detail::payloads::client::ReportsGetResponse;
-using ::dokime::detail::payloads::client::ReportsPublishResponse;
 using ::dokime::detail::payloads::client::ReportSubject;
 using ::dokime::detail::payloads::client::SecretRequirement;
 using ::dokime::detail::payloads::client::SuitesGetResponse;

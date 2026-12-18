@@ -48,8 +48,6 @@ use dokime_client_internal::PromptsListResponse;
 use dokime_client_internal::RegisteredSelection;
 use dokime_client_internal::ReportSubject;
 use dokime_client_internal::ReportsCreateResponse;
-use dokime_client_internal::ReportsGetResponse;
-use dokime_client_internal::ReportsPublishResponse;
 use dokime_client_internal::SamplesListResponse;
 use dokime_client_internal::SelectionPlan;
 use dokime_client_internal::SnapshotsListResponse;
@@ -79,8 +77,6 @@ use dokime_protocol::host::FilesReadRequest;
 use dokime_protocol::host::PromptsListRequest;
 use dokime_protocol::host::ReportCapture;
 use dokime_protocol::host::ReportsCreateRequest;
-use dokime_protocol::host::ReportsGetRequest;
-use dokime_protocol::host::ReportsPublishRequest;
 use dokime_protocol::host::SuitesGetRequest;
 use dokime_protocol::host::SuitesListRequest;
 use dokime_protocol::host::backend::OverviewGetRequest;
@@ -534,7 +530,6 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
                     kind: Some(report_subject::Kind::Execution(execution.clone())),
                 }),
                 request_id: "desktop-prepare-report".into(),
-                ..Default::default()
             };
             let refused =
                 session.unary::<_, ReportsCreateResponse>("/dokime.host.v1.Reports/Create", report_request.clone()).await.unwrap_err();
@@ -769,43 +764,18 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
             assert_eq!(history.epoch, execution);
             assert_eq!(position.sequence, document_cut.position);
             let file = prepared.file.ok_or("Prepare Report: Missing File Reference")?;
-            let retained = file.clone();
-            let _: ReportsPublishResponse = session
+            // Every Later Create Returns the Same Frozen Report.
+            let repeated: ReportsCreateResponse = session
                 .unary(
-                    "/dokime.host.v1.Reports/Publish",
-                    ReportsPublishRequest {
-                        name: file.metadata.ok_or("Publish Report: Missing File Identity")?.id,
+                    "/dokime.host.v1.Reports/Create",
+                    ReportsCreateRequest {
                         subject: Some(subject),
-                        expected_revision: file.sha256,
-                        request_id: "desktop-publish-report".into(),
+                        request_id: "desktop-download-report".into(),
                     },
                 )
                 .await?;
-            let report: ReportsGetResponse = session
-                .unary(
-                    "/dokime.host.v1.Reports/Get",
-                    ReportsGetRequest {
-                        subject: Some(ReportSubject {
-                            kind: Some(report_subject::Kind::Execution(execution.clone())),
-                        }),
-                        ..Default::default()
-                    },
-                )
-                .await?;
-            let reference = report.file.ok_or("Read Report: Missing File Reference")?;
-            assert_eq!(reference, retained);
-            let repeated: ReportsGetResponse = session
-                .unary(
-                    "/dokime.host.v1.Reports/Get",
-                    ReportsGetRequest {
-                        subject: Some(ReportSubject {
-                            kind: Some(report_subject::Kind::Execution(execution.clone())),
-                        }),
-                        ..Default::default()
-                    },
-                )
-                .await?;
-            assert_eq!(repeated.file, Some(retained));
+            assert_eq!(repeated.file.as_ref(), Some(&file));
+            let reference = file;
             let selected: FilesGetResponse =
                 session.unary("/dokime.host.v1.Files/Get", FilesGetRequest { file: Some(reference.clone()), at: None }).await?;
             let mut bytes = Vec::new();

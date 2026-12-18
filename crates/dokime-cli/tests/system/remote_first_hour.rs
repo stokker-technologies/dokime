@@ -155,12 +155,9 @@ fn remote_first_hour_runs_rust_and_python() -> Result<(), Box<dyn Error>> {
                         // Read the Sealed Execution's Frozen Report and Compare Its Verified Transfer Bytes
                         let prepared = sdk
                             .reports
-                            .get(
-                                ReportSubject {
-                                    kind: Some(report_subject::Kind::Execution(execution.into())),
-                                },
-                                "",
-                            )
+                            .create(ReportSubject {
+                                kind: Some(report_subject::Kind::Execution(execution.into())),
+                            })
                             .await?;
                         let file = prepared.file.ok_or("Read Report: Missing File Reference")?;
                         let selected = sdk.files.get(file.clone()).await?;

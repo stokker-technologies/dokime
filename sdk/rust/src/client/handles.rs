@@ -840,7 +840,7 @@ impl Cycle {
                 request_id: Some(request_id.clone()),
                 context: self.client.context.clone(),
             };
-            let reply = self.client.resources.reports.create_with(subject, "", options).await?;
+            let reply = self.client.resources.reports.create_with(subject, options).await?;
             download(&self.client, reply.file.ok_or_else(|| invalid("Create Report", "Return the Retained Cycle Report"))?).await
         })
         .await
