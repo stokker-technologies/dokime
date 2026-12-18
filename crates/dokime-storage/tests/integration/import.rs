@@ -108,7 +108,7 @@ fn evidence(store: &Store) -> Result<Vec<Evidence>> {
 fn telemetry(archive: &[u8]) -> Result<Vec<u8>> {
     let mut zip = ZipArchive::new(Cursor::new(archive))?;
     let mut bytes = Vec::new();
-    zip.by_name("telemetry/readings.arrow")?.read_to_end(&mut bytes)?;
+    zip.by_name("telemetry/001 readings.arrow")?.read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -233,7 +233,7 @@ async fn damaged_archives_are_refused() -> Result<()> {
     let mut archive = Vec::new();
     source.write_execution_archive("execution", &mut archive, content()?)?;
 
-    // Rewrite the Archive With One Byte of the Native Member Flipped
+    // Rewrite the Archive With One Byte of the Catalog Flipped
     let mut zip = ZipArchive::new(Cursor::new(&archive))?;
     let mut damaged = ZipWriter::new(Cursor::new(Vec::new()));
     for index in 0..zip.len() {
@@ -241,7 +241,7 @@ async fn damaged_archives_are_refused() -> Result<()> {
         let name = entry.name()?.into_owned();
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes)?;
-        if name == "native/execution.binpb" {
+        if name == dokime_storage::archive::CATALOG {
             bytes[0] ^= 0x01;
         }
         damaged.start_file(name, SimpleFileOptions::default())?;
@@ -287,7 +287,7 @@ async fn interrupted_imports_are_discarded_and_import_again() -> Result<()> {
         let name = entry.name()?.into_owned();
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes)?;
-        if name == "telemetry/readings.arrow" {
+        if name == "telemetry/001 readings.arrow" {
             let last = bytes.len() - 1;
             bytes[last] ^= 0x01;
         }

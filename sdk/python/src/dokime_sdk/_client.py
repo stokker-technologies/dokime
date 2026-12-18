@@ -22,8 +22,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
-from os import PathLike
+from os import PathLike, replace
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import FrameType
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -43,7 +44,6 @@ from harmos.plugin import Endpoint
 # Local Imports
 import dokime_sdk._generated.client
 
-from ._archive import verify_archive
 from ._authoring import _Template
 from ._evidence import RecordsQuery, SamplesQuery
 from ._generated.host import HostRoot
@@ -808,8 +808,8 @@ class Cycle:
         folder = Path(directory)
         folder.mkdir(parents=True, exist_ok=True)
         report, evidence = folder / "report.html", folder / "evidence.zip"
-        report.write_bytes(await self.report())
-        evidence.write_bytes(await self.evidence())
+        _replace(report, await self.report())
+        _replace(evidence, await self.evidence())
         return report, evidence
 
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
@@ -1242,6 +1242,18 @@ def _identity(request_id: str | None) -> str:
     return request_id if request_id is not None else str(uuid4())
 
 
+def _replace(path: Path, data: bytes) -> None:
+    """Write a Sibling Temporary File, Then Rename It Over the Target, So a Failed Save Never Leaves a Partial File."""
+    with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as staged:
+        try:
+            staged.write(data)
+            staged.close()
+            replace(staged.name, path)
+        except BaseException:
+            Path(staged.name).unlink(missing_ok=True)
+            raise
+
+
 async def _archive(client: Client, subject: EvidenceSubject) -> bytes:
     async def attempt() -> bytes:
         reply = await call("evidence.archive", client._transport.evidence.archive(subject))
@@ -1249,7 +1261,7 @@ async def _archive(client: Client, subject: EvidenceSubject) -> bytes:
             raise invalid("evidence.archive", "The Host Returned No Retained Archive")
         return await download(client._transport, reply.file)
 
-    return verify_archive(await settle("evidence.archive", attempt, client._reconnect_timeout))
+    return await settle("evidence.archive", attempt, client._reconnect_timeout)
 
 
 # === Entry Point === #

@@ -284,7 +284,7 @@ class CreatedProjectStory(unittest.IsolatedAsyncioTestCase):
         archive = ZipFile(saved)
         try:
             self.assertIsNone(archive.testzip())
-            self.assertIn("manifest.json", archive.namelist())
+            self.assertIn("evidence.sqlite3", archive.namelist())
         finally:
             archive.close()
 

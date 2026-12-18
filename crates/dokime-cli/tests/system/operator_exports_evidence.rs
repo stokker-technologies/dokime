@@ -127,7 +127,7 @@ fn operator_exports_evidence() -> Result<(), Box<dyn Error>> {
                 super::run(&["--endpoint", &endpoint, "execution", "export", execution, "--out", exported.to_str().unwrap()]).await?;
             assert_eq!(path.trim(), exported.to_str().unwrap());
             let archive = fs::read(&exported)?;
-            assert!(members(&archive, &["manifest.json", "data/execution.json", "report.html"]));
+            assert!(members(&archive, &["evidence.sqlite3", "report.html"]));
             let repeated = super::command()
                 .args(["--endpoint", &endpoint, "execution", "export", execution, "--out", exported.to_str().unwrap()])
                 .output()
@@ -141,7 +141,7 @@ fn operator_exports_evidence() -> Result<(), Box<dyn Error>> {
             let label = executions["executions"][0]["admitted_template"]["label"].as_str().ok_or("Export Cycle: Missing Template Label")?;
             let member = format!("executions/01 {label}/report.html");
             let retained = fs::read(&exported)?;
-            assert!(members(&retained, &[member.as_str(), "manifest.json", "report.html", "data/cycle.json"]));
+            assert!(members(&retained, &[member.as_str(), "evidence.sqlite3", "report.html"]));
             let second = directory.path().join("cycle-again.zip");
             super::run(&["--endpoint", &endpoint, "cycle", "export", cycle_id, "--out", second.to_str().unwrap()]).await?;
             assert_eq!(fs::read(second)?, retained);
