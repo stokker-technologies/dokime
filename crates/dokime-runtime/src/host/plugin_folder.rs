@@ -56,6 +56,9 @@ const SCAN: Duration = Duration::from_secs(2);
 
 /* === Type Aliases === */
 
+/// A Bundle's Identity and Digest, and Its Bytes When They Were Read Now.
+type ReadBundle = (String, Vec<u8>, Option<Vec<u8>>);
+
 /* === Structs === */
 
 /// One Entry's State in `settings.toml`; Bundle Contents Stay in the Plugins Folder.
@@ -86,6 +89,8 @@ struct Wanted {
     path: PathBuf,
     digest: Vec<u8>,
     origin: &'static str,
+    /// The Bundle's Bytes When This Scan Read Them, So an Install Reads the File Only Once.
+    bytes: Option<Vec<u8>>,
 }
 
 /// What One Watcher Remembers Between Scans.
@@ -180,7 +185,7 @@ impl Host {
         let context = self.plugin_context("Scan the Plugins Folder")?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
         let mut saved = self.saved_plugins()?;
-        let wanted = self.wanted_plugins(folders, &mut saved)?;
+        let mut wanted = self.wanted_plugins(folders, &mut saved)?;
         let entries: BTreeMap<String, PluginEntry> = context
             .operations
             .call_protobuf::<List>(PluginsListRequest { at: None })
@@ -189,8 +194,9 @@ impl Host {
             .into_iter()
             .map(|entry| (entry.name.clone(), entry))
             .collect();
-        let mut installed = Vec::new();
-        for (name, wanted) in &wanted {
+        // Bundles Install Together: Each Is Read, Verified and Unpacked Beside the Others.
+        let mut installing = tokio::task::JoinSet::new();
+        for (name, wanted) in &mut wanted {
             let current = entries.get(name);
             let replaced = match current.and_then(|entry| entry.placement.as_ref()?.kind.as_ref()) {
                 None => false,
@@ -201,27 +207,32 @@ impl Host {
                     continue;
                 }
             };
-            if replaced {
-                // A Bundle Swapped in the Folder Restarts Its Entry Under the Same Name.
-                if let Err(error) = self.remove_plugin(name).await {
-                    self.report_plugin_admission_failure(&wanted.path, error);
-                    continue;
+            let host = self.clone();
+            let (name, path, origin, bytes) = (name.clone(), wanted.path.clone(), wanted.origin, wanted.bytes.take());
+            let entry = saved.get(&name).cloned().unwrap_or_default();
+            installing.spawn(async move {
+                let installed = async {
+                    // A Bundle Swapped in the Folder Restarts Its Entry Under the Same Name.
+                    if replaced {
+                        host.remove_plugin(&name).await?;
+                    }
+                    let bytes = match bytes {
+                        Some(bytes) => bytes,
+                        None => tokio::fs::read(&path).await?,
+                    };
+                    host.install_plugin(&name, InstallSource::Bundle(bytes), &entry, origin).await
                 }
-            }
-            let entry = saved.get(name).cloned().unwrap_or_default();
-            let source = match fs::read(&wanted.path) {
-                Ok(bytes) => InstallSource::Bundle(bytes),
-                Err(error) => {
-                    self.report_plugin_admission_failure(&wanted.path, error);
-                    continue;
+                .await;
+                match installed {
+                    Ok(()) => entry.enabled.then_some((name, path)),
+                    Err(error) => {
+                        host.report_plugin_admission_failure(&path, error);
+                        None
+                    }
                 }
-            };
-            match self.install_plugin(name, source, &entry, wanted.origin).await {
-                Ok(()) if entry.enabled => installed.push((name.clone(), wanted.path.clone())),
-                Ok(()) => {}
-                Err(error) => self.report_plugin_admission_failure(&wanted.path, error),
-            }
+            });
         }
+        let installed = installing.join_all().await.into_iter().flatten().collect::<Vec<_>>();
         // Remote Entries Have No File; They Return at Start From Their Saved Address.
         if starting {
             for (name, entry) in &saved {
@@ -282,16 +293,24 @@ impl Host {
             Err(error) => self.report_plugin_admission_failure(Path::new(installation::PLUGINS), error),
         }
         sources.push((self.plugins_folder(), ""));
+        let listed: Vec<(&'static str, Vec<PathBuf>)> = sources
+            .into_iter()
+            .map(|(directory, origin)| {
+                let paths = bundles(&directory).unwrap_or_else(|error| {
+                    self.report_plugin_admission_failure(&directory, error);
+                    Vec::new()
+                });
+                (origin, paths)
+            })
+            .collect();
+        let mut read = self.read_bundles(folders, listed.iter().flat_map(|(_, paths)| paths));
         let mut wanted = BTreeMap::new();
         let mut seen = std::collections::HashSet::new();
-        for (directory, origin) in sources {
+        for (origin, paths) in listed {
             let mut named = BTreeMap::new();
-            for path in bundles(&directory).unwrap_or_else(|error| {
-                self.report_plugin_admission_failure(&directory, error);
-                Vec::new()
-            }) {
+            for path in paths {
                 seen.insert(path.clone());
-                let Some((identity, digest)) = self.read_bundle(folders, &path) else { continue };
+                let Some((identity, digest, bytes)) = read.remove(&path) else { continue };
                 let file = path.file_name().and_then(|file| file.to_str()).unwrap_or_default();
                 // A Client May Name an Entry Itself; Only Names Earlier Releases Generated Move to the Identifier.
                 let claim = claimed.get(file).filter(|_| origin.is_empty());
@@ -312,7 +331,7 @@ impl Host {
                     self.report_plugin_admission_failure(&path, format!("Another Bundle Here Also Installs {identity}; Keep One"));
                     continue;
                 }
-                wanted.insert(name, Wanted { path, digest, origin });
+                wanted.insert(name, Wanted { path, digest, origin, bytes });
             }
         }
         folders.files.retain(|path, _| seen.contains(path));
@@ -322,31 +341,57 @@ impl Host {
         Ok(wanted)
     }
 
-    /// The Bundle's Identity and Digest, Read Again Only When the File Changed.
-    fn read_bundle(&self, folders: &mut Folders, path: &Path) -> Option<(String, Vec<u8>)> {
-        let metadata = match fs::metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) => {
-                self.report_plugin_admission_failure(path, error);
-                return None;
+    /// Each Bundle's Identity and Digest, With Its Bytes When It Was Read Now; a File Is Read Again Only When It Changed.
+    ///
+    /// Changed files are read and verified in parallel, each once.
+    fn read_bundles<'a>(&self, folders: &mut Folders, paths: impl Iterator<Item = &'a PathBuf>) -> HashMap<PathBuf, ReadBundle> {
+        let mut known = HashMap::new();
+        let mut changed = Vec::new();
+        for path in paths {
+            let metadata = match fs::metadata(path) {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    self.report_plugin_admission_failure(path, error);
+                    continue;
+                }
+            };
+            let (length, modified) = (metadata.len(), metadata.modified().ok());
+            match folders.files.get(path) {
+                Some(scanned) if scanned.length == length && scanned.modified == modified => {
+                    if let Ok((identity, digest)) = &scanned.read {
+                        known.insert(path.clone(), (identity.clone(), digest.clone(), None));
+                    }
+                }
+                _ => changed.push((path.clone(), length, modified)),
             }
-        };
-        let (length, modified) = (metadata.len(), metadata.modified().ok());
-        if let Some(scanned) = folders.files.get(path)
-            && scanned.length == length
-            && scanned.modified == modified
-        {
-            return scanned.read.clone().ok();
         }
-        let read = fs::read(path).map_err(|error| error.to_string()).and_then(|bytes| {
-            let identity = bundle::read(&bytes).map_err(|error| error.to_string())?.manifest().identity.name.clone();
-            Ok((identity, Sha256::digest(&bytes).to_vec()))
+        let loaded = std::thread::scope(|scope| {
+            let reads = changed
+                .iter()
+                .map(|(path, ..)| {
+                    scope.spawn(move || {
+                        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+                        let identity = bundle::read(&bytes).map_err(|error| error.to_string())?.manifest().identity.name.clone();
+                        Ok::<_, String>((identity, Sha256::digest(&bytes).to_vec(), bytes))
+                    })
+                })
+                .collect::<Vec<_>>();
+            reads
+                .into_iter()
+                .map(|read| read.join().unwrap_or_else(|_| Err("Read Plugin Bundle: The Reader Panicked".into())))
+                .collect::<Vec<_>>()
         });
-        if let Err(error) = &read {
-            self.report_plugin_admission_failure(path, error);
+        for ((path, length, modified), loaded) in changed.into_iter().zip(loaded) {
+            let read = loaded.as_ref().map(|(identity, digest, _)| (identity.clone(), digest.clone())).map_err(Clone::clone);
+            folders.files.insert(path.clone(), Scanned { length, modified, read });
+            match loaded {
+                Ok((identity, digest, bytes)) => {
+                    known.insert(path, (identity, digest, Some(bytes)));
+                }
+                Err(error) => self.report_plugin_admission_failure(&path, error),
+            }
         }
-        folders.files.insert(path.to_owned(), Scanned { length, modified, read: read.clone() });
-        read.ok()
+        known
     }
 
     /// Install or Upgrade the Bundle Staged in the Plugins Folder, Under the Plugin Identifier It Declares.
@@ -355,7 +400,8 @@ impl Host {
     /// running bundle stops first; when the new one fails to become ready, the bundle the folders held before returns.
     /// The caller holds [`Context::plugin_folder`].
     pub(crate) async fn install_bundle(&self, staged: &Path, name: &str, enabled: bool) -> Result<PluginEntry> {
-        let identity = match bundle::open(staged) {
+        let bytes = fs::read(staged)?;
+        let identity = match bundle::read(&bytes) {
             Ok(opened) => opened.manifest().identity.name.clone(),
             Err(error) => {
                 remove(staged)?;
@@ -391,7 +437,7 @@ impl Host {
             enabled,
             settings: saved.get(&identity).and_then(|entry| entry.settings.clone()),
         };
-        let installed = self.run_bundle(&identity, &path, &wanted, "").await;
+        let installed = self.run_bundle(&identity, bytes, &wanted, "").await;
         if let Err(error) = installed {
             let restored = async {
                 remove(&path)?;
@@ -402,7 +448,11 @@ impl Host {
                 match self.wanted_plugins(&mut Folders::default(), &mut saved)?.remove(&identity) {
                     Some(previous) => {
                         let choices = saved.get(&identity).cloned().unwrap_or_default();
-                        self.run_bundle(&identity, &previous.path, &choices, previous.origin).await.map(drop)
+                        let bytes = match previous.bytes {
+                            Some(bytes) => bytes,
+                            None => fs::read(&previous.path)?,
+                        };
+                        self.run_bundle(&identity, bytes, &choices, previous.origin).await.map(drop)
                     }
                     None => self.remove_entry(&identity).await,
                 }
@@ -420,10 +470,9 @@ impl Host {
     }
 
     /// Replace Whatever Runs Under `name` With This Bundle, Then Wait Until an Enabled Entry Is Ready.
-    async fn run_bundle(&self, name: &str, path: &Path, saved: &Saved, origin: &str) -> Result<PluginEntry> {
+    async fn run_bundle(&self, name: &str, bytes: Vec<u8>, saved: &Saved, origin: &str) -> Result<PluginEntry> {
         self.remove_entry(name).await?;
-        let source = InstallSource::Bundle(fs::read(path)?);
-        self.install_plugin(name, source, saved, origin).await?;
+        self.install_plugin(name, InstallSource::Bundle(bytes), saved, origin).await?;
         if saved.enabled {
             self.await_plugin_ready(name).await?;
         }
