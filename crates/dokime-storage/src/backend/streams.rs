@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 // Third Party Imports
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
 // Local Imports
@@ -101,10 +102,14 @@ impl Files {
     /// Make Every Appended Batch Durable and Record Each File's New Committed End and Closed Chunks' Preview Pyramids,
     /// Built Meanwhile, in the Open Transaction.
     pub(super) fn sync(&mut self, connection: &Connection) -> Result<()> {
+        // Each File Syncs on Its Own Core; Only Recording the Ends Needs the Connection.
+        let touched = &self.touched;
+        self.open
+            .par_iter_mut()
+            .filter(|(file, _)| touched.contains_key(file))
+            .try_for_each(|(_, writer)| writer.sync().map_err(product))?;
         for file in self.touched.keys() {
-            let writer = self.open.get_mut(file).expect("touched stream files stay open");
-            writer.sync().map_err(product)?;
-            let checkpoint = writer.checkpoint();
+            let checkpoint = self.open[file].checkpoint();
             connection
                 .execute(
                     "UPDATE storage_stream_files SET end=?2,hash=?3 WHERE id=?1",
