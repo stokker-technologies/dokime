@@ -814,10 +814,7 @@ fn bench_execution_prompts_evidence_and_report() -> Result<(), Box<dyn Error>> {
             let exported = testing::save_verified(
                 active.clone(),
                 connected.generation,
-                testing::ArtifactSource::ExecutionReport {
-                    execution_id: execution,
-                    name: String::new(),
-                },
+                testing::ArtifactSource::ExecutionReport { execution_id: execution },
                 "native-export.html".into(),
                 async { Ok(Some((destination.clone(), false))) },
             )

@@ -63,19 +63,6 @@ fn main() {
     }
     embed_organization(&manifest);
     tauri_build::build();
-
-    // Tauri embeds its manifest in binaries only. Library test executables also
-    // load native dialogs, which require Common Controls v6 before startup.
-    if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        println!(
-            "cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
-        );
-        // A side-by-side `.manifest` file stays behind when nextest archives the test executable,
-        // so every target, including library unit tests, embeds its own manifest.
-        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
-        // The Binary Already Links Tauri's Manifest Resource; Disable A Second Linker-Generated One.
-        println!("cargo:rustc-link-arg-bin=dokime-gui=/MANIFEST:NO");
-    }
 }
 
 fn brand_text(file: &str, field: &str) -> String {

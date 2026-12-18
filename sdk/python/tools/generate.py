@@ -103,6 +103,7 @@ PUBLIC_HOMES = {
             "GridHighlight",
             "HeatStrip",
             "Histogram",
+            "Layout",
             "Line",
             "LogMatch",
             "Materialization",
