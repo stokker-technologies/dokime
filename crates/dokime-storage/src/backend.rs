@@ -85,7 +85,7 @@ use crate::gate::{self, ReadGate};
 /// A Stream File Unwritten This Long Is Closed Until Its Next Append.
 const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 
-const FORMAT: &str = "dokime.columnar.v6";
+const FORMAT: &str = "dokime.columnar.v7";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -985,11 +985,9 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS storage_meta(name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_rows(position INTEGER PRIMARY KEY, kind INTEGER NOT NULL, schema_key TEXT, schema_id TEXT, item TEXT, scope TEXT, stream TEXT, time_ns INTEGER, data BLOB NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_sample_appends(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,digest BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_sample_streams(id INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS storage_sample_identity ON storage_sample_streams(schema_key,item,stream,scope);
+            CREATE TABLE IF NOT EXISTS storage_sample_streams(id INTEGER PRIMARY KEY,schema_key TEXT NOT NULL,schema_id TEXT NOT NULL,item TEXT NOT NULL,scope TEXT,stream TEXT NOT NULL,first INTEGER NOT NULL,last INTEGER NOT NULL,ended INTEGER);
+            CREATE INDEX IF NOT EXISTS storage_sample_identity ON storage_sample_streams(schema_key,item,stream,scope) WHERE ended IS NULL;
             CREATE INDEX IF NOT EXISTS storage_sample_scope ON storage_sample_streams(scope);
-            CREATE TABLE IF NOT EXISTS storage_sample_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL,stream INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS storage_sample_stream ON storage_sample_ranges(stream,first);
             CREATE INDEX IF NOT EXISTS storage_source ON storage_rows(kind,schema_key,position);
             CREATE INDEX IF NOT EXISTS storage_object ON storage_rows(kind,schema_id,item,position);
             CREATE INDEX IF NOT EXISTS storage_object_item ON storage_rows(kind,schema_key,item,position) WHERE kind=1;
@@ -1016,11 +1014,12 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS storage_row_deletions(position INTEGER PRIMARY KEY,deleted_at INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_retained_snapshots(token BLOB PRIMARY KEY,position INTEGER NOT NULL,generation INTEGER NOT NULL,scope TEXT,owner TEXT);
             CREATE TABLE IF NOT EXISTS storage_scope_deletions(scope TEXT NOT NULL,position INTEGER PRIMARY KEY);
+            CREATE INDEX IF NOT EXISTS storage_scope_deletion ON storage_scope_deletions(scope,position);
             CREATE TEMP TABLE storage_snapshot_leases(token BLOB PRIMARY KEY,position INTEGER NOT NULL,generation INTEGER NOT NULL,scope TEXT);
             CREATE TEMP VIEW storage_retained_cuts AS SELECT position,generation,scope FROM storage_retained_snapshots UNION ALL SELECT position,generation,scope FROM storage_snapshot_leases;
             CREATE TABLE IF NOT EXISTS storage_compound_ranges(first INTEGER PRIMARY KEY,last INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_indexes(name TEXT PRIMARY KEY,revision INTEGER NOT NULL,source TEXT NOT NULL,definition BLOB NOT NULL);
-            CREATE TABLE IF NOT EXISTS storage_index_entries(name TEXT NOT NULL,revision INTEGER NOT NULL,key BLOB NOT NULL,position INTEGER NOT NULL,PRIMARY KEY(name,revision,key,position)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS storage_index_entries(name TEXT NOT NULL,revision INTEGER NOT NULL,key BLOB NOT NULL,position INTEGER NOT NULL,scope TEXT,PRIMARY KEY(name,revision,key,position)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS projection_definitions(name TEXT NOT NULL,revision INTEGER NOT NULL,definition BLOB NOT NULL,retired INTEGER,PRIMARY KEY(name,revision));
             CREATE TABLE IF NOT EXISTS projection_active(name TEXT PRIMARY KEY,revision INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS projection_cuts(name TEXT NOT NULL,revision INTEGER NOT NULL,frontier INTEGER NOT NULL,rows INTEGER NOT NULL,changes INTEGER NOT NULL,schema BLOB NOT NULL,PRIMARY KEY(name,revision,frontier));

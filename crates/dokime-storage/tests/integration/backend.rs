@@ -954,16 +954,14 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     assert!(storage.open_retained_snapshot(&retained.snapshot).await.is_err());
     let settings = storage.settings().clone();
     storage.close().await?;
-    let sample_ranges: i64 = connection.query_row(
-        "SELECT count(*) FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.scope=?1",
-        [sample_scope.as_str()],
-        |row| row.get(0),
-    )?;
-    assert_eq!(sample_ranges, 0);
+    let sample_streams: i64 =
+        connection.query_row("SELECT count(*) FROM storage_sample_streams WHERE scope=?1", [sample_scope.as_str()], |row| row.get(0))?;
+    assert_eq!(sample_streams, 0);
     // Reclaimed Samples Take Their Index Entries With Them.
     let (entries, orphans): (i64, i64) = connection.query_row(
         "SELECT count(*),count(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM storage_rows r WHERE r.position=i.position)
-         AND NOT EXISTS(SELECT 1 FROM storage_sample_ranges r WHERE r.first<=i.position AND i.position<=r.last))
+         AND NOT EXISTS(SELECT 1 FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file
+         WHERE f.scope IS i.scope AND c.first<=i.position AND i.position<=c.last))
          FROM storage_index_entries i",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),

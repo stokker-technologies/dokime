@@ -17,7 +17,7 @@
 use std::{mem, num::NonZeroUsize};
 
 // Third Party Imports
-use arrow_array::RecordBatch;
+use arrow_array::{Array, RecordBatch, StringArray};
 use rusqlite::{Connection, OptionalExtension, params};
 
 // Local Imports
@@ -42,6 +42,9 @@ use harmos_storage::{BackendSnapshot, Error, ReadLimits, Result};
 /* === Macros === */
 
 /* === Type Aliases === */
+
+/// An Index Entry With the Scope of Its Row.
+type Entry = (IndexEntry, Option<String>);
 
 /* === Structs === */
 
@@ -115,16 +118,18 @@ pub(super) fn register(
                 limits: work,
                 work,
             };
-            if !read.columns.iter().any(|name| name == "_storage.position") {
-                read.columns.push("_storage.position".into());
+            for column in ["_storage.position", "_storage.scope"] {
+                if !read.columns.iter().any(|name| name == column) {
+                    read.columns.push(column.into());
+                }
             }
             let mut rows = 0usize;
             let mut bytes = 0usize;
             let mut key_bytes = 0usize;
-            let mut entries = Vec::<IndexEntry>::new();
+            let mut entries = Vec::<Entry>::new();
             loop {
                 cancel.check()?;
-                let retained = entries.capacity().saturating_mul(mem::size_of::<IndexEntry>()).saturating_add(key_bytes);
+                let retained = entries.capacity().saturating_mul(mem::size_of::<Entry>()).saturating_add(key_bytes);
                 if rows >= work.rows.get() || bytes.saturating_add(retained) >= work.bytes.get() {
                     return Err(exhausted());
                 }
@@ -137,12 +142,11 @@ pub(super) fn register(
                 rows += page.scanned;
                 bytes = bytes.saturating_add(page.bytes_read);
                 let capacity = entries.len().saturating_add(page.batch.num_rows());
-                if bytes.saturating_add(key_bytes).saturating_add(capacity.saturating_mul(mem::size_of::<IndexEntry>())) > work.bytes.get()
-                {
+                if bytes.saturating_add(key_bytes).saturating_add(capacity.saturating_mul(mem::size_of::<Entry>())) > work.bytes.get() {
                     return Err(exhausted());
                 }
                 if capacity > entries.capacity() {
-                    let available = work.bytes.get().saturating_sub(bytes).saturating_sub(key_bytes) / mem::size_of::<IndexEntry>();
+                    let available = work.bytes.get().saturating_sub(bytes).saturating_sub(key_bytes) / mem::size_of::<Entry>();
                     let target = capacity.max(entries.capacity().saturating_mul(2)).min(available);
                     entries.try_reserve_exact(target - entries.len()).map_err(|_| exhausted())?;
                 }
@@ -150,9 +154,10 @@ pub(super) fn register(
                     if row % 256 == 0 {
                         cancel.check()?;
                     }
-                    let entry = harmos_query::index::entry(&page.batch, definition, row)?;
-                    key_bytes = key_bytes.saturating_add(entry.key.capacity());
-                    if bytes.saturating_add(key_bytes).saturating_add(entries.capacity().saturating_mul(mem::size_of::<IndexEntry>()))
+                    let entry = (harmos_query::index::entry(&page.batch, definition, row)?, scope(&page.batch, row)?);
+                    key_bytes =
+                        key_bytes.saturating_add(entry.0.key.capacity()).saturating_add(entry.1.as_ref().map_or(0, String::capacity));
+                    if bytes.saturating_add(key_bytes).saturating_add(entries.capacity().saturating_mul(mem::size_of::<Entry>()))
                         > work.bytes.get()
                     {
                         return Err(exhausted());
@@ -170,12 +175,14 @@ pub(super) fn register(
         cancel.check()?;
         entries.sort_unstable();
         cancel.check()?;
-        let mut insert = edit.prepare("INSERT INTO storage_index_entries VALUES(?1,?2,?3,?4)").map_err(db)?;
-        for (ordinal, entry) in entries.iter().enumerate() {
+        let mut insert = edit.prepare("INSERT INTO storage_index_entries VALUES(?1,?2,?3,?4,?5)").map_err(db)?;
+        for (ordinal, (entry, scope)) in entries.iter().enumerate() {
             if ordinal % 256 == 0 {
                 cancel.check()?;
             }
-            insert.execute(params![definition.name.as_str(), integer(revision)?, &entry.key, integer(entry.position)?]).map_err(db)?;
+            insert
+                .execute(params![definition.name.as_str(), integer(revision)?, &entry.key, integer(entry.position)?, scope])
+                .map_err(db)?;
         }
         drop(insert);
         cancel.check()?;
@@ -199,13 +206,24 @@ pub(super) fn maintain(connection: &Connection, source: &ColumnSource, batch: &R
     while let Some(row) = definitions.next().map_err(db)? {
         let definition: IndexDefinition = decode(&row.get::<_, Vec<u8>>(0).map_err(db)?)?;
         let revision = unsigned(row, 1).map_err(db)?;
-        let mut insert = connection.prepare("INSERT INTO storage_index_entries VALUES(?1,?2,?3,?4)").map_err(db)?;
+        let mut insert = connection.prepare("INSERT INTO storage_index_entries VALUES(?1,?2,?3,?4,?5)").map_err(db)?;
         for row in 0..batch.num_rows() {
             let entry = harmos_query::index::entry(batch, &definition, row)?;
-            insert.execute(params![definition.name.as_str(), integer(revision)?, entry.key, integer(entry.position)?]).map_err(db)?;
+            insert
+                .execute(params![definition.name.as_str(), integer(revision)?, entry.key, integer(entry.position)?, scope(batch, row)?])
+                .map_err(db)?;
         }
     }
     Ok(())
+}
+
+/// The Scope of a Flattened Row, Which Stream Index Entries Keep to Hide Samples of a Deleted Scope.
+fn scope(batch: &RecordBatch, row: usize) -> Result<Option<String>> {
+    let Some(column) = batch.column_by_name("_storage.scope") else {
+        return Ok(None);
+    };
+    let scopes = column.as_any().downcast_ref::<StringArray>().ok_or_else(incompatible)?;
+    Ok((!scopes.is_null(row)).then(|| scopes.value(row).to_owned()))
 }
 
 pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, cancel: &Cancellation) -> Result<IndexPage> {
@@ -235,16 +253,17 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
     }
     let lower_comparison = if exclusive { ">" } else { ">=" };
     let upper_bound = if upper.is_some() { "AND (i.key,i.position)<(?6,?7)" } else { "AND ?6 IS NULL AND ?7 IS NULL" };
-    let (join, visible) = if definition.source.kind == ColumnKind::Stream {
+    let (join, scope, visible) = if definition.source.kind == ColumnKind::Stream {
         (
-            // Ranges Are Disjoint: the Last Starting at or Before an Entry Is the Only One That Can Hold It.
-            "JOIN storage_sample_ranges r ON r.first=(SELECT max(first) FROM storage_sample_ranges WHERE first<=i.position) AND i.position<=r.last
-             JOIN storage_sample_streams s ON s.id=r.stream AND s.schema_key=?9",
-            "AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?3)",
+            // A Sample Entry Carries Its Scope, and Every Entry of the Index Belongs to Its One Source.
+            "",
+            "i.scope",
+            "AND ?9 IS NOT NULL AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=i.scope AND d.position>i.position AND d.position<=?3)",
         )
     } else {
         (
             "JOIN storage_rows s ON s.position=i.position AND s.schema_key=?9",
+            "s.scope",
             "AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=i.position AND d.deleted_at<=?3) AND NOT EXISTS(SELECT 1 FROM storage_object_deletions d JOIN storage_rows r ON r.schema_id=d.schema_id AND r.item=d.item WHERE r.kind=1 AND r.position=i.position AND d.position>r.position AND d.position<=?3)",
         )
     };
@@ -254,7 +273,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
         ""
     };
     let sql = format!(
-        "SELECT i.key,i.position FROM storage_index_entries i {join} WHERE i.name=?1 AND i.revision=?2 AND i.position<=?3 AND (?8 IS NULL OR s.scope=?8) {visible} AND (i.key,i.position){lower_comparison}(?4,?5) {upper_bound} {latest} ORDER BY i.key {direction},i.position {direction} LIMIT {}",
+        "SELECT i.key,i.position FROM storage_index_entries i {join} WHERE i.name=?1 AND i.revision=?2 AND i.position<=?3 AND (?8 IS NULL OR {scope}=?8) {visible} AND (i.key,i.position){lower_comparison}(?4,?5) {upper_bound} {latest} ORDER BY i.key {direction},i.position {direction} LIMIT {}",
         read.limits.rows.get().saturating_add(1)
     );
     let mut query = tx.prepare(&sql).map_err(db)?;
@@ -276,7 +295,7 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &IndexRead, 
     while let Some(row) = rows.next().map_err(db)? {
         cancel.check()?;
         let key = row.get_ref(0).map_err(db)?.as_blob().map_err(|_| incompatible())?;
-        bytes = bytes.saturating_add(key.len() + mem::size_of::<IndexEntry>());
+        bytes = bytes.saturating_add(key.len() + mem::size_of::<Entry>());
         if candidates.len() == read.work.rows.get() || bytes > read.work.bytes.get() {
             return Err(exhausted());
         }
