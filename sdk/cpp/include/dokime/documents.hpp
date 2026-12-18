@@ -157,6 +157,75 @@ struct Trace {
   }
 };
 
+/// One row or column of a grid chart: its key, label, order and optional group.
+struct GridAxisEntry {
+  std::string key;
+  std::string label;
+  std::int32_t order = 0;
+  std::optional<std::string> group;
+
+  operator dokime::GridAxisEntry() const {
+    dokime::GridAxisEntry message;
+    message.set_key(key);
+    message.set_label(label);
+    message.set_order(order);
+    if (group)
+      message.set_group(*group);
+    return message;
+  }
+};
+
+/// Marks the grid cell where row and column meet.
+struct GridHighlight {
+  Expression row;
+  Expression column;
+  std::string label;
+
+  operator dokime::GridHighlight() const {
+    dokime::GridHighlight message;
+    *message.mutable_row() = row.message;
+    *message.mutable_column() = column.message;
+    message.set_label(label);
+    return message;
+  }
+};
+
+/// A horizontal line at an expression's value; `literal(3.3)` draws a constant.
+struct ReferenceLine {
+  Expression value;
+  std::string label;
+  std::string color;
+
+  operator dokime::ReferenceLine() const {
+    dokime::ReferenceLine message;
+    *message.mutable_value() = value.message;
+    message.set_label(label);
+    message.set_color(color);
+    return message;
+  }
+};
+
+/// A shaded range between min and max, or around a center within a tolerance.
+struct ReferenceBand {
+  std::optional<Expression> min;
+  std::optional<Expression> max;
+  std::optional<Expression> center;
+  std::optional<Expression> tolerance;
+  std::string label;
+  std::string color;
+
+  operator dokime::ReferenceBand() const {
+    dokime::ReferenceBand message;
+    detail::assign(message, &dokime::ReferenceBand::mutable_min, min);
+    detail::assign(message, &dokime::ReferenceBand::mutable_max, max);
+    detail::assign(message, &dokime::ReferenceBand::mutable_center, center);
+    detail::assign(message, &dokime::ReferenceBand::mutable_tolerance, tolerance);
+    message.set_label(label);
+    message.set_color(color);
+    return message;
+  }
+};
+
 /// A grid chart's row, column and frame bindings with their entries and highlights.
 struct Grid {
   Expression row;
@@ -172,9 +241,12 @@ struct Grid {
     *message.mutable_row() = row.message;
     *message.mutable_column() = column.message;
     *message.mutable_frame() = frame.message;
-    message.mutable_rows()->Assign(rows.begin(), rows.end());
-    message.mutable_columns()->Assign(columns.begin(), columns.end());
-    message.mutable_highlights()->Assign(highlights.begin(), highlights.end());
+    for (const auto &entry : rows)
+      *message.add_rows() = entry;
+    for (const auto &entry : columns)
+      *message.add_columns() = entry;
+    for (const auto &highlight : highlights)
+      *message.add_highlights() = highlight;
     message.set_summary_label(summary_label);
     return message;
   }
@@ -260,8 +332,10 @@ template <PlotKind Kind> struct PlotOf {
       message.set_display_points(*display_points);
     if (grid)
       *message.mutable_grid() = *grid;
-    message.mutable_reference_lines()->Assign(reference_lines.begin(), reference_lines.end());
-    message.mutable_reference_bands()->Assign(reference_bands.begin(), reference_bands.end());
+    for (const auto &line : reference_lines)
+      *message.add_reference_lines() = line;
+    for (const auto &band : reference_bands)
+      *message.add_reference_bands() = band;
     message.mutable_marker_records()->Assign(markers.begin(), markers.end());
     return message;
   }
