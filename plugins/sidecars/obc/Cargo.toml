@@ -43,7 +43,6 @@ dokime = { path = "../../../sdk/rust" }
 # Utilities
 
 # Serialization
-prost-types = { workspace = true }
 serde_json = { workspace = true }
 
 # Configuration

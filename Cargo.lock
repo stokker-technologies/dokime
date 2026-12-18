@@ -6071,7 +6071,6 @@ dependencies = [
  "dokime",
  "prost",
  "prost-reflect",
- "prost-types",
  "serde_json",
 ]
 
