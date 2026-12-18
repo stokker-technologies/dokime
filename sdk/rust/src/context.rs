@@ -48,7 +48,7 @@ use crate::templates::{
     StatisticsReadOptions, StatisticsSnapshot, TraceabilitySetOptions,
 };
 use crate::wire::host::EvidenceStatisticsRequest;
-use crate::wire::host::evidence::{LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
+use crate::wire::host::evidence::{CapturedRecordSelection, LogsAppendRequest, RecordsAppendRequest, RecordsListRequest};
 use crate::{AnnotationOwner, NoteWritable, OperatorNote, PromptAction};
 use crate::{
     ArtifactMetadata,
@@ -56,8 +56,8 @@ use crate::{
 };
 use crate::{Error, Message, Result, data, requests, requests::Wire};
 use crate::{
-    ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, Severity, Statistics, TraceabilityEntry,
-    Value,
+    EvidenceScope, ExecutionProgressValue, Metadata, OperationPolicy, PageRequest, Record, RecordsListResponse, Severity, Statistics,
+    TraceabilityEntry, Value,
 };
 use crate::{Origin, Termination, TestCase, origin};
 use crate::{Payload, authoring::build_identifier, payload};
@@ -766,13 +766,20 @@ impl<T: Payload> RecordsQuery<'_, T> {
         self
     }
 
+    fn selection(&self) -> Result<CapturedRecordSelection> {
+        let step_id = if self.step.is_empty() { None } else { Some(self.context.resolve(&self.step)?) };
+        Ok(CapturedRecordSelection {
+            scope: Some(EvidenceScope { step_id, ..Default::default() }),
+            ..Default::default()
+        })
+    }
+
     async fn read(&self, limit: u32) -> Result<RecordsListResponse> {
-        let step = if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? };
         self.context
             .operation_with(
                 RecordsListRequest {
                     record_type: self.context.resolve(self.record.identifier())?,
-                    step,
+                    selection: Some(self.selection()?),
                     page: Some(PageRequest { page_size: limit, ..Default::default() }),
                     ..Default::default()
                 },
@@ -795,7 +802,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
     }
 
     pub async fn rows(&self) -> Result<Vec<RecordRow<T>>> {
-        let step = if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? };
+        let selection = self.selection()?;
         let mut paging = Paging::default();
         let mut rows = Vec::new();
         loop {
@@ -804,7 +811,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
                 .operation_with(
                     RecordsListRequest {
                         record_type: self.context.resolve(self.record.identifier())?,
-                        step: step.clone(),
+                        selection: Some(selection.clone()),
                         at: paging.at.clone(),
                         page: Some(PageRequest {
                             page_token: paging.token.clone(),

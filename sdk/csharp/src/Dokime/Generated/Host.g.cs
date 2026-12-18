@@ -293,21 +293,16 @@ internal sealed class HostEvidenceNotesResource(Context context)
 }
 internal sealed class HostEvidenceRecordsResource(Context context)
 {
-  public async Task<global::Dokime.Clients.EvidenceResources.RecordsListResponse> List(string record_type, IReadOnlyList<uint> versions, global::Dokime.Window between, string step, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, bool latest, global::Dokime.Clients.EvidenceResources.RecordScope? scope = null, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
+  public async Task<global::Dokime.Clients.EvidenceResources.RecordsListResponse> List(string record_type, IReadOnlyList<uint> versions, global::Dokime.Window between, global::Dokime.Clients.EvidenceResources.CapturedRecordSelection selection, bool latest, global::Harmos.ReadCut? at = null, global::Harmos.PageRequest? page = null, OperationPolicy? policy = null, CancellationToken cancellationToken = default)
   {
     var request = new global::Dokime.Clients.EvidenceResources.RecordsListRequest
     {
       RecordType = record_type,
       Between = between,
-      Step = step,
       Selection = selection,
       Latest = latest,
     };
     request.Versions.Add(versions);
-    if (scope is not null)
-    {
-      request.Scope = scope;
-    }
     if (at is not null)
     {
       request.At = at;

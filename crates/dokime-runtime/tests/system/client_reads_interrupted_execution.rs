@@ -122,7 +122,7 @@ fn client_reads_interrupted_execution() -> Result<(), Box<dyn Error>> {
             .evidence
             .samples
             .clone()
-            .list_with(((request.clone()).scope).unwrap_or_default(), (request.clone()).streams, EvidenceSamplesListOptions { versions: Some((request.clone()).versions), fields: Some((request.clone()).fields), sources: Some((request.clone()).sources), signals: Some((request.clone()).signals), between: Some(((request.clone()).between).unwrap_or_default()), bucket: Some(((request.clone()).bucket).unwrap_or_default()), latest: Some((request.clone()).latest),
+            .list_with(((request.clone()).scope).unwrap_or_default(), (request.clone()).streams, EvidenceSamplesListOptions { versions: Some((request.clone()).versions), fields: Some((request.clone()).fields), sources: Some((request.clone()).sources), signals: Some((request.clone()).signals), between: Some(((request.clone()).between).unwrap_or_default()), latest: Some((request.clone()).latest),
                     at: (request.clone()).at,
                     page: (request.clone()).page,
                     ..Default::default()
@@ -155,7 +155,7 @@ fn client_reads_interrupted_execution() -> Result<(), Box<dyn Error>> {
                 .evidence
                 .samples
                 .clone()
-                .list_with(((request.clone()).scope).unwrap_or_default(), (request.clone()).streams, EvidenceSamplesListOptions { versions: Some((request.clone()).versions), fields: Some((request.clone()).fields), sources: Some((request.clone()).sources), signals: Some((request.clone()).signals), between: Some(((request.clone()).between).unwrap_or_default()), bucket: Some(((request.clone()).bucket).unwrap_or_default()), latest: Some((request.clone()).latest),
+                .list_with(((request.clone()).scope).unwrap_or_default(), (request.clone()).streams, EvidenceSamplesListOptions { versions: Some((request.clone()).versions), fields: Some((request.clone()).fields), sources: Some((request.clone()).sources), signals: Some((request.clone()).signals), between: Some(((request.clone()).between).unwrap_or_default()), latest: Some((request.clone()).latest),
                         at: (request.clone()).at,
                         page: (request.clone()).page,
                         ..Default::default()

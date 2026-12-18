@@ -220,6 +220,16 @@ opt-level = 3
 [profile.dev.package.zstd-sys]
 opt-level = 3
 
+# Every Host Start Builds the Operation Schema Graph From Descriptor Pools; Unoptimized, That Took About 6 s Per Test Host.
+[profile.dev.package.prost-reflect]
+opt-level = 3
+
+[profile.dev.package.prost-types]
+opt-level = 3
+
+[profile.dev.package.harmos-protocol]
+opt-level = 3
+
 [profile.dev.package.harmos-domain]
 opt-level = 3
 

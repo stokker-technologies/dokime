@@ -2,6 +2,7 @@
 
 using System.Numerics;
 using System.Globalization;
+using Dokime.Clients.EvidenceResources;
 using Google.Protobuf.WellKnownTypes;
 
 namespace Dokime;
@@ -33,6 +34,17 @@ public sealed record RecordRow<T>(string Identifier, ulong Sequence, long Timest
   uint SchemaVersion, string Source, T Value);
 public sealed record SampleRow<T>(string Identifier, ulong Sequence, long TimestampNs, long ReceivedAtNs, string Stream,
   uint SchemaVersion, string Source, T Value, IReadOnlyDictionary<string, object?> Values);
+
+internal static class EvidenceSelection
+{
+  internal static CapturedRecordSelection Of(string step, string? execution = null)
+  {
+    var scope = new EvidenceScope();
+    if (execution is not null) scope.ExecutionId = execution;
+    if (step.Length > 0) scope.StepId = step;
+    return new CapturedRecordSelection { Scope = scope };
+  }
+}
 
 internal static class EvidenceTime
 {

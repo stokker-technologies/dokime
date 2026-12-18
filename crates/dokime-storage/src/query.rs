@@ -127,7 +127,7 @@ impl Store {
             execution,
             streams: &[stream.into()],
             fields: &[],
-            after: &[(stream.into(), after)],
+            after,
             through,
             start_ns: i64::MIN,
             end_ns: i64::MAX,

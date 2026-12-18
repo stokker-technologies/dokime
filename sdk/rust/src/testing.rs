@@ -572,12 +572,13 @@ impl Memory {
             }
             "dokime.host.v1.evidence.Records/List" => {
                 let request = RecordsListRequest::decode(request.as_slice()).map_err(decode)?;
+                let step = request.selection.and_then(|selection| selection.scope).and_then(|scope| scope.step_id);
                 let state = self.state.lock().map_err(|_| poisoned())?;
                 let matching = state
                     .records
                     .iter()
                     .enumerate()
-                    .filter(|(_, record)| record.kind == request.record_type && (request.step.is_empty() || record.step == request.step))
+                    .filter(|(_, record)| record.kind == request.record_type && step.as_ref().is_none_or(|step| step == &record.step))
                     .map(|(index, record)| CapturedRecord {
                         payload: record.payload.clone(),
                         record_id: (index + 1).to_string(),

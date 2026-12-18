@@ -93,6 +93,8 @@ struct ActiveRun {
 /// Whether the Run's Sample Demand Is Open in Every Owner's Binding.
 #[derive(Default)]
 struct Demand {
+    /// The Plugin Registered Its Unit, So the Host May Grant Stream Windows; Pauses Before That Are Left to This Grant.
+    granted: bool,
     opened: bool,
     /// A Pause Closed the Demand; Resume Reopens It.
     held: bool,
@@ -517,7 +519,7 @@ async fn follow_pauses(control: &RunControl, demand: &tokio::sync::Mutex<Demand>
     loop {
         paused = control.pause_changed(paused).await?;
         let mut demand = demand.lock().await;
-        if demand.ended {
+        if demand.ended || !demand.granted {
             continue;
         }
         if paused {
@@ -689,6 +691,7 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                 // The Plugin Has Registered the Unit, So the Host May Now Grant Its Stream Windows.
                 {
                     let mut demand = demand.lock().await;
+                    demand.granted = true;
                     if control.is_paused()? {
                         demand.held = true;
                     } else if let Err(error) = demand.open(&active.bindings).await {

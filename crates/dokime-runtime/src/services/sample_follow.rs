@@ -17,7 +17,7 @@ use dokime_operations::host::backend::overview;
 use dokime_operations::host::evidence::samples::{list, watch};
 use dokime_protocol::host::ExecutionOutcome;
 use dokime_protocol::host::backend::{OverviewGetRequest, OverviewWatchRequest, OverviewWatchResponse};
-use dokime_protocol::host::evidence::{SampleRow, SamplesListRequest, SamplesWatchRequest, TelemetrySample, sample_row};
+use dokime_protocol::host::evidence::{SamplesListRequest, SamplesWatchRequest, TelemetrySample};
 use dokime_protocol::model::{EvidenceScope, Import, Origin, Termination, origin};
 use dokime_storage::{Evidence, Execution, Sample, StorageSettings, storage_defaults};
 use dokime_test_support::credentials;
@@ -33,15 +33,8 @@ struct Level {
 
 /* === Private Functions === */
 
-/// The Raw Samples of a Page, Each Checked to Hold Only the Selected `value` Field.
-fn selected(rows: Vec<SampleRow>) -> Vec<TelemetrySample> {
-    let samples = rows
-        .into_iter()
-        .filter_map(|row| match row.kind {
-            Some(sample_row::Kind::Raw(sample)) => Some(sample),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
+/// The Samples of a Page, Each Checked to Hold Only the Selected `value` Field.
+fn selected(samples: Vec<TelemetrySample>) -> Vec<TelemetrySample> {
     for sample in &samples {
         assert_eq!(sample.values.as_ref().unwrap().values.keys().collect::<Vec<_>>(), ["value"]);
         assert_eq!(Level::decode(sample.payload.as_slice()).unwrap().limit, 0, "Read Only the Selected Field");
@@ -135,6 +128,29 @@ fn client_follows_a_long_stream_without_receiving_it_again() -> Result<(), Box<d
         };
         let listed = selected(list::handle(context, request.clone()).await?.samples);
         assert_eq!(listed.iter().map(|sample| sample.sequence).collect::<Vec<_>>(), (0..50).collect::<Vec<_>>());
+
+        // A Reply Byte Bound Splits the History Into Pages at One Cut; a Bound Below One Sample Is Refused.
+        let mut bounded = SamplesListRequest {
+            page: Some(PageRequest { max_bytes: 1024, ..Default::default() }),
+            ..request.clone()
+        };
+        let mut paged = Vec::new();
+        loop {
+            let reply = list::handle(context, bounded.clone()).await?;
+            assert!(reply.encoded_len() <= 1024 && !reply.samples.is_empty());
+            let token = reply.next_page_token.clone();
+            bounded.at = reply.resolved_at.clone();
+            bounded.page.as_mut().unwrap().page_token = token.clone();
+            paged.extend(selected(reply.samples).iter().map(|sample| sample.sequence));
+            if token.is_empty() {
+                break;
+            }
+            let uncut = SamplesListRequest { at: None, ..bounded.clone() };
+            assert!(list::handle(context, uncut).await.is_err(), "Continue Only at the Returned Cut");
+        }
+        assert_eq!(paged, (0..120).collect::<Vec<_>>());
+        bounded.page = Some(PageRequest { max_bytes: 256, ..Default::default() });
+        assert!(matches!(list::handle(context, bounded).await, Err(dokime_operations::Error::Bound(_))));
         let undeclared = SamplesListRequest {
             fields: vec!["missing".into()],
             ..request

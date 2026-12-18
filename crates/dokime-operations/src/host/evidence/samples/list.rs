@@ -16,7 +16,6 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 
 // Third Party Imports
@@ -26,10 +25,8 @@ use sha2::{Digest, Sha256};
 
 // Local Imports
 use crate::{Error, Result, host::Context};
-use dokime_protocol::host::evidence::SampleRow;
 use dokime_protocol::host::evidence::SamplesListRequest;
 use dokime_protocol::host::evidence::SamplesListResponse;
-use dokime_protocol::host::evidence::sample_row;
 use dokime_protocol::model::origin;
 use dokime_storage::{ExecutionSnapshot, SampleWindow};
 
@@ -83,6 +80,14 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
         positions: vec![position],
         revisions: Vec::new(),
     };
+    if !page.page_token.is_empty() && request.at.is_none() {
+        return Err(Error::Invalid("List Samples: Continue with the Returned Read Cut".into()));
+    }
+    let maximum = if page.max_bytes == 0 {
+        context.settings.message_bytes
+    } else {
+        usize::try_from(page.max_bytes).unwrap_or(usize::MAX).min(context.settings.message_bytes)
+    };
     let mut selected = request.clone();
     selected.page = None;
     selected.at = None;
@@ -91,14 +96,14 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
         crate::host::views::hex(&crate::host::paging::bytes(&selected)),
         crate::host::views::hex(&Sha256::digest(resolved_at.encode_to_vec()))
     );
-    let mut cursor = BTreeMap::<String, u64>::new();
+    let mut cursor = 0;
     if !page.page_token.is_empty() {
         let (key, token) =
             page.page_token.split_once('/').ok_or_else(|| Error::Invalid("List Samples: Supply the Returned Page Token".into()))?;
-        if key != binding {
+        cursor = token.parse().map_err(|_| Error::Invalid("List Samples: Supply the Returned Page Position".into()))?;
+        if key != binding || cursor > cut.frontier {
             return Err(Error::Invalid("List Samples: Keep the Same Cut and Selection".into()));
         }
-        cursor = serde_json::from_str(token).map_err(|_| Error::Invalid("List Samples: Supply the Returned Stream Positions".into()))?;
     }
     let start_ns = request
         .between
@@ -117,27 +122,19 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
     if start_ns > end_ns {
         return Err(Error::Invalid("List Samples: Choose Increasing Source-Time Bounds".into()));
     }
-    let names = store.stream_names(identifier)?;
-    let streams = names
-        .iter()
+    let streams = store
+        .stream_names(identifier)?
+        .into_iter()
         .filter(|stream| {
             request.streams.is_empty() || request.streams.iter().any(|pattern| crate::host::evidence::selection::matches(pattern, stream))
         })
-        .cloned()
         .collect::<Vec<_>>();
-    if cursor.iter().any(|(key, value)| !names.contains(key) || *value > cut.frontier) {
-        return Err(Error::Invalid("List Samples: Continue Within the Selected Stream Histories".into()));
-    }
     let limit = crate::host::projection::limit(page.page_size, context.settings.page_items);
     let (step_after, through) = store.step_range(
         identifier,
         request.scope.as_ref().and_then(|scope| scope.step_id.as_deref()).unwrap_or_default(),
         cut.frontier,
     )?;
-    let step_after = step_after.max(floor);
-    for stream in &streams {
-        cursor.entry(stream.clone()).and_modify(|value| *value = (*value).max(step_after)).or_insert(step_after);
-    }
     let source = match cut.execution.origin.as_ref().and_then(|origin| origin.kind.as_ref()) {
         Some(origin::Kind::PluginRun(run)) => run.plugin.clone(),
         _ => "import".into(),
@@ -147,7 +144,6 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
     let version_matches = request.versions.is_empty() || request.versions.contains(&1);
     let scope_matches =
         request.scope.as_ref().is_none_or(|scope| scope.cycle_id.as_ref().is_none_or(|cycle| cycle == &cut.execution.cycle));
-    let entries = cursor.iter().map(|(key, value)| (key.clone(), *value)).collect::<Vec<_>>();
     let mut samples = if streams.is_empty() || !source_matches || !version_matches || !scope_matches {
         Vec::new()
     } else {
@@ -155,7 +151,7 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
             execution: identifier,
             streams: &streams,
             fields: &request.fields,
-            after: &entries,
+            after: cursor.max(step_after).max(floor),
             through,
             start_ns,
             end_ns,
@@ -163,7 +159,7 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
             limit: NonZeroUsize::new(limit + 1).unwrap(),
         })?
     };
-    let complete = request.latest || samples.len() <= limit;
+    let mut more = !request.latest && samples.len() > limit;
     if samples.len() > limit {
         if request.latest {
             samples.remove(0);
@@ -171,36 +167,13 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
             samples.truncate(limit);
         }
     }
-    let mut bytes = 128;
-    let mut selected = Vec::new();
-    let mut bounded = complete;
-    for sample in samples {
-        let length = sample.row.len() * 2 + 512;
-        if bytes + length > context.settings.message_bytes {
-            if selected.is_empty() {
-                return Err(Error::Invalid("List Samples: Increase the Message Budget for This Row".into()));
-            }
-            if request.latest {
-                return Err(Error::Invalid("List Samples: Lower the Latest Limit to Fit the Message Budget".into()));
-            }
-            bounded = false;
-            break;
-        }
-        bytes += length;
-        cursor.insert(sample.stream.clone(), sample.position);
-        selected.push(sample);
-    }
-    if bounded {
-        for stream in &streams {
-            cursor.insert(stream.clone(), through);
-        }
-    }
+    let positions = samples.iter().map(|sample| sample.position).collect::<Vec<_>>();
     let catalog = store.frozen_catalog(&cut.execution.catalog)?;
     let snapshot = ExecutionSnapshot {
         execution: cut.execution,
         state: cut.state,
         seal: cut.seal,
-        samples: selected,
+        samples,
         evidence: Vec::new(),
     };
     let mut samples = crate::host::projection::samples(&snapshot, &catalog, &[], None)?;
@@ -219,25 +192,35 @@ pub(crate) fn read_page(context: &Context, request: SamplesListRequest, after: O
             });
         }
     }
-    let next_page_token = if bounded {
-        String::new()
-    } else {
-        format!(
-            "{binding}/{}",
-            serde_json::to_string(&cursor).map_err(|error| Error::Invalid(format!("List Samples: Encode Continuation: {error}")))?
-        )
-    };
-    Ok(SamplesListResponse {
-        samples: samples
-            .into_iter()
-            .map(|sample| SampleRow {
-                kind: Some(sample_row::Kind::Raw(sample)),
-            })
-            .collect(),
-        schema: None,
+    // The Reply Holds Its Cut and a Longest Continuation, Then the Samples That Fit in Order; Latest Keeps the Newest.
+    let mut response = SamplesListResponse {
         resolved_at: Some(resolved_at),
-        next_page_token,
-    })
+        next_page_token: format!("{binding}/{}", u64::MAX),
+        ..Default::default()
+    };
+    let mut lengths = samples.iter().map(|sample| prost::encoding::message::encoded_len(1, sample)).collect::<Vec<_>>();
+    if request.latest {
+        lengths.reverse();
+    }
+    let kept = lengths
+        .iter()
+        .scan(response.encoded_len(), |bytes, length| {
+            *bytes += length;
+            (*bytes <= maximum).then_some(())
+        })
+        .count();
+    if response.encoded_len() > maximum || kept == 0 && !samples.is_empty() {
+        return Err(Error::Bound("List Samples: Raise the Reply Byte Bound to Fit One Sample".into()));
+    }
+    if request.latest {
+        samples.drain(..samples.len() - kept);
+    } else if kept < samples.len() {
+        samples.truncate(kept);
+        more = true;
+    }
+    response.next_page_token = if more { format!("{binding}/{}", positions[samples.len() - 1]) } else { String::new() };
+    response.samples = samples;
+    Ok(response)
 }
 
 /* === Private Functions === */
