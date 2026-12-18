@@ -15,6 +15,7 @@
   import { pageContentClass } from "../../shell/page-layout";
   import { BUSY_NOTICE, type evidencePaneState } from "./document-query-model";
   import type { DocumentSurface } from "./document-surface.svelte";
+  import { executionPagePrompts } from "./execution-sections-model";
   import DocumentWorkspacePresentation from "../../components/document/DocumentWorkspacePresentation.svelte";
   import PromptHistory from "./PromptHistory.svelte";
   import RecordsSection from "./RecordsSection.svelte";
@@ -29,7 +30,6 @@
   };
 
   let { surface, pane, onRetry, documentView, lead, promptQueue }: Props = $props();
-  const cycleRecords = $derived(surface.records.filter((record) => !record.scope?.executionId));
 </script>
 
 <div class="grid min-h-0">
@@ -38,7 +38,7 @@
     {#if promptQueue}
       {@render promptQueue()}
     {:else}
-      <PromptHistory records={cycleRecords} />
+      <PromptHistory prompts={executionPagePrompts(surface.prompts, null)} />
     {/if}
     {#if pane.kind === "failed"}
       <ErrorCard failure={pane.failure} {onRetry} />

@@ -20,12 +20,6 @@
 // Local Imports
 import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "@/lib/rpc/canonical";
-import { isDocumentSurfaceCard } from "../../components/document/document-surface-policy";
-import { orderedDocumentSections } from "../../lib/document-layout";
-import type { NotificationFailure } from "../../lib/notification-details";
-import { scopeVisibleIn } from "../../lib/scope";
-import { elapsedLabel } from "../../lib/time-format";
-import type { TraceabilityExportName } from "../../lib/traceability";
 import type {
   ArtifactRecord,
   DocumentViewCard,
@@ -33,10 +27,17 @@ import type {
   DocumentViewSection,
   HubRecord,
   OperatorNote,
+  PromptRequest,
   TestExecution,
   TraceabilitySnapshot,
 } from "@/lib/types";
 import type { LivePlotStates } from "@/plots/live-frames";
+import { isDocumentSurfaceCard } from "../../components/document/document-surface-policy";
+import { orderedDocumentSections } from "../../lib/document-layout";
+import type { NotificationFailure } from "../../lib/notification-details";
+import { scopeVisibleIn } from "../../lib/scope";
+import { elapsedLabel } from "../../lib/time-format";
+import type { TraceabilityExportName } from "../../lib/traceability";
 import type { PlotWindow } from "./plot-window-state";
 
 /* === Re-Exports === */
@@ -65,6 +66,7 @@ export type DocumentSurfaceOptions = {
 export type DocumentEvidence = {
   artifacts: ArtifactRecord[];
   notes: OperatorNote[];
+  prompts: PromptRequest[];
   records: HubRecord[];
   /** How many records the source counts, where it holds only the newest of them. */
   recordTotal?: number;
@@ -90,6 +92,7 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
   const sections = $derived(orderedDocumentSections(options.document));
   const artifacts = $derived(uniqueArtifacts(evidence.artifacts));
   const notes = $derived(scopedNotes(evidence.notes, scope, options.noteElapsedStart));
+  const prompts = $derived(evidence.prompts.filter((prompt) => scopeVisibleIn(prompt.scope, scope)));
   const records = $derived(evidence.records.filter((record) => scopeVisibleIn(record.scope, scope)));
   const stepRecords = $derived(executionRecords(options.execution, "step"));
   const criterionRecords = $derived(executionRecords(options.execution, "criterion"));
@@ -110,6 +113,9 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
     },
     get notes() {
       return notes;
+    },
+    get prompts() {
+      return prompts;
     },
     get records() {
       return records;

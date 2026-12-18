@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
-  import type { DocumentViewPlot, HubRecord, JsonObject } from "../../lib/types";
+  import type { DocumentViewPlot, JsonObject, PromptRequest } from "../../lib/types";
   import type { PlotMeasurements } from "../../plots/plot-interaction";
   import type { PlotSettingsPatch, ReportDefaults } from "../../plots/plot-settings";
   import type { LivePlotStates } from "../../plots/live-frames";
@@ -13,7 +13,7 @@
     liveStates?: LivePlotStates;
     onPlotSettingsChange?: PlotSettingsChange;
     parameters?: JsonObject | null;
-    records?: readonly HubRecord[];
+    prompts?: readonly PromptRequest[];
     resetKey?: string;
     showGroupHeaders?: boolean;
     title: string;
@@ -24,7 +24,7 @@
     reportDefaults?: ReportDefaults;
   };
 
-  const emptyRecords: readonly HubRecord[] = [];
+  const noPrompts: readonly PromptRequest[] = [];
 </script>
 
 <script lang="ts">
@@ -40,7 +40,7 @@
     liveStates,
     onPlotSettingsChange,
     parameters,
-    records = emptyRecords,
+    prompts = noPrompts,
     resetKey,
     showGroupHeaders = true,
     title,
@@ -57,8 +57,8 @@
   const titleRepeated = $derived(groupRepeatsPlotTitle(title, documentPlots));
   const description = $derived(documentPlots.find((plot) => plot.description)?.description ?? documentPlotGroupDescription(title));
   let previousPrompts: PromptMarker[] = [];
-  const prompts = $derived.by(() => {
-    const next = promptMarkers(records);
+  const markers = $derived.by(() => {
+    const next = promptMarkers(prompts);
     const same =
       next.length === previousPrompts.length &&
       next.every((marker, index) => {
@@ -89,7 +89,7 @@
       {onPlotSettingsChange}
       {parameters}
       plotPalette={palette}
-      {prompts}
+      prompts={markers}
       {resetKey}
       {titleRepeated}
       liveState={liveStates?.get(descriptor.plot_id) ?? emptyState}

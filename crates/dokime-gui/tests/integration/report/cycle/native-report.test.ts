@@ -16,21 +16,8 @@
 
 // Standard Library Imports
 import assert from "node:assert/strict";
-
-// Third Party Imports
-import { fireEvent, render } from "@testing-library/svelte";
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
-import { onTestFinished, test, vi } from "vitest";
-import { createRawSnippet } from "svelte";
-
-// Local Imports
-import ReportShell from "@/report/ReportShell.svelte";
-import ReportCycleWorkspace from "@/report/ReportCycleWorkspace.svelte";
-import { NativeIntegerValue } from "@/lib/api/native-values";
-import { defaultBrand } from "@/lib/brand";
-import { materializeReport, readReportCapture, reportOutcome } from "@/report/native-report";
-import { applyReportAppearance } from "@/report/report-appearance";
 import {
   ArtifactState,
   ArtifactsGetResponseSchema,
@@ -39,18 +26,32 @@ import {
   CycleStatus,
   DocumentCardKind,
   DocumentsGetResponseSchema,
-  PlotCartesianMode,
-  PlotKind,
   ExecutionState,
   FileReferenceSchema,
   LogoVariant,
   LogsAppendRequestSchema,
+  PlotCartesianMode,
+  PlotKind,
+  PromptKind,
+  PromptsListResponseSchema,
   RecordsListResponseSchema,
   ReportCaptureSchema,
   ReportFileSchema,
   ResultStatus,
   StepStatus,
 } from "@generated/host/model";
+// Third Party Imports
+import { fireEvent, render } from "@testing-library/svelte";
+import { createRawSnippet } from "svelte";
+import { onTestFinished, test, vi } from "vitest";
+import { NativeIntegerValue } from "@/lib/api/native-values";
+import { defaultBrand } from "@/lib/brand";
+import { promptMarkers } from "@/plots/prompt-markers";
+import { materializeReport, readReportCapture, reportOutcome } from "@/report/native-report";
+import ReportCycleWorkspace from "@/report/ReportCycleWorkspace.svelte";
+// Local Imports
+import ReportShell from "@/report/ReportShell.svelte";
+import { applyReportAppearance } from "@/report/report-appearance";
 
 /* === Re-Exports === */
 
@@ -329,6 +330,38 @@ test("Execution Reports Keep and Search Records Without a Case Tag", async () =>
   await vi.waitFor(() => assert.equal(records(), 1));
   assert.ok(container.querySelector('[aria-label="Record Level"]'), "the timeline filters by level");
   assert.equal(container.querySelector('[aria-label="Console"]'), null, "the records are listed once");
+});
+
+test("A Report Reads Its Prompts and Answers From the Host's Prompt List", async () => {
+  const capture = await nativeReport();
+  const scope = { cycleId: "cycle", executionId: "execution" };
+  const asked = (promptId: string, label: string, seconds: bigint) => ({
+    promptId,
+    kind: PromptKind.CONFIRMATION,
+    createdAt: { seconds },
+    scope,
+    definition: { metadata: { identifier: "fixture.load", label }, actions: [{ identifier: "0", label: "Continue" }] },
+  });
+  capture.executions[0].prompts.push(
+    create(PromptsListResponseSchema, {
+      prompts: [{ prompt: asked("p1", "Connect the Load", 2n), response: { promptId: "p1", action: "0", submittedAt: { seconds: 5n } } }],
+    }),
+    create(PromptsListResponseSchema, { prompts: [{ prompt: asked("p2", "Remove the Load", 7n) }] }),
+  );
+  const { source } = await materializeReport(capture);
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  const rows = [...container.querySelectorAll("[data-answered-prompt]")];
+  assert.equal(rows.length, 1, "a prompt nobody answered has no answer row");
+  assert.match(rows[0].textContent ?? "", /Connect the Load\s*Continue/);
+  assert.deepEqual(
+    promptMarkers(source.prompts).map((marker) => [marker.kind, marker.x, marker.title]),
+    [
+      ["asked", 2, "Connect the Load"],
+      ["answered", 5, "Connect the Load"],
+      ["asked", 7, "Remove the Load"],
+    ],
+  );
 });
 
 test("Captured Plot Bindings Preserve Categories and Sample Instants", async () => {

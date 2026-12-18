@@ -1,9 +1,9 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { absoluteTimestampLabel } from "../../lib/time-format";
-  import type { answeredPrompts } from "./prompt-banner-model";
+  import type { AnsweredPrompt } from "./prompt-banner-model";
 
-  let { answered }: { answered: ReturnType<typeof answeredPrompts> } = $props();
+  let { answered }: { answered: AnsweredPrompt[] } = $props();
 </script>
 
 {#if answered.length}

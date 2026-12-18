@@ -115,7 +115,7 @@
     {plotWindow}
   >
     {#snippet documentView()}
-      <PlotGroupGrid documentPlots={plots} liveStates={frames ?? initialFrames} records={surface.records} title="Measurements" />
+      <PlotGroupGrid documentPlots={plots} liveStates={frames ?? initialFrames} prompts={surface.prompts} title="Measurements" />
     {/snippet}
   </ExecutionSectionsView>
 {:else}
@@ -125,7 +125,7 @@
     <PlotGroupGrid
       documentPlots={plots}
       liveStates={frames ?? initialFrames}
-      records={surface.records}
+      prompts={surface.prompts}
       title="Measurements"
       showGroupHeaders={false}
     />

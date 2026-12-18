@@ -48,7 +48,7 @@ vi.mock("@/lib/api/native-execution", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-execution")>()),
   fetchNativeTestExecutionDetail: () => backend.detail(),
 }));
-vi.mock("@/lib/api/native-prompts", () => ({ fetchNativeAnsweredPrompts: async () => [] }));
+vi.mock("@/lib/api/native-prompts", () => ({ fetchNativePrompts: async () => [] }));
 vi.mock("@/lib/api/native-evidence", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-evidence")>()),
   fetchNativeRecordTail: async () => ({ records: [], cursor: null, total: 0 }),
@@ -261,7 +261,7 @@ test("Live Updates Keep Every Query's Options", async () => {
   );
   await tick();
   const queries = queryClient.getQueryCache().getAll().length;
-  assert.equal(queries, 5, "the document and its four evidence queries");
+  assert.equal(queries, 6, "the document and its five evidence queries");
   setOptions.mockClear();
   setQueries.mockClear();
   const sections = probe.component.sections();

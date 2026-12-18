@@ -4,10 +4,10 @@
   import {
     buildCycleCases,
     buildCycleExecutionRows,
+    type CycleSelection,
     isUnstartedExecution,
     sealedCaseCount,
     selectedCycleRow,
-    type CycleSelection,
   } from "../features/cycle/cycle-workspace-model";
   import { evidencePaneState } from "../features/cycle/document-query-model";
   import { createDocumentSurface } from "../features/cycle/document-surface.svelte";
@@ -52,6 +52,9 @@
       },
       get notes() {
         return source.notes;
+      },
+      get prompts() {
+        return source.prompts;
       },
       get records() {
         return source.records;

@@ -133,7 +133,7 @@
     {#if promptQueue}
       {@render promptQueue()}
     {:else}
-      <PromptHistory records={surface.records} />
+      <PromptHistory prompts={surface.prompts} />
     {/if}
 
     <ExecutionSectionCard

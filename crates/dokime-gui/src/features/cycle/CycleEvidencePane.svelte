@@ -1,17 +1,17 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
   import type { Snippet } from "svelte";
   import type { PromptRequest, TestCyclePlan } from "../../lib/types";
   import PageChrome from "../../shell/PageChrome.svelte";
   import CycleEvidenceView, { isCycleEvidenceCard } from "./CycleEvidenceView.svelte";
-  import { answeredPromptQueryOptions } from "./cycle-queries";
   import DocumentPagination from "./DocumentPagination.svelte";
   import { createScopedDocumentQuery } from "./document-query.svelte";
   import { evidencePaneState } from "./document-query-model";
+  import { executionPagePrompts } from "./execution-sections-model";
   import LiveCycleDocument, { type LiveCycleContext } from "./LiveCycleDocument.svelte";
   import { createLiveDocumentSurface } from "./live-document.svelte";
   import { createPlotWindow } from "./plot-window-state";
+  import { answeredPrompts } from "./prompt-banner-model";
   import PromptQueue from "./PromptQueue.svelte";
 
   let {
@@ -60,10 +60,7 @@
       pending: hasExecutions && query.isPending,
     }),
   );
-  const answered = createQuery(
-    () => answeredPromptQueryOptions(session().identity, cycleId, null),
-    () => session().queryClient,
-  );
+  const answered = $derived(answeredPrompts(executionPagePrompts(surface.prompts, null)));
   const onRetry = (cardId?: string) => void query.retryCard(cardId);
 </script>
 
@@ -76,7 +73,7 @@
 
 <CycleEvidenceView {surface} {pane} {onRetry} {lead}>
   {#snippet promptQueue()}
-    <PromptQueue {prompts} answered={answered.data ?? []} session={context.session} />
+    <PromptQueue {prompts} {answered} session={context.session} />
   {/snippet}
   {#snippet documentView()}
     <LiveCycleDocument {context} {surface} windowControl cardFilter={isCycleEvidenceCard} {onRetry} />

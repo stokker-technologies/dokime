@@ -56,10 +56,10 @@ import {
 } from "@/lib/statistics";
 import type {
   DocumentViewPlot,
-  HubRecord,
   PlotPayload,
   PlotPayloadEnvelope,
   PlotPayloadStreamMessage,
+  PromptRequest,
   TelemetryColumnSpec,
   TelemetryStream,
 } from "@/lib/types";
@@ -919,28 +919,14 @@ test("Dense Marks Thin per Device Pixel Column at the Width They Draw", () => {
 });
 
 test("Prompt Markers", () => {
-  const record = (record_type: string, timestamp: string, details: Record<string, unknown>, message?: string) =>
-    ({
-      details,
-      display: { icon: "clock", tone: "neutral" },
-      level: "info",
-      message,
-      record_id: `${record_type}-${timestamp}`,
-      record_type,
-      source: "runtime",
-      timestamp,
-    }) as unknown as HubRecord;
-  const records = [
-    record("prompt.response.submitted", "2026-10-20T20:04:30Z", { prompt_id: "p-1" }, "Prompt response submitted."),
-    record("prompt.request.confirmation", "2026-10-20T20:04:12Z", { prompt_id: "p-1", title: "Connect the Load" }, "Connect the Load"),
-    record("prompt.request.form", "2026-10-20T20:05:00Z", { prompt_id: "p-2", title: "Enter Serial" }),
-    record("prompt.response.cancelled", "2026-10-20T20:05:10Z", { prompt_id: "p-2" }),
-    record("prompt.request.choice", "not a time", { prompt_id: "p-3", title: "Pick" }),
-    record("step.started", "2026-10-20T20:04:00Z", {}),
-  ];
+  const prompt = (title: string, created_at: string, responded_at: string | null) =>
+    ({ created_at, response: responded_at && { responded_at }, title }) as unknown as PromptRequest;
 
-  // Requests Mark When a Prompt Was Asked and Submissions When It Was Answered, in Time Order
-  const markers = promptMarkers(records);
+  // Every Prompt Marks When It Was Asked and, Once It Has a Response, When It Was Answered, in Time Order
+  const markers = promptMarkers([
+    prompt("Enter Serial", "2026-10-20T20:05:00Z", null),
+    prompt("Connect the Load", "2026-10-20T20:04:12Z", "2026-10-20T20:04:30Z"),
+  ]);
   assert.deepEqual(
     markers.map((marker) => [marker.kind, marker.x, marker.title]),
     [
@@ -954,11 +940,6 @@ test("Prompt Markers", () => {
   assert.equal(promptMarkerLabel(markers[0]), "Prompt Asked: Connect the Load");
   assert.equal(promptMarkerLabel(markers[1]), "Prompt Answered: Connect the Load");
 
-  // An Answer Whose Request Is Out of Scope Still Marks, Under a Generic Title
-  assert.deepEqual(
-    promptMarkers([records[0]]).map((marker) => marker.title),
-    ["Prompt"],
-  );
   assert.deepEqual(promptMarkers([]), []);
 });
 

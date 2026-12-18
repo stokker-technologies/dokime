@@ -19,7 +19,7 @@
       parameters: { case: null, execution: null },
       noteElapsedStart: null,
     },
-    { artifacts: [], notes: [], records: [], traceability: null },
+    { artifacts: [], notes: [], prompts: [], records: [], traceability: null },
   );
 </script>
 

@@ -4,11 +4,12 @@ import { createQuery } from "@tanstack/svelte-query";
 import type { ConnectedSession } from "../../app/native-session/session";
 import { fetchNativeNotes } from "../../lib/api/native-annotations";
 import { fetchNativeExecutionArtifacts, followNativeArtifactSize } from "../../lib/api/native-content";
-import type { ArtifactRecord } from "../../lib/types";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
 import { fetchNativeTraceability } from "../../lib/api/native-observation";
+import { fetchNativePrompts } from "../../lib/api/native-prompts";
 import { failureOf } from "../../lib/notification-details";
 import type { Wire } from "../../lib/rpc/canonical";
+import type { ArtifactRecord } from "../../lib/types";
 import { createDocumentSurface, type DocumentSurface, type DocumentSurfaceOptions, surfaceCards } from "./document-surface.svelte";
 import { holdRecordTail, type RecordTailDelivery } from "./server-state";
 import { workflowQueryKeys } from "./workflow-query-keys";
@@ -62,6 +63,9 @@ export function createLiveDocumentSurface(
     get notes() {
       return notes.data ?? [];
     },
+    get prompts() {
+      return prompts.data ?? [];
+    },
     get records() {
       return records.data?.records ?? [];
     },
@@ -102,6 +106,16 @@ export function createLiveDocumentSurface(
       enabled: notesShown && Boolean(at.cycleId),
       queryFn: () => fetchNativeNotes(identity, at),
       queryKey: [...workflowQueryKeys.notes(), identity.generation, at],
+    };
+  }, client);
+  // One Read Serves Every Execution of the Cycle; the Surface Keeps Those of Its Scope. A Planned Case Has None.
+  const prompts = createQuery(() => {
+    const { identity } = session();
+    const { caseId, cycleId } = scope;
+    return {
+      enabled: Boolean(cycleId) && !caseId,
+      queryFn: () => fetchNativePrompts(identity, cycleId ?? ""),
+      queryKey: [...workflowQueryKeys.prompts(), cycleId, "all", identity.generation],
     };
   }, client);
   const traceability = createQuery(() => {

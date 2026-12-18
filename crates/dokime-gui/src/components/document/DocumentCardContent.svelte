@@ -88,7 +88,7 @@
   <div class="plot-grid grid gap-3">
     <PlotGroupGrid
       documentPlots={card.plots}
-      records={surface.records}
+      prompts={surface.prompts}
       liveStates={plotStates}
       parameters={surface.parameterContext}
       {plotPalette}

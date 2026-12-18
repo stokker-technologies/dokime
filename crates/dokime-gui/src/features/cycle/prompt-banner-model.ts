@@ -13,8 +13,7 @@
  *
  * The queue answers in the order the run asked: oldest first, the first one
  * open, the rest waiting read-only below it, and the answered ones collapsed
- * into one row each beneath the queue, read back from the host's prompt list;
- * a frozen report reads them from its request and response records.
+ * into one row each beneath the queue, read back from the host's prompt list.
  *
  * The banner, the cycle header and the navigation entry read the same order
  * and the same tone, so the most urgent question is the first one an operator
@@ -28,7 +27,7 @@
 
 import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "@/lib/rpc/canonical";
-import type { HubRecord, PromptRequest, Severity } from "@/lib/types";
+import type { PromptRequest, PromptResponse, Severity } from "@/lib/types";
 
 /* === Types === */
 
@@ -112,49 +111,22 @@ export function queuePrompts<T extends RankedPrompt>(prompts: readonly T[]): T[]
   );
 }
 
-/**
- * The answered prompts among `records`, oldest first: each response record
- * joined to its request record for the question and the field labels. A
- * response states its values, or, without any, the action it took.
- */
-export function answeredPrompts(records: readonly Pick<HubRecord, "record_type" | "details" | "timestamp">[]): AnsweredPrompt[] {
-  const requests = new Map<string, Pick<HubRecord, "details">>();
-  for (const record of records) {
-    if (record.record_type.startsWith("prompt.request.")) {
-      requests.set(String(record.details.prompt_id ?? ""), record);
-    }
-  }
-  return records
-    .filter((record) => record.record_type.startsWith("prompt.response."))
-    .map((record) => {
-      const promptId = String(record.details.prompt_id ?? "");
-      const request = requests.get(promptId);
-      return {
-        answer: responseText(record, request?.details.fields, request?.details.actions),
-        at: record.timestamp,
-        promptId,
-        question: typeof request?.details.title === "string" ? request.details.title : promptId,
-      };
-    })
-    .sort(answeredFirst);
-}
-
 /** The answered prompts among a host's prompt list, oldest first, each read back from its own response. */
-export function answeredPromptRequests(prompts: readonly PromptRequest[]): AnsweredPrompt[] {
+export function answeredPrompts(prompts: readonly PromptRequest[]): AnsweredPrompt[] {
   return prompts
-    .flatMap(({ actions, correlation_id, fields, response, title }) =>
-      response
+    .flatMap((prompt) =>
+      prompt.response
         ? [
             {
-              answer: answerText(response.values, response.action, fields, actions),
-              at: response.responded_at,
-              promptId: correlation_id,
-              question: title,
+              answer: answerText(prompt.response, prompt),
+              at: prompt.response.responded_at,
+              promptId: prompt.correlation_id,
+              question: prompt.title,
             },
           ]
         : [],
     )
-    .sort(answeredFirst);
+    .sort((left, right) => Date.parse(left.at) - Date.parse(right.at));
 }
 
 export function pendingPromptCountLabel(count: number): string {
@@ -169,39 +141,16 @@ function createdAtMs(prompt: RankedPrompt): number {
   return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
 }
 
-function answeredFirst(left: AnsweredPrompt, right: AnsweredPrompt): number {
-  return Date.parse(left.at) - Date.parse(right.at);
-}
-
-function responseText(record: Pick<HubRecord, "record_type" | "details">, fields: unknown, actions: unknown): string {
-  if (record.record_type === "prompt.response.expired") {
-    return "Expired";
-  }
-  if (record.record_type === "prompt.response.cancelled") {
-    return "Cancelled";
-  }
-  return answerText(record.details.values, record.details.action, fields, actions);
-}
-
 /** A response's values under their field labels or, without any, the label of the action it took. */
-function answerText(values: unknown, action: unknown, fields: unknown, actions: unknown): string {
-  const labels = new Map(
-    (Array.isArray(fields) ? fields : []).flatMap((field) =>
-      isObject(field) && typeof field.name === "string"
-        ? [[field.name, typeof field.label === "string" && field.label ? field.label : field.name] as const]
-        : [],
-    ),
-  );
-  const entries = isObject(values) ? Object.entries(values) : [];
+function answerText({ action, values }: PromptResponse, { actions, fields }: PromptRequest): string {
+  const entries = Object.entries(values);
   if (entries.length) {
-    return entries.map(([name, value]) => `${labels.get(name) ?? name}: ${answerValue(value)}`).join(" · ");
+    return entries
+      .map(([name, value]) => `${fields.find((field) => field.name === name)?.label || name}: ${answerValue(value)}`)
+      .join(" · ");
   }
-  const named = String(action ?? "");
-  const declared = (Array.isArray(actions) ? actions : []).find((item) => isObject(item) && item.id === named);
-  if (isObject(declared) && typeof declared.label === "string" && declared.label) {
-    return declared.label;
-  }
-  return named ? named.charAt(0).toUpperCase() + named.slice(1).replaceAll(/[_-]+/g, " ") : "Answered";
+  const label = actions.find((item) => item.id === action)?.label;
+  return label || (action ? action.charAt(0).toUpperCase() + action.slice(1).replaceAll(/[_-]+/g, " ") : "Answered");
 }
 
 function answerValue(value: unknown): string {
@@ -212,8 +161,4 @@ function answerValue(value: unknown): string {
     return "-";
   }
   return typeof value === "object" ? JSON.stringify(value) : String(value);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

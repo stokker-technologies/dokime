@@ -11,7 +11,7 @@
   import type { PromptRequest, TestCyclePlan } from "../../lib/types";
   import type { FocusMode } from "../../shell/focus-mode";
   import PageChrome from "../../shell/PageChrome.svelte";
-  import { answeredPromptQueryOptions, type createCycleCommands, executionDetailQueryOptions } from "./cycle-queries";
+  import { type createCycleCommands, executionDetailQueryOptions } from "./cycle-queries";
   import { type CycleExecutionRow, isUnstartedExecution } from "./cycle-workspace-model";
   import DocumentPagination from "./DocumentPagination.svelte";
   import { createScopedDocumentQuery } from "./document-query.svelte";
@@ -26,6 +26,7 @@
   import NodeActionCluster from "./NodeActionCluster.svelte";
   import type { ExecutionMenu } from "./node-menu";
   import { createPlotWindow } from "./plot-window-state";
+  import { answeredPrompts } from "./prompt-banner-model";
   import PromptQueue from "./PromptQueue.svelte";
 
   let {
@@ -109,10 +110,6 @@
   );
   const executionId = $derived(row.execution?.test_execution_id ?? null);
   const pagePrompts = $derived(executionPagePrompts(prompts, executionId));
-  const answered = createQuery(
-    () => ({ ...answeredPromptQueryOptions(session().identity, cycleId, executionId), enabled: executionId !== null }),
-    client,
-  );
   const commanded = $derived(execution ?? row.execution);
   const selectedProgress = createExecutionProgress(session, () => (startedId === observedExecutionId ? null : startedId));
   const actions = $derived(
@@ -187,7 +184,7 @@
     {/if}
   {/snippet}
   {#snippet promptQueue()}
-    <PromptQueue prompts={pagePrompts} answered={answered.data ?? []} steps={surface.stepRecords} session={session()} />
+    <PromptQueue prompts={pagePrompts} answered={answeredPrompts(surface.prompts)} steps={surface.stepRecords} session={session()} />
   {/snippet}
   {#snippet notesContent()}
     {#if startedId}

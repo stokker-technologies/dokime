@@ -17,6 +17,7 @@ import type {
   DocumentViewPayload,
   HubRecord,
   OperatorNote,
+  PromptRequest,
   TestCyclePlan,
   TestExecution,
   TraceabilitySnapshot,
@@ -39,6 +40,7 @@ export type CycleSnapshotSource = {
   result: ResultStatus | null;
   records: HubRecord[];
   notes: OperatorNote[];
+  prompts: PromptRequest[];
   artifacts: ArtifactRecord[];
   /** The artifacts one attempt produced, as the live execution artifact read returns them. */
   executionArtifacts: (executionId: string | null) => ArtifactRecord[];

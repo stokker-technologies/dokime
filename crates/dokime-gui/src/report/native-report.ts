@@ -16,7 +16,14 @@
 // Third Party Imports
 import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
-
+import {
+  type DocumentsGetResponse,
+  type FileReference,
+  type PlotEnvelope,
+  type ReportCapture,
+  ReportCaptureSchema,
+  ResultStatus,
+} from "@generated/host/model";
 // Local Imports
 import type { CycleSnapshotSource } from "@/features/cycle/snapshot-source";
 import { mapNativeNote } from "@/lib/api/native-annotation-projection";
@@ -25,6 +32,7 @@ import { assembleDocument, mapNativeDocument } from "@/lib/api/native-documents"
 import { mapNativeExecution } from "@/lib/api/native-execution-projection";
 import { mapNativeCyclePlan } from "@/lib/api/native-planning-projection";
 import { mapNativePlotEnvelope } from "@/lib/api/native-plot-projection";
+import { mapNativePrompts } from "@/lib/api/native-prompt-projection";
 import { type CapturedRecord, decodeFrozenRecords } from "@/lib/api/native-record-projection";
 import { mapNativeTraceability } from "@/lib/api/native-traceability-projection";
 import { timestampIso } from "@/lib/api/native-values";
@@ -33,14 +41,6 @@ import { mapSuite } from "@/lib/host/suites";
 import { cutKey, required, type Wire } from "@/lib/rpc/canonical";
 import type { ArtifactRecord, DocumentViewPayload } from "@/lib/types";
 import { frozenPlotState, type LivePlotStates } from "@/plots/live-frames";
-import {
-  ReportCaptureSchema,
-  ResultStatus,
-  type DocumentsGetResponse,
-  type FileReference,
-  type PlotEnvelope,
-  type ReportCapture,
-} from "@generated/host/model";
 
 /* === Re-Exports === */
 
@@ -159,6 +159,7 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     result: cycle.result?.status ?? null,
     records,
     notes,
+    prompts: capture.executions.flatMap((entry) => entry.prompts.flatMap((reply) => mapNativePrompts(reply.prompts))),
     artifacts,
     document: (id) => documents.get(id) ?? null,
     executionArtifacts: (id) => (id === null ? [] : artifacts.filter((artifact) => artifact.scope?.executionId === id)),
