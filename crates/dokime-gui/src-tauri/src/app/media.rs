@@ -46,6 +46,7 @@ pub const MEDIA_SCHEME: &str = "dokime-media";
 
 /* === Enums === */
 
+#[derive(Debug, PartialEq)]
 enum RangeOutcome {
     Full,
     Partial { start: u64, end: u64 },
@@ -284,6 +285,9 @@ fn resolve_range(range_header: Option<&str>, len: u64, maximum: u64) -> RangeOut
             Err(_) => return RangeOutcome::Unsatisfiable,
         }
     };
+    if requested_end < start {
+        return RangeOutcome::Unsatisfiable;
+    }
     let max_end = start.saturating_add(maximum - 1);
     RangeOutcome::Partial {
         start,
@@ -387,5 +391,11 @@ mod tests {
         assert!(parse_cache_key(&parse_request_path("/12%2F..").unwrap().1).is_err());
         assert_eq!(cached_content_type("image/png"), None);
         assert_eq!(cached_content_type("preview-v1\nimage/png"), Some("image/png"));
+    }
+
+    #[test]
+    fn reversed_media_ranges_are_unsatisfiable() {
+        assert_eq!(resolve_range(Some("bytes=100-10"), 1000, 64), RangeOutcome::Unsatisfiable);
+        assert_eq!(resolve_range(Some("bytes=10-100"), 1000, 64), RangeOutcome::Partial { start: 10, end: 73 });
     }
 }
