@@ -58,6 +58,16 @@ pub struct Entry {
     inner: keyring::Entry,
 }
 
+/// One Backend's Native Credentials: Each Name Is One Entry, Account `<backend-id>:<name>` in `<namespace>.vault`.
+///
+/// Names are fixed by what they hold (`secret:<identifier>`, `access:<revision>`), so a write replaces its entry in
+/// place and the catalog in `settings.toml` names every entry the backend owns; no slot journal is needed.
+#[derive(Clone, Debug)]
+pub struct Vault {
+    service: String,
+    backend_id: String,
+}
+
 /* === Enums === */
 
 /* === Traits === */
@@ -93,6 +103,43 @@ impl CredentialNamespace {
 impl Default for CredentialNamespace {
     fn default() -> Self {
         Self(Self::DEFAULT.to_owned())
+    }
+}
+
+impl Vault {
+    pub fn new(namespace: &CredentialNamespace, backend_id: &str) -> Self {
+        Self {
+            service: namespace.service("vault"),
+            backend_id: backend_id.to_owned(),
+        }
+    }
+
+    pub fn get(&self, name: &str) -> keyring::Result<Zeroizing<String>> {
+        self.entry(name)?.get_password().map(Zeroizing::new)
+    }
+
+    /// Writes the Value and Reads It Back, So a Write the Native Store Dropped Is Refused.
+    pub fn set(&self, name: &str, value: &str) -> keyring::Result<()> {
+        let entry = self.entry(name)?;
+        entry.set_password(value)?;
+        if entry.get_password().map(Zeroizing::new)?.as_str() != value {
+            return Err(keyring::Error::PlatformFailure(Box::new(io::Error::other(
+                "Save Native Credential: The Credential Store Returned Another Value",
+            ))));
+        }
+        Ok(())
+    }
+
+    /// Removes the Entry; a Missing Entry Is Already Removed.
+    pub fn delete(&self, name: &str) -> keyring::Result<()> {
+        match self.entry(name)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn entry(&self, name: &str) -> keyring::Result<Entry> {
+        Entry::new(&self.service, &format!("{}:{name}", self.backend_id))
     }
 }
 

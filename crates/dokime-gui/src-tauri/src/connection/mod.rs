@@ -219,7 +219,7 @@ impl ConnectionSession {
         settings.services.read_timeout = std::time::Duration::from_millis(preferences.request_timeout_ms);
         let client = host::Session::connect_target(&target.target, &settings).await.map_err(|error| {
             if !matches!(&error, host::Error::Rpc(_)) {
-                tracing::warn!(%error, "Connect to Host Failed");
+                tracing::warn!(error = %harmos_runtime::failure::Report(&error), "Connect to Host Failed");
             }
             ConnectionError::from(error)
         })?;

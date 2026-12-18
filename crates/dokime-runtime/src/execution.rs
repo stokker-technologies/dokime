@@ -310,14 +310,8 @@ fn samples_settlement(action: &str, source: &grpc::Error, streams: &[String]) ->
         return error;
     }
     // The Library Wraps a Failed Window Answer; Its Causes Say Why the Window Failed.
-    let mut causes = vec![source.to_string()];
-    let mut cause = error::Error::source(source);
-    while let Some(next) = cause {
-        causes.push(next.to_string());
-        cause = next.source();
-    }
     let streams = streams.join(", ");
-    Error::Invalid(format!("{action}: Streams {streams}: {}; Rerun the Execution", causes.join(": ")))
+    Error::Invalid(format!("{action}: Streams {streams}: {}; Rerun the Execution", harmos_runtime::failure::Report(source)))
 }
 
 /// Name the Stream or Plugin That Failed and the Host or Plugin Setting or Change That Resolves It.
