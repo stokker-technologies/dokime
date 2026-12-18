@@ -33,6 +33,8 @@ public sealed record Trace(DataExpression? Y = null)
   public ColorScale ColorScale { get; init; } = ColorScale.Thermal;
   public TraceAxis Axis { get; init; } = TraceAxis.Left;
 
+  public static implicit operator Trace(DataExpression y) => new(y);
+
   public global::Dokime.Trace ToMessage() => new()
   {
     Y = Y?.Clone(),
@@ -83,11 +85,12 @@ public abstract record Plot : ICard
   {
     get; init;
   }
-  public IReadOnlyList<Trace> Traces { get; init; } = [];
   public DataExpression? X
   {
     get; init;
   }
+  /// <summary>The Plotted Values, One Trace Each; an Expression Converts Into a Left-Axis Trace.</summary>
+  public IReadOnlyList<Trace> Y { get; init; } = [];
   public string Unit { get; init; } = "";
   /// <summary>The Card Width in a Twelve-Column Section Row.</summary>
   public uint? Columns
@@ -184,7 +187,7 @@ public abstract record Plot : ICard
       Pareto = Pareto,
       Grid = Grid?.ToMessage(),
     };
-    plot.Traces.Add(Traces.Select(trace => trace.ToMessage()));
+    plot.Traces.Add(Y.Select(trace => trace.ToMessage()));
     plot.Filters.Add(Filters.Select(filter => filter.ToMessage()));
     plot.ReferenceLines.Add(ReferenceLines.Select(line => line.Clone()));
     plot.ReferenceBands.Add(ReferenceBands.Select(band => band.Clone()));

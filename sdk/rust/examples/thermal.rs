@@ -165,7 +165,7 @@ fn main() -> Result<()> {
     let temperature = TimeSeries {
         label: "Temperature".into(),
         id: "thermal.temperature.plot".into(),
-        traces: vec![Trace::new(TemperatureObserver::field("celsius"))],
+        y: vec![Trace::from(TemperatureObserver::field("celsius"))],
         unit: "°C".into(),
         ..Default::default()
     };

@@ -56,7 +56,7 @@ class DocumentStory(unittest.TestCase):
         aggregates = [voltage.count(), voltage.sum(), voltage.min(), voltage.max(), voltage.mean(), voltage.std()]
         aggregates += [voltage.median(), voltage.percentile(95), voltage.rms(), voltage.first(), voltage.last()]
         spread = (voltage - voltage.mean()) / voltage.std()
-        document = Document("Supply", sections=[Section("Voltage", cards=[TimeSeries("Deviation", traces=[reading])])]).message
+        document = Document("Supply", sections=[Section("Voltage", cards=[TimeSeries("Deviation", y=[reading])])]).message
         reopened = type(document).FromString(document.SerializeToString())
         arithmetic = reopened.sections[0].cards[0].plot.traces[0].y.arithmetic
         self.assertEqual(arithmetic.left, voltage.message)
@@ -99,7 +99,7 @@ class DocumentStory(unittest.TestCase):
         ):
             plot = HeatStrip(
                 "Heat Strip",
-                traces=[Trace(samples.field("value"))],
+                y=samples.field("value"),
                 cells=samples.field("cell"),
                 facet=samples.field("facet"),
                 reduction=reduction,
@@ -119,7 +119,7 @@ class DocumentStory(unittest.TestCase):
         contour = Contour(
             "Temperature",
             x=samples.field("x"),
-            traces=[Trace(samples.field("y"), z=reading)],
+            y=Trace(samples.field("y"), z=reading),
             reduction=dokime_sdk.templates.Reduction.MEAN,
             render=dokime_sdk.templates.ContourRender.BANDS,
         )
@@ -130,7 +130,7 @@ class DocumentStory(unittest.TestCase):
             rows=[GridAxisEntry(key="sensor", label="Sensor")],
             columns=[GridAxisEntry(key="site", label="Site")],
         )
-        grid = GridChart(traces=[Trace(samples.field("value"))], grid=playback)
+        grid = GridChart(y=samples.field("value"), grid=playback)
         summary = Summary(tiles=[Tile("Maximum", reading.max())])
         document = Document("Evidence", sections=[Section("Measurements", cards=[contour, grid, summary])])
 
@@ -145,11 +145,11 @@ class DocumentStory(unittest.TestCase):
         self.assertEqual(summary.summary.tiles[0].value.aggregate.input, reading.message)
         self.assertFalse(reading.message.HasField("aggregate"))
 
-        self.assertRaises(TypeError, Xy, traces=[Trace(reading)], reduction=cast(Any, "mean"))
-        self.assertRaises(TypeError, Xy, traces=[reading])
+        self.assertRaises(TypeError, Xy, y=reading, reduction=cast(Any, "mean"))
+        self.assertRaises(TypeError, Xy, y=["reading"])
 
     def test_plot_cards_roundtrip(self) -> None:
-        line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, traces=[Trace(dokime_sdk.templates.field("samples", "voltage"))])
+        line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))
         section = Section("Values", cards=[line, Records(id="records")])
         line.message.traces.clear()
         card, records = section.message.cards

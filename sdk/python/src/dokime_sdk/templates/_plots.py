@@ -305,7 +305,7 @@ class Grid:
 
 
 class Plot:
-    """A Plot of One Kind: It Owns X, Axes, Scales and Window; Each Trace Owns One Plotted Value."""
+    """A Plot of One Kind: It Owns X, Axes, Scales and Window; y Lists the Plotted Values, Each an Expression or a Trace."""
 
     KIND: ClassVar[str] = "UNSPECIFIED"
     REDUCTION: ClassVar[Reduction | None] = None
@@ -314,8 +314,8 @@ class Plot:
         self,
         label: str | None = None,
         *,
-        traces: Iterable[Trace] = (),
         x: Expression | None = None,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
         unit: str = "",
         columns: int | None = None,
@@ -348,9 +348,11 @@ class Plot:
         if type(pareto) is not bool:
             raise TypeError("pareto requires a Boolean")
         message = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{self.KIND}")), unit=unit, pareto=pareto)
-        for trace in traces:
+        for trace in [y] if isinstance(y, (Expression, Trace)) else y:
+            if isinstance(trace, Expression):
+                trace = Trace(trace)
             if not isinstance(trace, Trace):
-                raise TypeError("Plot traces require Trace values")
+                raise TypeError("Plot y requires expressions or Trace values")
             message.traces.add().CopyFrom(trace.message)
         for name, value in (("x", x), ("series_by", series_by), ("cell", cells), ("facet", facet)):
             if value is not None:

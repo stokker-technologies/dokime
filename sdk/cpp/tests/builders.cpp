@@ -45,8 +45,8 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   const Contour surface{
       .label = "Temperature Map",
       .id = "temperature.map",
-      .traces = {Trace{.y = field("scan", "position_y"), .z = input * 2 - 1}},
       .x = field("scan", "position_x"),
+      .y = {Trace{.y = field("scan", "position_y"), .z = input * 2 - 1}},
       .reduction = REDUCTION_MEAN,
       .render = CONTOUR_RENDER_BANDS,
       .reference_bands = {band},
@@ -69,7 +69,7 @@ TEST_CASE("Documents Preserve Composed Plot Operands") {
   REQUIRE(captured.reference_bands(0).tolerance().parameter() == "tolerance");
   REQUIRE(decoded.sections(0).cards(1).evidence() == dokime::EVIDENCE_CARD_RECORDS);
   const dokime::Plot grid = GridChart{
-      .traces = {Trace{.y = field("scan", "value")}},
+      .y = {Trace{.y = field("scan", "value")}},
       .reduction = REDUCTION_MAX,
       .grid = Grid{.row = field("scan", "row"), .column = field("scan", "column"), .frame = field("scan", "timestamp")},
   };
@@ -98,7 +98,7 @@ TEST_CASE("Traces Carry Their Own Axis and Colour") {
   const auto current = Trace{.y = field("psu", "output_current"), .axis = dokime::TRACE_AXIS_RIGHT};
   const auto heat =
       Trace{.y = field("psu", "output_voltage"), .color = field("psu", "temperature"), .color_scale = dokime::COLOR_SCALE_VIRIDIS};
-  const dokime::Card card = TimeSeries{.label = "Supply Rails", .traces = {heat, current}, .unit = "V", .columns = 6};
+  const dokime::Card card = TimeSeries{.label = "Supply Rails", .y = {heat, current}, .unit = "V", .columns = 6};
   REQUIRE(card.metadata().identifier() == "supply.rails");
   REQUIRE(card.layout().columns() == 6);
   REQUIRE(card.plot().kind() == dokime::PLOT_KIND_TIME_SERIES);
@@ -162,7 +162,7 @@ TEST_CASE("Heat Strips Preserve Bindings and Reducers") {
   using dokime::authoring::field;
   using dokime::documents::HeatStrip;
   using dokime::documents::Trace;
-  HeatStrip heat{.traces = {Trace{.y = field("scan", "value")}}, .cells = field("scan", "cell"), .facet = field("scan", "facet")};
+  HeatStrip heat{.y = {Trace{.y = field("scan", "value")}}, .cells = field("scan", "cell"), .facet = field("scan", "facet")};
   REQUIRE(heat.reduction == dokime::REDUCTION_LAST);
   for (auto reduction : {dokime::REDUCTION_LAST, dokime::REDUCTION_MAX, dokime::REDUCTION_MEAN, dokime::REDUCTION_COUNT}) {
     heat.reduction = reduction;

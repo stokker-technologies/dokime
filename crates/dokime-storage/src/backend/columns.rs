@@ -446,10 +446,9 @@ pub(super) fn scan(state: &State, snapshot: &BackendSnapshot, read: &ArrowScan, 
         .iter()
         .filter_map(|name| name.strip_prefix("payload.").map(|path| path.split('.').next().unwrap().to_owned()))
         .collect::<Vec<_>>();
-    let first = window.iter().map(|(_, first, ..)| *first).min().unwrap_or(upper);
-    let visible = compound::visible_positions(&state.connection, &read.source, first, upper, snapshot.at.sequence)?;
     let (mut batches, mut bytes_read, mut count) = (Vec::new(), 0usize, 0usize);
     for (chunk, _, _, rows) in window {
+        let visible = compound::visible_samples(&state.connection, chunk, snapshot.at.sequence)?;
         let columns: Columns = decode(
             &state
                 .connection

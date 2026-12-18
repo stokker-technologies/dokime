@@ -103,9 +103,9 @@ fn composed_plot_values_produce_canonical_document_messages() {
     let surface = documents::Contour {
         label: "Temperature Map".into(),
         x: Some(scan.field("position_x")),
-        traces: vec![documents::Trace {
+        y: vec![documents::Trace {
             z: Some(scan.field("temperature") * 1.0),
-            ..documents::Trace::new(scan.field("position_y"))
+            ..documents::Trace::from(scan.field("position_y"))
         }],
         unit: "°C".into(),
         reduction: Some(Reduction::Mean),
@@ -128,7 +128,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
     };
     let grid = documents::GridChart {
         label: "Sensor Grid".into(),
-        traces: vec![documents::Trace::new(scan.field("value"))],
+        y: vec![documents::Trace::from(scan.field("value"))],
         reduction: Some(Reduction::Max),
         grid: Some(documents::Grid {
             row: Some(scan.field("row_key")),
@@ -157,7 +157,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
     assert_eq!(model::Document::decode(document.encode_to_vec().as_slice()).unwrap(), document);
     let categories = || documents::Bar {
         x: Some(scan.field("category")),
-        traces: vec![documents::Trace::new(scan.field("value"))],
+        y: vec![documents::Trace::from(scan.field("value"))],
         ..Default::default()
     };
     let grouped = documents::Bar {
@@ -172,13 +172,13 @@ fn composed_plot_values_produce_canonical_document_messages() {
     let pareto = documents::Bar { pareto: true, ..categories() };
     let pie = documents::Pie {
         x: Some(scan.field("category")),
-        traces: vec![documents::Trace::new(scan.field("value"))],
+        y: vec![documents::Trace::from(scan.field("value"))],
         hole: Some(0.5),
         ..Default::default()
     };
     let sigma = documents::Xy {
         x: Some(scan.field("position")),
-        traces: vec![documents::Trace::new(scan.field("value"))],
+        y: vec![documents::Trace::from(scan.field("value"))],
         interval: Some(XyInterval::Sigma),
         ..Default::default()
     };
@@ -189,7 +189,7 @@ fn composed_plot_values_produce_canonical_document_messages() {
     assert_eq!(model::Plot::from(sigma).interval, Some(XyInterval::Sigma as i32));
     let stable = documents::Contour {
         id: "stable".into(),
-        traces: vec![documents::Trace {
+        y: vec![documents::Trace {
             z: Some(scan.field("temperature") * 2.0),
             ..Default::default()
         }],
@@ -399,7 +399,7 @@ fn heat_strip_builder_roundtrips_and_request_shape_refuses_invalid_options() {
     let source = FieldReference::new("scan");
     for reduction in [Reduction::Last, Reduction::Max, Reduction::Mean, Reduction::Count] {
         let model = model::Plot::from(documents::HeatStrip {
-            traces: vec![documents::Trace::new(source.field("value"))],
+            y: vec![documents::Trace::from(source.field("value"))],
             cells: Some(source.field("cell")),
             facet: Some(source.field("facet")),
             reduction: Some(reduction),

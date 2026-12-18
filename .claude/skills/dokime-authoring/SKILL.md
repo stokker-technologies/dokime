@@ -40,7 +40,7 @@ Section("Supply").plot(time_series(voltage).trace(Trace(current).axis(TraceAxis.
 
 # Prefer: standalone values, then compose them
 current = Trace(PSU.field("output_current"), axis=TraceAxis.RIGHT)
-rails = TimeSeries("Supply Rails", traces=[Trace(voltage), current])
+rails = TimeSeries("Supply Rails", y=[Trace(voltage), current])
 supply = Section("Supply", cards=[rails])
 ```
 
@@ -152,12 +152,12 @@ Documents are plain structs in `dokime::documents`, composed with struct literal
 ```rust
 use dokime::documents::{Document, Records, Section, TimeSeries, Trace, TraceAxis};
 
-let current = Trace { axis: TraceAxis::Right, ..Trace::new(current) };
+let current = Trace { axis: TraceAxis::Right, ..Trace::from(current) };
 let rails = TimeSeries {
     label: "Supply Rails".into(),
     unit: "V".into(),
     columns: Some(6),
-    traces: vec![Trace::new(voltage), current],
+    y: vec![voltage.into(), current],
     ..Default::default()
 };
 let supply = Section { cards: vec![rails.into(), Records::default().into()], ..Section::new("Supply") };
@@ -233,7 +233,7 @@ protocol source is hand-edited.
 Parameter voltage = new Number("ac_voltage_v", "AC RMS Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
 Parameter loads = new Sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
 var current = new Trace(supplyCurrent) { Axis = TraceAxis.Right };
-var rails = new TimeSeries("Supply Rails") { Unit = "V", Columns = 6, Traces = [new Trace(supplyVoltage), current] };
+var rails = new TimeSeries("Supply Rails") { Unit = "V", Columns = 6, Y = [supplyVoltage, current] };
 var supply = new Section("Supply") { Cards = [rails, new Records()] };
 ```
 
@@ -261,7 +261,7 @@ const Sweep loads{.id = "load_ohm", .label = "Load Resistance", .values = {80.0,
 const dokime::Plugin plugin("obc", "1.0.0", {.suites = {load}, .records = {fault}, .settings = {dokime::PluginSettings::of<Bench>()}});
 using namespace dokime::documents;
 const auto current = Trace{.y = supply_current, .axis = dokime::TRACE_AXIS_RIGHT};
-const TimeSeries rails{.label = "Supply Rails", .traces = {Trace{.y = supply_voltage}, current}, .unit = "V", .columns = 6};
+const TimeSeries rails{.label = "Supply Rails", .y = {Trace{.y = supply_voltage}, current}, .unit = "V", .columns = 6};
 const Section supply{.label = "Supply", .cards = {rails, Records{}}};
 ```
 
