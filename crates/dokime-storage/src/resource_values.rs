@@ -61,7 +61,7 @@ impl Store {
         let Some(saved) = records::requested(&*self.reader()?, execution, &records::request(operation, request_id))? else {
             return Ok(None);
         };
-        if saved.fingerprint != fingerprint {
+        if saved.fingerprint != records::fingerprint(fingerprint) {
             return Err(Error::Conflict(format!("{operation}: Use a New Request ID for Changed Content")));
         }
         let receipt = self.receipt(request_id, execution, saved.evidence.position);
@@ -167,7 +167,7 @@ impl Store {
         }
         let fingerprint = digest.finalize().to_vec();
         let request = records::request(resource, request_id);
-        let _serial = self.requests.lock().await;
+        let _serial = self.requests.lock(format!("{execution}\n{resource}")).await;
         let replay = records::requested(&*self.reader()?, execution, &request)?;
         let position = if let Some(replay) = replay {
             if replay.fingerprint != fingerprint {

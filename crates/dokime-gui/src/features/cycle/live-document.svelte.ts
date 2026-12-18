@@ -121,8 +121,9 @@ export function createLiveDocumentSurface(
       gcTime: GUI_EVIDENCE_GC_MS,
     };
   }, client);
-  // Every Page Shows Its Records Section, So the Tail Is Read Whatever the Document Authors.
-  const records = createRecordsQuery(session, () => ({ enabled: true, scope }), source);
+  // Every Page Shows Its Records Section, So the Tail Is Read Whatever the Document Authors. A Planned Case Has
+  // No Records Yet, and the Host Refuses a Case Scope, So Its Section Stays Empty Until the Case Starts.
+  const records = createRecordsQuery(session, () => ({ enabled: !scope?.caseId && !scope?.sessionId, scope }), source);
   // A Growing Artifact's Size Follows Its Own Upload; Only Its Creation and Close Re-List the Execution. Identifiers
   // Are Hexadecimal, So the Joined Set Changes Only When Artifacts Start or Stop Growing.
   const growing = $derived(

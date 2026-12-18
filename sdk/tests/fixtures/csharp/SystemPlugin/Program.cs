@@ -53,7 +53,9 @@ public sealed class CycleTestTemplate : TestTemplate
 
   public override Task InitializeAsync(Context context, CancellationToken cancellationToken = default) => context.LogAsync("Initialized", cancellationToken: cancellationToken);
 
-  [Step("Ramp to Target", TotalAttempts = 3, InitialBackoffSeconds = 0.1, ReplaySafe = true)]
+  private static readonly Dokime.Operations.OperationPolicy Retried = new(Retries: new(3, TimeSpan.FromMilliseconds(100)));
+
+  [Step("Ramp to Target", Policy = nameof(Retried), ReplaySafe = true)]
   public Task Ramp(Context context) => context.ProgressAsync(1, 2, "Ramp to Target");
 
   [Step("Hold")]

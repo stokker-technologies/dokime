@@ -1,49 +1,45 @@
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using Google.Protobuf.WellKnownTypes;
 
 namespace Dokime.Operations;
 
+/// <summary>Attempts and host-clock backoff between them; a <c>Maximum</c> selects exponential backoff.</summary>
 public sealed record RetryPolicy(uint TotalAttempts, TimeSpan Initial = default, TimeSpan? Maximum = null, bool DeterministicJitter = false)
 {
-  internal Harmos.RetryPolicy ToWire()
+  internal Harmos.RetryPolicy ToWire() => new()
   {
-    if (TotalAttempts == 1)
-      return new Harmos.RetryPolicy { TotalAttempts = 1 };
-    if (TotalAttempts == 0 || Initial <= TimeSpan.Zero || Maximum < Initial)
-      throw new ArgumentException("Declare Retry Policy: Supply Positive Attempts and Backoff with Maximum at Least Initial");
-    return new Harmos.RetryPolicy { TotalAttempts = TotalAttempts, Initial = Duration.FromTimeSpan(Initial), Maximum = Maximum is null ? null : Duration.FromTimeSpan(Maximum.Value), DeterministicJitter = DeterministicJitter };
-  }
+    TotalAttempts = TotalAttempts,
+    Initial = TotalAttempts > 1 ? Duration.FromTimeSpan(Initial) : null,
+    Maximum = Maximum is null ? null : Duration.FromTimeSpan(Maximum.Value),
+    DeterministicJitter = DeterministicJitter,
+  };
 }
 
-public sealed record OperationPolicy(TimeSpan? Timeout = null, RetryPolicy? Retries = null)
+/// <summary>How the host bounds and retries an operation; unset fields keep the callee's declared values on a call.</summary>
+/// <remarks>Retries take effect only on a replay-safe operation. The host validates the policy when the plugin registers.</remarks>
+public sealed record OperationPolicy(TimeSpan? Timeout = null, TimeSpan? AttemptTimeout = null, TimeSpan? CancellationTimeout = null, RetryPolicy? Retries = null)
 {
   // One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
   public static OperationPolicy NoRetry { get; } = new(Retries: new RetryPolicy(1));
 
-  internal Harmos.OperationPolicy ToWire()
+  public static implicit operator Harmos.OperationPolicy?(OperationPolicy? policy) => policy?.ToWire();
+
+  internal Harmos.OperationPolicy ToWire() => new()
   {
-    if (Timeout <= TimeSpan.Zero)
-      throw new ArgumentException("Declare Operation Policy: Supply a Positive Timeout");
-    return new Harmos.OperationPolicy { Timeout = Timeout is null ? null : Duration.FromTimeSpan(Timeout.Value), Retries = Retries?.ToWire() };
-  }
+    Timeout = Timeout is null ? null : Duration.FromTimeSpan(Timeout.Value),
+    AttemptTimeout = AttemptTimeout is null ? null : Duration.FromTimeSpan(AttemptTimeout.Value),
+    CancellationTimeout = CancellationTimeout is null ? null : Duration.FromTimeSpan(CancellationTimeout.Value),
+    Retries = Retries?.ToWire(),
+  };
 }
 
+/// <summary>Declares an operation, step or criterion's policy and replay safety.</summary>
+/// <remarks><c>Policy</c> names a static <see cref="OperationPolicy"/> field or property of the declaring type, such as <c>nameof(Retried)</c>.</remarks>
 public abstract class PolicyAttribute : Attribute
 {
-  public double TimeoutSeconds
-  {
-    get; set;
-  }
-  public uint TotalAttempts
-  {
-    get; set;
-  }
-  public double InitialBackoffSeconds
-  {
-    get; set;
-  }
-  public double MaximumBackoffSeconds
+  public string? Policy
   {
     get; set;
   }
@@ -51,15 +47,13 @@ public abstract class PolicyAttribute : Attribute
   {
     get; set;
   }
-  internal OperationPolicy? Policy()
+  internal OperationPolicy? Resolve(System.Type owner)
   {
-    if (!double.IsFinite(TimeoutSeconds) || TimeoutSeconds < 0 || !double.IsFinite(InitialBackoffSeconds)
-      || !double.IsFinite(MaximumBackoffSeconds) || TotalAttempts == 0 && (InitialBackoffSeconds != 0 || MaximumBackoffSeconds != 0))
-      throw new ArgumentException("Declare Operation Policy: Supply Finite Positive Durations");
-    var retries = TotalAttempts == 0 ? null : new RetryPolicy(TotalAttempts, TimeSpan.FromSeconds(InitialBackoffSeconds),
-      MaximumBackoffSeconds == 0 ? null : TimeSpan.FromSeconds(MaximumBackoffSeconds));
-    var result = new OperationPolicy(TimeoutSeconds == 0 ? null : TimeSpan.FromSeconds(TimeoutSeconds), retries);
-    _ = result.ToWire();
-    return TimeoutSeconds == 0 && retries is null ? null : result;
+    if (Policy is null)
+      return null;
+    const BindingFlags members = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy;
+    var value = owner.GetField(Policy, members)?.GetValue(null) ?? owner.GetProperty(Policy, members)?.GetValue(null);
+    return value as OperationPolicy
+      ?? throw new ArgumentException($"Declare Operation Policy: Name a Static OperationPolicy Member of {owner.Name} Instead of {Policy}");
   }
 }

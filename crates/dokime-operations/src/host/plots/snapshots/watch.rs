@@ -67,6 +67,18 @@ struct Plot {
     sources: BTreeSet<String>,
 }
 
+/// One Falling-Behind Episode of a Watch: Logged When Refreshes Start Outlasting Their Interval and When They Keep Up Again.
+#[derive(Default)]
+struct Lag {
+    episode: Option<Episode>,
+}
+
+struct Episode {
+    since: time::Instant,
+    refreshes: u64,
+    slowest: Duration,
+}
+
 /* === Enums === */
 
 #[derive(Debug, PartialEq, Eq)]
@@ -137,11 +149,42 @@ impl Plot {
     }
 }
 
+impl Lag {
+    fn observe(&mut self, elapsed: Duration, interval: Duration, plots: usize) {
+        let behind = elapsed > interval;
+        match (&mut self.episode, behind) {
+            (None, true) => {
+                tracing::info!(plots, elapsed_ms = elapsed.as_millis() as u64, "Plots Falling Behind Their Refresh Interval");
+                self.episode = Some(Episode {
+                    since: time::Instant::now(),
+                    refreshes: 1,
+                    slowest: elapsed,
+                });
+            }
+            (Some(episode), true) => {
+                episode.refreshes += 1;
+                episode.slowest = episode.slowest.max(elapsed);
+            }
+            (Some(episode), false) => {
+                tracing::info!(
+                    plots,
+                    behind_ms = episode.since.elapsed().as_millis() as u64,
+                    slow_refreshes = episode.refreshes,
+                    slowest_ms = episode.slowest.as_millis() as u64,
+                    "Plots Caught Up With Their Refresh Interval"
+                );
+                self.episode = None;
+            }
+            (None, false) => {}
+        }
+    }
+}
+
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result<Output<SnapshotsWatchResponse>> {
     host::complete(ID, context.settings.watch_timeout, async {
-        let mut changes = [context.host.store().subscribe(), context.host.changes()];
+        let (mut saved, mut runtime) = (context.host.store().tally(), context.host.changes());
         let plots = request.requests.into_iter().map(Plot::new).collect::<Vec<_>>();
         let mut selection = SnapshotsListRequest {
             requests: plots.iter().map(|plot| plot.request.clone()).collect(),
@@ -163,6 +206,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                 let mut observed = BTreeMap::new();
                 // A Refresh Outlasting the Normal Lag Leaves the Plots Behind by Its Read Time, Reported With Its Page.
                 let mut trailing = Duration::ZERO;
+                let mut lag = Lag::default();
                 loop {
                     let cut = page.resolved_at.clone();
                     let token = page.next_page_token;
@@ -208,7 +252,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         };
                         let refresh = tokio::select! {
                             _ = sender.closed() => return,
-                            refresh = behind(&pacer, &mut changes, evaluate) => refresh,
+                            refresh = behind(&pacer, &mut saved, &mut runtime, evaluate) => refresh,
                         };
                         let Some(refresh) = refresh else { return };
                         pacer = Pacer::start(pacer.interval);
@@ -256,13 +300,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                     };
                     let elapsed = query.elapsed();
                     trailing = if elapsed > slack { elapsed } else { Duration::ZERO };
-                    if elapsed > pacer.interval {
-                        tracing::info!(
-                            plots = selection.requests.len(),
-                            elapsed_ms = elapsed.as_secs_f64() * 1000.0,
-                            "Plot Refresh Outlasted Its Interval"
-                        );
-                    }
+                    lag.observe(elapsed, pacer.interval, selection.requests.len());
                 }
             };
             if time::timeout(context.settings.watch_timeout, work).await.is_err() {
@@ -278,7 +316,9 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
 
 /// Wait Until Some Plot Is Behind Its Own Sources and the Pacer Allows a Page; Changes Meanwhile Join That Refresh.
 /// None Once Every Plot Is Final or the Changes End.
-async fn behind(pacer: &Pacer, changes: &mut [watch::Receiver<u64>; 2], mut evaluate: impl FnMut() -> WatchProgress) -> Option<Vec<usize>> {
+async fn behind<S>(
+    pacer: &Pacer, storage: &mut watch::Receiver<S>, runtime: &mut watch::Receiver<u64>, mut evaluate: impl FnMut() -> WatchProgress,
+) -> Option<Vec<usize>> {
     loop {
         match evaluate() {
             WatchProgress::Complete => return None,
@@ -287,7 +327,6 @@ async fn behind(pacer: &Pacer, changes: &mut [watch::Receiver<u64>; 2], mut eval
             WatchProgress::Refresh(_) => pacer.wait().await,
             // A Change No Watched Plot Reads Costs One Evaluation, a Lookup Without a Query, and Never Delays a Refresh.
             WatchProgress::Waiting => {
-                let [storage, runtime] = changes;
                 let changed = tokio::select! {
                     changed = storage.changed() => changed,
                     changed = runtime.changed() => changed,
@@ -364,7 +403,7 @@ mod tests {
     use tokio::sync::watch;
     use tokio::time::{self, Instant};
 
-    use super::{Pacer, Plot, WatchProgress, behind, progress};
+    use super::{Lag, Pacer, Plot, WatchProgress, behind, progress};
     use dokime_protocol::host::plots::PlotRequest;
     use dokime_protocol::model::{EvidenceScope, FieldReference};
     use dokime_storage::ExecutionState;
@@ -381,6 +420,21 @@ mod tests {
             window_s: Some(300.0),
             ..request
         })
+    }
+
+    #[test]
+    fn slow_refreshes_form_one_episode_until_one_keeps_up() {
+        let interval = Duration::from_millis(250);
+        let mut lag = Lag::default();
+        lag.observe(Duration::from_millis(100), interval, 2);
+        assert!(lag.episode.is_none());
+        lag.observe(Duration::from_millis(400), interval, 2);
+        lag.observe(Duration::from_millis(900), interval, 2);
+        lag.observe(Duration::from_millis(300), interval, 2);
+        let episode = lag.episode.as_ref().expect("Stay Behind While Refreshes Outlast the Interval");
+        assert_eq!((episode.refreshes, episode.slowest), (3, Duration::from_millis(900)));
+        lag.observe(Duration::from_millis(100), interval, 2);
+        assert!(lag.episode.is_none(), "End the Episode Once a Refresh Keeps Up");
     }
 
     /// Refreshing Plots Show Every Position Published So Far.
@@ -512,7 +566,7 @@ mod tests {
             let (change, changed) = watch::channel(0);
             let change = Arc::new(change);
             let (_runtime, runtime) = watch::channel(0);
-            let mut changes = [changed, runtime];
+            let (mut changed, mut runtime) = (changed, runtime);
             let mut observed = BTreeMap::from([("a".to_owned(), 0), ("b".to_owned(), 0)]);
             let evaluate = |observed: &BTreeMap<String, u64>| {
                 progress(&plots, observed, |_, plot| Some(plot.latest(&published.lock().unwrap())), |_, _| panic!("Read No Execution"))
@@ -539,7 +593,7 @@ mod tests {
             for _ in 0..4 {
                 starts.push((Instant::now() - origin).as_millis());
                 time::sleep(Duration::from_millis(page)).await;
-                let refresh = behind(&pacer, &mut changes, || evaluate(&observed)).await.unwrap();
+                let refresh = behind(&pacer, &mut changed, &mut runtime, || evaluate(&observed)).await.unwrap();
                 pacer = Pacer::start(pacer.interval);
                 assert_eq!(refresh, [0]);
                 shown(&plots, &refresh, &mut observed, &published.lock().unwrap());
@@ -556,7 +610,7 @@ mod tests {
                 time::sleep(Duration::from_millis(150)).await;
                 b();
             });
-            assert_eq!(behind(&pacer, &mut changes, || evaluate(&observed)).await.unwrap(), [1]);
+            assert_eq!(behind(&pacer, &mut changed, &mut runtime, || evaluate(&observed)).await.unwrap(), [1]);
             assert_eq!(quiet.elapsed(), Duration::from_millis(250));
         }
     }
