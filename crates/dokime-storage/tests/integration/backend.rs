@@ -809,6 +809,14 @@ async fn native_backend_passes_compound_and_scoped_deletion_conformance() -> Sto
     let connection = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
     let chunks: i64 = connection.query_row("SELECT count(*) FROM storage_file_chunks WHERE id='scoped-file'", [], |row| row.get(0))?;
     assert_eq!(chunks, 0);
+    // Reclaim Returns Free Pages to the Disk Once They Pass a Quarter of the Database.
+    let (vacuum, free, pages): (i64, i64, i64) = connection.query_row(
+        "SELECT auto_vacuum,freelist_count,page_count FROM pragma_auto_vacuum(),pragma_freelist_count(),pragma_page_count()",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(vacuum, 2);
+    assert!(free * 4 <= pages);
     assert!(!deleted_chunks.is_empty());
     for first in deleted_chunks {
         let kept: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM arrow_chunks WHERE first=?1)", [first], |row| row.get(0))?;

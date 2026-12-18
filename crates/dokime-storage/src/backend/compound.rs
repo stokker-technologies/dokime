@@ -231,6 +231,23 @@ pub(super) fn visible_positions(connection: &Connection, source: &ColumnSource, 
 }
 
 pub(super) fn reclaim(state: &mut State) -> Result<()> {
+    release(state)?;
+    // Deleted Executions Leave Free Pages; Return Them to the Disk Once They Pass a Quarter of the Database, So Pages
+    // That Ordinary Writes Free and Reuse Stay Put.
+    let (free, pages): (i64, i64) = state
+        .connection
+        .query_row("SELECT freelist_count,page_count FROM pragma_freelist_count(),pragma_page_count()", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })
+        .map_err(db)?;
+    if free.saturating_mul(4) > pages {
+        state.connection.execute_batch("PRAGMA incremental_vacuum").map_err(db)?;
+    }
+    Ok(())
+}
+
+/// Delete What No Retained Cut Still Sees.
+fn release(state: &mut State) -> Result<()> {
     let floor = meta(&state.connection, "floor")?;
     if floor == 0 {
         return files::reclaim(state);

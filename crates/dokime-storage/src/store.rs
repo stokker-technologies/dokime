@@ -279,6 +279,8 @@ impl Store {
                 return Err(Error::Incompatible(root.display().to_string()));
             }
         } else {
+            // Free Pages Return to the Disk Incrementally After Deletes; SQLite Fixes This Before the First Table.
+            connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")?;
             // One Transaction Creates the Schema and Stamps the Identity, So a Crash Never Leaves a Stamped, Partial Root.
             connection.execute_batch(&format!("BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
