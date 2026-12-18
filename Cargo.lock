@@ -2198,14 +2198,12 @@ dependencies = [
 name = "dokime-protocol"
 version = "0.1.25"
 dependencies = [
- "dokime-protocol-generator",
  "gungraun",
  "harmos-protocol",
  "heck 0.5.0",
  "prost",
  "prost-reflect",
  "prost-types",
- "tempfile",
  "tonic",
  "tonic-prost",
 ]

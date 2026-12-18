@@ -23,6 +23,7 @@ from pathlib import Path
 # Third Party Imports
 # Local Imports
 from ..process import spawn_flags
+from .protocol import cli
 
 # Type Checking Imports
 
@@ -49,7 +50,7 @@ def main() -> None:
         command = ["buf", "build", "--as-file-descriptor-set", "-o", str(output)]
         subprocess.run(command, check=True, creationflags=spawn_flags())
         # The Library CLI Validates Every Caller Declaration Against Its Custom-Option Contracts.
-        subprocess.run(["harmos", "proto", "check", "--descriptors", str(output)], check=True, creationflags=spawn_flags())
+        subprocess.run([str(cli(root)), "proto", "check", "--descriptors", str(output)], check=True, creationflags=spawn_flags())
     finally:
         shutil.rmtree(scratch)
 

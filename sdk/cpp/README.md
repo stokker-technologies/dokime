@@ -243,7 +243,6 @@ From a [checkout of this repository](https://github.com/stokker-technologies/dok
 
 ```sh
 mise -C sdk/cpp run prepare
-mise -C sdk/cpp run generate
 mise -C sdk/cpp run format
 mise -C sdk/cpp run check -- --preset tests
 mise -C sdk/cpp run build -- --preset tests
