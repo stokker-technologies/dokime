@@ -151,7 +151,10 @@ async fn client(
     owner: &DesktopSessionControl, connection: &ConnectionSession, scope: SettingsScope,
 ) -> Result<Session, SettingsCommandError> {
     if matches!(scope, SettingsScope::Local) {
-        return owner.local_client().await.map_err(|error| SettingsCommandError::Persistence { message: format!("{error:?}") });
+        return owner.local_client().await.map_err(|error| match crate::connection::registry::session_error(error) {
+            crate::connection::ConnectionError::BackendUnavailable { cause } => SettingsCommandError::Persistence { message: cause },
+            _ => SettingsCommandError::Disconnected,
+        });
     }
     connection.lease(&connection.status().generation).map(|lease| lease.client()).map_err(|_| SettingsCommandError::Disconnected)
 }
