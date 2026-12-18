@@ -61,7 +61,7 @@ export function stepBadgeVariant(status: StepExecutionRecord["status"]): BadgeVa
   }
   // Its own register: not the green of a pass, not the red of a measured
   // failure, and not the grey of something never attempted.
-  if (status === "indeterminate") {
+  if (status === "errored") {
     return "warning";
   }
   return "secondary";

@@ -772,8 +772,8 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                         .ok_or_else(|| Error::Invalid("Materialize Criteria with Identifiers".into()))?
                         .identifier
                         .clone();
-                    let response: CriteriaEvaluateResponse = dispatch
-                        .invoke(
+                    let response = dispatch
+                        .invoke::<_, CriteriaEvaluateResponse>(
                             &criterion.operation,
                             CriteriaEvaluateRequest {
                                 execution: execution.clone(),
@@ -782,8 +782,20 @@ async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry:
                                 origin: Some(origin.clone()),
                             },
                         )
-                        .await?;
-                    dispatch.resources.evidence(&format!("criterion:{identifier}"), response.encode_to_vec(), None).await?;
+                        .await;
+                    let mark = format!("criterion:{identifier}");
+                    match &response {
+                        Ok(response) => {
+                            dispatch.resources.evidence(&mark, response.encode_to_vec(), None).await?;
+                        }
+                        // A Stopped Evaluation Reached No Result; Only an Error Is Its Own.
+                        Err(Error::Cancelled) => {}
+                        Err(error) => {
+                            dispatch.resources.failure(&mark, error).await?;
+                        }
+                    }
+                    host.signal_change();
+                    let response = response?;
                     evaluated.push(response.passed);
                 }
                 Ok(())

@@ -45,7 +45,7 @@ type ExecutionDetail = Wire<NonNullable<hostModel.ExecutionsGetResponse["executi
 
 type ExecutionStep = Wire<hostModel.ExecutionsStepsResponse["steps"][number]>;
 
-type StepCriterion = ExecutionStep["criteria"][number];
+type ExecutionCriterion = Wire<hostModel.ExecutionsStepsResponse["criteria"][number]>;
 
 type Value = NonNullable<Wire<hostModel.ExecutionsParametersResponse["parameters"][number]>["value"]>;
 
@@ -53,7 +53,8 @@ export type NativeExecution = {
   detail: ExecutionDetail;
   inputs: { name: string; value?: Value }[];
   outputs: { name: string; value?: Value }[];
-  steps: { step: ExecutionStep; criteria: StepCriterion[] }[];
+  steps: ExecutionStep[];
+  criteria: ExecutionCriterion[];
 };
 
 /* === Classes === */
@@ -105,16 +106,16 @@ export function mapNativeExecution(
     metadata: {
       ...(detail.outcome ? { outcome: detail.outcome.attribution.case, reason: detail.outcome.attribution.value?.reason ?? "" } : {}),
     },
-    steps: native.steps.flatMap(({ step, criteria }) => [
-      mapStepRecord(step, criteria, detail, fallback),
-      ...criteria.map((criterion) => mapCriterionRecord(criterion, detail, step, fallback)),
-    ]),
+    steps: [
+      ...native.steps.map((step) => mapStepRecord(step, detail, fallback)),
+      ...native.criteria.map((criterion) => mapCriterionRecord(criterion, detail, fallback)),
+    ],
   };
 }
 
 /* === Private Functions === */
 
-function mapStepRecord(step: ExecutionStep, _criteria: StepCriterion[], detail: ExecutionDetail, fallback: string): StepExecutionRecord {
+function mapStepRecord(step: ExecutionStep, detail: ExecutionDetail, fallback: string): StepExecutionRecord {
   const startedAt = timestampIso(step.startedAt) ?? fallback;
   const finishedAt = timestampIso(step.finishedAt) ?? fallback;
   const status = mapStepStatus(step.status);
@@ -131,10 +132,7 @@ function mapStepRecord(step: ExecutionStep, _criteria: StepCriterion[], detail: 
     status,
     result: {
       status,
-      details: {
-        measurement_count: safeNumber(step.measurementCount, "measurement count"),
-        criterion_count: safeNumber(step.criterionCount, "criterion count"),
-      },
+      details: {},
     },
     started_at: startedAt,
     finished_at: finishedAt,
@@ -152,8 +150,10 @@ function mapStepRecord(step: ExecutionStep, _criteria: StepCriterion[], detail: 
   };
 }
 
-function mapCriterionRecord(criterion: StepCriterion, detail: ExecutionDetail, step: ExecutionStep, fallback: string): StepExecutionRecord {
+function mapCriterionRecord(criterion: ExecutionCriterion, detail: ExecutionDetail, fallback: string): StepExecutionRecord {
   const status = mapCriterionStatus(criterion.status);
+  const identifier = criterion.metadata?.identifier ?? "";
+  const evaluatedAt = timestampIso(criterion.evaluatedAt) ?? fallback;
   return {
     record_type: "criterion",
     test_execution_id: detail.summary?.executionId ?? "",
@@ -161,19 +161,16 @@ function mapCriterionRecord(criterion: StepCriterion, detail: ExecutionDetail, s
     queue_item_id: detail.summary?.caseId ?? "",
     case_id: detail.summary?.caseId ?? "",
     template_id: detail.admittedTemplate?.identifier ?? "",
-    step_id: criterion.criterionId,
-    method_name: criterion.metadata?.identifier || criterion.criterionId,
-    order: safeNumber(step.ordinal, "step ordinal") * 100 + safeNumber(criterion.ordinal, "criterion ordinal"),
+    step_id: identifier,
+    method_name: identifier,
+    order: safeNumber(criterion.ordinal, "criterion ordinal"),
     status,
     result: {
       status,
-      details: {
-        ...(criterion.message ? { message: criterion.message } : {}),
-        ...(criterion.observed ? { observed: nativeValueToJson(criterion.observed) } : {}),
-      },
+      details: criterion.message ? { message: criterion.message } : {},
     },
-    started_at: fallback,
-    finished_at: fallback,
+    started_at: evaluatedAt,
+    finished_at: evaluatedAt,
     duration_s: 0,
     metadata: metadataJson(criterion.metadata),
   };

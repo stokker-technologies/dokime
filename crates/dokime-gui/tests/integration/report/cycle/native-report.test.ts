@@ -17,17 +17,21 @@
 // Standard Library Imports
 import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { FileDescriptorSetSchema } from "@bufbuild/protobuf/wkt";
 import {
   ArtifactState,
   ArtifactsGetResponseSchema,
   BackendAppearanceResponseSchema,
   CaseStatus,
+  CriterionStatus,
   CycleStatus,
+  DocumentBindingResultSchema,
   DocumentCardKind,
+  DocumentOwnerReferenceSchema,
   DocumentsGetResponseSchema,
   ExecutionState,
+  ExecutionsStepsResponseSchema,
   FileReferenceSchema,
   LogoVariant,
   LogsAppendRequestSchema,
@@ -198,13 +202,16 @@ async function nativeReport() {
   });
 }
 
-/** A Report Whose Document Declares One Plot, Before Its Frames Are Added. */
-async function plotReport(plotType: PlotKind) {
+/** A Report Whose Document Declares One Card Drawn From the Execution's Own Evidence. */
+async function ownerReport(
+  metadata: { identifier: string; label: string },
+  owner: MessageInitShape<typeof DocumentOwnerReferenceSchema>,
+  result: MessageInitShape<typeof DocumentBindingResultSchema>["kind"],
+) {
   const capture = await nativeReport();
   const execution = capture.executions[0];
   const header = execution.document?.frames[0];
   assert.ok(header);
-  const metadata = { identifier: "captured-plot", label: "Captured Plot" };
   const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
   execution.document = create(DocumentsGetResponseSchema, {
     frames: [
@@ -213,7 +220,7 @@ async function plotReport(plotType: PlotKind) {
         frame: {
           kind: {
             case: "card",
-            value: { metadata, body: { kind: { case: "owner", value: { kind: DocumentCardKind.PLOT, plotId: metadata.identifier } } } },
+            value: { metadata, body: { kind: { case: "owner", value: owner } } },
           },
         },
       },
@@ -237,25 +244,7 @@ async function plotReport(plotType: PlotKind) {
             value: {
               sourceId: metadata.identifier,
               metadata,
-              result: {
-                kind: {
-                  case: "plot",
-                  value: {
-                    metadata,
-                    request: {
-                      plotId: metadata.identifier,
-                      plotType,
-                      stream: "samples",
-                      ...(plotType === PlotKind.HEAT_STRIP
-                        ? {
-                            cellExpression: { kind: { case: "stream", value: { identifier: "samples", field: "cell" } } },
-                            facetExpression: { kind: { case: "stream", value: { identifier: "samples", field: "facet" } } },
-                          }
-                        : {}),
-                    },
-                  },
-                },
-              },
+              result: { kind: result },
             },
           },
         },
@@ -265,6 +254,32 @@ async function plotReport(plotType: PlotKind) {
     ],
   });
   return capture;
+}
+
+/** A Report Whose Document Declares One Plot, Before Its Frames Are Added. */
+async function plotReport(plotType: PlotKind) {
+  const metadata = { identifier: "captured-plot", label: "Captured Plot" };
+  return ownerReport(
+    metadata,
+    { kind: DocumentCardKind.PLOT, plotId: metadata.identifier },
+    {
+      case: "plot",
+      value: {
+        metadata,
+        request: {
+          plotId: metadata.identifier,
+          plotType,
+          stream: "samples",
+          ...(plotType === PlotKind.HEAT_STRIP
+            ? {
+                cellExpression: { kind: { case: "stream", value: { identifier: "samples", field: "cell" } } },
+                facetExpression: { kind: { case: "stream", value: { identifier: "samples", field: "facet" } } },
+              }
+            : {}),
+        },
+      },
+    },
+  );
 }
 
 /* === Entry Point === */
@@ -361,6 +376,37 @@ test("A Report Reads Its Prompts and Answers From the Host's Prompt List", async
       ["answered", 5, "Connect the Load"],
       ["asked", 7, "Remove the Load"],
     ],
+  );
+});
+
+test("A Report Shows Each Criterion's Result in Declared Order", async () => {
+  const capture = await ownerReport(
+    { identifier: "criteria", label: "Criteria" },
+    { kind: DocumentCardKind.CRITERIA },
+    { case: "literal", value: true },
+  );
+  const criterion = (ordinal: bigint, label: string, status: CriterionStatus, message?: string) => ({
+    metadata: { identifier: label.toLowerCase(), label },
+    ordinal,
+    status,
+    message,
+  });
+  const steps = capture.executions[0].steps;
+  assert.ok(steps);
+  steps.criteria = create(ExecutionsStepsResponseSchema, {
+    criteria: [
+      criterion(0n, "Level", CriterionStatus.PASSED),
+      criterion(1n, "Noise", CriterionStatus.FAILED),
+      criterion(2n, "Drift", CriterionStatus.ERRORED, "Connect the Reference"),
+      criterion(3n, "Later", CriterionStatus.NOT_EVALUATED),
+    ],
+  }).criteria;
+  const { source } = await materializeReport(capture);
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  assert.deepEqual(
+    [...container.querySelectorAll('[aria-label="Criteria"] li')].map((row) => row.textContent?.replace(/\s+/g, " ").trim()),
+    ["01 Level passed", "02 Noise failed", "03 Drift Connect the Reference errored", "04 Later not evaluated"],
   );
 });
 

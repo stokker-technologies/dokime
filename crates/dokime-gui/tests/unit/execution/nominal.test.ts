@@ -445,10 +445,10 @@ test("Prompt Queue", () => {
     answeredPrompts([
       listed("p2", "Confirm Wiring", { action: "confirm", responded_at: "2026-10-13T08:03:00Z" }),
       listed("p4", "Still Open", null),
-      listed("p1", "Read the Meter", { responded_at: "2026-10-13T08:01:00Z", values: { voltage: 230 } }),
+      listed("p1", "Read the Meter", { responded_at: "2026-10-13T08:01:00Z", values: { voltage: new NativeNumberValue(230.4567) } }),
     ]),
     [
-      { answer: "Measured Voltage: 230", at: "2026-10-13T08:01:00Z", promptId: "p1", question: "Read the Meter" },
+      { answer: "Measured Voltage: 230.4567", at: "2026-10-13T08:01:00Z", promptId: "p1", question: "Read the Meter" },
       { answer: "Confirm", at: "2026-10-13T08:03:00Z", promptId: "p2", question: "Confirm Wiring" },
     ],
   );
