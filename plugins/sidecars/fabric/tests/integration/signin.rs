@@ -47,7 +47,7 @@ use plugin_fabric_standin::Lake;
 
 /// A Stand-In and the App Signing In Through It.
 async fn entra() -> Result<(Arc<Mutex<Lake>>, App)> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let lake = Arc::new(Mutex::new(Lake::default()));
     let authority = plugin_fabric_standin::serve(lake.clone(), TcpListener::bind("127.0.0.1:0").await?)?;
     Ok((

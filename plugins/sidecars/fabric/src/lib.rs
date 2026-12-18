@@ -34,7 +34,7 @@ use dokime::operations::Context;
 use dokime::pages::{Act, Page, PageAction, PageFuture, PageSection, PluginActionReply, PluginStatus, Status};
 use dokime::plugin::Plugin;
 use dokime::sync::{SyncFiles, SyncFuture, SyncPage, SyncStore, SyncTables};
-use dokime::{Declarations, Error, Metadata, Result, SecretDeclaration, SettingDeclaration, SettingValue, setting_value};
+use dokime::{Declarations, Error, Metadata, Result, SecretDeclaration, Setting, SettingKind};
 use entra::{Credential, SignIn, Tokens};
 use onelake::{Folder, Location};
 use signin::{App, Progress, Sessions};
@@ -111,7 +111,7 @@ enum Press {
 impl Fabric {
     pub fn new() -> Result<Self> {
         // Every TLS Client in the Plugin Uses the Same Provider.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let http =
             reqwest::Client::builder().build().map_err(|source| Error::Invalid(format!("Start the Microsoft Fabric Plugin: {source}")))?;
         Ok(Self {
@@ -464,10 +464,7 @@ async fn sign_in(context: &Context) -> Result<SignIn> {
 }
 
 async fn text(context: &Context, identifier: &str) -> Result<String> {
-    match context.setting(identifier).await?.value {
-        Some(setting_value::Value::Text(value)) => Ok(value.trim().to_owned()),
-        _ => Err(Error::Invalid(format!("Configure Microsoft Fabric: Enter a Text Value for {identifier}"))),
-    }
+    Ok(context.setting::<String>(identifier).await?.trim().to_owned())
 }
 
 async fn required(context: &Context, identifier: &str, action: &str) -> Result<String> {
@@ -478,15 +475,16 @@ async fn required(context: &Context, identifier: &str, action: &str) -> Result<S
     Ok(value)
 }
 
-fn setting(name: &str, title: &str, description: &str, default: &str) -> SettingDeclaration {
-    SettingDeclaration {
+fn setting(name: &str, title: &str, description: &str, default: &str) -> Setting {
+    Setting {
         name: name.into(),
         title: title.into(),
         description: description.into(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Text(default.into())),
-        }),
-        ..Default::default()
+        kind: SettingKind::Text {
+            default: default.into(),
+            choices: Vec::new(),
+        },
+        required: false,
     }
 }
 

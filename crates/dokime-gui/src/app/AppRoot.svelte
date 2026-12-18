@@ -55,9 +55,7 @@
   {/key}
 {:else}
   <DesktopPresentation session={null} client={offline} resource={null}>
-    {#snippet children(
-      presentation,
-    )}
+    {#snippet children(presentation)}
       {#if settings}
         <DisconnectedSettings {owner} queryClient={offline} close={() => (settings = false)} />
       {:else}

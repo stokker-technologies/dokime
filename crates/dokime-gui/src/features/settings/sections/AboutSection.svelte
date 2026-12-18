@@ -46,9 +46,7 @@
   });
 </script>
 
-{#snippet buildVersion(
-  identity: BuildIdentity,
-)}
+{#snippet buildVersion(identity: BuildIdentity)}
   {@const label = buildLabel(identity)}
   {@const commit = label.commit}
   <span class="font-mono text-sm">

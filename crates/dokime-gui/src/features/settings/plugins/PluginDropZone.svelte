@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { FileUp, Loader2 } from "lucide-svelte";
+  import { FileUp, Loader2 } from "@lucide/svelte";
   import { onMount } from "svelte";
   import ErrorCard from "../../../components/ErrorCard.svelte";
   import Button from "../../../components/ui/Button.svelte";

@@ -26,7 +26,7 @@ use std::{env, time::Duration};
 // Local Imports
 use dokime::prelude::*;
 use dokime::templates::{Capture, CaptureResult, Context, Interval, Source};
-use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Setting, SettingKind};
 
 /* === Constants === */
 
@@ -128,13 +128,17 @@ fn main() -> Result<()> {
         ),
         template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
     ];
-    let interval = SettingDeclaration {
+    let interval = Setting {
         name: "capture_interval".into(),
         title: "Capture Interval".into(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 0, nanos: 50_000_000 })),
-        }),
-        ..Default::default()
+        description: String::new(),
+        kind: SettingKind::Duration {
+            default: Duration::from_millis(50),
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "capture.capture".into(),

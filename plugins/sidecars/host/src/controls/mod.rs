@@ -303,9 +303,9 @@ impl State {
 impl Timing {
     pub async fn read(ctx: &Context) -> Result<Self> {
         Ok(Self {
-            control_probe: ctx.duration_setting(CONTROL_PROBE_TIMEOUT).await?,
-            radio_settle: ctx.duration_setting(RADIO_SETTLE_TIMEOUT).await?,
-            network_probe: ctx.duration_setting(NETWORK_PROBE_TIMEOUT).await?,
+            control_probe: ctx.setting::<Duration>(CONTROL_PROBE_TIMEOUT).await?,
+            radio_settle: ctx.setting::<Duration>(RADIO_SETTLE_TIMEOUT).await?,
+            network_probe: ctx.setting::<Duration>(NETWORK_PROBE_TIMEOUT).await?,
         })
     }
 }

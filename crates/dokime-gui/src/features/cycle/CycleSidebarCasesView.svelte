@@ -13,7 +13,7 @@
     TriangleAlert,
     Unplug,
     X,
-  } from "lucide-svelte";
+  } from "@lucide/svelte";
   import type { TestCyclePlan, TestExecution } from "../../lib/types";
   import {
     buildCycleCases,
@@ -259,9 +259,7 @@
   }
 </script>
 
-{#snippet statusGlyph(
-  glyph: Glyph,
-)}
+{#snippet statusGlyph(glyph: Glyph)}
   {@const Icon = glyph.icon}
   {@const dot = Icon === Circle}
   <span class="grid place-items-center" title={glyph.label}>
@@ -277,11 +275,7 @@
   </span>
 {/snippet}
 
-{#snippet notice(
-  title: string,
-  message: string,
-  addCases?: () => void,
-)}
+{#snippet notice(title: string, message: string, addCases?: () => void)}
   <li class="grid gap-2 py-3 pr-2 pl-[calc(--spacing(10)+var(--tree-indent))]" role="none">
     <p class="font-sans text-xs font-semibold">{title}</p>
     <p class="text-xs leading-snug text-muted-foreground">{message}</p>
@@ -291,11 +285,7 @@
   </li>
 {/snippet}
 
-{#snippet executionRow(
-  row: CycleExecutionRow,
-  index: number,
-  active: boolean,
-)}
+{#snippet executionRow(row: CycleExecutionRow, index: number, active: boolean)}
   {@const selected = row.key === selectedKey}
   {@const isFollowingRow = following && row.execution?.test_execution_id === activeExecutionId}
   {@const waiting = row.execution && inputNeeded?.has(row.execution.test_execution_id)}

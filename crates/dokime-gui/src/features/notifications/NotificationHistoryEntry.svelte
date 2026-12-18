@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-svelte";
+  import { CircleAlert, CircleCheck, Info, TriangleAlert } from "@lucide/svelte";
   import { relativeTime } from "../../components/document/document-overview-model";
   import FailureConsequences from "../../components/FailureConsequences.svelte";
   import Button from "../../components/ui/Button.svelte";

@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 // Third Party Imports
 
@@ -32,7 +32,7 @@ use crate::settings;
 use crate::streams;
 use dokime::operations::Context;
 use dokime::plugin::{Collection, CollectionOutput, PluginStream};
-use dokime::{Error, Result, setting_value};
+use dokime::{Error, Result};
 use harmos::plugin::Stream;
 
 /* === Constants === */
@@ -232,8 +232,8 @@ pub fn publish_latency(reading: readings::WifiLatency, rows: &CollectionOutput) 
 async fn collect_link(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
     let options = LinkOptions {
         adapter: settings::selected(ctx, settings::WIFI_ADAPTER).await?,
-        probe_timeout: ctx.duration_setting(settings::WIFI_LINK_PROBE_TIMEOUT).await?,
-        minimum_rate_window: ctx.duration_setting(settings::MINIMUM_RATE_WINDOW).await?,
+        probe_timeout: ctx.setting::<Duration>(settings::WIFI_LINK_PROBE_TIMEOUT).await?,
+        minimum_rate_window: ctx.setting::<Duration>(settings::MINIMUM_RATE_WINDOW).await?,
     };
     let reading = ctx.plugin::<Arc<Host>>()?.wifi.link(options).await?;
     publish_link(reading, rows);
@@ -243,10 +243,10 @@ async fn collect_link(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
 async fn collect_scan(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
     let options = ScanOptions {
         adapter: settings::selected(ctx, settings::WIFI_ADAPTER).await?,
-        probe_timeout: ctx.duration_setting(settings::WIFI_SCAN_PROBE_TIMEOUT).await?,
-        window: ctx.duration_setting(settings::WIFI_SCAN_WINDOW).await?,
-        minimum_interval: ctx.duration_setting(settings::MINIMUM_SCAN_INTERVAL).await?,
-        congestion_weight: settings::number(ctx, settings::CONGESTION_NETWORK_WEIGHT).await?,
+        probe_timeout: ctx.setting::<Duration>(settings::WIFI_SCAN_PROBE_TIMEOUT).await?,
+        window: ctx.setting::<Duration>(settings::WIFI_SCAN_WINDOW).await?,
+        minimum_interval: ctx.setting::<Duration>(settings::MINIMUM_SCAN_INTERVAL).await?,
+        congestion_weight: ctx.setting::<f64>(settings::CONGESTION_NETWORK_WEIGHT).await?,
     };
     let readings = ctx.plugin::<Arc<Host>>()?.wifi.scan(options).await?;
     publish_scan(readings, rows);
@@ -256,16 +256,16 @@ async fn collect_scan(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
 async fn collect_latency(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
     let host = match settings::selected(ctx, settings::LATENCY_HOST).await? {
         Some(host) => host,
-        None => match settings::setting(settings::LATENCY_HOST)?.default_value().value {
-            Some(setting_value::Value::Text(host)) => host,
+        None => match settings::setting(settings::LATENCY_HOST)?.kind {
+            settings::Kind::Text { default } => default.into(),
             _ => return Err(Error::Invalid("Read Setting Latency Host: Declare a Text Default".into())),
         },
     };
-    let payload_bytes = settings::integer(ctx, settings::ECHO_PAYLOAD_BYTES).await?;
+    let payload_bytes = ctx.setting::<i64>(settings::ECHO_PAYLOAD_BYTES).await?;
     let options = LatencyOptions {
         host,
-        reply_timeout: ctx.duration_setting(settings::ECHO_REPLY_TIMEOUT).await?,
-        process_timeout: ctx.duration_setting(settings::LATENCY_PROCESS_TIMEOUT).await?,
+        reply_timeout: ctx.setting::<Duration>(settings::ECHO_REPLY_TIMEOUT).await?,
+        process_timeout: ctx.setting::<Duration>(settings::LATENCY_PROCESS_TIMEOUT).await?,
         payload_bytes: u32::try_from(payload_bytes)
             .map_err(|_| Error::Invalid("Read Setting Echo Payload: Configure a Size Below 4 GiB in the Plugin Settings".into()))?,
     };

@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Download } from "lucide-svelte";
+  import { Download } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import type { downloadNativeReport } from "../../lib/api/native-reports";
   import { failureOf } from "../../lib/notification-details";

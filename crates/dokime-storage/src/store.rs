@@ -598,7 +598,7 @@ impl Store {
         let saved = saved_position(connection, execution)?;
         Ok(self.storage.get().map_or(saved, |storage| saved.min(storage.get_saved_position().sequence)))
     }
-    pub(crate) fn storage(&self) -> Result<&StorageManager> {
+    pub fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
     }
     /// Wait Until Storage Saved Everything Admitted Through `through`, Flushing It if the Next Paced Flush Is Not Soon.

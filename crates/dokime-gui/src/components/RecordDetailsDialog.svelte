@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { Braces, Clipboard, Clock } from "lucide-svelte";
+  import { Braces, Clipboard, Clock } from "@lucide/svelte";
   import { formatValue, recordTime, recordTitle } from "../lib/dashboard";
   import { failureOf } from "../lib/notification-details";
   import { isPathLike } from "../lib/path-display";
@@ -79,10 +79,7 @@
   }
 </script>
 
-{#snippet metadata(
-  label: string,
-  value: unknown,
-)}
+{#snippet metadata(label: string, value: unknown)}
   {@const formatted = formatValue(value, undefined, label)}
   <div class="grid min-w-0 gap-2 rounded-lg border bg-muted/20 p-2">
     <dt class="truncate text-xs font-semibold uppercase text-muted-foreground">{label}</dt>
@@ -96,10 +93,7 @@
   </div>
 {/snippet}
 
-{#snippet rawBlock(
-  label: string,
-  value: string,
-)}
+{#snippet rawBlock(label: string, value: string)}
   <section class="grid min-w-0 gap-2">
     <div class="flex items-center justify-between gap-3">
       <h3 class="inline-flex min-w-0 items-center gap-2 text-sm font-semibold">

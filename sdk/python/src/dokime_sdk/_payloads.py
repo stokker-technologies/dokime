@@ -67,7 +67,7 @@ def pack[T: Payload](row_type: type[T], value: T) -> Message:
         return value
     if isinstance(value, Model):
         return encode(value)
-    return message_type(row_type)(value=value)
+    return message_type(row_type)(value=value)  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
 
 
 def unpack[T: Payload](row_type: type[T], message: Message) -> T:
