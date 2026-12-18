@@ -126,9 +126,19 @@ impl Host {
     pub async fn open(root: &Path, settings: HostSettings, operations: ClientSettings) -> Result<Self> {
         // Every Host Entry Point Owns Its Descendants Before Any Plugin Starts.
         process::own_descendants()?;
+        let started = std::time::Instant::now();
         let mut host = Self::open_store(root, settings)?;
+        let stored = started.elapsed();
         host.assembly = Some(Arc::new(Box::pin(services::assemble(&host, root, &operations)).await?));
+        let assembled = started.elapsed();
         host.start_plugin_folders().await;
+        // Each Phase's Share of a Slow Start, Read From One Line.
+        tracing::info!(
+            store_ms = stored.as_millis() as u64,
+            services_ms = (assembled - stored).as_millis() as u64,
+            plugins_ms = (started.elapsed() - assembled).as_millis() as u64,
+            "Host Opened"
+        );
         Ok(host)
     }
     fn open_store(root: &Path, settings: HostSettings) -> Result<Self> {
