@@ -287,10 +287,15 @@ impl Host {
                 seen.insert(path.clone());
                 let Some((identity, digest)) = self.read_bundle(folders, &path) else { continue };
                 let file = path.file_name().and_then(|file| file.to_str()).unwrap_or_default();
-                let name = identity.clone();
-                let claim = claimed.get(file).filter(|_| origin.is_empty()).cloned();
-                for earlier in claim.into_iter().chain([hashed_entry_name(&identity)]) {
+                // A Client May Name an Entry Itself; Only Names Earlier Releases Generated Move to the Identifier.
+                let claim = claimed.get(file).filter(|_| origin.is_empty());
+                let name = match claim {
+                    Some(name) if !generated_entry_name(name) => name.clone(),
+                    _ => identity.clone(),
+                };
+                for earlier in claim.cloned().into_iter().chain([hashed_entry_name(&identity)]) {
                     if earlier != name
+                        && generated_entry_name(&earlier)
                         && let Some(entry) = saved.remove(&earlier)
                     {
                         saved.entry(name.clone()).or_insert(entry);
@@ -347,13 +352,8 @@ impl Host {
                 entry.enabled = enabled;
                 match source {
                     PluginSource::Bundle(staged) => {
-                        let identity = bundle::open(&staged)
-                            .map_err(|source| Error::Invalid(format!("Keep Plugin {name}: {source}")))?
-                            .manifest()
-                            .identity
-                            .name
-                            .clone();
-                        let file = format!("{}.{EXTENSION}", file_stem(&identity));
+                        bundle::open(&staged).map_err(|source| Error::Invalid(format!("Keep Plugin {name}: {source}")))?;
+                        let file = format!("{}.{EXTENSION}", file_stem(&name));
                         if let Some(previous) = entry.bundle.replace(file.clone())
                             && previous != file
                         {
@@ -518,6 +518,11 @@ fn hashed_entry_name(identity: &str) -> String {
     format!("plugin_{}", digest[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>())
 }
 
+/// Whether Earlier Releases Generated This Entry Name: `plugin_` and 32 Lowercase Hex Digits, Hashed or Random.
+fn generated_entry_name(name: &str) -> bool {
+    name.strip_prefix("plugin_").is_some_and(|hex| hex.len() == 32 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+}
+
 /// The Bundle Files in One Folder, in Name Order; Hidden and Staged Files Are Skipped.
 fn bundles(directory: &Path) -> io::Result<Vec<PathBuf>> {
     let entries = match fs::read_dir(directory) {
@@ -576,5 +581,14 @@ mod tests {
         let read = settings.get::<BTreeMap<String, Saved>>(SAVED).unwrap().unwrap();
         assert!(read["plugin_cd"].enabled);
         assert_eq!(file_stem("acme psu/1"), "acme_psu_1");
+    }
+
+    #[test]
+    fn only_names_earlier_releases_generated_move_to_the_identifier() {
+        assert!(generated_entry_name(&hashed_entry_name("example_pack")));
+        assert!(generated_entry_name(&format!("plugin_{:032x}", 7u128)));
+        for name in ["example_pack", "thermal_copy", "plugin_ab", "plugin_0123456789ABCDEF0123456789abcdef"] {
+            assert!(!generated_entry_name(name), "{name}");
+        }
     }
 }
