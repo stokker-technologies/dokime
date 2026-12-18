@@ -115,6 +115,7 @@ pub struct Sample<T> {
 pub(crate) struct Selected {
     pub plugin: String,
     pub state: Arc<dyn Any + Send + Sync>,
+    pub records: Arc<HashMap<String, String>>,
     pub template: Parts,
     pub prompts: Vec<crate::wire::model::Prompt>,
     pub requirements: Vec<&'static str>,
@@ -152,6 +153,7 @@ struct Sampled {
 
 struct Memory {
     plugin_state: Arc<dyn Any + Send + Sync>,
+    records: Arc<HashMap<String, String>>,
     me: Weak<Memory>,
     execution: Arc<Execution>,
     requirements: Vec<&'static str>,
@@ -207,6 +209,7 @@ impl Harness {
         let Selected {
             plugin,
             state: plugin_state,
+            records,
             template,
             prompts,
             requirements,
@@ -288,6 +291,7 @@ impl Harness {
         let sequences = vec![0; observers.len()];
         let host = Arc::new_cyclic(|me| Memory {
             plugin_state,
+            records,
             me: me.clone(),
             execution: execution.clone(),
             requirements,
@@ -459,8 +463,15 @@ impl Memory {
         if let Ok(mut state) = self.state.lock() {
             state.step = step.into();
         }
+        self.invocation(attempt)
+    }
+
+    fn invocation(&self, attempt: u32) -> Context {
         let host: Arc<dyn LocalHost> = self.me.upgrade().expect("Testing Host Outlives Its Contexts");
-        Context::local(Local { host, scope: EXECUTION.into(), attempt }, self.execution.clone(), self.plugin_state.clone())
+        let local = Local { host, scope: EXECUTION.into(), attempt };
+        let mut context = Context::local(local, self.execution.clone(), self.plugin_state.clone());
+        context.records = self.records.clone();
+        context
     }
 
     // Advance Virtual Time; Before the Wait Settles, Each Observer Answers One Window of Every Sample Due by Its End.
@@ -484,16 +495,6 @@ impl Memory {
         };
         for (index, first, count, sequence) in grants {
             let (sampler, period) = &self.observers[index];
-            let host: Arc<dyn LocalHost> = self.me.upgrade().ok_or_else(poisoned)?;
-            let context = Context::local(
-                Local {
-                    host,
-                    scope: EXECUTION.into(),
-                    attempt: 1,
-                },
-                self.execution.clone(),
-                self.plugin_state.clone(),
-            );
             let window = Window {
                 start: timestamp(first),
                 period: prost_types::Duration {
@@ -503,7 +504,7 @@ impl Memory {
                 count,
                 sequence,
             };
-            let rows = sampler.sample.rows(&context, &window).await?;
+            let rows = sampler.sample.rows(&self.invocation(1), &window).await?;
             self.sampled(
                 &step,
                 rows.into_iter().enumerate().map(|(offset, payload)| {
@@ -594,6 +595,7 @@ impl Memory {
                     count: matching.len() as u64,
                     last: matching.last().cloned(),
                     records: matching.into_iter().take(limit).collect(),
+                    resolved_at: Some(Default::default()),
                     ..Default::default()
                 }
                 .encode_to_vec())
