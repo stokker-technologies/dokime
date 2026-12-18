@@ -4928,20 +4928,13 @@ impl PromptDefinitions {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, PromptDefinitionsGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
+        self.get_with(name, PromptDefinitionsGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: PromptDefinitionsGetOptions,
+        &self, name: impl Into<String>, options: PromptDefinitionsGetOptions,
     ) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
-        let value = PromptDefinitionsGetRequest {
-            name: name.into(),
-            parent: parent.into(),
-            schema_version,
-            at: options.at,
-        };
+        let value = PromptDefinitionsGetRequest { name: name.into(), at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -4955,13 +4948,11 @@ impl PromptDefinitions {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn list(&self, parent: impl Into<String>) -> Result<PromptDefinitionsListResponse, tonic::Status> {
-        self.list_with(parent, PromptDefinitionsListOptions::default()).await
+    pub async fn list(&self) -> Result<PromptDefinitionsListResponse, tonic::Status> {
+        self.list_with(PromptDefinitionsListOptions::default()).await
     }
-    pub async fn list_with(
-        &self, parent: impl Into<String>, options: PromptDefinitionsListOptions,
-    ) -> Result<PromptDefinitionsListResponse, tonic::Status> {
-        let value = PromptDefinitionsListRequest { parent: parent.into(), at: options.at };
+    pub async fn list_with(&self, options: PromptDefinitionsListOptions) -> Result<PromptDefinitionsListResponse, tonic::Status> {
+        let value = PromptDefinitionsListRequest { at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -5109,18 +5100,15 @@ impl RecordSchemas {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<RecordSchemasGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, RecordSchemasGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>, parent: impl Into<String>) -> Result<RecordSchemasGetResponse, tonic::Status> {
+        self.get_with(name, parent, RecordSchemasGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: RecordSchemasGetOptions,
+        &self, name: impl Into<String>, parent: impl Into<String>, options: RecordSchemasGetOptions,
     ) -> Result<RecordSchemasGetResponse, tonic::Status> {
         let value = RecordSchemasGetRequest {
             name: name.into(),
             parent: parent.into(),
-            schema_version,
             at: options.at,
         };
         let request = options.context.request(value);
@@ -5743,18 +5731,15 @@ impl StreamSchemas {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<StreamSchemasGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, StreamSchemasGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>, parent: impl Into<String>) -> Result<StreamSchemasGetResponse, tonic::Status> {
+        self.get_with(name, parent, StreamSchemasGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: StreamSchemasGetOptions,
+        &self, name: impl Into<String>, parent: impl Into<String>, options: StreamSchemasGetOptions,
     ) -> Result<StreamSchemasGetResponse, tonic::Status> {
         let value = StreamSchemasGetRequest {
             name: name.into(),
             parent: parent.into(),
-            schema_version,
             at: options.at,
         };
         let request = options.context.request(value);
@@ -5799,20 +5784,11 @@ impl Suites {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<SuitesGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, SuitesGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>) -> Result<SuitesGetResponse, tonic::Status> {
+        self.get_with(name, SuitesGetOptions::default()).await
     }
-    pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: SuitesGetOptions,
-    ) -> Result<SuitesGetResponse, tonic::Status> {
-        let value = SuitesGetRequest {
-            name: name.into(),
-            parent: parent.into(),
-            schema_version,
-            at: options.at,
-        };
+    pub async fn get_with(&self, name: impl Into<String>, options: SuitesGetOptions) -> Result<SuitesGetResponse, tonic::Status> {
+        let value = SuitesGetRequest { name: name.into(), at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -5826,11 +5802,11 @@ impl Suites {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn list(&self, parent: impl Into<String>) -> Result<SuitesListResponse, tonic::Status> {
-        self.list_with(parent, SuitesListOptions::default()).await
+    pub async fn list(&self) -> Result<SuitesListResponse, tonic::Status> {
+        self.list_with(SuitesListOptions::default()).await
     }
-    pub async fn list_with(&self, parent: impl Into<String>, options: SuitesListOptions) -> Result<SuitesListResponse, tonic::Status> {
-        let value = SuitesListRequest { parent: parent.into(), at: options.at };
+    pub async fn list_with(&self, options: SuitesListOptions) -> Result<SuitesListResponse, tonic::Status> {
+        let value = SuitesListRequest { at: options.at };
         let request = options.context.request(value);
         let response = self
             .client

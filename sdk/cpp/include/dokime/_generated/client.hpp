@@ -2377,13 +2377,9 @@ struct PluginsResource {
 struct PromptDefinitionsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PromptDefinitionsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::PromptDefinitionsGetResponse get(const std::string &name, const std::string &parent,
-                                                     const std::uint32_t &schema_version,
-                                                     client::PromptDefinitionsGetOptions options = {}) {
+  ::dokime::client::PromptDefinitionsGetResponse get(const std::string &name, client::PromptDefinitionsGetOptions options = {}) {
     detail::packages::dokime::host::PromptDefinitionsGetRequest request;
     request.set_name(name);
-    request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2395,9 +2391,8 @@ struct PromptDefinitionsResource {
     }
     return response;
   }
-  ::dokime::client::PromptDefinitionsListResponse list(const std::string &parent, client::PromptDefinitionsListOptions options = {}) {
+  ::dokime::client::PromptDefinitionsListResponse list(client::PromptDefinitionsListOptions options = {}) {
     detail::packages::dokime::host::PromptDefinitionsListRequest request;
-    request.set_parent(parent);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2488,12 +2483,11 @@ struct PromptsResource {
 struct RecordSchemasResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit RecordSchemasResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::RecordSchemasGetResponse get(const std::string &name, const std::string &parent, const std::uint32_t &schema_version,
+  ::dokime::client::RecordSchemasGetResponse get(const std::string &name, const std::string &parent,
                                                  client::RecordSchemasGetOptions options = {}) {
     detail::packages::dokime::host::RecordSchemasGetRequest request;
     request.set_name(name);
     request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2774,12 +2768,11 @@ struct StorageResource {
 struct StreamSchemasResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit StreamSchemasResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::StreamSchemasGetResponse get(const std::string &name, const std::string &parent, const std::uint32_t &schema_version,
+  ::dokime::client::StreamSchemasGetResponse get(const std::string &name, const std::string &parent,
                                                  client::StreamSchemasGetOptions options = {}) {
     detail::packages::dokime::host::StreamSchemasGetRequest request;
     request.set_name(name);
     request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2809,12 +2802,9 @@ struct StreamSchemasResource {
 struct SuitesResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit SuitesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::SuitesGetResponse get(const std::string &name, const std::string &parent, const std::uint32_t &schema_version,
-                                          client::SuitesGetOptions options = {}) {
+  ::dokime::client::SuitesGetResponse get(const std::string &name, client::SuitesGetOptions options = {}) {
     detail::packages::dokime::host::SuitesGetRequest request;
     request.set_name(name);
-    request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2826,9 +2816,8 @@ struct SuitesResource {
     }
     return response;
   }
-  ::dokime::client::SuitesListResponse list(const std::string &parent, client::SuitesListOptions options = {}) {
+  ::dokime::client::SuitesListResponse list(client::SuitesListOptions options = {}) {
     detail::packages::dokime::host::SuitesListRequest request;
-    request.set_parent(parent);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }

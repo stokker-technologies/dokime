@@ -150,13 +150,9 @@ pub use crate::wire::host::PromptView;
 pub use crate::wire::host::PromptsGetResponse;
 pub use crate::wire::host::PromptsListResponse;
 pub use crate::wire::host::PromptsWatchResponse;
-pub use crate::wire::host::RecordDisplay;
-pub use crate::wire::host::RecordField;
-pub use crate::wire::host::RecordIcon;
 pub use crate::wire::host::RecordSchema;
 pub use crate::wire::host::RecordSchemasGetResponse;
 pub use crate::wire::host::RecordSchemasListResponse;
-pub use crate::wire::host::RecordTone;
 pub use crate::wire::host::RegisteredSelection;
 pub use crate::wire::host::RegisteredSelectionFilesEntry;
 pub use crate::wire::host::RegisteredSelectionParametersEntry;
@@ -207,14 +203,11 @@ pub use crate::wire::host::StreamSchemasListResponse;
 pub use crate::wire::host::SuitesGetResponse;
 pub use crate::wire::host::SuitesListResponse;
 pub use crate::wire::host::SyncSettings;
-pub use crate::wire::host::TelemetryColumn;
 pub use crate::wire::host::TelemetryPreferences;
-pub use crate::wire::host::TelemetryRole;
 pub use crate::wire::host::TelemetrySchema;
 pub use crate::wire::host::ThemeMode;
 pub use crate::wire::host::UnevaluatedOutcome;
 pub use crate::wire::host::UnitFamily;
-pub use crate::wire::host::ValidationMode;
 pub use crate::wire::host::ValueFormat;
 pub use crate::wire::host::ValueFormatKind;
 pub use crate::wire::host::WorkstationSettings;
@@ -337,7 +330,6 @@ pub use harmos_protocol::host::PluginsWatchResponse;
 pub use harmos_protocol::host::SchemaCardinality;
 pub use harmos_protocol::host::SchemaDefinition;
 pub use harmos_protocol::host::SchemaDescription;
-pub use harmos_protocol::host::SchemaField;
 pub use harmos_protocol::host::SchemaForm;
 pub use harmos_protocol::host::SchemaGraph;
 pub use harmos_protocol::host::SchemaKey;
@@ -366,6 +358,7 @@ pub use harmos_protocol::host::status::TraceEventsListResponse;
 pub use harmos_protocol::host::status::TraceEventsWatchResponse;
 pub mod harmos {
     pub mod host {
+        pub use harmos_protocol::host::SchemaField;
         pub use harmos_protocol::host::StatusGetResponse;
         pub use harmos_protocol::host::StatusWatchResponse;
         pub mod plugins {
@@ -374,6 +367,7 @@ pub mod harmos {
     }
 }
 pub mod host {
+    pub use crate::wire::host::SchemaField;
     pub use crate::wire::host::SecretsListResponse;
     pub use crate::wire::host::SettingsGetResponse;
     pub use crate::wire::host::SettingsSetResponse;

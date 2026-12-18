@@ -319,14 +319,9 @@ fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.Field").expect("generated protocol descriptor")
 }
 }
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::RecordDisplay {
+impl prost_reflect::ReflectMessage for crate::dokime::host::v1::SchemaField {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.RecordDisplay").expect("generated protocol descriptor")
-}
-}
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::RecordField {
-fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.RecordField").expect("generated protocol descriptor")
+crate::descriptor_pool().get_message_by_name("dokime.host.v1.SchemaField").expect("generated protocol descriptor")
 }
 }
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::RecordSchema {
@@ -337,11 +332,6 @@ crate::descriptor_pool().get_message_by_name("dokime.host.v1.RecordSchema").expe
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::Schema {
 fn descriptor(&self) -> prost_reflect::MessageDescriptor {
 crate::descriptor_pool().get_message_by_name("dokime.host.v1.Schema").expect("generated protocol descriptor")
-}
-}
-impl prost_reflect::ReflectMessage for crate::dokime::host::v1::TelemetryColumn {
-fn descriptor(&self) -> prost_reflect::MessageDescriptor {
-crate::descriptor_pool().get_message_by_name("dokime.host.v1.TelemetryColumn").expect("generated protocol descriptor")
 }
 }
 impl prost_reflect::ReflectMessage for crate::dokime::host::v1::TelemetrySchema {

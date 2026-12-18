@@ -1548,8 +1548,6 @@ pub struct RecordSchemasGetRequest {
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub parent: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub schema_version: u32,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
@@ -1590,16 +1588,8 @@ pub struct Field {
     pub unit: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::all)]
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct RecordDisplay {
-    #[prost(enumeration = "RecordIcon", tag = "1")]
-    pub icon: i32,
-    #[prost(enumeration = "RecordTone", tag = "2")]
-    pub tone: i32,
-}
-#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct RecordField {
+pub struct SchemaField {
     #[prost(message, optional, tag = "1")]
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
     #[prost(enumeration = "super::super::model::v1::ValueType", tag = "2")]
@@ -1608,14 +1598,6 @@ pub struct RecordField {
     pub required: bool,
     #[prost(bool, tag = "4")]
     pub nullable: bool,
-    #[prost(message, optional, tag = "5")]
-    pub unit: ::core::option::Option<MeasurementUnit>,
-    #[prost(message, repeated, tag = "6")]
-    pub choices: ::prost::alloc::vec::Vec<super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "7")]
-    pub default_value: ::core::option::Option<super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "8")]
-    pub format: ::core::option::Option<ValueFormat>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1626,20 +1608,8 @@ pub struct RecordSchema {
     pub schema_version: u32,
     #[prost(message, optional, tag = "3")]
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
-    #[prost(string, optional, tag = "4")]
-    pub template_identifier: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "5")]
-    pub owner_suite_id: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(enumeration = "super::super::model::v1::Severity", tag = "6")]
-    pub default_severity: i32,
     #[prost(message, repeated, tag = "7")]
-    pub fields: ::prost::alloc::vec::Vec<RecordField>,
-    #[prost(enumeration = "ValidationMode", optional, tag = "8")]
-    pub validation_mode: ::core::option::Option<i32>,
-    #[prost(bool, tag = "9")]
-    pub allow_extra_fields: bool,
-    #[prost(message, optional, tag = "10")]
-    pub display: ::core::option::Option<RecordDisplay>,
+    pub fields: ::prost::alloc::vec::Vec<SchemaField>,
     #[prost(string, tag = "11")]
     pub message_name: ::prost::alloc::string::String,
 }
@@ -1655,53 +1625,15 @@ pub struct Schema {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct TelemetryColumn {
-    #[prost(message, optional, tag = "1")]
-    pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
-    #[prost(enumeration = "super::super::model::v1::ValueType", tag = "2")]
-    pub value_type: i32,
-    #[prost(enumeration = "TelemetryRole", tag = "3")]
-    pub role: i32,
-    #[prost(message, optional, tag = "4")]
-    pub unit: ::core::option::Option<MeasurementUnit>,
-    #[prost(string, optional, tag = "5")]
-    pub display_unit: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, tag = "6")]
-    pub required: bool,
-    #[prost(bool, tag = "7")]
-    pub nullable: bool,
-    #[prost(message, optional, tag = "8")]
-    pub default_value: ::core::option::Option<super::super::model::v1::Value>,
-    #[prost(message, optional, tag = "9")]
-    pub format: ::core::option::Option<ValueFormat>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TelemetrySchema {
     #[prost(string, tag = "1")]
     pub stream: ::prost::alloc::string::String,
     #[prost(uint32, tag = "2")]
     pub schema_version: u32,
-    #[prost(message, optional, tag = "3")]
-    pub storage_schema: ::core::option::Option<Schema>,
     #[prost(message, optional, tag = "4")]
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
-    #[prost(string, optional, tag = "5")]
-    pub template_identifier: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "6")]
-    pub owner_suite_id: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, repeated, tag = "7")]
-    pub columns: ::prost::alloc::vec::Vec<TelemetryColumn>,
-    #[prost(string, optional, tag = "8")]
-    pub default_x: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(bool, tag = "9")]
-    pub allow_extra_fields: bool,
-    #[prost(bool, tag = "10")]
-    pub scalar: bool,
-    #[prost(enumeration = "ValidationMode", optional, tag = "11")]
-    pub validation_mode: ::core::option::Option<i32>,
-    #[prost(bool, tag = "12")]
-    pub foreign: bool,
+    pub columns: ::prost::alloc::vec::Vec<SchemaField>,
     #[prost(string, tag = "13")]
     pub message_name: ::prost::alloc::string::String,
 }
@@ -1842,219 +1774,6 @@ impl FieldType {
             "FIELD_TYPE_SEVERITY" => Some(Self::Severity),
             "FIELD_TYPE_OBJECT" => Some(Self::Object),
             "FIELD_TYPE_ARRAY" => Some(Self::Array),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum RecordIcon {
-    Unspecified = 0,
-    Activity = 1,
-    AlertTriangle = 2,
-    Archive = 3,
-    Bell = 4,
-    CheckCircle = 5,
-    CircleDashed = 6,
-    ClipboardCheck = 7,
-    Cpu = 8,
-    FileText = 9,
-    Flag = 10,
-    Gauge = 11,
-    HeartPulse = 12,
-    HelpCircle = 13,
-    MessageSquareText = 14,
-    Package = 15,
-    Plug = 16,
-    RadioTower = 17,
-    RotateCcw = 18,
-    ShieldAlert = 19,
-    Target = 20,
-    TimerReset = 21,
-    Wrench = 22,
-    Zap = 23,
-    Clock = 24,
-}
-impl RecordIcon {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "RECORD_ICON_UNSPECIFIED",
-            Self::Activity => "RECORD_ICON_ACTIVITY",
-            Self::AlertTriangle => "RECORD_ICON_ALERT_TRIANGLE",
-            Self::Archive => "RECORD_ICON_ARCHIVE",
-            Self::Bell => "RECORD_ICON_BELL",
-            Self::CheckCircle => "RECORD_ICON_CHECK_CIRCLE",
-            Self::CircleDashed => "RECORD_ICON_CIRCLE_DASHED",
-            Self::ClipboardCheck => "RECORD_ICON_CLIPBOARD_CHECK",
-            Self::Cpu => "RECORD_ICON_CPU",
-            Self::FileText => "RECORD_ICON_FILE_TEXT",
-            Self::Flag => "RECORD_ICON_FLAG",
-            Self::Gauge => "RECORD_ICON_GAUGE",
-            Self::HeartPulse => "RECORD_ICON_HEART_PULSE",
-            Self::HelpCircle => "RECORD_ICON_HELP_CIRCLE",
-            Self::MessageSquareText => "RECORD_ICON_MESSAGE_SQUARE_TEXT",
-            Self::Package => "RECORD_ICON_PACKAGE",
-            Self::Plug => "RECORD_ICON_PLUG",
-            Self::RadioTower => "RECORD_ICON_RADIO_TOWER",
-            Self::RotateCcw => "RECORD_ICON_ROTATE_CCW",
-            Self::ShieldAlert => "RECORD_ICON_SHIELD_ALERT",
-            Self::Target => "RECORD_ICON_TARGET",
-            Self::TimerReset => "RECORD_ICON_TIMER_RESET",
-            Self::Wrench => "RECORD_ICON_WRENCH",
-            Self::Zap => "RECORD_ICON_ZAP",
-            Self::Clock => "RECORD_ICON_CLOCK",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "RECORD_ICON_UNSPECIFIED" => Some(Self::Unspecified),
-            "RECORD_ICON_ACTIVITY" => Some(Self::Activity),
-            "RECORD_ICON_ALERT_TRIANGLE" => Some(Self::AlertTriangle),
-            "RECORD_ICON_ARCHIVE" => Some(Self::Archive),
-            "RECORD_ICON_BELL" => Some(Self::Bell),
-            "RECORD_ICON_CHECK_CIRCLE" => Some(Self::CheckCircle),
-            "RECORD_ICON_CIRCLE_DASHED" => Some(Self::CircleDashed),
-            "RECORD_ICON_CLIPBOARD_CHECK" => Some(Self::ClipboardCheck),
-            "RECORD_ICON_CPU" => Some(Self::Cpu),
-            "RECORD_ICON_FILE_TEXT" => Some(Self::FileText),
-            "RECORD_ICON_FLAG" => Some(Self::Flag),
-            "RECORD_ICON_GAUGE" => Some(Self::Gauge),
-            "RECORD_ICON_HEART_PULSE" => Some(Self::HeartPulse),
-            "RECORD_ICON_HELP_CIRCLE" => Some(Self::HelpCircle),
-            "RECORD_ICON_MESSAGE_SQUARE_TEXT" => Some(Self::MessageSquareText),
-            "RECORD_ICON_PACKAGE" => Some(Self::Package),
-            "RECORD_ICON_PLUG" => Some(Self::Plug),
-            "RECORD_ICON_RADIO_TOWER" => Some(Self::RadioTower),
-            "RECORD_ICON_ROTATE_CCW" => Some(Self::RotateCcw),
-            "RECORD_ICON_SHIELD_ALERT" => Some(Self::ShieldAlert),
-            "RECORD_ICON_TARGET" => Some(Self::Target),
-            "RECORD_ICON_TIMER_RESET" => Some(Self::TimerReset),
-            "RECORD_ICON_WRENCH" => Some(Self::Wrench),
-            "RECORD_ICON_ZAP" => Some(Self::Zap),
-            "RECORD_ICON_CLOCK" => Some(Self::Clock),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum RecordTone {
-    Unspecified = 0,
-    Info = 1,
-    Success = 2,
-    Warning = 3,
-    Danger = 4,
-    Accent = 5,
-    Muted = 6,
-    Neutral = 7,
-}
-impl RecordTone {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "RECORD_TONE_UNSPECIFIED",
-            Self::Info => "RECORD_TONE_INFO",
-            Self::Success => "RECORD_TONE_SUCCESS",
-            Self::Warning => "RECORD_TONE_WARNING",
-            Self::Danger => "RECORD_TONE_DANGER",
-            Self::Accent => "RECORD_TONE_ACCENT",
-            Self::Muted => "RECORD_TONE_MUTED",
-            Self::Neutral => "RECORD_TONE_NEUTRAL",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "RECORD_TONE_UNSPECIFIED" => Some(Self::Unspecified),
-            "RECORD_TONE_INFO" => Some(Self::Info),
-            "RECORD_TONE_SUCCESS" => Some(Self::Success),
-            "RECORD_TONE_WARNING" => Some(Self::Warning),
-            "RECORD_TONE_DANGER" => Some(Self::Danger),
-            "RECORD_TONE_ACCENT" => Some(Self::Accent),
-            "RECORD_TONE_MUTED" => Some(Self::Muted),
-            "RECORD_TONE_NEUTRAL" => Some(Self::Neutral),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum TelemetryRole {
-    Unspecified = 0,
-    Value = 1,
-    Counter = 2,
-    State = 3,
-    Distance = 4,
-    Latency = 5,
-    Throughput = 6,
-}
-impl TelemetryRole {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "TELEMETRY_ROLE_UNSPECIFIED",
-            Self::Value => "TELEMETRY_ROLE_VALUE",
-            Self::Counter => "TELEMETRY_ROLE_COUNTER",
-            Self::State => "TELEMETRY_ROLE_STATE",
-            Self::Distance => "TELEMETRY_ROLE_DISTANCE",
-            Self::Latency => "TELEMETRY_ROLE_LATENCY",
-            Self::Throughput => "TELEMETRY_ROLE_THROUGHPUT",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "TELEMETRY_ROLE_UNSPECIFIED" => Some(Self::Unspecified),
-            "TELEMETRY_ROLE_VALUE" => Some(Self::Value),
-            "TELEMETRY_ROLE_COUNTER" => Some(Self::Counter),
-            "TELEMETRY_ROLE_STATE" => Some(Self::State),
-            "TELEMETRY_ROLE_DISTANCE" => Some(Self::Distance),
-            "TELEMETRY_ROLE_LATENCY" => Some(Self::Latency),
-            "TELEMETRY_ROLE_THROUGHPUT" => Some(Self::Throughput),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ValidationMode {
-    Unspecified = 0,
-    Strict = 1,
-    Prototype = 2,
-}
-impl ValidationMode {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "VALIDATION_MODE_UNSPECIFIED",
-            Self::Strict => "VALIDATION_MODE_STRICT",
-            Self::Prototype => "VALIDATION_MODE_PROTOTYPE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "VALIDATION_MODE_UNSPECIFIED" => Some(Self::Unspecified),
-            "VALIDATION_MODE_STRICT" => Some(Self::Strict),
-            "VALIDATION_MODE_PROTOTYPE" => Some(Self::Prototype),
             _ => None,
         }
     }
@@ -9613,10 +9332,6 @@ pub mod plugins_server {
 pub struct PromptDefinitionsGetRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub parent: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub schema_version: u32,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
@@ -9631,8 +9346,6 @@ pub struct PromptDefinitionsGetResponse {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct PromptDefinitionsListRequest {
-    #[prost(string, tag = "1")]
-    pub parent: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
@@ -10744,10 +10457,6 @@ pub mod prompts_server {
 pub struct SuitesGetRequest {
     #[prost(string, tag = "1")]
     pub name: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub parent: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub schema_version: u32,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
@@ -10762,8 +10471,6 @@ pub struct SuitesGetResponse {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SuitesListRequest {
-    #[prost(string, tag = "1")]
-    pub parent: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
@@ -14112,8 +13819,6 @@ pub struct StreamSchemasGetRequest {
     pub name: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub parent: ::prost::alloc::string::String,
-    #[prost(uint32, tag = "3")]
-    pub schema_version: u32,
     #[prost(message, optional, tag = "90")]
     pub at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }

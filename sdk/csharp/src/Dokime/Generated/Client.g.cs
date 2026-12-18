@@ -2820,13 +2820,11 @@ internal sealed class PromptDefinitionsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.PromptDefinitionsGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PromptDefinitionsGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PromptDefinitionsGetRequest
     {
       Name = name,
-      Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -2847,11 +2845,10 @@ internal sealed class PromptDefinitionsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.PromptDefinitionsListResponse> List(string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PromptDefinitionsListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PromptDefinitionsListRequest
     {
-      Parent = parent,
     };
     if (at is not null)
     {
@@ -3033,13 +3030,12 @@ internal sealed class RecordSchemasResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.RecordSchemasGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.RecordSchemasGetResponse> Get(string name, string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.RecordSchemasGetRequest
     {
       Name = name,
       Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -3744,13 +3740,12 @@ internal sealed class StreamSchemasResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.StreamSchemasGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.StreamSchemasGetResponse> Get(string name, string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.StreamSchemasGetRequest
     {
       Name = name,
       Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -3804,13 +3799,11 @@ internal sealed class SuitesResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.SuitesGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.SuitesGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.SuitesGetRequest
     {
       Name = name,
-      Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -3831,11 +3824,10 @@ internal sealed class SuitesResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.SuitesListResponse> List(string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.SuitesListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.SuitesListRequest
     {
-      Parent = parent,
     };
     if (at is not null)
     {

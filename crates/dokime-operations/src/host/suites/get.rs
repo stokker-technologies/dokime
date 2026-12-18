@@ -45,7 +45,7 @@ pub const ID: &str = "dokime.host.v1.Suites/Get";
 
 pub async fn handle(context: &Context, request: SuitesGetRequest) -> Result<SuitesGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        let reply = crate::host::suites::list::handle(context, SuitesListRequest { parent: request.parent, at: request.at }).await?;
+        let reply = crate::host::suites::list::handle(context, SuitesListRequest { at: request.at }).await?;
         let value = reply
             .values
             .into_iter()

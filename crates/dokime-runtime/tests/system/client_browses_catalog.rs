@@ -86,13 +86,13 @@ fn client_browses_catalog() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .suites
                     .clone()
-                    .list(String::new())
+                    .list()
                     .await?;
             let suite =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .suites
                     .clone()
-                    .get(suites.values[0].metadata.as_ref().unwrap().identifier.clone(), String::new(), Default::default())
+                    .get(suites.values[0].metadata.as_ref().unwrap().identifier.clone())
                     .await?;
             assert!(!suite.value.unwrap().templates.is_empty());
             let records =
@@ -105,7 +105,7 @@ fn client_browses_catalog() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .record_schemas
                     .clone()
-                    .get(records.values[0].record_type.clone(), String::new(), Default::default())
+                    .get(records.values[0].record_type.clone(), String::new())
                     .await?;
             assert!(!record.value.unwrap().fields.is_empty());
             let streams =
@@ -118,14 +118,14 @@ fn client_browses_catalog() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .stream_schemas
                     .clone()
-                    .get(streams.values[0].stream.clone(), String::new(), Default::default())
+                    .get(streams.values[0].stream.clone(), String::new())
                     .await?;
             assert!(!stream.value.unwrap().columns.is_empty());
             assert!(
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .suites
                     .clone()
-                    .get("missing", String::new(), Default::default())
+                    .get("missing")
                     .await
                     .is_err()
             );
@@ -146,13 +146,10 @@ fn client_browses_catalog() -> Result<(), Box<dyn Error>> {
                     .suites
                     .clone();
             let stale = suites_client
-                .list_with(
-                    String::new(),
-                    SuitesListOptions {
-                        at: suites.resolved_at.clone(),
-                        ..Default::default()
-                    },
-                )
+                .list_with(SuitesListOptions {
+                    at: suites.resolved_at.clone(),
+                    ..Default::default()
+                })
                 .await;
             assert!(stale.is_err_and(|error| error.to_string().contains("Resynchronize")));
             let restarted = plugins.restart("thermal", plugins.get("thermal").await?.entry.unwrap().revision).await?;
@@ -161,7 +158,7 @@ fn client_browses_catalog() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .suites
                     .clone()
-                    .list(String::new())
+                    .list()
                     .await?
                     .values,
                 suites.values

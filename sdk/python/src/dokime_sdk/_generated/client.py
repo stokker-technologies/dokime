@@ -3062,15 +3062,13 @@ class PromptDefinitionsResource:
     async def get(
         self,
         name: str,
-        parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> PromptDefinitionsGetResponse:
-        request = PromptDefinitionsGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = PromptDefinitionsGetRequest(name=name, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.PromptDefinitions/Get",
@@ -3085,14 +3083,13 @@ class PromptDefinitionsResource:
 
     async def list(
         self,
-        parent: str,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> PromptDefinitionsListResponse:
-        request = PromptDefinitionsListRequest(parent=parent, at=at)
+        request = PromptDefinitionsListRequest(at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.PromptDefinitions/List",
@@ -3207,14 +3204,13 @@ class RecordSchemasResource:
         self,
         name: str,
         parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> RecordSchemasGetResponse:
-        request = RecordSchemasGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = RecordSchemasGetRequest(name=name, parent=parent, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.RecordSchemas/Get",
@@ -3665,14 +3661,13 @@ class StreamSchemasResource:
         self,
         name: str,
         parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> StreamSchemasGetResponse:
-        request = StreamSchemasGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = StreamSchemasGetRequest(name=name, parent=parent, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.StreamSchemas/Get",
@@ -3715,15 +3710,13 @@ class SuitesResource:
     async def get(
         self,
         name: str,
-        parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> SuitesGetResponse:
-        request = SuitesGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = SuitesGetRequest(name=name, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.Suites/Get",
@@ -3738,14 +3731,13 @@ class SuitesResource:
 
     async def list(
         self,
-        parent: str,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> SuitesListResponse:
-        request = SuitesListRequest(parent=parent, at=at)
+        request = SuitesListRequest(at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.Suites/List",
