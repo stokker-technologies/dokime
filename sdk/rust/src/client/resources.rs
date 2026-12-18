@@ -5445,12 +5445,12 @@ impl Secrets {
         let response = response.with_action("secrets.watch");
         Ok(response)
     }
-    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<SecretsDeleteResponse, tonic::Status> {
+    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<Receipt, tonic::Status> {
         self.delete_with(names, expected_revision, SecretsDeleteOptions::default()).await
     }
     pub async fn delete_with(
         &self, names: Vec<String>, expected_revision: Vec<u8>, options: SecretsDeleteOptions,
-    ) -> Result<SecretsDeleteResponse, tonic::Status> {
+    ) -> Result<Receipt, tonic::Status> {
         let value = SecretsDeleteRequest {
             names,
             expected_revision,
@@ -5470,7 +5470,7 @@ impl Secrets {
             .await
             .map_err(|error| action_error("secrets.delete", error))?;
         let response = response.into_inner();
-        Ok(response)
+        response.receipt.ok_or_else(|| tonic::Status::data_loss("Read Secrets.Delete: Missing Payload"))
     }
     pub async fn export(&self, names: Vec<String>, generation: u64) -> Result<SecretsExportResponse, tonic::Status> {
         self.export_with(names, generation, SecretsExportOptions::default()).await

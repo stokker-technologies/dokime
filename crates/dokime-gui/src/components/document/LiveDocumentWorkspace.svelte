@@ -150,9 +150,7 @@
   {reportDefaults}
   onPlotSettingsChange={workspace.scope?.cycleId ? onPlotSettingsChange : undefined}
 >
-  {#snippet cardOverride(
-    content,
-  )}
+  {#snippet cardOverride(content)}
     {#if content.card.kind === "media"}
       <MediaGalleryView artifacts={content.mediaArtifacts} emptyMessage="No media recorded." runDir={content.runDir} {transfers} />
     {:else if content.card.kind === "artifacts"}

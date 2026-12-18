@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Ellipsis } from "lucide-svelte";
+  import { Ellipsis } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import { buttonVariants } from "../components/ui/button-variants";
   import { moveToPageActions, pageActionsReady, publishPageTitle } from "./page-chrome.svelte";

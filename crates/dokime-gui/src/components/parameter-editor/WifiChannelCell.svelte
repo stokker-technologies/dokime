@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { ChevronDown, Wifi } from "lucide-svelte";
+  import { ChevronDown, Wifi } from "@lucide/svelte";
   import { parseParameterInput } from "../../lib/parameter-parser";
   import type { ParameterDefinition } from "../../lib/types";
   import { cn } from "../../lib/utils";

@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Search } from "lucide-svelte";
+  import { Search } from "@lucide/svelte";
   import Button from "../../components/ui/Button.svelte";
   import Input from "../../components/ui/Input.svelte";
   import CycleStatusPill from "../cycles-home/CycleStatusPill.svelte";

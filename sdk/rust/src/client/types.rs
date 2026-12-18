@@ -168,7 +168,6 @@ pub use crate::wire::host::RecordTone;
 pub use crate::wire::host::RegisteredSelection;
 pub use crate::wire::host::RegisteredSelectionFilesEntry;
 pub use crate::wire::host::RegisteredSelectionParametersEntry;
-pub use crate::wire::host::RemoteListenerSettings;
 pub use crate::wire::host::ReportCapture;
 pub use crate::wire::host::ReportCase;
 pub use crate::wire::host::ReportDefaults;

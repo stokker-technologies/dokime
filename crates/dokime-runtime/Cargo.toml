@@ -82,7 +82,7 @@ tokio-stream = { workspace = true, features = ["net"] }
 tokio-util = { workspace = true }
 
 # Networking
-tonic = { workspace = true, features = ["tls-ring"] }
+tonic = { workspace = true, features = ["tls-aws-lc"] }
 
 # Storage
 
@@ -145,7 +145,13 @@ libc = { workspace = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 # Utilities
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 # Testing

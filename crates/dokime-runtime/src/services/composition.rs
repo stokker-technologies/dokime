@@ -47,7 +47,6 @@ use harmos_runtime::{
 use super::ClientSettings;
 use crate::streams::{Samples, Timing};
 use crate::{Error, Host, Result, STOP_GRACE, plugin_settings};
-use dokime_operations::host::settings::get;
 use dokime_operations::native::Binding;
 use dokime_storage::{Backend, BackendLease, persisted};
 
@@ -239,13 +238,12 @@ pub(super) fn transport(settings: &ClientSettings) -> grpc::Settings {
 }
 
 pub(super) fn access_settings(settings: &ClientSettings) -> AccessSettings {
-    let snapshot = get::initial_preferences();
-    let listener = snapshot.value.expect("declared application settings").listener.expect("declared listener settings");
     AccessSettings {
+        // A New Host's Listener Is Off, on a Loopback Port the OS Chooses.
         listener: ListenerValue {
-            enabled: listener.enabled,
-            endpoint: listener.address,
-            certificate_names: listener.certificate_names,
+            enabled: false,
+            endpoint: "127.0.0.1:0".into(),
+            certificate_names: vec!["localhost".into(), "127.0.0.1".into()],
         },
         transport: transport(settings),
         handshake_timeout: settings.read_timeout,

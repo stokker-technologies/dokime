@@ -59,11 +59,6 @@
   </SettingsRow>
 </SettingsCard>
 <div class="grid gap-3">
-  {#if snapshot?.cleanupPending}
-    <p role="status" class="whitespace-pre-wrap text-sm text-muted-foreground">
-      The change is active, but an obsolete keyring slot could not be removed.
-    </p>
-  {/if}
   <SecretsTable
     busy={busy || !snapshot}
     entries={snapshot?.entries ?? []}

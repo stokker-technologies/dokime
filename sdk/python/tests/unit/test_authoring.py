@@ -14,10 +14,8 @@
 # Standard Library Imports
 import json
 import unittest
-from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import ClassVar
 from unittest.mock import Mock, patch
 
 # Third Party Imports
@@ -88,12 +86,12 @@ class ConfirmationTestTemplate(TestTemplate):
 
 
 class CaptureSuite(Suite):
-    templates: ClassVar[list[type[TestTemplate]]] = [ConfirmationTestTemplate]
+    templates = [ConfirmationTestTemplate]
 
 
 class ExamplePlugin(Plugin):
     version = "0.1.5"
-    suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
+    suites = [CaptureSuite]
     records = (CONFIRMATION,)
 
 
@@ -217,8 +215,8 @@ class AuthoringStory(unittest.TestCase):
 
         class LanePlugin(Plugin):
             version = "1.0.0"
-            lanes: ClassVar[list[Lane]] = [instrument]
-            operations: ClassVar[list[Callable[..., object]]] = [measure]
+            lanes = [instrument]
+            operations = [measure]
 
         declarations = LanePlugin().declarations()
         self.assertEqual(len(declarations.lanes), 1)
@@ -229,7 +227,7 @@ class AuthoringStory(unittest.TestCase):
 
         class MissingLanePlugin(Plugin):
             version = "1.0.0"
-            operations: ClassVar[list[Callable[..., object]]] = [measure]
+            operations = [measure]
 
         self.assertRaises(ValueError, MissingLanePlugin)
 
@@ -275,10 +273,10 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(CONFIRMATION.identifier, "confirmation")
 
         class OtherSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ConfirmationTestTemplate]
+            templates = [ConfirmationTestTemplate]
 
         class OtherPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [OtherSuite]
+            suites = [OtherSuite]
             records = (CONFIRMATION,)
 
         other = OtherPlugin()._suites[0].templates[0]
@@ -297,10 +295,10 @@ class AuthoringStory(unittest.TestCase):
                 pass
 
         class HTTPAccuracySuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ReadHTTPVoltageTestTemplate]
+            templates = [ReadHTTPVoltageTestTemplate]
 
         class HTTPPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [HTTPAccuracySuite]
+            suites = [HTTPAccuracySuite]
             records = (reading,)
 
         plugin = HTTPPlugin()
@@ -320,7 +318,7 @@ class AuthoringStory(unittest.TestCase):
             self.assertRaises(ValueError, plugin)
 
         class DuplicatePlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [CaptureSuite, CaptureSuite]
+            suites = [CaptureSuite, CaptureSuite]
             records = (CONFIRMATION, CONFIRMATION)
 
         self.assertRaises(ValueError, DuplicatePlugin)
@@ -356,10 +354,10 @@ class AuthoringStory(unittest.TestCase):
                     case.step("Read", self.read, identifier=f"read_{channel}", channel=channel)
 
         class ChannelsSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ChannelsTestTemplate]
+            templates = [ChannelsTestTemplate]
 
         class ChannelsPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [ChannelsSuite]
+            suites = [ChannelsSuite]
 
         template = ChannelsPlugin()._suites[0].templates[0]
         parameters: dict[str, Scalar] = {"channels": [1, 2]}
@@ -383,7 +381,7 @@ class AuthoringStory(unittest.TestCase):
             return Voltage(volts=request.channel)
 
         class TypedPlugin(ExamplePlugin):
-            operations: ClassVar[list[Callable[..., object]]] = [readVoltage]
+            operations = [readVoltage]
 
         declaration = next(item for item in TypedPlugin().declarations().operations if item.id == "typed.read_voltage")
         self.assertEqual((declaration.request, declaration.response), ("dokime.user.Measure", "dokime.user.Voltage"))
@@ -420,10 +418,10 @@ class AuthoringStory(unittest.TestCase):
                 return True
 
         class RetriedSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [RetriedTestTemplate]
+            templates = [RetriedTestTemplate]
 
         class RetriedPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [RetriedSuite]
+            suites = [RetriedSuite]
 
         operations = {item.id.rsplit(".", 1)[-1]: item for item in RetriedPlugin().declarations().operations}
         self.assertEqual(operations["measure"].policy, policy._definition())
@@ -434,16 +432,16 @@ class AuthoringStory(unittest.TestCase):
     def test_document_declarations_bind_copies_in_each_template_home(self) -> None:
         class ReportTestTemplate(TestTemplate):
             report = Document("Report", sections=[Section("Measurements")])
-            documents: ClassVar[list[Document]] = [report]
+            documents = [report]
 
         class FirstSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ReportTestTemplate]
+            templates = [ReportTestTemplate]
 
         class SecondSuite(FirstSuite):
             pass
 
         class ReportPlugin(ExamplePlugin):
-            suites: ClassVar[list[type[Suite]]] = [FirstSuite, SecondSuite]
+            suites = [FirstSuite, SecondSuite]
 
         plugin = ReportPlugin()
         first, second = [suite.templates[0] for suite in plugin._suites]

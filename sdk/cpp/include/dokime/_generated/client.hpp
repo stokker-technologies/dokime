@@ -2680,8 +2680,8 @@ struct SecretsResource {
               return response;
             }};
   }
-  ::dokime::SecretsDeleteResponse delete_(const std::vector<std::string> &names, const std::string &expected_revision,
-                                          client::SecretsDeleteOptions options = {}) {
+  ::harmos::Receipt delete_(const std::vector<std::string> &names, const std::string &expected_revision,
+                            client::SecretsDeleteOptions options = {}) {
     detail::packages::dokime::host::SecretsDeleteRequest request;
     request.mutable_names()->Assign(names.begin(), names.end());
     request.set_expected_revision(expected_revision);
@@ -2692,7 +2692,10 @@ struct SecretsResource {
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("secrets.delete", status, *context);
     }
-    return response;
+    if (!response.has_receipt()) {
+      throw std::runtime_error("Read secrets.delete: Missing Payload");
+    }
+    return std::move(*response.mutable_receipt());
   }
   ::dokime::client::SecretsExportResponse export_(const std::vector<std::string> &names, const std::uint64_t &generation,
                                                   client::SecretsExportOptions options = {}) {

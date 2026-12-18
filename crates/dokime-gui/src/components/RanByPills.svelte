@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Monitor, User } from "lucide-svelte";
+  import { Monitor, User } from "@lucide/svelte";
   import Badge from "./ui/Badge.svelte";
 
   /** Who ran an execution and on which machine, as every tester's Dokime recorded them. */

@@ -76,13 +76,6 @@ function snapshot(): PreferencesSnapshot {
       telemetry: { interval_ms: 42 },
       sync: { plugin: "", interval_ms: 60000 },
       workstation: { operator: "", machine: "" },
-      listener: {
-        enabled: true,
-        address: "127.0.0.1:9876",
-        tls_enabled: true,
-        authentication_enabled: false,
-        certificate_names: ["fixture.local", "127.0.0.1"],
-      },
     },
   };
 }
@@ -109,35 +102,20 @@ beforeEach(() => {
 
 test("Advanced Reveals Additional Preference Fields", async () => {
   const simpleView = showPreferences();
-  const simpleRemote = showPreferences({ section: "remote" });
   await simpleView.findByRole("combobox", { name: "Theme Mode" });
-  await within(simpleRemote.container).findByRole("switch", { name: "Listener Enabled" });
-  const simple = simpleView.container.innerHTML + simpleRemote.container.innerHTML;
-  for (const view of [simpleView, simpleRemote]) {
-    view.unmount();
-    view.container.remove();
-  }
+  const simple = simpleView.container.innerHTML;
+  simpleView.unmount();
+  simpleView.container.remove();
   const advancedView = showPreferences({ advanced: true });
-  const advancedRemote = showPreferences({ advanced: true, section: "remote" });
   await advancedView.findByRole("combobox", { name: "Theme Mode" });
-  await within(advancedRemote.container).findByRole("switch", { name: "Listener Enabled" });
-  const advanced = advancedView.container.innerHTML + advancedRemote.container.innerHTML;
+  const advanced = advancedView.container.innerHTML;
   const visible = [
     "local-appearance.theme_mode",
     "local-appearance.density",
     "backend-report.plot_points",
     "backend-report.plot_downsample",
-    "backend-listener.enabled",
-    "backend-listener.address",
-    "backend-listener.tls_enabled",
-    "backend-listener.authentication_enabled",
   ];
-  const additional = [
-    "local-client.connect_timeout_ms",
-    "local-client.request_timeout_ms",
-    "backend-telemetry.interval_ms",
-    "backend-listener.certificate_names",
-  ];
+  const additional = ["local-client.connect_timeout_ms", "local-client.request_timeout_ms", "backend-telemetry.interval_ms"];
   for (const id of visible) {
     assert.ok(simple.includes(`id="${id}"`), id);
   }
@@ -145,8 +123,8 @@ test("Advanced Reveals Additional Preference Fields", async () => {
     assert.ok(!simple.includes(`id="${id}"`), id);
     assert.ok(advanced.includes(`id="${id}"`), id);
   }
-  for (const value of ["3210", "1234", "5678", "42", "127.0.0.1:9876", "fixture.local, 127.0.0.1"]) {
-    const inputs = [...advancedView.container.querySelectorAll("input"), ...advancedRemote.container.querySelectorAll("input")];
+  for (const value of ["3210", "1234", "5678", "42"]) {
+    const inputs = [...advancedView.container.querySelectorAll("input")];
     assert.ok(
       inputs.some((input) => input.value === value),
       value,
@@ -166,13 +144,6 @@ test("Scoped Saves Send All Fields and the Reviewed Revision", async () => {
     } else {
       settings.report = { ...settings.report, plot_points: 4000, plot_downsample: "raw" };
       settings.telemetry.interval_ms = 200;
-      settings.listener = {
-        enabled: false,
-        address: "0.0.0.0:8766",
-        tls_enabled: false,
-        authentication_enabled: true,
-        certificate_names: ["other.local"],
-      };
     }
     const saved = { revision: [8], settings };
     fixture.update.mockResolvedValueOnce(saved);

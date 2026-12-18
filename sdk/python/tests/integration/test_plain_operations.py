@@ -13,10 +13,10 @@
 
 # Standard Library Imports
 import unittest
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from hashlib import sha256
 from types import SimpleNamespace
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 # Third Party Imports
@@ -147,7 +147,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         pool.Add(definition)
         row_type = message_factory.GetMessageClass(pool.FindMessageTypeByName("reading.Reading"))
         column_type = columns_type(row_type, "readings.reading")
-        rows = (row_type(), row_type(value=0.0), row_type(value=2.5))
+        rows = (row_type(), row_type(value=0.0), row_type(value=2.5))  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
         pending = iter(rows)
 
         class ReadingsPluginWindow(Observer[Message]):
@@ -157,7 +157,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             columns = column_type
 
             def sample(self, ctx: dokime_sdk.operations.Context, window: Window) -> Message:
-                return column_type(value=[{}, {"value": 0.0}, {"value": 2.5}])
+                return column_type(value=[{}, {"value": 0.0}, {"value": 2.5}])  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
 
         class ReadingsPluginReading(Observer[Message]):
             identifier = "reading"
@@ -263,7 +263,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
         class FailurePlugin(Plugin):
             identifier = "example"
             version = "1.0.0"
-            operations: ClassVar[list[Callable[..., object]]] = [fail]
+            operations = [fail]
 
         author = FailurePlugin()
         endpoint = await author._activate("127.0.0.1:0")
@@ -314,12 +314,12 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 pass
 
         class ReadingsSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ReadingsTestTemplate]
+            templates = [ReadingsTestTemplate]
 
         class StreamsPlugin(Plugin):
             observers = (ReadingsTestTemplateVoltage, ReadingsTestTemplateAccepted)
             version = "1.0.0"
-            suites: ClassVar[list[type[Suite]]] = [ReadingsSuite]
+            suites = [ReadingsSuite]
 
         plugin = StreamsPlugin()
         endpoint = await plugin._activate("127.0.0.1:0")
@@ -417,11 +417,11 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
                 )
 
         class CaptureSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [CaptureTestTemplate]
+            templates = [CaptureTestTemplate]
 
         class RecordsPlugin(Plugin):
             version = "1.0.0"
-            suites: ClassVar[list[type[Suite]]] = [CaptureSuite]
+            suites = [CaptureSuite]
             records = (flag, text, integer, number, structured)
 
         plugin = RecordsPlugin()

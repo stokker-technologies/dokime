@@ -20,6 +20,7 @@ mod execution;
 mod execution_manager;
 mod host;
 mod plugin;
+pub mod policy;
 pub mod process;
 mod prompts;
 mod run_control;

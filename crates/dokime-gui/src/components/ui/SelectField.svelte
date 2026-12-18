@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts" generics="Value extends string">
   import { Select } from "bits-ui";
-  import { Check, ChevronDown } from "lucide-svelte";
+  import { Check, ChevronDown } from "@lucide/svelte";
   import { cn } from "../../lib/utils";
 
   type Props = {

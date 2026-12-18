@@ -236,8 +236,8 @@ struct HostSecretsResource {
   ::dokime::SecretsGetResponse get(const std::string &name, HostSecretsGetOptions options = {});
   ::dokime::SecretsSetResponse set(const std::string &name, const ::dokime::SecretWritable &value, const std::string &expected_revision,
                                    HostSecretsSetOptions options = {});
-  ::dokime::SecretsDeleteResponse delete_(const std::vector<std::string> &names, const std::string &expected_revision,
-                                          HostSecretsDeleteOptions options = {});
+  ::harmos::Receipt delete_(const std::vector<std::string> &names, const std::string &expected_revision,
+                            HostSecretsDeleteOptions options = {});
 };
 struct HostPromptsResource {
   Context context;

@@ -22,9 +22,7 @@
   } = $props();
 </script>
 
-{#if section !== "remote"}
-  <ScopedPreferences scope="local" {queryClient} {session} {advanced} {section} />
-{/if}
+<ScopedPreferences scope="local" {queryClient} {session} {advanced} {section} />
 {#if !localOnly}
   {#key session?.identity.generation}
     <ScopedPreferences scope="backend" {queryClient} {session} {advanced} {section} {onPendingChange} />

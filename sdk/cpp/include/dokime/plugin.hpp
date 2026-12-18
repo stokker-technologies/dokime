@@ -58,14 +58,18 @@ struct PluginDescription {
   std::vector<OperationDescription> operations;
   std::vector<LaneDeclaration> lanes;
 };
+// The Members a Suite Composes; Suite::from<T> Takes Them as Named Fields.
+struct SuiteOptions {
+  std::optional<std::string> identifier{};
+  std::vector<templates::Template> templates{};
+};
 struct Suite : templates::Declaration {
   std::vector<templates::Template> templates;
   Suite(std::string name, std::vector<templates::Template> templates, std::string label = {}, std::optional<std::string> identifier = {})
       : templates::Declaration(std::move(name), std::move(label), std::move(identifier)), templates(std::move(templates)) {}
-  template <class T> static Suite from(std::string label = {}, std::optional<std::string> identifier = {}) {
+  template <class T> static Suite from(std::string label = {}, SuiteOptions options = {}) {
     static_assert(std::is_base_of_v<Suite, T>, "Declare Suite: Derive the Author Class From dokime::Suite");
-    Suite suite(templates::detail::type_name<T>(), {}, std::move(label), std::move(identifier));
-    return suite;
+    return Suite(templates::detail::type_name<T>(), std::move(options.templates), std::move(label), std::move(options.identifier));
   }
 };
 

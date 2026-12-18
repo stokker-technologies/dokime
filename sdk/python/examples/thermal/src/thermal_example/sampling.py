@@ -40,7 +40,7 @@ from thermal_example.models import Counter, CounterColumns
 
 
 def counter(window: Window) -> Message:
-    return CounterColumns(value=[1_152_921_504_606_847_975] * window.count)
+    return CounterColumns(value=[1_152_921_504_606_847_975] * window.count)  # ty: ignore[unknown-argument]  # Runtime-built message class; its fields are not in the stub.
 
 
 def channel(identifier: str) -> type[Observer[Message]]:

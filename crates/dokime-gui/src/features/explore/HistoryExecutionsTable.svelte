@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { DropdownMenu } from "bits-ui";
-  import { Eye } from "lucide-svelte";
+  import { Eye } from "@lucide/svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import { titleCaseIdentifier } from "../../components/start-cycle-form-model";
   import SortableTableHeader from "../../components/ui/SortableTableHeader.svelte";

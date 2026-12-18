@@ -33,7 +33,7 @@
 </script>
 
 <script lang="ts">
-  import { ChevronRight } from "lucide-svelte";
+  import { ChevronRight } from "@lucide/svelte";
   import {
     documentCardForPlacement,
     documentCardLayoutAttributes,
@@ -99,19 +99,14 @@
   }
 </script>
 
-{#snippet sectionControl(
-  sectionId: string,
-)}
+{#snippet sectionControl(sectionId: string)}
   {#if sectionAction && (hasSectionAction?.(sectionId) ?? true)}
     <div class="flex min-w-0 items-center">{@render sectionAction(sectionId)}</div>
   {/if}
 {/snippet}
 
 <!-- The Heading Itself Toggles Its Section; the Title Text Inherits the Heading's Scale. -->
-{#snippet disclosure(
-  node: DocumentViewSectionNode,
-  bodyId: string,
-)}
+{#snippet disclosure(node: DocumentViewSectionNode, bodyId: string)}
   <button
     type="button"
     class="flex w-fit max-w-full min-w-0 cursor-pointer items-center gap-2 text-left"
@@ -127,11 +122,7 @@
   </button>
 {/snippet}
 
-{#snippet cardBlock(
-  card: DocumentViewCard,
-  parent: Metadata | null,
-  folded?: DocumentViewSectionNode,
-)}
+{#snippet cardBlock(card: DocumentViewCard, parent: Metadata | null, folded?: DocumentViewSectionNode)}
   {@const chrome = cardChrome(card)}
   {@const foldedSectionId = folded?.metadata.identifier}
   {@const open = !folded || isOpen(folded)}
@@ -186,10 +177,7 @@
   </section>
 {/snippet}
 
-{#snippet layoutNode(
-  node: DocumentViewNode,
-  parent: Metadata | null,
-)}
+{#snippet layoutNode(node: DocumentViewNode, parent: Metadata | null)}
   {#if node.type === "card"}
     {@const card = documentCardForPlacement(cardMap, node)}
     {#if card && cardFilter(card)}
