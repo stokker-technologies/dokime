@@ -174,7 +174,7 @@ async function execute() {
   const records = await call(desktop, "dokime.host.v1.evidence.Records", "List", { selection: { scope: { executionId } } });
   const samples = await call(desktop, "dokime.host.v1.evidence.Samples", "List", { scope: { executionId } });
   assert.ok(records.records.some((record) => record.payload));
-  assert.ok(samples.samples.some((sample) => sample.raw?.payload));
+  assert.ok(samples.samples.some((sample) => sample.payload));
   await until("Captured Record Rows in the Authored Document", () =>
     desktop.execute('return Boolean(document.querySelector("[data-testid=record-rows] li[data-window-row]"));'),
   );
