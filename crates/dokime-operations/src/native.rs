@@ -227,6 +227,7 @@ pub fn classify(error: &(dyn std::error::Error + Send + Sync + 'static)) -> harm
                     FailureKind::Invalid
                 }
                 Code::PermissionDenied | Code::Unauthenticated => FailureKind::Unauthorized,
+                Code::Unavailable => FailureKind::Transient,
                 _ => FailureKind::Permanent,
             };
         }
