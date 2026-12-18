@@ -94,7 +94,9 @@ message ApplicationSettings {
   .dokime.host.v1.ReportDefaults report = 2;
   .dokime.host.v1.ClientPreferences client = 3;
   .dokime.host.v1.TelemetryPreferences telemetry = 4;
-  .dokime.host.v1.RemoteListenerSettings listener = 5;
+  // Remote access is configured through the Access listener resource.
+  reserved 5;
+  reserved "listener";
   // Plugin startup is bounded by the deadline of the Harmos operation that loads the plugin.
   reserved 6;
   reserved "plugins";
@@ -178,15 +180,6 @@ message ManualRefresh {}
 
 // OnDemandRefresh value owned by this resource.
 message OnDemandRefresh {}
-
-// RemoteListenerSettings value owned by this resource.
-message RemoteListenerSettings {
-  bool enabled = 1;
-  string address = 2;
-  bool tls_enabled = 3;
-  bool authentication_enabled = 4;
-  repeated string certificate_names = 5;
-}
 
 // ReportDefaults value owned by this resource.
 message ReportDefaults {

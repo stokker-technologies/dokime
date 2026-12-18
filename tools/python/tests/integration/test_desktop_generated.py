@@ -57,8 +57,7 @@ const type = registry.getMessage("dokime.host.v1.SettingsGetResponse");
 const value = create(type, { revision: Buffer.from([7]), value: {
   appearance: { themeMode: 1, density: 2 }, report: { plotDownsample: 4, plotPoints: 1537 },
   client: { connectTimeoutMs: 4321n, requestTimeoutMs: 8765n }, telemetry: { intervalMs: 321n },
-  listener: { enabled: true, certificateNames: ["fixture.local"] },
-  sync: { plugin: "", intervalMs: 60000n }, workstation: {},
+  sync: { plugin: "fixture-sync", intervalMs: 60000n }, workstation: {},
 }});
 writeFileSync(process.argv[1], toBinary(type, value));
 """,
@@ -78,7 +77,7 @@ writeFileSync(process.argv[1], toBinary(type, value));
             settings = json.loads((output / "application-settings.json").read_text(encoding="utf-8"))
             self.assertEqual(settings["client"]["connect_timeout_ms"], 4321)
             self.assertEqual(settings["client"]["request_timeout_ms"], 8765)
-            self.assertEqual(settings["listener"]["certificate_names"], ["fixture.local"])
+            self.assertEqual(settings["sync"]["plugin"], "fixture-sync")
         finally:
             scratch_directory.cleanup()
 

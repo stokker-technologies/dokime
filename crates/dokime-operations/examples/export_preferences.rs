@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use prost::Message;
 
 // Local Imports
-use dokime_operations::host::settings::get;
+use dokime_operations::host::settings::preferences;
 
 /* === Constants === */
 
@@ -47,7 +47,7 @@ use dokime_operations::host::settings::get;
 fn main() -> Result<(), String> {
     let directory = env::args_os().nth(1).ok_or("Export Preferences: Supply an Output Directory")?;
     let directory = PathBuf::from(directory);
-    let snapshot = get::initial_preferences();
+    let snapshot = preferences::initial();
     let bytes = snapshot.encode_to_vec();
 
     fs::create_dir_all(&directory).map_err(|error| format!("Export Preferences: Create {}: {error}", directory.display()))?;

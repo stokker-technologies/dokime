@@ -125,10 +125,8 @@ class SecretsDeleteRequest(_message.Message, metaclass=GeneratedProtocolMessageT
 class SecretsDeleteResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     RECEIPT_FIELD_NUMBER: _ClassVar[int]
-    CLEANUP_PENDING_FIELD_NUMBER: _ClassVar[int]
     receipt: _receipt_pb2.Receipt
-    cleanup_pending: bool
-    def __init__(self, receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ..., cleanup_pending: _Optional[bool] = ...) -> None: ...
+    def __init__(self, receipt: _Optional[_Union[_receipt_pb2.Receipt, _Mapping]] = ...) -> None: ...
 
 @final
 class SecretsExportRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -221,13 +219,11 @@ class SecretSnapshot(_message.Message, metaclass=GeneratedProtocolMessageType):
     HOST_LABEL_FIELD_NUMBER: _ClassVar[int]
     GENERATION_FIELD_NUMBER: _ClassVar[int]
     ENTRIES_FIELD_NUMBER: _ClassVar[int]
-    CLEANUP_PENDING_FIELD_NUMBER: _ClassVar[int]
     host_id: str
     host_label: str
     generation: int
     entries: _containers.RepeatedCompositeFieldContainer[SecretSummary]
-    cleanup_pending: bool
-    def __init__(self, host_id: _Optional[str] = ..., host_label: _Optional[str] = ..., generation: _Optional[int] = ..., entries: _Optional[_Iterable[_Union[SecretSummary, _Mapping]]] = ..., cleanup_pending: _Optional[bool] = ...) -> None: ...
+    def __init__(self, host_id: _Optional[str] = ..., host_label: _Optional[str] = ..., generation: _Optional[int] = ..., entries: _Optional[_Iterable[_Union[SecretSummary, _Mapping]]] = ...) -> None: ...
 
 @final
 class SecretSummary(_message.Message, metaclass=GeneratedProtocolMessageType):

@@ -12,7 +12,6 @@
 
 // Standard Library Imports
 import assert from "node:assert/strict";
-import defaults from "@generated/typescript/application-settings.json";
 
 // Third Party Imports
 import { QueryClient } from "@tanstack/svelte-query";
@@ -34,10 +33,7 @@ const fixture = vi.hoisted(() => ({ read: vi.fn(), invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: fixture.invoke }));
 vi.mock("@/lib/api/native-remote", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-remote")>()),
-  withNativeListener: async (_session: unknown, snapshot: object) => ({ ...snapshot, listener: await fixture.read() }),
-}));
-vi.mock("@/lib/desktop/settings", () => ({
-  preferencesCommands: { desktopSettingsRead: async () => ({ revision: [7], settings: defaults }) },
+  readNativeListener: () => fixture.read(),
 }));
 vi.mock("@/lib/surface-environment", () => ({ isTauriDesktop: () => true }));
 
@@ -59,8 +55,6 @@ function showSection() {
 const SETTINGS: ListenerSettings = {
   enabled: false,
   address: "0.0.0.0:8765",
-  tlsEnabled: true,
-  authenticationEnabled: true,
   certificateNames: ["lab-host", "192.168.1.20"],
 };
 
@@ -136,6 +130,15 @@ test("A Refused Enable Keeps the Stopped State and Surfaces the Host Error", asy
   assert.equal(listenerRunning(next), false);
   assert.deepEqual(failures, ["authentication_required"]);
   assert.deepEqual(details, [reason]);
+});
+
+test("Listener Controls Show the Host's Applied Settings", async () => {
+  fixture.read.mockResolvedValue(STOPPED);
+  const view = showSection();
+  const enabled = await view.findByRole("switch", { name: "Listener Enabled" });
+  assert.equal(enabled.getAttribute("aria-checked"), "false");
+  assert.equal((view.getByLabelText("Listener Address") as HTMLInputElement).value, SETTINGS.address);
+  assert.equal(view.queryByLabelText("Certificate Names"), null);
 });
 
 test("Saved Intent Without a Bound Address Is Not Running", () => {
