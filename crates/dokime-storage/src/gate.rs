@@ -203,6 +203,7 @@ impl Drain {
         turns.closed = Some(Instant::now());
         let blockers = turns.generation;
         turns.generation += 1;
+        self.gate.changed.notify_all();
         let (mut turns, _) = self
             .gate
             .changed
