@@ -32,14 +32,14 @@ from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangeme
 from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import ContourRender as ContourRenderMessage
 from .._generated.proto.model.v1.plots_pb2 import GridAxisEntry as GridAxisEntryMessage
-from .._generated.proto.model.v1.plots_pb2 import GridHighlight as GridHighlightMessage
-from .._generated.proto.model.v1.plots_pb2 import PlotKind
-from .._generated.proto.model.v1.plots_pb2 import ReferenceBand as ReferenceBandMessage
-from .._generated.proto.model.v1.plots_pb2 import ReferenceLine as ReferenceLineMessage
 from .._generated.proto.model.v1.plots_pb2 import GridChart as GridChartMessage
+from .._generated.proto.model.v1.plots_pb2 import GridHighlight as GridHighlightMessage
 from .._generated.proto.model.v1.plots_pb2 import Plot as PlotMessage
+from .._generated.proto.model.v1.plots_pb2 import PlotKind
 from .._generated.proto.model.v1.plots_pb2 import PlotStyle as PlotStyleMessage
 from .._generated.proto.model.v1.plots_pb2 import Reduction as ReductionMessage
+from .._generated.proto.model.v1.plots_pb2 import ReferenceBand as ReferenceBandMessage
+from .._generated.proto.model.v1.plots_pb2 import ReferenceLine as ReferenceLineMessage
 from .._generated.proto.model.v1.plots_pb2 import Trace as TraceMessage
 from .._generated.proto.model.v1.plots_pb2 import TraceAxis as TraceAxisMessage
 from .._generated.proto.model.v1.plots_pb2 import XyInterval as XyIntervalMessage
