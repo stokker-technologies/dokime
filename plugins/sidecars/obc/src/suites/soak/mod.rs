@@ -364,7 +364,7 @@ async fn track(ctx: &Context) -> Result<()> {
 }
 
 async fn recorded(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics("soak_distance", "meters", "track").await?;
+    let statistics = ctx.statistics("soak_distance", "meters").step(track).read().await?;
     Ok(statistics.is_some_and(|statistics| statistics.count > 0))
 }
 

@@ -144,7 +144,7 @@ async fn soak(ctx: &Context) -> Result<()> {
 }
 
 async fn held(ctx: &Context) -> Result<bool> {
-    let statistics = ctx.statistics("temperature", "celsius", "soak").await?.unwrap_or_default();
+    let statistics = ctx.statistics("temperature", "celsius").step(soak).read().await?.unwrap_or_default();
     Ok(statistics.count == 4
         && statistics.mean
             == Some(Value {

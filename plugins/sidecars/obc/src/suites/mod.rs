@@ -163,8 +163,8 @@ pub fn read_supply(ctx: &Context) -> Result<Supply> {
 }
 
 /// The Measured Sample Count of a Stream, From Saved Evidence.
-pub async fn sample_count(ctx: &Context, stream: &str, step: &str) -> Result<u64> {
-    let statistics = ctx.statistics(stream, "voltage_v", step).await?;
+pub async fn sample_count(ctx: &Context, stream: &str) -> Result<u64> {
+    let statistics = ctx.statistics(stream, "voltage_v").read().await?;
     Ok(statistics.map_or(0, |statistics| statistics.count))
 }
 
