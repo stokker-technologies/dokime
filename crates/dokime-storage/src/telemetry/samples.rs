@@ -224,26 +224,15 @@ impl Store {
     }
 
     /// Follow Storage's Saved Frontier, Counting and Publishing Samples as They Become Readable.
+    ///
+    /// Storage paces its own flushes on wall time, so admitted samples are always saved within one flush interval.
     pub(crate) fn follow_saved(&self, storage: StorageManager) {
         let store = self.clone();
         tokio::spawn(async move {
-            // Storage Paces Its Flushes on the Host's Clock; a Held Clock Must Not Strand Admitted Samples, So Wall Time Bounds the Wait.
-            let bound = store.settings.write_flush_interval.saturating_mul(2);
             let mut cursor = storage.status().saved;
-            loop {
-                match tokio::time::timeout(bound, storage.wait_saved_after(&cursor)).await {
-                    Ok(Ok(saved)) => {
-                        store.saved_through(saved.sequence);
-                        cursor = saved;
-                    }
-                    Ok(Err(_)) => return,
-                    Err(_) => {
-                        let pending = store.admitted.lock().is_ok_and(|admitted| !admitted.is_empty());
-                        if pending && storage.flush().await.is_err() {
-                            return;
-                        }
-                    }
-                }
+            while let Ok(saved) = storage.wait_saved_after(&cursor).await {
+                store.saved_through(saved.sequence);
+                cursor = saved;
             }
         });
     }
