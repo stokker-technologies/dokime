@@ -52,6 +52,7 @@ pub use crate::wire::host::DocumentEvidenceCut;
 pub use crate::wire::host::DocumentFrame;
 pub use crate::wire::host::DocumentFrameFrame;
 pub use crate::wire::host::DocumentFrontiers;
+pub use crate::wire::host::DocumentGrid;
 pub use crate::wire::host::DocumentHeader;
 pub use crate::wire::host::DocumentLayoutNode;
 pub use crate::wire::host::DocumentLayoutNodeNode;

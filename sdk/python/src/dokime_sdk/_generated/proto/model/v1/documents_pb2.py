@@ -28,7 +28,7 @@ from dokime_sdk._generated.proto.model.v1 import plots_pb2 as dokime_dot_model_d
 from dokime_sdk._generated.proto.model.v1 import scalar_pb2 as dokime_dot_model_dot_v1_dot_scalar__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1f\x64okime/model/v1/documents.proto\x12\x0f\x64okime.model.v1\x1a!dokime/model/v1/expressions.proto\x1a\x1e\x64okime/model/v1/metadata.proto\x1a\x1b\x64okime/model/v1/plots.proto\x1a\x1c\x64okime/model/v1/scalar.proto\"c\n\x08\x44ocument\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12*\n\x08sections\x18\x02 \x03(\x0b\x32\x18.dokime.model.v1.Section\"\xcb\x01\n\x07Section\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12$\n\x05\x63\x61rds\x18\x02 \x03(\x0b\x32\x15.dokime.model.v1.Card\x12*\n\x08sections\x18\x03 \x03(\x0b\x32\x18.dokime.model.v1.Section\x12.\n\x06repeat\x18\x04 \x01(\x0b\x32\x1e.dokime.model.v1.SectionRepeat\x12\x11\n\tcollapsed\x18\x05 \x01(\x08\"\x8a\x01\n\rSectionRepeat\x12.\n\x05value\x18\x01 \x01(\x0b\x32\x1f.dokime.model.v1.DataExpression\x12\x16\n\x0elabel_template\x18\x02 \x01(\t\x12\x31\n\x08order_by\x18\x03 \x01(\x0b\x32\x1f.dokime.model.v1.DataExpression\"\xde\x02\n\x04\x43\x61rd\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12\x12\n\x08markdown\x18\x02 \x01(\tH\x00\x12%\n\x04plot\x18\x03 \x01(\x0b\x32\x15.dokime.model.v1.PlotH\x00\x12\'\n\x05table\x18\x04 \x01(\x0b\x32\x16.dokime.model.v1.TableH\x00\x12\x31\n\x08\x65vidence\x18\x05 \x01(\x0e\x32\x1d.dokime.model.v1.EvidenceCardH\x00\x12+\n\x07summary\x18\x06 \x01(\x0b\x32\x18.dokime.model.v1.SummaryH\x00\x12+\n\x06layout\x18\x07 \x01(\x0b\x32\x1b.dokime.model.v1.CardLayout\x12\x30\n\x07\x66ilters\x18\x08 \x03(\x0b\x32\x1f.dokime.model.v1.DocumentFilterB\x06\n\x04\x62ody\":\n\nCardLayout\x12\x0f\n\x07\x63olumns\x18\x01 \x01(\r\x12\x0c\n\x04rows\x18\x02 \x01(\r\x12\r\n\x05order\x18\x03 \x01(\x11\"0\n\x05Table\x12\'\n\x04rows\x18\x01 \x03(\x0b\x32\x19.dokime.model.v1.TableRow\"\x85\x01\n\x08TableRow\x12\x33\n\x05\x63\x65lls\x18\x01 \x03(\x0b\x32$.dokime.model.v1.TableRow.CellsEntry\x1a\x44\n\nCellsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12%\n\x05value\x18\x02 \x01(\x0b\x32\x16.dokime.model.v1.Value:\x02\x38\x01\"6\n\x07Summary\x12+\n\x05tiles\x18\x01 \x03(\x0b\x32\x1c.dokime.model.v1.SummaryTile\"x\n\x0bSummaryTile\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12.\n\x05value\x18\x02 \x01(\x0b\x32\x1f.dokime.model.v1.DataExpression\x12\x0c\n\x04unit\x18\x03 \x01(\t*\xa8\x02\n\x0c\x45videnceCard\x12\x1d\n\x19\x45VIDENCE_CARD_UNSPECIFIED\x10\x00\x12\x17\n\x13\x45VIDENCE_CARD_STEPS\x10\x01\x12\x1a\n\x16\x45VIDENCE_CARD_CRITERIA\x10\x02\x12\x1e\n\x1a\x45VIDENCE_CARD_TRACEABILITY\x10\x03\x12\x17\n\x13\x45VIDENCE_CARD_NOTES\x10\x04\x12\x19\n\x15\x45VIDENCE_CARD_RECORDS\x10\x05\x12\x1b\n\x17\x45VIDENCE_CARD_ARTIFACTS\x10\x06\x12\x17\n\x13\x45VIDENCE_CARD_MEDIA\x10\x07\x12\x18\n\x14\x45VIDENCE_CARD_HEALTH\x10\x08\x12 \n\x1c\x45VIDENCE_CARD_STREAM_CONTEXT\x10\tB\t\xaa\x02\x06\x44okimeb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1f\x64okime/model/v1/documents.proto\x12\x0f\x64okime.model.v1\x1a!dokime/model/v1/expressions.proto\x1a\x1e\x64okime/model/v1/metadata.proto\x1a\x1b\x64okime/model/v1/plots.proto\x1a\x1c\x64okime/model/v1/scalar.proto\"c\n\x08\x44ocument\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12*\n\x08sections\x18\x02 \x03(\x0b\x32\x18.dokime.model.v1.Section\"\xcb\x01\n\x07Section\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12$\n\x05\x63\x61rds\x18\x02 \x03(\x0b\x32\x15.dokime.model.v1.Card\x12*\n\x08sections\x18\x03 \x03(\x0b\x32\x18.dokime.model.v1.Section\x12.\n\x06repeat\x18\x04 \x01(\x0b\x32\x1e.dokime.model.v1.SectionRepeat\x12\x11\n\tcollapsed\x18\x05 \x01(\x08\"\x8a\x01\n\rSectionRepeat\x12.\n\x05value\x18\x01 \x01(\x0b\x32\x1f.dokime.model.v1.DataExpression\x12\x16\n\x0elabel_template\x18\x02 \x01(\t\x12\x31\n\x08order_by\x18\x03 \x01(\x0b\x32\x1f.dokime.model.v1.DataExpression\"\x8e\x03\n\x04\x43\x61rd\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12\x12\n\x08markdown\x18\x02 \x01(\tH\x00\x12%\n\x04plot\x18\x03 \x01(\x0b\x32\x15.dokime.model.v1.PlotH\x00\x12\'\n\x05table\x18\x04 \x01(\x0b\x32\x16.dokime.model.v1.TableH\x00\x12\x31\n\x08\x65vidence\x18\x05 \x01(\x0e\x32\x1d.dokime.model.v1.EvidenceCardH\x00\x12+\n\x07summary\x18\x06 \x01(\x0b\x32\x18.dokime.model.v1.SummaryH\x00\x12.\n\x0b\x61rrangement\x18\t \x01(\x0b\x32\x17.dokime.model.v1.LayoutH\x00\x12+\n\x06layout\x18\x07 \x01(\x0b\x32\x1b.dokime.model.v1.CardLayout\x12\x30\n\x07\x66ilters\x18\x08 \x03(\x0b\x32\x1f.dokime.model.v1.DocumentFilterB\x06\n\x04\x62ody\":\n\nCardLayout\x12\x0f\n\x07\x63olumns\x18\x01 \x01(\r\x12\x0c\n\x04rows\x18\x02 \x01(\r\x12\r\n\x05order\x18\x03 \x01(\x11\">\n\x06Layout\x12\x0e\n\x06widths\x18\x01 \x03(\r\x12$\n\x05\x63\x61rds\x18\x02 \x03(\x0b\x32\x15.dokime.model.v1.Card\"0\n\x05Table\x12\'\n\x04rows\x18\x01 \x03(\x0b\x32\x19.dokime.model.v1.TableRow\"\x85\x01\n\x08TableRow\x12\x33\n\x05\x63\x65lls\x18\x01 \x03(\x0b\x32$.dokime.model.v1.TableRow.CellsEntry\x1a\x44\n\nCellsEntry\x12\x0b\n\x03key\x18\x01 \x01(\t\x12%\n\x05value\x18\x02 \x01(\x0b\x32\x16.dokime.model.v1.Value:\x02\x38\x01\"6\n\x07Summary\x12+\n\x05tiles\x18\x01 \x03(\x0b\x32\x1c.dokime.model.v1.SummaryTile\"x\n\x0bSummaryTile\x12+\n\x08metadata\x18\x01 \x01(\x0b\x32\x19.dokime.model.v1.Metadata\x12.\n\x05value\x18\x02 \x01(\x0b\x32\x1f.dokime.model.v1.DataExpression\x12\x0c\n\x04unit\x18\x03 \x01(\t*\xa8\x02\n\x0c\x45videnceCard\x12\x1d\n\x19\x45VIDENCE_CARD_UNSPECIFIED\x10\x00\x12\x17\n\x13\x45VIDENCE_CARD_STEPS\x10\x01\x12\x1a\n\x16\x45VIDENCE_CARD_CRITERIA\x10\x02\x12\x1e\n\x1a\x45VIDENCE_CARD_TRACEABILITY\x10\x03\x12\x17\n\x13\x45VIDENCE_CARD_NOTES\x10\x04\x12\x19\n\x15\x45VIDENCE_CARD_RECORDS\x10\x05\x12\x1b\n\x17\x45VIDENCE_CARD_ARTIFACTS\x10\x06\x12\x17\n\x13\x45VIDENCE_CARD_MEDIA\x10\x07\x12\x18\n\x14\x45VIDENCE_CARD_HEALTH\x10\x08\x12 \n\x1c\x45VIDENCE_CARD_STREAM_CONTEXT\x10\tB\t\xaa\x02\x06\x44okimeb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -38,8 +38,8 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._serialized_options = b'\252\002\006Dokime'
   _globals['_TABLEROW_CELLSENTRY']._loaded_options = None
   _globals['_TABLEROW_CELLSENTRY']._serialized_options = b'8\001'
-  _globals['_EVIDENCECARD']._serialized_start=1404
-  _globals['_EVIDENCECARD']._serialized_end=1700
+  _globals['_EVIDENCECARD']._serialized_start=1516
+  _globals['_EVIDENCECARD']._serialized_end=1812
   _globals['_DOCUMENT']._serialized_start=178
   _globals['_DOCUMENT']._serialized_end=277
   _globals['_SECTION']._serialized_start=280
@@ -47,17 +47,19 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_SECTIONREPEAT']._serialized_start=486
   _globals['_SECTIONREPEAT']._serialized_end=624
   _globals['_CARD']._serialized_start=627
-  _globals['_CARD']._serialized_end=977
-  _globals['_CARDLAYOUT']._serialized_start=979
-  _globals['_CARDLAYOUT']._serialized_end=1037
-  _globals['_TABLE']._serialized_start=1039
-  _globals['_TABLE']._serialized_end=1087
-  _globals['_TABLEROW']._serialized_start=1090
-  _globals['_TABLEROW']._serialized_end=1223
-  _globals['_TABLEROW_CELLSENTRY']._serialized_start=1155
-  _globals['_TABLEROW_CELLSENTRY']._serialized_end=1223
-  _globals['_SUMMARY']._serialized_start=1225
-  _globals['_SUMMARY']._serialized_end=1279
-  _globals['_SUMMARYTILE']._serialized_start=1281
-  _globals['_SUMMARYTILE']._serialized_end=1401
+  _globals['_CARD']._serialized_end=1025
+  _globals['_CARDLAYOUT']._serialized_start=1027
+  _globals['_CARDLAYOUT']._serialized_end=1085
+  _globals['_LAYOUT']._serialized_start=1087
+  _globals['_LAYOUT']._serialized_end=1149
+  _globals['_TABLE']._serialized_start=1151
+  _globals['_TABLE']._serialized_end=1199
+  _globals['_TABLEROW']._serialized_start=1202
+  _globals['_TABLEROW']._serialized_end=1335
+  _globals['_TABLEROW_CELLSENTRY']._serialized_start=1267
+  _globals['_TABLEROW_CELLSENTRY']._serialized_end=1335
+  _globals['_SUMMARY']._serialized_start=1337
+  _globals['_SUMMARY']._serialized_end=1391
+  _globals['_SUMMARYTILE']._serialized_start=1393
+  _globals['_SUMMARYTILE']._serialized_end=1513
 # @@protoc_insertion_point(module_scope)

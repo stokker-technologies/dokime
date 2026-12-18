@@ -23,9 +23,12 @@ use prost::Message;
 use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports
-use crate::model::{DataExpression, Document, Metadata, Section, data_expression, transform_expression};
+use crate::model::{Card, DataExpression, Document, Metadata, Section, card, data_expression, transform_expression};
 
 /* === Constants === */
+
+/// The most columns one layout divides its width into, as many as a section has.
+pub const MAX_LAYOUT_COLUMNS: usize = 12;
 
 /* === Macros === */
 
@@ -39,9 +42,39 @@ use crate::model::{DataExpression, Document, Metadata, Section, data_expression,
 
 /* === Implementations === */
 
+impl Card {
+    /// The cards this card arranges when it is a layout, else none.
+    pub fn arranged(&self) -> &[Card] {
+        match &self.body {
+            Some(card::Body::Arrangement(layout)) => &layout.cards,
+            _ => &[],
+        }
+    }
+
+    /// This card, or every card its layout arranges, depth first.
+    pub fn leaves(&self) -> Box<dyn Iterator<Item = &Card> + Send + '_> {
+        match &self.body {
+            Some(card::Body::Arrangement(layout)) => Box::new(layout.cards.iter().flat_map(Card::leaves)),
+            _ => Box::new(std::iter::once(self)),
+        }
+    }
+}
+
+impl Section {
+    /// The section's own cards, looking through its layouts, without its nested sections.
+    pub fn leaf_cards(&self) -> impl Iterator<Item = &Card> {
+        self.cards.iter().flat_map(Card::leaves)
+    }
+}
+
 impl Document {
     pub fn validate(&self) -> Result<(), String> {
         validate_message(&self.transcode_to_dynamic())?;
+        let mut pending = self.sections.iter().collect::<Vec<_>>();
+        while let Some(section) = pending.pop() {
+            validate_layouts(&section.cards)?;
+            pending.extend(section.sections.iter());
+        }
         for section in &self.sections {
             validate_repeat(section)?;
         }
@@ -55,7 +88,7 @@ impl Document {
         while let Some(section) = pending.pop() {
             let label = section.metadata.as_ref().map_or("", |metadata| metadata.label.as_str());
             for metadata in
-                section.cards.iter().filter_map(|card| card.metadata.as_ref()).filter(|metadata| !metadata.identifier.is_empty())
+                section.leaf_cards().filter_map(|card| card.metadata.as_ref()).filter(|metadata| !metadata.identifier.is_empty())
             {
                 if let Some(first) = claimed.insert(metadata.identifier.as_str(), label) {
                     return Err(duplicate_card(metadata, first, label));
@@ -68,6 +101,27 @@ impl Document {
 }
 
 /* === Public Functions === */
+
+/// Visits every card in `cards`, looking through layouts, depth first.
+pub fn for_each_leaf_mut(cards: &mut [Card], visit: &mut impl FnMut(&mut Card)) {
+    for card in cards {
+        match &mut card.body {
+            Some(card::Body::Arrangement(layout)) => for_each_leaf_mut(&mut layout.cards, visit),
+            _ => visit(card),
+        }
+    }
+}
+
+/// Keeps the cards `keep` accepts, looking through layouts, and drops layouts left empty.
+pub fn retain_leaves(cards: &mut Vec<Card>, keep: &mut impl FnMut(&Card) -> bool) {
+    cards.retain_mut(|card| match &mut card.body {
+        Some(card::Body::Arrangement(layout)) => {
+            retain_leaves(&mut layout.cards, keep);
+            !layout.cards.is_empty()
+        }
+        _ => keep(card),
+    });
+}
 
 /// Names a Card That Shares Its Identity With an Earlier Card, by Title and Section, So Its Author Can Find Both.
 pub fn duplicate_card(card: &Metadata, first_section: &str, section: &str) -> String {
@@ -100,13 +154,29 @@ fn validate_message(message: &DynamicMessage) -> Result<(), String> {
     Ok(())
 }
 
+/// A layout has at most twelve columns of positive width, and a card spans no more columns than it has.
+fn validate_layouts(cards: &[Card]) -> Result<(), String> {
+    for card in cards {
+        let Some(card::Body::Arrangement(layout)) = &card.body else { continue };
+        let tracks = layout.widths.len().max(1);
+        if tracks > MAX_LAYOUT_COLUMNS || layout.widths.contains(&0) {
+            return Err(format!("Validate Layout: Give It 1 to {MAX_LAYOUT_COLUMNS} Columns, Each With a Positive Width"));
+        }
+        if layout.cards.iter().any(|child| child.layout.as_ref().is_some_and(|placement| placement.columns as usize > tracks)) {
+            return Err(format!("Validate Layout: Span Each Card Across At Most Its {tracks} Columns"));
+        }
+        validate_layouts(&layout.cards)?;
+    }
+    Ok(())
+}
+
 fn validate_repeat(section: &Section) -> Result<(), String> {
     if let Some(repeat) = &section.repeat {
         let expressions = repeat
             .value
             .iter()
             .chain(repeat.order_by.iter())
-            .chain(section.cards.iter().flat_map(|card| card.filters.iter().filter_map(|filter| filter.expression.as_ref())));
+            .chain(section.leaf_cards().flat_map(|card| card.filters.iter().filter_map(|filter| filter.expression.as_ref())));
         if expressions.into_iter().any(row_local) {
             let name = section.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str());
             return Err(format!("Validate Section '{name}': Remove Row-Local Transforms from Repeat Values, Ordering and Filters"));
