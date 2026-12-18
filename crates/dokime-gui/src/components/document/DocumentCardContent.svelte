@@ -41,7 +41,6 @@
   };
 
   type LiveProps = SharedProps & {
-    captureScope?: Wire<EvidenceScope> | null;
     noteScope?: Wire<EvidenceScope> | null;
     livePlotStates: LivePlotStates;
     onPlotSettingsChange?: PlotSettingsChange;
