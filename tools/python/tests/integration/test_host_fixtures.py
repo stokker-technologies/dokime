@@ -58,8 +58,8 @@ class HostFixtureTests(unittest.TestCase):
                 def run(
                     command: list[str], extension: str = extension, placements: list[str] = placements, **kwargs: object
                 ) -> subprocess.CompletedProcess[str]:
-                    if command[1] == "new":
-                        plugin = Path(command[2]) / "assets/plugin" / f"dokime-plugin{extension}"
+                    if command[1:3] == ["plugin", "new"]:
+                        plugin = Path(command[3]) / "assets/plugin" / f"dokime-plugin{extension}"
                         plugin.parent.mkdir(parents=True)
                         plugin.write_bytes(b"prepared plugin")
                     if Path(command[1]).name == "run_plugin.py":
@@ -95,8 +95,8 @@ class HostFixtureTests(unittest.TestCase):
                 (output / "bin" / f"dokime{extension}").write_bytes(b"product cli")
 
                 def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-                    if command[1] == "new":
-                        project = Path(command[2])
+                    if command[1:3] == ["plugin", "new"]:
+                        project = Path(command[3])
                         project.mkdir()
                         (project / "dokime.toml").write_text("[plugin]\n", encoding="utf-8")
                     return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
