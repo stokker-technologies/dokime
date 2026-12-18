@@ -120,7 +120,12 @@ fn main() -> Result<()> {
             vec![Step::new("Start", mirror), Step::new("Rewrite", rewrite), Step::new("Stop", stop)],
             vec![],
         ),
-        template("watch", "Watch the Device Log", vec![Step::new("Watch", watch)], vec![TemplateStream::observer::<DeviceLogObserver>()]),
+        template(
+            "watch",
+            "Watch the Device Log",
+            vec![Step::new("Watch", watch)],
+            vec![TemplateStream::text_observer::<DeviceLogObserver>()],
+        ),
         template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
     ];
     let interval = SettingDeclaration {
@@ -140,7 +145,6 @@ fn main() -> Result<()> {
     Plugin {
         id: "capture".into(),
         settings: vec![interval],
-        streams: vec![PluginStream::text_observer::<DeviceLogObserver>()],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")
     }

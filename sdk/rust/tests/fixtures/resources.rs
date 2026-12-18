@@ -116,7 +116,6 @@ fn main() -> Result<()> {
     Plugin {
         id: "resources".into(),
         state: State::new(Signals::default()),
-        streams: vec![PluginStream::observer::<StateObserver>()],
         suites: vec![suite],
         operations: vec![ready, release],
         ..Plugin::of::<()>("1.0.0")
