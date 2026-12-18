@@ -28,8 +28,9 @@ The client asks the operator a question: answer it in the desktop or with
 `dokime execution prompt answer`. While the suite runs it samples a temperature
 every 100 ms. When the cycle is sealed, the client saves its evidence as
 `_output/YYYY-MM-DD_HH-MM-SS.zip`, named after the cycle's creation time. The ZIP
-holds `report.html`, `manifest.json` and one folder per execution with its
-report, readable JSON evidence and Arrow telemetry.
+holds `report.html`, `evidence.sqlite3` (every execution's evidence, records,
+logs and issues, readable in any SQLite browser) and one folder per execution
+with its report, Arrow telemetry, media and artifacts.
 
 ## Bundle
 

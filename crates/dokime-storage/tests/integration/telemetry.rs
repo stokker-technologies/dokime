@@ -689,24 +689,23 @@ async fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Res
     assert_eq!(store.cut("execution")?.state, ExecutionState::Sealed);
     let mut archive = Vec::new();
     store.write_execution_archive("execution", &mut archive, Default::default())?;
+    let archive_bytes = archive.clone();
     let mut zip = ZipArchive::new(Cursor::new(archive))?;
     let mut copied = Vec::new();
-    zip.by_name("telemetry/readings.arrow")?.read_to_end(&mut copied)?;
+    zip.by_name("telemetry/001 readings.arrow")?.read_to_end(&mut copied)?;
     // The Archive Copies the Stream as One Arrow File in the Export Layout.
     let source = copied;
     let exported = arrow_ipc::reader::FileReader::try_new(Cursor::new(source.clone()), None)?
         .map(|batch| batch.map(|batch| batch.num_rows()))
         .sum::<result::Result<usize, _>>()?;
     assert_eq!(exported, 65_536 + 4096);
-    let manifest: serde_json::Value = serde_json::from_reader(zip.by_name("manifest.json")?)?;
-    assert_eq!(
-        manifest["entries"].as_array().unwrap().iter().find(|entry| entry["path"] == "telemetry/readings.arrow").unwrap()["size"],
-        source.len()
-    );
-    assert_eq!(
-        manifest["entries"].as_array().unwrap().iter().find(|entry| entry["path"] == "telemetry/readings.arrow").unwrap()["sha256"],
-        Sha256::digest(&source).iter().map(|b| format!("{b:02x}")).collect::<String>()
-    );
+    let (_directory, catalog) = fixture::catalog(&archive_bytes)?;
+    let (size, sha256): (i64, Vec<u8>) =
+        catalog.query_row("SELECT size,sha256 FROM files WHERE role='telemetry' AND stream='readings'", [], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    assert_eq!(size as usize, source.len());
+    assert_eq!(sha256, Sha256::digest(&source).to_vec());
     let window = SampleWindow {
         execution: "execution",
         streams: &[],
@@ -1975,11 +1974,13 @@ async fn cycle_archive_contains_report_notes_and_execution_folders() -> Result<(
     let mut retained = Vec::new();
     archive.by_name("report.html")?.read_to_end(&mut retained)?;
     assert_eq!(retained, report);
-    let metadata: serde_json::Value = serde_json::from_reader(archive.by_name("data/cycle.json")?)?;
-    assert_eq!(metadata["notes"][0]["note_id"], note.note_id);
-    assert_eq!(metadata["cycle"]["sealed"], true);
-    let execution: serde_json::Value = serde_json::from_reader(archive.by_name("executions/01 execution/data/execution.json")?)?;
-    assert_eq!(execution[0]["termination"], Termination::NotRun as i32);
+    let (_directory, catalog) = fixture::catalog(&exports[0])?;
+    let notes: String = catalog.query_row("SELECT id FROM notes WHERE execution IS NULL", [], |row| row.get(0))?;
+    assert_eq!(notes, note.note_id);
+    let (directory, termination): (String, i32) =
+        catalog.query_row("SELECT directory,termination FROM executions WHERE id='execution'", [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    assert_eq!(directory, "executions/01 execution/");
+    assert_eq!(termination, Termination::NotRun as i32);
     Ok(())
 }
 

@@ -11,6 +11,7 @@
 
 /* === Modules === */
 
+pub mod archive;
 mod attached;
 mod backend;
 mod client_reads;

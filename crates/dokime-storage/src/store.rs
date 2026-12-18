@@ -209,6 +209,13 @@ impl Drop for Spill {
     }
 }
 
+impl Store {
+    /// A Private Folder in the Root's Spill Folder, Removed When Dropped and Cleared at the Next Open After a Crash.
+    pub(crate) fn scratch(&self) -> Result<tempfile::TempDir> {
+        Ok(tempfile::tempdir_in(&self.spill.0)?)
+    }
+}
+
 impl Drop for ReadCancellation {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
@@ -505,11 +512,6 @@ impl Store {
             outcomes.push(execution.outcome.unwrap_or_default());
         }
         Ok(outcomes)
-    }
-    pub fn export(&self, execution: &str) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.write_execution_archive(execution, &mut bytes, Default::default())?;
-        Ok(bytes)
     }
 
     /// Evidence and Lifecycle Changes, Never a Sample's Admission or Flush.
