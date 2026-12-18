@@ -238,7 +238,7 @@ async fn build_archive(
 }
 
 async fn build(context: &Context, execution: &str, key: &str) -> Result<FileReference> {
-    let _admitted = context.archives.lock().await;
+    let _admitted = context.archives.admit(execution).await;
     let (saved, revision) = administration::message::<FileReference>(context, key).await?;
     if !revision.is_empty() {
         return Ok(saved);

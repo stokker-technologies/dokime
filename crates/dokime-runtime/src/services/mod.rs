@@ -707,7 +707,7 @@ mod tests {
 
             // Shut Down While Report Admission Holds the Seal's Freeze in Flight
             let context = host.assembly.as_ref().unwrap().context.clone();
-            let admitted = context.reports.lock().await;
+            let admitted = context.reports.admit("execution").await;
             let settled = host.executions.admitted_work()?;
             let freezing = tokio::spawn({
                 let context = context.clone();
