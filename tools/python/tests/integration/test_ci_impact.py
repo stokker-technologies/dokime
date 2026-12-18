@@ -99,6 +99,13 @@ class ImpactTests(unittest.TestCase):
                 pushed = impact.plan(impact.classify([path]), "push")
                 self.assertFalse(pushed["test"])
 
+    def test_plots_prototype_checks_the_repository_only(self) -> None:
+        paths = ["crates/dokime-plots/src/scene.rs", ".github/workflows/validate-plots.yml"]
+        self.assertEqual(impact.classify(paths), frozenset({"plots"}))
+        result = impact.plan(impact.classify(paths), "review")
+        self.assertEqual(result["selected"], ["check"])
+        self.assertEqual({row["language"] for row in result["check_matrix"]["include"]}, {"repository"})
+
     def test_event_eligibility_and_complete_validation(self) -> None:
         for classes in (impact.classify(["README.md"]), impact.classify(["unknown"])):
             for event in ("full",) if classes == frozenset({"docs"}) else ("release", "nightly", "full"):

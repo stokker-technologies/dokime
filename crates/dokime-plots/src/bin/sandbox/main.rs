@@ -1,0 +1,250 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+//! A window of plots over built-in datasets, for trying the renderer and measuring it.
+//!
+//! `dokime-plots-sandbox [dataset]` opens the window. `dokime-plots-sandbox --measure <dataset> [seconds]`
+//! pans the dataset's first plot on every frame for the given time (10 s by default), then
+//! prints frame timings as JSON and exits.
+
+mod datasets;
+
+use std::time::{Duration, Instant};
+
+use dokime_plots::Theme;
+use dokime_plots::gpui::PlotView;
+use gpui_kit::{
+    App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions, div, px, rgb, size,
+};
+
+use datasets::{Dataset, Kind, Live};
+
+/// How long a measurement warms up before it counts frames.
+const WARM_UP: Duration = Duration::from_secs(1);
+
+/// The sandbox window: datasets on the left, their plots on the right.
+struct Sandbox {
+    kind: Kind,
+    views: Vec<Entity<PlotView>>,
+    live: Option<Live>,
+    measure: Option<Measure>,
+    points: usize,
+}
+
+/// A running measurement.
+struct Measure {
+    started: Instant,
+    length: Duration,
+    frames: u64,
+    cleared: bool,
+}
+
+impl Sandbox {
+    fn new(kind: Kind, measure: Option<Duration>, cx: &mut Context<Self>) -> Sandbox {
+        // Live datasets revise their plots ten times a second, as the host's live frames do.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let mut sandbox = Sandbox {
+            kind,
+            views: Vec::new(),
+            live: None,
+            measure: None,
+            points: 0,
+        };
+        sandbox.open(kind, cx);
+        sandbox.measure = measure.map(|length| Measure {
+            started: Instant::now(),
+            length,
+            frames: 0,
+            cleared: false,
+        });
+        sandbox
+    }
+
+    fn open(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        let started = Instant::now();
+        let Dataset { plots, live } = datasets::load(kind);
+        eprintln!("{}: generated in {:?}", kind.id(), started.elapsed());
+        self.points = plots.iter().map(|(plot, _)| plot.point_count()).sum();
+        self.views = plots.into_iter().map(|(plot, viewport)| cx.new(|_| PlotView::new(plot, viewport, Theme::dark()))).collect();
+        self.live = live;
+        self.kind = kind;
+        cx.notify();
+    }
+
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let Some(live) = &mut self.live else { return };
+        let (plots, behind) = live.tick();
+        self.points = plots.iter().map(|plot| plot.point_count()).sum();
+        for (view, plot) in self.views.iter().zip(plots) {
+            view.update(cx, |view, cx| {
+                view.set_plot(plot, cx);
+                view.set_behind(behind, cx);
+            });
+        }
+    }
+
+    /// Advances a measurement by one frame: pans the first plot back and forth and finishes on time.
+    fn step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(measure) = &mut self.measure else { return };
+        let Some(first) = self.views.first().cloned() else { return };
+        let elapsed = measure.started.elapsed();
+        if !measure.cleared && elapsed >= WARM_UP {
+            measure.cleared = true;
+            measure.frames = 0;
+            first.update(cx, |view, _| view.clear_stats());
+        }
+        if elapsed >= WARM_UP + measure.length {
+            report(self.kind, self.points, &first, cx);
+            cx.quit();
+            return;
+        }
+        measure.frames += 1;
+        let direction = if (measure.frames / 120) % 2 == 0 { 1.0 } else { -1.0 };
+        first.update(cx, |view, cx| view.pan(0.004 * direction, 0.0, cx));
+        window.request_animation_frame();
+    }
+}
+
+/// Prints the first plot's frame timings as one JSON line.
+fn report(kind: Kind, points: usize, view: &Entity<PlotView>, cx: &App) {
+    let stats = view.read(cx).stats();
+    let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
+    let interval = stats.interval.quantile(0.5);
+    println!(
+        "{{\"dataset\":\"{}\",\"points\":{},\"frames\":{},\"fps_median\":{:.1},\"interval_p95_ms\":{:.2},\"build_p50_ms\":{:.2},\"build_p95_ms\":{:.2},\"paint_p50_ms\":{:.2},\"paint_p95_ms\":{:.2}}}",
+        kind.id(),
+        points,
+        stats.interval.len(),
+        if interval.is_zero() { 0.0 } else { 1.0 / interval.as_secs_f64() },
+        ms(stats.interval.quantile(0.95)),
+        ms(stats.build.quantile(0.5)),
+        ms(stats.build.quantile(0.95)),
+        ms(stats.paint.quantile(0.5)),
+        ms(stats.paint.quantile(0.95)),
+    );
+}
+
+impl Render for Sandbox {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.step(window, cx);
+        let sidebar = div().w(px(220.0)).h_full().flex().flex_col().gap_1().p_3().bg(rgb(0x0f1114)).children(datasets::ALL.map(|kind| {
+            let selected = kind == self.kind;
+            div()
+                .id(SharedString::from(kind.id()))
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .cursor_pointer()
+                .text_sm()
+                .text_color(rgb(if selected { 0xe6e8eb } else { 0x8b929a }))
+                .when_selected(selected)
+                .hover(|style| style.bg(rgb(0x1d2126)))
+                .on_click(cx.listener(move |this, _, _, cx| this.open(kind, cx)))
+                .child(kind.title())
+        }));
+        let stats = self.views.first().map(|view| {
+            let stats = view.read(cx).stats();
+            format!(
+                "{} points · layout p95 {:.1} ms · paint p95 {:.1} ms",
+                group(self.points),
+                stats.build.quantile(0.95).as_secs_f64() * 1000.0,
+                stats.paint.quantile(0.95).as_secs_f64() * 1000.0
+            )
+        });
+        let rows = self.views.chunks(2).map(|row| {
+            div()
+                .flex_1()
+                .flex()
+                .gap_3()
+                .children(row.iter().map(|view| div().flex_1().h_full().rounded_lg().overflow_hidden().child(view.clone())))
+        });
+        let main = div()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_4()
+            .child(div().text_xl().text_color(rgb(0xe6e8eb)).child(self.kind.title()))
+            .child(div().text_sm().text_color(rgb(0x8b929a)).child(self.kind.subtitle()))
+            .child(div().flex_1().flex().flex_col().gap_3().children(rows))
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_xs()
+                    .text_color(rgb(0x8b929a))
+                    .child("Drag to pan · wheel zooms time, shift-wheel values, ctrl-wheel both · double-click to fit")
+                    .child(stats.unwrap_or_default()),
+            );
+        div().size_full().flex().bg(rgb(0x15181c)).child(sidebar).child(main)
+    }
+}
+
+/// Highlights the selected dataset in the sidebar.
+trait Selected {
+    fn when_selected(self, selected: bool) -> Self;
+}
+
+impl<E: Styled> Selected for E {
+    fn when_selected(self, selected: bool) -> Self {
+        if selected { self.bg(rgb(0x262b31)) } else { self }
+    }
+}
+
+/// `1234567` as `1,234,567`.
+fn group(count: usize) -> String {
+    let digits = count.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let (kind, measure) = match arguments.as_slice() {
+        [flag, dataset, rest @ ..] if flag == "--measure" => {
+            let Some(kind) = Kind::from_id(dataset) else {
+                eprintln!("unknown dataset {dataset}; choose one of: {}", datasets::ALL.map(Kind::id).join(", "));
+                std::process::exit(2);
+            };
+            let seconds = rest.first().and_then(|value| value.parse().ok()).unwrap_or(10.0);
+            (kind, Some(Duration::from_secs_f64(seconds)))
+        }
+        [] => (Kind::Telemetry, None),
+        [dataset] if Kind::from_id(dataset).is_some() => (Kind::from_id(dataset).unwrap_or(Kind::Telemetry), None),
+        _ => {
+            eprintln!("usage: dokime-plots-sandbox [<dataset> | --measure <dataset> [seconds]]");
+            std::process::exit(2);
+        }
+    };
+    gpui_kit::application().run(move |cx| {
+        gpui_kit::init(cx);
+        let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            ..Default::default()
+        };
+        gpui_kit::open_window(options, cx, move |_, cx| cx.new(|cx| Sandbox::new(kind, measure, cx))).detach();
+        cx.on_window_closed(|cx, _| cx.quit()).detach();
+    });
+}

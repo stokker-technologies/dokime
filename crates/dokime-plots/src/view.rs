@@ -1,0 +1,291 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+//! What part of the data a plot shows, how the viewer moves it, and the falling-behind state.
+//!
+//! A viewport is the viewer's: new data never moves a viewport the viewer has panned or zoomed.
+//! Only a fitted or following viewport tracks the data, and a double click returns to that.
+
+use std::time::{Duration, Instant};
+
+/// A closed interval of data values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Range {
+    pub min: f64,
+    pub max: f64,
+}
+
+impl Range {
+    pub const UNIT: Range = Range { min: 0.0, max: 1.0 };
+
+    pub fn span(self) -> f64 {
+        self.max - self.min
+    }
+
+    /// The smallest range holding every finite value, if there is one.
+    pub fn of(values: impl IntoIterator<Item = f64>) -> Option<Range> {
+        let mut range: Option<Range> = None;
+        for value in values.into_iter().filter(|value| value.is_finite()) {
+            range = Some(match range {
+                Some(range) => Range {
+                    min: range.min.min(value),
+                    max: range.max.max(value),
+                },
+                None => Range { min: value, max: value },
+            });
+        }
+        range
+    }
+
+    /// The union of two ranges.
+    pub fn union(self, other: Range) -> Range {
+        Range {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
+    }
+
+    /// The range widened so a flat or empty span still has height, plus `margin` of its span on each side.
+    pub fn padded(self, margin: f64) -> Range {
+        let span = self.span();
+        if span <= 0.0 || !span.is_finite() {
+            let half = if self.min == 0.0 { 1.0 } else { self.min.abs() * 0.05 };
+            return Range {
+                min: self.min - half,
+                max: self.max + half,
+            };
+        }
+        Range {
+            min: self.min - span * margin,
+            max: self.max + span * margin,
+        }
+    }
+
+    /// The range moved by `delta`.
+    pub fn shifted(self, delta: f64) -> Range {
+        Range {
+            min: self.min + delta,
+            max: self.max + delta,
+        }
+    }
+
+    /// The range scaled by `factor` around `anchor`; below one zooms in.
+    pub fn zoomed(self, anchor: f64, factor: f64) -> Range {
+        Range {
+            min: anchor - (anchor - self.min) * factor,
+            max: anchor + (self.max - anchor) * factor,
+        }
+    }
+
+    /// Where `value` sits in the range, as a fraction.
+    pub fn fraction(self, value: f64) -> f64 {
+        (value - self.min) / self.span()
+    }
+
+    /// The value at `fraction` of the range.
+    pub fn at(self, fraction: f64) -> f64 {
+        self.min + self.span() * fraction
+    }
+}
+
+/// How the viewport chooses what it shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mode {
+    /// Every axis fits the data.
+    Fit,
+    /// The x axis shows the latest `span` of the data; y fits what is visible. For live time series.
+    Follow { span: f64 },
+    /// The viewer moved the view; data changes leave it alone.
+    Held,
+}
+
+/// The ranges a plot shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Viewport {
+    pub mode: Mode,
+    /// The mode a reset returns to.
+    pub home: Mode,
+    pub x: Range,
+    pub y: Range,
+    /// The right y axis of a time series.
+    pub right: Range,
+}
+
+/// The data's extent along each axis, which a fitted or following viewport tracks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Extent {
+    pub x: Option<Range>,
+    pub y: Option<Range>,
+    pub right: Option<Range>,
+}
+
+impl Viewport {
+    pub fn new(home: Mode) -> Viewport {
+        Viewport {
+            mode: home,
+            home,
+            x: Range::UNIT,
+            y: Range::UNIT,
+            right: Range::UNIT,
+        }
+    }
+
+    /// Tracks the data's x extent unless the viewer holds the view.
+    pub fn track_x(&mut self, extent: Option<Range>) {
+        let Some(extent) = extent else { return };
+        match self.mode {
+            Mode::Fit => self.x = extent.padded(0.0),
+            Mode::Follow { span } => self.x = Range { min: extent.max - span, max: extent.max },
+            Mode::Held => {}
+        }
+    }
+
+    /// Fits both axes to the data's extent unless the viewer holds the view.
+    pub fn fit(&mut self, x: Option<Range>, y: Option<Range>) {
+        if self.mode == Mode::Held {
+            return;
+        }
+        if let Some(x) = x {
+            self.x = x;
+        }
+        if let Some(y) = y {
+            self.y = y;
+        }
+    }
+
+    /// Fits y and the right axis to what the x range shows unless the viewer holds the view.
+    pub fn track_y(&mut self, visible: Extent) {
+        if self.mode == Mode::Held {
+            return;
+        }
+        if let Some(y) = visible.y {
+            self.y = y.padded(0.05);
+        }
+        if let Some(right) = visible.right {
+            self.right = right.padded(0.05);
+        }
+    }
+
+    /// Moves the view with a drag of `dx` and `dy` fractions of its size, rightwards and downwards.
+    pub fn pan(&mut self, dx: f64, dy: f64) {
+        self.mode = Mode::Held;
+        self.x = self.x.shifted(-dx * self.x.span());
+        self.y = self.y.shifted(dy * self.y.span());
+        self.right = self.right.shifted(dy * self.right.span());
+    }
+
+    /// Zooms around the point at fractions `(fx, fy)` of the view, by `factor` on each axis it names.
+    pub fn zoom(&mut self, fx: f64, fy: f64, factor_x: f64, factor_y: f64) {
+        self.mode = Mode::Held;
+        self.x = self.x.zoomed(self.x.at(fx), factor_x);
+        self.y = self.y.zoomed(self.y.at(fy), factor_y);
+        self.right = self.right.zoomed(self.right.at(fy), factor_y);
+    }
+
+    /// Returns to fitting or following the data.
+    pub fn reset(&mut self) {
+        self.mode = self.home;
+    }
+}
+
+/// Shows how far a live plot trails its sources without flicker: it appears once the lag
+/// passes a threshold, shows whole seconds, and clears only after the plot has kept up for a while.
+#[derive(Clone, Debug)]
+pub struct Lag {
+    /// The lag at which the notice appears.
+    pub threshold: Duration,
+    /// How long the plot must keep up before the notice clears.
+    pub settle: Duration,
+    shown: Option<u64>,
+    caught_up_since: Option<Instant>,
+}
+
+impl Default for Lag {
+    fn default() -> Lag {
+        Lag {
+            threshold: Duration::from_secs(1),
+            settle: Duration::from_secs(3),
+            shown: None,
+            caught_up_since: None,
+        }
+    }
+}
+
+impl Lag {
+    /// Takes the latest report, `None` while the plot keeps up, and returns the whole seconds to show.
+    pub fn observe(&mut self, behind: Option<Duration>, now: Instant) -> Option<u64> {
+        match behind {
+            Some(behind) if behind >= self.threshold => {
+                self.caught_up_since = None;
+                self.shown = Some(behind.as_secs());
+            }
+            _ if self.shown.is_some() => {
+                let since = *self.caught_up_since.get_or_insert(now);
+                if now.duration_since(since) >= self.settle {
+                    self.shown = None;
+                    self.caught_up_since = None;
+                }
+            }
+            _ => {}
+        }
+        self.shown
+    }
+
+    pub fn shown(&self) -> Option<u64> {
+        self.shown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_never_moves_a_held_view() {
+        let mut viewport = Viewport::new(Mode::Follow { span: 10.0 });
+        viewport.track_x(Some(Range { min: 0.0, max: 100.0 }));
+        assert_eq!(viewport.x, Range { min: 90.0, max: 100.0 });
+
+        viewport.pan(0.5, 0.0);
+        let held = viewport;
+        viewport.track_x(Some(Range { min: 0.0, max: 200.0 }));
+        viewport.track_y(Extent {
+            y: Some(Range { min: -5.0, max: 5.0 }),
+            ..Extent::default()
+        });
+        assert_eq!(viewport, held);
+
+        viewport.reset();
+        viewport.track_x(Some(Range { min: 0.0, max: 200.0 }));
+        assert_eq!(viewport.x, Range { min: 190.0, max: 200.0 });
+    }
+
+    #[test]
+    fn zoom_keeps_the_anchor_in_place() {
+        let mut viewport = Viewport::new(Mode::Fit);
+        viewport.x = Range { min: 0.0, max: 10.0 };
+        viewport.zoom(0.2, 0.5, 0.5, 1.0);
+        assert_eq!(viewport.x, Range { min: 1.0, max: 6.0 });
+        assert_eq!(viewport.mode, Mode::Held);
+    }
+
+    #[test]
+    fn lag_notice_holds_steady() {
+        let start = Instant::now();
+        let at = |seconds: f64| start + Duration::from_secs_f64(seconds);
+        let mut lag = Lag::default();
+        assert_eq!(lag.observe(Some(Duration::from_millis(400)), at(0.0)), None);
+        assert_eq!(lag.observe(Some(Duration::from_millis(2600)), at(0.1)), Some(2));
+        // A brief catch-up does not clear the notice.
+        assert_eq!(lag.observe(None, at(0.2)), Some(2));
+        assert_eq!(lag.observe(Some(Duration::from_millis(500)), at(2.0)), Some(2));
+        assert_eq!(lag.observe(Some(Duration::from_secs(4)), at(2.1)), Some(4));
+        assert_eq!(lag.observe(None, at(2.2)), Some(4));
+        assert_eq!(lag.observe(None, at(5.3)), None);
+    }
+}
