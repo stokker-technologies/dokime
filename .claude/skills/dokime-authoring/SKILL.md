@@ -210,6 +210,10 @@ every template record in the plugin's `records` too. Plugin start refuses a
 Documents compose `Trace`, the plot kinds (`TimeSeries`, `Xy`, `Contour`, ...),
 `Summary`, `Records`, `Section` and `Document` from the same module, as in the
 API Style example above; `Section(cards=[...])` takes plots and cards directly.
+Every plot kind takes `y` (expressions or `Trace` values) plus only its own options:
+`x` on `Xy`, `Trajectory`, `Contour`, `Bar` and `Pie`; `bins` on `Histogram`; `hole`
+on `Pie`; `pareto` and `arrangement` on `Bar`; `markers` on `TimeSeries`; and so on.
+Reference lines and bands are `ReferenceLine(value)` and `ReferenceBand(min=, max=)`.
 Readers can open and close every section. Sections holding plots start closed, and
 `Section("Raw Data", collapsed=True)` starts any other one closed; a closed section
 loads nothing until it is opened.
@@ -238,7 +242,7 @@ protocol source is hand-edited.
 Parameter voltage = new Number("ac_voltage_v", "AC RMS Voltage") { Unit = "V", Default = 230.0, Minimum = 0.0, Maximum = 300.0 };
 Parameter loads = new Sweep("load_ohm", "Load Resistance", [80.0, 100.0]);
 var current = new Trace(supplyCurrent) { Axis = TraceAxis.Right };
-var rails = new TimeSeries("Supply Rails") { Unit = "V", Columns = 6, Y = [supplyVoltage, current] };
+var rails = new TimeSeries { Label = "Supply Rails", Unit = "V", Columns = 6, Y = [supplyVoltage, current] };
 var supply = new Section("Supply") { Cards = [rails, new Records()] };
 ```
 

@@ -237,7 +237,7 @@ pub fn document() -> Document {
         Histogram {
             label: label.into(),
             id: format!("soak.{event}"),
-            x: Some(sampled),
+            y: vec![Trace::from(sampled)],
             unit: "m".into(),
             filters: vec![connection],
             ..Default::default()
@@ -260,7 +260,7 @@ pub fn document() -> Document {
     let histogram = Histogram {
         label: "Distance Histogram".into(),
         id: "soak.histogram".into(),
-        x: Some(distance()),
+        y: vec![Trace::from(distance())],
         unit: "m".into(),
         ..Default::default()
     };

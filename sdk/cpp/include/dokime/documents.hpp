@@ -252,8 +252,128 @@ struct Grid {
   }
 };
 
-/// One plot of the given kind; every kind carries every plot option.
-template <PlotKind Kind> struct PlotOf {
+namespace detail {
+
+/// The fields every plot kind shares; the title falls back to the first trace, then x.
+inline dokime::Plot plot(PlotKind kind, const std::string &name, const std::string &id, const Expression *x, const std::vector<Trace> &y,
+                         const std::string &unit, const std::vector<DocumentFilter> &filters) {
+  dokime::Plot message;
+  message.set_kind(kind);
+  std::string title = name;
+  if (title.empty()) {
+    if (!y.empty() && (y.front().z || y.front().y))
+      title = label((y.front().z ? *y.front().z : *y.front().y).message);
+    else if (x)
+      title = label(x->message);
+    else
+      title = "Plot";
+  }
+  *message.mutable_metadata() = metadata(title, id);
+  for (const auto &trace : y)
+    *message.add_traces() = trace;
+  if (x)
+    *message.mutable_x() = x->message;
+  message.mutable_filters()->Assign(filters.begin(), filters.end());
+  message.set_unit(unit);
+  return message;
+}
+
+/// A plot card placed by its span.
+template <class Plot> Card card(const Plot &plot, std::optional<std::uint32_t> columns, std::optional<std::uint32_t> rows) {
+  Card card;
+  *card.mutable_plot() = plot;
+  *card.mutable_metadata() = card.plot().metadata();
+  place(card, columns, rows);
+  return card;
+}
+
+} // namespace detail
+
+struct TimeSeries {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::optional<Expression> series_by;
+  std::vector<DocumentFilter> filters;
+  PlotStyle style = PLOT_STYLE_UNSPECIFIED;
+  AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
+  std::optional<std::uint32_t> display_points;
+  std::vector<ReferenceLine> reference_lines;
+  std::vector<ReferenceBand> reference_bands;
+  /// Record kinds drawn as markers along the time axis.
+  std::vector<std::string> markers;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_TIME_SERIES, label, id, nullptr, y, unit, filters);
+    detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
+    message.set_style(style);
+    message.set_y_scale(y_scale);
+    if (display_points)
+      message.set_display_points(*display_points);
+    for (const auto &line : reference_lines)
+      *message.add_reference_lines() = line;
+    for (const auto &band : reference_bands)
+      *message.add_reference_bands() = band;
+    message.mutable_marker_records()->Assign(markers.begin(), markers.end());
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+struct FrequencySeries {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::vector<DocumentFilter> filters;
+  PlotStyle style = PLOT_STYLE_UNSPECIFIED;
+  AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
+  AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
+  std::optional<double> sample_rate_hz;
+  std::optional<std::uint32_t> input_samples;
+  std::vector<ReferenceLine> reference_lines;
+  std::vector<ReferenceBand> reference_bands;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_FREQUENCY_SERIES, label, id, nullptr, y, unit, filters);
+    message.set_style(style);
+    message.set_x_scale(x_scale);
+    message.set_y_scale(y_scale);
+    if (sample_rate_hz)
+      message.set_sample_rate_hz(*sample_rate_hz);
+    if (input_samples)
+      message.set_input_samples(*input_samples);
+    for (const auto &line : reference_lines)
+      *message.add_reference_lines() = line;
+    for (const auto &band : reference_bands)
+      *message.add_reference_bands() = band;
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+struct Xy {
   /// The plot's title; left empty, the first trace names it.
   std::string label;
   /// A stable identifier; left empty, it derives from the label.
@@ -267,102 +387,295 @@ template <PlotKind Kind> struct PlotOf {
   /// The rows the card spans in its section or layout.
   std::optional<std::uint32_t> rows;
   std::optional<Expression> series_by;
-  std::optional<Expression> cells;
-  std::optional<Expression> facet;
   std::vector<DocumentFilter> filters;
   PlotStyle style = PLOT_STYLE_UNSPECIFIED;
   AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
   AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
-  std::optional<Reduction> reduction = Kind == PLOT_KIND_HEAT_STRIP ? std::optional<Reduction>(REDUCTION_LAST) : std::nullopt;
-  ContourRender render = CONTOUR_RENDER_UNSPECIFIED;
-  std::optional<BarArrangement> arrangement;
   std::optional<XyInterval> interval;
-  bool pareto = false;
-  std::optional<double> hole;
-  std::optional<double> sample_rate_hz;
-  std::optional<std::uint32_t> input_samples;
-  std::optional<std::uint32_t> bins;
   std::optional<std::uint32_t> display_points;
-  std::optional<Grid> grid;
   std::vector<ReferenceLine> reference_lines;
   std::vector<ReferenceBand> reference_bands;
-  std::vector<std::string> markers;
 
   operator dokime::Plot() const {
-    dokime::Plot message;
-    message.set_kind(Kind);
-    std::string title = label;
-    if (title.empty()) {
-      if (!y.empty() && (y.front().z || y.front().y))
-        title = detail::label((y.front().z ? *y.front().z : *y.front().y).message);
-      else if (x)
-        title = detail::label(x->message);
-      else
-        title = "Plot";
-    }
-    *message.mutable_metadata() = detail::metadata(title, id);
-    for (const auto &trace : y)
-      *message.add_traces() = trace;
-    detail::assign(message, &dokime::Plot::mutable_x, x);
+    auto message = detail::plot(PLOT_KIND_XY, label, id, x ? &*x : nullptr, y, unit, filters);
     detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
-    detail::assign(message, &dokime::Plot::mutable_cell, cells);
-    detail::assign(message, &dokime::Plot::mutable_facet, facet);
-    message.mutable_filters()->Assign(filters.begin(), filters.end());
-    message.set_unit(unit);
     message.set_style(style);
     message.set_x_scale(x_scale);
     message.set_y_scale(y_scale);
-    if (reduction)
-      message.set_reduction(*reduction);
-    message.set_render(render);
-    if (arrangement)
-      message.set_arrangement(*arrangement);
     if (interval)
       message.set_interval(*interval);
-    message.set_pareto(pareto);
-    if (hole)
-      message.set_hole(*hole);
-    if (sample_rate_hz)
-      message.set_sample_rate_hz(*sample_rate_hz);
-    if (input_samples)
-      message.set_input_samples(*input_samples);
-    if (bins)
-      message.set_histogram_bins(*bins);
     if (display_points)
       message.set_display_points(*display_points);
-    if (grid)
-      *message.mutable_grid() = *grid;
     for (const auto &line : reference_lines)
       *message.add_reference_lines() = line;
     for (const auto &band : reference_bands)
       *message.add_reference_bands() = band;
-    message.mutable_marker_records()->Assign(markers.begin(), markers.end());
     return message;
   }
 
   operator Card() const {
-    Card card;
-    *card.mutable_plot() = *this;
-    *card.mutable_metadata() = card.plot().metadata();
-    detail::place(card, columns, rows);
-    return card;
+    return detail::card(*this, columns, rows);
   }
 };
 
-using TimeSeries = PlotOf<PLOT_KIND_TIME_SERIES>;
-using FrequencySeries = PlotOf<PLOT_KIND_FREQUENCY_SERIES>;
-using Xy = PlotOf<PLOT_KIND_XY>;
-using Trajectory = PlotOf<PLOT_KIND_TRAJECTORY>;
+struct Trajectory {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  std::optional<Expression> x;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::optional<Expression> series_by;
+  std::vector<DocumentFilter> filters;
+  PlotStyle style = PLOT_STYLE_UNSPECIFIED;
+  AxisScale x_scale = AXIS_SCALE_UNSPECIFIED;
+  AxisScale y_scale = AXIS_SCALE_UNSPECIFIED;
+  std::optional<std::uint32_t> display_points;
+  std::vector<ReferenceLine> reference_lines;
+  std::vector<ReferenceBand> reference_bands;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_TRAJECTORY, label, id, x ? &*x : nullptr, y, unit, filters);
+    detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
+    message.set_style(style);
+    message.set_x_scale(x_scale);
+    message.set_y_scale(y_scale);
+    if (display_points)
+      message.set_display_points(*display_points);
+    for (const auto &line : reference_lines)
+      *message.add_reference_lines() = line;
+    for (const auto &band : reference_bands)
+      *message.add_reference_bands() = band;
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
 /// A contour reads each trace's z over the plot's x and the trace's y.
-using Contour = PlotOf<PLOT_KIND_CONTOUR>;
+struct Contour {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  std::optional<Expression> x;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::vector<DocumentFilter> filters;
+  std::optional<Reduction> reduction;
+  ContourRender render = CONTOUR_RENDER_UNSPECIFIED;
+  std::vector<ReferenceLine> reference_lines;
+  std::vector<ReferenceBand> reference_bands;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_CONTOUR, label, id, x ? &*x : nullptr, y, unit, filters);
+    if (reduction)
+      message.set_reduction(*reduction);
+    message.set_render(render);
+    for (const auto &line : reference_lines)
+      *message.add_reference_lines() = line;
+    for (const auto &band : reference_bands)
+      *message.add_reference_bands() = band;
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
 /// A heat strip shows each cell's last value unless another reduction is chosen.
-using HeatStrip = PlotOf<PLOT_KIND_HEAT_STRIP>;
-using GridChart = PlotOf<PLOT_KIND_GRID_CHART>;
-using Bar = PlotOf<PLOT_KIND_BAR>;
-using Pie = PlotOf<PLOT_KIND_PIE>;
-/// A histogram bins the plot's x.
-using Histogram = PlotOf<PLOT_KIND_HISTOGRAM>;
-using BoxPlot = PlotOf<PLOT_KIND_BOX_PLOT>;
+struct HeatStrip {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::optional<Expression> cells;
+  std::optional<Expression> facet;
+  std::vector<DocumentFilter> filters;
+  std::optional<Reduction> reduction = REDUCTION_LAST;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_HEAT_STRIP, label, id, nullptr, y, unit, filters);
+    detail::assign(message, &dokime::Plot::mutable_cell, cells);
+    detail::assign(message, &dokime::Plot::mutable_facet, facet);
+    if (reduction)
+      message.set_reduction(*reduction);
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+struct GridChart {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::vector<DocumentFilter> filters;
+  std::optional<Reduction> reduction;
+  std::optional<Grid> grid;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_GRID_CHART, label, id, nullptr, y, unit, filters);
+    if (reduction)
+      message.set_reduction(*reduction);
+    if (grid)
+      *message.mutable_grid() = *grid;
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+/// A bar per category of x; y aggregates choose each bar's height.
+struct Bar {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  std::optional<Expression> x;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::optional<Expression> series_by;
+  std::vector<DocumentFilter> filters;
+  std::optional<BarArrangement> arrangement;
+  bool pareto = false;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_BAR, label, id, x ? &*x : nullptr, y, unit, filters);
+    detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
+    if (arrangement)
+      message.set_arrangement(*arrangement);
+    message.set_pareto(pareto);
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+/// A slice per category of x.
+struct Pie {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  std::optional<Expression> x;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::vector<DocumentFilter> filters;
+  std::optional<double> hole;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_PIE, label, id, x ? &*x : nullptr, y, unit, filters);
+    if (hole)
+      message.set_hole(*hole);
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+/// A histogram bins each trace's y.
+struct Histogram {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::optional<Expression> series_by;
+  std::vector<DocumentFilter> filters;
+  std::optional<std::uint32_t> bins;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_HISTOGRAM, label, id, nullptr, y, unit, filters);
+    detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
+    if (bins)
+      message.set_histogram_bins(*bins);
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
+
+struct BoxPlot {
+  /// The plot's title; left empty, the first trace names it.
+  std::string label;
+  /// A stable identifier; left empty, it derives from the label.
+  std::string id;
+  /// The plotted values, one trace each.
+  std::vector<Trace> y;
+  std::string unit;
+  /// The columns the card spans: of twelve in a section, or of its layout's widths.
+  std::optional<std::uint32_t> columns;
+  /// The rows the card spans in its section or layout.
+  std::optional<std::uint32_t> rows;
+  std::optional<Expression> series_by;
+  std::vector<DocumentFilter> filters;
+
+  operator dokime::Plot() const {
+    auto message = detail::plot(PLOT_KIND_BOX_PLOT, label, id, nullptr, y, unit, filters);
+    detail::assign(message, &dokime::Plot::mutable_series_by, series_by);
+    return message;
+  }
+
+  operator Card() const {
+    return detail::card(*this, columns, rows);
+  }
+};
 
 struct Tile {
   std::string label;

@@ -37,9 +37,11 @@ use crate::model::{self, CardLayout, DataExpression, EvidenceCard, Metadata, Plo
 
 /* === Macros === */
 
-/// One struct per plot kind; each carries every plot option and converts into a canonical plot and card.
+/// One struct per plot kind with only that kind's options; each converts into a canonical plot and card.
 macro_rules! plot_kinds {
-    ($($(#[$meta:meta])* $name:ident => $kind:ident $(, reduction = $reduction:ident)?;)+) => {$(
+    ($($(#[$meta:meta])* $name:ident => $kind:ident {
+        $($(#[$field_meta:meta])* $field:ident: $ty:ty $(= $default:expr)?),* $(,)?
+    })+) => {$(
         $(#[$meta])*
         #[derive(Clone, Debug, PartialEq)]
         pub struct $name {
@@ -47,7 +49,6 @@ macro_rules! plot_kinds {
             pub label: String,
             /// A stable identifier; left empty, it derives from the label.
             pub id: String,
-            pub x: Option<DataExpression>,
             /// The plotted values, one trace each; an expression converts into a left-axis trace.
             pub y: Vec<Trace>,
             pub unit: String,
@@ -55,27 +56,8 @@ macro_rules! plot_kinds {
             pub columns: Option<u32>,
             /// The rows the card spans in its section or layout.
             pub rows: Option<u32>,
-            pub series_by: Option<DataExpression>,
-            pub cells: Option<DataExpression>,
-            pub facet: Option<DataExpression>,
             pub filters: Vec<DocumentFilter>,
-            pub style: PlotStyle,
-            pub x_scale: AxisScale,
-            pub y_scale: AxisScale,
-            pub reduction: Option<Reduction>,
-            pub render: ContourRender,
-            pub arrangement: Option<BarArrangement>,
-            pub interval: Option<XyInterval>,
-            pub pareto: bool,
-            pub hole: Option<f64>,
-            pub sample_rate_hz: Option<f64>,
-            pub input_samples: Option<u32>,
-            pub bins: Option<u32>,
-            pub display_points: Option<u32>,
-            pub grid: Option<Grid>,
-            pub reference_lines: Vec<ReferenceLine>,
-            pub reference_bands: Vec<ReferenceBand>,
-            pub markers: Vec<String>,
+            $($(#[$field_meta])* pub $field: $ty,)*
         }
 
         impl Default for $name {
@@ -83,76 +65,38 @@ macro_rules! plot_kinds {
                 Self {
                     label: String::new(),
                     id: String::new(),
-                    x: None,
                     y: Vec::new(),
                     unit: String::new(),
                     columns: None,
                     rows: None,
-                    series_by: None,
-                    cells: None,
-                    facet: None,
                     filters: Vec::new(),
-                    style: PlotStyle::default(),
-                    x_scale: AxisScale::default(),
-                    y_scale: AxisScale::default(),
-                    reduction: None $(.or(Some(Reduction::$reduction)))?,
-                    render: ContourRender::default(),
-                    arrangement: None,
-                    interval: None,
-                    pareto: false,
-                    hole: None,
-                    sample_rate_hz: None,
-                    input_samples: None,
-                    bins: None,
-                    display_points: None,
-                    grid: None,
-                    reference_lines: Vec::new(),
-                    reference_bands: Vec::new(),
-                    markers: Vec::new(),
+                    $($field: plot_default!($($default)?),)*
                 }
             }
         }
 
         impl From<$name> for model::Plot {
             fn from(plot: $name) -> Self {
-                let traces: Vec<model::Trace> = plot.y.into_iter().map(Into::into).collect();
+                let mut message = model::Plot {
+                    kind: PlotKind::$kind as i32,
+                    unit: plot.unit,
+                    filters: plot.filters,
+                    traces: plot.y.into_iter().map(Into::into).collect(),
+                    ..Default::default()
+                };
+                $(plot_field!(message, $field, plot.$field);)*
                 let label = if plot.label.is_empty() {
-                    traces
+                    message
+                        .traces
                         .first()
                         .and_then(|trace| trace.z.as_ref().or(trace.y.as_ref()))
-                        .or(plot.x.as_ref())
+                        .or(message.x.as_ref())
                         .map_or_else(|| "Plot".into(), expression_label)
                 } else {
                     plot.label
                 };
-                model::Plot {
-                    metadata: Some(identified(label, plot.id)),
-                    kind: PlotKind::$kind as i32,
-                    x: plot.x,
-                    series_by: plot.series_by,
-                    filters: plot.filters,
-                    unit: plot.unit,
-                    marker_records: plot.markers,
-                    histogram_bins: plot.bins,
-                    sample_rate_hz: plot.sample_rate_hz,
-                    display_points: plot.display_points,
-                    reference_lines: plot.reference_lines,
-                    reference_bands: plot.reference_bands,
-                    arrangement: plot.arrangement.map(|value| value as i32),
-                    pareto: plot.pareto,
-                    hole: plot.hole,
-                    interval: plot.interval.map(|value| value as i32),
-                    reduction: plot.reduction.map(|value| value as i32),
-                    render: plot.render as i32,
-                    grid: plot.grid,
-                    style: plot.style as i32,
-                    x_scale: plot.x_scale as i32,
-                    y_scale: plot.y_scale as i32,
-                    input_samples: plot.input_samples,
-                    cell: plot.cells,
-                    facet: plot.facet,
-                    traces,
-                }
+                message.metadata = Some(identified(label, plot.id));
+                message
             }
         }
 
@@ -171,6 +115,53 @@ macro_rules! plot_kinds {
     )+};
 }
 
+/// A kind option's default: the given value, else the type's default.
+macro_rules! plot_default {
+    () => {
+        Default::default()
+    };
+    ($default:expr) => {
+        $default
+    };
+}
+
+/// Writes one kind option into the canonical plot.
+macro_rules! plot_field {
+    ($message:ident, cells, $value:expr) => {
+        $message.cell = $value
+    };
+    ($message:ident, bins, $value:expr) => {
+        $message.histogram_bins = $value
+    };
+    ($message:ident, markers, $value:expr) => {
+        $message.marker_records = $value
+    };
+    ($message:ident, style, $value:expr) => {
+        $message.style = $value as i32
+    };
+    ($message:ident, x_scale, $value:expr) => {
+        $message.x_scale = $value as i32
+    };
+    ($message:ident, y_scale, $value:expr) => {
+        $message.y_scale = $value as i32
+    };
+    ($message:ident, render, $value:expr) => {
+        $message.render = $value as i32
+    };
+    ($message:ident, reduction, $value:expr) => {
+        $message.reduction = $value.map(|value| value as i32)
+    };
+    ($message:ident, arrangement, $value:expr) => {
+        $message.arrangement = $value.map(|value| value as i32)
+    };
+    ($message:ident, interval, $value:expr) => {
+        $message.interval = $value.map(|value| value as i32)
+    };
+    ($message:ident, $field:ident, $value:expr) => {
+        $message.$field = $value
+    };
+}
+
 /* === Type Aliases === */
 
 /* === Structs === */
@@ -186,20 +177,83 @@ pub struct Trace {
 }
 
 plot_kinds! {
-    TimeSeries => TimeSeries;
-    FrequencySeries => FrequencySeries;
-    Xy => Xy;
-    Trajectory => Trajectory;
+    TimeSeries => TimeSeries {
+        series_by: Option<DataExpression>,
+        style: PlotStyle,
+        y_scale: AxisScale,
+        display_points: Option<u32>,
+        reference_lines: Vec<ReferenceLine>,
+        reference_bands: Vec<ReferenceBand>,
+        /// Record kinds drawn as markers along the time axis.
+        markers: Vec<String>,
+    }
+    FrequencySeries => FrequencySeries {
+        style: PlotStyle,
+        x_scale: AxisScale,
+        y_scale: AxisScale,
+        sample_rate_hz: Option<f64>,
+        input_samples: Option<u32>,
+        reference_lines: Vec<ReferenceLine>,
+        reference_bands: Vec<ReferenceBand>,
+    }
+    Xy => Xy {
+        x: Option<DataExpression>,
+        series_by: Option<DataExpression>,
+        style: PlotStyle,
+        x_scale: AxisScale,
+        y_scale: AxisScale,
+        interval: Option<XyInterval>,
+        display_points: Option<u32>,
+        reference_lines: Vec<ReferenceLine>,
+        reference_bands: Vec<ReferenceBand>,
+    }
+    Trajectory => Trajectory {
+        x: Option<DataExpression>,
+        series_by: Option<DataExpression>,
+        style: PlotStyle,
+        x_scale: AxisScale,
+        y_scale: AxisScale,
+        display_points: Option<u32>,
+        reference_lines: Vec<ReferenceLine>,
+        reference_bands: Vec<ReferenceBand>,
+    }
     /// A contour reads each trace's z over the plot's x and the trace's y.
-    Contour => Contour;
+    Contour => Contour {
+        x: Option<DataExpression>,
+        reduction: Option<Reduction>,
+        render: ContourRender,
+        reference_lines: Vec<ReferenceLine>,
+        reference_bands: Vec<ReferenceBand>,
+    }
     /// A heat strip shows each cell's last value unless another reduction is chosen.
-    HeatStrip => HeatStrip, reduction = Last;
-    GridChart => GridChart;
-    Bar => Bar;
-    Pie => Pie;
-    /// A histogram bins the plot's x.
-    Histogram => Histogram;
-    BoxPlot => BoxPlot;
+    HeatStrip => HeatStrip {
+        cells: Option<DataExpression>,
+        facet: Option<DataExpression>,
+        reduction: Option<Reduction> = Some(Reduction::Last),
+    }
+    GridChart => GridChart {
+        grid: Option<Grid>,
+        reduction: Option<Reduction>,
+    }
+    /// A bar per category of x; y aggregates choose each bar's height.
+    Bar => Bar {
+        x: Option<DataExpression>,
+        series_by: Option<DataExpression>,
+        arrangement: Option<BarArrangement>,
+        pareto: bool,
+    }
+    Pie => Pie {
+        x: Option<DataExpression>,
+        hole: Option<f64>,
+    }
+    /// A histogram bins each trace's y.
+    Histogram => Histogram {
+        series_by: Option<DataExpression>,
+        bins: Option<u32>,
+    }
+    BoxPlot => BoxPlot {
+        series_by: Option<DataExpression>,
+    }
 }
 
 /// A titled group of cards and nested sections, optionally repeated once per distinct value.

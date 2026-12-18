@@ -113,7 +113,7 @@ class AuthoringStory(unittest.TestCase):
         self.assertEqual(bounded.message.label, "Distance")
         self.assertRaises(ValueError, templates.field("readings", "value").within_s, 0.5)
         plot = templates.Histogram(
-            x=sampled, filters=[templates.Filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")]
+            y=sampled, filters=[templates.Filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")]
         )
         document = Document("Tracking", sections=[Section("Events", cards=[plot])])
         reading = Record(str, identifier="reading")
@@ -130,8 +130,8 @@ class AuthoringStory(unittest.TestCase):
             records = (reading,)
 
         bound = ReadingsPlugin()._suites[0].templates[0].documents[0].message.sections[0].cards[0].plot
-        self.assertEqual(bound.x.transform.at.record_type, "readings.reading")
-        self.assertEqual(bound.filters[0].expression.transform.input.transform.at.record_type, bound.x.transform.at.record_type)
+        self.assertEqual(bound.traces[0].y.transform.at.record_type, "readings.reading")
+        self.assertEqual(bound.filters[0].expression.transform.input.transform.at.record_type, bound.traces[0].y.transform.at.record_type)
         self.assertEqual(sampled.message.transform.at.record_type, "reading")
 
     def test_plugin_root_qualifies_explicit_and_derived_members_once(self) -> None:

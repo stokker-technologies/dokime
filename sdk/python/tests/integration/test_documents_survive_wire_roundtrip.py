@@ -76,14 +76,14 @@ class DocumentStory(unittest.TestCase):
     def test_telemetry_at_record_histograms_roundtrip(self) -> None:
         sampled = dokime_sdk.templates.field("readings", "value").at("status")
         plots = [
-            Histogram(x=sampled, filters=[Filter(sampled.detail("event"), dokime_sdk.templates.FilterOperator.EQ, event)])
+            Histogram(y=sampled, filters=[Filter(sampled.detail("event"), dokime_sdk.templates.FilterOperator.EQ, event)])
             for event in ("disconnected", "connected")
         ]
         document = Document("Tracking", sections=[Section("Connection Events", cards=plots)]).message
         reopened = type(document).FromString(document.SerializeToString())
         for card, event in zip(reopened.sections[0].cards, ("disconnected", "connected"), strict=True):
-            self.assertEqual(card.plot.x.transform.at.record_type, "status")
-            self.assertFalse(card.plot.x.transform.at.HasField("within_s"))
+            self.assertEqual(card.plot.traces[0].y.transform.at.record_type, "status")
+            self.assertFalse(card.plot.traces[0].y.transform.at.HasField("within_s"))
             self.assertEqual(card.plot.filters[0].expression.transform.input, sampled.message)
             self.assertEqual(card.plot.filters[0].expression.transform.detail, "event")
             self.assertEqual(card.plot.filters[0].value.text, event)
@@ -141,6 +141,8 @@ class DocumentStory(unittest.TestCase):
             y=Trace(samples.field("y"), z=reading),
             reduction=dokime_sdk.templates.Reduction.MEAN,
             render=dokime_sdk.templates.ContourRender.BANDS,
+            reference_lines=[ReferenceLine(reading.median(), label="Median")],
+            reference_bands=[ReferenceBand(center=3.3, tolerance=0.1, label="Supply")],
         )
         playback = Grid(
             row=samples.field("row"),
@@ -153,8 +155,6 @@ class DocumentStory(unittest.TestCase):
         grid = GridChart(
             y=samples.field("value"),
             grid=playback,
-            reference_lines=[ReferenceLine(reading.median(), label="Median")],
-            reference_bands=[ReferenceBand(center=3.3, tolerance=0.1, label="Supply")],
         )
         summary = Summary(tiles=[Tile("Maximum", reading.max())])
         document = Document("Evidence", sections=[Section("Measurements", cards=[contour, grid, summary])])
@@ -169,14 +169,15 @@ class DocumentStory(unittest.TestCase):
         self.assertEqual(playback.plot.grid.frame.stream.field, "frame")
         self.assertEqual(playback.plot.grid.rows[0].label, "Sensor")
         self.assertEqual(playback.plot.grid.highlights[0].row.stream.field, "row")
-        self.assertEqual(playback.plot.reference_lines[0].value, reading.median().message)
-        self.assertEqual(playback.plot.reference_bands[0].tolerance.literal.number, 0.1)
+        self.assertEqual(surface.plot.reference_lines[0].value, reading.median().message)
+        self.assertEqual(surface.plot.reference_bands[0].tolerance.literal.number, 0.1)
         self.assertEqual(summary.summary.tiles[0].value.aggregate.input, reading.message)
         self.assertFalse(reading.message.HasField("aggregate"))
 
         self.assertRaises(TypeError, Xy, y=reading, reduction=cast(Any, "mean"))
         self.assertRaises(TypeError, Xy, y=["reading"])
         self.assertRaises(TypeError, ReferenceLine, "3.3")
+        self.assertRaises(TypeError, cast(Any, dokime_sdk.templates.TimeSeries), y=reading, hole=0.5)
 
     def test_plot_cards_roundtrip(self) -> None:
         line = TimeSeries("Voltage", id="voltage", unit="V", columns=6, y=dokime_sdk.templates.field("samples", "voltage"))

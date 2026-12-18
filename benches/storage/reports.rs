@@ -576,7 +576,7 @@ pub(super) fn document() -> Document {
                     .chain([plot(
                         "telemetry.histogram".into(),
                         Histogram {
-                            x: Some(FieldReference::new("telemetry.0").field("value")),
+                            y: vec![Trace::from(FieldReference::new("telemetry.0").field("value"))],
                             ..Default::default()
                         },
                     )])
@@ -596,7 +596,7 @@ pub(super) fn document() -> Document {
                     plot(
                         "wifi.histogram".into(),
                         Histogram {
-                            x: Some(FieldReference::new("wifi").field("rssi_dbm")),
+                            y: vec![Trace::from(FieldReference::new("wifi").field("rssi_dbm"))],
                             ..Default::default()
                         },
                     ),

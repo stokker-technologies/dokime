@@ -388,13 +388,16 @@ fn kinds_plots() -> [(&'static str, PlotRequest); 3] {
         operator: FilterOperator::Ge as i32,
         value: Some(Value { kind: Some(value::Kind::Number(1.0)) }),
     };
-    let histogram = Histogram { x: Some(value()), ..Default::default() };
+    let histogram = Histogram {
+        y: vec![Trace::from(value())],
+        ..Default::default()
+    };
     let spread = BoxPlot {
         y: vec![Trace::from(value())],
         ..Default::default()
     };
     let at = Histogram {
-        x: Some(value().at("reading")),
+        y: vec![Trace::from(value().at("reading"))],
         filters: vec![odd],
         ..Default::default()
     };
