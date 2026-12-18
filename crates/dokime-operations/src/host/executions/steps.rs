@@ -26,6 +26,7 @@ use prost::Message;
 use crate::host::{self, Context, execution_state};
 use crate::{Error, Result};
 use dokime_protocol::host::CriterionStatus;
+use dokime_protocol::host::Diagnostic;
 use dokime_protocol::host::ExecutionCriterion;
 use dokime_protocol::host::ExecutionStep;
 use dokime_protocol::host::ExecutionsStepsRequest;
@@ -73,14 +74,14 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
     let marked = store.evidence_of_kinds(&fixed.execution.identifier, &["step:start", "step:end", "step:failure"], fixed.frontier)?;
     let origin = fixed.execution.origin.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Origin".into()))?;
     let case = execution_state::case(origin)?;
-    // One Pass Marks Each Step's First Start, Last End and Any Failure.
-    let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, bool)>::new();
+    // One Pass Marks Each Step's First Start, Last End and Last Failure.
+    let mut marks = HashMap::<&str, (Option<i64>, Option<i64>, Option<&[u8]>)>::new();
     for entry in &marked {
         let mark = marks.entry(entry.step.as_str()).or_default();
         match entry.kind.as_str() {
             "step:start" if mark.0.is_none() => mark.0 = Some(entry.receipt_ns),
             "step:end" => mark.1 = Some(entry.receipt_ns),
-            "step:failure" => mark.2 = true,
+            "step:failure" => mark.2 = Some(&entry.payload),
             _ => {}
         }
     }
@@ -88,9 +89,9 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
     for (index, step) in case.steps.iter().enumerate() {
         let metadata =
             step.metadata.as_ref().ok_or_else(|| Error::Invalid("List Execution Steps: Restore Its Frozen Step Metadata".into()))?;
-        let (started, finished, failed) = marks.get(metadata.identifier.as_str()).copied().unwrap_or_default();
+        let (started, finished, failure) = marks.get(metadata.identifier.as_str()).copied().unwrap_or_default();
         let status = match (started, finished) {
-            (_, Some(_)) if failed => StepStatus::Failed,
+            (_, Some(_)) if failure.is_some() => StepStatus::Failed,
             (_, Some(_)) => StepStatus::Passed,
             (Some(_), None) if fixed.state == ExecutionState::Sealed => StepStatus::Cancelled,
             (Some(_), None) => StepStatus::Running,
@@ -103,7 +104,10 @@ pub fn response_at(store: &Store, fixed: &ExecutionCut) -> Result<ExecutionsStep
             status: status as i32,
             started_at: started.map(crate::host::projection::timestamp),
             finished_at: finished.map(crate::host::projection::timestamp),
-            detail: None,
+            detail: failure.map(|message| Diagnostic {
+                message: String::from_utf8_lossy(message).into_owned(),
+                ..Default::default()
+            }),
         });
     }
     let criteria = criteria_at(store, fixed, &case.criteria)?;
@@ -226,6 +230,7 @@ mod tests {
                 Evidence {
                     kind: "step:failure".into(),
                     step: "measure".into(),
+                    payload: b"Measure: Connect the Load".to_vec(),
                     receipt_ns: 2_000_000_000,
                     ..Default::default()
                 },
@@ -256,6 +261,7 @@ mod tests {
         assert_eq!(running_response.resolved_at.as_ref().unwrap().sequence, running.frontier);
         assert_eq!(failed_response.steps[0].status, StepStatus::Failed as i32);
         assert!(failed_response.steps[0].finished_at.is_some());
+        assert_eq!(failed_response.steps[0].detail.as_ref().unwrap().message, "Measure: Connect the Load");
 
         // Preserve the Frozen Parameter Contract at the Same Evidence Cut
         let inputs = parameters::response_at(&store, &running, ExecutionParameterSet::Inputs as i32)?;
