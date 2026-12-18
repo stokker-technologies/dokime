@@ -29,7 +29,6 @@
     {:else if card.kind === "overview"}
       <DocumentCardContent
         {card}
-        documentId={document.document_id}
         sectionTitle={card.title}
         renderMode="report"
         artifacts={[]}

@@ -93,9 +93,6 @@
       get criterionRecords() {
         return props.criterionRecords;
       },
-      get documentId() {
-        return props.document?.document_id;
-      },
       get records() {
         return props.records;
       },

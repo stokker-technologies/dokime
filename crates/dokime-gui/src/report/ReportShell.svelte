@@ -5,6 +5,7 @@
   import type { CycleSelection } from "../features/cycle/cycle-workspace-model";
   import type { CycleSnapshotSource } from "../features/cycle/snapshot-source";
   import type { Brand } from "../lib/brand";
+  import { absoluteTimestampLabel } from "../lib/time-format";
   import AppShellLayout from "../shell/AppShellLayout.svelte";
   import { navigationMode, sidebarFrameWidth, sidebarWidth } from "../shell/navigation-model";
   import PanelHeader from "../shell/PanelHeader.svelte";
@@ -24,13 +25,8 @@
   let width = $state(256);
   const mode = $derived(navigationMode(viewportWidth));
   const shownCollapsed = $derived(mode !== "desktop" || collapsed);
-  const title = $derived(frozenReportTitle(source.generatedAt));
+  const title = $derived(source.generatedAt ? `Frozen Report · Generated ${absoluteTimestampLabel(source.generatedAt)}` : "Frozen Report");
   const back = $derived(onSelect && (selection.caseId || selection.executionId) ? () => onSelect?.({}) : undefined);
-
-  function frozenReportTitle(generatedAt: string | null): string {
-    const at = generatedAt ? new Date(generatedAt) : null;
-    return at && !Number.isNaN(at.getTime()) ? `Frozen Report · Generated ${at.toLocaleString()}` : "Frozen Report";
-  }
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />

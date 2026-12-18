@@ -25,7 +25,6 @@
     card: DocumentViewCard;
     streams: TelemetryStream[];
     criterionRecords: StepExecutionRecord[];
-    documentId?: string;
     records: HubRecord[];
     recordTotal?: number;
     health: HealthItem[];
@@ -74,8 +73,7 @@
   import EmbeddedArtifactTree from "../EmbeddedArtifactTree.svelte";
   import ErrorCard from "../ErrorCard.svelte";
   import MediaGalleryView from "../MediaGalleryView.svelte";
-  import DocumentMetricFlow from "./overview/DocumentMetricFlow.svelte";
-  import { metricFlowStorageKey } from "./overview/metric-model";
+  import Metric from "../Metric.svelte";
   import DocumentStatus from "./DocumentStatus.svelte";
   import DocumentTable from "./DocumentTable.svelte";
   import DocumentTraceability from "./DocumentTraceability.svelte";
@@ -86,24 +84,6 @@
   let props: DocumentCardContentProps = $props();
   const card = $derived(props.card);
   const report = $derived(props.renderMode === "report");
-  const groups = $derived(
-    card.kind === "overview"
-      ? card.groups.map((group) => ({
-          groupId: group.group_id,
-          title: group.title,
-          metrics: group.metrics.map((metric) => ({
-            metricId: metric.metric_id,
-            detail: metric.detail ?? undefined,
-            label: metric.label,
-            rawValue: metric.value,
-            presentation: metric.presentation,
-            state: metric.state,
-            value: metric.formatted,
-            exactValue: metric.exact ?? undefined,
-          })),
-        }))
-      : [],
-  );
 </script>
 
 {#if card.failure}
@@ -111,7 +91,20 @@
 {:else if card.loading}
   <p role="status" class="text-sm text-muted-foreground">Loading…</p>
 {:else if card.kind === "overview"}
-  <DocumentMetricFlow {groups} storageKey={metricFlowStorageKey({ blockId: card.card_id, documentId: props.documentId })} />
+  <div class="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr))]">
+    {#each card.groups.flatMap((group) => group.metrics) as metric}
+      <Metric
+        metricId={metric.metric_id}
+        label={metric.label}
+        value={metric.formatted}
+        exactValue={metric.exact ?? undefined}
+        rawValue={metric.value}
+        detail={metric.detail ?? undefined}
+        presentation={metric.presentation}
+        state={metric.state}
+      />
+    {/each}
+  </div>
 {:else if card.kind === "table"}
   <DocumentTable rows={card.rows} />
 {:else if card.kind === "plots"}

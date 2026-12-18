@@ -69,6 +69,7 @@ async function nativeReport() {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", toBinary(FileDescriptorSetSchema, types)));
   const scope = { cycleId: "cycle", executionId: "execution" };
   const metadata = { identifier: "value", label: "Value" };
+  const attempts = { identifier: "attempts", label: "Attempts" };
   const exact = 9_007_199_254_740_993n;
   const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
   return create(ReportCaptureSchema, {
@@ -109,7 +110,7 @@ async function nativeReport() {
               frame: { kind: { case: "header", value: { scope, documentId: "default", metadata, frontiers: { processEpoch: "epoch" } } } },
             },
             { frame: { kind: { case: "card", value: { metadata, body: { kind: { case: "summary", value: { groupCount: 1n } } } } } } },
-            { frame: { kind: { case: "groupDefinition", value: { cardId: "value", ordinal: 0n, tileCount: 1n, metadata } } } },
+            { frame: { kind: { case: "groupDefinition", value: { cardId: "value", ordinal: 0n, tileCount: 2n, metadata } } } },
             {
               frame: {
                 kind: {
@@ -126,6 +127,20 @@ async function nativeReport() {
             },
             {
               frame: {
+                kind: {
+                  case: "tileDefinition",
+                  value: {
+                    cardId: "value",
+                    groupOrdinal: 0n,
+                    ordinal: 1n,
+                    metadata: attempts,
+                    value: { kind: { case: "parameter", value: "attempts" } },
+                  },
+                },
+              },
+            },
+            {
+              frame: {
                 kind: { case: "binding", value: { sourceId: "value", metadata, result: { kind: { case: "pending", value: true } } } },
               },
             },
@@ -134,7 +149,7 @@ async function nativeReport() {
                 kind: { case: "layoutNode", value: { ordinal: 0n, node: { kind: { case: "placement", value: { cardId: "value" } } } } },
               },
             },
-            { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 7n } } } },
+            { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 8n } } } },
             { frame: { kind: { case: "evidenceCut", value: { cut: { store: "store", epoch: "execution", position: 7n } } } } },
             {
               frame: {
@@ -144,7 +159,7 @@ async function nativeReport() {
                 },
               },
             },
-            { frame: { kind: { case: "summaryGroup", value: { cardId: "value", ordinal: 0n, tileCount: 1n, metadata } } } },
+            { frame: { kind: { case: "summaryGroup", value: { cardId: "value", ordinal: 0n, tileCount: 2n, metadata } } } },
             {
               frame: {
                 kind: {
@@ -159,8 +174,22 @@ async function nativeReport() {
                 },
               },
             },
+            {
+              frame: {
+                kind: {
+                  case: "summaryTile",
+                  value: {
+                    cardId: "value",
+                    groupOrdinal: 0n,
+                    ordinal: 1n,
+                    metadata: attempts,
+                    value: { kind: { case: "unsignedInteger", value: 2n } },
+                  },
+                },
+              },
+            },
             { frame: { kind: { case: "cardComplete", value: "value" } } },
-            { frame: { kind: { case: "completion", value: { ...counts, frameCount: 13n } } } },
+            { frame: { kind: { case: "completion", value: { ...counts, frameCount: 15n } } } },
           ],
         },
       },
@@ -186,6 +215,20 @@ test("Embedded Protobuf Uses the Live Document and Value Decoders", async () => 
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("A Report Shows Its Summary Values in Authored Order", async () => {
+  const { source } = await materializeReport(await nativeReport());
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  const tiles = [...container.querySelectorAll<HTMLElement>("[data-document-metric]")];
+  assert.deepEqual(
+    tiles.map((tile) => [tile.dataset.documentMetric, tile.querySelector<HTMLElement>("[data-exact-value]")?.dataset.exactValue]),
+    [
+      ["value", "9007199254740993"],
+      ["attempts", "2"],
+    ],
+  );
 });
 
 test("Execution Reports Keep and Search Records Without a Case Tag", async () => {
