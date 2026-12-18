@@ -46,25 +46,9 @@ namespace Dokime.Internal.Client;
     }
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.ReportsGetRequest> __Marshaller_dokime_host_v1_ReportsGetRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ReportsGetRequest.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.ReportsGetResponse> __Marshaller_dokime_host_v1_ReportsGetResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ReportsGetResponse.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ReportsCreateRequest> __Marshaller_dokime_host_v1_ReportsCreateRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ReportsCreateRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ReportsCreateResponse> __Marshaller_dokime_host_v1_ReportsCreateResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ReportsCreateResponse.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.ReportsPublishRequest> __Marshaller_dokime_host_v1_ReportsPublishRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ReportsPublishRequest.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.ReportsPublishResponse> __Marshaller_dokime_host_v1_ReportsPublishResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ReportsPublishResponse.Parser));
-
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Dokime.Clients.ReportsGetRequest, global::Dokime.Clients.ReportsGetResponse> __Method_Get = new grpc::Method<global::Dokime.Clients.ReportsGetRequest, global::Dokime.Clients.ReportsGetResponse>(
-        grpc::MethodType.Unary,
-        __ServiceName,
-        "Get",
-        __Marshaller_dokime_host_v1_ReportsGetRequest,
-        __Marshaller_dokime_host_v1_ReportsGetResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.ReportsCreateRequest, global::Dokime.Clients.ReportsCreateResponse> __Method_Create = new grpc::Method<global::Dokime.Clients.ReportsCreateRequest, global::Dokime.Clients.ReportsCreateResponse>(
@@ -73,14 +57,6 @@ namespace Dokime.Internal.Client;
         "Create",
         __Marshaller_dokime_host_v1_ReportsCreateRequest,
         __Marshaller_dokime_host_v1_ReportsCreateResponse);
-
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Dokime.Clients.ReportsPublishRequest, global::Dokime.Clients.ReportsPublishResponse> __Method_Publish = new grpc::Method<global::Dokime.Clients.ReportsPublishRequest, global::Dokime.Clients.ReportsPublishResponse>(
-        grpc::MethodType.Unary,
-        __ServiceName,
-        "Publish",
-        __Marshaller_dokime_host_v1_ReportsPublishRequest,
-        __Marshaller_dokime_host_v1_ReportsPublishResponse);
 
     /// <summary>Service descriptor</summary>
     public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
@@ -93,19 +69,7 @@ namespace Dokime.Internal.Client;
     public abstract partial class ReportsBase
     {
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ReportsGetResponse> Get(global::Dokime.Clients.ReportsGetRequest request, grpc::ServerCallContext context)
-      {
-        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
-      }
-
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ReportsCreateResponse> Create(global::Dokime.Clients.ReportsCreateRequest request, grpc::ServerCallContext context)
-      {
-        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
-      }
-
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ReportsPublishResponse> Publish(global::Dokime.Clients.ReportsPublishRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -140,26 +104,6 @@ namespace Dokime.Internal.Client;
       }
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.ReportsGetResponse Get(global::Dokime.Clients.ReportsGetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return Get(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.ReportsGetResponse Get(global::Dokime.Clients.ReportsGetRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.BlockingUnaryCall(__Method_Get, null, options, request);
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ReportsGetResponse> GetAsync(global::Dokime.Clients.ReportsGetRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return GetAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ReportsGetResponse> GetAsync(global::Dokime.Clients.ReportsGetRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.AsyncUnaryCall(__Method_Get, null, options, request);
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::Dokime.Clients.ReportsCreateResponse Create(global::Dokime.Clients.ReportsCreateRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return Create(request, new grpc::CallOptions(headers, deadline, cancellationToken));
@@ -179,26 +123,6 @@ namespace Dokime.Internal.Client;
       {
         return CallInvoker.AsyncUnaryCall(__Method_Create, null, options, request);
       }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.ReportsPublishResponse Publish(global::Dokime.Clients.ReportsPublishRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return Publish(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.ReportsPublishResponse Publish(global::Dokime.Clients.ReportsPublishRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.BlockingUnaryCall(__Method_Publish, null, options, request);
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ReportsPublishResponse> PublishAsync(global::Dokime.Clients.ReportsPublishRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return PublishAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ReportsPublishResponse> PublishAsync(global::Dokime.Clients.ReportsPublishRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.AsyncUnaryCall(__Method_Publish, null, options, request);
-      }
       /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       protected override ReportsClient NewInstance(ClientBaseConfiguration configuration)
@@ -213,9 +137,7 @@ namespace Dokime.Internal.Client;
     public static grpc::ServerServiceDefinition BindService(ReportsBase serviceImpl)
     {
       return grpc::ServerServiceDefinition.CreateBuilder()
-          .AddMethod(__Method_Get, serviceImpl.Get)
-          .AddMethod(__Method_Create, serviceImpl.Create)
-          .AddMethod(__Method_Publish, serviceImpl.Publish).Build();
+          .AddMethod(__Method_Create, serviceImpl.Create).Build();
     }
 
     /// <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
@@ -225,9 +147,7 @@ namespace Dokime.Internal.Client;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     public static void BindService(grpc::ServiceBinderBase serviceBinder, ReportsBase serviceImpl)
     {
-      serviceBinder.AddMethod(__Method_Get, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ReportsGetRequest, global::Dokime.Clients.ReportsGetResponse>(serviceImpl.Get));
       serviceBinder.AddMethod(__Method_Create, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ReportsCreateRequest, global::Dokime.Clients.ReportsCreateResponse>(serviceImpl.Create));
-      serviceBinder.AddMethod(__Method_Publish, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ReportsPublishRequest, global::Dokime.Clients.ReportsPublishResponse>(serviceImpl.Publish));
     }
 
   }

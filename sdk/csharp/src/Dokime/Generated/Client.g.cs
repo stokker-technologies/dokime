@@ -3080,38 +3080,11 @@ internal sealed class ReportsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.ReportsGetResponse> Get(global::Dokime.Clients.ReportSubject subject, string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.ReportsGetRequest
-    {
-      Subject = subject,
-      Name = name,
-    };
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.ReportsGetRequest, global::Dokime.Clients.ReportsGetResponse>(MethodType.Unary, "dokime.host.v1.Reports", "Get",
-        Marshallers.Create<global::Dokime.Clients.ReportsGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ReportsGetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ReportsGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ReportsGetResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.ReportsGetResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call reports.get: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async Task<global::Dokime.Clients.ReportsCreateResponse> Create(global::Dokime.Clients.ReportSubject subject, string documentId, string? requestId = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.ReportsCreateResponse> Create(global::Dokime.Clients.ReportSubject subject, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ReportsCreateRequest
     {
       Subject = subject,
-      DocumentId = documentId,
       RequestId = requestId ?? Guid.NewGuid().ToString("N"),
     };
     var method = new Method<global::Dokime.Clients.ReportsCreateRequest, global::Dokime.Clients.ReportsCreateResponse>(MethodType.Unary, "dokime.host.v1.Reports", "Create",
@@ -3126,30 +3099,6 @@ internal sealed class ReportsResource
     catch (RpcException error)
     {
       throw new RpcException(new Status(error.StatusCode, "Call reports.create: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-  public async Task<global::Dokime.Clients.ReportsPublishResponse> Publish(string name, global::Dokime.Clients.ReportSubject subject, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.ReportsPublishRequest
-    {
-      Name = name,
-      Subject = subject,
-      ExpectedRevision = expectedRevision,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
-    };
-    var method = new Method<global::Dokime.Clients.ReportsPublishRequest, global::Dokime.Clients.ReportsPublishResponse>(MethodType.Unary, "dokime.host.v1.Reports", "Publish",
-        Marshallers.Create<global::Dokime.Clients.ReportsPublishRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ReportsPublishRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ReportsPublishResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ReportsPublishResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.ReportsPublishResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call reports.publish: " + error.Status.Detail), error.Trailers);
     }
     return response;
   }

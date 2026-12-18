@@ -26,15 +26,14 @@ use prost::Message;
 use dokime_operations::host::plots::snapshots::list;
 use dokime_protocol::host::documents_client::DocumentsClient;
 use dokime_protocol::host::files_client::FilesClient;
-use dokime_protocol::host::plots::settings_client::SettingsClient;
 use dokime_protocol::host::plots::snapshots_client::SnapshotsClient;
-use dokime_protocol::host::plots::{PlotRequest, PlotSettingsValue, SettingsGetRequest, SettingsSetRequest, SnapshotsListRequest};
+use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest};
 use dokime_protocol::host::reports_client::ReportsClient;
 use dokime_protocol::host::{
     DocumentFrame, DocumentScope, DocumentsGetRequest, FilesReadRequest, ReportCapture, ReportSubject, ReportsCreateRequest,
     document_binding_result, document_frame_frame, report_subject,
 };
-use dokime_protocol::model::{Downsample, PlotHistogramOptions, PlotKind, card};
+use dokime_protocol::model::{PlotHistogramOptions, PlotKind, card};
 use dokime_runtime::{Host, HostSettings, services};
 
 /* === Constants === */
@@ -70,9 +69,20 @@ pub(super) fn decode_report(html: &[u8]) -> Result<ReportCapture, Box<dyn Error>
 fn documents_and_reports() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
-            // Seal Evidence and Take a Fixed Snapshot
+            // Seal Evidence on a Host Whose Installation Brands Its Reports
             let root = super::support::tempdir()?;
-            let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
+            let installation = super::support::tempdir()?;
+            let pack = installation.path().join("organization");
+            fs::create_dir_all(pack.join("theme"))?;
+            fs::write(pack.join("organization.toml"), "[app]\nlabel = 'Example Lab'\n[app.logos.transparent]\non_light = 'mark.svg'\n")?;
+            fs::write(pack.join("mark.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>")?;
+            fs::write(pack.join("sans.woff2"), [0, 1, 2])?;
+            fs::write(pack.join("theme/typography.css"), "@font-face { font-family: Example; src: url(sans.woff2) }")?;
+            let branded = HostSettings {
+                installation: Some(installation.path().to_path_buf()),
+                ..super::support::settings()
+            };
+            let host = Host::open(root.path(), branded.clone(), super::support::service_settings()).await?;
             let entry = host.add_managed("execution", &super::support::execution_fixture()?, &[]).await?;
             let document = host.catalog(&entry)?.suites[0].templates[0].documents[0].clone();
             let origin = host.materialize(&entry, "execution.execution.capture", super::support::parameters(23.0, 0, true)).await?;
@@ -83,34 +93,21 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             super::support::answer(&host, &execution, prompt)?;
             let result = cycle.wait().await?;
             let before = host.execution(&execution)?;
-            // Sealing Froze the Default Document's Report Before the Cycle Completed.
-            let frozen = host.reports(&execution).await?;
-            assert_eq!(frozen.len(), 1);
-            assert_eq!(frozen[0].document.as_ref(), Some(&document));
+            // Sealing Froze the Report Before the Cycle Completed.
+            let frozen = host.report(&execution).await?;
+            assert!(frozen.is_some());
             host.shutdown().await?;
             drop(host);
 
-            // Preview the Named Document Through a Host Whose Installation Brands Its Reports.
-            let installation = super::support::tempdir()?;
-            let pack = installation.path().join("organization");
-            fs::create_dir_all(pack.join("theme"))?;
-            fs::write(pack.join("organization.toml"), "[app]\nlabel = 'Example Lab'\n[app.logos.transparent]\non_light = 'mark.svg'\n")?;
-            fs::write(pack.join("mark.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>")?;
-            fs::write(pack.join("sans.woff2"), [0, 1, 2])?;
-            fs::write(pack.join("theme/typography.css"), "@font-face { font-family: Example; src: url(sans.woff2) }")?;
-            let settings = HostSettings {
-                installation: Some(installation.path().to_path_buf()),
-                ..super::support::settings()
-            };
-            let server = services::serve(([127, 0, 0, 1], 0).into(), root.path(), settings, super::support::service_settings()).await?;
+            // The Live Document Read After Restart Matches What the Frozen Report Captured.
+
+            let server = services::serve(([127, 0, 0, 1], 0).into(), root.path(), branded, super::support::service_settings()).await?;
             let endpoint = format!("http://{}", server.endpoint());
             let mut reports = ReportsClient::connect(endpoint.clone()).await?;
             let mut files = FilesClient::connect(endpoint.clone()).await?;
             let mut documents = DocumentsClient::connect(endpoint.clone()).await?;
-            let mut settings = SettingsClient::connect(endpoint.clone()).await?;
             let mut plots = SnapshotsClient::connect(endpoint).await?;
 
-            // Save Native Plot Preferences Before Capturing Either Reader.
             let document_id = document.metadata.as_ref().unwrap().identifier.clone();
             let mut sections = document.sections.iter().collect::<Vec<_>>();
             let mut plot_id = None;
@@ -131,32 +128,6 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
                 cycle_id: cycle_id.clone(),
                 execution_id: execution.clone(),
             };
-            let current = settings
-                .get(SettingsGetRequest {
-                    scope: Some(scope.clone()),
-                    document_id: document_id.clone(),
-                    plot_id: plot_id.clone(),
-                    at: None,
-                })
-                .await?
-                .into_inner();
-            let preferences = PlotSettingsValue {
-                display_points: Some(3),
-                downsample: Downsample::MinMax as i32,
-                traces: Vec::new(),
-            };
-            let saved = settings
-                .set(SettingsSetRequest {
-                    scope: Some(scope.clone()),
-                    document_id: document_id.clone(),
-                    plot_id: plot_id.clone(),
-                    value: Some(preferences.clone()),
-                    expected_revision: current.revision,
-                    request_id: "report-plot-preferences".into(),
-                })
-                .await?
-                .into_inner();
-            assert_eq!(saved.value.as_ref(), Some(&preferences));
             let plot_request = |frame: &DocumentFrame| -> Option<PlotRequest> {
                 let document_frame_frame::Kind::Binding(binding) = frame.frame.as_ref()?.kind.as_ref()? else {
                     return None;
@@ -190,22 +161,20 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
                 at = reply.resolved_at;
             }
             let live_plot = live_plot.ok_or("Document Has No Plot Binding")?;
-            assert_eq!(live_plot.max_points, preferences.display_points.map(u64::from));
-            assert_eq!(live_plot.technique, preferences.downsample);
             let subject = ReportSubject {
                 kind: Some(report_subject::Kind::Execution(execution.clone())),
             };
             let prepared = reports
                 .create(ReportsCreateRequest {
                     subject: Some(subject.clone()),
-                    document_id: document_id.clone(),
                     request_id: "document-report".into(),
                 })
                 .await?
                 .into_inner();
-            let file = prepared.file.unwrap();
+            let file = prepared.file.clone().unwrap();
+            assert_eq!(prepared.file, frozen.as_ref().and_then(|report| report.file.clone()));
             let store = server.host().store().clone();
-            assert_eq!(server.host().reports(&execution).await?, frozen);
+            assert_eq!(server.host().report(&execution).await?, frozen);
             assert_eq!(store.read(&execution)?, before);
             let mut html = Vec::new();
             let mut at = None;
@@ -242,9 +211,11 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             );
             let captured_document = captured.document.as_ref().unwrap();
             assert!(!captured_document.frames.is_empty());
+            // The Opening Frame Names the Host Session That Read It; Every Other Frame Is the Same Bytes.
+            assert_eq!(captured_document.frames.len(), live_frames.len());
             assert_eq!(
-                captured_document.frames.iter().map(Message::encode_to_vec).collect::<Vec<_>>(),
-                live_frames.iter().map(Message::encode_to_vec).collect::<Vec<_>>()
+                captured_document.frames[1..].iter().map(Message::encode_to_vec).collect::<Vec<_>>(),
+                live_frames[1..].iter().map(Message::encode_to_vec).collect::<Vec<_>>()
             );
             let captured_plot = captured_document.frames.iter().find_map(&plot_request).ok_or("Report Has No Plot Binding")?;
             assert_eq!(captured_plot, live_plot);
@@ -276,22 +247,23 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             histogram.plot_type = PlotKind::Histogram as i32;
             histogram.histogram = Some(PlotHistogramOptions { bins: 3, ..Default::default() });
             let requests = vec![histogram, captured_plot.clone(), duplicate];
+            // The Live Batch Names This Host's Session, Which the Report Frozen Before Restart Did Not.
+            let batch = plots
+                .list(SnapshotsListRequest {
+                    requests: requests.clone(),
+                    ..Default::default()
+                })
+                .await?
+                .into_inner();
+            let epoch = &batch.envelopes[0].epoch;
             let mut expected = Vec::new();
             for request in &requests {
                 let reader = reader.independent_projection();
                 expected.extend(
-                    list::snapshots_at(
-                        &reader,
-                        &fixed,
-                        vec![request.clone()],
-                        super::support::service_settings().page_items,
-                        0,
-                        &envelope.epoch,
-                    )
-                    .await?,
+                    list::snapshots_at(&reader, &fixed, vec![request.clone()], super::support::service_settings().page_items, 0, epoch)
+                        .await?,
                 );
             }
-            let batch = plots.list(SnapshotsListRequest { requests, ..Default::default() }).await?.into_inner();
             assert_eq!(
                 batch.envelopes.iter().map(Message::encode_to_vec).collect::<Vec<_>>(),
                 expected.iter().map(Message::encode_to_vec).collect::<Vec<_>>()
@@ -301,19 +273,17 @@ fn documents_and_reports() -> Result<(), Box<dyn Error>> {
             let downloaded = reports
                 .create(ReportsCreateRequest {
                     subject: Some(subject),
-                    document_id: String::new(),
                     request_id: "download-report".into(),
                 })
                 .await?
                 .into_inner();
-            assert_eq!(downloaded.report.unwrap().identifier, frozen[0].identifier);
-            assert_eq!(downloaded.file, frozen[0].file);
-            assert_eq!(server.host().reports(&execution).await?, frozen);
+            assert_eq!(downloaded.file, prepared.file);
+            assert_eq!(server.host().report(&execution).await?, frozen);
             assert_eq!(store.read(&execution)?, before);
             server.close().await?;
             drop(store);
             let host = Host::open(root.path(), super::support::settings(), super::support::service_settings()).await?;
-            assert_eq!(host.reports(&execution).await?, frozen);
+            assert_eq!(host.report(&execution).await?, frozen);
             assert_eq!(host.execution(&execution)?, before);
             host.shutdown().await?;
             Ok::<(), Box<dyn Error>>(())

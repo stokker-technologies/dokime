@@ -189,22 +189,15 @@ test("Saved Report Browser", async () => {
   const opened: string[] = [];
   let refuseOpen = false;
   const saved: string[] = [];
-  const created: unknown[] = [];
   vi.resetModules();
   vi.doMock("@/lib/surface-environment", async (original) => ({
     ...(await original<object>()),
     isTauriDesktop: () => true,
   }));
-  vi.doMock("@/lib/host/client", () => ({
-    reportsCreate: async (_session: unknown, request: unknown) => {
-      created.push(request);
-      return { file: { metadata: { id: "prepared-report/one" }, sha256: new Uint8Array([1]) } };
-    },
-  }));
   vi.doMock("@/lib/desktop/commands", () => ({
     commands: {
       desktopArtifactDeliver: async (_generation: string, document: { filename: string; source: unknown; action: string }) => {
-        assert.deepEqual(document.source, { kind: "cycle_report", cycleId: "cycle-1", name: "prepared-report/one" });
+        assert.deepEqual(document.source, { kind: "cycle_report", cycleId: "cycle-1" });
         assert.equal("bytesBase64" in document, false);
         assert.equal(document.action, "save");
         saved.push(document.filename);
@@ -238,9 +231,7 @@ test("Saved Report Browser", async () => {
     assert.equal(delivered?.path, "/home/operator/night.html");
     assert.equal(delivered?.openFailure?.message, "no default browser");
     assert.deepEqual(saved, ["bench.html", "cancelled.html", "night.html"]);
-    assert.equal(created.length, 3);
   } finally {
-    vi.doUnmock("@/lib/host/client");
     vi.doUnmock("@/lib/surface-environment");
     vi.doUnmock("@/lib/desktop/commands");
     vi.resetModules();
@@ -250,16 +241,10 @@ test("Saved Report Browser", async () => {
 test("Execution Report Save Downloads the Report Frozen at Seal", async () => {
   const actions: string[] = [];
   vi.resetModules();
-  vi.doMock("@/lib/host/client", () => ({
-    reportsCreate: async () => {
-      actions.push("create");
-      return { report: { identifier: "published" }, file: { metadata: { id: "prepared-report/frozen" } } };
-    },
-  }));
   vi.doMock("@/lib/api/native-delivery", () => ({
     deliverNativeContent: async (_session: unknown, request: { source: unknown }) => {
       actions.push("download");
-      assert.deepEqual(request.source, { kind: "execution_report", executionId: "execution", name: "published" });
+      assert.deepEqual(request.source, { kind: "execution_report", executionId: "execution" });
       return { path: "/saved/report.html" };
     },
   }));
@@ -275,9 +260,8 @@ test("Execution Report Save Downloads the Report Frozen at Seal", async () => {
     const session = { generation: "generation", isCurrent: () => true } as never;
     const result = await downloadNativeReport(session, { kind: "execution_report", executionId: "execution" }, "report.html");
     assert.deepEqual(result, { path: "/saved/report.html", openFailure: null });
-    assert.deepEqual(actions, ["create", "download", "open"]);
+    assert.deepEqual(actions, ["download", "open"]);
   } finally {
-    vi.doUnmock("@/lib/host/client");
     vi.doUnmock("@/lib/api/native-delivery");
     vi.doUnmock("@/lib/desktop/commands");
     vi.resetModules();

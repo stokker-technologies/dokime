@@ -466,7 +466,7 @@ async fn soak(options: Options) -> Result<bool> {
                 ..Default::default()
             };
             let creating = Instant::now();
-            Some(match client.reports.create_with(subject, String::new(), options).await {
+            Some(match client.reports.create_with(subject, options).await {
                 Ok(_) => json!({ "create_s": creating.elapsed().as_secs_f64() }),
                 Err(error) => json!({ "error": error.to_string() }),
             })

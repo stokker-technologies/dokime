@@ -407,7 +407,6 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         requests = [request for request in self.trace if isinstance(request, reports_pb2.ReportsCreateRequest)]
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0].subject, reports_pb2.ReportSubject(cycle="cycle"))
-        self.assertEqual(requests[0].document_id, "")
 
         # Save Writes Both Files Into a Directory It Creates.
         directory = Path(self.enterContext(TemporaryDirectory())) / "output"
