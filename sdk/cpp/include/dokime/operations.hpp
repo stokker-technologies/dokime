@@ -167,32 +167,43 @@ enum class Visibility {
   Protected = harmos::VISIBILITY_PROTECTED,
   Public = harmos::VISIBILITY_PUBLIC
 };
+// Attempts and Host-Clock Backoff Between Them; a Maximum Selects Exponential Backoff.
+struct RetryPolicy {
+  // Includes the First Attempt.
+  std::uint32_t total_attempts = 1;
+  std::chrono::duration<double> initial{0};
+  std::optional<std::chrono::duration<double>> maximum{};
+  bool deterministic_jitter = false;
+};
+// How the Host Bounds and Retries an Operation; Unset Fields Keep the Callee's Declared Values on a Call.
+// Retries Take Effect Only on a Replay-Safe Operation; the Host Validates the Policy When the Plugin Registers.
 struct OperationPolicy {
-  std::optional<std::chrono::duration<double>> timeout;
-  // Unset Keeps the Callee's Declared Retries on a Call; 1 Disables Them.
-  std::optional<std::uint32_t> attempts;
-  std::chrono::duration<double> backoff{0};
+  std::optional<std::chrono::duration<double>> timeout{};
+  std::optional<std::chrono::duration<double>> attempt_timeout{};
+  std::optional<std::chrono::duration<double>> cancellation_timeout{};
+  std::optional<RetryPolicy> retries{};
   // One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
   static OperationPolicy no_retry() {
-    OperationPolicy policy;
-    policy.attempts = 1;
-    return policy;
+    return {.retries = RetryPolicy{.total_attempts = 1}};
   }
 };
 namespace detail {
 inline harmos::OperationPolicy encode_policy(const OperationPolicy &value) {
-  if (value.attempts &&
-      (*value.attempts == 0 || (*value.attempts > 1 && (!std::isfinite(value.backoff.count()) || value.backoff.count() <= 0))))
-    throw std::invalid_argument("Declare Retry Policy: Supply Positive Attempts and Backoff");
-  if (value.timeout && (!std::isfinite(value.timeout->count()) || value.timeout->count() <= 0))
-    throw std::invalid_argument("Declare Operation Policy: Supply a Positive Finite Timeout");
   harmos::OperationPolicy policy;
   if (value.timeout)
     *policy.mutable_timeout() = encode_duration(*value.timeout);
-  if (value.attempts) {
-    policy.mutable_retries()->set_total_attempts(*value.attempts);
-    if (*value.attempts > 1)
-      *policy.mutable_retries()->mutable_initial() = encode_duration(value.backoff);
+  if (value.attempt_timeout)
+    *policy.mutable_attempt_timeout() = encode_duration(*value.attempt_timeout);
+  if (value.cancellation_timeout)
+    *policy.mutable_cancellation_timeout() = encode_duration(*value.cancellation_timeout);
+  if (value.retries) {
+    auto &retries = *policy.mutable_retries();
+    retries.set_total_attempts(value.retries->total_attempts);
+    if (value.retries->total_attempts > 1)
+      *retries.mutable_initial() = encode_duration(value.retries->initial);
+    if (value.retries->maximum)
+      *retries.mutable_maximum() = encode_duration(*value.retries->maximum);
+    retries.set_deterministic_jitter(value.retries->deterministic_jitter);
   }
   return policy;
 }

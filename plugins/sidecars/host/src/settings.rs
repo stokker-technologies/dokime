@@ -499,11 +499,10 @@ impl CpuLoad {
 
 /// A Single-Attempt Operation Policy: the Whole Budget for One Attempt, Then the Cancellation Grace.
 pub fn policy(budget: Duration, grace: Duration) -> OperationPolicy {
-    let duration = |value: Duration| prost_types::Duration::try_from(value).ok();
     OperationPolicy {
-        timeout: duration(budget),
-        attempt_timeout: duration(budget),
-        cancellation_timeout: duration(grace),
+        timeout: Some(budget),
+        attempt_timeout: Some(budget),
+        cancellation_timeout: Some(grace),
         retries: None,
     }
 }

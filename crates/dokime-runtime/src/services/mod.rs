@@ -76,7 +76,7 @@ use dokime_operations::host;
 use dokime_operations::host::Context;
 use dokime_operations::host::HostIdentity;
 use dokime_operations::host::content;
-use dokime_operations::host::credentials::CredentialNamespace;
+use dokime_operations::host::credentials::{CredentialNamespace, Vault};
 use dokime_operations::host::cycles::seal;
 use dokime_operations::host::executions::commands;
 use dokime_operations::host::files::captures::Captures;
@@ -236,8 +236,10 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
     let settings = dokime_storage::settings::Settings::open(root)?;
     // A Copied Folder Carries the Identity and Catalogs, Never the Native Owner Claim.
     root_claim::require_owner(root, &host_id, &settings, namespace)?;
-    host::remove_root_secrets(&settings, &host_id, namespace)?;
-    access_credentials::Store::new(settings, host_id.clone(), namespace).remove()?;
+    crate::host::earlier::adopt_credential_slots(&settings, namespace, &host_id)?;
+    let vault = Vault::new(namespace, &host_id);
+    host::remove_root_secrets(&settings, &vault)?;
+    access_credentials::Store::new(settings, vault).remove()?;
     root_claim::release(root, &host_id, namespace)?;
     // Unlock Before Closing, So the Root Is Free When This Call Returns.
     lease.unlock()?;
@@ -273,7 +275,10 @@ pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSetting
         .grpc()
         .configure_access(
             composition::access_settings(&settings),
-            Arc::new(access_credentials::Store::new(host.store.host_settings().clone(), backend_id, &host.settings.credentials)),
+            Arc::new(access_credentials::Store::new(
+                host.store.host_settings().clone(),
+                Vault::new(&host.settings.credentials, &backend_id),
+            )),
         )
         .await?;
     let mut transport = composition::transport(&settings);
@@ -326,6 +331,7 @@ pub(crate) struct Assembly {
 
 pub(crate) async fn assemble(host: &Host, root: &Path, settings: &ClientSettings) -> Result<Assembly> {
     root_claim::claim(root, host.store.identity(), host.store.host_settings(), &host.settings.credentials)?;
+    crate::host::earlier::adopt_credential_slots(host.store.host_settings(), &host.settings.credentials, host.store.identity())?;
     let backend_id = host.store.identity().to_owned();
     let identity = HostIdentity {
         backend_id: backend_id.clone(),

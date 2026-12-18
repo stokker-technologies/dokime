@@ -25,6 +25,8 @@
 
 using dokime::Plugin;
 using dokime::authoring::Number;
+using dokime::operations::OperationPolicy;
+using dokime::operations::RetryPolicy;
 using dokime::templates::Context;
 using dokime::templates::Criterion;
 using dokime::templates::Observer;
@@ -95,9 +97,12 @@ public:
   static Template definition() {
     auto value = Template::from<ThermalTestTemplate>("Thermal Cycle", "cycle");
     value.parameters = {Number{.id = "limit", .label = "Limit", .default_value = 85}};
-    value.steps.push_back(Step::method<&ThermalTestTemplate::ramp>("Ramp to Target", "ramp", 2));
-    value.steps.push_back(Step::method<&ThermalTestTemplate::hold>("Hold", "hold"));
-    value.criteria.push_back(Criterion::method<&ThermalTestTemplate::within_limit>("Temperature Within Limit", "within_limit"));
+    const OperationPolicy retried{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}};
+    value.steps.push_back(
+        Step::method<&ThermalTestTemplate::ramp>("Ramp to Target", {.identifier = "ramp", .policy = retried, .replay_safe = true}));
+    value.steps.push_back(Step::method<&ThermalTestTemplate::hold>("Hold", {.identifier = "hold"}));
+    value.criteria.push_back(
+        Criterion::method<&ThermalTestTemplate::within_limit>("Temperature Within Limit", {.identifier = "within_limit"}));
     Duration interval;
     interval.set_seconds(1);
     value.streams.emplace_back(Observer<Temperature>::method<&ThermalTestTemplate::sample_temperature>(temperature_stream, interval));

@@ -91,7 +91,12 @@ class ThermalCycleTestTemplate(TestTemplate):
         self.target_celsius = ctx.parameters(ThermalCycleParameters).limit
         log.info("Initialized")
 
-    @step("Ramp to Target", identifier="ramp", policy=OperationPolicy(retries=RetryPolicy(3, timedelta(milliseconds=100))))
+    @step(
+        "Ramp to Target",
+        identifier="ramp",
+        policy=OperationPolicy(retries=RetryPolicy(3, timedelta(milliseconds=100))),
+        replay_safe=True,
+    )
     async def ramp(self, ctx: Context) -> None:
         await ctx.progress(1, 2, label="Ramp to Target")
 

@@ -13,7 +13,8 @@ namespace Dokime.Templates;
 
 internal sealed record Step(string Label, Func<Context, Task> Run, string? Identifier = null,
     OperationPolicy? Policy = null, bool ReplaySafe = false, bool Repeatable = false);
-internal sealed record Criterion(string Label, Func<Context, Task<bool>> Evaluate, string? Identifier = null, OperationPolicy? Policy = null);
+internal sealed record Criterion(string Label, Func<Context, Task<bool>> Evaluate, string? Identifier = null,
+    OperationPolicy? Policy = null, bool ReplaySafe = false);
 
 public interface IRecord
 {
@@ -304,7 +305,7 @@ internal sealed class Template(string identifier, string label)
             await task;
           else if (method.ReturnType != typeof(void))
             throw new ArgumentException("Run Step: Return Task or void");
-        }, step.Identifier, Policy: step.Policy()?.ToWire(), ReplaySafe: step.ReplaySafe, Repeatable: step.Repeatable);
+        }, step.Identifier, Policy: step.Resolve(typeof(T))?.ToWire(), ReplaySafe: step.ReplaySafe, Repeatable: step.Repeatable);
         template.Steps.Add(declaration);
         template.names.Add(declaration, method.Name);
         template.names.Add(method, method.Name);
@@ -318,7 +319,7 @@ internal sealed class Template(string identifier, string label)
           var result = Invoke(method, context.Instance, arguments);
           return result is Task<bool> task ? await task : result is bool passed ? passed
               : throw new ArgumentException("Evaluate Criterion: Return bool or Task<bool>");
-        }, criterion.Identifier, criterion.Policy()?.ToWire());
+        }, criterion.Identifier, criterion.Resolve(typeof(T))?.ToWire(), criterion.ReplaySafe);
         template.Criteria.Add(declaration);
         template.names.Add(declaration, method.Name);
         template.names.Add(method, method.Name);

@@ -124,15 +124,14 @@ fn main() -> Result<()> {
     let revised = revision != "1";
     let measure = Step {
         id: "measure".into(),
-        policy: OperationPolicy {
+        policy: Some(OperationPolicy {
             retries: Some(RetryPolicy {
                 total_attempts: 2,
-                initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
-                maximum: None,
-                deterministic_jitter: false,
+                initial: Duration::from_millis(100),
+                ..Default::default()
             }),
             ..Default::default()
-        },
+        }),
         replay_safe: true,
         ..Step::new("Measure", measure)
     };
