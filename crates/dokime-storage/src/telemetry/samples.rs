@@ -18,7 +18,6 @@
 // Standard Library Imports
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // Third Party Imports
 use arrow_array::{Array, ArrayRef, RecordBatch, StringArray, StructArray, TimestampNanosecondArray, UInt64Array};
@@ -26,8 +25,10 @@ use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use harmos_domain::schema::graph;
 use harmos_operations::execution::grpc::Dynamic;
 use harmos_query::arrow::ArrowBatch;
+use harmos_query::transform::FieldPath;
+use harmos_query::transform::project::{Project, Projection};
 use harmos_storage::writes::DecodedBatch;
-use harmos_storage::{Identifier, RecordInput, SchemaKey, StorageManager, StreamInput};
+use harmos_storage::{Identifier, SchemaKey, StorageCursor, StorageManager, StorageSchema};
 use rusqlite::{OptionalExtension, params};
 
 // Local Imports
@@ -51,7 +52,8 @@ pub(crate) type Targets = HashMap<(String, String), Arc<Target>>;
 /// Where One Execution Stream's Samples Go: Its Registered Schema and That Schema's Payload Layout.
 pub(crate) struct Target {
     key: SchemaKey,
-    schema: Arc<graph::Schema>,
+    /// Where Storage Saved the Schema's Registration.
+    registered: StorageCursor,
     payload: DataType,
 }
 
@@ -109,37 +111,31 @@ impl Store {
         Ok(count == 0)
     }
 
-    /// Admit Rows a Stream Published, Each Its Source Time and Its Payload Under the Stream's Published Schema.
-    ///
-    /// The rows go to storage as they are, so the stream's registered schema must be the published one.
+    /// Admit Rows a Stream Published, Each Its Source Time and Its Payload Under the Stream's Published Schema, as
+    /// Columns in One Append.
     pub async fn append_rows(
-        &self, execution: &str, stream: &str, schema: &graph::Schema, sequence: u64, rows: Vec<(i64, Vec<u8>)>,
+        &self, execution: &str, stream: &str, schema: &graph::Schema, sequence: u64, rows: &[(i64, &[u8])],
     ) -> Result<()> {
-        let Some(count) = (!rows.is_empty()).then_some(rows.len() as u64) else { return Ok(()) };
-        let target = self.target(execution, stream, Some(schema)).await?;
-        if *target.schema != *schema {
-            return Err(Error::Data("publish rows under the stream's frozen row"));
+        if rows.is_empty() {
+            return Ok(());
         }
-        let scope = records::scope(execution)?;
-        let destination = identifier(stream)?;
-        let inputs = rows
-            .into_iter()
-            .enumerate()
-            .map(|(index, (source_ns, payload))| StreamInput {
-                record: RecordInput {
-                    schema: target.key.clone(),
-                    scope: Some(scope.clone()),
-                    item: destination.clone(),
-                    source: None,
-                    source_time: Some(time(source_ns)),
-                    payload,
-                },
-                stream: destination.clone(),
-                sequence: sequence + index as u64,
-            })
-            .collect::<Vec<_>>();
-        let through = self.storage()?.append_samples(inputs).await?;
-        self.admitted(execution, stream, through.sequence, count)
+        let target = self.target(execution, stream).await?;
+        let published = StorageSchema {
+            position: target.registered.clone(),
+            key: target.key.clone(),
+            schema: Arc::new(schema.clone()),
+        };
+        let payload = DataType::Struct(harmos_query::source::payload_fields(schema)?);
+        let project = Project {
+            fields: vec![Projection {
+                field: FieldPath { fields: vec!["payload".into()] },
+                name: "payload".into(),
+            }],
+        };
+        let output = Arc::new(Schema::new(vec![Field::new("payload", payload, false)]));
+        let decoded = harmos_query::source::projected_payloads(&published, rows.iter().map(|(_, row)| *row), &project, output)?;
+        let times = rows.iter().map(|(source_ns, _)| *source_ns).collect::<Vec<_>>();
+        self.append_values(execution, stream, sequence, &times, decoded.column(0)).await
     }
 
     /// Admit Consecutive Samples of One Stream as Columns: Source Times and Values Under the Stream's Row.
@@ -150,7 +146,7 @@ impl Store {
         if times.len() != values.len() {
             return Err(Error::Data("give every sample one source time"));
         }
-        let target = self.target(execution, stream, None).await?;
+        let target = self.target(execution, stream).await?;
         let values = layout::conform(values, &target.payload)?;
         let storage = self.storage()?;
         let scope = records::scope(execution)?;
@@ -228,26 +224,15 @@ impl Store {
     }
 
     /// Follow Storage's Saved Frontier, Counting and Publishing Samples as They Become Readable.
+    ///
+    /// Storage paces its own flushes on wall time, so admitted samples are always saved within one flush interval.
     pub(crate) fn follow_saved(&self, storage: StorageManager) {
         let store = self.clone();
         tokio::spawn(async move {
-            // Storage Paces Its Flushes on the Host's Clock; a Held Clock Must Not Strand Admitted Samples, So Wall Time Bounds the Wait.
-            let bound = store.settings.write_flush_interval.saturating_mul(2);
             let mut cursor = storage.status().saved;
-            loop {
-                match tokio::time::timeout(bound, storage.wait_saved_after(&cursor)).await {
-                    Ok(Ok(saved)) => {
-                        store.saved_through(saved.sequence);
-                        cursor = saved;
-                    }
-                    Ok(Err(_)) => return,
-                    Err(_) => {
-                        let pending = store.admitted.lock().is_ok_and(|admitted| !admitted.is_empty());
-                        if pending && storage.flush().await.is_err() {
-                            return;
-                        }
-                    }
-                }
+            while let Ok(saved) = storage.wait_saved_after(&cursor).await {
+                store.saved_through(saved.sequence);
+                cursor = saved;
             }
         });
     }
@@ -282,8 +267,8 @@ impl Store {
         Ok(())
     }
 
-    /// The Target of an Open Stream: Its Schema Is Registered by Its First Writer, the Published Schema or the Frozen Row's.
-    async fn target(&self, execution: &str, stream: &str, published: Option<&graph::Schema>) -> Result<Arc<Target>> {
+    /// The Target of an Open Stream: Its Frozen Row's Schema, Registered by Its First Writer.
+    async fn target(&self, execution: &str, stream: &str) -> Result<Arc<Target>> {
         let open: Option<bool> = self
             .reader()?
             .prepare_cached("SELECT closed=0 FROM streams WHERE execution=?1 AND stream=?2")?
@@ -299,23 +284,19 @@ impl Store {
         let codec = self.codec(&*self.reader()?, execution, stream)?;
         let schema_key = layout::key(stream, &codec)?;
         let storage = self.storage()?;
-        let schema = match storage.lookup_schema(&schema_key).await {
-            Ok(registered) => registered.schema,
+        let (schema, registered) = match storage.lookup_schema(&schema_key).await {
+            Ok(registered) => (registered.schema, registered.position),
             Err(_) => {
-                let schema = match published {
-                    Some(schema) => schema.clone(),
-                    None => {
-                        Dynamic::schema(&codec.descriptor).map_err(|source| Error::Invalid(format!("Register Stream Row: {source}")))?
-                    }
-                };
+                let schema =
+                    Dynamic::schema(&codec.descriptor).map_err(|source| Error::Invalid(format!("Register Stream Row: {source}")))?;
                 // Batches Validate Against the Saved Schema, So Save Its Registration Now.
                 let registered = storage.write_schema(schema_key.clone(), schema.clone()).await?;
                 storage.flush_until(&registered).await?;
-                Arc::new(schema)
+                (Arc::new(schema), registered)
             }
         };
         let payload = DataType::Struct(harmos_query::source::payload_fields(&schema)?);
-        let target = Arc::new(Target { key: schema_key, schema, payload });
+        let target = Arc::new(Target { key: schema_key, registered, payload });
         self.targets.lock().map_err(|_| Error::Data("restart after the stream target lock failed"))?.insert(key, target.clone());
         Ok(target)
     }
@@ -356,14 +337,6 @@ fn columns(stream: &str, scope: &Identifier, sequence: u64, times: &[i64], value
 
 fn identifier(value: &str) -> Result<Identifier> {
     Identifier::new(value).map_err(|_| Error::Data("name streams with storage identifiers"))
-}
-
-fn time(source_ns: i64) -> SystemTime {
-    if source_ns >= 0 {
-        UNIX_EPOCH + Duration::from_nanos(source_ns as u64)
-    } else {
-        UNIX_EPOCH - Duration::from_nanos(source_ns.unsigned_abs())
-    }
 }
 
 /* === Tests === */
