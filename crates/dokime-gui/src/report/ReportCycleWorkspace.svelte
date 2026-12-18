@@ -81,7 +81,7 @@
       {pane}
     />
   {:else}
-    <CycleEvidenceView live={false} {surface} {pane}>
+    <CycleEvidenceView {surface} {pane}>
       {#snippet lead()}
         <NodeSummary live={false} onRename={null} {progress} status={reportOutcome(source)} subject="Cycle" title={plan.test_cycle.title} />
       {/snippet}

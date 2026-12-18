@@ -21,7 +21,6 @@
   import RecordsSection from "./RecordsSection.svelte";
 
   type Props = {
-    live: boolean;
     surface: DocumentSurface;
     pane: ReturnType<typeof evidencePaneState>;
     onRetry?: (cardId?: string) => void;
@@ -30,7 +29,7 @@
     promptQueue?: Snippet;
   };
 
-  let { live, surface, pane, onRetry, documentView, lead, promptQueue }: Props = $props();
+  let { surface, pane, onRetry, documentView, lead, promptQueue }: Props = $props();
   const cycleRecords = $derived(surface.view.records.filter((record) => !record.scope?.executionId));
 </script>
 
@@ -61,7 +60,7 @@
         {:else}
           <DocumentViewPresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
         {/if}
-        <RecordsSection {live} records={surface.view.records} total={surface.view.recordTotal} failure={surface.view.recordsFailure} />
+        <RecordsSection records={surface.view.records} total={surface.view.recordTotal} failure={surface.view.recordsFailure} />
         {#if !surface.options.live}
           <FrozenConsole records={surface.view.records} />
         {/if}

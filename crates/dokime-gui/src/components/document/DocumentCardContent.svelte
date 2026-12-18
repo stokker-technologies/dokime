@@ -160,5 +160,5 @@
 {:else if card.kind === "health"}
   <DocumentStatus health={props.health} />
 {:else if card.kind === "records"}
-  <RecordTimeline live={!report} records={props.records} total={props.recordTotal} />
+  <RecordTimeline records={props.records} total={props.recordTotal} />
 {/if}

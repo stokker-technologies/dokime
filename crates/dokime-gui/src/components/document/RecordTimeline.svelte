@@ -3,8 +3,8 @@
   import type { HubRecord } from "../../lib/types";
   import { recordMessage, recordTitle } from "../../lib/dashboard";
 
-  /** `total` counts the records the host holds; the timeline shows only the newest of them. */
-  export type RecordTimelineProps = { live?: boolean; records: HubRecord[]; total?: number };
+  /** `total` counts the records the source holds; a live source supplies only the newest of them. */
+  export type RecordTimelineProps = { records: HubRecord[]; total?: number };
 
   function compareRecordTimelineOrder(left: HubRecord, right: HubRecord): number {
     const timestamp = right.timestamp.localeCompare(left.timestamp);
@@ -45,7 +45,7 @@
   import { badgeVariants } from "../ui/badge-variants";
   import Button from "../ui/Button.svelte";
 
-  let { live = true, records, total }: RecordTimelineProps = $props();
+  let { records, total }: RecordTimelineProps = $props();
   const searchText = new Map<string, string[]>();
   let query = $state("");
   let deferredQuery = $state("");
@@ -63,9 +63,6 @@
   );
   const orderedRecords = $derived([...records].sort(compareRecordTimelineOrder));
   const visibleRecords = $derived.by(() => {
-    if (!live) {
-      return orderedRecords;
-    }
     // Only The Asterisk And Question Mark Are Wildcards.
     const pattern = deferredQuery
       .trim()
@@ -148,48 +145,42 @@
 </script>
 
 <div class="grid gap-2">
-  {#if live}
-    <div class="grid items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_--spacing(56)]">
-      <div class="relative">
-        <Search aria-hidden="true" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          aria-label="Search Records"
-          class="h-[var(--bar-control-height)] w-full min-w-0 rounded-lg border border-input bg-transparent py-1 pl-8 pr-3 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
-          data-slot="input"
-          oninput={search}
-          placeholder="Search Records (* Any Text, ? One Character)"
-          value={query}
-        >
-      </div>
-      <Select.Root type="single" bind:value={recordType}>
-        <Select.Trigger
-          aria-label="Record Type"
-          data-slot="select-trigger"
-          class="flex h-[var(--bar-control-height)] w-full items-center justify-between gap-2 rounded-lg border border-input bg-background py-2 pr-2 pl-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-        >
-          {recordType === "all" ? "All Records" : recordType}
-          <ChevronDownIcon class="size-4 text-muted-foreground" />
-        </Select.Trigger>
-        <Select.Portal>
-          <Select.Content class="z-50 min-w-36 rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-border" align="start">
-            <Select.Item value="all" label="All Records" class="rounded-lg px-2 py-1 text-sm data-highlighted:bg-accent"
-              >All Records</Select.Item
-            >
-            {#each recordTypes as value (value)}
-              <Select.Item {value} label={value} class="rounded-lg px-2 py-1 text-sm data-highlighted:bg-accent">{value}</Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Portal>
-      </Select.Root>
+  <div class="grid items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_--spacing(56)]">
+    <div class="relative">
+      <Search aria-hidden="true" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+      <input
+        aria-label="Search Records"
+        class="h-[var(--bar-control-height)] w-full min-w-0 rounded-lg border border-input bg-transparent py-1 pl-8 pr-3 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+        data-slot="input"
+        oninput={search}
+        placeholder="Search Records (* Any Text, ? One Character)"
+        value={query}
+      >
     </div>
-  {/if}
+    <Select.Root type="single" bind:value={recordType}>
+      <Select.Trigger
+        aria-label="Record Type"
+        data-slot="select-trigger"
+        class="flex h-[var(--bar-control-height)] w-full items-center justify-between gap-2 rounded-lg border border-input bg-background py-2 pr-2 pl-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {recordType === "all" ? "All Records" : recordType}
+        <ChevronDownIcon class="size-4 text-muted-foreground" />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Content class="z-50 min-w-36 rounded-lg bg-popover p-1 text-popover-foreground ring-1 ring-border" align="start">
+          <Select.Item value="all" label="All Records" class="rounded-lg px-2 py-1 text-sm data-highlighted:bg-accent"
+            >All Records</Select.Item
+          >
+          {#each recordTypes as value (value)}
+            <Select.Item {value} label={value} class="rounded-lg px-2 py-1 text-sm data-highlighted:bg-accent">{value}</Select.Item>
+          {/each}
+        </Select.Content>
+      </Select.Portal>
+    </Select.Root>
+  </div>
 
   <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 border-b pb-1 text-xs text-muted-foreground">
-    <span class="truncate">
-      {live
-        ? `Showing ${visibleRecords.length} of ${total ?? records.length} records`
-        : `${records.length} ${records.length === 1 ? "record" : "records"}`}
-    </span>
+    <span class="truncate"> Showing {visibleRecords.length} of {total ?? records.length} records </span>
     <span class="justify-self-end">Newest First</span>
   </div>
 
@@ -232,7 +223,7 @@
     </div>
   {:else}
     <p class="py-6 text-center text-sm text-muted-foreground">
-      {live && (query.trim() || recordType !== "all") ? "No records match the current filters." : "No records yet."}
+      {query.trim() || recordType !== "all" ? "No records match the current filters." : "No records yet."}
     </p>
   {/if}
 </div>

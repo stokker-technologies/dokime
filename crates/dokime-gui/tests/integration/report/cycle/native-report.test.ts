@@ -188,7 +188,7 @@ test("Embedded Protobuf Uses the Live Document and Value Decoders", async () => 
   }
 });
 
-test("Execution Reports Keep Records Without a Case Tag", async () => {
+test("Execution Reports Keep and Search Records Without a Case Tag", async () => {
   const capture = await nativeReport();
   capture.records.push(
     create(RecordsListResponseSchema, {
@@ -207,8 +207,14 @@ test("Execution Reports Keep Records Without a Case Tag", async () => {
   assert.equal(source.records.length, 1);
   const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
   onTestFinished(unmount);
-  const records = container.querySelectorAll('[data-testid="record-rows"] [data-window-row]');
-  assert.equal(records.length, 1);
+  const records = () => container.querySelectorAll('[data-testid="record-rows"] [data-window-row]').length;
+  assert.equal(records(), 1);
+  const search = container.querySelector<HTMLInputElement>('input[aria-label="Search Records"]');
+  assert.ok(search, "a report searches its records like the live page");
+  await fireEvent.input(search, { target: { value: "absent" } });
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /No records match the current filters/));
+  await fireEvent.input(search, { target: { value: "captured*" } });
+  await vi.waitFor(() => assert.equal(records(), 1));
 });
 
 test("Captured Plot Bindings Preserve Categories and Sample Instants", async () => {

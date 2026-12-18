@@ -233,7 +233,7 @@
           </ExecutionSectionCard>
         {/if}
 
-        <RecordsSection {live} records={view.records} total={view.recordTotal} failure={view.recordsFailure} />
+        <RecordsSection records={view.records} total={view.recordTotal} failure={view.recordsFailure} />
 
         {#if live || hasTraceability}
           <ExecutionSectionCard empty={hasTraceability ? null : "No traceability recorded."} title="Traceability">

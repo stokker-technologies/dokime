@@ -79,7 +79,7 @@
   <DocumentPagination navigation={query.navigation} />
 {/snippet}
 
-<CycleEvidenceView live {surface} {pane} {onRetry} {lead}>
+<CycleEvidenceView {surface} {pane} {onRetry} {lead}>
   {#snippet promptQueue()}
     <PromptQueue {prompts} answered={answered.data ?? []} session={context.session} />
   {/snippet}

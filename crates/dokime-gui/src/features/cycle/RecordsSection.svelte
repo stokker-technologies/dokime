@@ -6,12 +6,7 @@
   import type { HubRecord } from "../../lib/types";
   import ExecutionSectionCard from "./ExecutionSectionCard.svelte";
 
-  let {
-    live,
-    records,
-    total,
-    failure = null,
-  }: { live: boolean; records: HubRecord[]; total?: number; failure?: NotificationFailure | null } = $props();
+  let { records, total, failure = null }: { records: HubRecord[]; total?: number; failure?: NotificationFailure | null } = $props();
 </script>
 
 <ExecutionSectionCard empty={records.length || failure ? null : "No records yet."} title="Records">
@@ -19,6 +14,6 @@
     <ErrorCard {failure} />
   {/if}
   {#if records.length}
-    <RecordTimeline {live} {records} {total} />
+    <RecordTimeline {records} {total} />
   {/if}
 </ExecutionSectionCard>
