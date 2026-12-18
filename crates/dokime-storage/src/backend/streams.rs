@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 // Third Party Imports
 use arrow_array::RecordBatch;
 use arrow_schema::SchemaRef;
+use rayon::prelude::*;
 use rusqlite::{Connection, OptionalExtension, params};
 
 // Local Imports
@@ -111,10 +112,14 @@ impl Files {
     /// Make Every Appended Batch Durable and Record Each File's New Committed End and Closed Chunks' Preview Pyramids,
     /// Built Meanwhile, in the Open Transaction.
     pub(super) fn sync(&mut self, connection: &Connection) -> Result<()> {
+        // Each File Syncs on Its Own Core; Only Recording the Ends Needs the Connection.
+        let touched = &self.touched;
+        self.open
+            .par_iter_mut()
+            .filter(|(file, _)| touched.contains_key(file))
+            .try_for_each(|(_, writer)| writer.sync().map_err(product))?;
         for file in self.touched.keys() {
-            let writer = self.open.get_mut(file).expect("touched stream files stay open");
-            writer.sync().map_err(product)?;
-            let checkpoint = writer.checkpoint();
+            let checkpoint = self.open[file].checkpoint();
             connection
                 .execute(
                     "UPDATE storage_stream_files SET end=?2,hash=?3 WHERE id=?1",
@@ -225,13 +230,28 @@ impl Files {
 
 /* === Public Functions === */
 
-/// Read and Verify One Chunk's Projected Columns From Its Stream File.
-pub(super) fn read(root: &Path, file: i64, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {
+/// Read and Verify One Chunk's Projected Columns, Its Messages Between `offset` and `end`, From Its Stream File.
+pub(super) fn read(
+    root: &Path, file: i64, (offset, end, hash): (u64, u64, &[u8]), projection: &Projection, maximum: usize,
+) -> Result<RecordBatch> {
     let path = path(root, file);
     let handle = File::open(&path).map_err(|source| Error::backend("Open Stream File", BackendFailure::Corrupt, source))?;
-    // Reading the Buffer Verifies Its Digest Against the Catalog.
-    let buffer = ipc::read_query_buffer(&mut BufReader::new(handle), index, maximum).map_err(product)?;
-    ipc::decode_query_buffer(&buffer, index, projection, maximum).map_err(product)
+    let messages = ipc::read_span(&mut BufReader::new(handle), offset, end, hash, maximum).map_err(product)?;
+    let batches = messages
+        .iter()
+        .map(|(buffer, index)| ipc::decode_query_buffer(buffer, index, projection, maximum).map_err(product))
+        .collect::<Result<Vec<_>>>()?;
+    match batches.as_slice() {
+        [batch] => Ok(batch.clone()),
+        _ => arrow_select::concat::concat_batches(
+            &batches
+                .first()
+                .ok_or_else(|| Error::backend("Read Arrow Chunk", BackendFailure::Corrupt, std::io::Error::other("chunk holds no batch")))?
+                .schema(),
+            &batches,
+        )
+        .map_err(|source| Error::backend("Read Arrow Chunk", BackendFailure::Corrupt, source)),
+    }
 }
 
 /* === Private Functions === */

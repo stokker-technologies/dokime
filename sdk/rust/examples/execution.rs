@@ -124,15 +124,14 @@ fn main() -> Result<()> {
     let revised = revision != "1";
     let measure = Step {
         id: "measure".into(),
-        policy: OperationPolicy {
+        policy: Some(OperationPolicy {
             retries: Some(RetryPolicy {
                 total_attempts: 2,
-                initial: Some(prost_types::Duration { seconds: 0, nanos: 100_000_000 }),
-                maximum: None,
-                deterministic_jitter: false,
+                initial: Duration::from_millis(100),
+                ..Default::default()
             }),
             ..Default::default()
-        },
+        }),
         replay_safe: true,
         ..Step::new("Measure", measure)
     };
@@ -181,7 +180,6 @@ fn main() -> Result<()> {
         ..Template::of::<CaptureTestTemplate>()
     };
     let plugin = Plugin {
-        streams: vec![PluginStream::observer::<ReadingObserver>()],
         suites: vec![Suite {
             id: "execution.execution".into(),
             templates: vec![template],
@@ -239,9 +237,9 @@ async fn measure(ctx: &Context) -> Result<()> {
 }
 
 async fn own_measurements(ctx: &Context) -> Result<bool> {
-    let stats = ctx.statistics_with("reading", "value", "measure", StatisticsReadOptions::default()).await?;
-    let repeated = ctx.statistics_with("reading", "value", "measure", StatisticsReadOptions { at: stats.at.clone() }).await?;
-    let mut latest = ctx.statistics_with("reading", "value", "measure", StatisticsReadOptions::default()).await?;
+    let stats = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions::default()).await?;
+    let repeated = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions { at: stats.at.clone() }).await?;
+    let mut latest = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions::default()).await?;
     let advanced = latest.at.as_ref().zip(stats.at.as_ref()).is_some_and(|(latest, first)| {
         latest.positions.iter().any(|current| {
             first.positions.iter().any(|previous| current.history == previous.history && current.sequence > previous.sequence)

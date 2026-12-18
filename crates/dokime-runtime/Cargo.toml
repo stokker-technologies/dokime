@@ -50,6 +50,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 # Utilities
+base64 = { workspace = true }
 keyring = { workspace = true }
 sha2 = { workspace = true }
 sysinfo = { workspace = true }
@@ -113,7 +114,6 @@ plugin-fabric-standin = { path = "../../plugins/sidecars/fabric/standin" }
 sha2 = { workspace = true }
 
 # Serialization
-base64 = { workspace = true }
 zip = { workspace = true }
 
 # Configuration

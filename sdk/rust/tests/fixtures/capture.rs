@@ -120,7 +120,12 @@ fn main() -> Result<()> {
             vec![Step::new("Start", mirror), Step::new("Rewrite", rewrite), Step::new("Stop", stop)],
             vec![],
         ),
-        template("watch", "Watch the Device Log", vec![Step::new("Watch", watch)], vec![TemplateStream::observer::<DeviceLogObserver>()]),
+        template(
+            "watch",
+            "Watch the Device Log",
+            vec![Step::new("Watch", watch)],
+            vec![TemplateStream::text_observer::<DeviceLogObserver>()],
+        ),
         template("ssh", "Copy Over SSH", vec![Step::new("Copy", ssh)], vec![]),
     ];
     let interval = SettingDeclaration {
@@ -140,7 +145,6 @@ fn main() -> Result<()> {
     Plugin {
         id: "capture".into(),
         settings: vec![interval],
-        streams: vec![PluginStream::text_observer::<DeviceLogObserver>()],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")
     }
@@ -208,7 +212,7 @@ async fn stop(ctx: &Context) -> Result<()> {
 async fn watch(ctx: &Context) -> Result<()> {
     // The Observer's Follow Starts at the Log's End on Its First Sample, So the Device Writes Only After One.
     let pause = Duration::from_millis(20);
-    while ctx.statistics(DeviceLogObserver::identifier(), "", "").await?.is_none_or(|statistics| statistics.count == 0) {
+    while ctx.statistics(DeviceLogObserver::identifier(), "").read().await?.is_none_or(|statistics| statistics.count == 0) {
         ctx.sleep(pause).await?;
     }
     append(&Path::new(&ctx.parameters::<Device>()?.root).join("device.log"), b"ERROR 42\nINFO ready\n")?;

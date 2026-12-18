@@ -323,9 +323,9 @@ impl Harness {
                     break;
                 };
                 let name = frozen.metadata.as_ref().map(|metadata| metadata.identifier.clone()).unwrap_or_default();
-                let attempts =
-                    step.policy.retries.as_ref().map_or(1, |retries| u32::try_from(retries.total_attempts.max(1)).unwrap_or(u32::MAX));
-                let delay = step.policy.retries.as_ref().and_then(|retries| retries.initial).map_or(0, duration_ns);
+                let retries = step.policy.as_ref().and_then(|policy| policy.retries.as_ref());
+                let attempts = retries.map_or(1, |retries| retries.total_attempts.max(1));
+                let delay = retries.map_or(0, |retries| i64::try_from(retries.initial.as_nanos()).unwrap_or(i64::MAX));
                 let mut attempt = 1;
                 let result = loop {
                     match step.handler.execute(&host.context(&name, attempt)).await {

@@ -70,10 +70,16 @@ pub async fn handle(context: &Context, request: ReportsCreateRequest) -> Result<
         // A Sealed Subject's Default Report Is Frozen Once; Download Delivers That File.
         if request.document_id.is_empty() {
             let store = context.host.store();
+            if let Some(Kind::Cycle(cycle)) = request.subject.as_ref().and_then(|subject| subject.kind.as_ref())
+                && crate::host::cycles::stored::get(context, cycle).await?.is_some_and(|cycle| cycle.sealed)
+            {
+                let caller = request.request_id.clone();
+                let request = ReportsCreateRequest { request_id: sealed(cycle), ..request };
+                let mut response = prepare(context, request).await?;
+                response.receipt = Some(crate::host::views::receipt(context, &caller)?);
+                return Ok(response);
+            }
             let frozen = match request.subject.as_ref().and_then(|subject| subject.kind.as_ref()) {
-                Some(Kind::Cycle(cycle)) if crate::host::cycles::stored::get(context, cycle).await?.is_some_and(|cycle| cycle.sealed) => {
-                    Some((String::new(), None))
-                }
                 Some(Kind::Execution(execution)) => match store.cut(execution)? {
                     cut if cut.state == ExecutionState::Sealed => {
                         Some((freeze(context, execution).await?.0, Some(sealed_cut(context, execution, cut.frontier))))
@@ -92,9 +98,14 @@ pub async fn handle(context: &Context, request: ReportsCreateRequest) -> Result<
                 });
             }
         }
-        prepare(context, request, None).await
+        prepare(context, request).await
     })
     .await
+}
+
+/// The Request Identity of a Sealed Cycle's Report: Prepared Once, Then Every Download and the Evidence Archive Reuse It.
+pub(crate) fn sealed(cycle: &str) -> String {
+    format!("sealed-cycle/{cycle}")
 }
 
 /// The Sealed Execution's Frozen Report Identity and File, Materialized Once by Its Seal or First Reader.
@@ -109,7 +120,7 @@ pub async fn freeze(context: &Context, execution: &str) -> Result<(String, FileR
 }
 
 pub(crate) fn prepare(
-    context: &Context, request: ReportsCreateRequest, scope: Option<Identifier>,
+    context: &Context, request: ReportsCreateRequest,
 ) -> Pin<Box<dyn Future<Output = Result<ReportsCreateResponse>> + Send + '_>> {
     Box::pin(async move {
         let started = Instant::now();
@@ -132,10 +143,7 @@ pub(crate) fn prepare(
             }
         }
         let (mut prepared, rendered) = render(context, &request).await?;
-        let scope = match scope {
-            Some(scope) => scope,
-            None => rendered_scope(&rendered)?,
-        };
+        let scope = rendered_scope(&rendered)?;
         let phase = Instant::now();
         let reference = upload(context, &rendered, scope.clone()).await?;
         let response = prepared.response.as_mut().unwrap();

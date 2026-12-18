@@ -323,23 +323,35 @@ pub fn status(error: Error) -> Status {
     }
     let code = match &error {
         Error::Unimplemented(_) => Code::Unimplemented,
-        Error::Permission(_) | Error::Storage(dokime_storage::Error::Permission(_)) => Code::PermissionDenied,
+        Error::Permission(_) => Code::PermissionDenied,
         Error::Deadline(_) => Code::DeadlineExceeded,
-        Error::NotFound(_) | Error::Storage(dokime_storage::Error::NotFound(_)) => Code::NotFound,
+        Error::NotFound(_) => Code::NotFound,
         Error::Precondition(_) | Error::Stale(_) => Code::FailedPrecondition,
         Error::Bound(_) => Code::ResourceExhausted,
-        Error::Conflict(_) | Error::Storage(dokime_storage::Error::Conflict(_)) => Code::Aborted,
+        Error::Conflict(_) => Code::Aborted,
         Error::Unavailable(_) => Code::Unavailable,
         Error::Native { source, .. } if crate::native::transient(source) => Code::Unavailable,
         Error::Native { .. } => Code::Internal,
         Error::Cancelled(_) => Code::Cancelled,
-        Error::Storage(dokime_storage::Error::AlreadyExists(_)) => Code::AlreadyExists,
-        Error::Storage(_) => Code::FailedPrecondition,
-        _ => Code::InvalidArgument,
+        Error::Storage(error) => storage_code(error),
+        Error::Decode(_) | Error::Invalid(_) | Error::Caller(_) => Code::InvalidArgument,
     };
     let mut status = Status::new(code, error.to_string());
     status.set_source(Arc::new(error));
     status
+}
+/// The Code a Watch's Failure Carries When the Host Ends It at Its Deadline and Asks the Client to Reopen It.
+pub const REOPEN: &str = "watch_reopen";
+
+/// End a Watch at Its Deadline: the Routine End of a Long Stream, Which the Client Reopens Without Reporting a Failure.
+pub(crate) fn reopen(action: &str) -> Status {
+    let failure = model::Failure {
+        classification: model::Classification::TimedOut as i32,
+        code: REOPEN.into(),
+        message: format!("{action}: Reopen After Its Deadline"),
+        ..Default::default()
+    };
+    Status::with_details(Code::DeadlineExceeded, failure.message.clone(), failure.encode_to_vec().into())
 }
 pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T> {
     if reply.encoded_len() > context.settings.message_bytes {
@@ -349,6 +361,32 @@ pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T
 }
 
 /* === Private Functions === */
+
+/// A Request the Caller Can Correct Keeps a Caller Code; a Store That Fails Under a Valid Request Is the Host's Fault, Logged as an Error.
+fn storage_code(error: &dokime_storage::Error) -> Code {
+    use dokime_storage::Error;
+    match error {
+        Error::NotFound(_) => Code::NotFound,
+        Error::Permission(_) => Code::PermissionDenied,
+        Error::Conflict(_) => Code::Aborted,
+        Error::AlreadyExists(_) => Code::AlreadyExists,
+        Error::Invalid(_) => Code::InvalidArgument,
+        Error::Budget { .. } => Code::ResourceExhausted,
+        Error::Data(_) | Error::Incompatible(_) | Error::Settings { .. } => Code::FailedPrecondition,
+        Error::Corrupt(_) => Code::DataLoss,
+        error if error.transient() => Code::Unavailable,
+        Error::Worker(_)
+        | Error::Database(_)
+        | Error::Io(_)
+        | Error::Decode(_)
+        | Error::Arrow(_)
+        | Error::Query(_)
+        | Error::Engine(_)
+        | Error::Json(_)
+        | Error::Preview(_)
+        | Error::Zip(_) => Code::Internal,
+    }
+}
 
 /* === Tests === */
 
@@ -374,6 +412,20 @@ mod tests {
         let unavailable =
             harmos_runtime::operations::ServingError::Native(Arc::new(status(backend(harmos_runtime::BackendFailure::Transient))));
         assert_eq!(crate::native::classify(&unavailable), harmos_runtime::operations::FailureKind::Transient);
+    }
+
+    #[test]
+    fn a_watch_deadline_asks_for_a_reopen_by_code() {
+        let status = reopen("Watch Cases");
+        assert_eq!(status.code(), Code::DeadlineExceeded);
+        assert_eq!(model::Failure::decode(status.details()).unwrap().code, REOPEN);
+    }
+
+    #[test]
+    fn a_failing_store_is_a_host_fault() {
+        let io = Error::Storage(dokime_storage::Error::Io(std::io::Error::other("disk full")));
+        assert_eq!(status(io).code(), Code::Internal);
+        assert_eq!(status(Error::Storage(dokime_storage::Error::NotFound("Execution".into()))).code(), Code::NotFound);
     }
 
     #[tokio::test]

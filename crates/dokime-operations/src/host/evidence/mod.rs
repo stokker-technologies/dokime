@@ -33,7 +33,6 @@ use std::num::NonZeroUsize;
 // Local Imports
 use crate::host::{Context, execution_state};
 use crate::{Error, Result};
-use dokime_protocol::host::CyclePhase;
 use dokime_storage::ExecutionState;
 
 /* === Constants === */
@@ -70,8 +69,8 @@ pub(crate) async fn require_open(context: &Context, cycle: Option<&str>, executi
     };
     let store = context.host.store();
     if let Some(summary) = crate::host::cycles::stored::get(context, &cycle).await? {
-        if summary.sealed || summary.phase == CyclePhase::Sealing as i32 {
-            return Err(Error::Invalid(format!("{action}: Cycle {cycle} Is Sealed or Sealing; Create a New Cycle for New Evidence")));
+        if summary.sealed {
+            return Err(Error::Invalid(format!("{action}: Cycle {cycle} Is Sealed; Create a New Cycle for New Evidence")));
         }
         return Ok(());
     }

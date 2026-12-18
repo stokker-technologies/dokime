@@ -25,13 +25,14 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 
 // Third Party Imports
 use ::harmos::{OperationInput, plugin};
+use harmos_protocol::model;
 use prost_types::Timestamp;
 
 // Local Imports
 use crate::context::{self, Executions};
 use crate::plugin::HostRoot;
 use crate::templates::Environment;
-use crate::{Message, OperationPolicy, Payload, Record, Result, RetryPolicy};
+use crate::{Message, Payload, Record, Result};
 
 /* === Constants === */
 
@@ -40,6 +41,29 @@ use crate::{Message, OperationPolicy, Payload, Record, Result, RetryPolicy};
 /* === Type Aliases === */
 
 /* === Structs === */
+
+/// How the host bounds and retries an operation; unset fields keep the callee's declared values on a call.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OperationPolicy {
+    /// Bound on the whole invocation, retries included.
+    pub timeout: Option<Duration>,
+    /// Bound on one attempt.
+    pub attempt_timeout: Option<Duration>,
+    /// Grace after a cancel before the host abandons the attempt.
+    pub cancellation_timeout: Option<Duration>,
+    /// Absent means one attempt; retries take effect only on a replay-safe operation.
+    pub retries: Option<RetryPolicy>,
+}
+
+/// Attempts and host-clock backoff between them; a `maximum` selects exponential backoff.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RetryPolicy {
+    /// Includes the first attempt.
+    pub total_attempts: u32,
+    pub initial: Duration,
+    pub maximum: Option<Duration>,
+    pub deterministic_jitter: bool,
+}
 
 // An Operation Cannot Manufacture an Execution Context.
 pub struct Context {
@@ -51,6 +75,32 @@ pub struct Context {
 /* === Traits === */
 
 /* === Implementations === */
+
+impl OperationPolicy {
+    /// One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
+    pub fn no_retry() -> Self {
+        Self {
+            retries: Some(RetryPolicy { total_attempts: 1, ..Default::default() }),
+            ..Default::default()
+        }
+    }
+}
+
+impl From<OperationPolicy> for model::OperationPolicy {
+    fn from(policy: OperationPolicy) -> Self {
+        Self {
+            timeout: policy.timeout.map(duration),
+            attempt_timeout: policy.attempt_timeout.map(duration),
+            cancellation_timeout: policy.cancellation_timeout.map(duration),
+            retries: policy.retries.map(|retries| model::RetryPolicy {
+                total_attempts: u64::from(retries.total_attempts),
+                initial: (retries.total_attempts > 1).then(|| duration(retries.initial)),
+                maximum: retries.maximum.map(duration),
+                deterministic_jitter: retries.deterministic_jitter,
+            }),
+        }
+    }
+}
 
 impl Context {
     /// Bind a Library Collection Invocation to the Same Author State as the Plugin.
@@ -87,7 +137,7 @@ impl Context {
     pub fn attempt(&self) -> u32 {
         self.inner.attempt()
     }
-    /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)`, Such as [`no_retry`], First.
+    /// Invoke an Operation; Await It Directly or Set a Per-Call `.policy(...)`, Such as [`OperationPolicy::no_retry`], First.
     pub fn operation<Q: OperationInput>(&self, request: Q) -> OperationCall<'_, Q> {
         self.inner.operation(request)
     }
@@ -131,14 +181,10 @@ impl Context {
 
 /* === Public Functions === */
 
-/// One Attempt and No Backoff; the Callee's Declared Timeouts Still Apply.
-pub fn no_retry() -> OperationPolicy {
-    OperationPolicy {
-        retries: Some(RetryPolicy { total_attempts: 1, ..Default::default() }),
-        ..Default::default()
-    }
-}
-
 /* === Private Functions === */
+
+fn duration(value: Duration) -> prost_types::Duration {
+    prost_types::Duration::try_from(value).unwrap_or(prost_types::Duration { seconds: i64::MAX, nanos: 999_999_999 })
+}
 
 /* === Tests === */

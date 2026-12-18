@@ -29,7 +29,7 @@ import { type SidebarCycleSource, sidebarCycles } from "@/shell/sidebar-cycles";
 
 const OLD = row("old", "Active", "2026-01-01T00:00:00.000Z");
 const NEW = row("new", "Active", "2026-03-01T00:00:00.000Z");
-const SEALING = row("sealing", "Sealing", "2026-02-01T00:00:00.000Z");
+const MIDDLE = row("middle", "Active", "2026-02-01T00:00:00.000Z");
 const SEALED = row("sealed", "Sealed", "2026-04-01T00:00:00.000Z");
 
 /* === Types === */
@@ -39,9 +39,9 @@ const SEALED = row("sealed", "Sealed", "2026-04-01T00:00:00.000Z");
 /* === Public Functions === */
 
 test("lists unsealed cycles newest first on any route", () => {
-  expect(sidebarCycles([OLD, SEALED, NEW, SEALING], null).map((cycle) => [cycle.cycleId, cycle.current])).toEqual([
+  expect(sidebarCycles([OLD, SEALED, NEW, MIDDLE], null).map((cycle) => [cycle.cycleId, cycle.current])).toEqual([
     ["new", false],
-    ["sealing", false],
+    ["middle", false],
     ["old", false],
   ]);
 });

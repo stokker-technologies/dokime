@@ -273,16 +273,11 @@ impl<W: Write> Write for Hashed<W> {
 }
 
 impl Encoded {
-    /// The Message Bytes and Their Index When They Are Kept Apart From Any File, Starting at Offset Zero.
-    pub(crate) fn inline(self) -> (BatchIndex, Vec<u8>) {
-        let index = BatchIndex {
-            offset: 0,
-            metadata_bytes: self.metadata_bytes,
-            body_bytes: self.body_bytes,
-            rows: self.rows,
-            sha256: self.sha256,
-        };
-        (index, self.bytes)
+    /// A Chunk's Running SHA-256 State Extended by This Message's Bytes; a Chunk Starts From None.
+    pub(crate) fn extend_hash(&self, state: Option<&[u8]>) -> Result<Vec<u8>> {
+        let mut hash = state.map(hash_state).transpose()?.unwrap_or_default();
+        hash.update(&self.bytes);
+        Ok(hash.serialize().to_vec())
     }
 }
 
@@ -321,22 +316,61 @@ pub(crate) fn read_batch(path: &Path, schema: SchemaRef, index: &BatchIndex) -> 
     Ok(batch)
 }
 
-pub(crate) fn read_query_buffer(file: &mut BufReader<File>, index: &BatchIndex, maximum: usize) -> Result<Buffer> {
-    let length = index.body_bytes.saturating_add(u64::from(index.metadata_bytes));
-    if length > maximum as u64 {
-        return Err(Error::Data("query batch exceeds working budget"));
-    }
-    read_buffer(file, index)
-}
-
 pub(crate) fn decode_query_buffer(buffer: &Buffer, index: &BatchIndex, projection: &Projection, maximum: usize) -> Result<RecordBatch> {
     projection.check_budget(buffer, index, maximum)?;
     projection.decode(buffer, index)
 }
 
+/// Read a Chunk's Consecutive Messages Between `offset` and `end`, Verified Against Its Running SHA-256 State, and Index
+/// Each Message Within Its Own Buffer.
+pub(crate) fn read_span(
+    file: &mut BufReader<File>, offset: u64, end: u64, hash: &[u8], maximum: usize,
+) -> Result<Vec<(Buffer, BatchIndex)>> {
+    let length = end.checked_sub(offset).ok_or(Error::Corrupt("IPC chunk span is reversed"))?;
+    if length > maximum as u64 {
+        return Err(Error::Data("query batch exceeds working budget"));
+    }
+    let length = usize::try_from(length).map_err(|_| Error::Corrupt("IPC chunk exceeds address space"))?;
+    let position = file.stream_position()?;
+    file.seek_relative(offset as i64 - position as i64)?;
+    let mut bytes = vec![0; length];
+    file.read_exact(&mut bytes)?;
+    if Sha256::digest(&bytes).as_slice() != hash_state(hash)?.finalize().as_slice() {
+        return Err(Error::Corrupt("IPC chunk digest differs from catalog"));
+    }
+    let buffer = Buffer::from_vec(bytes);
+    let mut messages = Vec::new();
+    let mut start = 0;
+    while start < buffer.len() {
+        let corrupt = || Error::Corrupt("IPC chunk message framing is invalid");
+        let prefix = buffer.get(start..start + 8).ok_or_else(corrupt)?;
+        if prefix[..4] != [255; 4] {
+            return Err(corrupt());
+        }
+        let metadata = 8 + u32::from_le_bytes(prefix[4..8].try_into().unwrap()) as usize;
+        let header = buffer.get(start + 8..start + metadata).ok_or_else(corrupt)?;
+        let message = arrow_ipc::root_as_message(header).map_err(|_| corrupt())?;
+        let rows = message.header_as_record_batch().ok_or_else(corrupt)?.length();
+        let body = usize::try_from(message.bodyLength()).map_err(|_| corrupt())?;
+        let next =
+            start.checked_add(metadata).and_then(|end| end.checked_add(body)).filter(|end| *end <= buffer.len()).ok_or_else(corrupt)?;
+        let index = BatchIndex {
+            offset: offset + start as u64,
+            metadata_bytes: metadata as u32,
+            body_bytes: body as u64,
+            rows: u64::try_from(rows).map_err(|_| corrupt())?,
+            sha256: [0; 32],
+        };
+        messages.push((buffer.slice_with_length(start, next - start), index));
+        start = next;
+    }
+    Ok(messages)
+}
+
 /* === Private Functions === */
 
-/// Read One Chunk; Adjacent Chunks Share the Reader's Buffered Reads.
+/// Read One Batch; Adjacent Batches Share the Reader's Buffered Reads.
+#[cfg(test)]
 fn read_buffer(file: &mut BufReader<File>, index: &BatchIndex) -> Result<Buffer> {
     let position = file.stream_position()?;
     file.seek_relative(index.offset as i64 - position as i64)?;

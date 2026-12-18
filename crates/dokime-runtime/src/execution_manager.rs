@@ -127,7 +127,6 @@ impl ExecutionManager {
     /// Closes What a Previous Host Run Left Open: First Its Growing Artifacts and Imports, Then the Plugin Runs It Interrupted.
     pub(crate) async fn recover(&self) -> Result<()> {
         if let Some(context) = self.inner.context.get().and_then(Weak::upgrade) {
-            cycles::stored::recover(&context).await?;
             content::growing::recover(&context).await?;
             executions::import::discard_interrupted(&context).await?;
         }

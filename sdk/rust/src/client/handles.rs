@@ -41,13 +41,12 @@ use super::mutations::{
     ExecutionStopOptions, NoteCreateOptions,
 };
 use super::{
-    CaseSummary, CycleFilter, CycleOrder, CyclePhase, CycleSelection, CycleSummary, EvidenceSubject, ExecutionBinding, ExecutionDetail,
-    ExecutionMode, ExecutionOutcome, ProgressWatchResponse, RegisteredSelection, ResultStatus, SelectionPlan, evidence_subject,
-    execution_outcome,
+    CaseSummary, CycleFilter, CycleOrder, CycleSelection, CycleSummary, EvidenceSubject, ExecutionBinding, ExecutionDetail, ExecutionMode,
+    ExecutionOutcome, ProgressWatchResponse, RegisteredSelection, ResultStatus, SelectionPlan, evidence_subject, execution_outcome,
 };
 use super::{
     CasesCreateOptions, CasesGetOptions, CasesParametersOptions, ContentArtifactsCreateOptions, CyclesCreateOptions, CyclesGetOptions,
-    CyclesSealOptions, CyclesWatchOptions, EvidenceArchiveOptions, EvidenceNotesCreateOptions, ExecutionsCreateOptions,
+    CyclesSealOptions, EvidenceArchiveOptions, EvidenceNotesCreateOptions, ExecutionsCreateOptions,
     ExecutionsGetOptions, ExecutionsProgressWatchOptions, ExecutionsSealOptions, ExecutionsStartOptions, ExecutionsStopOptions,
     FilesGetOptions, FilesReadOptions,
 };
@@ -120,7 +119,8 @@ pub struct Executions {
 #[derive(Default)]
 pub struct CyclesQuery {
     pub label: String,
-    pub phases: Vec<CyclePhase>,
+    /// Only Sealed (`Some(true)`) or Only Unsealed (`Some(false)`) Cycles; All When `None`.
+    pub sealed: Option<bool>,
     pub page_size: u32,
 }
 
@@ -147,7 +147,7 @@ pub struct Cycle {
     client: Client,
     identifier: String,
     label: String,
-    phase: CyclePhase,
+    sealed: bool,
 }
 
 #[derive(Clone)]
@@ -698,7 +698,7 @@ impl Cycles {
                 .cycles
                 .list_with(
                     CycleSelection {
-                        phases: query.phases.iter().map(|phase| *phase as i32).collect(),
+                        sealed: query.sealed,
                         ..Default::default()
                     },
                     CycleFilter {
@@ -753,7 +753,7 @@ impl Cycle {
             client,
             identifier: summary.cycle_id,
             label: summary.metadata.map(|metadata| metadata.label).unwrap_or_default(),
-            phase: CyclePhase::try_from(summary.phase).map_err(|_| invalid("Read Cycle", "Return a Known Phase"))?,
+            sealed: summary.sealed,
         })
     }
     pub fn identifier(&self) -> &str {
@@ -762,13 +762,13 @@ impl Cycle {
     pub fn label(&self) -> &str {
         &self.label
     }
-    pub fn phase(&self) -> CyclePhase {
-        self.phase
+    pub fn sealed(&self) -> bool {
+        self.sealed
     }
     pub async fn refresh(&mut self) -> Result<()> {
         let value = self.client.cycles().get(self.identifier()).await?;
         self.label = value.label;
-        self.phase = value.phase;
+        self.sealed = value.sealed;
         Ok(())
     }
     pub async fn execution(&self, case: &Case) -> Result<Execution> {
@@ -824,54 +824,10 @@ impl Cycle {
             Ok(self.client.resources.cycles.seal_with(&self.identifier, options).await?)
         })
         .await?;
-        if !reply.seal.is_empty() {
-            return Ok(());
+        if reply.seal.is_empty() {
+            return Err(invalid("Seal Cycle", "Return the Sealed Cycle"));
         }
-        let mut reconnect = Reconnect::new("cycles.seal", self.client.reconnect_timeout);
-        loop {
-            let selection = CycleSelection {
-                cycle_ids: vec![self.identifier.clone()],
-                ..Default::default()
-            };
-            let options = CyclesWatchOptions {
-                context: self.client.context.clone(),
-                ..Default::default()
-            };
-            let mut watch =
-                match self.client.resources.cycles.watch_with(selection, CycleFilter::default(), CycleOrder::default(), options).await {
-                    Ok(watch) => watch,
-                    Err(status) => {
-                        reconnect.reopen(status).await?;
-                        continue;
-                    }
-                };
-            loop {
-                let frame = match watch.next().await {
-                    Ok(Some(frame)) => frame,
-                    Ok(None) => return Err(invalid("Seal Cycle", "Reconnect After Observation Ended Before Seal Settlement")),
-                    Err(status) => {
-                        reconnect.reopen(status).await?;
-                        break;
-                    }
-                };
-                reconnect.received();
-                if let Some(failure) = frame.resync_required {
-                    return Err(failure.into());
-                }
-                for cycle in frame.cycles.into_iter().filter(|cycle| cycle.cycle_id == self.identifier) {
-                    match CyclePhase::try_from(cycle.phase) {
-                        Ok(CyclePhase::Sealed) => return Ok(()),
-                        Ok(CyclePhase::SealFailed) => {
-                            return Err(invalid(
-                                "Seal Cycle",
-                                &format!("Resolve Its Seal Failure and Retry: {}", cycle.seal_failure.unwrap_or_default()),
-                            ));
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
+        Ok(())
     }
     pub async fn report(&self) -> Result<Vec<u8>> {
         self.client.ensure_open()?;
@@ -998,7 +954,7 @@ impl Execution {
             client: client.clone(),
             identifier: detail.cycle_id.clone(),
             label: String::new(),
-            phase: CyclePhase::Unspecified,
+            sealed: false,
         };
         let case = Case {
             client: client.clone(),

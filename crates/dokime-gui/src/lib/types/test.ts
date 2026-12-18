@@ -225,14 +225,12 @@ export type TestCycle = {
   archived?: boolean;
   /** The cycle report is sealed, so its label no longer changes. */
   sealed?: boolean;
-  /** Why the last seal failed, while the phase is `seal_failed`. */
-  seal_failure?: string | null;
   /** The cycle this one reruns, when Rerun Cycle created it. */
   rerun_of?: string | null;
 };
 
-/** The cycle container's phase: Active admits work; the others have closed admission. */
-export type CyclePhase = "active" | "sealing" | "seal_failed" | "sealed";
+/** The cycle container's phase: Active admits work; Sealed has closed admission. */
+export type CyclePhase = "active" | "sealed";
 
 /**
  * Which case mutations the runtime would admit right now.

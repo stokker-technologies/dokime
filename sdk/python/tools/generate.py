@@ -215,7 +215,7 @@ def main(*, check: bool = False) -> None:
             if not target.is_file() or target.read_bytes() != rendered.read_bytes()
         ]
         if check and drift:
-            raise ValueError("Check Python Surface: Regenerate With mise run generate -- --protocol --language python: " + ", ".join(drift))
+            raise ValueError("Check Python Surface: Regenerate With mise run generate -- --language python: " + ", ".join(drift))
         if not check:
             for rendered, target in targets.items():
                 shutil.copyfile(rendered, target)

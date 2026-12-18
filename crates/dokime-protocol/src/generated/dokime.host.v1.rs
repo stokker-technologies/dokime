@@ -610,8 +610,8 @@ pub struct CycleOrder {
 pub struct CycleSelection {
     #[prost(string, repeated, tag = "1")]
     pub cycle_ids: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(enumeration = "CyclePhase", repeated, tag = "2")]
-    pub phases: ::prost::alloc::vec::Vec<i32>,
+    #[prost(bool, optional, tag = "2")]
+    pub sealed: ::core::option::Option<bool>,
     #[prost(message, optional, tag = "3")]
     pub created_at: ::core::option::Option<super::super::model::v1::Window>,
     #[prost(enumeration = "ArchiveScope", optional, tag = "4")]
@@ -648,8 +648,6 @@ pub struct CycleSummary {
     pub cycle_id: ::prost::alloc::string::String,
     #[prost(message, optional, tag = "2")]
     pub metadata: ::core::option::Option<super::super::model::v1::Metadata>,
-    #[prost(enumeration = "CyclePhase", tag = "3")]
-    pub phase: i32,
     #[prost(enumeration = "CycleStatus", tag = "4")]
     pub status: i32,
     #[prost(uint64, tag = "5")]
@@ -676,14 +674,8 @@ pub struct CycleSummary {
     pub running_count: u64,
     #[prost(uint64, tag = "16")]
     pub queued_count: u64,
-    #[prost(string, optional, tag = "17")]
-    pub seal_failure: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(string, optional, tag = "18")]
     pub rerun_of: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(message, optional, tag = "19")]
-    pub report_file: ::core::option::Option<::harmos_protocol::model::FileReference>,
-    #[prost(message, optional, tag = "20")]
-    pub evidence_file: ::core::option::Option<::harmos_protocol::model::FileReference>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -765,42 +757,6 @@ impl ArchiveScope {
             "ARCHIVE_SCOPE_UNARCHIVED" => Some(Self::Unarchived),
             "ARCHIVE_SCOPE_ARCHIVED" => Some(Self::Archived),
             "ARCHIVE_SCOPE_ALL" => Some(Self::All),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum CyclePhase {
-    Unspecified = 0,
-    Active = 1,
-    Sealing = 2,
-    Sealed = 3,
-    SealFailed = 4,
-}
-impl CyclePhase {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "CYCLE_PHASE_UNSPECIFIED",
-            Self::Active => "CYCLE_PHASE_ACTIVE",
-            Self::Sealing => "CYCLE_PHASE_SEALING",
-            Self::Sealed => "CYCLE_PHASE_SEALED",
-            Self::SealFailed => "CYCLE_PHASE_SEAL_FAILED",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "CYCLE_PHASE_UNSPECIFIED" => Some(Self::Unspecified),
-            "CYCLE_PHASE_ACTIVE" => Some(Self::Active),
-            "CYCLE_PHASE_SEALING" => Some(Self::Sealing),
-            "CYCLE_PHASE_SEALED" => Some(Self::Sealed),
-            "CYCLE_PHASE_SEAL_FAILED" => Some(Self::SealFailed),
             _ => None,
         }
     }

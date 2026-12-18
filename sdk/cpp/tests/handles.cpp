@@ -117,7 +117,6 @@ public:
     auto *value = response->mutable_cycle();
     value->set_cycle_id("cycle");
     *value->mutable_metadata() = request->metadata();
-    value->set_phase(dokime::host::v1::CYCLE_PHASE_ACTIVE);
     return Status::OK;
   }
   Status List(ServerContext *, const dokime::host::v1::CyclesListRequest *request,
@@ -130,8 +129,11 @@ public:
     response->set_next_page_token(first || repeat ? "next" : "");
     return Status::OK;
   }
-  Status Seal(ServerContext *, const dokime::host::v1::CyclesSealRequest *, dokime::host::v1::CyclesSealResponse *response) override {
+  Status Seal(ServerContext *, const dokime::host::v1::CyclesSealRequest *request,
+              dokime::host::v1::CyclesSealResponse *response) override {
     response->set_seal("retained-seal");
+    response->mutable_cycle()->set_cycle_id(request->name());
+    response->mutable_cycle()->set_sealed(true);
     return Status::OK;
   }
 };
@@ -453,7 +455,7 @@ TEST_CASE("Bound Handles Compose Materialization, Lazy Run and Seal") {
   execution.stop();
   REQUIRE(host.executions.stops == 1);
   cycle.seal();
-  REQUIRE(cycle.phase() == "Sealed");
+  REQUIRE(cycle.sealed());
   client.close();
   client.close();
   REQUIRE_THROWS_AS(execution.refresh(), OperationError);

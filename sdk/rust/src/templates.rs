@@ -15,7 +15,7 @@
 
 pub use crate::capture::{Capture, Interval};
 pub use crate::client::queries::{RecordRow, SampleRow};
-pub use crate::context::{Context, RecordsQuery};
+pub use crate::context::{Context, RecordsQuery, StatisticsQuery};
 pub use crate::follow::{BinaryObserver, Bytes, Line, LogMatch, TextObserver};
 pub use crate::operation::Handler;
 pub use crate::prompt::{Prompt, Question};

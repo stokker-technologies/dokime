@@ -22,8 +22,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
-from os import PathLike
+from os import PathLike, replace
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import FrameType
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid4, uuid5
@@ -43,18 +44,13 @@ from harmos.plugin import Endpoint
 # Local Imports
 import dokime_sdk._generated.client
 
-from ._archive import verify_archive
 from ._authoring import _Template
 from ._evidence import RecordsQuery, SamplesQuery
 from ._generated.host import HostRoot
 from ._generated.proto.host.v1.cases_pb2 import RegisteredSelection, SelectionPlan
 from ._generated.proto.host.v1.cycles_pb2 import (
-    ARCHIVE_SCOPE_ALL,
-    CYCLE_PHASE_SEAL_FAILED,
-    CYCLE_PHASE_SEALED,
     CycleFilter,
     CycleOrder,
-    CyclePhase,
     CycleSelection,
     CycleSummary,
 )
@@ -718,8 +714,8 @@ class Cycle:
         return self._summary.metadata.label
 
     @property
-    def phase(self) -> str:
-        return CyclePhase.Name(self._summary.phase).removeprefix("CYCLE_PHASE_").replace("_", " ").title()
+    def sealed(self) -> bool:
+        return self._summary.sealed
 
     async def execution(self, case: Case, *, request_id: str | None = None) -> "Execution":
         if case._client is not self._client:
@@ -756,34 +752,9 @@ class Cycle:
         )
         if not reply.HasField("cycle") or reply.cycle.cycle_id != self.identifier:
             raise invalid("cycles.seal", "The Host Returned an Invalid Cycle Admission", request_id=identity)
+        if not reply.cycle.sealed:
+            raise invalid("cycles.seal", "The Host Returned an Unsealed Cycle", request_id=identity)
         self._summary.CopyFrom(reply.cycle)
-        if self._summary.sealed:
-            return
-        watch = reopen(
-            "cycles.seal",
-            lambda: self._client._transport.cycles.watch(
-                CycleSelection(cycle_ids=[self.identifier]),
-                CycleFilter(archive=ARCHIVE_SCOPE_ALL),
-                CycleOrder(),
-            ),
-            self._client._reconnect_timeout,
-            request_id=identity,
-        )
-        try:
-            async for frame in watch:
-                if frame.HasField("resync_required"):
-                    raise invalid("cycles.seal", frame.resync_required.message, request_id=identity)
-                cycle = next((cycle for cycle in frame.cycles if cycle.cycle_id == self.identifier), None)
-                if cycle is None:
-                    raise invalid("cycles.seal", "The Host Returned No Cycle Completion", request_id=identity)
-                self._summary.CopyFrom(cycle)
-                if cycle.phase == CYCLE_PHASE_SEAL_FAILED:
-                    raise refused("cycles.seal", cycle.seal_failure, "Resolve the Seal Failure and Retry Seal", request_id=identity)
-                if cycle.sealed and cycle.phase == CYCLE_PHASE_SEALED:
-                    return
-            raise invalid("cycles.seal", "Cycle Observation Closed Before Seal Settlement", request_id=identity)
-        finally:
-            await watch.aclose()
 
     async def evidence(self) -> bytes:
         return await _archive(self._client, EvidenceSubject(cycle=self.identifier))
@@ -808,8 +779,8 @@ class Cycle:
         folder = Path(directory)
         folder.mkdir(parents=True, exist_ok=True)
         report, evidence = folder / "report.html", folder / "evidence.zip"
-        report.write_bytes(await self.report())
-        evidence.write_bytes(await self.evidence())
+        _replace(report, await self.report())
+        _replace(evidence, await self.evidence())
         return report, evidence
 
     async def note(self, text: str, *, request_id: str | None = None) -> Note:
@@ -1237,6 +1208,18 @@ def _identity(request_id: str | None) -> str:
     return request_id if request_id is not None else str(uuid4())
 
 
+def _replace(path: Path, data: bytes) -> None:
+    """Write a Sibling Temporary File, Then Rename It Over the Target, So a Failed Save Never Leaves a Partial File."""
+    with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", delete=False) as staged:
+        try:
+            staged.write(data)
+            staged.close()
+            replace(staged.name, path)
+        except BaseException:
+            Path(staged.name).unlink(missing_ok=True)
+            raise
+
+
 async def _archive(client: Client, subject: EvidenceSubject) -> bytes:
     async def attempt() -> bytes:
         reply = await call("evidence.archive", client._transport.evidence.archive(subject))
@@ -1244,7 +1227,7 @@ async def _archive(client: Client, subject: EvidenceSubject) -> bytes:
             raise invalid("evidence.archive", "The Host Returned No Retained Archive")
         return await download(client._transport, reply.file)
 
-    return verify_archive(await settle("evidence.archive", attempt, client._reconnect_timeout))
+    return await settle("evidence.archive", attempt, client._reconnect_timeout)
 
 
 # === Entry Point === #

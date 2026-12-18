@@ -46,7 +46,6 @@ use dokime_operations::Resources;
 use dokime_operations::host::Context;
 use dokime_operations::host::evidence::notes;
 use dokime_operations::host::reports;
-use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::evidence::{NoteWritable, NotesCreateRequest};
 use dokime_protocol::host::execution_outcome::Attribution;
 use dokime_protocol::host::executions::ExecutionCommandPhase;
@@ -297,12 +296,9 @@ pub(crate) async fn start_existing_mode(host: ExecutionManager, execution: &str,
     let cut = host.inner.store.cut(execution)?;
     let context = host.context("Start Execution")?;
     if let Some(cycle) = dokime_operations::host::cycles::stored::get(&context, &cut.execution.cycle).await?
-        && (cycle.sealed || cycle.phase == CyclePhase::Sealing as i32)
+        && cycle.sealed
     {
-        return Err(Error::Invalid(format!(
-            "Start Execution {execution}: Cycle {} Is Sealed or Sealing; Create a New Cycle",
-            cycle.cycle_id
-        )));
+        return Err(Error::Invalid(format!("Start Execution {execution}: Cycle {} Is Sealed; Create a New Cycle", cycle.cycle_id)));
     }
     if !can_start(&cut, host.is_active(execution)?) {
         return Err(Error::Invalid("Start Execution: Select Unstarted Open PluginRun Evidence; Rerun Sealed Evidence Separately".into()));

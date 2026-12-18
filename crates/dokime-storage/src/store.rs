@@ -74,7 +74,7 @@ pub const LEASE: &str = "local.lock";
 pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 9;
+pub(crate) const FORMAT_VERSION: i32 = 10;
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -208,6 +208,13 @@ impl Drop for Spill {
     }
 }
 
+impl Store {
+    /// A Private Folder in the Root's Spill Folder, Removed When Dropped and Cleared at the Next Open After a Crash.
+    pub(crate) fn scratch(&self) -> Result<tempfile::TempDir> {
+        Ok(tempfile::tempdir_in(&self.spill.0)?)
+    }
+}
+
 impl Drop for ReadCancellation {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
@@ -274,6 +281,8 @@ impl Store {
                 return Err(Error::Incompatible(root.display().to_string()));
             }
         } else {
+            // Free Pages Return to the Disk Incrementally After Deletes; SQLite Fixes This Before the First Table.
+            connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")?;
             // One Transaction Creates the Schema and Stamps the Identity, So a Crash Never Leaves a Stamped, Partial Root.
             connection.execute_batch(&format!("BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
@@ -504,11 +513,6 @@ impl Store {
             outcomes.push(execution.outcome.unwrap_or_default());
         }
         Ok(outcomes)
-    }
-    pub fn export(&self, execution: &str) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.write_execution_archive(execution, &mut bytes, Default::default())?;
-        Ok(bytes)
     }
 
     /// Evidence and Lifecycle Changes, Never a Sample's Admission or Flush.

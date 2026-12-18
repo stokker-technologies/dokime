@@ -292,7 +292,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       var operation = template.Resolve(criterion);
       Unique(local, operation);
       testCase.Criteria.Add(new Dokime.Criterion { Metadata = new Metadata { Identifier = operation, Label = criterion.Label }, Operation = operation });
-      registrar.Register(new Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse>(operation, Visibility.Protected, policy: criterion.Policy), async (raw, request) =>
+      registrar.Register(new Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse>(operation, Visibility.Protected, policy: criterion.Policy, replaySafe: criterion.ReplaySafe), async (raw, request) =>
       {
         Validate(raw, request.Execution, name, request.TestCase, request.Origin, operation);
         if (!request.TestCase.Criteria.Any(item => item.Metadata.Identifier == request.Criterion && item.Operation == operation))
@@ -306,7 +306,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
       var identity = template.Resolve(stream);
       Unique(identifiers, identity);
       testCase.Streams.Add(identity);
-      stream.Register(registrar, identity, raw => ObserverContext(raw, template));
+      stream.Register(registrar, identity, template.Observers.GetValueOrDefault(stream), raw => ObserverContext(raw, template));
     }
     foreach (var record in template.Records)
     {

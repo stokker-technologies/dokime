@@ -143,7 +143,7 @@ fn sequential_digest(connection: &Connection, execution: &str) -> Result<Vec<u8>
     drop(statement);
     // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
     {
-        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
+        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.offset,c.end,c.hash FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
         let mut query = connection.prepare(sql)?;
         let columns = query.column_count();
         let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;
@@ -203,7 +203,7 @@ fn leaf(connection: &Connection, scope: &str, through: i64, span: u64) -> Result
     }
     drop(rows);
     let mut statement = connection.prepare_cached(
-        "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c \
+        "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.offset,c.end,c.hash FROM arrow_chunks c \
          JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.first BETWEEN ?2 AND ?3 AND c.last<=?4 \
          ORDER BY f.source,c.first",
     )?;

@@ -264,7 +264,7 @@ async fn accepted(ctx: &Context) -> Result<bool> {
     let bench = ctx.get::<Bench>()?;
     let unfaulted = bench.fault().is_none();
     if ctx.parameter("continuous")? {
-        return Ok(unfaulted && sample_count(ctx, measurement::SAMPLES, "").await? > 0);
+        return Ok(unfaulted && sample_count(ctx, measurement::SAMPLES).await? > 0);
     }
     let completed = charger::completed();
     let Some(completed) = charger::last(ctx, &completed).await? else {
@@ -272,7 +272,7 @@ async fn accepted(ctx: &Context) -> Result<bool> {
     };
     // Check / Number of Saved Rows and Operator Acceptance
     let total = bench.samples_for(ctx.parameter("duration_s")?)?;
-    Ok(sample_count(ctx, measurement::SAMPLES, "").await? >= total && completed.accepted)
+    Ok(sample_count(ctx, measurement::SAMPLES).await? >= total && completed.accepted)
 }
 
 async fn cleanup(ctx: &Context) -> Result<()> {

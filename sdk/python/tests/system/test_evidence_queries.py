@@ -210,7 +210,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(first, await cycle.evidence())
         archive = ZipFile(BytesIO(first))
         try:
-            self.assertIn("manifest.json", archive.namelist())
+            self.assertIn("evidence.sqlite3", archive.namelist())
         finally:
             archive.close()
         self.assertEqual(await reopened.evidence(), await reopened.evidence())

@@ -7,7 +7,7 @@ import { create, fromJson, toJson } from "@bufbuild/protobuf";
 import type { ExecutionDetail } from "@generated/host/model";
 import { ExecutionState, ReadCutSchema, ResultStatus, type ExecutionOutcome, type ReadCut } from "@generated/host/model";
 
-import { CyclePhase, type CycleSummary } from "@generated/host/model";
+import type { CycleSummary } from "@generated/host/model";
 
 /* === Local Imports === */
 
@@ -121,7 +121,7 @@ export async function fetchNativeCyclePage(
   assertActive(session, signal, "List Saved Cycles");
   const reply = await rpc.cyclesList(session, {
     filter,
-    selection: { phases: [CyclePhase.SEALED] },
+    selection: { sealed: true },
     at: after?.at,
     page: { pageSize: NATIVE_PAGE_SIZE, pageToken: after?.pageToken ?? "" },
   });
@@ -215,7 +215,7 @@ function mapBrowseCycle(cycle: Wire<CycleSummary>): ExecutionBrowseCycle {
   return {
     cycle_id: cycle.cycleId,
     label: cycle.metadata?.label || null,
-    phase: mapCyclePhase(cycle.phase),
+    phase: mapCyclePhase(cycle),
     lifecycle: cycle.runningCount ? "running" : cycle.sealed ? "completed" : "pending",
     result_status: result ? mapResultStatus(result.status) : null,
     case_count: safeNumber(cycle.caseCount, "Cycle Cases"),

@@ -31,7 +31,6 @@ use dokime_protocol::host::CaseActions;
 use dokime_protocol::host::CaseParameter;
 use dokime_protocol::host::CaseStatus;
 use dokime_protocol::host::CaseSummary;
-use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::CycleStatus;
 use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::ExecutionDetail;
@@ -169,11 +168,6 @@ pub(crate) async fn cycle(context: &Context, id: &str) -> Result<CycleSummary> {
     cycle.execution_count = rows.len() as u64;
     cycle.running_count = running;
     cycle.queued_count = queued;
-    if cycle.sealed {
-        cycle.phase = CyclePhase::Sealed as i32;
-    } else if !matches!(CyclePhase::try_from(cycle.phase), Ok(CyclePhase::Sealing | CyclePhase::SealFailed)) {
-        cycle.phase = CyclePhase::Active as i32;
-    }
     cycle.status = if paused {
         CycleStatus::Paused
     } else if running > 0 {

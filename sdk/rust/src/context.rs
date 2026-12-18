@@ -133,6 +133,14 @@ pub struct RecordsQuery<'a, T: Payload> {
     step: String,
 }
 
+/// A Stream Field Summary Within the Current Template.
+pub struct StatisticsQuery<'a> {
+    context: &'a Context,
+    stream: String,
+    field: String,
+    step: String,
+}
+
 /// A Pending Operation Call; Await It to Invoke the Operation.
 pub struct OperationCall<'a, Q> {
     context: &'a Context,
@@ -394,7 +402,7 @@ impl Context {
 
     pub(crate) async fn operation_with<Q: requests::Request>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy).await?.0),
+            Transport::Harmos(transport) => Ok(transport.operation_with(Wire(request), policy.map(Into::into)).await?.0),
             Transport::Local(local) => {
                 let reply = local.host.call(Q::ID, prost::Message::encode_to_vec(&request)).await?;
                 <Q::Response as prost::Message>::decode(reply.as_slice()).map_err(|error| Error::Invalid(format!("{}: {error}", Q::ID)))
@@ -407,7 +415,7 @@ impl Context {
     }
     async fn call<Q: OperationInput>(&self, request: Q, policy: Option<OperationPolicy>) -> Result<Q::Response> {
         match &self.transport {
-            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy).await?),
+            Transport::Harmos(transport) => Ok(transport.operation_with(request, policy.map(Into::into)).await?),
             Transport::Local(_) => Err(Error::failure(
                 ::harmos::Classification::Refused,
                 "testing_host_unsupported",
@@ -597,33 +605,16 @@ impl Context {
         }
     }
 
-    pub async fn statistics(
-        &self, stream: impl AsRef<str>, field: impl Into<String>, step: impl Into<String>,
-    ) -> Result<Option<Statistics>> {
-        Ok(self.statistics_with(stream, field, step, StatisticsReadOptions::default()).await?.value)
+    /// Summarize One Stream Field Over the Execution; Narrow It to One Step With `.step(..)`.
+    pub fn statistics(&self, stream: impl Into<String>, field: impl Into<String>) -> StatisticsQuery<'_> {
+        StatisticsQuery {
+            context: self,
+            stream: stream.into(),
+            field: field.into(),
+            step: String::new(),
+        }
     }
 
-    pub async fn statistics_with(
-        &self, stream: impl AsRef<str>, field: impl Into<String>, step: impl Into<String>, options: StatisticsReadOptions,
-    ) -> Result<StatisticsSnapshot> {
-        let step = step.into();
-        let response = self
-            .operation_with(
-                EvidenceStatisticsRequest {
-                    stream: self.case_stream(stream.as_ref())?,
-                    field: field.into(),
-                    at: options.at,
-                    step: if step.is_empty() { step } else { self.resolve(&step)? },
-                    ..Default::default()
-                },
-                None,
-            )
-            .await?;
-        Ok(StatisticsSnapshot {
-            value: response.statistics,
-            at: response.resolved_at,
-        })
-    }
     pub async fn progress(&self, completed: u64, total: u64, label: impl Into<String>) -> Result<()> {
         self.progress_with(completed, total, label, ProgressSetOptions::default()).await
     }
@@ -851,6 +842,37 @@ impl<T: Payload> RecordsQuery<'_, T> {
 
     pub async fn all(&self) -> Result<Vec<T>> {
         Ok(self.rows().await?.into_iter().map(|row| row.value).collect())
+    }
+}
+
+impl StatisticsQuery<'_> {
+    pub fn step(mut self, step: impl Into<Step>) -> Self {
+        self.step = step.into().id;
+        self
+    }
+
+    pub async fn read(&self) -> Result<Option<Statistics>> {
+        Ok(self.snapshot(StatisticsReadOptions::default()).await?.value)
+    }
+
+    pub async fn snapshot(&self, options: StatisticsReadOptions) -> Result<StatisticsSnapshot> {
+        let response = self
+            .context
+            .operation_with(
+                EvidenceStatisticsRequest {
+                    stream: self.context.case_stream(&self.stream)?,
+                    field: self.field.clone(),
+                    at: options.at,
+                    step: if self.step.is_empty() { String::new() } else { self.context.resolve(&self.step)? },
+                    ..Default::default()
+                },
+                None,
+            )
+            .await?;
+        Ok(StatisticsSnapshot {
+            value: response.statistics,
+            at: response.resolved_at,
+        })
     }
 }
 
