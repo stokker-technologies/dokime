@@ -169,7 +169,7 @@ test("Layout Grids Arrange Their Cards in Relative Columns Without Card Chrome",
   assert.ok(grid?.classList.contains("document-layout"));
   assert.ok(!grid?.classList.contains("border"));
   assert.match(grid?.getAttribute("style") ?? "", /--document-layout-columns: ?minmax\(0,2fr\) minmax\(0,1fr\)/);
-  const placed = [...grid!.querySelectorAll<HTMLElement>(":scope > .document-card")];
+  const placed = [...(grid?.querySelectorAll<HTMLElement>(":scope > .document-card") ?? [])];
   assert.deepEqual(
     placed.map((card) => card.querySelector("h5")?.textContent?.trim()),
     ["Notes", "Limits", "Wide"],

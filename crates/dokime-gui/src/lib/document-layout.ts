@@ -43,11 +43,7 @@ export function orderedSectionCards(cards: DocumentViewCard[]): DocumentViewCard
  * A Card's Spans as Custom Properties. Inside a Layout Grid of `tracks` Columns, It Also Spans Its Base Columns,
  * Clamped to the Grid; the Section Grid Reads the Breakpoint Attributes Instead.
  */
-export function documentCardLayoutStyle(
-  layout: DocumentCardLayout,
-  spans = documentCardLayoutAttributes(layout),
-  tracks?: number,
-): string {
+export function documentCardLayoutStyle(layout: DocumentCardLayout, spans = documentCardLayoutAttributes(layout), tracks?: number): string {
   return [
     ...(tracks === undefined ? [] : [`--document-layout-span:${Math.min(tracks, spans["data-col-span-base"])}`]),
     `--document-card-col-span-base:${spans["data-col-span-base"]}`,

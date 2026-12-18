@@ -276,6 +276,7 @@ class Plot:
         id: str | None = None,
         unit: str = "",
         columns: int | None = None,
+        rows: int | None = None,
         series_by: Expression | None = None,
         cells: Expression | None = None,
         facet: Expression | None = None,
@@ -360,6 +361,7 @@ class Plot:
             message.metadata.identifier = id
         self.message = message
         self.columns = columns
+        self.rows = rows
 
 
 class TimeSeries(Plot):

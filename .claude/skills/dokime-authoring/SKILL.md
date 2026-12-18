@@ -213,6 +213,11 @@ API Style example above; `Section(cards=[...])` takes plots and cards directly.
 Readers can open and close every section. Sections holding plots start closed, and
 `Section("Raw Data", collapsed=True)` starts any other one closed; a closed section
 loads nothing until it is opened.
+`Layout(widths=[2, 1], cards=[...])` arranges cards side by side without a border:
+cards fill its relative column widths left to right, then wrap. No widths stacks
+them in one column, and layouts nest. Every card value, a layout included, takes
+`columns` and `rows` spans: of a section's twelve columns, or of its layout's widths.
+Use a layout rather than a nested section when the cards share one heading.
 Declare operation payloads as `Model` classes from `dokime_sdk.operations`: a
 `Request[Reply]` names its reply model and `Request[None]` replies with nothing. A
 handler annotates its `Request` class and returns that reply. Call the plugin's own
