@@ -70,6 +70,7 @@ use tokio_util::sync::CancellationToken;
 
 // Local Imports
 use crate::host::RootLease;
+use crate::policy::Policy;
 use crate::{Error, Host, HostSettings, Result};
 use composition::Application;
 use dokime_operations::host;
@@ -239,7 +240,7 @@ pub fn remove_credentials(root: &Path, namespace: &CredentialNamespace) -> Resul
     crate::host::earlier::adopt_credential_slots(&settings, namespace, &host_id)?;
     let vault = Vault::new(namespace, &host_id);
     host::remove_root_secrets(&settings, &vault)?;
-    access_credentials::Store::new(settings, vault).remove()?;
+    access_credentials::Store::new(settings, vault, true).remove()?;
     root_claim::release(root, &host_id, namespace)?;
     // Unlock Before Closing, So the Root Is Free When This Call Returns.
     lease.unlock()?;
@@ -271,6 +272,14 @@ pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSetting
     let weak_host = Arc::downgrade(&context.host);
     let plugin_context = Arc::downgrade(&context);
     runtime.grpc().register_middleware(assembly.client_watches.clone())?;
+    let policy = Policy::read().unwrap_or_else(|error| {
+        // An Unreadable Policy Fails Closed: the Host Starts, With Everything Policy Can Turn Off Turned Off.
+        tracing::error!(%error, "Organization policy is unreadable; applying the locked policy");
+        Policy::locked()
+    });
+    if let Some(gate) = policy.gate() {
+        runtime.grpc().register_middleware(gate)?;
+    }
     runtime
         .grpc()
         .configure_access(
@@ -278,6 +287,7 @@ pub async fn serve(endpoint: SocketAddr, root: &Path, host_settings: HostSetting
             Arc::new(access_credentials::Store::new(
                 host.store.host_settings().clone(),
                 Vault::new(&host.settings.credentials, &backend_id),
+                policy.allows_remote_access(),
             )),
         )
         .await?;
