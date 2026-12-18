@@ -172,7 +172,7 @@
       <span class="min-w-0 truncate">{artifact.fileName}</span>
       <span class="text-xs tabular-nums text-muted-foreground">{details}</span>
     {/snippet}
-    {#if actions && onPreview}
+    {#if onPreview}
       <Button
         variant="plain"
         size="inline"
