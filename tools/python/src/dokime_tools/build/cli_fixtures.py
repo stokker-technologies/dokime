@@ -65,7 +65,7 @@ def build(profile: str, language: str = "rust") -> None:
 
             # Generate the User's Rust Project With the Real Command-Line Tool.
             subprocess.run(
-                [str(cli), "new", str(project), "--lang", "rust", "--from", str(root)],
+                [str(cli), "plugin", "new", str(project), "--lang", "rust", "--from", str(root)],
                 cwd=root,
                 check=True,
                 creationflags=spawn_flags(),
@@ -107,12 +107,23 @@ def build(profile: str, language: str = "rust") -> None:
         try:
             project = Path(scratch) / language
             example = project
-            arguments = [str(cli), "new", str(project), "--lang", language, "--from", str(root)]
+            arguments = [str(cli), "plugin", "new", str(project), "--lang", language, "--from", str(root)]
             if language == "cpp":
                 # Create the Project as an Author Would, Against the Bundled SDK Package.
                 bundle = next((root / "target/cp/release").glob("dokime-cpp-*.tar.gz"))
                 digest = bundle.with_name(f"{bundle.name}.sha256").read_text(encoding="utf-8").split()[0]
-                arguments = [str(cli), "new", str(project), "--lang", language, "--sdk-url", bundle.as_posix(), "--sdk-sha256", digest]
+                arguments = [
+                    str(cli),
+                    "plugin",
+                    "new",
+                    str(project),
+                    "--lang",
+                    language,
+                    "--sdk-url",
+                    bundle.as_posix(),
+                    "--sdk-sha256",
+                    digest,
+                ]
             subprocess.run(
                 arguments,
                 cwd=root,

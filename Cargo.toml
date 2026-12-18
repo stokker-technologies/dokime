@@ -116,6 +116,7 @@ prost = { version = "0.14.4" }
 prost-build = { version = "=0.14.4", default-features = false }
 prost-reflect = { version = "0.16.5", features = ["serde"] }
 prost-types = { version = "=0.14.4" }
+schemars = { version = "1.2.3" }
 protoc-bin-vendored = { version = "3.3.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154" }

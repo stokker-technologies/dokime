@@ -19,7 +19,7 @@ namespace Example.Plugin;
 
 public sealed class ExamplePlugin : Dokime.Plugin
 {
-  // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime new` Names It After the Project.
+  // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime plugin new` Names It After the Project.
   public override string Identifier => "starter_project";
   public static readonly Record<bool> Confirmation = new("Confirmation", identifier: "confirmation");
   public override IReadOnlyList<IRecord> Records => [Confirmation];

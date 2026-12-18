@@ -203,8 +203,11 @@ class StageTests(unittest.TestCase):
                     for protocol_sources_audience in ("model", "host", "plugin"):
                         protocol_sources.add(f"{protocol_sources_owner}/{protocol_sources_audience}/v1/service.proto")
 
-                def export(_: Path, command: list[str], protocol_sources: set[str] = protocol_sources) -> None:
+                def export(_: Path, command: list[str], protocol_sources: set[str] = protocol_sources, *, capture: bool = False) -> str:
                     self.assertTrue(Path(command[0]).is_file())
+                    if command[1:] == ["plugin", "schema"]:
+                        self.assertTrue(capture)
+                        return "{}\n"
                     exported = Path(command[-1])
                     for name in protocol_sources:
                         path = exported / name
@@ -215,6 +218,7 @@ class StageTests(unittest.TestCase):
                         path = exported / name
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.write_text("exported support file")
+                    return ""
 
                 source = root / "input/release.json"
                 source.parent.mkdir()
@@ -257,6 +261,7 @@ class StageTests(unittest.TestCase):
                 self.assertEqual(document["platforms"], feed["platforms"])
                 self.assertEqual(document["plugins"], {"format_version": 2, "plugins": []})
                 manifest = document["downloads"]
+                self.assertIn("dokime.schema.json", {artifact["name"] for artifact in manifest["artifacts"]})
                 self.assertEqual((manifest["channel"], manifest["tag"]), (channel, "v0.1.3" if channel == "stable" else "nightly"))
                 archive = zipfile.ZipFile(staged / context.SHARED / "dokime-compliance-0.1.3.zip")
                 try:
