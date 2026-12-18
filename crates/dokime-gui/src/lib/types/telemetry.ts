@@ -28,8 +28,6 @@ export type TelemetryStreamSpec = {
   stream: string;
   label?: string | null;
   columns: TelemetryColumnSpec[];
-  default_x?: string | null;
-  allow_extra_fields: boolean;
 };
 
 export type TelemetryStream = {

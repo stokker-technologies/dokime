@@ -1182,7 +1182,6 @@ test("Boolean State Plots", () => {
       spec: {
         stream: "host.network",
         columns,
-        allow_extra_fields: false,
       },
       summary: {},
       samples: [],

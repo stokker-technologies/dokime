@@ -61,10 +61,7 @@
   hasSectionAction={(sectionId) => sectionWindow?.sectionId === sectionId}
   hasCardAction={(card) => card.kind === "traceability"}
 >
-  {#snippet renderCard(
-    card,
-    section,
-  )}
+  {#snippet renderCard(card, section)}
     <DocumentCardContent {...content} {card} {onRetry} {plotStates} sectionTitle={section?.label ?? card.title} {surface} />
   {/snippet}
   {#snippet cardAction()}
