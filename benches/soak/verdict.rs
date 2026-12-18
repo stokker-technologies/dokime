@@ -19,6 +19,7 @@
 // Standard Library Imports
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 // Third Party Imports
@@ -111,27 +112,42 @@ pub fn rate(recorder: &Recorder, stream: &str, rows: u64, seconds: f64, declared
 /// Fail on Each Device Log Whose Stored Artifact Differs From Its Source File in Length or Hash.
 pub fn artifacts(recorder: &Recorder, sources: &Path, stored: &[ArtifactMetadata]) -> Value {
     let mut compared = Vec::new();
-    let entries = fs::read_dir(sources).map(|entries| entries.flatten().map(|entry| entry.path()).collect::<Vec<_>>()).unwrap_or_default();
-    let mut logs = entries.into_iter().filter(|path| path.extension().is_some_and(|extension| extension == "log")).collect::<Vec<_>>();
+    let mut logs = Vec::new();
+    let listed = fs::read_dir(sources).and_then(|entries| {
+        for entry in entries {
+            let path = entry?.path();
+            if path.extension().is_some_and(|extension| extension == "log") {
+                logs.push(path);
+            }
+        }
+        Ok(())
+    });
+    if let Err(error) = listed {
+        recorder.fail("Artifact Mismatch", format!("List Device Logs in {}: {error}", sources.display()));
+    }
     logs.sort();
     if logs.is_empty() {
         recorder.fail("Artifact Mismatch", format!("No Device Logs in {}", sources.display()));
     }
     for path in logs {
         let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let bytes = fs::read(&path).unwrap_or_default();
-        let sha256 = hex(&Sha256::digest(&bytes));
+        let (length, sha256) = match digest(&path) {
+            Ok(digest) => digest,
+            Err(error) => {
+                recorder.fail("Artifact Mismatch", format!("{name}: Read Source: {error}"));
+                continue;
+            }
+        };
         let candidates =
             stored.iter().filter(|artifact| artifact.filename.rsplit(['/', '\\']).next() == Some(name.as_str())).collect::<Vec<_>>();
-        let matched =
-            candidates.iter().any(|artifact| artifact.size_bytes == bytes.len() as u64 && artifact.sha256.eq_ignore_ascii_case(&sha256));
+        let matched = candidates.iter().any(|artifact| artifact.size_bytes == length && artifact.sha256.eq_ignore_ascii_case(&sha256));
         let sizes = candidates.iter().map(|artifact| artifact.size_bytes).collect::<Vec<_>>();
         if !matched {
-            recorder.fail("Artifact Mismatch", format!("{name}: Stored {sizes:?} B, Source {} B", bytes.len()));
+            recorder.fail("Artifact Mismatch", format!("{name}: Stored {sizes:?} B, Source {length} B"));
         }
         compared.push(json!({
             "file": name,
-            "source_bytes": bytes.len(),
+            "source_bytes": length,
             "source_sha256": sha256,
             "stored": candidates.iter().map(|artifact| json!({ "filename": artifact.filename, "bytes": artifact.size_bytes, "sha256": artifact.sha256 })).collect::<Vec<_>>(),
             "matched": matched,
@@ -199,8 +215,45 @@ fn median(values: &mut [f64]) -> Option<f64> {
     Some(values[values.len() / 2])
 }
 
+/// Length and SHA-256 of a File, Streamed So a Large Log Never Sits in Memory.
+fn digest(path: &Path) -> std::io::Result<(u64, String)> {
+    let mut file = fs::File::open(path)?;
+    let (mut hasher, mut buffer, mut length) = (Sha256::new(), [0_u8; 64 * 1024], 0);
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            return Ok((length, hex(&hasher.finalize())));
+        }
+        hasher.update(&buffer[..read]);
+        length += read as u64;
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_device_logs_fail_the_artifact_verdict() {
+        let sources = tempfile::tempdir().unwrap();
+        fs::write(sources.path().join("device.log"), b"line\n").unwrap();
+        fs::create_dir(sources.path().join("unreadable.log")).unwrap();
+        let stored = ArtifactMetadata {
+            filename: "device.log".into(),
+            size_bytes: 5,
+            sha256: hex(&Sha256::digest(b"line\n")),
+            ..Default::default()
+        };
+        let recorder = Recorder::new(std::time::Instant::now());
+        let compared = artifacts(&recorder, sources.path(), &[stored]);
+        assert_eq!(compared[0]["matched"], true);
+        let failures = recorder.take().failures;
+        assert!(failures["Artifact Mismatch"].detail.starts_with("unreadable.log: Read Source"));
+    }
+}

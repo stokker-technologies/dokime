@@ -2095,7 +2095,6 @@ dependencies = [
  "harmos-runtime",
  "image",
  "keyring",
- "percent-encoding",
  "prost",
  "prost-reflect",
  "prost-types",
