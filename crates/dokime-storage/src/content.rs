@@ -26,6 +26,7 @@ use harmos_protocol::model::{FileReference, Upload};
 use prost::Message;
 use prost_reflect::{DescriptorPool, DynamicMessage, MapKey, ReflectMessage, Value};
 use prost_types::Timestamp;
+use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use zip::{CompressionMethod, DateTime, System, ZipWriter, write::FullFileOptions};
 
@@ -588,65 +589,66 @@ fn evidence_projection(archive: &ArchivedExecution) -> Result<BTreeMap<String, s
     for report in &archive.reports {
         reports.push(serde_json::json!({"identifier":report.identifier,"document":report.document.as_ref().map(|document| project_message("dokime.model.v1.Document", &document.encode_to_vec())).transpose()?,"execution_seal":hex(&report.execution_seal),"seal":hex(&report.seal)}));
     }
-    for evidence in &archive.evidence {
-        let (kind, message) = match evidence.kind.as_str() {
-            kind if kind.starts_with("step:") || kind.starts_with("attempt:") => ("steps", None),
-            kind if kind.starts_with("record:") => ("records", Some("dokime.host.v1.evidence.RecordsAppendRequest")),
-            kind if kind.starts_with("criterion:") => ("criteria", Some("dokime.plugin.v1.CriteriaEvaluateResponse")),
-            "prompt" => ("prompts", Some("dokime.host.v1.PromptsCreateRequest")),
-            "answer" => ("prompts", Some("dokime.host.v1.PromptsCreateResponse")),
-            "client:answer" => ("prompts", Some("dokime.host.v1.PromptsCreateResponse")),
-            "log" => ("records", Some("dokime.host.v1.evidence.LogsAppendRequest")),
-            "progress" => ("progress", Some("dokime.model.v1.ExecutionProgressValue")),
-            "traceability" => ("traceability", Some("dokime.model.v1.TraceabilityEntry")),
-            "capture:gap" => ("issues", Some("dokime.model.v1.CaptureGap")),
-            "read:statistics" => ("statistics", None),
-            "document:part" => ("documents", Some("dokime.host.v1.DocumentsAppendPartsRequest")),
-            "execution:failure" | "streams:failure" | "streams:gap" | "cleanup:failure" => ("issues", None),
-            kind => return Err(Error::Invalid(format!("Export Evidence: Add a Named JSON Projection for Evidence Kind {kind}"))),
-        };
-        let mut payload = match message {
-            Some(message) => project_message(message, &evidence.payload)?,
-            None if evidence.kind == "streams:gap" => serde_json::from_slice(&evidence.payload)?,
-            None if evidence.kind.ends_with(":failure") => serde_json::json!(
-                String::from_utf8(evidence.payload.clone())
-                    .map_err(|source| Error::Invalid(format!("Project Failure: Restore Its UTF-8 Cause: {source}")))?
-            ),
-            None if evidence.kind == "read:statistics" => {
-                let read = StatisticsRead::decode(evidence.payload.as_slice())?;
-                serde_json::json!({"request":read.request.as_ref().map(|request| project_message("dokime.host.v1.EvidenceStatisticsRequest", &request.encode_to_vec())).transpose()?,"after":read.after,"through":read.through,"response":read.response.as_ref().map(|response| project_message("dokime.host.v1.EvidenceStatisticsResponse", &response.encode_to_vec())).transpose()?})
-            }
-            None => serde_json::json!(evidence.payload),
-        };
-        if evidence.kind.starts_with("record:") {
-            let record = RecordsAppendRequest::decode(evidence.payload.as_slice())?;
-            let catalog = Declarations::decode(execution.catalog.as_slice())?;
-            let pool = catalog
-                .types
-                .map(DescriptorPool::from_file_descriptor_set)
-                .transpose()
-                .map_err(|source| Error::Invalid(format!("Project Records: Restore Their Frozen Types: {source}")))?;
-            for section in catalog.sections {
-                if section.r#type != "dokime.model.v1.RecordContracts" {
-                    continue;
-                }
-                let contracts = RecordContracts::decode(section.payload.as_slice())?;
-                let Some(contract) = contracts
-                    .records
-                    .iter()
-                    .find(|contract| contract.metadata.as_ref().is_some_and(|metadata| metadata.identifier == record.kind))
-                else {
-                    continue;
-                };
-                let descriptor = pool
-                    .as_ref()
-                    .and_then(|pool| pool.get_message_by_name(&contract.message))
-                    .ok_or(Error::Data("Project Records: Restore Their Frozen Row Descriptor"))?;
-                let row = DynamicMessage::decode(descriptor, record.payload.as_slice())?;
-                payload["payload"] = project_dynamic(&row)?;
+    // Each Record Kind's Frozen Row Type, Decoded Once Rather Than per Record.
+    let mut rows = HashMap::new();
+    for section in &declarations.sections {
+        if section.r#type != "dokime.model.v1.RecordContracts" {
+            continue;
+        }
+        for contract in RecordContracts::decode(section.payload.as_slice())?.records {
+            if let Some(metadata) = contract.metadata {
+                rows.entry(metadata.identifier).or_insert(contract.message);
             }
         }
-        let entry = serde_json::json!({"position":evidence.position,"kind":evidence.kind,"step":evidence.step,"operation":evidence.operation,"attempt":evidence.attempt,"source_ns":evidence.source_ns,"receipt_ns":evidence.receipt_ns,"payload":payload});
+    }
+    // Each Fact Projects on Its Own, So Long Runs Use Every Core; the Results Keep Their Position Order.
+    let projected = archive
+        .evidence
+        .par_iter()
+        .map(|evidence| -> Result<(&'static str, serde_json::Value)> {
+                let (kind, message) = match evidence.kind.as_str() {
+                    kind if kind.starts_with("step:") || kind.starts_with("attempt:") => ("steps", None),
+                    kind if kind.starts_with("record:") => ("records", Some("dokime.host.v1.evidence.RecordsAppendRequest")),
+                    kind if kind.starts_with("criterion:") => ("criteria", Some("dokime.plugin.v1.CriteriaEvaluateResponse")),
+                    "prompt" => ("prompts", Some("dokime.host.v1.PromptsCreateRequest")),
+                    "answer" => ("prompts", Some("dokime.host.v1.PromptsCreateResponse")),
+                    "client:answer" => ("prompts", Some("dokime.host.v1.PromptsCreateResponse")),
+                    "log" => ("records", Some("dokime.host.v1.evidence.LogsAppendRequest")),
+                    "progress" => ("progress", Some("dokime.model.v1.ExecutionProgressValue")),
+                    "traceability" => ("traceability", Some("dokime.model.v1.TraceabilityEntry")),
+                    "capture:gap" => ("issues", Some("dokime.model.v1.CaptureGap")),
+                    "read:statistics" => ("statistics", None),
+                    "document:part" => ("documents", Some("dokime.host.v1.DocumentsAppendPartsRequest")),
+                    "execution:failure" | "streams:failure" | "streams:gap" | "cleanup:failure" => ("issues", None),
+                    kind => return Err(Error::Invalid(format!("Export Evidence: Add a Named JSON Projection for Evidence Kind {kind}"))),
+                };
+                let mut payload = match message {
+                    Some(message) => project_message(message, &evidence.payload)?,
+                    None if evidence.kind == "streams:gap" => serde_json::from_slice(&evidence.payload)?,
+                    None if evidence.kind.ends_with(":failure") => serde_json::json!(
+                        String::from_utf8(evidence.payload.clone())
+                            .map_err(|source| Error::Invalid(format!("Project Failure: Restore Its UTF-8 Cause: {source}")))?
+                    ),
+                    None if evidence.kind == "read:statistics" => {
+                        let read = StatisticsRead::decode(evidence.payload.as_slice())?;
+                        serde_json::json!({"request":read.request.as_ref().map(|request| project_message("dokime.host.v1.EvidenceStatisticsRequest", &request.encode_to_vec())).transpose()?,"after":read.after,"through":read.through,"response":read.response.as_ref().map(|response| project_message("dokime.host.v1.EvidenceStatisticsResponse", &response.encode_to_vec())).transpose()?})
+                    }
+                    None => serde_json::json!(evidence.payload),
+                };
+            if let Some(kind) = evidence.kind.strip_prefix("record:")
+                && let Some(message) = rows.get(kind)
+            {
+                let descriptor = types
+                    .as_ref()
+                    .and_then(|pool| pool.get_message_by_name(message))
+                    .ok_or(Error::Data("Project Records: Restore Their Frozen Row Descriptor"))?;
+                let record = RecordsAppendRequest::decode(evidence.payload.as_slice())?;
+                payload["payload"] = project_dynamic(&DynamicMessage::decode(descriptor, record.payload.as_slice())?)?;
+            }
+            Ok((kind, serde_json::json!({"position":evidence.position,"kind":evidence.kind,"step":evidence.step,"operation":evidence.operation,"attempt":evidence.attempt,"source_ns":evidence.source_ns,"receipt_ns":evidence.receipt_ns,"payload":payload})))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    for (kind, entry) in projected {
         match kind {
             "progress" => progress.push(entry),
             "statistics" => statistics.push(entry),
