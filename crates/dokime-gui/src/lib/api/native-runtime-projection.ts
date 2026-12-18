@@ -97,21 +97,17 @@ function mapRunStatus(status?: CycleStatus): RunStatus {
       return "running";
     case CycleStatus.PAUSED:
       return "paused";
-    case CycleStatus.STOPPING:
-      return "stopping";
     case CycleStatus.COMPLETED:
       return "completed";
     case CycleStatus.FAILED:
       return "failed";
-    case CycleStatus.STOPPED:
-      return "stopped";
     default:
       return "idle";
   }
 }
 
 function isTerminalCycle(status: CycleStatus): boolean {
-  return [CycleStatus.COMPLETED, CycleStatus.FAILED, CycleStatus.BLOCKED, CycleStatus.STOPPED].includes(status);
+  return [CycleStatus.COMPLETED, CycleStatus.FAILED].includes(status);
 }
 
 function mapResult(

@@ -150,15 +150,10 @@ export function mapCycleStatus(status: CycleStatus | undefined): TestCyclePlan["
       return "running";
     case CycleStatus.PAUSED:
       return "paused";
-    case CycleStatus.STOPPING:
-      return "stopping";
     case CycleStatus.COMPLETED:
       return "completed";
     case CycleStatus.FAILED:
-    case CycleStatus.BLOCKED:
       return "failed";
-    case CycleStatus.STOPPED:
-      return "stopped";
     default:
       return "planned";
   }
@@ -274,7 +269,7 @@ export function mapCriterionStatus(status: CriterionStatus | undefined): StepExe
 }
 
 export function isNativeCycleLive(status: CycleStatus): boolean {
-  return [CycleStatus.RUNNING, CycleStatus.PAUSED, CycleStatus.STOPPING, CycleStatus.BLOCKED].includes(status);
+  return [CycleStatus.RUNNING, CycleStatus.PAUSED].includes(status);
 }
 
 /* === Private Functions === */
