@@ -87,11 +87,8 @@ struct SampleRow {
 
 /// One Stream's Share of a Delivery, in Publication Order.
 enum Work<'a> {
-    Rows {
-        schema: &'a graph::Schema,
-        sequence: u64,
-        rows: Vec<(i64, Vec<u8>)>,
-    },
+    /// Device Rows: Each Source Time and Encoded Row, Admitted as One Columnar Append.
+    Rows(&'a graph::Schema, Vec<(i64, &'a [u8])>),
     /// Consecutive Interval Batch Rows, Admitted as One Append.
     Intervals(Vec<&'a [u8]>),
 }
@@ -288,19 +285,14 @@ impl Intake {
     async fn admit(&self, work: BTreeMap<(String, String), Vec<Work<'_>>>, gapped: Vec<(String, Evidence)>) {
         for ((execution, stream), work) in work {
             for work in work {
+                let sequence = self.sequence(&execution, &stream) + 1;
                 let admitted = match work {
-                    Work::Rows { schema, sequence, rows } => self.store.append_rows(&execution, &stream, schema, sequence, rows).await,
-                    Work::Intervals(payloads) => {
-                        let sequence = self.sequence(&execution, &stream) + 1;
-                        match self.store.append_intervals(&execution, &stream, &payloads, sequence).await {
-                            Ok(count) => {
-                                self.advance(&execution, &stream, count);
-                                Ok(())
-                            }
-                            Err(error) => Err(error),
-                        }
+                    Work::Rows(schema, rows) => {
+                        self.store.append_rows(&execution, &stream, schema, sequence, &rows).await.map(|()| rows.len() as u64)
                     }
+                    Work::Intervals(payloads) => self.store.append_intervals(&execution, &stream, &payloads, sequence).await,
                 };
+                let admitted = admitted.map(|count| self.advance(&execution, &stream, count));
                 if let Err(source) = admitted {
                     tracing::error!(%execution, %stream, %source, "Ingest Execution Samples");
                     self.fail(&execution, format!("Ingest Execution Samples: Stream {stream}: {source}; Rerun the Execution"));
@@ -373,14 +365,9 @@ impl Intake {
             .get("source_time")
             .map(|at| at["seconds"].as_i64().unwrap_or_default().saturating_mul(1_000_000_000) + at["nanos"].as_i64().unwrap_or_default())
             .unwrap_or(receipt_ns);
-        stream.sequence += 1;
         match queue.last_mut() {
-            Some(Work::Rows { rows, .. }) => rows.push((source_ns, publication.payload.clone())),
-            _ => queue.push(Work::Rows {
-                schema: definition.schema(),
-                sequence: stream.sequence,
-                rows: vec![(source_ns, publication.payload.clone())],
-            }),
+            Some(Work::Rows(_, rows)) => rows.push((source_ns, publication.payload.as_slice())),
+            _ => queue.push(Work::Rows(definition.schema(), vec![(source_ns, publication.payload.as_slice())])),
         }
         Ok(())
     }
@@ -508,7 +495,7 @@ mod tests {
 
         // Read the Stored Protobuf Rows and Their Exact Tick Times, Without Batch Expansion.
         intake.admit(work, gapped).await;
-        assert!(intake.failures.lock().unwrap().is_empty());
+        assert!(intake.failures.lock().unwrap().is_empty(), "{:?}", intake.failures.lock().unwrap());
         store.flush().await?;
         let through = store.cut("execution")?.frontier;
         let saved = store.sample_page("execution", "readings", 0, through, NonZeroUsize::new(4).unwrap())?;
