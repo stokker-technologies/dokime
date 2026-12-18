@@ -348,7 +348,7 @@ mod tests {
 
     fn backend(kind: harmos_runtime::BackendFailure) -> Error {
         Error::Native {
-            action: "Open Follow".into(),
+            action: "Open Follow",
             source: harmos_runtime::Error::Backend {
                 operation: "source",
                 kind,
