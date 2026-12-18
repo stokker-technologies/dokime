@@ -183,7 +183,7 @@ async fn confirmation(ctx: &Context) -> Result<()> {
 }
 async fn captured(ctx: &Context) -> Result<bool> {
     let confirmed = charger::last(ctx, &contracts()).await?.is_some_and(|record| record.accepted);
-    Ok(confirmed && suites::sample_count(ctx, SAMPLES, "").await? > 0)
+    Ok(confirmed && suites::sample_count(ctx, SAMPLES).await? > 0)
 }
 async fn cleanup(ctx: &Context) -> Result<()> {
     ctx.get::<Bench>()?.stop();

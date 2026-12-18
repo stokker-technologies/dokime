@@ -237,9 +237,9 @@ async fn measure(ctx: &Context) -> Result<()> {
 }
 
 async fn own_measurements(ctx: &Context) -> Result<bool> {
-    let stats = ctx.statistics_with("reading", "value", "measure", StatisticsReadOptions::default()).await?;
-    let repeated = ctx.statistics_with("reading", "value", "measure", StatisticsReadOptions { at: stats.at.clone() }).await?;
-    let mut latest = ctx.statistics_with("reading", "value", "measure", StatisticsReadOptions::default()).await?;
+    let stats = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions::default()).await?;
+    let repeated = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions { at: stats.at.clone() }).await?;
+    let mut latest = ctx.statistics("reading", "value").step(measure).snapshot(StatisticsReadOptions::default()).await?;
     let advanced = latest.at.as_ref().zip(stats.at.as_ref()).is_some_and(|(latest, first)| {
         latest.positions.iter().any(|current| {
             first.positions.iter().any(|previous| current.history == previous.history && current.sequence > previous.sequence)
