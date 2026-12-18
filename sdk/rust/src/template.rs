@@ -30,11 +30,12 @@ use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports
 use crate::plugin::{
-    CriteriaEvaluateResponse, ExecutionsCleanupResponse, ExecutionsInitializeResponse, StepsExecuteResponse, TestCasesMaterializeResponse,
+    BinaryObserver, CriteriaEvaluateResponse, ExecutionsCleanupResponse, ExecutionsInitializeResponse, Observer, PluginStream,
+    StepsExecuteResponse, TestCasesMaterializeResponse, TextObserver, WindowObserver,
 };
 use crate::wire::model;
 use crate::{
-    Context, Error, Message, OperationPolicy, Payload, Record, Result, Sampling, Stream,
+    Context, Error, Message, OperationPolicy, Payload, Record, Result, Stream,
     authoring::{build_identifier, code_name, plugin_member},
     context::Executions,
     data,
@@ -137,6 +138,8 @@ pub(crate) struct Composed {
     pub(crate) prompts: Vec<crate::Prompt>,
     // Plugin Observers the Template Selects, by Plugin-Local Identifier.
     pub(crate) observers: Vec<String>,
+    // Observers the Template Declares; the Plugin Registers Each Once.
+    pub(crate) declared: Vec<PluginStream>,
 }
 
 // A Validated Template: Its Frozen Case Skeleton and the Handlers Behind Each Operation.
@@ -259,12 +262,26 @@ impl<T: Message> From<Stream<T>> for TemplateStream {
 }
 
 impl TemplateStream {
-    /// The stream of plugin observer `T`.
-    pub fn observer<T: Sampling>() -> Self {
-        Self(Box::new(|template| {
-            template.observers.push(T::identifier());
-            template.streams.push(T::identifier());
-        }))
+    /// The stream of observer `T`, registered once however many templates declare it.
+    pub fn observer<T: Observer + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::observer::<T>())
+    }
+    /// The stream of text observer `T` and its `<observer>.match` record.
+    pub fn text_observer<T: TextObserver + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::text_observer::<T>())
+    }
+    pub fn binary_observer<T: BinaryObserver + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::binary_observer::<T>())
+    }
+    pub fn window_observer<T: WindowObserver + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::window_observer::<T>())
+    }
+    /// One of many streams sharing window observer type `T`.
+    pub fn window_observer_as<T: WindowObserver>(
+        identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
+    ) -> Self {
+        let identifier = identifier.into();
+        Self::declared(identifier.clone(), PluginStream::window_observer_as(identifier, label, create))
     }
     /// An already declared stream, subscribed without registering a second producer.
     pub fn external(identifier: impl Into<String>) -> Self {
@@ -272,6 +289,13 @@ impl TemplateStream {
         Self(Box::new(move |template| {
             template.external_streams.insert(identifier.clone());
             template.streams.push(identifier);
+        }))
+    }
+    fn declared(identifier: String, stream: PluginStream) -> Self {
+        Self(Box::new(move |template| {
+            template.observers.push(identifier.clone());
+            template.streams.push(identifier);
+            template.declared.push(stream);
         }))
     }
 }
@@ -342,6 +366,7 @@ impl Template {
             records: Vec::new(),
             prompts: self.prompts.into_iter().map(Into::into).collect(),
             observers: Vec::new(),
+            declared: Vec::new(),
         };
         for stream in self.streams {
             (stream.0)(&mut composed);

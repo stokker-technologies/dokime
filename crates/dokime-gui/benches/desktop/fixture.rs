@@ -426,7 +426,6 @@ pub fn serve() -> Result<()> {
     };
     Plugin {
         id: "desktop.benchmark".into(),
-        streams: vec![PluginStream::observer::<SamplesObserver>()],
         settings: vec![interval],
         suites: vec![suite],
         ..Plugin::of::<()>("1.0.0")
