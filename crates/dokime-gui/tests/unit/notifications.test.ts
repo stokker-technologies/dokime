@@ -333,6 +333,16 @@ test("Shared Failure Delivers Unchanged Once to Toast and History", async () => 
   history.toast.error(failure, { context: "action" });
   assert.equal(shown.error.mock.calls.length, 1);
   assert.deepEqual((await history.notificationPage()).records[0].failure, failure);
+  await history.clearNotifications();
+  history.toast.error(failure, { context: "action" });
+  assert.equal(shown.error.mock.calls.length, 2);
+});
+
+test("Replayed Failure Identities Stay Bounded", async () => {
+  const { failureOf } = await import("@/lib/notification-details");
+  const first = failureOf("fixture", "fixture", "fixture-event-0");
+  for (let index = 1; index <= 1024; index++) failureOf("fixture", "fixture", `fixture-event-${index}`);
+  assert.notEqual(failureOf("fixture", "fixture", "fixture-event-0"), first);
 });
 
 test("Captured Canonical Library Failure Preserves Every Actionable Field", async () => {

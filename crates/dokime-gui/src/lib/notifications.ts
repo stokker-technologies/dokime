@@ -20,9 +20,9 @@ import * as sonner from "svelte-sonner";
 import type { ExternalToast } from "svelte-sonner";
 
 // Local Imports
-import { type FailureContext, routeFailure } from "./failure-routing";
+import { type FailureContext, forgetFailures, routeFailure } from "./failure-routing";
 import NotificationToast from "../features/notifications/NotificationToast.svelte";
-import { failureOf, type NotificationFailure } from "./notification-details";
+import { failureOf, type NotificationFailure, remember } from "./notification-details";
 
 /* === Re-Exports === */
 
@@ -118,32 +118,31 @@ export async function notificationPage(from?: NotificationCursor, direction: "ol
       : IDBKeyRange.lowerBound(boundary, true)
     : undefined;
   const request = index.openCursor(range, direction === "older" ? "prev" : "next");
-  const rows = new Promise<NotificationRecord[]>((resolve, reject) => {
+  // The Lookahead Row Answers the Paging Direction; One Key Lookup Past the First Row Answers the Other.
+  const rows = new Promise<{ records: NotificationRecord[]; ahead: boolean; behind: boolean }>((resolve, reject) => {
     const records: NotificationRecord[] = [];
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const cursor = request.result;
-      if (!cursor || records.length === PAGE_SIZE) {
-        resolve(records);
+      if (cursor && records.length < PAGE_SIZE) {
+        records.push(cursor.value as NotificationRecord);
+        cursor.continue();
         return;
       }
-      records.push(cursor.value as NotificationRecord);
-      cursor.continue();
+      const first = records[0];
+      if (!first) {
+        resolve({ records, ahead: false, behind: false });
+        return;
+      }
+      const edge = [first.at, first.id];
+      const behind = index.getKey(direction === "older" ? IDBKeyRange.lowerBound(edge, true) : IDBKeyRange.upperBound(edge, true));
+      behind.onerror = () => reject(behind.error);
+      behind.onsuccess = () => resolve({ records, ahead: cursor !== null, behind: behind.result !== undefined });
     };
   });
-  const [records] = await Promise.all([rows, completed(transaction)]);
-  if (direction === "newer") records.reverse();
-  if (!records.length) return { records, older: false, newer: false };
-  const bounds = connection.transaction("notifications", "readonly");
-  const ordered = bounds.objectStore("notifications").index("order");
-  const newest = records[0];
-  const oldest = records[records.length - 1];
-  const [older, newer] = await Promise.all([
-    result(ordered.count(IDBKeyRange.upperBound([oldest.at, oldest.id], true))),
-    result(ordered.count(IDBKeyRange.lowerBound([newest.at, newest.id], true))),
-    completed(bounds),
-  ]);
-  return { records, older: older > 0, newer: newer > 0 };
+  const [{ records, ahead, behind }] = await Promise.all([rows, completed(transaction)]);
+  if (direction === "older") return { records, older: ahead, newer: behind };
+  return { records: records.reverse(), older: behind, newer: ahead };
 }
 
 export async function markNotificationsRead(): Promise<void> {
@@ -165,6 +164,8 @@ export async function clearNotifications(): Promise<void> {
   const transaction = connection.transaction("notifications", "readwrite");
   transaction.objectStore("notifications").clear();
   await completed(transaction);
+  delivered.clear();
+  forgetFailures();
   await refresh();
 }
 
@@ -257,7 +258,7 @@ function historyFailure(error: unknown, context: FailureContext = "view"): void 
   const failure = failureOf(error, "Notification History Unavailable");
   const destinations = routeFailure(failure, context);
   if (destinations.toast && !delivered.has(failure.id)) {
-    delivered.add(failure.id);
+    remember(delivered.add(failure.id));
     showNotification({
       id: failure.id,
       at: Date.now(),
@@ -306,7 +307,7 @@ function publish(tone: NotificationTone, title: string, options: NotificationOpt
     const destinations = routeFailure(failure, context);
     if (!destinations.history) return failure.id;
     if (delivered.has(`${context}:${failure.id}`)) return failure.id;
-    delivered.add(`${context}:${failure.id}`);
+    remember(delivered.add(`${context}:${failure.id}`));
   }
   const origin = source?.trim() || (typeof location === "undefined" ? "" : location.pathname.trim());
   const identity = Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16)).join("-");
