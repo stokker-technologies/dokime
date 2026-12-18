@@ -29,7 +29,6 @@ public sealed class Operation<TRequest, TResponse> : IOperationReference
     this.policy = policy;
     this.replaySafe = replaySafe;
     this.lane = lane;
-    _ = policy?.ToWire();
   }
 
   internal void Register(Harmos.Plugins.Registrar registrar, Func<Harmos.Plugins.Context, Context> context,

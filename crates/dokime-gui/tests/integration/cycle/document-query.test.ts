@@ -25,7 +25,6 @@ import { test, vi } from "vitest";
 // Local Imports
 import type { ConnectedSession } from "@/app/native-session/session";
 import type { createScopedDocumentQuery } from "@/features/cycle/document-query.svelte";
-import { invalidateRuntimeDocuments } from "@/features/cycle/server-state";
 import { documentCard, documentView } from "@/lib/document-presentation";
 import type { DocumentViewCard, DocumentViewPayload } from "@/lib/types";
 import DocumentQueryProbe from "./DocumentQueryProbe.svelte";
@@ -34,7 +33,7 @@ import DocumentQueryProbe from "./DocumentQueryProbe.svelte";
 
 /* === Constants === */
 
-const backend = vi.hoisted(() => ({ fetch: vi.fn() }));
+const backend = vi.hoisted(() => ({ fetch: vi.fn(), follow: vi.fn((..._args: unknown[]) => new Promise<void>(() => {})) }));
 function connection(queryClient: QueryClient): ConnectedSession {
   return {
     identity: { generation: "19", isCurrent: () => true },
@@ -45,6 +44,7 @@ function connection(queryClient: QueryClient): ConnectedSession {
 }
 vi.mock("@/lib/api/native-document-session", () => ({
   fetchNativeDocument: (...args: unknown[]) => backend.fetch(...args),
+  followNativeDocument: (...args: unknown[]) => backend.follow(...args),
 }));
 vi.mock("@/lib/api/native-documents", () => ({
   mapNativeDocument: (capture: { view: DocumentViewPayload }) => capture.view,
@@ -102,6 +102,11 @@ test("Card Queries Refresh Independently", async () => {
   let slowReads = 0;
   let cancelled = 0;
   let latest: ReturnType<typeof createScopedDocumentQuery> | undefined;
+  let pass: ((document: unknown) => void) | undefined;
+  backend.follow.mockImplementation((...args: unknown[]) => {
+    pass = args[2] as (document: unknown) => void;
+    return new Promise<void>(() => {});
+  });
   backend.fetch.mockImplementation(async (_session, request, signal, _previous, publish) => {
     const input = request as { structureOnly?: boolean; cardIds?: string[] };
     if (input.structureOnly) {
@@ -159,9 +164,9 @@ test("Card Queries Refresh Independently", async () => {
     assert.equal(values().get("fast")?.rows[0]?.cells.value, "1");
     assert.equal(values().get("slow")?.loading, true);
     assert.equal(values().get("large")?.failure?.reason, "materialized_bytes");
-    let refresh!: Promise<void>;
+    // The Document Watch Sends a New Pass.
     await act(async () => {
-      refresh = invalidateRuntimeDocuments(client);
+      pass?.(structure());
       await fastRefreshed.promise;
     });
     assert.equal(values().get("fast")?.rows[0]?.cells.value, "2");
@@ -170,8 +175,9 @@ test("Card Queries Refresh Independently", async () => {
     assert.equal(cancelled, 0);
     await act(async () => {
       slow.resolve({ card: card("slow", 3) });
-      await refresh;
+      await vi.waitFor(() => assert.equal(slowReads, 2));
     });
+    await vi.waitFor(() => assert.equal(values().get("slow")?.rows[0]?.cells.value, "4"));
     assert.equal(values().get("slow")?.rows[0]?.cells.value, "4");
     assert.equal(slowReads, 2);
     assert.equal(values().get("fast")?.rows[0]?.cells.value, "2");
@@ -183,6 +189,7 @@ test("Card Queries Refresh Independently", async () => {
       setTimeout(callback, 0);
     });
     backend.fetch.mockReset();
+    backend.follow.mockReset();
   }
 });
 

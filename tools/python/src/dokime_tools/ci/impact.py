@@ -51,9 +51,9 @@ DEVELOPMENT = {"check", "build_product", "build_tests", "build_python", "build_d
 CLASSES = {"docs", "rust", "rust_tests", "fixtures", "python", "csharp", "cpp", "gui", "package", "all"}
 # Matrix Languages CI Runs; Rows of SDKs Outside SDK_LANGUAGES Are Never Selected.
 LANGUAGES = frozenset({"repository", "typescript", *SDK_LANGUAGES})
+NATIVE_SDKS = frozenset({"csharp", "cpp"})
 # Consumers Name Every Required Artifact Producer, Including Optional Test Inputs.
 PRODUCERS = {
-    "build_tests": {"build_product"},
     "check_generated": {"build_python"},
     "package": {"build_product", "build_python"},
     "rehearsal": {"package", "build_docs"},
@@ -152,7 +152,8 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
     if "docs" in classes:
         selected.add("build_docs")
     if "rust" in classes:
-        languages.update(LANGUAGES)
+        # The C# and C++ SDKs Build Only From proto/ and Their Own Sources, So Host Changes Leave Them Out of Reviews.
+        languages.update(LANGUAGES if event == "push" else LANGUAGES - NATIVE_SDKS)
         selected.update(JOBS)
     if "rust_tests" in classes:
         languages.add("rust")
@@ -165,10 +166,10 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         selected.update({"check", "build_python", "check_generated", "test", "build_docs", "package"})
     if "gui" in classes:
         languages.update({"typescript", "rust"})
-        selected.update({"check", "build_product", "test", "build_docs", "package"})
+        selected.update({"check", "build_product", "build_python", "check_generated", "test", "build_docs", "package"})
     for language in classes & {"csharp", "cpp"}:
         languages.add(language)
-        selected.update({"check", "build_docs"})
+        selected.update({"check", "build_python", "check_generated", "build_docs"})
     if "package" in classes:
         selected.update({"check", "package"})
 
@@ -205,6 +206,7 @@ def plan(classes: frozenset[str], event: str) -> dict[str, Any]:
         "product": bool(selected - {"build_docs"}),
         "selected": sorted(selected),
         "skipped": sorted(set(JOBS) - selected),
+        "sdks": sorted(languages & NATIVE_SDKS),
         "check_matrix": {"include": checks},
         "test_matrix": {"include": tests},
     }

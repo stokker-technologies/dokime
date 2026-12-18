@@ -462,17 +462,24 @@ fn failed_admission_does_not_block_other_installation_plugins() -> Result<(), Bo
             let failed = plugins.join("a-failed.dokime");
             fs::write(&failed, shipped_bundle(&invalid, "example_testhub", "1.0.0")?)?;
             fs::write(plugins.join("z-valid.dokime"), shipped_bundle(&support::thermal_fixture()?, "example_pack", "1.0.0")?)?;
+            // The Host Serves With Both Entries Installed While They Start; Each Then Settles on Its Own.
             let (server, client) = open(root.path(), installation.path()).await?;
             assert!(client.status.get().await?.status.unwrap().available);
-            let entries = client.plugins.list().await?.entries;
-            assert_eq!(entries.len(), 2);
+            assert_eq!(client.plugins.list().await?.entries.len(), 2);
+            let entries = loop {
+                let entries = client.plugins.list().await?.entries;
+                let settled = entries.iter().all(|entry| entry.state != PluginState::Connecting as i32);
+                let health = client.evidence.health_events.list(Default::default()).await?.events;
+                if settled && health.iter().any(|event| event.message.contains(&failed.display().to_string())) {
+                    break entries;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            };
             let named = |identity: &str| entries.iter().find(|entry| entry.name == identity).unwrap();
             assert_eq!(named("example_pack").state, PluginState::Ready as i32);
             let unavailable = named("example_testhub");
             assert_eq!(unavailable.state, PluginState::Unavailable as i32);
             assert!(unavailable.failure.is_some());
-            let health = client.evidence.health_events.list(Default::default()).await?;
-            assert!(health.events.iter().any(|event| event.message.contains(&failed.display().to_string())));
             server.close().await?;
             Ok::<(), Box<dyn Error>>(())
         })

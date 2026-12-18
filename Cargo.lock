@@ -2095,11 +2095,9 @@ dependencies = [
  "harmos-runtime",
  "image",
  "keyring",
- "percent-encoding",
  "prost",
  "prost-reflect",
  "prost-types",
- "rand 0.10.3",
  "rcgen",
  "reqwest",
  "rustls",
@@ -2124,6 +2122,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
+ "uuid",
  "windows",
  "zeroize",
  "zip",
@@ -2199,14 +2198,12 @@ dependencies = [
 name = "dokime-protocol"
 version = "0.1.25"
 dependencies = [
- "dokime-protocol-generator",
  "gungraun",
  "harmos-protocol",
  "heck 0.5.0",
  "prost",
  "prost-reflect",
  "prost-types",
- "tempfile",
  "tonic",
  "tonic-prost",
 ]
@@ -2257,6 +2254,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-util",
+ "toml 1.1.8+spec-1.1.0",
  "tonic",
  "tracing",
  "tracing-subscriber",

@@ -18,7 +18,7 @@
 // Third Party Imports
 
 // Local Imports
-import { isWaitingFailure, failureText, type NotificationFailure } from "./notification-details";
+import { forgetReplays, isWaitingFailure, failureText, type NotificationFailure, remember } from "./notification-details";
 
 /* === Re-Exports === */
 
@@ -40,13 +40,19 @@ export function failureDestinations(context: FailureContext) {
 
 export function reportFailure(failure: NotificationFailure, context: string): void {
   if (reported.has(failure.id)) return;
-  reported.add(failure.id);
+  remember(reported.add(failure.id));
   console.groupCollapsed(failure.title, context);
   try {
     console.error(failureText(failure));
   } finally {
     console.groupEnd();
   }
+}
+
+/** Forget Every Reported Failure Identity Once Their History Is Cleared. */
+export function forgetFailures(): void {
+  reported.clear();
+  forgetReplays();
 }
 
 export function routeFailure(failure: NotificationFailure, context: FailureContext) {

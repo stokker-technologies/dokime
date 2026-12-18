@@ -77,33 +77,16 @@ function record(index: number) {
 
 /* === Entry Point === */
 
-test("History Paging", async () => {
+test("History Keeps the Newest Notifications", async () => {
   const history = await import("@/lib/notifications");
-  assert.deepEqual((await history.notificationPage()).records, []);
-  for (let index = 0; index < 53; index++) await history.recordNotification(record(index));
+  assert.deepEqual(await history.notificationHistory(), []);
+  for (let index = 0; index < 253; index++) await history.recordNotification(record(index));
   vi.resetModules();
   const reopened = await import("@/lib/notifications");
-  const first = await reopened.notificationPage();
   assert.deepEqual(
-    first.records.map((value) => value.id),
-    Array.from({ length: 25 }, (_, index) => record(52 - index).id),
+    (await reopened.notificationHistory()).map((value) => value.id),
+    Array.from({ length: 250 }, (_, index) => record(252 - index).id),
   );
-  assert.equal(first.newer, false);
-  assert.equal(first.older, true);
-  const second = await reopened.notificationPage(first.records.at(-1));
-  assert.deepEqual(
-    second.records.map((value) => value.id),
-    Array.from({ length: 25 }, (_, index) => record(27 - index).id),
-  );
-  const last = await reopened.notificationPage(second.records.at(-1));
-  assert.deepEqual(
-    last.records.map((value) => value.id),
-    ["002", "001", "000"],
-  );
-  assert.equal(last.older, false);
-  assert.equal(last.newer, true);
-  const previous = await reopened.notificationPage(last.records[0], "newer");
-  assert.deepEqual(previous.records, second.records);
 });
 
 test("Unread and Clear", async () => {
@@ -111,10 +94,10 @@ test("Unread and Clear", async () => {
   await history.recordNotification(record(0));
   await history.recordNotification(record(1));
   await history.markNotificationsRead();
-  assert.ok((await history.notificationPage()).records.every((value) => value.unread === 0));
+  assert.ok((await history.notificationHistory()).every((value) => value.unread === 0));
   await history.recordNotification(record(2));
   assert.deepEqual(
-    (await history.notificationPage()).records.map((value) => value.unread),
+    (await history.notificationHistory()).map((value) => value.unread),
     [1, 0, 0],
   );
   const write = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementationOnce(() => {
@@ -122,9 +105,9 @@ test("Unread and Clear", async () => {
   });
   await assert.rejects(history.recordNotification({ ...record(0), title: "replacement" }), { name: "QuotaExceededError" });
   write.mockRestore();
-  assert.equal((await history.notificationPage()).records.find((value) => value.id === "000")?.title, "row-0");
+  assert.equal((await history.notificationHistory()).find((value) => value.id === "000")?.title, "row-0");
   await history.clearNotifications();
-  assert.deepEqual((await history.notificationPage()).records, []);
+  assert.deepEqual(await history.notificationHistory(), []);
 });
 
 test("Discarded Plugin Notifications Clear After Reopening", async () => {
@@ -140,7 +123,7 @@ test("Discarded Plugin Notifications Clear After Reopening", async () => {
   const reopened = await import("@/lib/notifications");
   reopened.openNotificationDetails(failed);
   await reopened.clearPluginNotifications("1", new Set(["kept"]));
-  const remaining = (await reopened.notificationPage()).records;
+  const remaining = await reopened.notificationHistory();
   assert.deepEqual(new Set(remaining.map((row) => row.id)), new Set([kept.id, otherSession.id, record(3).id]));
   assert.deepEqual(shown.dismiss.mock.calls, [[failed.id]]);
   assert.equal(reopened.getNotificationDetails(), null);
@@ -154,10 +137,10 @@ test("Failed Open Retries", async () => {
       throw new DOMException("fixture", "SecurityError");
     },
   });
-  await assert.rejects(history.notificationPage(), { name: "SecurityError" });
+  await assert.rejects(history.notificationHistory(), { name: "SecurityError" });
   vi.stubGlobal("indexedDB", factory);
   await history.recordNotification(record(0));
-  assert.equal((await history.notificationPage()).records.length, 1);
+  assert.equal((await history.notificationHistory()).length, 1);
 });
 
 test("Sticky Error Delivery", async () => {
@@ -165,10 +148,10 @@ test("Sticky Error Delivery", async () => {
   vi.spyOn(Date, "now").mockReturnValue(7);
   history.toast.error(failureOf("fixture-detail", "fixture"), { id: "fixture", source: "fixture-source", duration: 1 });
   assert.equal(shown.error.mock.calls.at(-1)?.[1]?.duration, Infinity);
-  const page = await history.notificationPage();
-  assert.equal(page.records.length, 1);
+  const page = await history.notificationHistory();
+  assert.equal(page.length, 1);
   assert.deepEqual(
-    { at: page.records[0].at, source: page.records[0].source, description: page.records[0].description },
+    { at: page[0].at, source: page[0].source, description: page[0].description },
     { at: 7, source: "fixture-source", description: "fixture-detail" },
   );
 });
@@ -177,8 +160,8 @@ test("Updated Toasts Stay Recorded", async () => {
   const history = await import("@/lib/notifications");
   history.toast.info("fixture-one", { id: "fixture" });
   history.toast.success("fixture-two", { id: "fixture" });
-  const page = await history.notificationPage();
-  assert.deepEqual(page.records.map((value) => value.title).sort(), ["fixture-one", "fixture-two"]);
+  const page = await history.notificationHistory();
+  assert.deepEqual(page.map((value) => value.title).sort(), ["fixture-one", "fixture-two"]);
 });
 
 test("Plugin Settings Action Survives History", async () => {
@@ -188,10 +171,10 @@ test("Plugin Settings Action Survives History", async () => {
     missingSecret: "api_token",
     consequences: ["workflow unavailable"],
   });
-  const page = await history.notificationPage();
-  assert.equal(page.records[0].pluginSettings, "example");
-  assert.equal(page.records[0].missingSecret, "api_token");
-  assert.deepEqual(page.records[0].consequences, ["workflow unavailable"]);
+  const page = await history.notificationHistory();
+  assert.equal(page[0].pluginSettings, "example");
+  assert.equal(page[0].missingSecret, "api_token");
+  assert.deepEqual(page[0].consequences, ["workflow unavailable"]);
 });
 
 test("Notification Sources Never Use Empty or Root Route Labels", async () => {
@@ -200,9 +183,9 @@ test("Notification Sources Never Use Empty or Root Route Labels", async () => {
   for (const source of [undefined, "", " ", "/", " / "]) {
     history.toast.info("fixture", { source });
   }
-  const page = await history.notificationPage();
-  assert.equal(page.records.length, 5);
-  assert.ok(page.records.every((value) => value.source.trim().length > 0 && value.source !== "/"));
+  const page = await history.notificationHistory();
+  assert.equal(page.length, 5);
+  assert.ok(page.every((value) => value.source.trim().length > 0 && value.source !== "/"));
 });
 
 test("Closed Connections Recover", async () => {
@@ -216,7 +199,7 @@ test("Closed Connections Recover", async () => {
   close(connection);
   await closed;
   await history.recordNotification(record(1));
-  assert.equal((await history.notificationPage()).records.length, 2);
+  assert.equal((await history.notificationHistory()).length, 2);
 });
 
 test("Every Toast and History Entry Opens the Retained Details", async () => {
@@ -241,8 +224,8 @@ test("Every Toast and History Entry Opens the Retained Details", async () => {
     assert.equal(history.getNotificationDetails()?.description, "complete message");
     history.openNotificationDetails(null);
   }
-  const page = await history.notificationPage();
-  const retained = page.records[0];
+  const page = await history.notificationHistory();
+  const retained = page[0];
   const entry = render(NotificationHistoryEntry, { record: retained, now: retained.at });
   const trigger = entry.getByRole("button");
   await fireEvent.click(trigger);
@@ -332,7 +315,10 @@ test("Shared Failure Delivers Unchanged Once to Toast and History", async () => 
   history.toast.error(failure, { context: "background" });
   history.toast.error(failure, { context: "action" });
   assert.equal(shown.error.mock.calls.length, 1);
-  assert.deepEqual((await history.notificationPage()).records[0].failure, failure);
+  assert.deepEqual((await history.notificationHistory())[0].failure, failure);
+  await history.clearNotifications();
+  history.toast.error(failure, { context: "action" });
+  assert.equal(shown.error.mock.calls.length, 2);
 });
 
 test("Captured Canonical Library Failure Preserves Every Actionable Field", async () => {
@@ -436,7 +422,7 @@ test("Description Readiness Remains a Quiet Waiting State", async () => {
   assert.ok(html.includes(failure.plugin ?? "missing_plugin"));
   history.toast.error(failure, { context: "action" });
   assert.equal(shown.error.mock.calls.length, 0);
-  assert.equal((await history.notificationPage()).records.length, 0);
+  assert.equal((await history.notificationHistory()).length, 0);
 });
 
 test("Feedback Is Recorded", async () => {
@@ -449,13 +435,13 @@ test("Feedback Is Recorded", async () => {
     await renderFailure({ failure, notificationContext: "action" });
   }
   await vi.waitFor(() => assert.equal(write.mock.calls.length, 1));
-  const page = await history.notificationPage();
+  const page = await history.notificationHistory();
   assert.deepEqual(
-    page.records.map((entry) => entry.failure),
+    page.map((entry) => entry.failure),
     [failure],
   );
   assert.equal(shown.error.mock.calls.length, 1);
-  history.openNotificationDetails(page.records[0]);
+  history.openNotificationDetails(page[0]);
   const details = render(NotificationDetailsDialog);
   assert.ok(await details.findByRole("dialog"));
   details.unmount();

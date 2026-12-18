@@ -106,10 +106,7 @@ async function desktop(name: string, endpoint?: string) {
   const output = join(evidence, name);
   await mkdir(root, { recursive: true });
   await mkdir(output, { recursive: true });
-  const instance = await startSession(root, endpoint, output, undefined, {
-    startLocal: false,
-    downloadsRoot: join(root, "downloads"),
-  });
+  const instance = await startSession(root, endpoint, output, undefined, { downloadsRoot: join(root, "downloads") });
   sessions.push(instance);
   return instance;
 }
@@ -289,6 +286,8 @@ try {
     (error) => (error as { detail: { kind: string; code: number; message: string } }).detail.kind === "identity_changed",
   );
   assert.equal((await invoke(c, "desktop_session_status")).connection.backend, null);
+  // The Local Backend Started as the Desktop Opened and Found Its Storage Occupied; Starting Again Is Refused Too.
+  await until("Local Start Retry", () => c.exists("button", "Start Local Backend"));
   await c.clickNamed("button", "Start Local Backend");
   await until("Occupied Storage Recovery", async () => /in use by another host/.test(await c.text()));
   await assert.rejects(

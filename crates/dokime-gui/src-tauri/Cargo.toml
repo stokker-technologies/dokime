@@ -62,9 +62,9 @@ tracing-appender = { version = "0.2.5" }
 tracing-subscriber = { workspace = true }
 
 # Utilities
-rand = { version = "0.10.3" }
 sha2 = { workspace = true }
-time = { version = "0.3.55", features = ["formatting", "parsing"] }
+time = { workspace = true }
+uuid = { workspace = true }
 zeroize = { workspace = true }
 # Storage Backups And Plugin Archives Use ZIP.
 zip = { workspace = true }
@@ -73,7 +73,7 @@ zip = { workspace = true }
 base64 = { workspace = true }
 prost = { workspace = true }
 prost-reflect = { workspace = true }
-image = { version = "0.25.10", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+image = { workspace = true, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -82,9 +82,6 @@ serde_json = { workspace = true }
 # Filesystem
 harmos-runtime = { workspace = true }
 tempfile = { workspace = true }
-
-# Parsing
-percent-encoding = { version = "2.3.2" }
 
 # Concurrency
 

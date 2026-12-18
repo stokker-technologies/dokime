@@ -50,7 +50,7 @@ impl Followed for DocumentsGetRequest {
     type Page = DocumentsGetResponse;
     type Frame = DocumentsWatchResponse;
     const ID: &'static str = ID;
-    const WAKES: Wakes = Wakes::Samples;
+    const WAKES: Wakes = Wakes::Evidence;
 
     fn read(&self, context: &Context) -> impl Future<Output = Result<Self::Page>> + Send {
         crate::host::documents::get::handle(context, self.clone())
