@@ -25,7 +25,7 @@ import { assembleDocument, mapNativeDocument } from "@/lib/api/native-documents"
 import { mapNativeExecution } from "@/lib/api/native-execution-projection";
 import { mapNativeCyclePlan } from "@/lib/api/native-planning-projection";
 import { mapNativePlotEnvelope } from "@/lib/api/native-plot-projection";
-import { decodeFrozenRecords } from "@/lib/api/native-record-projection";
+import { type CapturedRecord, decodeFrozenRecords } from "@/lib/api/native-record-projection";
 import { mapRuntimeShell } from "@/lib/api/native-runtime-projection";
 import { mapNativeTraceability } from "@/lib/api/native-traceability-projection";
 import { timestampIso } from "@/lib/api/native-values";
@@ -109,6 +109,13 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
       cycle,
     ),
   );
+  const captured = new Map<string, CapturedRecord[]>();
+  for (const record of capture.records.flatMap((reply) => reply.records)) {
+    const id = record.scope?.executionId ?? "";
+    const bucket = captured.get(id);
+    if (bucket) bucket.push(record);
+    else captured.set(id, [record]);
+  }
   const records = [];
   for (const entry of capture.executions) {
     const detail = required(entry.detail?.execution, "Open Report Execution");
@@ -132,13 +139,8 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     if (cutKey(digest) !== cutKey(required(detail.schemas, "Open Report Schema Digest").digest))
       throw new Error("Open Report: Restore Its Digest-Matched Frozen Schemas");
     const registry = frozenRegistry(types);
-    records.push(
-      ...decodeFrozenRecords(
-        capture.records.flatMap((reply) => reply.records).filter((record) => record.scope?.executionId === id),
-        registry,
-        detail.schemas?.records,
-      ),
-    );
+    // Appended One by One: Spreading a Large Execution's Records Exceeds the Argument Limit.
+    for (const record of decodeFrozenRecords(captured.get(id) ?? [], registry, detail.schemas?.records)) records.push(record);
   }
   const artifacts = capture.artifacts.map((reply) =>
     attachFile(mapArtifactMetadata(required(reply.metadata, "Open Report Artifact")), reply.file, urls),

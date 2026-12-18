@@ -408,15 +408,6 @@ version = "0.20.1"
 backend = "cargo:gungraun-runner"
 specifiers = ["0.20.1"]
 
-[[tools."cargo:https://github.com/stokker-technologies/harmos"]]
-version = "rev:1850eb5d5cad983d8adc24851cad1cfa24f0a1e7"
-backend = "cargo:https://github.com/stokker-technologies/harmos"
-specifiers = ["rev:1850eb5d5cad983d8adc24851cad1cfa24f0a1e7"]
-
-[tools."cargo:https://github.com/stokker-technologies/harmos".options]
-bin = "harmos"
-crate = "harmos-cli"
-
 [[tools.git-cliff]]
 version = "2.14.2"
 backend = "aqua:orhun/git-cliff"

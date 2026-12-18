@@ -263,10 +263,7 @@ impl Store {
             rows += admitted.rows;
             let _ = self.publish(&admitted.execution, [(admitted.stream.as_str(), admitted.through)]);
         }
-        if rows > 0 {
-            self.tally.send_modify(|tally| tally.samples += rows);
-        }
-        self.changed.send_modify(|revision| *revision += 1);
+        self.tally.send_modify(|tally| tally.samples += rows);
     }
 
     fn admitted(&self, execution: &str, stream: &str, through: u64, rows: u64) -> Result<()> {

@@ -8,7 +8,7 @@
  */
 
 /**
- * Durable, Paged Notification History And Toast Delivery.
+ * Durable, Bounded Notification History And Toast Delivery.
  */
 
 /* === Imports === */
@@ -20,15 +20,16 @@ import * as sonner from "svelte-sonner";
 import type { ExternalToast } from "svelte-sonner";
 
 // Local Imports
-import { type FailureContext, routeFailure } from "./failure-routing";
+import { type FailureContext, forgetFailures, routeFailure } from "./failure-routing";
 import NotificationToast from "../features/notifications/NotificationToast.svelte";
-import { failureOf, type NotificationFailure } from "./notification-details";
+import { failureOf, type NotificationFailure, remember } from "./notification-details";
 
 /* === Re-Exports === */
 
 /* === Constants === */
 
-const PAGE_SIZE = 25;
+// The Newest Notifications Kept; Older Ones Are Trimmed on Append.
+const HISTORY_LIMIT = 250;
 const delivered = new Set<string>();
 
 const listeners = new Set<() => void>();
@@ -70,10 +71,6 @@ export type NotificationRecord = {
   unread: 0 | 1;
 };
 
-export type NotificationCursor = Pick<NotificationRecord, "at" | "id">;
-
-export type NotificationPage = { records: NotificationRecord[]; older: boolean; newer: boolean };
-
 type NotificationOptions = Omit<ExternalToast<typeof NotificationToast>, "description" | "component" | "componentProps"> & {
   description?: string | null;
   source?: string;
@@ -99,51 +96,34 @@ export function getNotificationDetails(): NotificationRecord | null {
   return selectedNotification;
 }
 
+/** Append One Record, Trimming the Oldest Past the Retained History in the Same Transaction. */
 export async function recordNotification(record: NotificationRecord): Promise<void> {
   const connection = await open();
   const transaction = connection.transaction("notifications", "readwrite");
-  transaction.objectStore("notifications").put(record);
+  const store = transaction.objectStore("notifications");
+  store.put(record);
+  const counted = store.count();
+  counted.onsuccess = () => {
+    let excess = counted.result - HISTORY_LIMIT;
+    if (excess <= 0) return;
+    const oldest = store.index("order").openCursor();
+    oldest.onsuccess = () => {
+      const cursor = oldest.result;
+      if (!cursor || excess-- <= 0) return;
+      cursor.delete();
+      cursor.continue();
+    };
+  };
   await completed(transaction);
   await refresh();
 }
 
-export async function notificationPage(from?: NotificationCursor, direction: "older" | "newer" = "older"): Promise<NotificationPage> {
+/** The Retained History, Newest First. */
+export async function notificationHistory(): Promise<NotificationRecord[]> {
   const connection = await open();
   const transaction = connection.transaction("notifications", "readonly");
-  const index = transaction.objectStore("notifications").index("order");
-  const boundary = from ? [from.at, from.id] : undefined;
-  const range = boundary
-    ? direction === "older"
-      ? IDBKeyRange.upperBound(boundary, true)
-      : IDBKeyRange.lowerBound(boundary, true)
-    : undefined;
-  const request = index.openCursor(range, direction === "older" ? "prev" : "next");
-  const rows = new Promise<NotificationRecord[]>((resolve, reject) => {
-    const records: NotificationRecord[] = [];
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (!cursor || records.length === PAGE_SIZE) {
-        resolve(records);
-        return;
-      }
-      records.push(cursor.value as NotificationRecord);
-      cursor.continue();
-    };
-  });
-  const [records] = await Promise.all([rows, completed(transaction)]);
-  if (direction === "newer") records.reverse();
-  if (!records.length) return { records, older: false, newer: false };
-  const bounds = connection.transaction("notifications", "readonly");
-  const ordered = bounds.objectStore("notifications").index("order");
-  const newest = records[0];
-  const oldest = records[records.length - 1];
-  const [older, newer] = await Promise.all([
-    result(ordered.count(IDBKeyRange.upperBound([oldest.at, oldest.id], true))),
-    result(ordered.count(IDBKeyRange.lowerBound([newest.at, newest.id], true))),
-    completed(bounds),
-  ]);
-  return { records, older: older > 0, newer: newer > 0 };
+  const [records] = await Promise.all([result(transaction.objectStore("notifications").index("order").getAll()), completed(transaction)]);
+  return (records as NotificationRecord[]).reverse();
 }
 
 export async function markNotificationsRead(): Promise<void> {
@@ -165,6 +145,8 @@ export async function clearNotifications(): Promise<void> {
   const transaction = connection.transaction("notifications", "readwrite");
   transaction.objectStore("notifications").clear();
   await completed(transaction);
+  delivered.clear();
+  forgetFailures();
   await refresh();
 }
 
@@ -257,7 +239,7 @@ function historyFailure(error: unknown, context: FailureContext = "view"): void 
   const failure = failureOf(error, "Notification History Unavailable");
   const destinations = routeFailure(failure, context);
   if (destinations.toast && !delivered.has(failure.id)) {
-    delivered.add(failure.id);
+    remember(delivered.add(failure.id));
     showNotification({
       id: failure.id,
       at: Date.now(),
@@ -306,7 +288,7 @@ function publish(tone: NotificationTone, title: string, options: NotificationOpt
     const destinations = routeFailure(failure, context);
     if (!destinations.history) return failure.id;
     if (delivered.has(`${context}:${failure.id}`)) return failure.id;
-    delivered.add(`${context}:${failure.id}`);
+    remember(delivered.add(`${context}:${failure.id}`));
   }
   const origin = source?.trim() || (typeof location === "undefined" ? "" : location.pathname.trim());
   const identity = Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16)).join("-");

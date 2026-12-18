@@ -35,7 +35,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 
 // Local Imports
-use crate::connection::{ConnectionError, ConnectionSession, SessionLease, host};
+use crate::connection::{ConnectionError, ConnectionSession, SessionLease};
 use artifact_upload::ArtifactUploads;
 use calls::Streams;
 
@@ -236,7 +236,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
 
 /// Sends Exactly One Generated Failure Protobuf in `error.detail.details`.
 fn rpc_error(status: tonic::Status) -> Error {
-    let failure = host::status_failure(&status);
+    let failure = dokime_runtime::status_failure(&status);
     Error::Grpc {
         code: status.code() as i32,
         message: status.message().into(),
@@ -314,19 +314,19 @@ mod tests {
             ..Default::default()
         };
         let product = tonic::Status::with_details(tonic::Code::PermissionDenied, "bench_status", expected.encode_to_vec().into());
-        assert_eq!(host::status_failure(&product), expected);
+        assert_eq!(dokime_runtime::status_failure(&product), expected);
         let partial = Failure {
             message: String::new(),
             ..expected.clone()
         };
         let product = tonic::Status::with_details(tonic::Code::PermissionDenied, "bench_status", partial.encode_to_vec().into());
-        assert_eq!(host::status_failure(&product), partial);
+        assert_eq!(dokime_runtime::status_failure(&product), partial);
         let plain = tonic::Status::unavailable("bench_transport");
-        let decoded = host::status_failure(&plain);
+        let decoded = dokime_runtime::status_failure(&plain);
         assert_eq!(decoded.message, plain.message());
         assert_eq!(decoded.code, plain.code().to_string());
         let malformed = tonic::Status::with_details(tonic::Code::Internal, "bench_transport", vec![255].into());
-        let decoded = host::status_failure(&malformed);
+        let decoded = dokime_runtime::status_failure(&malformed);
         assert!(decoded.message.contains(malformed.message()));
         assert!(decoded.message.contains(&(malformed.code() as i32).to_string()));
     }

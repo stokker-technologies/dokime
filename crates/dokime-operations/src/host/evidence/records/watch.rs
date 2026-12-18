@@ -49,7 +49,7 @@ pub const ID: &str = "dokime.host.v1.evidence.Records/Watch";
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<Output<RecordsWatchResponse>> {
-    let mut changes = context.host.store().subscribe();
+    let mut changes = context.host.store().subscribe_evidence();
     let mut runtime = context.host.changes();
     // A Watch Resumes After the Cut Its Client Holds; Without One It Replays the Current History From Its Start.
     let mut after = Some(match request.at {
@@ -72,6 +72,7 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
         page: request.page,
         ..Default::default()
     };
+    let interval = context.host.store().storage_settings().previews.refresh_interval;
     let first = crate::host::evidence::records::list::read_page(context, selection.clone(), after.as_ref())?;
     let context = context.clone();
     let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
@@ -79,6 +80,7 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
         let work = async {
             let mut page = first;
             let mut opening = true;
+            let mut started = tokio::time::Instant::now();
             loop {
                 let cut = page.resolved_at.clone();
                 let token = page.next_page_token;
@@ -135,6 +137,13 @@ pub async fn handle(context: &Context, request: RecordsWatchRequest) -> Result<O
                             break;
                         }
                     }
+                    // Changes Within the Refresh Interval of the Last Read Join One Read.
+                    tokio::select! {
+                        _ = sender.closed() => return Ok(()),
+                        () = tokio::time::sleep_until(started + interval) => {},
+                    }
+                    changes.borrow_and_update();
+                    started = tokio::time::Instant::now();
                 }
                 match crate::host::evidence::records::list::read_page(&context, selection.clone(), after.as_ref()) {
                     Ok(next) => page = next,

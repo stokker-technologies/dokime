@@ -188,10 +188,10 @@ export function attachPan(
     view.addEventListener("mouseup", stop);
     view.addEventListener("blur", stop);
   };
-  plot.over.addEventListener("mousedown", down, true);
+  plot.over.addEventListener("mousedown", down, { capture: true });
   return () => {
     stop();
-    plot.over.removeEventListener("mousedown", down, true);
+    plot.over.removeEventListener("mousedown", down, { capture: true });
   };
 }
 

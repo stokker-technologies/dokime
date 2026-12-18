@@ -183,7 +183,7 @@ impl Lag {
 
 pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result<Output<SnapshotsWatchResponse>> {
     host::complete(ID, context.settings.watch_timeout, async {
-        let mut changes = [context.host.store().subscribe(), context.host.changes()];
+        let (mut saved, mut runtime) = (context.host.store().tally(), context.host.changes());
         let plots = request.requests.into_iter().map(Plot::new).collect::<Vec<_>>();
         let mut selection = SnapshotsListRequest {
             requests: plots.iter().map(|plot| plot.request.clone()).collect(),
@@ -251,7 +251,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                         };
                         let refresh = tokio::select! {
                             _ = sender.closed() => return,
-                            refresh = behind(&pacer, &mut changes, evaluate) => refresh,
+                            refresh = behind(&pacer, &mut saved, &mut runtime, evaluate) => refresh,
                         };
                         let Some(refresh) = refresh else { return };
                         pacer = Pacer::start(pacer.interval);
@@ -315,7 +315,9 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
 
 /// Wait Until Some Plot Is Behind Its Own Sources and the Pacer Allows a Page; Changes Meanwhile Join That Refresh.
 /// None Once Every Plot Is Final or the Changes End.
-async fn behind(pacer: &Pacer, changes: &mut [watch::Receiver<u64>; 2], mut evaluate: impl FnMut() -> WatchProgress) -> Option<Vec<usize>> {
+async fn behind<S>(
+    pacer: &Pacer, storage: &mut watch::Receiver<S>, runtime: &mut watch::Receiver<u64>, mut evaluate: impl FnMut() -> WatchProgress,
+) -> Option<Vec<usize>> {
     loop {
         match evaluate() {
             WatchProgress::Complete => return None,
@@ -324,7 +326,6 @@ async fn behind(pacer: &Pacer, changes: &mut [watch::Receiver<u64>; 2], mut eval
             WatchProgress::Refresh(_) => pacer.wait().await,
             // A Change No Watched Plot Reads Costs One Evaluation, a Lookup Without a Query, and Never Delays a Refresh.
             WatchProgress::Waiting => {
-                let [storage, runtime] = changes;
                 let changed = tokio::select! {
                     changed = storage.changed() => changed,
                     changed = runtime.changed() => changed,
@@ -564,7 +565,7 @@ mod tests {
             let (change, changed) = watch::channel(0);
             let change = Arc::new(change);
             let (_runtime, runtime) = watch::channel(0);
-            let mut changes = [changed, runtime];
+            let (mut changed, mut runtime) = (changed, runtime);
             let mut observed = BTreeMap::from([("a".to_owned(), 0), ("b".to_owned(), 0)]);
             let evaluate = |observed: &BTreeMap<String, u64>| {
                 progress(&plots, observed, |_, plot| Some(plot.latest(&published.lock().unwrap())), |_, _| panic!("Read No Execution"))
@@ -591,7 +592,7 @@ mod tests {
             for _ in 0..4 {
                 starts.push((Instant::now() - origin).as_millis());
                 time::sleep(Duration::from_millis(page)).await;
-                let refresh = behind(&pacer, &mut changes, || evaluate(&observed)).await.unwrap();
+                let refresh = behind(&pacer, &mut changed, &mut runtime, || evaluate(&observed)).await.unwrap();
                 pacer = Pacer::start(pacer.interval);
                 assert_eq!(refresh, [0]);
                 shown(&plots, &refresh, &mut observed, &published.lock().unwrap());
@@ -608,7 +609,7 @@ mod tests {
                 time::sleep(Duration::from_millis(150)).await;
                 b();
             });
-            assert_eq!(behind(&pacer, &mut changes, || evaluate(&observed)).await.unwrap(), [1]);
+            assert_eq!(behind(&pacer, &mut changed, &mut runtime, || evaluate(&observed)).await.unwrap(), [1]);
             assert_eq!(quiet.elapsed(), Duration::from_millis(250));
         }
     }

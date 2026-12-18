@@ -38,7 +38,7 @@ import { observeRuntime } from "@/app/live/runtime-stream";
 import type { ConnectedSession } from "@/app/native-session/session";
 import ControlCard from "@/features/cycle/ControlCard.svelte";
 import { cycleControlState, executionControlState } from "@/features/cycle/control-model";
-import { invalidateRuntimeDocuments, invalidateRuntimeProjectionQueries } from "@/features/cycle/server-state";
+import { invalidateRuntimeProjectionQueries } from "@/features/cycle/server-state";
 import { workflowQueryKeys } from "@/features/cycle/workflow-query-keys";
 import { readFileReference } from "@/lib/api/native-content";
 import {
@@ -270,11 +270,10 @@ test("Sealed Execution Without Its Plugin Has No New Execution Button", () => {
   assert.ok(state.detail);
 });
 
-test("Stream Refreshes Documents And Preserves Sealed Detail", async () => {
+test("Stream Refreshes Live Detail And Preserves Sealed Detail", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const calls = { document: 0, sealed: 0, active: 0 };
+  const calls = { sealed: 0, active: 0 };
   const keys = {
-    document: workflowQueryKeys.executionDocument({ cycleId: "cycle", executionId: "active" }),
     sealed: workflowQueryKeys.executionDetail("sealed"),
     active: workflowQueryKeys.executionDetail("active"),
   };
@@ -288,12 +287,9 @@ test("Stream Refreshes Documents And Preserves Sealed Detail", async () => {
   const release = observers.map((observer) => observer.subscribe(() => {}));
   try {
     await Promise.all(observers.map((observer) => observer.refetch()));
-    assert.deepEqual(calls, { document: 1, sealed: 1, active: 1 });
-
-    await invalidateRuntimeDocuments(client);
-    assert.deepEqual(calls, { document: 2, sealed: 1, active: 1 });
+    assert.deepEqual(calls, { sealed: 1, active: 1 });
     await invalidateRuntimeProjectionQueries(client);
-    assert.deepEqual(calls, { document: 2, sealed: 1, active: 2 });
+    assert.deepEqual(calls, { sealed: 1, active: 2 });
   } finally {
     for (const unsubscribe of release) {
       unsubscribe();

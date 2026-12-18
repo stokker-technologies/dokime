@@ -46,34 +46,15 @@ export type PlotViewportRange = {
 
 /* === Functions === */
 
-export function usableCartesianFrame(
-  cartesian: PlotCartesianFrame | null | undefined,
-  renderedSeries: PlotSeries[],
-  allSeries: PlotSeries[],
-): PlotCartesianFrame | null {
+/** The frame for `seriesCount` declared series, cut to the same leading series `limitRenderedSeries` keeps. */
+export function usableCartesianFrame(cartesian: PlotCartesianFrame | null | undefined, seriesCount: number): PlotCartesianFrame | null {
   if (!cartesian || !Array.isArray(cartesian.series)) {
     return null;
   }
-  if (cartesian.series.length !== allSeries.length || !cartesian.series.every((series) => series.x.length === series.y.length)) {
+  if (cartesian.series.length !== seriesCount || !cartesian.series.every((series) => series.x.length === series.y.length)) {
     return null;
   }
-
-  if (renderedSeries === allSeries) {
-    return cartesian;
-  }
-
-  // The payload and descriptors share their original order. Apply the same
-  // selection to both so labels, colors and values stay paired after limiting.
-  const indices = renderedSeries.map((series) => allSeries.indexOf(series));
-  if (indices.some((index) => index < 0)) {
-    return null;
-  }
-  const selected = indices.map((index) => cartesian.series[index]);
-  return {
-    ...cartesian,
-    series: selected,
-    signature: `${cartesian.signature}:${indices.join(",")}`,
-  };
+  return seriesCount > MAX_RENDERED_SERIES ? { ...cartesian, series: cartesian.series.slice(0, MAX_RENDERED_SERIES) } : cartesian;
 }
 
 export function chartFrameFromCartesian(cartesian: PlotCartesianFrame, xScale: DocumentAxisScale, yScale: DocumentAxisScale): ChartFrame {
@@ -207,17 +188,9 @@ export function intervalRangeData(series: PlotSeries[], scales: { xScale: Docume
   );
 }
 
-/** The series with the most samples, ranked by the cartesian frame that holds them when present. */
-export function limitRenderedSeries(series: PlotSeries[], cartesian?: PlotCartesianFrame | null): PlotSeries[] {
-  if (series.length <= MAX_RENDERED_SERIES) {
-    return series;
-  }
-  const sampleCount = (item: PlotSeries) => {
-    const frame = cartesian?.series[series.indexOf(item)];
-    return frame ? frame.y.filter((value) => value != null).length : item.points.length;
-  };
-  const counts = new Map(series.map((item) => [item, sampleCount(item)]));
-  return [...series].sort((left, right) => (counts.get(right) ?? 0) - (counts.get(left) ?? 0)).slice(0, MAX_RENDERED_SERIES);
+/** The leading series in declared order, up to the render limit. */
+export function limitRenderedSeries(series: PlotSeries[]): PlotSeries[] {
+  return series.length > MAX_RENDERED_SERIES ? series.slice(0, MAX_RENDERED_SERIES) : series;
 }
 
 export function referenceYValues(lines: DocumentReferenceLine[], bands: DocumentReferenceBand[], yScale: DocumentAxisScale): number[] {

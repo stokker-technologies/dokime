@@ -179,7 +179,7 @@ impl UpdateState {
             Some(mut update) => {
                 policy::https_url(update.download_url.as_str())?;
                 update.timeout = Some(Duration::from_millis(DESKTOP_UPDATE_TIMEOUT_MS));
-                let id = format!("{:032x}", rand::random::<u128>());
+                let id = uuid::Uuid::now_v7().simple().to_string();
                 let result = UpdateCheck {
                     status: "available".into(),
                     current_version,

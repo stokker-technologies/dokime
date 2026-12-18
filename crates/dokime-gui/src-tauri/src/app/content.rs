@@ -48,8 +48,6 @@ use dokime_client_internal::{evidence_subject, report_subject};
 pub(crate) struct VerifiedContent {
     pub path: PathBuf,
 
-    pub content_type: Option<String>,
-
     pub report_origin: Option<ReportOrigin>,
 }
 
@@ -197,7 +195,6 @@ pub(crate) async fn fetch_verified(
     if frame_bytes == 0 {
         return Err(invalid("Read Content: Host Omitted Its Transfer Limits"));
     }
-    let content_type = reference.metadata.as_ref().map(|metadata| metadata.media_type.clone());
     let request_ms = started.elapsed().as_secs_f64() * 1000.0;
     let started = Instant::now();
     let directory =
@@ -252,7 +249,7 @@ pub(crate) async fn fetch_verified(
         bytes = reference.length,
         "Content Delivered"
     );
-    Ok(VerifiedContent { path, content_type, report_origin })
+    Ok(VerifiedContent { path, report_origin })
 }
 
 /* === Private Functions === */

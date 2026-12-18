@@ -66,8 +66,6 @@ export const commands = {
   desktopSessionSelect: (selection: BackendSelection) => invoke<DesktopSessionSnapshot>("desktop_session_select", { selection }),
   desktopSessionDisconnect: () => invoke<DesktopSessionSnapshot>("desktop_session_disconnect"),
   desktopSessionStatus: () => invoke<DesktopSessionSnapshot>("desktop_session_status"),
-  /** Open the failed owned start's log; the shell supplies the path. */
-  desktopOpenBackendLog: () => invoke<null>("desktop_open_backend_log"),
   desktopStorageBackupDestination: (choose = false) =>
     invoke<StorageBackupDestination | null>("desktop_storage_backup_destination", { choose }),
   desktopBackupResetLocalStorage: (directory: string, archive: string) =>
@@ -88,16 +86,13 @@ export const commands = {
   /** Stream one verified artifact, execution output or sealed evidence bundle to a native destination. */
   desktopArtifactDeliver: (generation: string, request: ArtifactDeliveryRequest) =>
     invoke<Delivered | null>("desktop_artifact_deliver", { generation, request }),
-  /** Materialize one verified artifact in the private media cache; returns its preview URL path. */
-  desktopMediaPrepare: (generation: string, source: ArtifactSource) => invoke<string>("desktop_media_prepare", { generation, source }),
-  /** Release one generation's media cache. */
-  desktopMediaRelease: (generation: string) => invoke<null>("desktop_media_release", { generation }),
+  /** A bounded PNG thumbnail of one verified image artifact. */
+  desktopMediaThumbnail: (generation: string, source: ArtifactSource) =>
+    invoke<ArrayBuffer>("desktop_media_thumbnail", { generation, source }),
   /** Install the bundle just dropped on the window, or pick one natively; `null` when the operator cancels. */
   desktopPluginInstallFile: (generation: string, drop: boolean, progress: Channel<InstallPluginProgress>) =>
     invoke<string | null>("desktop_plugin_install_file", { generation, drop, progress }),
   desktopSetTitle: (title: string) => invoke<null>("desktop_set_title", { title }),
-  /** Drain all runtime resources before requesting Tauri's non-cancellable restart. */
-  desktopRestart: () => invoke<null>("desktop_restart"),
   desktopSavedSettingsRead: () => invoke<SavedSettings>("desktop_saved_settings_read"),
   /** Save the keys present in the desktop's one settings file. */
   desktopSavedSettingsUpdate: (change: SavedSettingsChange) => invoke<SavedSettings>("desktop_saved_settings_update", { change }),

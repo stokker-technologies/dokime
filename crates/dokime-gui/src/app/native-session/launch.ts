@@ -20,5 +20,8 @@ export async function launchDesktopSession(owner: NativeSession, active: () => b
     await owner.refresh();
   } else if (launch.target) {
     void owner.select({ kind: "attach", request: { target: launch.target, expectedBackendId: launch.expectedBackendId } });
+  } else if (launch.localBackendAvailable) {
+    // Without a Launch Target the Desktop Starts Its Own Backend as It Opens.
+    void owner.select({ kind: "owned_local" });
   }
 }

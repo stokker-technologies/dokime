@@ -21,8 +21,11 @@
 use harmos_protocol::model::Failure;
 
 // Local Imports
-use crate::{Result, host::Context};
+use crate::Result;
+use crate::host::follow::{self, Followed, Wakes};
+use crate::host::{Context, Output};
 use dokime_protocol::host::DocumentsGetRequest;
+use dokime_protocol::host::DocumentsGetResponse;
 use dokime_protocol::host::DocumentsWatchRequest;
 use dokime_protocol::host::DocumentsWatchResponse;
 use dokime_storage::ExecutionState;
@@ -43,13 +46,57 @@ pub const ID: &str = "dokime.host.v1.Documents/Watch";
 
 /* === Implementations === */
 
+impl Followed for DocumentsGetRequest {
+    type Page = DocumentsGetResponse;
+    type Frame = DocumentsWatchResponse;
+    const ID: &'static str = ID;
+    const WAKES: Wakes = Wakes::Evidence;
+
+    fn read(&self, context: &Context) -> impl Future<Output = Result<Self::Page>> + Send {
+        crate::host::documents::get::handle(context, self.clone())
+    }
+
+    fn frame(&mut self, page: Self::Page, opening: bool) -> (Self::Frame, bool) {
+        let more = !page.next_page_token.is_empty();
+        if more {
+            self.at = page.resolved_at.clone();
+            self.page_token = page.next_page_token;
+        }
+        let frame = DocumentsWatchResponse {
+            frames: page.frames,
+            resolved_at: page.resolved_at,
+            opening,
+            resync_required: None,
+        };
+        (frame, more)
+    }
+
+    fn restart(&mut self) {
+        self.at = None;
+        self.page_token.clear();
+    }
+
+    fn resync(failure: Failure) -> Self::Frame {
+        DocumentsWatchResponse {
+            resync_required: Some(failure),
+            ..Default::default()
+        }
+    }
+
+    fn finished(&self, context: &Context) -> bool {
+        self.scope.as_ref().is_some_and(|scope| {
+            !scope.execution_id.is_empty()
+                && context.host.store().metadata(&scope.execution_id).is_ok_and(|cut| cut.state != ExecutionState::Open)
+        })
+    }
+}
+
 /* === Public Functions === */
 
-pub async fn handle(context: &Context, request: DocumentsWatchRequest) -> Result<crate::host::Output<DocumentsWatchResponse>> {
-    crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut storage = context.host.store().subscribe();
-        let mut runtime = context.host.changes();
-        let mut selection = DocumentsGetRequest {
+pub async fn handle(context: &Context, request: DocumentsWatchRequest) -> Result<Output<DocumentsWatchResponse>> {
+    follow::follow(
+        context,
+        DocumentsGetRequest {
             scope: request.scope,
             document_id: request.document_id,
             structure_only: request.structure_only,
@@ -58,71 +105,8 @@ pub async fn handle(context: &Context, request: DocumentsWatchRequest) -> Result
             max_bytes: request.max_bytes,
             max_frames: request.max_frames,
             at: request.at,
-        };
-        let first = crate::host::documents::get::handle(context, selection.clone()).await?;
-        let context = context.clone();
-        let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
-        tokio::spawn(async move {
-            let work = async {
-                let mut page = first;
-                let mut opening = true;
-                loop {
-                    let cut = page.resolved_at.clone();
-                    let token = page.next_page_token;
-                    let response = DocumentsWatchResponse {
-                        frames: page.frames,
-                        resolved_at: cut.clone(),
-                        opening,
-                        resync_required: None,
-                    };
-                    if sender.send(Ok(response)).await.is_err() {
-                        return;
-                    }
-                    if !token.is_empty() {
-                        selection.at = cut;
-                        selection.page_token = token;
-                    } else {
-                        if context.host.shutting_down()
-                            || selection.scope.as_ref().is_some_and(|scope| {
-                                !scope.execution_id.is_empty()
-                                    && context.host.store().metadata(&scope.execution_id).is_ok_and(|cut| cut.state != ExecutionState::Open)
-                            })
-                        {
-                            return;
-                        }
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            changed = storage.changed() => if changed.is_err() { return; },
-                            changed = runtime.changed() => if changed.is_err() { return; },
-                        }
-                        opening = false;
-                        selection.at = None;
-                        selection.page_token.clear();
-                    }
-                    page = match crate::host::documents::get::handle(&context, selection.clone()).await {
-                        Ok(page) => page,
-                        Err(error) => {
-                            let _ = sender
-                                .send(Ok(DocumentsWatchResponse {
-                                    resync_required: Some(Failure {
-                                        code: "resync_required".into(),
-                                        message: format!("{ID}: {error}"),
-                                        ..Default::default()
-                                    }),
-                                    ..Default::default()
-                                }))
-                                .await;
-                            return;
-                        }
-                    };
-                }
-            };
-            if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(crate::host::reopen(ID)));
-            }
-        });
-        Ok(tokio_stream::wrappers::ReceiverStream::new(output))
-    })
+        },
+    )
     .await
 }
 

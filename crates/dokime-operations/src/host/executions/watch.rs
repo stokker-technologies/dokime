@@ -21,9 +21,11 @@
 use harmos_protocol::model::Failure;
 
 // Local Imports
-use crate::host::Output;
-use crate::{Result, host::Context};
+use crate::Result;
+use crate::host::follow::{self, Followed, Wakes};
+use crate::host::{Context, Output};
 use dokime_protocol::host::ExecutionsListRequest;
+use dokime_protocol::host::ExecutionsListResponse;
 use dokime_protocol::host::ExecutionsWatchRequest;
 use dokime_protocol::host::ExecutionsWatchResponse;
 
@@ -43,80 +45,59 @@ pub const ID: &str = "dokime.host.v1.Executions/Watch";
 
 /* === Implementations === */
 
+impl Followed for ExecutionsListRequest {
+    type Page = ExecutionsListResponse;
+    type Frame = ExecutionsWatchResponse;
+    const ID: &'static str = ID;
+    const WAKES: Wakes = Wakes::Evidence;
+
+    fn read(&self, context: &Context) -> impl Future<Output = Result<Self::Page>> + Send {
+        crate::host::executions::list::handle(context, self.clone())
+    }
+
+    fn frame(&mut self, page: Self::Page, opening: bool) -> (Self::Frame, bool) {
+        let more = !page.next_page_token.is_empty();
+        if more {
+            self.at = page.resolved_at.clone();
+            self.page.get_or_insert_default().page_token = page.next_page_token;
+        }
+        let frame = ExecutionsWatchResponse {
+            executions: page.executions,
+            outcome_counts: page.outcome_counts,
+            resolved_at: page.resolved_at,
+            opening,
+            resync_required: None,
+        };
+        (frame, more)
+    }
+
+    fn restart(&mut self) {
+        self.at = None;
+        self.page.get_or_insert_default().page_token.clear();
+    }
+
+    fn resync(failure: Failure) -> Self::Frame {
+        ExecutionsWatchResponse {
+            resync_required: Some(failure),
+            ..Default::default()
+        }
+    }
+}
+
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: ExecutionsWatchRequest) -> Result<Output<ExecutionsWatchResponse>> {
-    crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut storage = context.host.store().subscribe_evidence();
-        let mut runtime = context.host.changes();
-        let mut selection = ExecutionsListRequest {
+    follow::follow(
+        context,
+        ExecutionsListRequest {
             parent: request.parent,
             selection: request.selection,
             filter: request.filter,
             order: request.order,
             at: request.at,
             page: request.page,
-        };
-        let first = crate::host::executions::list::handle(context, selection.clone()).await?;
-        let context = context.clone();
-        let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
-        tokio::spawn(async move {
-            let work = async {
-                let mut page = first;
-                let mut opening = true;
-                loop {
-                    let cut = page.resolved_at.clone();
-                    let token = page.next_page_token;
-                    let response = ExecutionsWatchResponse {
-                        executions: page.executions,
-                        outcome_counts: page.outcome_counts,
-                        resolved_at: cut.clone(),
-                        opening,
-                        resync_required: None,
-                    };
-                    if sender.send(Ok(response)).await.is_err() {
-                        return;
-                    }
-                    if !token.is_empty() {
-                        selection.at = cut;
-                        selection.page.get_or_insert_default().page_token = token;
-                    } else {
-                        if context.host.shutting_down() {
-                            return;
-                        }
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            changed = storage.changed() => if changed.is_err() { return; },
-                            changed = runtime.changed() => if changed.is_err() { return; },
-                        }
-                        opening = false;
-                        selection.at = None;
-                        selection.page.get_or_insert_default().page_token.clear();
-                    }
-                    page = match crate::host::executions::list::handle(&context, selection.clone()).await {
-                        Ok(page) => page,
-                        Err(error) => {
-                            let _ = sender
-                                .send(Ok(ExecutionsWatchResponse {
-                                    resync_required: Some(Failure {
-                                        code: "resync_required".into(),
-                                        message: format!("{ID}: {error}"),
-                                        ..Default::default()
-                                    }),
-                                    ..Default::default()
-                                }))
-                                .await;
-                            return;
-                        }
-                    };
-                }
-            };
-            if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(crate::host::reopen(ID)));
-            }
-        });
-        Ok(tokio_stream::wrappers::ReceiverStream::new(output))
-    })
+        },
+    )
     .await
 }
 

@@ -7,7 +7,7 @@
  * ***
  */
 
-// Content Artifacts Watch
+// Artifacts Watch
 
 /* === Modules === */
 
@@ -21,9 +21,11 @@
 use harmos_protocol::model::Failure;
 
 // Local Imports
-use crate::host::Output;
-use crate::{Result, host::Context};
+use crate::Result;
+use crate::host::follow::{self, Followed, Wakes};
+use crate::host::{Context, Output};
 use dokime_protocol::host::content::ArtifactsListRequest;
+use dokime_protocol::host::content::ArtifactsListResponse;
 use dokime_protocol::host::content::ArtifactsWatchRequest;
 use dokime_protocol::host::content::ArtifactsWatchResponse;
 
@@ -43,74 +45,55 @@ pub const ID: &str = "dokime.host.v1.content.Artifacts/Watch";
 
 /* === Implementations === */
 
+impl Followed for ArtifactsListRequest {
+    type Page = ArtifactsListResponse;
+    type Frame = ArtifactsWatchResponse;
+    const ID: &'static str = ID;
+    const WAKES: Wakes = Wakes::Runtime;
+
+    fn read(&self, context: &Context) -> impl Future<Output = Result<Self::Page>> + Send {
+        crate::host::content::artifacts::list::handle(context, self.clone())
+    }
+
+    fn frame(&mut self, page: Self::Page, opening: bool) -> (Self::Frame, bool) {
+        let more = !page.next_page_token.is_empty();
+        if more {
+            self.at = page.resolved_at.clone();
+            self.page.get_or_insert_default().page_token = page.next_page_token;
+        }
+        let frame = ArtifactsWatchResponse {
+            artifacts: page.artifacts,
+            resolved_at: page.resolved_at,
+            opening,
+            resync_required: None,
+        };
+        (frame, more)
+    }
+
+    fn restart(&mut self) {
+        self.at = None;
+        self.page.get_or_insert_default().page_token.clear();
+    }
+
+    fn resync(failure: Failure) -> Self::Frame {
+        ArtifactsWatchResponse {
+            resync_required: Some(failure),
+            ..Default::default()
+        }
+    }
+}
+
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: ArtifactsWatchRequest) -> Result<Output<ArtifactsWatchResponse>> {
-    crate::host::complete(ID, context.settings.watch_timeout, async {
-        let mut runtime = context.host.changes();
-        let mut selection = ArtifactsListRequest {
+    follow::follow(
+        context,
+        ArtifactsListRequest {
             scope: request.scope,
             at: request.at,
             page: request.page,
-        };
-        let first = crate::host::content::artifacts::list::handle(context, selection.clone()).await?;
-        let context = context.clone();
-        let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
-        tokio::spawn(async move {
-            let work = async {
-                let mut page = first;
-                let mut opening = true;
-                loop {
-                    let cut = page.resolved_at.clone();
-                    let token = page.next_page_token;
-                    let response = ArtifactsWatchResponse {
-                        artifacts: page.artifacts,
-                        resolved_at: cut.clone(),
-                        opening,
-                        resync_required: None,
-                    };
-                    if sender.send(Ok(response)).await.is_err() {
-                        return;
-                    }
-                    if !token.is_empty() {
-                        selection.at = cut;
-                        selection.page.get_or_insert_default().page_token = token;
-                    } else {
-                        if context.host.shutting_down() {
-                            return;
-                        }
-                        tokio::select! {
-                            _ = sender.closed() => return,
-                            changed = runtime.changed() => if changed.is_err() { return; },
-                        }
-                        opening = false;
-                        selection.at = None;
-                        selection.page.get_or_insert_default().page_token.clear();
-                    }
-                    page = match crate::host::content::artifacts::list::handle(&context, selection.clone()).await {
-                        Ok(page) => page,
-                        Err(error) => {
-                            let _ = sender
-                                .send(Ok(ArtifactsWatchResponse {
-                                    resync_required: Some(Failure {
-                                        code: "resync_required".into(),
-                                        message: format!("{ID}: {error}"),
-                                        ..Default::default()
-                                    }),
-                                    ..Default::default()
-                                }))
-                                .await;
-                            return;
-                        }
-                    };
-                }
-            };
-            if tokio::time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(crate::host::reopen(ID)));
-            }
-        });
-        Ok(tokio_stream::wrappers::ReceiverStream::new(output))
-    })
+        },
+    )
     .await
 }
 

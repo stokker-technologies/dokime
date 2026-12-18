@@ -50,7 +50,7 @@ pub const ID: &str = "dokime.host.v1.evidence.Samples/Watch";
 /* === Public Functions === */
 
 pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<Output<SamplesWatchResponse>> {
-    let mut changes = context.host.store().subscribe();
+    let mut changes = context.host.store().tally();
     let mut runtime = context.host.changes();
     let mut selection = SamplesListRequest {
         scope: request.scope,
@@ -65,6 +65,7 @@ pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<O
         at: request.at,
         page: request.page,
     };
+    let interval = context.host.store().storage_settings().previews.refresh_interval;
     let first = crate::host::evidence::samples::list::read_page(context, selection.clone(), None)?;
     let context = context.clone();
     let (sender, output) = tokio::sync::mpsc::channel(context.settings.stream_buffer);
@@ -72,6 +73,7 @@ pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<O
         let work = async {
             let mut page = first;
             let mut opening = true;
+            let mut started = tokio::time::Instant::now();
             let mut after = None;
             loop {
                 let cut = page.resolved_at.clone();
@@ -124,6 +126,13 @@ pub async fn handle(context: &Context, request: SamplesWatchRequest) -> Result<O
                             break;
                         }
                     }
+                    // Changes Within the Refresh Interval of the Last Read Join One Read.
+                    tokio::select! {
+                        _ = sender.closed() => return,
+                        () = tokio::time::sleep_until(started + interval) => {},
+                    }
+                    changes.borrow_and_update();
+                    started = tokio::time::Instant::now();
                 }
                 match crate::host::evidence::samples::list::read_page(&context, selection.clone(), after.as_ref()) {
                     Ok(next) => page = next,

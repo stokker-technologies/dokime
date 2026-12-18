@@ -18,6 +18,8 @@ import json
 import os
 import tempfile
 import unittest
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -83,6 +85,9 @@ class CachePruningTests(unittest.TestCase):
 
             def request(method: str, path: str) -> dict[str, Any] | None:
                 calls.append((method, path))
+                if path.endswith("/caches/100"):
+                    # Another Pruning Run Already Removed This Cache.
+                    raise urllib.error.HTTPError(path, 404, "Not Found", Message(), None)
                 return {"actions_caches": pages.pop(0)} if method == "GET" else None
 
             environment = {"GITHUB_REPOSITORY": "owner/product", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_EVENT_PATH": str(event)}
