@@ -31,6 +31,8 @@ use crate::{Error, Result, records};
 
 /// Each Leaf Covers 2^16 Positions, So Long Runs Split Into Many Leaves Hashed on Every Core.
 const SPAN_BITS: u32 = 16;
+/// A Tree Seal Leads With This Byte; a 32-Byte Seal Is a Sequential Digest Sealed Before Tree Seals.
+const TREE: u8 = 2;
 
 /* === Implementations === */
 
@@ -56,11 +58,12 @@ impl Store {
             (through, first)
         };
         let mut hash = Sha256::new();
+        hash.update([TREE]);
         hash.update((payload.len() as u64).to_le_bytes());
         hash.update(payload);
         hash.update(through.to_le_bytes());
         let Some(first) = first.filter(|first| *first <= through) else {
-            return Ok(hash.finalize().to_vec());
+            return Ok(sealed(hash));
         };
         let spans = ((first as u64) >> SPAN_BITS..=(through as u64) >> SPAN_BITS).collect::<Vec<_>>();
         let leaves = off_worker(|| {
@@ -82,7 +85,7 @@ impl Store {
                 hash.update(leaf);
             }
         }
-        Ok(hash.finalize().to_vec())
+        Ok(sealed(hash))
     }
 
     /// Whether an Execution's Evidence Still Matches the Seal It Was Saved With; Checked Once per Process.
@@ -94,7 +97,11 @@ impl Store {
         if self.verified.lock().map_err(|_| failed())?.get(execution).is_some_and(|verified| verified == seal) {
             return Ok(true);
         }
-        if self.seal_digest(execution, payload)? != seal {
+        let digest = match seal.first() {
+            Some(&TREE) => self.seal_digest(execution, payload)?,
+            _ => off_worker(|| sequential_digest(&reader(&self.database)?, execution))?,
+        };
+        if digest != seal {
             return Ok(false);
         }
         self.verified.lock().map_err(|_| failed())?.insert(execution.into(), seal.to_vec());
@@ -103,6 +110,66 @@ impl Store {
 }
 
 /* === Private Functions === */
+
+fn sealed(hash: Sha256) -> Vec<u8> {
+    let mut seal = vec![TREE];
+    seal.extend_from_slice(&hash.finalize());
+    seal
+}
+
+/// The Single-Stream Digest Seals Carried Before Tree Seals; Kept So Their Evidence Still Verifies.
+fn sequential_digest(connection: &Connection, execution: &str) -> Result<Vec<u8>> {
+    let mut hash = Sha256::new();
+    let payload: Vec<u8> = connection.query_row("SELECT payload FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+    hash.update((payload.len() as u64).to_le_bytes());
+    hash.update(payload);
+    let through: i64 = connection.query_row("SELECT through FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
+    // Each Fact's Position, Kind, Source Time and Stored Bytes, Through the Position Its Execution Closed At.
+    let mut statement = connection.prepare(
+        "SELECT position,item,time_ns,data FROM storage_rows INDEXED BY storage_scope_position WHERE kind=2 AND scope=?1 AND position<=?2 ORDER BY position",
+    )?;
+    let mut rows = statement.query(params![records::scope(execution)?.as_str(), through])?;
+    while let Some(row) = rows.next()? {
+        let (position, item, time, bytes) =
+            (row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<i64>>(2)?, row.get::<_, Vec<u8>>(3)?);
+        hash.update(position.to_le_bytes());
+        hash.update((item.len() as u64).to_le_bytes());
+        hash.update(item.as_bytes());
+        hash.update(time.unwrap_or_default().to_le_bytes());
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    }
+    drop(rows);
+    drop(statement);
+    // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
+    {
+        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
+        let mut query = connection.prepare(sql)?;
+        let columns = query.column_count();
+        let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;
+        while let Some(row) = rows.next()? {
+            for column in 0..columns {
+                match row.get_ref(column)? {
+                    ValueRef::Null => hash.update([0]),
+                    ValueRef::Integer(value) => {
+                        hash.update([1]);
+                        hash.update(value.to_le_bytes());
+                    }
+                    ValueRef::Real(value) => {
+                        hash.update([2]);
+                        hash.update(value.to_le_bytes());
+                    }
+                    ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+                        hash.update([3]);
+                        hash.update((bytes.len() as u64).to_le_bytes());
+                        hash.update(bytes);
+                    }
+                }
+            }
+        }
+    }
+    Ok(hash.finalize().to_vec())
+}
 
 fn reader(database: &Path) -> rusqlite::Result<Connection> {
     let mut connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -205,7 +272,17 @@ mod tests {
             let (store, _attached) = Store::open_attached(root.path()).await?;
             assert_eq!(store.read("sealed")?.evidence.len(), 64);
         }
+        // A Seal From Before Tree Seals Still Verifies Its Evidence.
         let database = root.path().join(EVIDENCE).join(DATABASE);
+        {
+            let connection = rusqlite::Connection::open(&database)?;
+            let sequential = super::sequential_digest(&connection, "sealed")?;
+            connection.execute("UPDATE executions SET seal=?1 WHERE id='sealed'", [&sequential])?;
+        }
+        {
+            let (store, _attached) = Store::open_attached(root.path()).await?;
+            assert_eq!(store.cut("sealed")?.seal.len(), 32);
+        }
         rusqlite::Connection::open(&database)?.execute(
             "UPDATE storage_rows SET data=x'00' WHERE rowid=(SELECT rowid FROM storage_rows WHERE kind=2 AND scope='execution/sealed' ORDER BY position DESC LIMIT 1)",
             [],
