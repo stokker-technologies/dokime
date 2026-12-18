@@ -40,8 +40,10 @@ internal static class EvidenceSelection
   internal static CapturedRecordSelection Of(string step, string? execution = null)
   {
     var scope = new EvidenceScope();
-    if (execution is not null) scope.ExecutionId = execution;
-    if (step.Length > 0) scope.StepId = step;
+    if (execution is not null)
+      scope.ExecutionId = execution;
+    if (step.Length > 0)
+      scope.StepId = step;
     return new CapturedRecordSelection { Scope = scope };
   }
 }
