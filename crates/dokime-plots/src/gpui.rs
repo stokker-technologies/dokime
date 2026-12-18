@@ -1,0 +1,411 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+//! Paints scenes in GPUI and turns the pointer into viewport changes.
+//!
+//! Lines and fills go through GPUI's path tessellation, text through its shaper, and rasters
+//! upload once as textures and stay cached while the frame reuses them.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui_kit::{
+    App, Bounds, Context, Corners, DispatchPhase, Entity, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, PathBuilder, Pixels, Point, Render, RenderImage, Rgba, ScrollEvent, SharedString, Styled, TextAlign, TextRun, Window,
+    canvas, div, fill, point, px, size,
+};
+
+use crate::color::{Color, Theme};
+use crate::model::Plot;
+use crate::raster::Raster;
+use crate::scene::{self, Align, Cache, Primitive, Rect, Scene};
+use crate::view::{Lag, Viewport};
+
+/// Frames whose timings the statistics keep.
+const SAMPLES: usize = 600;
+
+/// A plot in a GPUI window: it owns the viewport, so data revisions never move a view the
+/// viewer holds.
+pub struct PlotView {
+    plot: Plot,
+    viewport: Viewport,
+    theme: Theme,
+    lag: Lag,
+    cache: Cache,
+    /// The textures of the rasters the last frame painted, by raster.
+    images: HashMap<usize, (Arc<Raster>, Arc<RenderImage>)>,
+    /// Textures no frame uses any more, released at the next paint.
+    released: Vec<Arc<RenderImage>>,
+    drag: Option<Point<Pixels>>,
+    hovered: bool,
+    /// The plot area of the last frame, in window coordinates.
+    area: Bounds<Pixels>,
+    stats: FrameStats,
+}
+
+impl PlotView {
+    pub fn new(plot: Plot, viewport: Viewport, theme: Theme) -> PlotView {
+        PlotView {
+            plot,
+            viewport,
+            theme,
+            lag: Lag::default(),
+            cache: Cache::default(),
+            images: HashMap::new(),
+            released: Vec::new(),
+            drag: None,
+            hovered: false,
+            area: Bounds::default(),
+            stats: FrameStats::default(),
+        }
+    }
+
+    /// Takes a new revision of the plot's data; the viewport follows it only while it fits or follows.
+    pub fn set_plot(&mut self, plot: Plot, cx: &mut Context<Self>) {
+        self.plot = plot;
+        cx.notify();
+    }
+
+    /// Takes the latest report of how far the plot trails its sources, `None` while it keeps up.
+    pub fn set_behind(&mut self, behind: Option<Duration>, cx: &mut Context<Self>) {
+        let before = self.lag.shown();
+        if self.lag.observe(behind, Instant::now()) != before {
+            cx.notify();
+        }
+    }
+
+    /// Pans by fractions of the plot area, as a drag right and down would.
+    pub fn pan(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
+        self.viewport.pan(dx, dy);
+        cx.notify();
+    }
+
+    pub fn plot(&self) -> &Plot {
+        &self.plot
+    }
+
+    pub fn viewport(&self) -> Viewport {
+        self.viewport
+    }
+
+    pub fn stats(&self) -> &FrameStats {
+        &self.stats
+    }
+
+    /// Forgets the frame timings, to measure a fresh stretch.
+    pub fn clear_stats(&mut self) {
+        self.stats = FrameStats::default();
+    }
+
+    /// Lays the frame out; runs before paint, with the window's cursor and scale.
+    fn prepare(&mut self, bounds: Bounds<Pixels>, scale: f32, cursor: Point<Pixels>) -> (Scene, Vec<Arc<RenderImage>>) {
+        let started = Instant::now();
+        let local = [f32::from(cursor.x - bounds.origin.x), f32::from(cursor.y - bounds.origin.y)];
+        let inside =
+            local[0] >= 0.0 && local[1] >= 0.0 && local[0] <= f32::from(bounds.size.width) && local[1] <= f32::from(bounds.size.height);
+        let scene = scene::build(scene::Frame {
+            plot: &self.plot,
+            viewport: &mut self.viewport,
+            size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
+            scale,
+            theme: &self.theme,
+            hover: (inside && self.drag.is_none()).then_some(local),
+            lag: self.lag.shown(),
+            cache: &mut self.cache,
+        });
+        let area = scene.area;
+        self.area = Bounds {
+            origin: bounds.origin + point(px(area.x), px(area.y)),
+            size: size(px(area.w), px(area.h)),
+        };
+        let images = self.textures(&scene);
+        self.stats.build.push(started.elapsed());
+        (scene, images)
+    }
+
+    /// The texture of each raster in the scene, converting only rasters new to this frame.
+    fn textures(&mut self, scene: &Scene) -> Vec<Arc<RenderImage>> {
+        let mut previous = std::mem::take(&mut self.images);
+        let mut images = Vec::new();
+        for primitive in scene.under.iter().chain(&scene.data).chain(&scene.over) {
+            let Primitive::Image { raster, .. } = primitive else { continue };
+            let key = Arc::as_ptr(raster) as usize;
+            let entry = previous.remove(&key).unwrap_or_else(|| (raster.clone(), Arc::new(texture(raster))));
+            images.push(entry.1.clone());
+            self.images.insert(key, entry);
+        }
+        self.released.extend(previous.into_values().map(|(_, image)| image));
+        images
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+        if event.button != MouseButton::Left || !self.area.contains(&event.position) {
+            return;
+        }
+        if event.click_count == 2 {
+            self.viewport.reset();
+            self.drag = None;
+        } else {
+            self.drag = Some(event.position);
+        }
+        cx.notify();
+    }
+
+    fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let Some(from) = self.drag else {
+            // Hover readouts follow the cursor in and out of the plot.
+            let inside = self.area.contains(&event.position);
+            if inside || self.hovered {
+                self.hovered = inside;
+                cx.notify();
+            }
+            return;
+        };
+        let delta = event.position - from;
+        let (width, height) = (f32::from(self.area.size.width).max(1.0), f32::from(self.area.size.height).max(1.0));
+        self.viewport.pan((f32::from(delta.x) / width) as f64, (f32::from(delta.y) / height) as f64);
+        self.drag = Some(event.position);
+        cx.notify();
+    }
+
+    fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if event.button == MouseButton::Left && self.drag.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn scroll(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
+        if !self.area.contains(&event.position) {
+            return;
+        }
+        let delta = event.delta.pixel_delta(window.line_height());
+        let factor = (-f32::from(delta.y) as f64 * 0.003).exp();
+        let local = event.position - self.area.origin;
+        let fx = (f32::from(local.x) / f32::from(self.area.size.width)) as f64;
+        let fy = 1.0 - (f32::from(local.y) / f32::from(self.area.size.height)) as f64;
+        // Time series zoom time; shift zooms values instead, and control zooms both.
+        let (zoom_x, zoom_y) = match (&self.plot, event.modifiers.shift, event.modifiers.control) {
+            (_, _, true) => (factor, factor),
+            (Plot::TimeSeries(_), true, false) => (1.0, factor),
+            (Plot::TimeSeries(_), false, false) => (factor, 1.0),
+            _ => (factor, factor),
+        };
+        self.viewport.zoom(fx, fy, zoom_x, zoom_y);
+        cx.notify();
+    }
+}
+
+impl Render for PlotView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let painter = view.clone();
+        div().size_full().child(
+            canvas(
+                move |bounds, window, cx| {
+                    let (scale, cursor) = (window.scale_factor(), window.mouse_position());
+                    view.update(cx, |this, _| this.prepare(bounds, scale, cursor))
+                },
+                move |bounds, (scene, images), window, cx| {
+                    let started = Instant::now();
+                    let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
+                    for image in released {
+                        // A texture already gone is fine to skip.
+                        let _ = window.drop_image(image);
+                    }
+                    paint(&scene, &images, bounds, &painter.read(cx).theme.clone(), window, cx);
+                    listen(&painter, window);
+                    painter.update(cx, |this, _| this.stats.paint(started.elapsed()));
+                },
+            )
+            .size_full(),
+        )
+    }
+}
+
+/// Registers the frame's pointer listeners; window-wide, so a drag continues past the plot's edge.
+fn listen(view: &Entity<PlotView>, window: &mut Window) {
+    let target = view.clone();
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble {
+            target.update(cx, |this, cx| this.mouse_down(event, cx));
+        }
+    });
+    let target = view.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble {
+            target.update(cx, |this, cx| this.mouse_move(event, cx));
+        }
+    });
+    let target = view.clone();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble {
+            target.update(cx, |this, cx| this.mouse_up(event, cx));
+        }
+    });
+    let target = view.clone();
+    window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble {
+            target.update(cx, |this, cx| this.scroll(event, window, cx));
+        }
+    });
+}
+
+fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, theme: &Theme, window: &mut Window, cx: &mut App) {
+    let origin = bounds.origin;
+    let at = |point: [f32; 2]| origin + gpui_kit::point(px(point[0]), px(point[1]));
+    let rect = |rect: &Rect| Bounds {
+        origin: at([rect.x, rect.y]),
+        size: size(px(rect.w), px(rect.h)),
+    };
+    window.paint_quad(fill(bounds, hsla(theme.background)));
+    let mut images = images.iter();
+    let mut draw = |primitive: &Primitive, window: &mut Window, cx: &mut App| match primitive {
+        Primitive::Line { points, color, width } => {
+            // One path per line, with a subpath per unbroken run, keeps the scene's path count low.
+            let mut builder = PathBuilder::stroke(px(*width));
+            let mut empty = true;
+            for run in points.split(|point| !(point[0].is_finite() && point[1].is_finite())).filter(|run| run.len() > 1) {
+                builder.move_to(at(run[0]));
+                for point in &run[1..] {
+                    builder.line_to(at(*point));
+                }
+                empty = false;
+            }
+            if !empty && let Ok(path) = builder.build() {
+                window.paint_path(path, hsla(*color));
+            }
+        }
+        Primitive::Fill { points, color } => {
+            let mut builder = PathBuilder::fill();
+            let points: Vec<_> = points.iter().map(|point| at(*point)).collect();
+            builder.add_polygon(&points, true);
+            if let Ok(path) = builder.build() {
+                window.paint_path(path, hsla(*color));
+            }
+        }
+        Primitive::Rect { rect: area, color } => window.paint_quad(fill(rect(area), hsla(*color)).corner_radii(px(3.0))),
+        Primitive::Dot { center, radius, color } => {
+            let bounds = Bounds {
+                origin: at([center[0] - radius, center[1] - radius]),
+                size: size(px(radius * 2.0), px(radius * 2.0)),
+            };
+            window.paint_quad(fill(bounds, hsla(*color)).corner_radii(px(*radius)));
+        }
+        Primitive::Image { rect: area, .. } => {
+            if let Some(image) = images.next() {
+                let _ = window.paint_image(rect(area), rect(area), Corners::default(), image.clone(), 0, false);
+            }
+        }
+        Primitive::Text(text) => {
+            let font = window.text_style().font();
+            let content = SharedString::from(text.text.clone());
+            let run = TextRun {
+                len: content.len(),
+                font,
+                color: hsla(text.color),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let line = window.text_system().shape_line(content, px(text.size), &[run], None);
+            let line_height = px(text.size * 1.3);
+            let x = match text.horizontal {
+                Align::Start => px(text.at[0]),
+                Align::Center => px(text.at[0]) - line.width / 2.0,
+                Align::End => px(text.at[0]) - line.width,
+            };
+            let y = match text.vertical {
+                Align::Start => px(text.at[1]),
+                Align::Center => px(text.at[1]) - line_height / 2.0,
+                Align::End => px(text.at[1]) - line_height,
+            };
+            let _ = line.paint(origin + point(x, y), line_height, TextAlign::Left, None, window, cx);
+        }
+    };
+    for primitive in &scene.under {
+        draw(primitive, window, cx);
+    }
+    let area = rect(&scene.area);
+    window.with_content_mask(Some(gpui_kit::ContentMask { bounds: area }), |window| {
+        for primitive in &scene.data {
+            draw(primitive, window, cx);
+        }
+    });
+    for primitive in &scene.over {
+        draw(primitive, window, cx);
+    }
+}
+
+fn hsla(color: Color) -> Hsla {
+    Rgba {
+        r: color.r,
+        g: color.g,
+        b: color.b,
+        a: color.a,
+    }
+    .into()
+}
+
+/// A raster as a GPUI texture, which stores BGRA.
+fn texture(raster: &Raster) -> RenderImage {
+    let mut bgra = raster.rgba.clone();
+    for pixel in bgra.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let buffer = image::RgbaImage::from_raw(raster.width, raster.height, bgra).unwrap_or_else(|| image::RgbaImage::new(1, 1));
+    RenderImage::new(vec![image::Frame::new(buffer)])
+}
+
+/// How long frames take to lay out and paint, and how often they arrive.
+#[derive(Debug, Default)]
+pub struct FrameStats {
+    pub build: Samples,
+    pub paint: Samples,
+    /// Time between painted frames.
+    pub interval: Samples,
+    last_paint: Option<Instant>,
+}
+
+impl FrameStats {
+    fn paint(&mut self, elapsed: Duration) {
+        self.paint.push(elapsed);
+        let now = Instant::now();
+        if let Some(last) = self.last_paint.replace(now) {
+            self.interval.push(now - last);
+        }
+    }
+}
+
+/// The latest durations of one kind, oldest dropped first.
+#[derive(Debug, Default)]
+pub struct Samples(std::collections::VecDeque<Duration>);
+
+impl Samples {
+    fn push(&mut self, sample: Duration) {
+        if self.0.len() == SAMPLES {
+            self.0.pop_front();
+        }
+        self.0.push_back(sample);
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The duration below which `fraction` of the samples fall.
+    pub fn quantile(&self, fraction: f64) -> Duration {
+        let mut sorted: Vec<Duration> = self.0.iter().copied().collect();
+        sorted.sort();
+        sorted.get(((sorted.len() as f64 - 1.0) * fraction).round().max(0.0) as usize).copied().unwrap_or_default()
+    }
+}
