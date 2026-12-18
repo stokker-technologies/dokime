@@ -26,10 +26,6 @@ struct AccessPairingsListOptions {
 struct AccessPairingsDeleteOptions {
   std::shared_ptr<grpc::ClientContext> context;
 };
-struct AggregatesGetOptions {
-  std::optional<::harmos::ReadCut> at;
-  std::shared_ptr<grpc::ClientContext> context;
-};
 struct CyclesGetOptions {
   std::optional<::harmos::Position> at;
   std::shared_ptr<grpc::ClientContext> context;
@@ -1572,32 +1568,6 @@ struct AccessResource {
   explicit AccessResource(std::shared_ptr<grpc::Channel> connection)
       : certificates(connection), listener(connection), pairings(connection) {}
 };
-struct AggregatesResource {
-  std::shared_ptr<grpc::Channel> channel;
-  explicit AggregatesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::AggregatesGetResponse get(const ::dokime::client::QuerySource &source,
-                                              const std::vector<::dokime::client::QueryFilter> &filters,
-                                              const std::vector<std::string> &group_by,
-                                              const std::vector<::dokime::client::QueryAggregate> &aggregates, const std::uint32_t &limit,
-                                              client::AggregatesGetOptions options = {}) {
-    detail::packages::dokime::host::AggregatesGetRequest request;
-    request.set_source(source);
-    request.mutable_filters()->Assign(filters.begin(), filters.end());
-    request.mutable_group_by()->Assign(group_by.begin(), group_by.end());
-    request.mutable_aggregates()->Assign(aggregates.begin(), aggregates.end());
-    request.set_limit(limit);
-    if (options.at) {
-      *request.mutable_at() = *options.at;
-    }
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::AggregatesGetResponse response;
-    const auto status = detail::packages::dokime::host::Aggregates::NewStub(channel)->Get(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("aggregates.get", status, *context);
-    }
-    return response;
-  }
-};
 struct BackendResource {
   std::shared_ptr<grpc::Channel> channel;
   BackendOverviewResource overview;
@@ -2407,13 +2377,9 @@ struct PluginsResource {
 struct PromptDefinitionsResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit PromptDefinitionsResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::PromptDefinitionsGetResponse get(const std::string &name, const std::string &parent,
-                                                     const std::uint32_t &schema_version,
-                                                     client::PromptDefinitionsGetOptions options = {}) {
+  ::dokime::client::PromptDefinitionsGetResponse get(const std::string &name, client::PromptDefinitionsGetOptions options = {}) {
     detail::packages::dokime::host::PromptDefinitionsGetRequest request;
     request.set_name(name);
-    request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2425,9 +2391,8 @@ struct PromptDefinitionsResource {
     }
     return response;
   }
-  ::dokime::client::PromptDefinitionsListResponse list(const std::string &parent, client::PromptDefinitionsListOptions options = {}) {
+  ::dokime::client::PromptDefinitionsListResponse list(client::PromptDefinitionsListOptions options = {}) {
     detail::packages::dokime::host::PromptDefinitionsListRequest request;
-    request.set_parent(parent);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2518,12 +2483,11 @@ struct PromptsResource {
 struct RecordSchemasResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit RecordSchemasResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::RecordSchemasGetResponse get(const std::string &name, const std::string &parent, const std::uint32_t &schema_version,
+  ::dokime::client::RecordSchemasGetResponse get(const std::string &name, const std::string &parent,
                                                  client::RecordSchemasGetOptions options = {}) {
     detail::packages::dokime::host::RecordSchemasGetRequest request;
     request.set_name(name);
     request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2804,12 +2768,11 @@ struct StorageResource {
 struct StreamSchemasResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit StreamSchemasResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::StreamSchemasGetResponse get(const std::string &name, const std::string &parent, const std::uint32_t &schema_version,
+  ::dokime::client::StreamSchemasGetResponse get(const std::string &name, const std::string &parent,
                                                  client::StreamSchemasGetOptions options = {}) {
     detail::packages::dokime::host::StreamSchemasGetRequest request;
     request.set_name(name);
     request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2839,12 +2802,9 @@ struct StreamSchemasResource {
 struct SuitesResource {
   std::shared_ptr<grpc::Channel> channel;
   explicit SuitesResource(std::shared_ptr<grpc::Channel> connection) : channel(connection) {}
-  ::dokime::client::SuitesGetResponse get(const std::string &name, const std::string &parent, const std::uint32_t &schema_version,
-                                          client::SuitesGetOptions options = {}) {
+  ::dokime::client::SuitesGetResponse get(const std::string &name, client::SuitesGetOptions options = {}) {
     detail::packages::dokime::host::SuitesGetRequest request;
     request.set_name(name);
-    request.set_parent(parent);
-    request.set_schema_version(schema_version);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2856,9 +2816,8 @@ struct SuitesResource {
     }
     return response;
   }
-  ::dokime::client::SuitesListResponse list(const std::string &parent, client::SuitesListOptions options = {}) {
+  ::dokime::client::SuitesListResponse list(client::SuitesListOptions options = {}) {
     detail::packages::dokime::host::SuitesListRequest request;
-    request.set_parent(parent);
     if (options.at) {
       *request.mutable_at() = *options.at;
     }
@@ -2874,7 +2833,6 @@ struct SuitesResource {
 namespace detail {
 struct Transport {
   AccessResource access;
-  AggregatesResource aggregates;
   BackendResource backend;
   CasesResource cases;
   ContentResource content;
@@ -2898,11 +2856,11 @@ struct Transport {
   StreamSchemasResource stream_schemas;
   SuitesResource suites;
   explicit Transport(std::shared_ptr<grpc::Channel> connection)
-      : access(connection), aggregates(connection), backend(connection), cases(connection), content(connection), cycles(connection),
-        documents(connection), evidence(connection), executions(connection), files(connection), invocations(connection),
-        operations(connection), plots(connection), plugins(connection), prompt_definitions(connection), prompts(connection),
-        record_schemas(connection), reports(connection), secrets(connection), settings(connection), status(connection), storage(connection),
-        stream_schemas(connection), suites(connection) {}
+      : access(connection), backend(connection), cases(connection), content(connection), cycles(connection), documents(connection),
+        evidence(connection), executions(connection), files(connection), invocations(connection), operations(connection), plots(connection),
+        plugins(connection), prompt_definitions(connection), prompts(connection), record_schemas(connection), reports(connection),
+        secrets(connection), settings(connection), status(connection), storage(connection), stream_schemas(connection), suites(connection) {
+  }
   static Transport connect(std::string address, const ::harmos::StorageTransferSettings &transfer = {},
                            std::optional<int> message_bytes = {}) {
     const auto maximum = ::harmos::transfer_message_bytes(transfer, message_bytes);

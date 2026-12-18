@@ -46,14 +46,13 @@ pub const ID: &str = "dokime.host.v1.PromptDefinitions/List";
 pub async fn handle(context: &Context, request: PromptDefinitionsListRequest) -> Result<PromptDefinitionsListResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let owner = Scope::Root(&context.host.identity().backend_id).identifier()?;
-        let (mut reply, cut) =
-            crate::host::views::read(context, owner, &format!("catalog/prompts/{}", request.parent), request.at.as_ref(), async {
-                Ok(PromptDefinitionsListResponse {
-                    values: crate::host::prompts::catalog::definitions(context).await?,
-                    ..Default::default()
-                })
+        let (mut reply, cut) = crate::host::views::read(context, owner, "catalog/prompts", request.at.as_ref(), async {
+            Ok(PromptDefinitionsListResponse {
+                values: crate::host::prompts::catalog::definitions(context).await?,
+                ..Default::default()
             })
-            .await?;
+        })
+        .await?;
         reply.resolved_at = Some(cut);
         Ok(reply)
     })

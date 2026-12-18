@@ -25,7 +25,7 @@ use dokime_protocol::model::Suite;
 use harmos_protocol::host::PluginState;
 use harmos_protocol::model::Declarations;
 use prost::Message;
-use prost_reflect::{DescriptorPool, FieldDescriptor, Kind};
+use prost_reflect::{DescriptorPool, FieldDescriptor, Kind, MessageDescriptor};
 use std::collections::BTreeMap;
 
 /* === Constants === */
@@ -87,23 +87,12 @@ impl Inventory {
                     let descriptor = pool
                         .get_message_by_name(&record.message)
                         .ok_or_else(|| Error::Invalid(format!("Browse Record {id}: Rebuild Its Message Descriptors")))?;
-                    let fields = descriptor
-                        .fields()
-                        .map(|field| dokime_protocol::host::RecordField {
-                            metadata: Some(metadata(&field)),
-                            value_type: value_type(&field) as i32,
-                            required: !field.supports_presence(),
-                            nullable: field.supports_presence(),
-                            ..Default::default()
-                        })
-                        .collect();
                     let schema = dokime_protocol::host::RecordSchema {
                         record_type: id.clone(),
                         message_name: record.message,
                         schema_version: 1,
                         metadata: record.metadata,
-                        fields,
-                        ..Default::default()
+                        fields: fields(&descriptor),
                     };
                     if records.insert(id, schema).is_some() {
                         return Err(Error::Invalid("Browse Records: Give Admitted Record Contracts Unique Identifiers".into()));
@@ -114,27 +103,16 @@ impl Inventory {
                 let descriptor = pool
                     .get_message_by_name(&stream.row)
                     .ok_or_else(|| Error::Invalid(format!("Browse Stream {}: Rebuild Its Row Descriptors", stream.id)))?;
-                let columns = descriptor
-                    .fields()
-                    .map(|field| dokime_protocol::host::TelemetryColumn {
-                        metadata: Some(metadata(&field)),
-                        value_type: value_type(&field) as i32,
-                        required: !field.supports_presence(),
-                        nullable: field.supports_presence(),
-                        ..Default::default()
-                    })
-                    .collect();
                 let schema = dokime_protocol::host::TelemetrySchema {
                     stream: stream.id.clone(),
                     message_name: stream.row.clone(),
                     schema_version: 1,
-                    columns,
+                    columns: fields(&descriptor),
                     metadata: Some(dokime_protocol::model::Metadata {
                         identifier: stream.id.clone(),
                         label: stream.id.clone(),
                         ..Default::default()
                     }),
-                    ..Default::default()
                 };
                 if streams.insert(stream.id.clone(), schema).is_some() {
                     return Err(Error::Invalid("Browse Streams: Give Admitted Streams Unique Identifiers".into()));
@@ -153,13 +131,22 @@ impl Inventory {
 
 /* === Private Functions === */
 
-fn metadata(field: &FieldDescriptor) -> dokime_protocol::model::Metadata {
-    dokime_protocol::model::Metadata {
-        identifier: field.name().into(),
-        label: field.name().into(),
-        ..Default::default()
-    }
+fn fields(descriptor: &MessageDescriptor) -> Vec<dokime_protocol::host::SchemaField> {
+    descriptor
+        .fields()
+        .map(|field| dokime_protocol::host::SchemaField {
+            metadata: Some(dokime_protocol::model::Metadata {
+                identifier: field.name().into(),
+                label: field.name().into(),
+                ..Default::default()
+            }),
+            value_type: value_type(&field) as i32,
+            required: !field.supports_presence(),
+            nullable: field.supports_presence(),
+        })
+        .collect()
 }
+
 fn value_type(field: &FieldDescriptor) -> dokime_protocol::model::ValueType {
     if field.is_list() || field.is_map() {
         return dokime_protocol::model::ValueType::List;

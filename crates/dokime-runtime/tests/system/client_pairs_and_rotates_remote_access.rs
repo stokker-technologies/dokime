@@ -52,7 +52,6 @@ use dokime_protocol::host::CasesCreateRequest;
 use dokime_protocol::host::CyclesCreateRequest;
 use dokime_protocol::host::CyclesListRequest;
 use dokime_protocol::host::FilesReadRequest;
-use dokime_protocol::host::PromptDefinitionsListRequest;
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::SettingsGetRequest;
 use dokime_protocol::host::SettingsSetRequest;
@@ -236,26 +235,22 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(channel.clone(), super::support::client_settings())?
                     .prompt_definitions
                     .clone()
-                    .list(String::new())
+                    .list()
                     .await
                     .unwrap_err()
                     .code(),
                 Code::Unauthenticated
             );
-            let request = PromptDefinitionsListRequest::default();
             let mut context_request = CallOptions::default();
             context_request.metadata.insert("authorization", key.parse()?);
             assert!(
                 Client::from_channel(channel.clone(), super::support::client_settings())?
                     .prompt_definitions
                     .clone()
-                    .list_with(
-                        (request.clone()).parent,
-                        PromptDefinitionsListOptions {
-                            at: (request.clone()).at,
-                            context: context_request,
-                        }
-                    )
+                    .list_with(PromptDefinitionsListOptions {
+                        context: context_request,
+                        ..Default::default()
+                    })
                     .await?
                     .values
                     .is_empty()

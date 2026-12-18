@@ -177,13 +177,13 @@ TEST_CASE("Transport Reads the Backend") {
   check(refused, "Authentication Failure Was Hidden");
 
   // Read a Product Registry Through Its Top-Level Transport Root.
-  auto suite = client.suites.get("sample", "", 0);
+  auto suite = client.suites.get("sample");
   check(suite.value().metadata().identifier() == "sample", "Suite Registry Read Was Lost");
 
   // Retain a Product Resource Failure Through the Root.
   refused = false;
   try {
-    client.suites.get("", "", 0);
+    client.suites.get("");
   } catch (const runtime_error &) {
     refused = true;
   }
