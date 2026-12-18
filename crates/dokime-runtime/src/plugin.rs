@@ -288,9 +288,7 @@ mod tests {
     use dokime_packaging::project::PluginProject;
     use harmos_protocol::host::{PluginEntry, PluginState};
 
-    use std::{num::NonZeroUsize, time::Duration};
-
-    use super::{INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess, await_plugin_ready};
+    use super::{PluginProcess, await_plugin_ready};
     use crate::{Error, Result};
 
     #[tokio::test]
@@ -416,6 +414,10 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn start_failure_reports_the_plugin_standard_error() -> Result<()> {
+        use std::{num::NonZeroUsize, time::Duration};
+
+        use super::{INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings};
+
         let root = tempfile::tempdir()?;
         let manifest = r#"[plugin]
 [scripts]
