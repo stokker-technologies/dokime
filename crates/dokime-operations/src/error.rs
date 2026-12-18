@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::error;
+use harmos_runtime::failure::Report;
 
 // Third Party Imports
 
@@ -76,7 +76,7 @@ pub enum Error {
     #[error("{0}")]
     Bound(String),
 
-    #[error("{action}: {}", native_failure(.source))]
+    #[error("{action}: {}", Report(.source))]
     Native {
         action: &'static str,
 
@@ -92,16 +92,5 @@ pub enum Error {
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-fn native_failure(error: &harmos_runtime::Error) -> String {
-    let mut message = error.to_string();
-    let mut cause = error::Error::source(error);
-    while let Some(source) = cause {
-        message.push_str(": ");
-        message.push_str(&source.to_string());
-        cause = source.source();
-    }
-    message
-}
 
 /* === Tests === */

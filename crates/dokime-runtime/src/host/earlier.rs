@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 // Local Imports
 use super::plugin_folder::{self, Adopted};
 use crate::{Error, Result};
+use dokime_operations::host::credentials::{CredentialNamespace, Entry, Vault};
 use dokime_storage::earlier::Earlier;
 use dokime_storage::persisted::Administration;
 use dokime_storage::settings::{Reflected, Settings};
@@ -170,6 +171,79 @@ pub(super) fn adopt(root: &Path) -> Result<()> {
     // Until Here the Earlier Root Is Untouched Apart From New Files; a Failure Leaves It Readable by the Earlier Release.
     earlier.finish()?;
     plugin_folder::clear_unpacked(root)?;
+    Ok(())
+}
+
+/// Move Credential Values From Earlier Random Keyring Slots Into the Vault, Then Forget the Slots and Their Journals.
+///
+/// Call it only once this folder's root claim is held: a copy must never take the original's keyring entries.
+/// Catalogs that name another backend keep their metadata, and the entries they name are left untouched.
+pub(crate) fn adopt_credential_slots(settings: &Settings, namespace: &CredentialNamespace, backend_id: &str) -> Result<()> {
+    let vault = Vault::new(namespace, backend_id);
+    let slot = |owner: &str, host: &str, slot: &str| Entry::new(&namespace.service(owner), &format!("{host}:{slot}"));
+    let unavailable =
+        |error: keyring::Error| Error::Invalid(format!("Move Saved Credentials: Unlock the Credential Store and Retry: {error}"));
+    // Every Slot Is Recorded in Its Journal Before the Catalog Stops Naming It, So an Interrupted Move Still Removes It.
+    if let Some(mut catalog) = settings.get::<toml::Table>(SECRETS)?
+        && catalog.contains_key("host_id")
+    {
+        let host = catalog.remove("host_id").and_then(|host| host.as_str().map(str::to_owned)).filter(|host| !host.is_empty());
+        let host = host.unwrap_or_else(|| backend_id.to_owned());
+        let mut journal: toml::Table = settings.get(SECRET_KEY_SLOTS)?.unwrap_or_default();
+        let mut slots: Vec<toml::Value> = journal.remove("slots").and_then(|slots| slots.as_array().cloned()).unwrap_or_default();
+        let mut entries = Vec::new();
+        for entry in catalog.remove("entries").and_then(|entries| entries.as_array().cloned()).unwrap_or_default() {
+            let Some(mut entry) = entry.as_table().cloned() else { continue };
+            let (Some(metadata), Some(name)) = (entry.remove("metadata"), entry.remove("slot")) else { continue };
+            let identifier = metadata.get("identifier").and_then(|value| value.as_str()).unwrap_or_default().to_owned();
+            if host == backend_id {
+                match slot("shared-secrets", &host, name.as_str().unwrap_or_default()).and_then(|entry| entry.get_password()) {
+                    Ok(value) => vault.set(&format!("secret:{identifier}"), &zeroize::Zeroizing::new(value)).map_err(unavailable)?,
+                    Err(keyring::Error::NoEntry) => {}
+                    Err(error) => return Err(unavailable(error)),
+                }
+                slots.push(name);
+            }
+            entries.push(metadata);
+        }
+        journal.insert("host_id".into(), host.clone().into());
+        journal.insert("slots".into(), slots.into());
+        settings.save(SECRET_KEY_SLOTS, &journal)?;
+        catalog.insert("entries".into(), entries.into());
+        settings.save(SECRETS, &catalog)?;
+    }
+    if let Some(journal) = settings.get::<toml::Table>(SECRET_KEY_SLOTS)? {
+        let host = journal.get("host_id").and_then(|host| host.as_str()).filter(|host| !host.is_empty()).unwrap_or(backend_id);
+        if host == backend_id {
+            for name in journal.get("slots").and_then(|slots| slots.as_array()).into_iter().flatten() {
+                let _ = slot("shared-secrets", host, name.as_str().unwrap_or_default()).and_then(|entry| entry.delete_credential());
+            }
+        }
+        settings.delete(SECRET_KEY_SLOTS)?;
+    }
+    if let Some(mut access) = settings.get::<toml::Table>(ACCESS)?
+        && let Some(name) = access.get("key_slot").and_then(|name| name.as_str()).map(str::to_owned)
+    {
+        let revision = access.get("revision").and_then(|revision| revision.as_integer()).unwrap_or_default();
+        let mut journal: toml::Table = settings.get(ACCESS_KEY_SLOTS)?.unwrap_or_default();
+        let mut slots = journal.remove("slots").and_then(|slots| slots.as_array().cloned()).unwrap_or_default();
+        match slot("access", backend_id, &name).and_then(|entry| entry.get_password()) {
+            Ok(key) => vault.set(&format!("access:{revision}"), &zeroize::Zeroizing::new(key)).map_err(unavailable)?,
+            Err(keyring::Error::NoEntry) => {}
+            Err(error) => return Err(unavailable(error)),
+        }
+        slots.push(name.into());
+        journal.insert("slots".into(), slots.into());
+        settings.save(ACCESS_KEY_SLOTS, &journal)?;
+        access.remove("key_slot");
+        settings.save(ACCESS, &access)?;
+    }
+    if let Some(journal) = settings.get::<toml::Table>(ACCESS_KEY_SLOTS)? {
+        for name in journal.get("slots").and_then(|slots| slots.as_array()).into_iter().flatten() {
+            let _ = slot("access", backend_id, name.as_str().unwrap_or_default()).and_then(|entry| entry.delete_credential());
+        }
+        settings.delete(ACCESS_KEY_SLOTS)?;
+    }
     Ok(())
 }
 
