@@ -280,7 +280,6 @@ export async function fetchNativeCheckpointRecords(
   const execution = await executionAt(session, checkpoint, signal);
   const at = evidenceCut(checkpoint);
   const reply = await rpc.evidenceRecordsList(session, {
-    scope: { kind: { case: "execution", value: checkpoint.executionIdentifier } },
     selection: { scope: { executionId: checkpoint.executionIdentifier } },
     at,
     page: { pageSize: options.limit ?? NATIVE_PAGE_SIZE, pageToken: options.after ?? "" },

@@ -174,7 +174,7 @@ async function execute() {
   const records = await call(desktop, "dokime.host.v1.evidence.Records", "List", { selection: { scope: { executionId } } });
   const samples = await call(desktop, "dokime.host.v1.evidence.Samples", "List", { scope: { executionId } });
   assert.ok(records.records.some((record) => record.payload));
-  assert.ok(samples.samples.some((sample) => sample.raw?.payload));
+  assert.ok(samples.samples.some((sample) => sample.payload));
   await until("Captured Record Rows in the Authored Document", () =>
     desktop.execute('return Boolean(document.querySelector("[data-testid=record-rows] li[data-window-row]"));'),
   );
@@ -295,10 +295,7 @@ async function stopping() {
   }).then((reply) => reply.cycle);
   const executionId = (await call(desktop, "Executions", "List", { parent: pending.cycleId })).executions[0].summary.executionId;
   await desktop.goto(`/cycles/${pending.cycleId}?executionId=${executionId}`, { reload: true });
-  await until(
-    "Stop Prompt",
-    async () => (await call(desktop, "Prompts", "List", { pendingOnly: true, executionId })).prompts.length,
-  );
+  await until("Stop Prompt", async () => (await call(desktop, "Prompts", "List", { pendingOnly: true, executionId })).prompts.length);
   await call(desktop, "Executions", "Stop", { requestId: crypto.randomUUID(), name: executionId });
   const detail = await until("Stopped Execution Sealed", async () => {
     const current = await call(desktop, "Executions", "Get", { name: executionId }).then((reply) => reply.execution);
