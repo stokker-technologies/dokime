@@ -21,7 +21,7 @@
   };
 
   function layoutNodeKey(node: DocumentViewNode): string {
-    return node.type === "card" ? `card:${node.card_id}` : `section:${node.node_id}`;
+    return node.type === "card" ? `card:${node.card_id}` : `${node.type}:${node.node_id}`;
   }
 
   function normalizedLabel(value: string): string {
@@ -38,6 +38,7 @@
     documentCardForPlacement,
     documentCardLayoutAttributes,
     documentCardLayoutStyle,
+    documentGridStyle,
     documentNodeHasCards,
   } from "../../lib/document-layout";
   import { failureOf } from "../../lib/notification-details";
@@ -71,10 +72,13 @@
 
   /** Sections the author closed, and every section holding plots: a plot draws and reads only once its section opens. */
   function startsClosed(node: DocumentViewSectionNode): boolean {
-    return (
-      Boolean(node.collapsed) ||
-      node.children.some((child) => child.type === "card" && documentCardForPlacement(cardMap, child)?.kind === "plots")
-    );
+    return Boolean(node.collapsed) || node.children.some(holdsPlots);
+  }
+
+  /** A plot placed directly or inside a layout grid, but not in a nested section, which opens on its own. */
+  function holdsPlots(node: DocumentViewNode): boolean {
+    if (node.type === "grid") return node.children.some(holdsPlots);
+    return node.type === "card" && documentCardForPlacement(cardMap, node)?.kind === "plots";
   }
 
   function toggle(node: DocumentViewSectionNode): void {
@@ -122,7 +126,7 @@
   </button>
 {/snippet}
 
-{#snippet cardBlock(card: DocumentViewCard, parent: Metadata | null, folded?: DocumentViewSectionNode)}
+{#snippet cardBlock(card: DocumentViewCard, parent: Metadata | null, folded?: DocumentViewSectionNode, tracks?: number)}
   {@const chrome = cardChrome(card)}
   {@const foldedSectionId = folded?.metadata.identifier}
   {@const open = !folded || isOpen(folded)}
@@ -138,7 +142,7 @@
     )}
     {...spans}
     data-density={card.layout.density}
-    style={documentCardLayoutStyle(card.layout, spans)}
+    style={documentCardLayoutStyle(card.layout, spans, tracks)}
   >
     {#if chrome !== "flat"}
       <header class={cn("grid min-w-0 gap-1", chrome === "embedded" && "px-1")}>
@@ -177,11 +181,27 @@
   </section>
 {/snippet}
 
-{#snippet layoutNode(node: DocumentViewNode, parent: Metadata | null)}
+{#snippet layoutNode(node: DocumentViewNode, parent: Metadata | null, tracks?: number)}
   {#if node.type === "card"}
     {@const card = documentCardForPlacement(cardMap, node)}
     {#if card && cardFilter(card)}
-      {@render cardBlock(card, parent)}
+      {@render cardBlock(card, parent, undefined, tracks)}
+    {/if}
+  {:else if node.type === "grid"}
+    <!-- A Layout Is Borderless: It Only Arranges Its Cards, So a Section Keeps One Level of Card Chrome. -->
+    {@const children = visibleNodes(node.children)}
+    {@const spans = documentCardLayoutAttributes(node.layout)}
+    {#if children.length}
+      <div
+        class="document-card document-layout grid min-w-0 gap-3"
+        {...spans}
+        data-layout-id={node.node_id}
+        style={`${documentCardLayoutStyle(node.layout, spans, tracks)};${documentGridStyle(node.widths)}`}
+      >
+        {#each children as child (layoutNodeKey(child))}
+          {@render layoutNode(child, parent, Math.max(1, node.widths.length))}
+        {/each}
+      </div>
     {/if}
   {:else}
     {@const folded = sameTitleCard(node)}

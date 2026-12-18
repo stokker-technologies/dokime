@@ -41,6 +41,7 @@ use dokime_protocol::host::DocumentEvidenceCut;
 use dokime_protocol::host::DocumentFrame;
 use dokime_protocol::host::DocumentFrameFrame;
 use dokime_protocol::host::DocumentFrontiers;
+use dokime_protocol::host::DocumentGrid;
 use dokime_protocol::host::DocumentHeader;
 use dokime_protocol::host::DocumentLayoutNode;
 use dokime_protocol::host::DocumentLayoutNodeNode;
@@ -74,6 +75,8 @@ use dokime_protocol::model::PlotFilter;
 use dokime_protocol::model::Section;
 use dokime_protocol::model::card;
 use dokime_protocol::model::duplicate_card;
+use dokime_protocol::model::for_each_leaf_mut;
+use dokime_protocol::model::retain_leaves;
 use dokime_storage::persisted::Scope;
 use dokime_storage::{Execution, ExecutionCut, ExecutionState, Store};
 
@@ -233,7 +236,7 @@ async fn prepare_read(context: &Context, document: Document, fixed: &ExecutionCu
     let mut preferences = BTreeMap::new();
     let mut sections = expanded.document.sections.iter().collect::<Vec<_>>();
     while let Some(section) = sections.pop() {
-        for card in &section.cards {
+        for card in section.leaf_cards() {
             let Some(card::Body::Plot(plot)) = &card.body else { continue };
             let plot_id = plot.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str());
             if preferences.contains_key(plot_id) {
@@ -368,7 +371,32 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
         })));
         ordinal += 1;
         section_count += 1;
-        for card in &section.cards {
+        let mut placements = section.cards.iter().rev().map(|card| (section_ordinal, card)).collect::<Vec<_>>();
+        while let Some((parent, card)) = placements.pop() {
+            let placement = card.layout.unwrap_or_default();
+            // An Undeclared Layout Leaves Both Spans Absent So Clients Use Full Width.
+            let column_span = (placement.columns > 0).then(|| DocumentSpan {
+                base: placement.columns,
+                ..Default::default()
+            });
+            if let Some(card::Body::Arrangement(arrangement)) = &card.body {
+                layout.push(frame(document_frame_frame::Kind::LayoutNode(DocumentLayoutNode {
+                    ordinal,
+                    parent_ordinal: Some(parent),
+                    node: Some(DocumentLayoutNodeNode {
+                        kind: Some(document_layout_node_node::Kind::Grid(DocumentGrid {
+                            node_id: format!("layout-{ordinal}"),
+                            widths: arrangement.widths.clone(),
+                            column_span,
+                            row_span: placement.rows,
+                            order: placement.order,
+                        })),
+                    }),
+                })));
+                placements.extend(arrangement.cards.iter().rev().map(|child| (ordinal, child)));
+                ordinal += 1;
+                continue;
+            }
             let metadata = card.metadata.clone().unwrap_or_default();
             let id = metadata.identifier.clone();
             let body = match card.body.as_ref() {
@@ -384,25 +412,21 @@ fn response_prepared(request: &DocumentsGetRequest, saved: DocumentRead, reader:
                     kind: evidence_kind(*kind)? as i32,
                     ..Default::default()
                 }),
-                None => return Err(Error::Invalid("Get Document: Supply Each Card's Body".into())),
+                // Layouts Became Grid Nodes Above.
+                Some(card::Body::Arrangement(_)) | None => return Err(Error::Invalid("Get Document: Supply Each Card's Body".into())),
             };
             frames.push(frame(document_frame_frame::Kind::Card(DocumentCard {
                 metadata: Some(metadata.clone()),
                 body: Some(DocumentCardBody { kind: Some(body) }),
                 filters: filters(card),
             })));
-            let placement = card.layout.unwrap_or_default();
             layout.push(frame(document_frame_frame::Kind::LayoutNode(DocumentLayoutNode {
                 ordinal,
-                parent_ordinal: Some(section_ordinal),
+                parent_ordinal: Some(parent),
                 node: Some(DocumentLayoutNodeNode {
                     kind: Some(document_layout_node_node::Kind::Placement(DocumentPlacement {
                         card_id: id.clone(),
-                        // An Undeclared Layout Leaves Both Spans Absent So Clients Use Full Width.
-                        column_span: (placement.columns > 0).then(|| DocumentSpan {
-                            base: placement.columns,
-                            ..Default::default()
-                        }),
+                        column_span,
                         row_span: placement.rows,
                         order: placement.order,
                         ..Default::default()
@@ -621,8 +645,10 @@ fn distinct_cards(document: &mut Document) -> BTreeMap<String, String> {
     while let Some(Section { metadata, cards, sections: children, .. }) = sections.pop() {
         let section_ordinal = ordinal;
         let label = metadata.as_ref().map(|metadata| metadata.label.clone()).unwrap_or_default();
-        ordinal += 1 + cards.len();
-        for (index, card) in cards.iter_mut().enumerate() {
+        // Layouts Take Ordinals Too, Matching the Layout Nodes `response_prepared` Numbers.
+        ordinal += 1 + cards.iter().map(node_count).sum::<usize>();
+        let mut index = 0;
+        for_each_leaf_mut(cards, &mut |card| {
             let metadata = card.metadata.get_or_insert_default();
             let position = format!("card-{section_ordinal}-{index}");
             if metadata.identifier.is_empty() {
@@ -637,10 +663,16 @@ fn distinct_cards(document: &mut Document) -> BTreeMap<String, String> {
                 duplicates.insert(metadata.identifier.clone(), message);
             }
             claimed.insert(metadata.identifier.clone(), label.clone());
-        }
+            index += 1;
+        });
         sections.extend(children.iter_mut().rev());
     }
     duplicates
+}
+
+/// One Layout Node per Card, Plus One per Layout.
+fn node_count(card: &Card) -> usize {
+    1 + card.arranged().iter().map(node_count).sum::<usize>()
 }
 
 fn select_cards(document: &mut Document, card_ids: &[String]) -> Result<()> {
@@ -654,7 +686,7 @@ fn select_cards(document: &mut Document, card_ids: &[String]) -> Result<()> {
 
 fn select_sections(sections: &mut Vec<Section>, card_ids: &[String], found: &mut BTreeSet<String>) {
     sections.retain_mut(|section| {
-        section.cards.retain(|card| {
+        retain_leaves(&mut section.cards, &mut |card| {
             let id = card.metadata.as_ref().map_or("", |metadata| metadata.identifier.as_str());
             if card_ids.iter().any(|selected| selected == id) {
                 found.insert(id.to_owned());
@@ -735,8 +767,8 @@ mod tests {
     };
     use dokime_protocol::model::{
         Aggregate, AggregateExpression, ArithmeticExpression, ArithmeticOperator, Card, DataExpression, Document, Downsample,
-        FieldReference, Import, Metadata, Origin, Plot, PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis, Value,
-        card, data_expression, origin, value,
+        FieldReference, Import, Layout, Metadata, Origin, Plot, PlotKind, Section, Summary, SummaryTile, Table, TableRow, Trace, TraceAxis,
+        Value, card, data_expression, origin, value,
     };
     use dokime_storage::{Evidence, Execution, Sample, Store};
     use harmos_protocol::model::{Declarations, StreamDeclaration};
@@ -1084,6 +1116,65 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(collapsed.first(), Some(&true));
+    }
+
+    fn layout_nodes(response: &DocumentsGetResponse) -> Vec<(u64, Option<u64>, String, Vec<u32>)> {
+        response
+            .frames
+            .iter()
+            .filter_map(|frame| match frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()) {
+                Some(document_frame_frame::Kind::LayoutNode(node)) => {
+                    let (name, widths) = match node.node.as_ref().and_then(|node| node.kind.as_ref()) {
+                        Some(document_layout_node_node::Kind::Section(section)) => (section.node_id.clone(), Vec::new()),
+                        Some(document_layout_node_node::Kind::Placement(placement)) => (placement.card_id.clone(), Vec::new()),
+                        Some(document_layout_node_node::Kind::Grid(grid)) => (grid.node_id.clone(), grid.widths.clone()),
+                        None => (String::new(), Vec::new()),
+                    };
+                    Some((node.ordinal, node.parent_ordinal, name, widths))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn layouts_nest_their_cards_under_a_grid_node() {
+        let (_root, store, mut saved, request) = fixture().await;
+        let section = &mut saved.document.as_mut().unwrap().sections[0];
+        let arranged = section.cards.split_off(1);
+        section.cards.push(Card {
+            body: Some(card::Body::Arrangement(Layout { widths: vec![2, 1], cards: arranged })),
+            ..Default::default()
+        });
+        let full = response_prepared(&request, saved.clone(), &store).unwrap();
+        assert_eq!(
+            layout_nodes(&full),
+            vec![
+                (0, None, "results".into(), vec![]),
+                (1, Some(0), "table".into(), vec![]),
+                (2, Some(0), "layout-2".into(), vec![2, 1]),
+                (3, Some(2), "summary".into(), vec![]),
+                (4, Some(2), "plot".into(), vec![]),
+            ]
+        );
+        assert!(results(&full, "summary").iter().any(|frame| matches!(
+            frame.frame.as_ref().and_then(|frame| frame.kind.as_ref()),
+            Some(document_frame_frame::Kind::SummaryTile(_))
+        )));
+        let selected = response_prepared(
+            &DocumentsGetRequest {
+                card_ids: vec!["plot".into()],
+                ..request.clone()
+            },
+            saved,
+            &store,
+        )
+        .unwrap();
+        assert_eq!(
+            layout_nodes(&selected),
+            vec![(0, None, "results".into(), vec![]), (1, Some(0), "layout-1".into(), vec![2, 1]), (2, Some(1), "plot".into(), vec![])]
+        );
+        assert_eq!(results(&selected, "plot"), results(&full, "plot"));
     }
 
     #[tokio::test(flavor = "multi_thread")]

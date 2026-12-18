@@ -113,12 +113,15 @@ private:
     const auto message = templates::detail::payload_message<T>();
     detail::validate_schema(execution_, name_, message.GetDescriptor()->full_name());
     client::EvidenceRecordsListOptions options;
-    options.scope.emplace().set_execution(execution_->detail.summary().execution_id());
+    CapturedRecordSelection selection;
+    selection.mutable_scope()->set_execution_id(execution_->detail.summary().execution_id());
+    if (!step_.empty())
+      selection.mutable_scope()->set_step_id(step_);
     options.at = at_;
     options.page.emplace().set_page_size(size);
     options.page->set_page_token(token);
     options.context = execution_->client->context();
-    const auto result = execution_->client->transport->evidence.records.list(name_, {}, {}, step_, {}, false, options);
+    const auto result = execution_->client->transport->evidence.records.list(name_, {}, {}, selection, false, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Records: Retain the Original Evidence Cut");
     at_ = result.resolved_at();
@@ -192,16 +195,13 @@ private:
     EvidenceScope scope;
     scope.set_execution_id(execution_->detail.summary().execution_id());
     const auto result =
-        execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, {}, false, options);
+        execution_->client->transport->evidence.samples.list(scope, {name_}, {}, fields_, {}, {}, between_, false, options);
     if (at_ && at_->SerializeAsString() != result.resolved_at().SerializeAsString())
       throw std::runtime_error("Read Samples: Retain the Original Evidence Cut");
     at_ = result.resolved_at();
     return result;
   }
-  SampleRow<T> decode(const client::SampleRow &sample) const {
-    if (!sample.has_raw())
-      throw std::runtime_error("Read Samples: Request Raw Samples for Typed Decoding");
-    const auto &row = sample.raw();
+  SampleRow<T> decode(const client::TelemetrySample &row) const {
     if (row.stream() != name_ || row.scope().execution_id() != execution_->detail.summary().execution_id())
       throw std::runtime_error("Decode Sample: Select the Requested Execution and Stream");
     SampleRow<T> result{row.sample_id(),

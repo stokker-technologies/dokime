@@ -203,6 +203,53 @@ fn composed_plot_values_produce_canonical_document_messages() {
 }
 
 #[test]
+fn composed_layouts_nest_cards_with_their_spans() {
+    let scan = FieldReference::new("scan");
+    let voltage = documents::TimeSeries {
+        label: "Voltage".into(),
+        y: vec![scan.field("voltage").into()],
+        rows: Some(2),
+        ..Default::default()
+    };
+    let notes = documents::Text {
+        label: "Notes".into(),
+        markdown: "Steady.".into(),
+        ..Default::default()
+    };
+    let side = documents::Layout {
+        cards: vec![notes.into(), documents::Records::default().into()],
+        ..Default::default()
+    };
+    let supply = documents::Layout {
+        widths: vec![2, 1],
+        cards: vec![voltage.into(), side.into()],
+        columns: Some(8),
+        ..Default::default()
+    };
+    let section = model::Section::from(documents::Section {
+        cards: vec![supply.into()],
+        ..documents::Section::new("Supply")
+    });
+    let [card] = section.cards.as_slice() else { panic!("one layout card") };
+    let Some(card::Body::Arrangement(layout)) = card.body.as_ref() else { panic!("layout body") };
+    assert_eq!(layout.widths, vec![2, 1]);
+    assert_eq!(card.layout.unwrap().columns, 8);
+    assert_eq!(layout.cards[0].layout.unwrap().rows, 2);
+    assert!(layout.cards[1].layout.is_none());
+    assert_eq!(layout.cards[1].arranged().len(), 2);
+    assert_eq!(section.leaf_cards().count(), 3);
+    let document = model::Document {
+        sections: vec![section],
+        ..Default::default()
+    };
+    assert_eq!(document.validate(), Ok(()));
+    let mut wide = document.clone();
+    let Some(card::Body::Arrangement(layout)) = wide.sections[0].cards[0].body.as_mut() else { unreachable!() };
+    layout.cards[0].layout.as_mut().unwrap().columns = 3;
+    assert!(wide.validate().unwrap_err().contains("At Most Its 2 Columns"));
+}
+
+#[test]
 fn product_wrappers_reuse_library_payloads_with_client_admission() {
     let pool = dokime_protocol::descriptor_pool();
     let wrappers = [

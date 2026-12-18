@@ -81,6 +81,7 @@ class Card(_message.Message, metaclass=GeneratedProtocolMessageType):
     TABLE_FIELD_NUMBER: _ClassVar[int]
     EVIDENCE_FIELD_NUMBER: _ClassVar[int]
     SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    ARRANGEMENT_FIELD_NUMBER: _ClassVar[int]
     LAYOUT_FIELD_NUMBER: _ClassVar[int]
     FILTERS_FIELD_NUMBER: _ClassVar[int]
     metadata: _metadata_pb2.Metadata
@@ -89,9 +90,10 @@ class Card(_message.Message, metaclass=GeneratedProtocolMessageType):
     table: Table
     evidence: EvidenceCard
     summary: Summary
+    arrangement: Layout
     layout: CardLayout
     filters: _containers.RepeatedCompositeFieldContainer[_expressions_pb2.DocumentFilter]
-    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., markdown: _Optional[str] = ..., plot: _Optional[_Union[_plots_pb2.Plot, _Mapping]] = ..., table: _Optional[_Union[Table, _Mapping]] = ..., evidence: _Optional[_Union[EvidenceCard, str]] = ..., summary: _Optional[_Union[Summary, _Mapping]] = ..., layout: _Optional[_Union[CardLayout, _Mapping]] = ..., filters: _Optional[_Iterable[_Union[_expressions_pb2.DocumentFilter, _Mapping]]] = ...) -> None: ...
+    def __init__(self, metadata: _Optional[_Union[_metadata_pb2.Metadata, _Mapping]] = ..., markdown: _Optional[str] = ..., plot: _Optional[_Union[_plots_pb2.Plot, _Mapping]] = ..., table: _Optional[_Union[Table, _Mapping]] = ..., evidence: _Optional[_Union[EvidenceCard, str]] = ..., summary: _Optional[_Union[Summary, _Mapping]] = ..., arrangement: _Optional[_Union[Layout, _Mapping]] = ..., layout: _Optional[_Union[CardLayout, _Mapping]] = ..., filters: _Optional[_Iterable[_Union[_expressions_pb2.DocumentFilter, _Mapping]]] = ...) -> None: ...
 
 @final
 class CardLayout(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -103,6 +105,15 @@ class CardLayout(_message.Message, metaclass=GeneratedProtocolMessageType):
     rows: int
     order: int
     def __init__(self, columns: _Optional[int] = ..., rows: _Optional[int] = ..., order: _Optional[int] = ...) -> None: ...
+
+@final
+class Layout(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    WIDTHS_FIELD_NUMBER: _ClassVar[int]
+    CARDS_FIELD_NUMBER: _ClassVar[int]
+    widths: _containers.RepeatedScalarFieldContainer[int]
+    cards: _containers.RepeatedCompositeFieldContainer[Card]
+    def __init__(self, widths: _Optional[_Iterable[int]] = ..., cards: _Optional[_Iterable[_Union[Card, _Mapping]]] = ...) -> None: ...
 
 @final
 class Table(_message.Message, metaclass=GeneratedProtocolMessageType):

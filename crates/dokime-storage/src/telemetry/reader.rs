@@ -271,26 +271,29 @@ impl Store {
         }
         Ok(())
     }
+    /// The Selected Samples in Execution Position Order; Unless `latest`, Every Selected Sample Through the Last
+    /// Returned, So a Next Page Reads After Its Position.
     pub fn sample_window(&self, window: SampleWindow<'_>) -> Result<Vec<Sample>> {
         let names = if window.streams.is_empty() { self.stream_names(window.execution)? } else { window.streams.to_vec() };
         let mut samples = BTreeMap::new();
         for stream in names {
             let codec = self.codec(&*self.reader()?, window.execution, &stream)?;
-            let after = window.after.iter().find(|(name, _)| name == &stream).map_or(0, |(_, after)| *after);
             self.read_batches(
                 BatchSelection {
                     execution: window.execution,
                     stream: &stream,
-                    after,
+                    after: window.after,
                     through: window.through,
                     start_ns: window.start_ns,
                     end_ns: window.end_ns,
                 },
                 window.fields,
                 |batch| {
+                    let mut last = 0;
                     for row in 0..batch.num_rows() {
                         let sample = codec.sample(&stream, &batch, row)?;
-                        samples.insert(sample.position, sample);
+                        last = sample.position;
+                        samples.insert(last, sample);
                         if samples.len() > window.limit.get() {
                             if window.latest {
                                 samples.pop_first();
@@ -299,7 +302,8 @@ impl Store {
                             }
                         }
                     }
-                    Ok(window.latest || samples.len() < window.limit.get())
+                    // A Stream Ends Once Its Read Rows Pass the Page; Its Later Rows Lie Beyond Every Kept One.
+                    Ok(window.latest || batch.num_rows() == 0 || samples.contains_key(&last))
                 },
             )?;
         }
@@ -314,7 +318,7 @@ impl Store {
             execution,
             streams: &[],
             fields: &[],
-            after: &[],
+            after: 0,
             through,
             start_ns: i64::MIN,
             end_ns: i64::MAX,

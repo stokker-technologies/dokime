@@ -237,7 +237,7 @@ try {
   const recordsA = await call(a, "dokime.host.v1.evidence.Records", "List", { selection: { scope: { executionId } } });
   const samplesA = await call(a, "dokime.host.v1.evidence.Samples", "List", { scope: { executionId } });
   assert.ok(recordsA.records.some((item) => item.payload));
-  assert.ok(samplesA.samples.some((item) => item.raw?.payload));
+  assert.ok(samplesA.samples.some((item) => item.payload));
   assert.deepEqual(await call(b, "dokime.host.v1.evidence.Records", "List", { selection: { scope: { executionId } } }), recordsA);
   assert.deepEqual(await call(b, "dokime.host.v1.evidence.Samples", "List", { scope: { executionId } }), samplesA);
 

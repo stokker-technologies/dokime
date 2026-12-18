@@ -46,9 +46,8 @@ pub const ID: &str = "dokime.host.v1.Suites/List";
 pub async fn handle(context: &Context, request: SuitesListRequest) -> Result<SuitesListResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
         let at = request.at.clone();
-        let key = format!("catalog/suites/{}", request.parent);
         let owner = Scope::Root(&context.host.identity().backend_id).identifier()?;
-        let (saved, cut) = crate::host::views::read(context, owner, &key, at.as_ref(), async {
+        let (saved, cut) = crate::host::views::read(context, owner, "catalog/suites", at.as_ref(), async {
             let inventory = crate::host::catalog_inventory::Inventory::read(context).await?;
             let values = inventory.suites.into_iter().map(|(_, value)| value).collect::<Vec<_>>();
             Ok(SuitesListResponse { values, ..Default::default() })

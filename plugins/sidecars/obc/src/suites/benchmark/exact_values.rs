@@ -163,6 +163,7 @@ pub fn document() -> Document {
     let summary = Summary {
         label: "Exact Statistics".into(),
         tiles: tiles.into(),
+        ..Default::default()
     };
     let records = Records {
         id: "obc.benchmark.exact_values.records".into(),

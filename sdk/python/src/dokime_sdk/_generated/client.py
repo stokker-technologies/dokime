@@ -74,13 +74,6 @@ import dokime_sdk._generated.proto.host.v1.plugins.secrets_pb2
 import dokime_sdk._generated.proto.host.v1.secrets_pb2
 import dokime_sdk._generated.proto.host.v1.settings_pb2
 import dokime_sdk._generated.proto.model.v1.metadata_pb2
-from dokime_sdk._generated.proto.host.v1.aggregates_pb2 import (
-    AggregatesGetRequest,
-    AggregatesGetResponse,
-    QueryAggregate,
-    QueryFilter,
-    QuerySource,
-)
 from dokime_sdk._generated.proto.host.v1.backend.overview_pb2 import (
     OverviewGetRequest,
     OverviewGetResponse,
@@ -161,14 +154,12 @@ from dokime_sdk._generated.proto.host.v1.evidence.notes_pb2 import (
 )
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import (
     CapturedRecordSelection,
-    RecordScope,
     RecordsListRequest,
     RecordsListResponse,
     RecordsWatchRequest,
     RecordsWatchResponse,
 )
 from dokime_sdk._generated.proto.host.v1.evidence.samples_pb2 import (
-    BucketRequest,
     SamplesListRequest,
     SamplesListResponse,
     SamplesWatchRequest,
@@ -814,11 +805,9 @@ class EvidenceRecordsResource:
         record_type: str,
         versions: Sequence[int],
         between: Window,
-        step: str,
         selection: CapturedRecordSelection,
         latest: bool,
         *,
-        scope: RecordScope | None = None,
         at: ReadCut | None = None,
         page: PageRequest | None = None,
         call_metadata: Metadata | None = None,
@@ -826,15 +815,7 @@ class EvidenceRecordsResource:
         credentials: CallCredentials | None = None,
     ) -> RecordsListResponse:
         request = RecordsListRequest(
-            scope=scope,
-            record_type=record_type,
-            versions=versions,
-            between=between,
-            step=step,
-            selection=selection,
-            latest=latest,
-            at=at,
-            page=page,
+            record_type=record_type, versions=versions, between=between, selection=selection, latest=latest, at=at, page=page
         )
         response = await unary(
             self._channel,
@@ -850,11 +831,9 @@ class EvidenceRecordsResource:
 
     async def watch(
         self,
-        scope: RecordScope,
         record_type: str,
         versions: Sequence[int],
         between: Window,
-        step: str,
         selection: CapturedRecordSelection,
         *,
         at: ReadCut | None = None,
@@ -863,9 +842,7 @@ class EvidenceRecordsResource:
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> AsyncGenerator[RecordsWatchResponse]:
-        request = RecordsWatchRequest(
-            scope=scope, record_type=record_type, versions=versions, between=between, step=step, selection=selection, at=at, page=page
-        )
+        request = RecordsWatchRequest(record_type=record_type, versions=versions, between=between, selection=selection, at=at, page=page)
         call = stream(
             self._channel,
             "/dokime.host.v1.evidence.Records/Watch",
@@ -897,7 +874,6 @@ class EvidenceSamplesResource:
         sources: Sequence[str],
         signals: Sequence[str],
         between: Window,
-        bucket: BucketRequest,
         latest: bool,
         *,
         at: ReadCut | None = None,
@@ -914,7 +890,6 @@ class EvidenceSamplesResource:
             sources=sources,
             signals=signals,
             between=between,
-            bucket=bucket,
             latest=latest,
             at=at,
             page=page,
@@ -940,7 +915,6 @@ class EvidenceSamplesResource:
         sources: Sequence[str],
         signals: Sequence[str],
         between: Window,
-        bucket: BucketRequest,
         latest: bool,
         *,
         at: ReadCut | None = None,
@@ -957,7 +931,6 @@ class EvidenceSamplesResource:
             sources=sources,
             signals=signals,
             between=between,
-            bucket=bucket,
             latest=latest,
             at=at,
             page=page,
@@ -1811,37 +1784,6 @@ class AccessResource:
     @property
     def pairings(self) -> AccessPairingsResource:
         return self._resource_pairings
-
-
-class AggregatesResource:
-    def __init__(self, channel: Channel) -> None:
-        self._channel = channel
-
-    async def get(
-        self,
-        source: QuerySource,
-        filters: Sequence[QueryFilter],
-        group_by: Sequence[str],
-        aggregates: Sequence[QueryAggregate],
-        limit: int,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> AggregatesGetResponse:
-        request = AggregatesGetRequest(source=source, filters=filters, group_by=group_by, aggregates=aggregates, limit=limit, at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.Aggregates/Get",
-            request,
-            AggregatesGetResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="aggregates.get",
-        )
-        return response
 
 
 class BackendResource:
@@ -3100,15 +3042,13 @@ class PromptDefinitionsResource:
     async def get(
         self,
         name: str,
-        parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> PromptDefinitionsGetResponse:
-        request = PromptDefinitionsGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = PromptDefinitionsGetRequest(name=name, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.PromptDefinitions/Get",
@@ -3123,14 +3063,13 @@ class PromptDefinitionsResource:
 
     async def list(
         self,
-        parent: str,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> PromptDefinitionsListResponse:
-        request = PromptDefinitionsListRequest(parent=parent, at=at)
+        request = PromptDefinitionsListRequest(at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.PromptDefinitions/List",
@@ -3245,14 +3184,13 @@ class RecordSchemasResource:
         self,
         name: str,
         parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> RecordSchemasGetResponse:
-        request = RecordSchemasGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = RecordSchemasGetRequest(name=name, parent=parent, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.RecordSchemas/Get",
@@ -3703,14 +3641,13 @@ class StreamSchemasResource:
         self,
         name: str,
         parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> StreamSchemasGetResponse:
-        request = StreamSchemasGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = StreamSchemasGetRequest(name=name, parent=parent, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.StreamSchemas/Get",
@@ -3753,15 +3690,13 @@ class SuitesResource:
     async def get(
         self,
         name: str,
-        parent: str,
-        schema_version: int,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> SuitesGetResponse:
-        request = SuitesGetRequest(name=name, parent=parent, schema_version=schema_version, at=at)
+        request = SuitesGetRequest(name=name, at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.Suites/Get",
@@ -3776,14 +3711,13 @@ class SuitesResource:
 
     async def list(
         self,
-        parent: str,
         *,
         at: ReadCut | None = None,
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
     ) -> SuitesListResponse:
-        request = SuitesListRequest(parent=parent, at=at)
+        request = SuitesListRequest(at=at)
         response = await unary(
             self._channel,
             "/dokime.host.v1.Suites/List",
@@ -3802,7 +3736,6 @@ class Client(_connection.Connection):
         super().__init__(channel)
         self._channel = channel
         self._resource_access = AccessResource(channel)
-        self._resource_aggregates = AggregatesResource(channel)
         self._resource_backend = BackendResource(channel)
         self._resource_cases = CasesResource(channel)
         self._resource_content = ContentResource(channel)
@@ -3829,10 +3762,6 @@ class Client(_connection.Connection):
     @property
     def access(self) -> AccessResource:
         return self._resource_access
-
-    @property
-    def aggregates(self) -> AggregatesResource:
-        return self._resource_aggregates
 
     @property
     def backend(self) -> BackendResource:

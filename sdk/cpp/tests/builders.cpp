@@ -92,6 +92,20 @@ TEST_CASE("Documents Warn About Cards Sharing an Identity") {
   REQUIRE(warnings.str().find("Section \"Setup\"") != std::string::npos);
 }
 
+TEST_CASE("Layouts Preserve Widths, Spans and Nested Layouts") {
+  using dokime::authoring::field;
+  using namespace dokime::documents;
+  const auto trio = Layout{.widths = {1, 1, 1}, .cards = {Records{.id = "notes"}, Text{.label = "Log", .markdown = "Quiet."}, Traceability{}}};
+  const auto voltage = TimeSeries{.label = "Voltage", .y = {field("psu", "output_voltage")}, .rows = 2};
+  const dokime::Card card = Layout{.widths = {2, 1}, .cards = {voltage, Summary{}, trio}, .columns = 8};
+  REQUIRE(card.arrangement().widths_size() == 2);
+  REQUIRE(card.arrangement().widths(0) == 2);
+  REQUIRE(card.layout().columns() == 8);
+  REQUIRE(card.arrangement().cards(0).layout().rows() == 2);
+  REQUIRE_FALSE(card.arrangement().cards(1).has_layout());
+  REQUIRE(card.arrangement().cards(2).arrangement().cards_size() == 3);
+}
+
 TEST_CASE("Traces Carry Their Own Axis and Colour") {
   using dokime::authoring::field;
   using namespace dokime::documents;

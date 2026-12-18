@@ -410,7 +410,6 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<host::files::follows::close::Operation>, settings.mutation_timeout),
         (factory::<host::files::follows::open::Operation>, settings.mutation_timeout),
         (factory::<host::files::follows::read::Operation>, settings.read_timeout),
-        (factory::<host::aggregates::get::Operation>, settings.mutation_timeout),
     ];
     let mut registration = Registration::new(Lane::default());
     for (factory, timeout) in factories {

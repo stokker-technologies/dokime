@@ -222,6 +222,17 @@ message DocumentFrontiers {
   .dokime.host.v1.DocumentTelemetryCut evidence = 5;
 }
 
+// DocumentGrid value owned by this resource.
+// A borderless grid whose child placements and grids fill its columns in order.
+message DocumentGrid {
+  string node_id = 1;
+  // Relative column widths; empty stacks the children in one column.
+  repeated uint32 widths = 2;
+  .dokime.host.v1.DocumentSpan column_span = 3;
+  uint32 row_span = 4;
+  int32 order = 5;
+}
+
 // DocumentHeader value owned by this resource.
 message DocumentHeader {
   string document_id = 1;
@@ -242,6 +253,7 @@ message DocumentLayoutNodeNode {
   oneof kind {
     .dokime.host.v1.DocumentSection section = 1;
     .dokime.host.v1.DocumentPlacement placement = 2;
+    .dokime.host.v1.DocumentGrid grid = 3;
   }
 }
 

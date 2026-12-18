@@ -31,9 +31,9 @@ use tonic::transport::Endpoint;
 
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
+use dokime::CapturedRecordSelection;
+use dokime::EvidenceScope;
 use dokime::MapValue;
-use dokime::RecordScope;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_client_internal::ExecutionsSchemasGetOptions;
@@ -120,13 +120,15 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(executions[0].clone())),
+                        selection: Some(CapturedRecordSelection {
+                            scope: Some(EvidenceScope {
+                                execution_id: Some(executions[0].clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
                         }),
                         versions: Some(Vec::new()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
-                        selection: Some(Default::default()),
                         ..Default::default()
                     },
                 )
@@ -138,13 +140,15 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(executions[1].clone())),
+                        selection: Some(CapturedRecordSelection {
+                            scope: Some(EvidenceScope {
+                                execution_id: Some(executions[1].clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
                         }),
                         versions: Some(Vec::new()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
-                        selection: Some(Default::default()),
                         ..Default::default()
                     },
                 )
@@ -164,6 +168,13 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
             let message = pool.get_message_by_name("thermal.Door").unwrap();
             let door = cache.decode(&client, &first, &records[0].record_type, records[0].payload.as_slice()).await?;
             assert_eq!(door.get_field_by_name("closed").unwrap().as_ref(), &Value::Bool(true));
+
+            // The Live Catalog Forgets a Removed Plugin's Records; an Execution Keeps the Schemas It Froze.
+            let record_type = &records[0].record_type;
+            assert!(client.record_schemas.get(record_type, String::new()).await.is_err());
+            let frozen = client.record_schemas.get(record_type, executions[0].clone()).await?.value.unwrap();
+            assert_eq!(frozen.message_name, "thermal.Door");
+            assert!(client.record_schemas.list(executions[0].clone()).await?.values.contains(&frozen));
 
             // Refuse Invalid Continuations and a Page Too Small for One Descriptor.
             let schemas = Client::from_channel(channel, super::support::client_settings())?.executions.schemas.clone();

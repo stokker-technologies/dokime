@@ -419,7 +419,7 @@ fn prepared_installer_layout_lists_and_runs_its_shipped_template() -> Result<(),
             let directory = dokime_packaging::installation::directory(&product)?;
             let (server, client) = open(root.path(), directory).await?;
             assert_eq!(inventory(&client).await?.len(), 1);
-            let suite = client.suites.list(String::new()).await?.values.remove(0);
+            let suite = client.suites.list().await?.values.remove(0);
             let suite_id = suite.metadata.as_ref().unwrap().identifier.clone();
             let template = suite.templates[0].metadata.as_ref().unwrap().identifier.clone();
             let cases = support::materialize(&client, suite_id, &template, HashMap::new()).await?;

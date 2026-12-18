@@ -39,8 +39,6 @@ service PromptDefinitions {
 // PromptDefinitionsGetRequest for PromptDefinitions.Get.
 message PromptDefinitionsGetRequest {
   string name = 1;
-  string parent = 2;
-  uint32 schema_version = 3;
   optional .harmos.model.v1.ReadCut at = 90;
 }
 
@@ -52,7 +50,6 @@ message PromptDefinitionsGetResponse {
 
 // PromptDefinitionsListRequest for PromptDefinitions.List.
 message PromptDefinitionsListRequest {
-  string parent = 1;
   optional .harmos.model.v1.ReadCut at = 90;
 }
 

@@ -1,6 +1,4 @@
 // @generated from protocol descriptors; do not edit.
-use dokime_protocol::host::AggregatesGetRequest;
-use dokime_protocol::host::AggregatesGetResponse;
 use dokime_protocol::host::ApplicationSettings;
 use dokime_protocol::host::BackendAppearanceRequest;
 use dokime_protocol::host::BackendAppearanceResponse;
@@ -93,9 +91,6 @@ use dokime_protocol::host::PromptsListRequest;
 use dokime_protocol::host::PromptsListResponse;
 use dokime_protocol::host::PromptsWatchRequest;
 use dokime_protocol::host::PromptsWatchResponse;
-use dokime_protocol::host::QueryAggregate;
-use dokime_protocol::host::QueryFilter;
-use dokime_protocol::host::QuerySource;
 use dokime_protocol::host::RecordSchemasGetRequest;
 use dokime_protocol::host::RecordSchemasGetResponse;
 use dokime_protocol::host::RecordSchemasListRequest;
@@ -148,7 +143,6 @@ use dokime_protocol::host::content::ArtifactsWatchRequest;
 use dokime_protocol::host::content::ArtifactsWatchResponse;
 use dokime_protocol::host::evidence::AnnotationOwner;
 use dokime_protocol::host::evidence::AnnotationSelection;
-use dokime_protocol::host::evidence::BucketRequest;
 use dokime_protocol::host::evidence::CapturedRecordSelection;
 use dokime_protocol::host::evidence::HealthEventsListRequest;
 use dokime_protocol::host::evidence::HealthEventsListResponse;
@@ -165,7 +159,6 @@ use dokime_protocol::host::evidence::NotesSetRequest;
 use dokime_protocol::host::evidence::NotesSetResponse;
 use dokime_protocol::host::evidence::NotesWatchRequest;
 use dokime_protocol::host::evidence::NotesWatchResponse;
-use dokime_protocol::host::evidence::RecordScope;
 use dokime_protocol::host::evidence::RecordsListRequest;
 use dokime_protocol::host::evidence::RecordsListResponse;
 use dokime_protocol::host::evidence::RecordsWatchRequest;
@@ -366,22 +359,6 @@ pub struct AccessPairingsDeleteOptions {
 impl Clone for AccessPairingsDeleteOptions {
     fn clone(&self) -> Self {
         Self {
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct AggregatesGetOptions {
-    pub at: Option<ReadCut>,
-    pub context: CallOptions,
-}
-impl Clone for AggregatesGetOptions {
-    fn clone(&self) -> Self {
-        Self {
-            at: self.at.clone(),
             context: CallOptions {
                 metadata: self.context.metadata.clone(),
                 timeout: self.context.timeout,
@@ -1143,10 +1120,8 @@ impl Clone for EvidenceHealthEventsWatchOptions {
 }
 #[derive(Default)]
 pub struct EvidenceRecordsListOptions {
-    pub scope: Option<RecordScope>,
     pub versions: Option<Vec<u32>>,
     pub between: Option<Window>,
-    pub step: Option<String>,
     pub selection: Option<CapturedRecordSelection>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
@@ -1156,10 +1131,8 @@ pub struct EvidenceRecordsListOptions {
 impl Clone for EvidenceRecordsListOptions {
     fn clone(&self) -> Self {
         Self {
-            scope: self.scope.clone(),
             versions: self.versions.clone(),
             between: self.between,
-            step: self.step.clone(),
             selection: self.selection.clone(),
             latest: self.latest,
             at: self.at.clone(),
@@ -1175,7 +1148,6 @@ impl Clone for EvidenceRecordsListOptions {
 pub struct EvidenceRecordsWatchOptions {
     pub versions: Option<Vec<u32>>,
     pub between: Option<Window>,
-    pub step: Option<String>,
     pub selection: Option<CapturedRecordSelection>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
@@ -1186,7 +1158,6 @@ impl Clone for EvidenceRecordsWatchOptions {
         Self {
             versions: self.versions.clone(),
             between: self.between,
-            step: self.step.clone(),
             selection: self.selection.clone(),
             at: self.at.clone(),
             page: self.page.clone(),
@@ -1204,7 +1175,6 @@ pub struct EvidenceSamplesListOptions {
     pub sources: Option<Vec<String>>,
     pub signals: Option<Vec<String>>,
     pub between: Option<Window>,
-    pub bucket: Option<BucketRequest>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
@@ -1218,7 +1188,6 @@ impl Clone for EvidenceSamplesListOptions {
             sources: self.sources.clone(),
             signals: self.signals.clone(),
             between: self.between,
-            bucket: self.bucket,
             latest: self.latest,
             at: self.at.clone(),
             page: self.page.clone(),
@@ -1236,7 +1205,6 @@ pub struct EvidenceSamplesWatchOptions {
     pub sources: Option<Vec<String>>,
     pub signals: Option<Vec<String>>,
     pub between: Option<Window>,
-    pub bucket: Option<BucketRequest>,
     pub latest: Option<bool>,
     pub at: Option<ReadCut>,
     pub page: Option<PageRequest>,
@@ -1250,7 +1218,6 @@ impl Clone for EvidenceSamplesWatchOptions {
             sources: self.sources.clone(),
             signals: self.signals.clone(),
             between: self.between,
-            bucket: self.bucket,
             latest: self.latest,
             at: self.at.clone(),
             page: self.page.clone(),
@@ -2400,7 +2367,6 @@ impl Clone for StreamSchemasListOptions {
 #[derive(Clone)]
 pub struct Root {
     pub access: Access,
-    pub aggregates: Aggregates,
     pub backend: Backend,
     pub cases: Cases,
     pub content: Content,
@@ -2428,7 +2394,6 @@ impl Root {
     pub fn new(client: ClientTransport) -> Self {
         Self {
             access: Access::new(client.clone()),
-            aggregates: Aggregates::new(client.clone()),
             backend: Backend::new(client.clone()),
             cases: Cases::new(client.clone()),
             content: Content::new(client.clone()),
@@ -2606,45 +2571,6 @@ impl AccessPairings {
             )
             .await
             .map_err(|error| action_error("access.pairings.delete", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
-}
-#[derive(Clone)]
-pub struct Aggregates {
-    client: ClientTransport,
-}
-impl Aggregates {
-    pub fn new(client: ClientTransport) -> Self {
-        Self { client }
-    }
-    pub async fn get(
-        &self, source: QuerySource, filters: Vec<QueryFilter>, group_by: Vec<String>, aggregates: Vec<QueryAggregate>, limit: u32,
-    ) -> Result<AggregatesGetResponse, tonic::Status> {
-        self.get_with(source, filters, group_by, aggregates, limit, AggregatesGetOptions::default()).await
-    }
-    pub async fn get_with(
-        &self, source: QuerySource, filters: Vec<QueryFilter>, group_by: Vec<String>, aggregates: Vec<QueryAggregate>, limit: u32,
-        options: AggregatesGetOptions,
-    ) -> Result<AggregatesGetResponse, tonic::Status> {
-        let value = AggregatesGetRequest {
-            source: source as i32,
-            filters,
-            group_by,
-            aggregates,
-            limit,
-            at: options.at,
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<AggregatesGetRequest, AggregatesGetResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.Aggregates/Get"),
-                request,
-                AggregatesGetResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("aggregates.get", error))?;
         let response = response.into_inner();
         Ok(response)
     }
@@ -3508,11 +3434,9 @@ impl EvidenceRecords {
         &self, record_type: impl Into<String>, options: EvidenceRecordsListOptions,
     ) -> Result<RecordsListResponse, tonic::Status> {
         let value = RecordsListRequest {
-            scope: options.scope,
             record_type: record_type.into(),
             versions: options.versions.unwrap_or_default(),
             between: options.between,
-            step: options.step.unwrap_or_default(),
             selection: options.selection,
             latest: options.latest.unwrap_or_default(),
             at: options.at,
@@ -3531,18 +3455,16 @@ impl EvidenceRecords {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn watch(&self, scope: RecordScope, record_type: impl Into<String>) -> Result<Watching<RecordsWatchResponse>, tonic::Status> {
-        self.watch_with(scope, record_type, EvidenceRecordsWatchOptions::default()).await
+    pub async fn watch(&self, record_type: impl Into<String>) -> Result<Watching<RecordsWatchResponse>, tonic::Status> {
+        self.watch_with(record_type, EvidenceRecordsWatchOptions::default()).await
     }
     pub async fn watch_with(
-        &self, scope: RecordScope, record_type: impl Into<String>, options: EvidenceRecordsWatchOptions,
+        &self, record_type: impl Into<String>, options: EvidenceRecordsWatchOptions,
     ) -> Result<Watching<RecordsWatchResponse>, tonic::Status> {
         let value = RecordsWatchRequest {
-            scope: Some(scope),
             record_type: record_type.into(),
             versions: options.versions.unwrap_or_default(),
             between: options.between,
-            step: options.step.unwrap_or_default(),
             selection: options.selection,
             at: options.at,
             page: options.page,
@@ -3583,7 +3505,6 @@ impl EvidenceSamples {
             sources: options.sources.unwrap_or_default(),
             signals: options.signals.unwrap_or_default(),
             between: options.between,
-            bucket: options.bucket,
             latest: options.latest.unwrap_or_default(),
             at: options.at,
             page: options.page,
@@ -3615,7 +3536,6 @@ impl EvidenceSamples {
             sources: options.sources.unwrap_or_default(),
             signals: options.signals.unwrap_or_default(),
             between: options.between,
-            bucket: options.bucket,
             latest: options.latest.unwrap_or_default(),
             at: options.at,
             page: options.page,
@@ -4990,20 +4910,13 @@ impl PromptDefinitions {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, PromptDefinitionsGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
+        self.get_with(name, PromptDefinitionsGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: PromptDefinitionsGetOptions,
+        &self, name: impl Into<String>, options: PromptDefinitionsGetOptions,
     ) -> Result<PromptDefinitionsGetResponse, tonic::Status> {
-        let value = PromptDefinitionsGetRequest {
-            name: name.into(),
-            parent: parent.into(),
-            schema_version,
-            at: options.at,
-        };
+        let value = PromptDefinitionsGetRequest { name: name.into(), at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -5017,13 +4930,11 @@ impl PromptDefinitions {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn list(&self, parent: impl Into<String>) -> Result<PromptDefinitionsListResponse, tonic::Status> {
-        self.list_with(parent, PromptDefinitionsListOptions::default()).await
+    pub async fn list(&self) -> Result<PromptDefinitionsListResponse, tonic::Status> {
+        self.list_with(PromptDefinitionsListOptions::default()).await
     }
-    pub async fn list_with(
-        &self, parent: impl Into<String>, options: PromptDefinitionsListOptions,
-    ) -> Result<PromptDefinitionsListResponse, tonic::Status> {
-        let value = PromptDefinitionsListRequest { parent: parent.into(), at: options.at };
+    pub async fn list_with(&self, options: PromptDefinitionsListOptions) -> Result<PromptDefinitionsListResponse, tonic::Status> {
+        let value = PromptDefinitionsListRequest { at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -5171,18 +5082,15 @@ impl RecordSchemas {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<RecordSchemasGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, RecordSchemasGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>, parent: impl Into<String>) -> Result<RecordSchemasGetResponse, tonic::Status> {
+        self.get_with(name, parent, RecordSchemasGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: RecordSchemasGetOptions,
+        &self, name: impl Into<String>, parent: impl Into<String>, options: RecordSchemasGetOptions,
     ) -> Result<RecordSchemasGetResponse, tonic::Status> {
         let value = RecordSchemasGetRequest {
             name: name.into(),
             parent: parent.into(),
-            schema_version,
             at: options.at,
         };
         let request = options.context.request(value);
@@ -5805,18 +5713,15 @@ impl StreamSchemas {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<StreamSchemasGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, StreamSchemasGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>, parent: impl Into<String>) -> Result<StreamSchemasGetResponse, tonic::Status> {
+        self.get_with(name, parent, StreamSchemasGetOptions::default()).await
     }
     pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: StreamSchemasGetOptions,
+        &self, name: impl Into<String>, parent: impl Into<String>, options: StreamSchemasGetOptions,
     ) -> Result<StreamSchemasGetResponse, tonic::Status> {
         let value = StreamSchemasGetRequest {
             name: name.into(),
             parent: parent.into(),
-            schema_version,
             at: options.at,
         };
         let request = options.context.request(value);
@@ -5861,20 +5766,11 @@ impl Suites {
     pub fn new(client: ClientTransport) -> Self {
         Self { client }
     }
-    pub async fn get(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32,
-    ) -> Result<SuitesGetResponse, tonic::Status> {
-        self.get_with(name, parent, schema_version, SuitesGetOptions::default()).await
+    pub async fn get(&self, name: impl Into<String>) -> Result<SuitesGetResponse, tonic::Status> {
+        self.get_with(name, SuitesGetOptions::default()).await
     }
-    pub async fn get_with(
-        &self, name: impl Into<String>, parent: impl Into<String>, schema_version: u32, options: SuitesGetOptions,
-    ) -> Result<SuitesGetResponse, tonic::Status> {
-        let value = SuitesGetRequest {
-            name: name.into(),
-            parent: parent.into(),
-            schema_version,
-            at: options.at,
-        };
+    pub async fn get_with(&self, name: impl Into<String>, options: SuitesGetOptions) -> Result<SuitesGetResponse, tonic::Status> {
+        let value = SuitesGetRequest { name: name.into(), at: options.at };
         let request = options.context.request(value);
         let response = self
             .client
@@ -5888,11 +5784,11 @@ impl Suites {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn list(&self, parent: impl Into<String>) -> Result<SuitesListResponse, tonic::Status> {
-        self.list_with(parent, SuitesListOptions::default()).await
+    pub async fn list(&self) -> Result<SuitesListResponse, tonic::Status> {
+        self.list_with(SuitesListOptions::default()).await
     }
-    pub async fn list_with(&self, parent: impl Into<String>, options: SuitesListOptions) -> Result<SuitesListResponse, tonic::Status> {
-        let value = SuitesListRequest { parent: parent.into(), at: options.at };
+    pub async fn list_with(&self, options: SuitesListOptions) -> Result<SuitesListResponse, tonic::Status> {
+        let value = SuitesListRequest { at: options.at };
         let request = options.context.request(value);
         let response = self
             .client

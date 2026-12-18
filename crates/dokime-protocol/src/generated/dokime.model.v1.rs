@@ -107,249 +107,6 @@ impl ValueType {
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct DataExpression {
-    #[prost(string, tag = "1")]
-    pub label: ::prost::alloc::string::String,
-    #[prost(oneof = "data_expression::Kind", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
-    pub kind: ::core::option::Option<data_expression::Kind>,
-}
-/// Nested message and enum types in `DataExpression`.
-pub mod data_expression {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(message, tag = "2")]
-        Stream(super::FieldReference),
-        #[prost(message, tag = "3")]
-        Record(super::FieldReference),
-        #[prost(string, tag = "4")]
-        Parameter(::prost::alloc::string::String),
-        #[prost(string, tag = "5")]
-        Dimension(::prost::alloc::string::String),
-        #[prost(string, tag = "6")]
-        Artifact(::prost::alloc::string::String),
-        #[prost(message, tag = "7")]
-        Aggregate(::prost::alloc::boxed::Box<super::AggregateExpression>),
-        #[prost(message, tag = "8")]
-        Transform(::prost::alloc::boxed::Box<super::TransformExpression>),
-        #[prost(message, tag = "9")]
-        Literal(super::Value),
-        #[prost(message, tag = "10")]
-        Arithmetic(::prost::alloc::boxed::Box<super::ArithmeticExpression>),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct FieldReference {
-    #[prost(string, tag = "1")]
-    pub identifier: ::prost::alloc::string::String,
-    #[prost(string, tag = "2")]
-    pub field: ::prost::alloc::string::String,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AggregateExpression {
-    #[prost(message, optional, boxed, tag = "1")]
-    pub input: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
-    #[prost(enumeration = "Aggregate", tag = "2")]
-    pub kind: i32,
-    #[prost(double, tag = "3")]
-    pub percentile: f64,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct ArithmeticExpression {
-    #[prost(message, optional, boxed, tag = "1")]
-    pub left: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
-    #[prost(enumeration = "ArithmeticOperator", tag = "2")]
-    pub operator: i32,
-    #[prost(message, optional, boxed, tag = "3")]
-    pub right: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct TransformExpression {
-    #[prost(message, optional, boxed, tag = "1")]
-    pub input: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
-    #[prost(oneof = "transform_expression::Kind", tags = "2, 3, 4, 7")]
-    pub kind: ::core::option::Option<transform_expression::Kind>,
-}
-/// Nested message and enum types in `TransformExpression`.
-pub mod transform_expression {
-    #[allow(clippy::all)]
-    #[derive(Clone, PartialEq, ::prost::Oneof)]
-    pub enum Kind {
-        #[prost(string, tag = "2")]
-        Detail(::prost::alloc::string::String),
-        #[prost(string, tag = "3")]
-        TimeBetween(::prost::alloc::string::String),
-        #[prost(bool, tag = "4")]
-        PerCase(bool),
-        #[prost(message, tag = "7")]
-        At(super::AtExpression),
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct AtExpression {
-    #[prost(string, tag = "1")]
-    pub record_type: ::prost::alloc::string::String,
-    #[prost(double, optional, tag = "2")]
-    pub within_s: ::core::option::Option<f64>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct DocumentFilter {
-    #[prost(message, optional, tag = "1")]
-    pub expression: ::core::option::Option<DataExpression>,
-    #[prost(enumeration = "FilterOperator", tag = "2")]
-    pub operator: i32,
-    #[prost(message, optional, tag = "3")]
-    pub value: ::core::option::Option<Value>,
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum Aggregate {
-    Unspecified = 0,
-    Count = 1,
-    Sum = 2,
-    Min = 3,
-    Max = 4,
-    Mean = 5,
-    Stddev = 6,
-    Median = 7,
-    Percentile = 8,
-    First = 9,
-    Last = 10,
-    Rms = 11,
-}
-impl Aggregate {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "AGGREGATE_UNSPECIFIED",
-            Self::Count => "AGGREGATE_COUNT",
-            Self::Sum => "AGGREGATE_SUM",
-            Self::Min => "AGGREGATE_MIN",
-            Self::Max => "AGGREGATE_MAX",
-            Self::Mean => "AGGREGATE_MEAN",
-            Self::Stddev => "AGGREGATE_STDDEV",
-            Self::Median => "AGGREGATE_MEDIAN",
-            Self::Percentile => "AGGREGATE_PERCENTILE",
-            Self::First => "AGGREGATE_FIRST",
-            Self::Last => "AGGREGATE_LAST",
-            Self::Rms => "AGGREGATE_RMS",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "AGGREGATE_UNSPECIFIED" => Some(Self::Unspecified),
-            "AGGREGATE_COUNT" => Some(Self::Count),
-            "AGGREGATE_SUM" => Some(Self::Sum),
-            "AGGREGATE_MIN" => Some(Self::Min),
-            "AGGREGATE_MAX" => Some(Self::Max),
-            "AGGREGATE_MEAN" => Some(Self::Mean),
-            "AGGREGATE_STDDEV" => Some(Self::Stddev),
-            "AGGREGATE_MEDIAN" => Some(Self::Median),
-            "AGGREGATE_PERCENTILE" => Some(Self::Percentile),
-            "AGGREGATE_FIRST" => Some(Self::First),
-            "AGGREGATE_LAST" => Some(Self::Last),
-            "AGGREGATE_RMS" => Some(Self::Rms),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum ArithmeticOperator {
-    Unspecified = 0,
-    Add = 1,
-    Subtract = 2,
-    Multiply = 3,
-    Divide = 4,
-}
-impl ArithmeticOperator {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "ARITHMETIC_OPERATOR_UNSPECIFIED",
-            Self::Add => "ARITHMETIC_OPERATOR_ADD",
-            Self::Subtract => "ARITHMETIC_OPERATOR_SUBTRACT",
-            Self::Multiply => "ARITHMETIC_OPERATOR_MULTIPLY",
-            Self::Divide => "ARITHMETIC_OPERATOR_DIVIDE",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "ARITHMETIC_OPERATOR_UNSPECIFIED" => Some(Self::Unspecified),
-            "ARITHMETIC_OPERATOR_ADD" => Some(Self::Add),
-            "ARITHMETIC_OPERATOR_SUBTRACT" => Some(Self::Subtract),
-            "ARITHMETIC_OPERATOR_MULTIPLY" => Some(Self::Multiply),
-            "ARITHMETIC_OPERATOR_DIVIDE" => Some(Self::Divide),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-#[repr(i32)]
-pub enum FilterOperator {
-    Unspecified = 0,
-    Eq = 1,
-    Ne = 2,
-    Gt = 3,
-    Ge = 4,
-    Lt = 5,
-    Le = 6,
-    Contains = 7,
-    Exists = 8,
-}
-impl FilterOperator {
-    /// String value of the enum field names used in the ProtoBuf definition.
-    ///
-    /// The values are not transformed in any way and thus are considered stable
-    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-    pub fn as_str_name(&self) -> &'static str {
-        match self {
-            Self::Unspecified => "FILTER_OPERATOR_UNSPECIFIED",
-            Self::Eq => "FILTER_OPERATOR_EQ",
-            Self::Ne => "FILTER_OPERATOR_NE",
-            Self::Gt => "FILTER_OPERATOR_GT",
-            Self::Ge => "FILTER_OPERATOR_GE",
-            Self::Lt => "FILTER_OPERATOR_LT",
-            Self::Le => "FILTER_OPERATOR_LE",
-            Self::Contains => "FILTER_OPERATOR_CONTAINS",
-            Self::Exists => "FILTER_OPERATOR_EXISTS",
-        }
-    }
-    /// Creates an enum from field names used in the ProtoBuf definition.
-    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-        match value {
-            "FILTER_OPERATOR_UNSPECIFIED" => Some(Self::Unspecified),
-            "FILTER_OPERATOR_EQ" => Some(Self::Eq),
-            "FILTER_OPERATOR_NE" => Some(Self::Ne),
-            "FILTER_OPERATOR_GT" => Some(Self::Gt),
-            "FILTER_OPERATOR_GE" => Some(Self::Ge),
-            "FILTER_OPERATOR_LT" => Some(Self::Lt),
-            "FILTER_OPERATOR_LE" => Some(Self::Le),
-            "FILTER_OPERATOR_CONTAINS" => Some(Self::Contains),
-            "FILTER_OPERATOR_EXISTS" => Some(Self::Exists),
-            _ => None,
-        }
-    }
-}
-#[allow(clippy::all)]
-#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct EvidenceCondition {
     #[prost(oneof = "evidence_condition::Kind", tags = "1, 2, 3, 4")]
     pub kind: ::core::option::Option<evidence_condition::Kind>,
@@ -764,6 +521,249 @@ impl Termination {
             "TERMINATION_INTERRUPTED" => Some(Self::Interrupted),
             "TERMINATION_NOT_RUN" => Some(Self::NotRun),
             "TERMINATION_STOPPED" => Some(Self::Stopped),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DataExpression {
+    #[prost(string, tag = "1")]
+    pub label: ::prost::alloc::string::String,
+    #[prost(oneof = "data_expression::Kind", tags = "2, 3, 4, 5, 6, 7, 8, 9, 10")]
+    pub kind: ::core::option::Option<data_expression::Kind>,
+}
+/// Nested message and enum types in `DataExpression`.
+pub mod data_expression {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Kind {
+        #[prost(message, tag = "2")]
+        Stream(super::FieldReference),
+        #[prost(message, tag = "3")]
+        Record(super::FieldReference),
+        #[prost(string, tag = "4")]
+        Parameter(::prost::alloc::string::String),
+        #[prost(string, tag = "5")]
+        Dimension(::prost::alloc::string::String),
+        #[prost(string, tag = "6")]
+        Artifact(::prost::alloc::string::String),
+        #[prost(message, tag = "7")]
+        Aggregate(::prost::alloc::boxed::Box<super::AggregateExpression>),
+        #[prost(message, tag = "8")]
+        Transform(::prost::alloc::boxed::Box<super::TransformExpression>),
+        #[prost(message, tag = "9")]
+        Literal(super::Value),
+        #[prost(message, tag = "10")]
+        Arithmetic(::prost::alloc::boxed::Box<super::ArithmeticExpression>),
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FieldReference {
+    #[prost(string, tag = "1")]
+    pub identifier: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub field: ::prost::alloc::string::String,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AggregateExpression {
+    #[prost(message, optional, boxed, tag = "1")]
+    pub input: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
+    #[prost(enumeration = "Aggregate", tag = "2")]
+    pub kind: i32,
+    #[prost(double, tag = "3")]
+    pub percentile: f64,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ArithmeticExpression {
+    #[prost(message, optional, boxed, tag = "1")]
+    pub left: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
+    #[prost(enumeration = "ArithmeticOperator", tag = "2")]
+    pub operator: i32,
+    #[prost(message, optional, boxed, tag = "3")]
+    pub right: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TransformExpression {
+    #[prost(message, optional, boxed, tag = "1")]
+    pub input: ::core::option::Option<::prost::alloc::boxed::Box<DataExpression>>,
+    #[prost(oneof = "transform_expression::Kind", tags = "2, 3, 4, 7")]
+    pub kind: ::core::option::Option<transform_expression::Kind>,
+}
+/// Nested message and enum types in `TransformExpression`.
+pub mod transform_expression {
+    #[allow(clippy::all)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Kind {
+        #[prost(string, tag = "2")]
+        Detail(::prost::alloc::string::String),
+        #[prost(string, tag = "3")]
+        TimeBetween(::prost::alloc::string::String),
+        #[prost(bool, tag = "4")]
+        PerCase(bool),
+        #[prost(message, tag = "7")]
+        At(super::AtExpression),
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AtExpression {
+    #[prost(string, tag = "1")]
+    pub record_type: ::prost::alloc::string::String,
+    #[prost(double, optional, tag = "2")]
+    pub within_s: ::core::option::Option<f64>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DocumentFilter {
+    #[prost(message, optional, tag = "1")]
+    pub expression: ::core::option::Option<DataExpression>,
+    #[prost(enumeration = "FilterOperator", tag = "2")]
+    pub operator: i32,
+    #[prost(message, optional, tag = "3")]
+    pub value: ::core::option::Option<Value>,
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum Aggregate {
+    Unspecified = 0,
+    Count = 1,
+    Sum = 2,
+    Min = 3,
+    Max = 4,
+    Mean = 5,
+    Stddev = 6,
+    Median = 7,
+    Percentile = 8,
+    First = 9,
+    Last = 10,
+    Rms = 11,
+}
+impl Aggregate {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "AGGREGATE_UNSPECIFIED",
+            Self::Count => "AGGREGATE_COUNT",
+            Self::Sum => "AGGREGATE_SUM",
+            Self::Min => "AGGREGATE_MIN",
+            Self::Max => "AGGREGATE_MAX",
+            Self::Mean => "AGGREGATE_MEAN",
+            Self::Stddev => "AGGREGATE_STDDEV",
+            Self::Median => "AGGREGATE_MEDIAN",
+            Self::Percentile => "AGGREGATE_PERCENTILE",
+            Self::First => "AGGREGATE_FIRST",
+            Self::Last => "AGGREGATE_LAST",
+            Self::Rms => "AGGREGATE_RMS",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "AGGREGATE_UNSPECIFIED" => Some(Self::Unspecified),
+            "AGGREGATE_COUNT" => Some(Self::Count),
+            "AGGREGATE_SUM" => Some(Self::Sum),
+            "AGGREGATE_MIN" => Some(Self::Min),
+            "AGGREGATE_MAX" => Some(Self::Max),
+            "AGGREGATE_MEAN" => Some(Self::Mean),
+            "AGGREGATE_STDDEV" => Some(Self::Stddev),
+            "AGGREGATE_MEDIAN" => Some(Self::Median),
+            "AGGREGATE_PERCENTILE" => Some(Self::Percentile),
+            "AGGREGATE_FIRST" => Some(Self::First),
+            "AGGREGATE_LAST" => Some(Self::Last),
+            "AGGREGATE_RMS" => Some(Self::Rms),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum ArithmeticOperator {
+    Unspecified = 0,
+    Add = 1,
+    Subtract = 2,
+    Multiply = 3,
+    Divide = 4,
+}
+impl ArithmeticOperator {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "ARITHMETIC_OPERATOR_UNSPECIFIED",
+            Self::Add => "ARITHMETIC_OPERATOR_ADD",
+            Self::Subtract => "ARITHMETIC_OPERATOR_SUBTRACT",
+            Self::Multiply => "ARITHMETIC_OPERATOR_MULTIPLY",
+            Self::Divide => "ARITHMETIC_OPERATOR_DIVIDE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "ARITHMETIC_OPERATOR_UNSPECIFIED" => Some(Self::Unspecified),
+            "ARITHMETIC_OPERATOR_ADD" => Some(Self::Add),
+            "ARITHMETIC_OPERATOR_SUBTRACT" => Some(Self::Subtract),
+            "ARITHMETIC_OPERATOR_MULTIPLY" => Some(Self::Multiply),
+            "ARITHMETIC_OPERATOR_DIVIDE" => Some(Self::Divide),
+            _ => None,
+        }
+    }
+}
+#[allow(clippy::all)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum FilterOperator {
+    Unspecified = 0,
+    Eq = 1,
+    Ne = 2,
+    Gt = 3,
+    Ge = 4,
+    Lt = 5,
+    Le = 6,
+    Contains = 7,
+    Exists = 8,
+}
+impl FilterOperator {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "FILTER_OPERATOR_UNSPECIFIED",
+            Self::Eq => "FILTER_OPERATOR_EQ",
+            Self::Ne => "FILTER_OPERATOR_NE",
+            Self::Gt => "FILTER_OPERATOR_GT",
+            Self::Ge => "FILTER_OPERATOR_GE",
+            Self::Lt => "FILTER_OPERATOR_LT",
+            Self::Le => "FILTER_OPERATOR_LE",
+            Self::Contains => "FILTER_OPERATOR_CONTAINS",
+            Self::Exists => "FILTER_OPERATOR_EXISTS",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "FILTER_OPERATOR_UNSPECIFIED" => Some(Self::Unspecified),
+            "FILTER_OPERATOR_EQ" => Some(Self::Eq),
+            "FILTER_OPERATOR_NE" => Some(Self::Ne),
+            "FILTER_OPERATOR_GT" => Some(Self::Gt),
+            "FILTER_OPERATOR_GE" => Some(Self::Ge),
+            "FILTER_OPERATOR_LT" => Some(Self::Lt),
+            "FILTER_OPERATOR_LE" => Some(Self::Le),
+            "FILTER_OPERATOR_CONTAINS" => Some(Self::Contains),
+            "FILTER_OPERATOR_EXISTS" => Some(Self::Exists),
             _ => None,
         }
     }
@@ -1482,7 +1482,7 @@ pub struct Card {
     pub layout: ::core::option::Option<CardLayout>,
     #[prost(message, repeated, tag = "8")]
     pub filters: ::prost::alloc::vec::Vec<DocumentFilter>,
-    #[prost(oneof = "card::Body", tags = "2, 3, 4, 5, 6")]
+    #[prost(oneof = "card::Body", tags = "2, 3, 4, 5, 6, 9")]
     pub body: ::core::option::Option<card::Body>,
 }
 /// Nested message and enum types in `Card`.
@@ -1500,6 +1500,8 @@ pub mod card {
         Evidence(i32),
         #[prost(message, tag = "6")]
         Summary(super::Summary),
+        #[prost(message, tag = "9")]
+        Arrangement(super::Layout),
     }
 }
 #[allow(clippy::all)]
@@ -1511,6 +1513,14 @@ pub struct CardLayout {
     pub rows: u32,
     #[prost(sint32, tag = "3")]
     pub order: i32,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Layout {
+    #[prost(uint32, repeated, tag = "1")]
+    pub widths: ::prost::alloc::vec::Vec<u32>,
+    #[prost(message, repeated, tag = "2")]
+    pub cards: ::prost::alloc::vec::Vec<Card>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

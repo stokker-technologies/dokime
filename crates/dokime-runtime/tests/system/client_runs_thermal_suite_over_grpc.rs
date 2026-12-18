@@ -69,12 +69,11 @@ use tonic::transport::Endpoint;
 
 // Local Imports
 use super::support::CredentialStore;
+use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
-use dokime::RecordScope;
 use dokime::Value;
 use dokime::model::Window;
-use dokime::record_scope;
 use dokime_client_internal::Client;
 use dokime_client_internal::EvidenceRecordsListOptions;
 use dokime_client_internal::EvidenceSamplesListOptions;
@@ -87,7 +86,6 @@ use dokime_client_internal::ReportState;
 use dokime_client_internal::ReportSubject;
 use dokime_client_internal::ReportsCreateOptions;
 use dokime_client_internal::ResultStatus;
-use dokime_protocol::host::evidence::sample_row;
 use dokime_protocol::host::execution_outcome;
 use dokime_protocol::host::report_subject;
 use dokime_protocol::model::value;
@@ -192,9 +190,9 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 .unwrap();
             let entry = super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             assert_eq!(client.plugins.list().await?.entries, vec![entry]);
-            let suites = client.suites.list(String::new()).await?;
+            let suites = client.suites.list().await?;
             let suite_id = suites.values[0].metadata.as_ref().unwrap().identifier.clone();
-            let suite = client.suites.get(suite_id.clone(), String::new(), 0).await?.value.unwrap();
+            let suite = client.suites.get(suite_id.clone()).await?.value.unwrap();
             assert_eq!(suite.templates[0].metadata.as_ref().unwrap().identifier, "thermal.thermal.cycle");
             let cases = super::support::materialize(
                 &client,
@@ -268,10 +266,14 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         "thermal.door",
                         EvidenceRecordsListOptions {
-                            scope: Some(RecordScope {
-                                kind: Some(record_scope::Kind::Execution(execution_id.clone())),
+                            selection: Some(CapturedRecordSelection {
+                                scope: Some(EvidenceScope {
+                                    execution_id: Some(execution_id.clone()),
+                                    step_id: Some("thermal.thermal.cycle.hold".into()),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
                             }),
-                            step: Some("thermal.thermal.cycle.hold".into()),
                             ..Default::default()
                         },
                     )
@@ -291,13 +293,15 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     String::new(),
                     EvidenceRecordsListOptions {
-                        scope: Some(RecordScope {
-                            kind: Some(record_scope::Kind::Execution(execution_id.clone())),
+                        selection: Some(CapturedRecordSelection {
+                            scope: Some(EvidenceScope {
+                                execution_id: Some(execution_id.clone()),
+                                ..Default::default()
+                            }),
+                            ..Default::default()
                         }),
                         versions: Some(Vec::new()),
                         between: Some(Default::default()),
-                        step: Some(String::new()),
-                        selection: Some(Default::default()),
                         ..Default::default()
                     },
                 )
@@ -323,20 +327,12 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                         sources: Some(Vec::new()),
                         signals: Some(Vec::new()),
                         between: Some(Default::default()),
-                        bucket: Some(Default::default()),
                         latest: Some(false),
                         ..Default::default()
                     },
                 )
                 .await?;
-            let raw = samples
-                .samples
-                .iter()
-                .map(|row| match row.kind.as_ref().unwrap() {
-                    sample_row::Kind::Raw(sample) => sample,
-                    _ => panic!("Expected Raw Samples"),
-                })
-                .collect::<Vec<_>>();
+            let raw = &samples.samples;
             // Select the First Two Scheduled Samples Independently of Later Emissions.
             let selected = client
                 .evidence
@@ -356,14 +352,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     },
                 )
                 .await?;
-            let times = selected
-                .samples
-                .iter()
-                .map(|row| match row.kind.as_ref().unwrap() {
-                    sample_row::Kind::Raw(sample) => sample.timestamp.map(|at| (at.seconds, at.nanos)),
-                    _ => panic!("Expected Raw Samples"),
-                })
-                .collect::<Vec<_>>();
+            let times = selected.samples.iter().map(|sample| sample.timestamp.map(|at| (at.seconds, at.nanos))).collect::<Vec<_>>();
             assert_eq!(times, [Some((1, 0)), Some((2, 0))], "Sample the Hold at 1 s and 2 s: {raw:?}");
             assert!(raw.iter().all(|sample| !sample.payload.is_empty()));
             let celsius = raw.iter().map(|sample| sample.values.as_ref().unwrap().values["celsius"].kind.clone()).collect::<Vec<_>>();
@@ -473,13 +462,15 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         String::new(),
                         EvidenceRecordsListOptions {
-                            scope: Some(RecordScope {
-                                kind: Some(record_scope::Kind::Execution(id.clone())),
+                            selection: Some(CapturedRecordSelection {
+                                scope: Some(EvidenceScope {
+                                    execution_id: Some(id.clone()),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
                             }),
                             versions: Some(Vec::new()),
                             between: Some(Default::default()),
-                            step: Some(String::new()),
-                            selection: Some(Default::default()),
                             ..Default::default()
                         },
                     )
@@ -510,13 +501,15 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         String::new(),
                         EvidenceRecordsListOptions {
-                            scope: Some(RecordScope {
-                                kind: Some(record_scope::Kind::Execution(execution_id.clone()))
+                            selection: Some(CapturedRecordSelection {
+                                scope: Some(EvidenceScope {
+                                    execution_id: Some(execution_id.clone()),
+                                    ..Default::default()
+                                }),
+                                ..Default::default()
                             }),
                             versions: Some(Vec::new()),
                             between: Some(Default::default()),
-                            step: Some(String::new()),
-                            selection: Some(Default::default()),
                             ..Default::default()
                         }
                     )
@@ -540,7 +533,6 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                             sources: Some(Vec::new()),
                             signals: Some(Vec::new()),
                             between: Some(Default::default()),
-                            bucket: Some(Default::default()),
                             latest: Some(false),
                             ..Default::default()
                         }

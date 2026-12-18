@@ -50,7 +50,7 @@ use tokio::time;
 use tonic::transport::{Channel, Endpoint};
 
 // Local Imports
-use dokime::{EvidenceScope, RecordScope, Value, record_scope};
+use dokime::{CapturedRecordSelection, EvidenceScope, Value};
 use dokime_client_internal::{
     Client, ClientSettings, DocumentScope, EvidenceRecordsListOptions, EvidenceStatisticsOptions, ExecutionState, PluginsWatchOptions,
     RegisteredSelection, RegisteredSelectionParametersEntry, ReportState, ReportSubject, ReportsCreateOptions, SelectionPlan,
@@ -651,8 +651,12 @@ async fn read(
     };
     let records = |record: String| {
         let options = EvidenceRecordsListOptions {
-            scope: Some(RecordScope {
-                kind: Some(record_scope::Kind::Execution(execution.into())),
+            selection: Some(CapturedRecordSelection {
+                scope: Some(EvidenceScope {
+                    execution_id: Some(execution.into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
             }),
             ..Default::default()
         };
@@ -809,7 +813,7 @@ async fn admit(client: &Client, options: &Options) -> Result<(String, String, Ve
     ]);
     let suite = client
         .suites
-        .list(String::new())
+        .list()
         .await?
         .values
         .into_iter()

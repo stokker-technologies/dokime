@@ -135,7 +135,9 @@
     {#if status}
       <div class="grid gap-4 text-sm">
         {#if status.managed}
-          <p class="text-muted-foreground" data-testid="desktop-updates-managed">Your organization manages update checks and the release source.</p>
+          <p class="text-muted-foreground" data-testid="desktop-updates-managed">
+            Your organization manages update checks and the release source.
+          </p>
         {/if}
         <div class="grid gap-1">
           <label for={`${id}-mode`}>Update Checks</label>

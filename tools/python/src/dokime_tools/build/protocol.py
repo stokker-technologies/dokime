@@ -49,8 +49,8 @@ SELECTORS = {
     "dokime.host.v1.DocumentsGetRequest": ("scope", "document_id"),
     "dokime.host.v1.DocumentsWatchRequest": ("scope", "document_id"),
     "dokime.host.v1.EvidenceStatisticsRequest": ("scope", "stream", "field"),
-    "dokime.host.v1.evidence.RecordsListRequest": ("scope", "record_type"),
-    "dokime.host.v1.evidence.RecordsWatchRequest": ("scope", "record_type"),
+    "dokime.host.v1.evidence.RecordsListRequest": ("record_type",),
+    "dokime.host.v1.evidence.RecordsWatchRequest": ("record_type",),
     "dokime.host.v1.evidence.SamplesListRequest": ("scope", "streams"),
     "dokime.host.v1.evidence.SamplesWatchRequest": ("scope", "streams"),
 }

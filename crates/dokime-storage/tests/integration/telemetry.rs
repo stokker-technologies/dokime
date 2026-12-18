@@ -285,6 +285,63 @@ async fn time_series_preserves_all_samples_within_budget_for_every_technique() -
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn pages_of_interleaved_streams_continue_after_one_execution_position() -> Result<()> {
+    // Two Streams Save Their Samples in Alternating Runs of Separate Flushes.
+    let root = tempfile::tempdir()?;
+    let (store, _attached) = Store::open_attached(root.path()).await?;
+    let mut execution = fixture::execution();
+    let mut catalog = Declarations::decode(execution.catalog.as_slice())?;
+    catalog.streams.push(StreamDeclaration {
+        id: "levels".into(),
+        ..catalog.streams[0].clone()
+    });
+    execution.catalog = catalog.encode_to_vec();
+    store.create(&execution)?;
+    for stream in ["readings", "levels"] {
+        store.open_stream("execution", stream)?;
+    }
+    for (run, stream) in ["readings", "levels", "readings", "levels"].into_iter().enumerate() {
+        for sample in fixture::samples(3) {
+            let sequence = run as u64 * 3 + sample.sequence;
+            store
+                .append_samples(
+                    "execution",
+                    &[Sample {
+                        stream: stream.into(),
+                        sequence,
+                        ..sample
+                    }],
+                )
+                .await?;
+            store.flush().await?;
+        }
+    }
+    let through = store.accepted_frontier("execution")?;
+
+    // Pages of Two Continue After the Last Position Delivered and Return Every Sample Once, in Order.
+    let (mut after, mut read) = (0, Vec::new());
+    loop {
+        let page = store.sample_window(SampleWindow {
+            execution: "execution",
+            streams: &[],
+            fields: &[],
+            after,
+            through,
+            start_ns: i64::MIN,
+            end_ns: i64::MAX,
+            latest: false,
+            limit: NonZeroUsize::new(2).unwrap(),
+        })?;
+        let Some(last) = page.last() else { break };
+        after = last.position;
+        read.extend(page.iter().map(|sample| sample.position));
+    }
+    assert_eq!(read.len(), 12);
+    assert!(read.is_sorted_by(|earlier, later| earlier < later), "{read:?}");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn request_reads_replay_exact_windows_and_cuts() -> Result<()> {
     // Save One Immutable Source Block.
     let root = tempfile::tempdir()?;
@@ -315,7 +372,7 @@ async fn request_reads_replay_exact_windows_and_cuts() -> Result<()> {
         execution: "execution",
         streams: &["readings".into()],
         fields: &[],
-        after: &[("readings".into(), BASE + 1)],
+        after: BASE + 1,
         through: BASE + 4,
         start_ns: i64::MIN,
         end_ns: i64::MAX,
@@ -710,7 +767,7 @@ async fn compressed_long_execution_restarts_and_archive_preserves_bytes() -> Res
         execution: "execution",
         streams: &[],
         fields: &[],
-        after: &[],
+        after: 0,
         through: u64::MAX,
         start_ns: i64::MIN,
         end_ns: i64::MAX,
@@ -1836,7 +1893,7 @@ async fn interval_batches_store_one_row_per_sample_on_their_grid() -> Result<()>
         execution: "execution",
         streams: &[],
         fields: &[],
-        after: &[],
+        after: 0,
         through,
         start_ns: i64::MIN,
         end_ns: i64::MAX,
@@ -2334,7 +2391,7 @@ async fn narrow_stored_numbers_read_back_exactly_and_summarize_widened() -> Resu
         execution: "execution",
         streams: &["readings".into()],
         fields: &[],
-        after: &[],
+        after: 0,
         through,
         start_ns: i64::MIN,
         end_ns: i64::MAX,

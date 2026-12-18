@@ -92,8 +92,13 @@ public abstract record Plot : ICard
   /// <summary>The Plotted Values, One Trace Each; an Expression Converts Into a Left-Axis Trace.</summary>
   public IReadOnlyList<Trace> Y { get; init; } = [];
   public string Unit { get; init; } = "";
-  /// <summary>The Card Width in a Twelve-Column Section Row.</summary>
+  /// <summary>The Columns the Card Spans: Of Twelve in a Section, or of Its Layout's Widths.</summary>
   public uint? Columns
+  {
+    get; init;
+  }
+  /// <summary>The Rows the Card Spans in Its Section or Layout.</summary>
+  public uint? Rows
   {
     get; init;
   }
@@ -216,7 +221,7 @@ public abstract record Plot : ICard
   public Card ToCard()
   {
     var plot = ToMessage();
-    return new Card { Metadata = plot.Metadata.Clone(), Plot = plot, Layout = Columns is { } columns ? new CardLayout { Columns = columns } : null };
+    return new Card { Metadata = plot.Metadata.Clone(), Plot = plot, Layout = Labels.Placement(Columns, Rows) };
   }
 
   public static implicit operator global::Dokime.Plot(Plot plot) => plot.ToMessage();
@@ -280,19 +285,40 @@ public sealed record Tile(string Label, DataExpression Value)
 public sealed record Summary(string Label = "Summary") : ICard
 {
   public IReadOnlyList<Tile> Tiles { get; init; } = [];
+  /// <summary>The Columns the Card Spans: Of Twelve in a Section, or of Its Layout's Widths.</summary>
+  public uint? Columns
+  {
+    get; init;
+  }
+  /// <summary>The Rows the Card Spans in Its Section or Layout.</summary>
+  public uint? Rows
+  {
+    get; init;
+  }
 
   public Card ToCard()
   {
     var summary = new global::Dokime.Summary();
     summary.Tiles.Add(Tiles.Select(tile => new SummaryTile { Metadata = Labels.Metadata(tile.Label), Value = tile.Value.Clone(), Unit = tile.Unit }));
-    return new Card { Metadata = Labels.Metadata(Label), Summary = summary };
+    return new Card { Metadata = Labels.Metadata(Label), Summary = summary, Layout = Labels.Placement(Columns, Rows) };
   }
 }
 
 /// <summary>A Markdown Card.</summary>
 public sealed record Text(string Label, string Markdown) : ICard
 {
-  public Card ToCard() => new() { Metadata = Labels.Metadata(Label), Markdown = Markdown };
+  /// <summary>The Columns the Card Spans: Of Twelve in a Section, or of Its Layout's Widths.</summary>
+  public uint? Columns
+  {
+    get; init;
+  }
+  /// <summary>The Rows the Card Spans in Its Section or Layout.</summary>
+  public uint? Rows
+  {
+    get; init;
+  }
+
+  public Card ToCard() => new() { Metadata = Labels.Metadata(Label), Markdown = Markdown, Layout = Labels.Placement(Columns, Rows) };
 }
 
 /// <summary>The Execution's Records.</summary>
@@ -302,13 +328,64 @@ public sealed record Records(string Label = "Records") : ICard
   {
     get; init;
   }
-  public Card ToCard() => new() { Metadata = Labels.Metadata(Label, Id), Evidence = EvidenceCard.Records };
+  /// <summary>The Columns the Card Spans: Of Twelve in a Section, or of Its Layout's Widths.</summary>
+  public uint? Columns
+  {
+    get; init;
+  }
+  /// <summary>The Rows the Card Spans in Its Section or Layout.</summary>
+  public uint? Rows
+  {
+    get; init;
+  }
+
+  public Card ToCard() => new() { Metadata = Labels.Metadata(Label, Id), Evidence = EvidenceCard.Records, Layout = Labels.Placement(Columns, Rows) };
 }
 
 /// <summary>The Execution's Traceability Evidence.</summary>
 public sealed record Traceability(string Label = "Traceability") : ICard
 {
-  public Card ToCard() => new() { Metadata = Labels.Metadata(Label), Evidence = EvidenceCard.Traceability };
+  /// <summary>The Columns the Card Spans: Of Twelve in a Section, or of Its Layout's Widths.</summary>
+  public uint? Columns
+  {
+    get; init;
+  }
+  /// <summary>The Rows the Card Spans in Its Section or Layout.</summary>
+  public uint? Rows
+  {
+    get; init;
+  }
+
+  public Card ToCard() => new() { Metadata = Labels.Metadata(Label), Evidence = EvidenceCard.Traceability, Layout = Labels.Placement(Columns, Rows) };
+}
+
+/// <summary>
+/// A Borderless Grid: Its Cards Fill Columns of Relative Widths Left to Right, Then Wrap Onto the Next Row.
+/// No Widths Stacks the Cards in One Column; Widths = [1, 1] Sets Two Cards Side by Side.
+/// </summary>
+public sealed record Layout : ICard
+{
+  /// <summary>Relative Column Widths; [2, 1] Gives the First Column Two Thirds of the Width.</summary>
+  public IReadOnlyList<uint> Widths { get; init; } = [];
+  public IReadOnlyList<ICard> Cards { get; init; } = [];
+  /// <summary>The Columns the Card Spans: Of Twelve in a Section, or of Its Layout's Widths.</summary>
+  public uint? Columns
+  {
+    get; init;
+  }
+  /// <summary>The Rows the Card Spans in Its Section or Layout.</summary>
+  public uint? Rows
+  {
+    get; init;
+  }
+
+  public Card ToCard()
+  {
+    var layout = new global::Dokime.Layout();
+    layout.Widths.Add(Widths);
+    layout.Cards.Add(Cards.Select(card => card.ToCard()));
+    return new Card { Arrangement = layout, Layout = Labels.Placement(Columns, Rows) };
+  }
 }
 
 /// <summary>Repeats a Section Once per Distinct Value, Labelled From the Template.</summary>
@@ -375,7 +452,7 @@ public sealed record Document(string Label)
     var pending = new Stack<global::Dokime.Section>(sections.Reverse());
     while (pending.TryPop(out var section))
     {
-      foreach (var card in section.Cards.Where(card => card.Metadata is { Identifier.Length: > 0 }))
+      foreach (var card in Leaves(section.Cards).Where(card => card.Metadata is { Identifier.Length: > 0 }))
       {
         var identity = card.Metadata.Identifier;
         if (!claimed.TryAdd(identity, section.Metadata?.Label ?? ""))
@@ -390,11 +467,19 @@ public sealed record Document(string Label)
     }
   }
 
+  /// <summary>The Cards Looking Through Layouts, Depth First.</summary>
+  private static IEnumerable<Card> Leaves(IEnumerable<Card> cards) =>
+    cards.SelectMany(card => card.BodyCase == Card.BodyOneofCase.Arrangement ? Leaves(card.Arrangement.Cards) : new[] { card });
+
   public static implicit operator global::Dokime.Document(Document document) => document.ToMessage();
 }
 
 internal static partial class Labels
 {
+  /// <summary>A Card's Spans, Absent When It Declares Neither So the Card Fills Its Row.</summary>
+  public static CardLayout? Placement(uint? columns, uint? rows) =>
+    columns is null && rows is null ? null : new CardLayout { Columns = columns ?? 0, Rows = rows ?? 0 };
+
   public static Metadata Metadata(string label, string? id = null) => new()
   {
     Identifier = string.IsNullOrEmpty(id) ? string.Join('.', Words().Split(label).Where(word => word.Length > 0).Select(word => word.ToLowerInvariant())) : id,

@@ -28,6 +28,7 @@ from dokime_sdk.templates import (
     GridChart,
     HeatStrip,
     Histogram,
+    Layout,
     Records,
     Section,
     Stream,
@@ -83,6 +84,21 @@ class DocumentStory(unittest.TestCase):
             self.assertEqual(card.plot.filters[0].expression.transform.input, sampled.message)
             self.assertEqual(card.plot.filters[0].expression.transform.detail, "event")
             self.assertEqual(card.plot.filters[0].value.text, event)
+
+    def test_layouts_roundtrip_their_widths_spans_and_nesting(self) -> None:
+        voltage = TimeSeries("Voltage", y=dokime_sdk.templates.field("readings", "value"), rows=2)
+        summary = Summary(tiles=[Tile("Last", dokime_sdk.templates.field("readings", "value"))])
+        trio = Layout(widths=[1, 1, 1], cards=[Records(), Records("Notes", id="notes"), Records("Log", id="log")])
+        supply = Layout(widths=[2, 1], cards=[voltage, summary, trio], columns=8)
+        document = Document("Report", sections=[Section("Supply", cards=[supply])]).message
+        reopened = type(document).FromString(document.SerializeToString())
+        layout = reopened.sections[0].cards[0]
+        self.assertEqual(list(layout.arrangement.widths), [2, 1])
+        self.assertEqual(layout.layout.columns, 8)
+        self.assertEqual(layout.arrangement.cards[0].layout.rows, 2)
+        self.assertFalse(layout.arrangement.cards[1].HasField("layout"))
+        self.assertEqual(list(layout.arrangement.cards[2].arrangement.widths), [1, 1, 1])
+        self.assertEqual(len(layout.arrangement.cards[2].arrangement.cards), 3)
 
     def test_collapsed_sections_roundtrip(self) -> None:
         document = Document("Report", sections=[Section("Open"), Section("Closed", collapsed=True)]).message

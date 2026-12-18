@@ -45,7 +45,7 @@ public sealed class AuthorRunsAMeasurement
       new CriteriaEvaluateRequest { Execution = "capture-run", Criterion = testCase.Criteria[0].Metadata.Identifier, TestCase = testCase, Origin = origin }, "capture-run", child =>
       {
         var request = RecordsListRequest.Parser.ParseFrom(child.Payload);
-        Assert.Equal("example.capture.confirmation.confirm", request.Step);
+        Assert.Equal("example.capture.confirmation.confirm", request.Selection.Scope.StepId);
         return new RecordsListResponse { Last = new CapturedRecord { Payload = stored.Payload } }.ToByteString();
       });
     Assert.True(outcome.Passed);

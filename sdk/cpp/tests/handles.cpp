@@ -231,7 +231,7 @@ public:
   bool outside = false;
   Status List(ServerContext *, const dokime::host::v1::evidence::RecordsListRequest *request,
               dokime::host::v1::evidence::RecordsListResponse *response) override {
-    if (request->scope().execution() != execution)
+    if (request->selection().scope().execution_id() != execution)
       return {StatusCode::INVALID_ARGUMENT, "Select Bound Execution"};
     if (request->has_at() && request->at().positions(0).sequence() != 11)
       return {StatusCode::INVALID_ARGUMENT, "Retain Evidence Cut"};

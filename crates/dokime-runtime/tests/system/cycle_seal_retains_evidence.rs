@@ -39,6 +39,7 @@ use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, Exe
 use dokime_protocol::host::{CycleSummary, ExecutionState, evidence_subject, execution_outcome, report_subject};
 use dokime_protocol::model::{ArtifactScope, Metadata, Termination};
 use dokime_runtime::PluginProcess;
+use dokime_storage::CONTENT_CHUNK_BYTES;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 
 /* === Constants === */
@@ -149,7 +150,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
                 for (file, outputs) in [(report, &mut reports), (archive, &mut archives)] {
                     let mut bytes = Vec::new();
                     while (bytes.len() as u64) < file.length {
-                        let part = client.files.read(file.clone(), bytes.len() as u64, 1024).await?;
+                        let part = client.files.read(file.clone(), bytes.len() as u64, CONTENT_CHUNK_BYTES as u64).await?;
                         assert!(!part.data.is_empty());
                         bytes.extend(part.data);
                     }

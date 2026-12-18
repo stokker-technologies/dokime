@@ -174,7 +174,7 @@ async function execute() {
   const records = await call(desktop, "dokime.host.v1.evidence.Records", "List", { selection: { scope: { executionId } } });
   const samples = await call(desktop, "dokime.host.v1.evidence.Samples", "List", { scope: { executionId } });
   assert.ok(records.records.some((record) => record.payload));
-  assert.ok(samples.samples.some((sample) => sample.raw?.payload));
+  assert.ok(samples.samples.some((sample) => sample.payload));
   await until("Captured Record Rows in the Authored Document", () =>
     desktop.execute('return Boolean(document.querySelector("[data-testid=record-rows] li[data-window-row]"));'),
   );
@@ -281,7 +281,7 @@ async function reportsAndHistory() {
   await until("Saved Execution Reopens", async () => (await desktop.text()).includes("Passed"));
 }
 
-async function cancellation() {
+async function stopping() {
   const suite = await call(desktop, "Suites", "Get", { name: "thermal.thermal" }).then((reply) => reply.value);
   const plan = await call(desktop, "Cases", "Create", {
     requestId: crypto.randomUUID(),
@@ -295,16 +295,13 @@ async function cancellation() {
   }).then((reply) => reply.cycle);
   const executionId = (await call(desktop, "Executions", "List", { parent: pending.cycleId })).executions[0].summary.executionId;
   await desktop.goto(`/cycles/${pending.cycleId}?executionId=${executionId}`, { reload: true });
-  await until(
-    "Cancellation Prompt",
-    async () => (await call(desktop, "Prompts", "List", { pendingOnly: true, executionId })).prompts.length,
-  );
-  await call(desktop, "Executions", "Cancel", { requestId: crypto.randomUUID(), name: executionId });
-  const detail = await until("Cancelled Execution Sealed", async () => {
+  await until("Stop Prompt", async () => (await call(desktop, "Prompts", "List", { pendingOnly: true, executionId })).prompts.length);
+  await call(desktop, "Executions", "Stop", { requestId: crypto.randomUUID(), name: executionId });
+  const detail = await until("Stopped Execution Sealed", async () => {
     const current = await call(desktop, "Executions", "Get", { name: executionId }).then((reply) => reply.execution);
     return current.summary.state === "EXECUTION_STATE_SEALED" ? current : null;
   });
-  assert.equal(detail.outcome.notEvaluated.termination, "TERMINATION_CANCELLED");
+  assert.equal(detail.outcome.notEvaluated.termination, "TERMINATION_STOPPED");
   await until("WebView Shows Stopped Execution", async () => (await desktop.text()).includes("Stopped"));
 }
 
@@ -487,7 +484,7 @@ try {
       await story("Exact Bench Statistics", exactBench);
       await story("Documents Reports and History", reportsAndHistory);
       await story("Cycle Seal and Retained Downloads", cycleSeal);
-      await story("Execution Cancellation", cancellation);
+      await story("Execution Stop", stopping);
     }
     if (["configuration", "remote", "execution"].includes(options.workflow))
       await story("Settings Plugins Secrets and Diagnostics", settings);

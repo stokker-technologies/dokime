@@ -554,7 +554,7 @@ class Cases:
         return [Case._bind(self._client, item.case_id, item.metadata.label, item.suite_id, item.template_id) for item in reply.cases]
 
     async def templates(self) -> list[CatalogTemplate]:
-        reply = await call("suites.list", self._client._transport.suites.list(""))
+        reply = await call("suites.list", self._client._transport.suites.list())
         return [
             CatalogTemplate(template.metadata.identifier, template.metadata.label, suite.metadata.identifier, not suite.unavailable)
             for suite in reply.values

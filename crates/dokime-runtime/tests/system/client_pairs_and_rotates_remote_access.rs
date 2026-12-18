@@ -52,7 +52,6 @@ use dokime_protocol::host::CasesCreateRequest;
 use dokime_protocol::host::CyclesCreateRequest;
 use dokime_protocol::host::CyclesListRequest;
 use dokime_protocol::host::FilesReadRequest;
-use dokime_protocol::host::PromptDefinitionsListRequest;
 use dokime_protocol::host::ReportsCreateRequest;
 use dokime_protocol::host::SettingsGetRequest;
 use dokime_protocol::host::SettingsSetRequest;
@@ -236,26 +235,22 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                 Client::from_channel(channel.clone(), super::support::client_settings())?
                     .prompt_definitions
                     .clone()
-                    .list(String::new())
+                    .list()
                     .await
                     .unwrap_err()
                     .code(),
                 Code::Unauthenticated
             );
-            let request = PromptDefinitionsListRequest::default();
             let mut context_request = CallOptions::default();
             context_request.metadata.insert("authorization", key.parse()?);
             assert!(
                 Client::from_channel(channel.clone(), super::support::client_settings())?
                     .prompt_definitions
                     .clone()
-                    .list_with(
-                        (request.clone()).parent,
-                        PromptDefinitionsListOptions {
-                            at: (request.clone()).at,
-                            context: context_request,
-                        }
-                    )
+                    .list_with(PromptDefinitionsListOptions {
+                        context: context_request,
+                        ..Default::default()
+                    })
                     .await?
                     .values
                     .is_empty()
@@ -293,10 +288,8 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                     .list_with(
                         String::new(),
                         EvidenceRecordsListOptions {
-                            scope: Some(Default::default()),
                             versions: Some(Default::default()),
                             between: Some(Default::default()),
-                            step: Some(String::new()),
                             selection: Some(Default::default()),
                             ..Default::default()
                         }
@@ -325,10 +318,8 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                 .list_with(
                     (request.clone()).record_type,
                     EvidenceRecordsListOptions {
-                        scope: Some(((request.clone()).scope).unwrap_or_default()),
                         versions: Some((request.clone()).versions),
                         between: Some(((request.clone()).between).unwrap_or_default()),
-                        step: Some((request.clone()).step),
                         selection: Some(((request.clone()).selection).unwrap_or_default()),
                         latest: Some(request.latest),
                         at: (request.clone()).at,
@@ -354,7 +345,6 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                             sources: Some(Default::default()),
                             signals: Some(Default::default()),
                             between: Some(Default::default()),
-                            bucket: Some(Default::default()),
                             latest: Some(Default::default()),
                             ..Default::default()
                         }
@@ -381,7 +371,6 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
                             sources: Some((request.clone()).sources),
                             signals: Some((request.clone()).signals),
                             between: Some(((request.clone()).between).unwrap_or_default()),
-                            bucket: Some(((request.clone()).bucket).unwrap_or_default()),
                             latest: Some((request.clone()).latest),
                             at: (request.clone()).at,
                             page: (request.clone()).page,
