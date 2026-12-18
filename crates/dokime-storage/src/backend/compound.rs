@@ -286,33 +286,40 @@ pub(super) fn reclaim(state: &mut State) -> Result<()> {
     // Only Streams Keep Arrow Chunks; One Is Reclaimed Once No Visible Sample Range Covers It.
     let mut candidates = BTreeMap::new();
     for (schema, first, last) in &freed {
-        let mut query = tx.prepare_cached("SELECT id,source,first,last FROM arrow_chunks WHERE last>=?1 AND first<=?2").map_err(db)?;
+        let mut query = tx
+            .prepare_cached("SELECT c.id,c.source,c.first,c.last,f.scope FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE c.last>=?1 AND c.first<=?2")
+            .map_err(db)?;
         let rows = query
             .query_map(params![integer(*first)?, integer(*last)?], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, unsigned(row, 2)?, unsigned(row, 3)?))
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    (unsigned(row, 2)?, unsigned(row, 3)?, row.get::<_, Option<String>>(4)?),
+                ))
             })
             .map_err(db)?
             .collect::<result::Result<Vec<_>, _>>()
             .map_err(db)?;
-        for (id, source, first, last) in rows {
+        for (id, source, span) in rows {
             let source: ColumnSource = decode(source.as_bytes())?;
             if &text(&source.schema)? == schema {
-                candidates.insert(id, (source, first, last));
+                candidates.insert(id, (source, span));
             }
         }
     }
     let mut reclaimed = false;
-    for (id, (source, first, last)) in candidates {
+    // A Chunk Holds One Scope's Rows, While Other Scopes' Chunks Can Span the Same Positions, So Only Its Scope's
+    // Visible Ranges Keep It.
+    for (id, (source, (first, last, scope))) in candidates {
         let referenced: bool = tx
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
-                AND r.first>=coalesce((SELECT max(first) FROM storage_sample_ranges WHERE first<=?2),0) AND r.first<=?3 AND r.last>=?2)",
-                params![text(&source.schema)?, integer(first)?, integer(last)?],
+                "SELECT EXISTS(SELECT 1 FROM storage_rows WHERE kind=3 AND schema_key=?1 AND scope IS ?4 AND position>=?2 AND position<=?3) OR EXISTS(SELECT 1 FROM storage_sample_ranges r JOIN storage_sample_streams s ON s.id=r.stream WHERE s.schema_key=?1
+                AND s.scope IS ?4 AND r.first>=coalesce((SELECT max(o.first) FROM storage_sample_ranges o WHERE o.stream=r.stream AND o.first<=?2),0) AND r.first<=?3 AND r.last>=?2)",
+                params![text(&source.schema)?, integer(first)?, integer(last)?, scope],
                 |row| row.get(0),
             )
             .map_err(db)?;
         if !referenced {
-            tx.execute("DELETE FROM arrow_columns WHERE chunk=?1", [id]).map_err(db)?;
             tx.execute("DELETE FROM arrow_chunks WHERE id=?1", [id]).map_err(db)?;
             reclaimed = true;
         }

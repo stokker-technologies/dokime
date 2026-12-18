@@ -812,7 +812,7 @@ pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>
     drop(statement);
     // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
     {
-        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
+        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.offset,c.end,c.hash FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
         let mut query = connection.prepare(sql)?;
         let columns = query.column_count();
         let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;
