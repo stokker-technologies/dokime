@@ -477,8 +477,9 @@ fn project_names(path: &Path, language: Language) -> Result<(String, String)> {
     if !package.bytes().any(|byte| byte.is_ascii_alphanumeric()) {
         return Err(format!("Create {label} Project: Choose a Name With at Least One ASCII Letter").into());
     }
-    if package.starts_with(|character: char| character.is_ascii_digit()) {
-        return Err(format!("Create {label} Project: Start the Name With a Letter or Underscore, Before Any Digits").into());
+    // The Package Also Names the Plugin, Whose Identifier Starts With a Letter.
+    if !package.starts_with(|character: char| character.is_ascii_lowercase()) {
+        return Err(format!("Create {label} Project: Start the Name With a Letter").into());
     }
     let keyword = if matches!(language, Language::Rust) {
         matches!(
@@ -785,7 +786,7 @@ mod tests {
     fn rust_project_names_follow_rust_identifiers() {
         assert_eq!(project_names(Path::new("class"), Language::Rust).unwrap(), ("class".into(), "class".into()));
         assert_eq!(project_names(Path::new("My-Project"), Language::Rust).unwrap(), ("My-Project".into(), "my_project".into()));
-        for name in ["type", "match", "gen", "Self", "dokime", "my project", "name!"] {
+        for name in ["type", "match", "gen", "Self", "dokime", "my project", "name!", "_private"] {
             assert!(project_names(Path::new(name), Language::Rust).is_err(), "{name}");
         }
     }
@@ -814,6 +815,7 @@ mod tests {
         let presets: serde_json::Value = serde_json::from_slice(&fs::read(project.join("CMakePresets.json"))?)?;
         assert_eq!(presets["configurePresets"][0]["cacheVariables"]["DOKIME_SDK_SHA256"], checksum);
         assert!(fs::read_to_string(project.join("src/plugin.hpp"))?.contains("namespace created_starter"));
+        assert!(fs::read_to_string(project.join("src/plugin.cpp"))?.contains("\"created_starter\")"));
         for name in ["class", "namespace", "dokime", "__reserved"] {
             assert!(project_names(Path::new(name), Language::Cpp).is_err());
         }
