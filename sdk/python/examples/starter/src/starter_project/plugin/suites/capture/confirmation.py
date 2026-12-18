@@ -15,7 +15,7 @@ import logging
 
 # Third Party Imports
 from dokime_sdk import operations
-from dokime_sdk.templates import Context, Observer, TestTemplate, criterion, record, step
+from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criterion, step
 
 # Local Imports
 from starter_project.plugin.operations.echo import Echo
@@ -27,7 +27,7 @@ from starter_project.plugin.operations.echo import Echo
 # === Constants === #
 
 log = logging.getLogger(__name__)
-CONFIRMATION = record(bool, identifier="confirmation", label="Confirmation")
+CONFIRMATION = Record(bool, identifier="confirmation", label="Confirmation")
 
 # === Types === #
 

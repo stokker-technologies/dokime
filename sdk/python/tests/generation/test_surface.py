@@ -22,7 +22,7 @@ import dokime_sdk.operations
 import dokime_sdk.templates
 from dokime_sdk import Case, Client, Cycle, Execution, Gap, Outcome, Plugin, Progress, StreamRow, Suite
 from dokime_sdk.operations import Context, Model, Request, Resource, Setting, Settings, StreamSubscription, Visibility, operation
-from dokime_sdk.templates import Parameter, Parameters, TestTemplate, criterion, record, step
+from dokime_sdk.templates import Parameter, Parameters, Record, TestTemplate, criterion, step
 
 # Type Checking Imports
 
@@ -30,7 +30,7 @@ from dokime_sdk.templates import Parameter, Parameters, TestTemplate, criterion,
 
 # === Constants === #
 
-CONFIRMATION = record(bool, identifier="confirmation")
+CONFIRMATION = Record(bool, identifier="confirmation")
 
 # === Types === #
 

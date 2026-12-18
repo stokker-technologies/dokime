@@ -21,7 +21,7 @@ from dokime_sdk import Plugin, Suite, _logs
 from dokime_sdk._generated.proto.host.v1.evidence.logs_pb2 import LogsAppendRequest, LogsAppendResponse
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendRequest, RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.evidence_pb2 import SEVERITY_FAILURE, SEVERITY_INFO, SEVERITY_WARNING
-from dokime_sdk.templates import TestTemplate, record
+from dokime_sdk.templates import Record, TestTemplate
 from dokime_sdk.templates._context import Context
 
 # Type Checking Imports
@@ -32,7 +32,7 @@ from dokime_sdk.templates._context import Context
 
 log = logging.getLogger(__name__)
 
-READING = record(int, identifier="reading")
+READING = Record(int, identifier="reading")
 
 # === Types === #
 

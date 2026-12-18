@@ -107,8 +107,8 @@ class Plugin:
         self._matches = {
             declaration: Record(
                 LogMatch,
-                f"{declaration.label or build_label(declaration.__name__)} Match",
-                f"{build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)}.match",
+                label=f"{declaration.label or build_label(declaration.__name__)} Match",
+                identifier=f"{build_identifier(declaration.__name__, declaration.identifier, prefix=self.identifier, class_name=True)}.match",
             )
             for declaration in self._observers
             if isinstance(declaration, type) and issubclass(declaration, TextObserver)
@@ -118,8 +118,8 @@ class Plugin:
         self._record_identities: dict[int, str] = {}
         record_names: dict[str, str] = {}
         for record in self._plugin_records:
-            if not isinstance(record, Record) or not record.identifier:
-                raise ValueError("Declare Plugin Record: Supply a Record With an Identifier")
+            if not isinstance(record, Record):
+                raise ValueError("Declare Plugin Record: Supply a Record")
             identity = build_identifier(record.identifier, record.identifier, prefix=self.identifier)
             if identity in self._record_identities.values():
                 raise ValueError("Declare Plugin Records: Give Every Record a Unique Identifier")

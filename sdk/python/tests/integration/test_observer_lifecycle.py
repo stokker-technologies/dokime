@@ -17,7 +17,7 @@ from harmos._generated.proto.plugin.v1.instance_pb2 import InstanceSamplesReques
 import dokime_sdk.templates
 from dokime_sdk import Plugin, Suite
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Observer, TestTemplate, record, step
+from dokime_sdk.templates import Observer, Record, TestTemplate, step
 
 # === Public Exports === #
 
@@ -30,7 +30,7 @@ from dokime_sdk.templates import Observer, TestTemplate, record, step
 
 class ObserverLifecycleStory(IsolatedAsyncioTestCase):
     async def test_observer_record_reaches_two_capturing_executions_only(self) -> None:
-        event = record(int, identifier="event")
+        event = Record(int, identifier="event")
         entered: asyncio.Queue[str] = asyncio.Queue()
         permits: asyncio.Queue[None] = asyncio.Queue()
         published: asyncio.Queue[tuple[str, ...]] = asyncio.Queue()

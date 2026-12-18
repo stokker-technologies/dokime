@@ -113,14 +113,24 @@ mod tests {
         struct State {
             value: bool,
         }
+        // The Plugin's Record Shares Its Local Name With the Step That Writes It.
+        fn reading() -> Record<i64> {
+            Record::new("read", "Reading")
+        }
         async fn read(ctx: &Context) -> Result<()> {
+            ctx.record(&reading(), 7).await?;
             let value = ctx.plugin::<State>()?.value;
             ctx.record(&ConfirmationTestTemplate::confirmation(), value).await?;
             Ok(())
         }
         let confirmed = Criterion {
             id: "confirmed".into(),
-            ..Criterion::new("Confirmed", async |ctx: &Context| ctx.records(&ConfirmationTestTemplate::confirmation()).last().await)
+            ..Criterion::new("Confirmed", async |ctx: &Context| {
+                let reading = reading();
+                let readings = ctx.records(&reading).step(read);
+                let kept = readings.last().await? == 7 && readings.rows().await?.len() == 1;
+                Ok(kept && ctx.records(&ConfirmationTestTemplate::confirmation()).last().await?)
+            })
         };
         let template = Template {
             records: vec![ConfirmationTestTemplate::confirmation().into()],
@@ -135,12 +145,14 @@ mod tests {
         };
         let plugin = Plugin {
             state: dokime::plugin::State::new(State { value: true }),
+            records: vec![reading().into()],
             suites: vec![suite],
             ..Plugin::of::<ExamplePlugin>("0.1.0")
         };
         let report = Harness::new(plugin, "example.renamed.confirmation").run().await?;
-        assert!(report.passed());
+        assert!(report.passed(), "{report:?}");
         assert_eq!(report.records::<bool>("example.renamed.confirmation.confirmation")?, [true]);
+        assert_eq!(report.records::<i64>("example.read")?, [7]);
         Ok(())
     }
 

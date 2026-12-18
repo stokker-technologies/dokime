@@ -15,7 +15,7 @@ import inspect
 import re
 from collections.abc import Callable, Mapping, Sequence
 from copy import copy, deepcopy
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from types import FunctionType, MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, cast
 
@@ -121,19 +121,19 @@ class Record[T: Payload]:
     __type_params__: ClassVar[tuple[TypeVar, ...]]
 
     row: type[T]
+    _: KW_ONLY
+    identifier: str
     label: str = ""
-    identifier: str | None = None
+
+    def __post_init__(self) -> None:
+        message_type(self.row)
 
     def field(self, name: str = "value") -> "Expression":
         from .templates._plots import Expression
 
-        if not self.identifier:
-            raise ValueError("Select Record Field: Declare an Explicit Record Identifier for Document Expressions")
         return Expression(DataExpression(record={"identifier": self.identifier, "field": name}))
 
     def time_since(self, other: "Record[Any]") -> "Expression":
-        if not other.identifier:
-            raise ValueError("Measure Time Since Record: Declare an Explicit Record Identifier for Document Expressions")
         return self.field()._transform(TransformExpression(time_between=other.identifier))
 
 
@@ -413,11 +413,6 @@ def build_identifier(
     if explicit is not None and (root or prefix) and local.startswith(f"{root or prefix}."):
         return local
     return f"{prefix}.{local}" if prefix else local
-
-
-def record[T: Payload](row_type: type[T], *, label: str = "", identifier: str | None = None) -> Record[T]:
-    message_type(row_type)
-    return Record(row_type, label, identifier)
 
 
 def prompt(

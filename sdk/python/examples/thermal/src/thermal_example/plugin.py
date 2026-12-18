@@ -20,7 +20,7 @@ from datetime import timedelta
 # Third Party Imports
 from dokime_sdk import Plugin, Suite, operations
 from dokime_sdk.operations import OperationPolicy, Request, RetryPolicy, Setting, Settings, Visibility, operation
-from dokime_sdk.templates import Context, Observer, Parameter, Parameters, TestTemplate, Window, criterion, record, step
+from dokime_sdk.templates import Context, Observer, Parameter, Parameters, Record, TestTemplate, Window, criterion, step
 from google.protobuf.message import Message
 
 # isort: split
@@ -38,7 +38,7 @@ from thermal_example.models import Counter, CounterColumns, Door, Temperature
 
 log = logging.getLogger(__name__)
 
-DOOR = record(Door, label="Door Check", identifier="door")
+DOOR = Record(Door, label="Door Check", identifier="door")
 
 # === Types === #
 

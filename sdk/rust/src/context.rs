@@ -504,10 +504,12 @@ impl Context {
         })
     }
 
-    pub fn resolve(&self, local: &str) -> Result<String> {
-        if let Some(identity) = self.records.get(local) {
-            return Ok(identity.clone());
-        }
+    // Records Belong to the Plugin or the Template; Every Other Local Name Belongs to the Template.
+    fn resolve_record(&self, local: &str) -> Result<String> {
+        self.records.get(local).map_or_else(|| self.resolve(local), |identity| Ok(identity.clone()))
+    }
+
+    fn resolve(&self, local: &str) -> Result<String> {
         let Some(origin::Kind::PluginRun(run)) = self.origin()?.kind.as_ref() else {
             return Err(Error::Invalid("Resolve Declaration: Call From a Template Operation".into()));
         };
@@ -571,7 +573,7 @@ impl Context {
         self.record_with(record, value, RecordAppendOptions::default()).await
     }
     pub async fn record_with<T: Payload>(&self, record: &Record<T>, value: T, options: RecordAppendOptions) -> Result<u64> {
-        let kind = self.resolve(record.identifier())?;
+        let kind = self.resolve_record(record.identifier())?;
         self.operation_with(
             RecordsAppendRequest {
                 execution: self.execution_id().into(),
@@ -778,7 +780,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
         self.context
             .operation_with(
                 RecordsListRequest {
-                    record_type: self.context.resolve(self.record.identifier())?,
+                    record_type: self.context.resolve_record(self.record.identifier())?,
                     selection: Some(self.selection()?),
                     page: Some(PageRequest { page_size: limit, ..Default::default() }),
                     ..Default::default()
@@ -810,7 +812,7 @@ impl<T: Payload> RecordsQuery<'_, T> {
                 .context
                 .operation_with(
                     RecordsListRequest {
-                        record_type: self.context.resolve(self.record.identifier())?,
+                        record_type: self.context.resolve_record(self.record.identifier())?,
                         selection: Some(selection.clone()),
                         at: paging.at.clone(),
                         page: Some(PageRequest {

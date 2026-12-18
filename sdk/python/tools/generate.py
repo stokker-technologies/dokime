@@ -146,7 +146,6 @@ PUBLIC_HOMES = {
             "field",
             "materialize",
             "prompt",
-            "record",
             "step",
             "stream",
         ]
