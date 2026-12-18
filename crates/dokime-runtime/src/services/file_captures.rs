@@ -35,7 +35,7 @@ use crate::{CaptureSettings, ControlledClock, Host, HostSettings, PlacementSetti
 use dokime::plugin::State;
 use dokime::templates::{Context as StepContext, Step, Template};
 use dokime::{Plugin, Suite};
-use dokime_operations::host::content::{artifacts, growing};
+use dokime_operations::host::content::artifacts;
 use dokime_operations::host::files::{self, captures, follows};
 use dokime_operations::host::{ClientSettings, Context};
 use dokime_operations::{Clock, Error as HostError, Resources};
@@ -373,9 +373,9 @@ fn a_stream_closes_a_quiet_log_once_a_newer_one_grows_and_continues_it_on_new_by
         listed_until(&context, "execution", |artifacts| artifacts.len() == 2 && artifacts.iter().all(|artifact| artifact.size_bytes == 7))
             .await?;
 
-        // Once Quiet for a Renewal Interval, the Rotated Log Closes While the Newest Keeps Growing
+        // Once Quiet a While, the Rotated Log Closes While the Newest Keeps Growing
         tokio::time::pause();
-        tokio::time::advance(growing::renewal_interval()).await;
+        tokio::time::advance(Duration::from_secs(60)).await;
         tokio::time::resume();
         let rotated = listed_until(&context, "execution", |artifacts| {
             artifacts.first().is_some_and(|artifact| artifact.state() == ArtifactState::Complete)
