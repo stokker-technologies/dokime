@@ -175,13 +175,7 @@ impl ExecutionManager {
         }
         receiver.await.map_err(|_| Error::Invalid("Submit Execution Command: Reconnect and Inspect Its Durable Receipt".into()))?
     }
-    pub(crate) async fn start_cycle(&self, origins: Vec<Origin>) -> Result<Cycle> {
-        let _admission = self.inner.admission.lock().await;
-        self.admit("Start Cycle")?;
-        self.reap_finished().await?;
-        execution::start(self.clone(), origins).await
-    }
-    pub(crate) async fn start_execution_mode(&self, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
+    pub(crate) async fn start_execution_mode(&self, executions: &[String], mode: ExecutionMode) -> Result<Cycle> {
         let _admission = self.inner.admission.lock().await;
         self.admit("Start Execution")?;
         self.reap_finished().await?;
@@ -190,7 +184,7 @@ impl ExecutionManager {
             Some(context) => Some(context.administration.lock().await),
             None => None,
         };
-        execution::start_existing_mode(self.clone(), execution, mode).await
+        execution::start_existing_mode(self.clone(), executions, mode).await
     }
     fn admit(&self, action: &str) -> Result<()> {
         if self.is_shutting_down() {
