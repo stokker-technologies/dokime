@@ -44,7 +44,7 @@ use crate::{
 };
 use dokime_operations::Resources;
 use dokime_operations::host::Context;
-use dokime_operations::host::evidence::{archive, notes};
+use dokime_operations::host::evidence::notes;
 use dokime_operations::host::reports;
 use dokime_protocol::host::CyclePhase;
 use dokime_protocol::host::evidence::{NoteWritable, NotesCreateRequest};
@@ -523,7 +523,7 @@ fn launch(
                 result = Err(error);
             }
         }
-        // Every Termination Freezes Its Reports, Then Its Evidence Archives; Download and Export Only Deliver Them.
+        // Every Termination Freezes Its Reports; an Evidence Archive Copies Files Only When an Export Asks for It.
         if let Some(context) = host.inner.context.get().and_then(Weak::upgrade) {
             let sealed = observed
                 .iter()
@@ -534,13 +534,6 @@ fn launch(
                     && let Err(error) = reports::create::freeze(&context, execution).await
                 {
                     tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
-                }
-            }
-            for execution in &sealed {
-                if !context.host.shutting_down()
-                    && let Err(error) = archive::freeze(&context, execution).await
-                {
-                    tracing::warn!(%execution, %error, "Freeze Evidence: Export Creates It on Demand");
                 }
             }
         }

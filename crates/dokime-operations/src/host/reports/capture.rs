@@ -212,51 +212,108 @@ pub(super) async fn collect(
             document: Some(document.clone()),
             ..Default::default()
         });
-        let phase = Instant::now();
-        let sections = document.sections.len();
-        let document = documents::get::response_at_with_reader(
-            context,
-            &host::DocumentsGetRequest {
-                scope: Some(scope),
-                document_id: request.document_id.clone(),
-                ..Default::default()
-            },
-            document,
-            cut,
-            &reader,
-        )
-        .await?;
-        tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, sections, "Report Stage");
-        let phase = Instant::now();
-        let mut requests = Vec::new();
-        for frame in &document.frames {
-            let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_ref().and_then(|frame| frame.kind.as_ref())
-            else {
-                continue;
-            };
-            let Some(host::document_binding_result::Kind::Plot(plot)) = binding.result.as_ref().and_then(|result| result.kind.as_ref())
-            else {
-                continue;
-            };
-            let plot = plot.request.as_ref().ok_or_else(|| Error::Invalid("Create Report: Restore the Bound Plot Request".into()))?;
-            requests.push(plot.clone());
-        }
-        let envelopes = crate::host::plots::snapshots::list::snapshots_at(
-            &reader,
-            cut,
-            requests,
-            context.settings.page_items,
-            context.host.now_ns(),
-            &context.host.identity().epoch,
-        )
-        .await?;
-        tracing::debug!(phase = "plots", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, plots = envelopes.len(), "Report Stage");
-        let phase = Instant::now();
-        let mut captured = host::ReportExecution {
-            detail: Some(
-                crate::host::executions::get::handle(context, host::ExecutionsGetRequest { name: id.clone(), ..Default::default() })
-                    .await?,
-            ),
+        // The Document and Its Plots, the Execution Detail, Its Schemas and Its Traceability Read Concurrently.
+        let documented = async {
+            let phase = Instant::now();
+            let sections = document.sections.len();
+            let document = documents::get::response_at_with_reader(
+                context,
+                &host::DocumentsGetRequest {
+                    scope: Some(scope),
+                    document_id: request.document_id.clone(),
+                    ..Default::default()
+                },
+                document,
+                cut,
+                &reader,
+            )
+            .await?;
+            tracing::debug!(phase = "documents", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, sections, "Report Stage");
+            let phase = Instant::now();
+            let mut requests = Vec::new();
+            for frame in &document.frames {
+                let Some(host::document_frame_frame::Kind::Binding(binding)) = frame.frame.as_ref().and_then(|frame| frame.kind.as_ref())
+                else {
+                    continue;
+                };
+                let Some(host::document_binding_result::Kind::Plot(plot)) = binding.result.as_ref().and_then(|result| result.kind.as_ref())
+                else {
+                    continue;
+                };
+                let plot = plot.request.as_ref().ok_or_else(|| Error::Invalid("Create Report: Restore the Bound Plot Request".into()))?;
+                requests.push(plot.clone());
+            }
+            let envelopes = crate::host::plots::snapshots::list::snapshots_at(
+                &reader,
+                cut,
+                requests,
+                context.settings.page_items,
+                context.host.now_ns(),
+                &context.host.identity().epoch,
+            )
+            .await?;
+            tracing::debug!(phase = "plots", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, plots = envelopes.len(), "Report Stage");
+            Ok::<_, Error>((document, envelopes))
+        };
+        let detail = crate::host::executions::get::handle(context, host::ExecutionsGetRequest { name: id.clone(), ..Default::default() });
+        let schemas = async {
+            let phase = Instant::now();
+            let mut pages = Vec::new();
+            let mut at = None;
+            let mut token = String::new();
+            loop {
+                let reply = crate::host::executions::schemas::get::handle(
+                    context,
+                    executions::SchemasGetRequest {
+                        name: id.clone(),
+                        at: at.clone(),
+                        page: Some(PageRequest { page_token: token, ..Default::default() }),
+                    },
+                )
+                .await?;
+                at = reply.resolved_at.clone();
+                token = reply.next_page_token.clone();
+                pages.push(reply);
+                if token.is_empty() {
+                    break;
+                }
+            }
+            tracing::debug!(phase = "schemas", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
+            Ok::<_, Error>(pages)
+        };
+        let traceability = async {
+            let phase = Instant::now();
+            let mut pages = Vec::new();
+            let mut at = None;
+            let mut token = String::new();
+            loop {
+                let reply = crate::host::evidence::traceability::get::handle(
+                    context,
+                    evidence::TraceabilityGetRequest {
+                        scope: Some(EvidenceScope {
+                            cycle_id: Some(cycle.clone()),
+                            execution_id: Some(id.clone()),
+                            ..Default::default()
+                        }),
+                        at: at.clone(),
+                        page: Some(PageRequest { page_token: token, ..Default::default() }),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+                at = reply.resolved_at.clone();
+                token = reply.next_page_token.clone();
+                pages.push(reply);
+                if token.is_empty() {
+                    break;
+                }
+            }
+            tracing::debug!(phase = "traceability", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
+            Ok::<_, Error>(pages)
+        };
+        let ((document, envelopes), detail, schemas, traceability) = tokio::try_join!(documented, detail, schemas, traceability)?;
+        let captured = host::ReportExecution {
+            detail: Some(detail),
             inputs: Some(crate::host::executions::parameters::response_at(&reader, cut, host::ExecutionParameterSet::Inputs as i32)?),
             outputs: Some(crate::host::executions::parameters::response_at(&reader, cut, host::ExecutionParameterSet::Outputs as i32)?),
             steps: Some(crate::host::executions::steps::response_at(&reader, cut)?),
@@ -269,56 +326,9 @@ pub(super) async fn collect(
                 }),
                 ..Default::default()
             }),
-            ..Default::default()
+            schemas,
+            traceability,
         };
-        tracing::debug!(phase = "execution", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
-        let phase = Instant::now();
-        let mut at = None;
-        let mut token = String::new();
-        loop {
-            let reply = crate::host::executions::schemas::get::handle(
-                context,
-                executions::SchemasGetRequest {
-                    name: id.clone(),
-                    at: at.clone(),
-                    page: Some(PageRequest { page_token: token, ..Default::default() }),
-                },
-            )
-            .await?;
-            at = reply.resolved_at.clone();
-            token = reply.next_page_token.clone();
-            captured.schemas.push(reply);
-            if token.is_empty() {
-                break;
-            }
-        }
-        tracing::debug!(phase = "schemas", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
-        let phase = Instant::now();
-        let mut at = None;
-        let mut token = String::new();
-        loop {
-            let reply = crate::host::evidence::traceability::get::handle(
-                context,
-                evidence::TraceabilityGetRequest {
-                    scope: Some(EvidenceScope {
-                        cycle_id: Some(cycle.clone()),
-                        execution_id: Some(id.clone()),
-                        ..Default::default()
-                    }),
-                    at: at.clone(),
-                    page: Some(PageRequest { page_token: token, ..Default::default() }),
-                    ..Default::default()
-                },
-            )
-            .await?;
-            at = reply.resolved_at.clone();
-            token = reply.next_page_token.clone();
-            captured.traceability.push(reply);
-            if token.is_empty() {
-                break;
-            }
-        }
-        tracing::debug!(phase = "traceability", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
         capture.executions.push(captured);
     }
     if execution.is_none() && !cuts.is_empty() {
@@ -341,7 +351,6 @@ pub(super) async fn collect(
             .await?,
         );
     }
-    let phase = Instant::now();
     let selection = Some(evidence::AnnotationSelection {
         owner: Some(evidence::AnnotationOwner {
             owner: Some(evidence::AnnotationOwnerOwner {
@@ -356,58 +365,88 @@ pub(super) async fn collect(
         }),
         include_context: false,
     });
-    capture.notes = crate::host::evidence::notes::list::capture(context, selection.clone()).await?;
-    tracing::debug!(phase = "notes", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
-    let phase = Instant::now();
     let scope = EvidenceScope {
         cycle_id: Some(cycle),
         execution_id: execution,
         ..Default::default()
     };
-    let mut at = None;
-    let mut token = String::new();
-    loop {
-        let reply = crate::host::evidence::records::list::handle(
-            context,
-            evidence::RecordsListRequest {
-                selection: Some(evidence::CapturedRecordSelection {
-                    scope: Some(scope.clone()),
-                    ..Default::default()
-                }),
-                at: at.clone(),
-                page: Some(PageRequest { page_token: token, ..Default::default() }),
-                ..Default::default()
-            },
-        )
-        .await?;
-        at = reply.resolved_at.clone();
-        token = reply.next_page_token.clone();
-        capture.records.push(reply);
-        if token.is_empty() {
-            break;
-        }
-    }
-    tracing::debug!(
-        phase = "records",
-        elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0,
-        records = capture.records.iter().map(|page| page.records.len()).sum::<usize>(),
-        "Report Stage"
-    );
-    let phase = Instant::now();
-    // Captured Through Current Reads: Retaining a View per Artifact Churned the Bounded View Set and Retired the List's.
-    let selected = ArtifactScope {
-        cycle_id: scope.cycle_id.clone(),
-        execution_id: scope.execution_id.clone(),
-        ..Default::default()
+    // Notes, Records and Artifacts Read Concurrently, and Each Artifact's File Concurrently With the Others.
+    let notes = async {
+        let phase = Instant::now();
+        let notes = crate::host::evidence::notes::list::capture(context, selection).await?;
+        tracing::debug!(phase = "notes", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
+        Ok::<_, Error>(notes)
     };
-    for artifact in crate::host::content::artifacts::list::current(context, Some(&selected)).await? {
-        let reply = crate::host::content::artifacts::get::current(context, &artifact.artifact_id).await?;
-        if let Some(file) = &reply.file {
-            capture.files.push(read_file(context, file).await?);
+    let records = async {
+        let phase = Instant::now();
+        let mut pages = Vec::new();
+        let mut at = None;
+        let mut token = String::new();
+        loop {
+            let reply = crate::host::evidence::records::list::handle(
+                context,
+                evidence::RecordsListRequest {
+                    selection: Some(evidence::CapturedRecordSelection {
+                        scope: Some(scope.clone()),
+                        ..Default::default()
+                    }),
+                    at: at.clone(),
+                    page: Some(PageRequest { page_token: token, ..Default::default() }),
+                    ..Default::default()
+                },
+            )
+            .await?;
+            at = reply.resolved_at.clone();
+            token = reply.next_page_token.clone();
+            pages.push(reply);
+            if token.is_empty() {
+                break;
+            }
         }
+        tracing::debug!(
+            phase = "records",
+            elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0,
+            records = pages.iter().map(|page| page.records.len()).sum::<usize>(),
+            "Report Stage"
+        );
+        Ok::<_, Error>(pages)
+    };
+    let artifacts = async {
+        let phase = Instant::now();
+        // Captured Through Current Reads: Retaining a View per Artifact Churned the Bounded View Set and Retired the List's.
+        let selected = ArtifactScope {
+            cycle_id: scope.cycle_id.clone(),
+            execution_id: scope.execution_id.clone(),
+            ..Default::default()
+        };
+        let mut reads = tokio::task::JoinSet::new();
+        for (index, artifact) in crate::host::content::artifacts::list::current(context, Some(&selected)).await?.into_iter().enumerate() {
+            let context = context.clone();
+            reads.spawn(async move {
+                let reply = crate::host::content::artifacts::get::current(&context, &artifact.artifact_id).await?;
+                let file = match &reply.file {
+                    Some(file) => Some(read_file(&context, file).await?),
+                    None => None,
+                };
+                Ok::<_, Error>((index, reply, file))
+            });
+        }
+        let mut read = Vec::new();
+        while let Some(joined) = reads.join_next().await {
+            read.push(joined.map_err(|source| Error::Invalid(format!("Create Report: Read Its Artifacts: {source}")))??);
+        }
+        // Artifacts Keep Their Listed Order, Whichever Read Finished First.
+        read.sort_by_key(|(index, _, _)| *index);
+        tracing::debug!(phase = "artifacts", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
+        Ok::<_, Error>(read)
+    };
+    let (notes, records, artifacts) = tokio::try_join!(notes, records, artifacts)?;
+    capture.notes = notes;
+    capture.records = records;
+    for (_, reply, file) in artifacts {
+        capture.files.extend(file);
         capture.artifacts.push(reply);
     }
-    tracing::debug!(phase = "artifacts", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
     let mut embedded = BTreeSet::new();
     capture.files.retain(|file| embedded.insert(file.file.as_ref().map(|file| (file.length, file.sha256.clone()))));
     Ok((capture, resolved_at, prepared))
