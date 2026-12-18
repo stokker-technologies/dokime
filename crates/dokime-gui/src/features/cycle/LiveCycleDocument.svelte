@@ -19,9 +19,7 @@
   } from "../../components/document/DocumentWorkspacePresentation.svelte";
   import OperatorNotes from "../../components/document/OperatorNotes.svelte";
   import OperatorNotesContent from "../../components/document/OperatorNotesContent.svelte";
-  import MediaGalleryView from "../../components/MediaGalleryView.svelte";
-  import NativeArtifactTree from "../../components/NativeArtifactTree.svelte";
-  import { nativeMediaTransfers } from "../../components/native-media-transfers";
+  import { nativeArtifactSource } from "../../components/native-artifact-source";
   import { savedPlotPoints, updatePlotSettings } from "../../lib/api/native-document-session";
   import { orderedDocumentSections } from "../../lib/document-layout";
   import { failureOf } from "../../lib/notification-details";
@@ -47,7 +45,7 @@
   const plotWindow = $derived(surface.options.plotWindow);
   const sectionWindow = $derived(windowControl && plotWindow ? documentSectionWindow(surface.sections, plotWindow) : undefined);
   const complete = $derived(surface.options.execution !== null && !isActiveExecutionStatus(surface.options.execution.status));
-  const transfers = $derived(nativeMediaTransfers(session));
+  const source = $derived(nativeArtifactSource(session));
   const plotResetKey = $derived(plotWindow?.option().label ?? "");
   const scopeKey = $derived(`${surface.options.document?.document_id}/${plotResetKey}`);
   let overrides = $state.raw<{ key: string; settings: Record<string, PlotSettingsPatch> }>({ key: "", settings: {} });
@@ -172,18 +170,14 @@
   {reportDefaults}
   onPlotSettingsChange={surface.scope.cycleId ? onPlotSettingsChange : undefined}
   traceabilitySave={context.traceabilitySave}
->
-  {#snippet cardOverride(
-    card,
-  )}
-    {#if card.kind === "media"}
-      <MediaGalleryView artifacts={surface.mediaArtifacts} emptyMessage="No media recorded." {transfers} />
-    {:else if card.kind === "artifacts"}
-      <NativeArtifactTree artifacts={surface.artifacts} emptyMessage="No artifacts recorded." {session} />
-    {:else if surface.scope.cycleId}
-      <OperatorNotesContent notes={surface.notes} scope={surface.scope} {session} />
-    {:else}
-      <OperatorNotes notes={surface.notes} />
-    {/if}
-  {/snippet}
-</DocumentWorkspacePresentation>
+  artifactSource={source}
+  {notesContent}
+/>
+
+{#snippet notesContent()}
+  {#if surface.scope.cycleId}
+    <OperatorNotesContent notes={surface.notes} scope={surface.scope} {session} />
+  {:else}
+    <OperatorNotes notes={surface.notes} />
+  {/if}
+{/snippet}

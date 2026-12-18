@@ -1,21 +1,10 @@
 // @vitest-environment happy-dom
 // Dokime — SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { embeddedArtifactSource } from "@/components/artifact-source";
 import { findTextMatches, highlightTextLine, markTextTokens } from "@/lib/artifact-text";
 
 const LOG = ["<COM2>01 4D 00", "no hit", "<com2>4d 4D"].join("\n");
-
-vi.mock("@/lib/api/native-content", () => ({
-  followNativeArtifact: vi.fn(),
-  openNativeArtifactWindows: vi.fn(async () => ({})),
-}));
-vi.mock("@/lib/artifact-paging", async (original) => ({
-  ...(await original<typeof import("@/lib/artifact-paging")>()),
-  pageArtifact: vi.fn(async () => {
-    const data = new TextEncoder().encode(LOG);
-    return { data, startOffset: 0, nextOffset: data.length, observedSizeBytes: data.length, stop: "complete" };
-  }),
-}));
 
 describe("Text File Find", () => {
   it("finds every occurrence in reading order", () => {
@@ -51,8 +40,15 @@ describe("Text File Find", () => {
     const { default: TextArtifactViewer } = await import("@/components/TextArtifactViewer.svelte");
     const view = render(TextArtifactViewer, {
       props: {
-        session: { identity: {} } as never,
-        artifact: { artifact_id: "log", label: "Port Log", path: "port.log", size_bytes: LOG.length, href: "", downloadHref: "" } as never,
+        source: embeddedArtifactSource,
+        artifact: {
+          artifact_id: "log",
+          label: "Port Log",
+          path: "port.log",
+          size_bytes: LOG.length,
+          href: `data:text/plain;base64,${btoa(LOG)}`,
+          downloadHref: "",
+        } as never,
         open: true,
         onOpenChange: () => undefined,
       },

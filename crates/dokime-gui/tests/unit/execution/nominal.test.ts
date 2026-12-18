@@ -22,7 +22,8 @@ import { onTestFinished, test, vi } from "vitest";
 import Metric from "@/components/Metric.svelte";
 import OperatorNotes from "@/components/document/OperatorNotes.svelte";
 import ArtifactTreeView from "@/components/ArtifactTreeView.svelte";
-import EmbeddedArtifactTree from "@/components/EmbeddedArtifactTree.svelte";
+import { embeddedArtifactSource } from "@/components/artifact-source";
+import ArtifactTree from "@/components/ArtifactTree.svelte";
 import MediaGalleryView from "@/components/MediaGalleryView.svelte";
 import { artifactContentKey, mediaBlobType } from "@/components/media-gallery-model";
 import PromptPanel from "@/components/PromptPanel.svelte";
@@ -689,11 +690,18 @@ test("Saved Report Artifacts Open a Preview Instead of Their data: Link", async 
   };
   const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   const image = { artifact_id: "image", label: "saved-capture.png", path: "saved-capture.png", href: png, downloadHref: png };
-  const { getByText, findByText, getAllByRole, unmount } = render(EmbeddedArtifactTree, { artifacts: [log, image], emptyMessage: "" });
+  const lost = { artifact_id: "lost", label: "lost.log", path: "lost.log", href: null };
+  const { getByText, findAllByText, getAllByRole, unmount } = render(ArtifactTree, {
+    artifacts: [log, image, lost],
+    emptyMessage: "",
+    source: embeddedArtifactSource,
+  });
   onTestFinished(unmount);
   assert.equal(document.querySelector('a[href^="data:"]'), null);
   await fireEvent.click(getByText("saved-report.log"));
-  await findByText("ready");
+  await vi.waitFor(() => assert.match(document.querySelector("[data-testid='text-artifact-code-pane']")?.textContent ?? "", /ready/));
+  await fireEvent.click(getByText("lost.log"));
+  await findAllByText("This file's bytes were not saved with the report.");
   await fireEvent.click(getByText("saved-capture.png"));
   await tick();
   const viewer = getAllByRole("dialog").find((dialog) => dialog.querySelector("img"));

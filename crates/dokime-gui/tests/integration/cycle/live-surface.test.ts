@@ -58,7 +58,7 @@ vi.mock("@/components/suite-picker/server-state", () => ({
   testSuitesQueryOptions: () => ({ queryKey: ["suites"], queryFn: async () => [] }),
 }));
 vi.mock("@/app/live/execution-progress", () => ({ observeExecutionProgress: () => () => {} }));
-vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionArtifacts: async () => [] }));
+vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionArtifacts: async () => [], nativeContentSession: () => ({}) }));
 vi.mock("@/lib/api/native-observation", () => ({ fetchNativeTraceability: async () => null }));
 vi.mock("@/lib/api/native-plots", async (original) => ({
   ...(await original<typeof import("@/lib/api/native-plots")>()),

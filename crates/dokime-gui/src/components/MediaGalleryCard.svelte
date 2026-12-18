@@ -83,8 +83,11 @@
         <!-- svelte-ignore a11y_media_has_caption (Captured Videos Have No Caption Sidecars) -->
         <video aria-label={title} class="h-full w-full object-contain" controls preload="metadata" src={artifact.href}></video>
       {:else}
-        <span class="flex min-w-0 items-center justify-center p-3">
-          <Icon class="text-muted-foreground" size={18} />
+        <span class="flex min-w-0 items-center justify-center gap-2 p-3 text-xs text-muted-foreground">
+          <Icon size={18} />
+          {#if !artifact.nativeTransfer}
+            Unavailable
+          {/if}
         </span>
       {/if}
     </div>

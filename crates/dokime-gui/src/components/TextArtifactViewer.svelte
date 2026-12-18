@@ -3,7 +3,6 @@
   import { Dialog } from "bits-ui";
   import { CaseSensitive, ChevronDown, ChevronUp, Clipboard, Download, FileText, RefreshCw, Search } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
-  import { followNativeArtifact, openNativeArtifactWindows } from "@/lib/api/native-content";
   import {
     type ArtifactFollowCursor,
     advanceFollowCursor,
@@ -34,9 +33,9 @@
   import type { NativeStream } from "@/lib/rpc/transport";
   import type { ArtifactFollowEvent, ArtifactIdentity, ArtifactRecord } from "@/lib/types";
   import { cn, occurrenceKeys } from "@/lib/utils";
-  import type { ConnectedSession } from "../app/native-session/session";
   import { failureOf } from "../lib/notification-details";
   import { isHostReopen } from "../lib/rpc/errors";
+  import type { ArtifactSource } from "./artifact-source";
   import ErrorCard from "./ErrorCard.svelte";
   import Button from "./ui/Button.svelte";
   import { buttonVariants } from "./ui/button-variants";
@@ -51,7 +50,7 @@
   >;
 
   type Props = {
-    session: ConnectedSession | null;
+    source: ArtifactSource;
     artifact: TextViewerArtifact | null;
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -65,13 +64,6 @@
     | { kind: "snapshot"; bytes: number; observed: number }
     | { kind: "finished"; bytes: number }
     | { kind: "error"; message: string; failure?: unknown };
-
-  function requireSession(session: ConnectedSession | null) {
-    if (!session) {
-      throw new Error("Connect to a backend before opening the file.");
-    }
-    return session;
-  }
 
   function describeStatus(status: ViewerStatus): string {
     switch (status.kind) {
@@ -132,9 +124,10 @@
     }
   }
 
-  let { artifact, open, onOpenChange, session }: Props = $props();
+  let { artifact, open, onOpenChange, source }: Props = $props();
   const artifactId = $derived(artifact?.artifact_id ?? null);
-  const streamed = $derived(shouldFollowArtifact(artifact));
+  // Nothing Grows In A Report, So An Artifact Still Open At The Seal Reads As Missing.
+  const streamed = $derived(source.follow !== undefined && shouldFollowArtifact(artifact));
   const fileKey = $derived(artifactId ?? "");
   let followChoice = $state<{ fileKey: string; follow: boolean } | null>(null);
   const follow = $derived(followChoice?.fileKey === fileKey ? followChoice.follow : streamed);
@@ -153,12 +146,12 @@
   let findCursor = $state(0);
   // Keep The Accepted Follow Position Across Follow Toggles.
   let acceptedCursor: ArtifactFollowCursor | null = null;
-  let previousRead: { fileKey: string; generation: number; session: ConnectedSession | null; encoding: TextEncoding } | undefined;
+  let previousRead: { fileKey: string; generation: number; source: ArtifactSource; encoding: TextEncoding } | undefined;
 
   $effect(() => {
     const key = fileKey;
     const revision = generation;
-    const connection = session;
+    const origin = source;
     const following = follow;
     const file = artifactId;
     const decoding = encoding;
@@ -168,25 +161,27 @@
     }
     const last = previousRead;
     // A New Encoding Rereads From Scratch, So No Text Mixes Two Decodings.
-    if (last?.fileKey !== key || last.generation !== revision || last.session !== connection || last.encoding !== decoding) {
+    if (last?.fileKey !== key || last.generation !== revision || last.source !== origin || last.encoding !== decoding) {
       acceptedCursor = null;
       text = "";
       truncated = false;
       status = { kind: "loading" };
       copyStatus = "idle";
     }
-    previousRead = { fileKey: key, generation: revision, session: connection, encoding: decoding };
-    return untrack(() => readFile(connection, file, following, decoding));
+    previousRead = { fileKey: key, generation: revision, source: origin, encoding: decoding };
+    return untrack(() => readFile(origin, file, following, decoding));
   });
 
-  function readFile(connection: ConnectedSession | null, artifactId: string, following: boolean, decoding: TextEncoding) {
+  function readFile(origin: ArtifactSource, artifactId: string, following: boolean, decoding: TextEncoding) {
     const controller = new AbortController();
     const signal = controller.signal;
     let stream: NativeStream<ArtifactFollowEvent> | null = null;
 
     const readPages = async () => {
-      const connected = requireSession(connection);
-      const read = await openNativeArtifactWindows(connected.identity, artifactId);
+      if (!artifact) {
+        return;
+      }
+      const read = await origin.read(artifact);
       const page = await pageArtifact(read, { budgetBytes: TEXT_FILE_PREVIEW_BUDGET_BYTES });
       if (signal.aborted) {
         return;
@@ -205,7 +200,7 @@
       }
     };
 
-    const readFollowing = async (connected: ConnectedSession) => {
+    const readFollowing = async (open: NonNullable<ArtifactSource["follow"]>) => {
       const previous = acceptedCursor;
       let cursor = resumable(previous) ? connectingFollowCursor(previous.identity, previous.offset) : connectingFollowCursor();
       // A fresh follow may jump once to the tail; a resume continues its text.
@@ -216,7 +211,7 @@
       }
       const decoder = new TextDecoder(decoding);
       for (;;) {
-        const subscription = await followNativeArtifact(connected.identity, artifactId, {
+        const subscription = await open(artifactId, {
           identity: cursor.identity,
           offset: cursor.offset,
         });
@@ -278,8 +273,8 @@
     };
 
     const run = async () => {
-      if (following) {
-        await readFollowing(requireSession(connection));
+      if (following && origin.follow) {
+        await readFollowing(origin.follow);
       } else if (acceptedCursor) {
         // Pausing keeps what the follow delivered; resuming appends from there.
         status = { kind: acceptedCursor.phase === "producing" ? "paused" : "finished", bytes: acceptedCursor.offset };
@@ -510,7 +505,7 @@
               data-slot="button"
               data-size="icon-sm"
               data-variant="outline"
-              download
+              download={artifact.path.split("/").at(-1)}
               href={artifact.downloadHref}
               title="Download"
             >

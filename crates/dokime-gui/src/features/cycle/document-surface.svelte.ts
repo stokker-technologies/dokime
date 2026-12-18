@@ -21,7 +21,6 @@
 import type { EvidenceScope } from "@generated/host/model";
 import type { Wire } from "@/lib/rpc/canonical";
 import { isDocumentSurfaceCard } from "../../components/document/document-surface-policy";
-import { localArtifactHref } from "../../lib/artifact-tree";
 import { orderedDocumentSections } from "../../lib/document-layout";
 import type { NotificationFailure } from "../../lib/notification-details";
 import { scopeVisibleIn } from "../../lib/scope";
@@ -93,7 +92,7 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
   const scopeKey = $derived(JSON.stringify(options.scope));
   const scope = $derived(JSON.parse(scopeKey) as Wire<EvidenceScope>);
   const sections = $derived(orderedDocumentSections(options.document));
-  const linked = $derived(surfaceArtifacts(uniqueArtifacts(evidence.artifacts), options.live));
+  const artifacts = $derived(uniqueArtifacts(evidence.artifacts));
   const notes = $derived(scopedNotes(evidence.notes, scope, options.noteElapsedStart));
   const health = $derived(evidence.health.filter((item) => scopeVisibleIn(item.scope, scope)));
   const records = $derived(evidence.records.filter((record) => scopeVisibleIn(record.scope, scope)));
@@ -113,10 +112,7 @@ export function createDocumentSurface(options: DocumentSurfaceOptions, evidence:
       return sections;
     },
     get artifacts() {
-      return linked.artifacts;
-    },
-    get mediaArtifacts() {
-      return linked.mediaArtifacts;
+      return artifacts;
     },
     get notes() {
       return notes;
@@ -175,32 +171,6 @@ function scopedNotes(notes: OperatorNote[], scope: Wire<EvidenceScope>, start: s
     const noteTime = Date.parse(note.timestamp);
     return { ...note, elapsed_since_start_label: Number.isFinite(noteTime) ? elapsedLabel(start, noteTime) : null };
   });
-}
-
-/** Linked Artifacts And The Media A Surface Can Open. */
-function surfaceArtifacts(records: ArtifactRecord[], nativeAvailable: boolean) {
-  const artifacts = records.map((artifact) => {
-    const localHref = localArtifactHref(artifact.path);
-    return {
-      ...artifact,
-      href: artifact.href ?? localHref,
-      downloadHref: artifact.downloadHref ?? localHref,
-    };
-  });
-  const mediaArtifacts = records.flatMap((artifact) => {
-    const href = artifact.href ?? artifact.downloadHref ?? localArtifactHref(artifact.path);
-    if (!href && !nativeAvailable) {
-      return [];
-    }
-    return [
-      {
-        ...artifact,
-        href: href ?? null,
-        downloadHref: artifact.downloadHref ?? href ?? null,
-      },
-    ];
-  });
-  return { artifacts, mediaArtifacts };
 }
 
 function mergeParameterContexts(...contexts: Array<Record<string, unknown> | null | undefined>): Record<string, unknown> | null {

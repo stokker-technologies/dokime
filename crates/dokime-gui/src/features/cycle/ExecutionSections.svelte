@@ -3,9 +3,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { testSuitesQueryOptions } from "../../components/suite-picker/server-state";
   import ArtifactUploadButton from "../../components/ArtifactUploadButton.svelte";
-  import MediaGalleryView from "../../components/MediaGalleryView.svelte";
-  import NativeArtifactTree from "../../components/NativeArtifactTree.svelte";
-  import { nativeMediaTransfers } from "../../components/native-media-transfers";
+  import { nativeArtifactSource } from "../../components/native-artifact-source";
   import OperatorNotes from "../../components/document/OperatorNotes.svelte";
   import OperatorNotesContent from "../../components/document/OperatorNotesContent.svelte";
   import { createExecutionProgress } from "../../app/live/execution-progress.svelte";
@@ -64,7 +62,9 @@
     progress: LiveExecutionProgress | null;
   } = $props();
 
-  const session = () => context.session;
+  // A New Context, Such As A Theme Change, Keeps The Same Session, So Open Files Are Not Read Again.
+  const connected = $derived(context.session);
+  const session = () => connected;
   const client = () => session().queryClient;
   const plotWindow = createPlotWindow();
   const suites = createQuery(() => testSuitesQueryOptions(session().identity), client);
@@ -136,7 +136,7 @@
   );
   const primaryAction = $derived(actions?.state.actions[0]);
   const reportSubject = $derived(executionId ? { executionId, label: titlePrefix + label, sealed: commanded?.sealed === true } : null);
-  const transfers = $derived(nativeMediaTransfers(session()));
+  const artifactSource = $derived(nativeArtifactSource(session()));
   const onRetry = (cardId?: string) => void documentQuery.retryCard(cardId);
 </script>
 
@@ -179,6 +179,7 @@
   {surface}
   {pane}
   {plotWindow}
+  {artifactSource}
   {onRetry}
   traceabilitySave={context.traceabilitySave}
 >
@@ -200,17 +201,9 @@
       <OperatorNotes notes={surface.notes} />
     {/if}
   {/snippet}
-  {#snippet mediaContent()}
-    {#if surface.mediaArtifacts.length}
-      <MediaGalleryView artifacts={surface.mediaArtifacts} emptyMessage="" {transfers} />
-    {/if}
-  {/snippet}
   {#snippet artifactsAction()}
     {#if startedId}
       <ArtifactUploadButton {cycleId} executionId={startedId} session={session()} />
     {/if}
-  {/snippet}
-  {#snippet artifactsContent()}
-    <NativeArtifactTree artifacts={surface.artifacts} emptyMessage="" session={session()} />
   {/snippet}
 </ExecutionSectionsView>

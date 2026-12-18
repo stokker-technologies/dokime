@@ -18,7 +18,8 @@
 <script lang="ts">
   import { Tabs } from "bits-ui";
   import type { Snippet } from "svelte";
-  import EmbeddedArtifactTree from "../../components/EmbeddedArtifactTree.svelte";
+  import { type ArtifactSource, embeddedArtifactSource } from "../../components/artifact-source";
+  import ArtifactTree from "../../components/ArtifactTree.svelte";
   import DocumentTraceability from "../../components/document/DocumentTraceability.svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import MediaGalleryView from "../../components/MediaGalleryView.svelte";
@@ -57,8 +58,8 @@
     control?: Snippet;
     promptQueue?: Snippet;
     notesContent?: Snippet;
-    mediaContent?: Snippet;
-    artifactsContent?: Snippet;
+    /** Where files are read; a report reads the bytes it embeds. */
+    artifactSource?: ArtifactSource;
     artifactsAction?: Snippet;
     documentView?: Snippet;
     traceabilitySave?: ((json: string, filename: string) => Promise<void>) | null;
@@ -79,8 +80,7 @@
     control,
     promptQueue,
     notesContent,
-    mediaContent,
-    artifactsContent,
+    artifactSource = embeddedArtifactSource,
     artifactsAction,
     documentView,
     traceabilitySave,
@@ -97,7 +97,7 @@
   const reportSections = $derived(surface.sections.map((section) => ({ ...section, cards: section.cards.filter(isExecutionReportCard) })));
   const template = $derived(plan?.templates.find((item) => item.template_id === row.case.templateId));
   const parameterRows = $derived(executionParameterRows(row.case.testCase?.parameters, template?.parameters ?? []));
-  const mediaCount = $derived(surface.mediaArtifacts.filter((artifact) => mediaArtifactKind(artifact)).length);
+  const mediaCount = $derived(surface.artifacts.filter((artifact) => mediaArtifactKind(artifact)).length);
   let artifactPanel = $state("files");
   const hasSteps = $derived(surface.stepRecords.length > 0 || surface.criterionRecords.length > 0);
   const hasTraceability = $derived(Boolean(surface.traceability?.groups.length || surface.traceability?.warnings.length));
@@ -195,17 +195,13 @@
               <Tabs.Content value="files" class="min-w-0 outline-none">
                 {#if !surface.artifacts.length}
                   {@render emptyPanel("No artifacts recorded.")}
-                {:else if artifactsContent}
-                  {@render artifactsContent()}
                 {:else}
-                  <EmbeddedArtifactTree artifacts={surface.artifacts} emptyMessage="" />
+                  <ArtifactTree artifacts={surface.artifacts} emptyMessage="" source={artifactSource} />
                 {/if}
               </Tabs.Content>
               <Tabs.Content value="media" class="grid min-w-0 gap-3 outline-none">
-                {#if mediaContent}
-                  {@render mediaContent()}
-                {:else if mediaCount}
-                  <MediaGalleryView artifacts={surface.mediaArtifacts} emptyMessage="" />
+                {#if mediaCount}
+                  <MediaGalleryView artifacts={surface.artifacts} emptyMessage="" transfers={artifactSource.transfers} />
                 {/if}
                 {#if !mediaCount}
                   {@render emptyPanel("No media recorded.")}

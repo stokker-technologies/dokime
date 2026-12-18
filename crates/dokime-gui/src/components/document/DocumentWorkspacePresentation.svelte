@@ -1,10 +1,9 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
-  import type { Snippet } from "svelte";
   import type { DocumentSurface } from "../../features/cycle/document-surface.svelte";
   import type { PlotWindow } from "../../features/cycle/plot-window-state";
   import type { DocumentViewCard, DocumentViewPayload } from "@/lib/types";
-  import type { DocumentPlotProps } from "./DocumentCardContent.svelte";
+  import type { DocumentEvidenceProps, DocumentPlotProps } from "./DocumentCardContent.svelte";
   import type { DocumentBlockChrome } from "./DocumentViewRenderer.svelte";
 
   export type DocumentWorkspaceProps = {
@@ -19,16 +18,16 @@
 <script lang="ts">
   import DocumentCardContent from "./DocumentCardContent.svelte";
   import DocumentViewRenderer from "./DocumentViewRenderer.svelte";
+  import { mediaArtifactKind } from "../../lib/media";
   import { isDocumentSurfaceCard } from "./document-surface-policy";
   import TraceabilityJsonDialog from "../traceability/TraceabilityJsonDialog.svelte";
   import PlotWindowControl from "../../features/cycle/PlotWindowControl.svelte";
 
   type Props = DocumentWorkspaceProps &
+    DocumentEvidenceProps &
     DocumentPlotProps & {
       /** The document as drawn, where it differs from the surface's own. */
       document?: DocumentViewPayload | null;
-      /** Draws the cards a live session adds actions to. */
-      cardOverride?: Snippet<[DocumentViewCard]>;
       sectionWindow?: { sectionId: string; elapsedUnit: string | null; window: PlotWindow };
       traceabilitySave?: ((json: string, filename: string) => Promise<void>) | null;
     };
@@ -38,17 +37,18 @@
     document = surface.options.document,
     cardFilter = isDocumentSurfaceCard,
     cardChrome,
-    cardOverride,
     onRetry,
     sectionWindow,
     traceabilitySave,
     plotStates = surface.plotStates,
-    ...plots
+    ...content
   }: Props = $props();
 
   /** A Report Adds No Evidence Later, So It Leaves Out The Cards That Would Stay Empty. */
   function shown(card: DocumentViewCard): boolean {
-    const empty = (card.kind === "artifacts" && !surface.artifacts.length) || (card.kind === "media" && !surface.mediaArtifacts.length);
+    const empty =
+      (card.kind === "artifacts" && !surface.artifacts.length) ||
+      (card.kind === "media" && !surface.artifacts.some((artifact) => mediaArtifactKind(artifact)));
     return cardFilter(card) && (surface.options.live || !empty);
   }
 </script>
@@ -65,11 +65,7 @@
     card,
     section,
   )}
-    {#if cardOverride && !card.failure && !card.loading && (card.kind === "artifacts" || card.kind === "media" || card.kind === "notes")}
-      {@render cardOverride(card)}
-    {:else}
-      <DocumentCardContent {...plots} {card} {onRetry} {plotStates} sectionTitle={section?.label ?? card.title} {surface} />
-    {/if}
+    <DocumentCardContent {...content} {card} {onRetry} {plotStates} sectionTitle={section?.label ?? card.title} {surface} />
   {/snippet}
   {#snippet cardAction()}
     <TraceabilityJsonDialog

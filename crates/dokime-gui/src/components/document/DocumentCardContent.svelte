@@ -1,10 +1,12 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
+  import type { Snippet } from "svelte";
   import type { DocumentViewCard } from "@/lib/types";
   import type { LivePlotStates } from "@/plots/live-frames";
   import type { PlotMeasurements } from "@/plots/plot-interaction";
   import type { ReportDefaults } from "@/plots/plot-settings";
   import type { DocumentSurface } from "../../features/cycle/document-surface.svelte";
+  import { type ArtifactSource, embeddedArtifactSource } from "../artifact-source";
   import type { PlotSettingsChange } from "./PlotGroupGrid.svelte";
 
   /** How A Document's Plots Are Drawn; A Frozen One Draws Its Captured Frames And Saves No Settings. */
@@ -17,17 +19,24 @@
     onPlotSettingsChange?: PlotSettingsChange;
   };
 
-  type Props = DocumentPlotProps & {
-    card: DocumentViewCard;
-    sectionTitle: string;
-    surface: DocumentSurface;
-    onRetry?: (cardId: string) => void;
+  /** Where Files Are Read And What An Operator Can Add; A Frozen Document Reads Its Own Bytes And Adds Nothing. */
+  export type DocumentEvidenceProps = {
+    artifactSource?: ArtifactSource;
+    notesContent?: Snippet;
   };
+
+  type Props = DocumentPlotProps &
+    DocumentEvidenceProps & {
+      card: DocumentViewCard;
+      sectionTitle: string;
+      surface: DocumentSurface;
+      onRetry?: (cardId: string) => void;
+    };
 </script>
 
 <script lang="ts">
   import ExecutionStepsCriteria from "../../features/cycle/ExecutionStepsCriteria.svelte";
-  import EmbeddedArtifactTree from "../EmbeddedArtifactTree.svelte";
+  import ArtifactTree from "../ArtifactTree.svelte";
   import ErrorCard from "../ErrorCard.svelte";
   import MediaGalleryView from "../MediaGalleryView.svelte";
   import Metric from "../Metric.svelte";
@@ -43,6 +52,8 @@
     sectionTitle,
     surface,
     onRetry,
+    artifactSource = embeddedArtifactSource,
+    notesContent,
     plotStates,
     plotPalette,
     plotResetKey = "All",
@@ -93,17 +104,19 @@
     />
   </div>
 {:else if card.kind === "media"}
-  <div class="grid gap-3">
-    <MediaGalleryView artifacts={surface.mediaArtifacts} emptyMessage="No media recorded." />
-  </div>
+  <MediaGalleryView artifacts={surface.artifacts} emptyMessage="No media recorded." transfers={artifactSource.transfers} />
 {:else if card.kind === "artifacts"}
-  <EmbeddedArtifactTree artifacts={surface.artifacts} emptyMessage="No artifacts recorded." />
+  <ArtifactTree artifacts={surface.artifacts} emptyMessage="No artifacts recorded." source={artifactSource} />
 {:else if card.kind === "traceability"}
   <DocumentTraceability traceability={surface.traceability} />
 {:else if card.kind === "telemetry_context"}
   <DocumentStatus streams={surface.streams} />
 {:else if card.kind === "notes"}
-  <OperatorNotes notes={surface.notes} />
+  {#if notesContent}
+    {@render notesContent()}
+  {:else}
+    <OperatorNotes notes={surface.notes} />
+  {/if}
 {:else if card.kind === "steps"}
   <ExecutionStepsCriteria layout="document" records={surface.stepRecords} emptyMessage="No steps recorded." />
 {:else if card.kind === "criteria"}
