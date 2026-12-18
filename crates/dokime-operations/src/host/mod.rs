@@ -320,6 +320,19 @@ pub fn status(error: Error) -> Status {
     status.set_source(Arc::new(error));
     status
 }
+/// The Code a Watch's Failure Carries When the Host Ends It at Its Deadline and Asks the Client to Reopen It.
+pub const REOPEN: &str = "watch_reopen";
+
+/// End a Watch at Its Deadline: the Routine End of a Long Stream, Which the Client Reopens Without Reporting a Failure.
+pub(crate) fn reopen(action: &str) -> Status {
+    let failure = model::Failure {
+        classification: model::Classification::TimedOut as i32,
+        code: REOPEN.into(),
+        message: format!("{action}: Reopen After Its Deadline"),
+        ..Default::default()
+    };
+    Status::with_details(Code::DeadlineExceeded, failure.message.clone(), failure.encode_to_vec().into())
+}
 pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T> {
     if reply.encoded_len() > context.settings.message_bytes {
         return Err(Error::Bound("Receive Reply: Reduce the Selection or Page Limit to Fit the Configured Message Bound".into()));
@@ -379,6 +392,13 @@ mod tests {
         let unavailable =
             harmos_runtime::operations::ServingError::Native(Arc::new(status(backend(harmos_runtime::BackendFailure::Transient))));
         assert_eq!(crate::native::classify(&unavailable), harmos_runtime::operations::FailureKind::Transient);
+    }
+
+    #[test]
+    fn a_watch_deadline_asks_for_a_reopen_by_code() {
+        let status = reopen("Watch Cases");
+        assert_eq!(status.code(), Code::DeadlineExceeded);
+        assert_eq!(model::Failure::decode(status.details()).unwrap().code, REOPEN);
     }
 
     #[test]

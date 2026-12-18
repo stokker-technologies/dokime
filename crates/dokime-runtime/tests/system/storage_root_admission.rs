@@ -27,10 +27,10 @@ use tonic::transport::Endpoint;
 
 // Local Imports
 use dokime_client_internal::{Client, ContentArtifactsCreateOptions, EvidenceNotesCreateOptions};
+use dokime_protocol::host::CycleSummary;
 use dokime_protocol::host::evidence::{
     AnnotationOwner, AnnotationOwnerOwner, AnnotationSelection, ExecutionNoteOwner, NoteWritable, annotation_owner_owner,
 };
-use dokime_protocol::host::{CyclePhase, CycleSummary};
 use dokime_protocol::model::{ArtifactScope, Import, Origin, origin::Kind};
 use dokime_runtime::Error;
 use dokime_runtime::Host;
@@ -253,15 +253,9 @@ fn native_notes_preserve_owner_finality_replay_and_restart() -> Result<(), Box<d
         );
         let contextual = client.evidence.notes.create(cycle_owner.clone(), value.clone()).await?;
 
-        // Sealing Fences Cycle Writes; a Failed Seal Allows Repair Evidence.
-        cycle.phase = CyclePhase::Sealing as i32;
-        server.host().save_cycle(&cycle).await?;
-        assert!(client.evidence.notes.create(cycle_owner.clone(), value.clone()).await.is_err());
-        cycle.phase = CyclePhase::SealFailed as i32;
-        server.host().save_cycle(&cycle).await?;
+        // Sealing Fences Cycle Writes.
         let repaired = client.evidence.notes.create(cycle_owner.clone(), value.clone()).await?;
         cycle.sealed = true;
-        cycle.phase = CyclePhase::Sealed as i32;
         server.host().save_cycle(&cycle).await?;
         assert!(client.evidence.notes.create(cycle_owner.clone(), value).await.is_err());
         assert!(

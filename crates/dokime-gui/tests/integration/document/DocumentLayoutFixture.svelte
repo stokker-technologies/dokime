@@ -10,9 +10,7 @@
 </script>
 
 <DocumentViewRenderer {document} {sectionChrome}>
-  {#snippet renderCard(
-    card,
-  )}
+  {#snippet renderCard(card)}
     {#if headingsOnly}
       <PlotGroupGrid
         documentPlots={[

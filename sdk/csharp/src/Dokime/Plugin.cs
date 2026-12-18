@@ -115,7 +115,7 @@ internal sealed partial class Plugin(Dokime.Plugin author, string identifier, st
     // Each Declaration Joins the Library Settings Section, Not a Section of Its Own.
     transport.Register(registrar =>
     {
-      foreach (var declaration in value.Declarations)
+      foreach (var declaration in value.Declarations.Select(setting => setting.ToWire()))
         registrar.Register(declaration.Name, declaration.Default, declaration.Title, declaration.Description, declaration.Minimum,
           declaration.Maximum, declaration.Choices, declaration.Required);
     });

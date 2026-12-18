@@ -12,7 +12,7 @@
 /* === Imports === */
 
 import type { ExecutionsCreateResponse, ReadCut } from "@generated/host/model";
-import { CycleOrderKey, CyclePhase } from "@generated/host/model";
+import { CycleOrderKey } from "@generated/host/model";
 import {
   casesCreate,
   casesGet,
@@ -103,7 +103,7 @@ export async function appendNativeTestCycle(
   selections: TestCycleSelection[],
 ): Promise<Wire<ExecutionsCreateResponse>> {
   const destination = required((await cyclesGet(session, { name: cycleId })).cycle, "Get Cycle");
-  if (destination.phase !== CyclePhase.ACTIVE) {
+  if (destination.sealed) {
     throw new Error("Choose an Active cycle before adding cases.");
   }
   /* Materialize Reusable Cases Before Registering Explicit Attempts */

@@ -193,7 +193,7 @@ async fn confirmation(ctx: &Context) -> Result<()> {
     Ok(())
 }
 async fn exact(ctx: &Context) -> Result<bool> {
-    let Some(statistics) = ctx.statistics("meter", "energy_register", "").await? else {
+    let Some(statistics) = ctx.statistics("meter", "energy_register").read().await? else {
         return Ok(false);
     };
     let exact = |value: Option<Value>| matches!(value.and_then(|value| value.kind), Some(value::Kind::UnsignedInteger(REGISTER)));

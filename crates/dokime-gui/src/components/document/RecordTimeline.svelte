@@ -36,7 +36,7 @@
 
 <script lang="ts">
   import { Select } from "bits-ui";
-  import { ChevronDownIcon, Search } from "lucide-svelte";
+  import { ChevronDownIcon, Search } from "@lucide/svelte";
   import { onDestroy, tick } from "svelte";
   import { recordClockLabel, recordLevelLabel, recordLevelVariant, recordToneRowClass } from "../../lib/record-display";
   import { observeRowWindow, ROW_WINDOW_THRESHOLD, rowWindow, type RowWindowMeasurements } from "../../lib/row-window";

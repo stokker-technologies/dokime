@@ -58,7 +58,7 @@ fn downloaded_update_rejects_signature_with_compiled_trust() {
         let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
         let trust = reqwest::Certificate::from_der(certificate.cert.der()).unwrap();
         let key = PrivatePkcs8KeyDer::from(certificate.signing_key.serialize_der());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()

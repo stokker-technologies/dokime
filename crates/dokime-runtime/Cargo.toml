@@ -82,7 +82,7 @@ tokio-stream = { workspace = true, features = ["net"] }
 tokio-util = { workspace = true }
 
 # Networking
-tonic = { workspace = true, features = ["tls-ring"] }
+tonic = { workspace = true, features = ["tls-aws-lc"] }
 
 # Storage
 

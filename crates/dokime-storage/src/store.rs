@@ -282,6 +282,8 @@ impl Store {
                 return Err(Error::Incompatible(root.display().to_string()));
             }
         } else {
+            // Free Pages Return to the Disk Incrementally After Deletes; SQLite Fixes This Before the First Table.
+            connection.execute_batch("PRAGMA auto_vacuum=INCREMENTAL")?;
             // One Transaction Creates the Schema and Stamps the Identity, So a Crash Never Leaves a Stamped, Partial Root.
             connection.execute_batch(&format!("BEGIN IMMEDIATE; PRAGMA application_id={APPLICATION_ID}; PRAGMA user_version={FORMAT_VERSION};
                 CREATE TABLE administration(id TEXT PRIMARY KEY, payload BLOB NOT NULL);
@@ -572,7 +574,7 @@ impl Store {
         let saved = saved_position(connection, execution)?;
         Ok(self.storage.get().map_or(saved, |storage| saved.min(storage.get_saved_position().sequence)))
     }
-    pub(crate) fn storage(&self) -> Result<&StorageManager> {
+    pub fn storage(&self) -> Result<&StorageManager> {
         self.storage.get().ok_or_else(|| Error::Invalid("Write Evidence: Start the Host's Storage First".into()))
     }
     /// Wait Until Storage Saved Everything Admitted Through `through`, Flushing It if the Next Paced Flush Is Not Soon.
@@ -805,7 +807,7 @@ pub(crate) fn digest(connection: &Connection, execution: &str) -> Result<Vec<u8>
     drop(statement);
     // Each Sample Chunk's Stream, Positions, Rows, Times and Verified Bytes, Through the Same Position.
     {
-        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.block FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
+        let sql = "SELECT f.source,c.first,c.last,c.rows,c.start_ns,c.end_ns,c.offset,c.end,c.hash FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE f.scope=?1 AND c.last<=?2 ORDER BY f.source,c.first";
         let mut query = connection.prepare(sql)?;
         let columns = query.column_count();
         let mut rows = query.query(params![records::scope(execution)?.as_str(), through])?;

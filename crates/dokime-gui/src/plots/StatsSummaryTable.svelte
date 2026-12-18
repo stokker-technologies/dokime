@@ -29,7 +29,7 @@
 </script>
 
 <script lang="ts">
-  import { ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-svelte";
+  import { ChevronRight, Plus, RotateCcw, Trash2 } from "@lucide/svelte";
   import AbbreviatedValue from "../components/AbbreviatedValue.svelte";
   import Button from "../components/ui/Button.svelte";
   import SelectField from "../components/ui/SelectField.svelte";
@@ -100,9 +100,7 @@
   }
 </script>
 
-{#snippet trace(
-  row: SeriesLegendRow,
-)}
+{#snippet trace(row: SeriesLegendRow)}
   <span class={["flex min-w-0 items-center gap-2", row.hidden && "opacity-50"]} data-trace-hidden={row.hidden ? "true" : undefined}>
     <span
       aria-hidden="true"

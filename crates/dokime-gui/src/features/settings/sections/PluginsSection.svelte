@@ -141,9 +141,7 @@
       <Tooltip.Provider>
         <Tooltip.Root>
           <Tooltip.Trigger>
-            {#snippet child({
-              props,
-            })}
+            {#snippet child({ props })}
               <button
                 {...props}
                 type="button"

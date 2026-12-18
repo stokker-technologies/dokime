@@ -825,94 +825,129 @@ pub(super) fn list_samples(
         kind: ColumnKind::Stream,
         schema: selection.schema.clone(),
     };
-    let mut statement =
-        state.connection.prepare("SELECT id FROM arrow_chunks WHERE source=?1 AND last>?2 AND first<=?3 ORDER BY first").map_err(db)?;
-    let mut chunks = statement.query(params![text(&source)?, integer(page.after)?, integer(snapshot.at.sequence)?]).map_err(db)?;
     let image = super::snapshots::read(state, snapshot)?;
+    // A Scoped Read Opens Only Its Scope's File, Whose Chunks Are Disjoint. Other Scopes' Chunks Grow Over the Same
+    // Positions, So Each Round Reads Every Chunk Reaching Into the Positions Up to the Nearest Chunk End, in Order.
+    let files = image.scope.clone().or_else(|| selection.scope.as_ref().map(|scope| scope.as_str().to_owned()));
+    let key = text(&source)?;
+    let mut end = state
+        .connection
+        .prepare_cached(
+            "SELECT min(c.last) FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE c.source=?1 AND c.last>?2 AND c.first<=?3 AND (?4 IS NULL OR f.scope=?4)",
+        )
+        .map_err(db)?;
+    let mut window = state
+        .connection
+        .prepare_cached(
+            "SELECT c.id FROM arrow_chunks c JOIN storage_stream_files f ON f.id=c.file WHERE c.source=?1 AND c.last>?2 AND c.first<=?3 AND (?4 IS NULL OR f.scope=?4) ORDER BY c.first",
+        )
+        .map_err(db)?;
     let mut output = Vec::new();
     let mut bytes = 0;
-    while let Some(chunk) = chunks.next().map_err(db)? {
-        let batch = columns::read_chunk(state, chunk.get(0).map_err(db)?, &metadata, &values, state.settings.chunk_bytes.get())?;
-        let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or_else(incompatible)?;
-        let payload = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or_else(incompatible)?;
-        let positions =
-            storage.column_by_name("position").and_then(|array| array.as_any().downcast_ref::<UInt64Array>()).ok_or_else(incompatible)?;
-        let sequences =
-            storage.column_by_name("sequence").and_then(|array| array.as_any().downcast_ref::<UInt64Array>()).ok_or_else(incompatible)?;
-        let times = storage
-            .column_by_name("source_time")
-            .and_then(|array| array.as_any().downcast_ref::<TimestampNanosecondArray>())
-            .ok_or_else(incompatible)?;
-        let visible = compound::visible_positions(
-            &state.connection,
-            &source,
-            positions.value(0),
-            positions.value(batch.num_rows() - 1),
-            snapshot.at.sequence,
-        )?;
-        for row in 0..batch.num_rows() {
-            if positions.value(row) <= page.after || positions.value(row) > snapshot.at.sequence || sequences.value(row) <= selection.after
-            {
-                continue;
-            }
-            if !visible.contains(&positions.value(row)) {
-                continue;
-            }
-            let text = |name: &str| -> Result<Option<Identifier>> {
-                let array =
-                    storage.column_by_name(name).and_then(|array| array.as_any().downcast_ref::<StringArray>()).ok_or_else(incompatible)?;
-                if array.is_null(row) {
-                    return Ok(None);
+    let mut after = page.after;
+    while let Some(upper) = end
+        .query_row(params![key, integer(after)?, integer(snapshot.at.sequence)?, files], |row| row.get::<_, Option<i64>>(0))
+        .map_err(db)?
+    {
+        let upper = (upper as u64).min(snapshot.at.sequence);
+        let chunks = window
+            .query_map(params![key, integer(after)?, integer(upper)?, files], |row| row.get::<_, i64>(0))
+            .map_err(db)?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(db)?;
+        let mut round = Vec::new();
+        for chunk in chunks {
+            let batch = columns::read_chunk(state, chunk, &metadata, &values, state.settings.chunk_bytes.get())?;
+            let storage = batch.column(0).as_any().downcast_ref::<StructArray>().ok_or_else(incompatible)?;
+            let payload = batch.column(1).as_any().downcast_ref::<StructArray>().ok_or_else(incompatible)?;
+            let positions = storage
+                .column_by_name("position")
+                .and_then(|array| array.as_any().downcast_ref::<UInt64Array>())
+                .ok_or_else(incompatible)?;
+            let sequences = storage
+                .column_by_name("sequence")
+                .and_then(|array| array.as_any().downcast_ref::<UInt64Array>())
+                .ok_or_else(incompatible)?;
+            let times = storage
+                .column_by_name("source_time")
+                .and_then(|array| array.as_any().downcast_ref::<TimestampNanosecondArray>())
+                .ok_or_else(incompatible)?;
+            let visible = compound::visible_positions(
+                &state.connection,
+                &source,
+                positions.value(0),
+                positions.value(batch.num_rows() - 1),
+                snapshot.at.sequence,
+            )?;
+            for row in 0..batch.num_rows() {
+                if positions.value(row) <= after || positions.value(row) > upper || sequences.value(row) <= selection.after {
+                    continue;
                 }
-                Identifier::new(array.value(row))
-                    .map(Some)
-                    .map_err(|source| Error::backend("Read Native Arrow Identity", BackendFailure::Corrupt, source))
-            };
-            let scope = text("scope")?;
-            let item = text("item")?.ok_or_else(incompatible)?;
-            let stream = text("stream")?.ok_or_else(incompatible)?;
-            let source_time = if times.is_null(row) {
-                None
-            } else {
-                let time = times.value(row);
-                Some(if time < 0 {
-                    UNIX_EPOCH - Duration::from_nanos(time.unsigned_abs())
+                if !visible.contains(&positions.value(row)) {
+                    continue;
+                }
+                let text = |name: &str| -> Result<Option<Identifier>> {
+                    let array = storage
+                        .column_by_name(name)
+                        .and_then(|array| array.as_any().downcast_ref::<StringArray>())
+                        .ok_or_else(incompatible)?;
+                    if array.is_null(row) {
+                        return Ok(None);
+                    }
+                    Identifier::new(array.value(row))
+                        .map(Some)
+                        .map_err(|source| Error::backend("Read Native Arrow Identity", BackendFailure::Corrupt, source))
+                };
+                let scope = text("scope")?;
+                let item = text("item")?.ok_or_else(incompatible)?;
+                let stream = text("stream")?.ok_or_else(incompatible)?;
+                let source_time = if times.is_null(row) {
+                    None
                 } else {
-                    UNIX_EPOCH + Duration::from_nanos(time as u64)
-                })
-            };
-            if image.scope.as_ref().is_some_and(|owner| scope.as_ref().is_none_or(|scope| scope.as_str() != owner))
-                || selection.scope.as_ref().is_some_and(|value| scope.as_ref() != Some(value))
-                || selection.item.as_ref().is_some_and(|value| value != &item)
-                || selection.stream.as_ref().is_some_and(|value| value != &stream)
-                || selection.source_start.is_some_and(|start| source_time.is_none_or(|time| time < start))
-                || selection.source_end.is_some_and(|end| source_time.is_none_or(|time| time >= end))
-            {
-                continue;
+                    let time = times.value(row);
+                    Some(if time < 0 {
+                        UNIX_EPOCH - Duration::from_nanos(time.unsigned_abs())
+                    } else {
+                        UNIX_EPOCH + Duration::from_nanos(time as u64)
+                    })
+                };
+                if image.scope.as_ref().is_some_and(|owner| scope.as_ref().is_none_or(|scope| scope.as_str() != owner))
+                    || selection.scope.as_ref().is_some_and(|value| scope.as_ref() != Some(value))
+                    || selection.item.as_ref().is_some_and(|value| value != &item)
+                    || selection.stream.as_ref().is_some_and(|value| value != &stream)
+                    || selection.source_start.is_some_and(|start| source_time.is_none_or(|time| time < start))
+                    || selection.source_end.is_some_and(|end| source_time.is_none_or(|time| time >= end))
+                {
+                    continue;
+                }
+                let selected = payload.slice(row, 1);
+                // Stored Chunks Own Admission; Page Budgets Apply Between Entries.
+                let mut encoded = convert::encode_payloads(&schema.schema, &selected, NonZeroUsize::MAX)?;
+                let payload = encoded.pop().ok_or_else(incompatible)?;
+                let value = StoredRow {
+                    record: StoredRecord {
+                        position: StorageCursor {
+                            history: state.history.clone(),
+                            sequence: positions.value(row),
+                        },
+                        schema: selection.schema.clone(),
+                        scope,
+                        item,
+                        source: text("source")?,
+                        source_time,
+                        payload,
+                    },
+                    stream,
+                    sequence: sequences.value(row),
+                };
+                round.push(value);
             }
+        }
+        round.sort_unstable_by_key(|value| value.record.position.sequence);
+        for value in round {
             if output.len() == page.rows.get() {
                 return Ok(output);
             }
-            let selected = payload.slice(row, 1);
-            // Stored Chunks Own Admission; Page Budgets Apply Between Entries.
-            let mut encoded = convert::encode_payloads(&schema.schema, &selected, NonZeroUsize::MAX)?;
-            let payload = encoded.pop().ok_or_else(incompatible)?;
-            let value = StoredRow {
-                record: StoredRecord {
-                    position: StorageCursor {
-                        history: state.history.clone(),
-                        sequence: positions.value(row),
-                    },
-                    schema: selection.schema.clone(),
-                    scope,
-                    item,
-                    source: text("source")?,
-                    source_time,
-                    payload,
-                },
-                stream,
-                sequence: sequences.value(row),
-            };
             let size = encode(&value)?.len();
             if !output.is_empty() && bytes + size > page.bytes.get() {
                 return Ok(output);
@@ -920,6 +955,10 @@ pub(super) fn list_samples(
             bytes += size;
             output.push(value);
         }
+        if upper >= snapshot.at.sequence {
+            break;
+        }
+        after = upper;
     }
     Ok(output)
 }

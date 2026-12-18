@@ -6,7 +6,7 @@ export type CycleHistorySummary = {
   test_cycle_id: string;
   session_id: string | null;
   title: string;
-  phase: "active" | "sealing" | "seal_failed" | "sealed" | null;
+  phase: "active" | "sealed" | null;
   lifecycle: string;
   result_status: string | null;
   case_count: number;
@@ -39,7 +39,7 @@ export type ExecutionBrowseCycle = {
   cycle_id: string;
   /** The cycle's own label; null once its header is no longer readable. */
   label: string | null;
-  phase: "active" | "sealing" | "seal_failed" | "sealed" | null;
+  phase: "active" | "sealed" | null;
   lifecycle: "running" | "interrupted" | "pending" | "uncheckpointed" | "completed";
   result_status: "pending" | "passed" | "failed" | "blocked" | "cancelled" | null;
   case_count: number;

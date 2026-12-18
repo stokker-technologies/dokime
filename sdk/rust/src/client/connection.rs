@@ -16,18 +16,16 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::{collections::HashSet, fs::File, io::Read, num::NonZeroUsize, time::Duration};
+use std::{num::NonZeroUsize, path::Path, time::Duration};
 
 // Third Party Imports
-use serde::Deserialize;
-use serde_json::Value;
 use tonic::{
-    codegen::http::Uri,
     metadata::MetadataMap,
     transport::{Certificate, ClientTlsConfig, Endpoint},
 };
 
 // Local Imports
+use super::pairing::{Pairing, origin};
 use super::{CallOptions, StatusGetOptions};
 use crate::{Client, Error, Result, StorageTransferSettings, configuration};
 use ::harmos::ClientSettings;
@@ -52,17 +50,6 @@ pub struct ConnectionSettings {
     pub certificate_pem: Option<String>,
     pub access_key: Option<String>,
     pub expected_backend_id: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Pairing {
-    version: u32,
-    endpoints: Vec<String>,
-    backend_identifier: String,
-    label: String,
-    certificate_pem: Option<String>,
-    access_key: Option<String>,
 }
 
 /* === Enums === */
@@ -106,41 +93,13 @@ pub async fn connect_with(settings: ConnectionSettings) -> Result<Client> {
         if certificate.is_some() || access_key.is_some() || identity.is_some() {
             return Err(Error::Invalid("Connect: Use the Pairing File's Complete Authentication Tuple Without Explicit Overrides".into()));
         }
-        let mut bytes = Vec::new();
-        File::open(&selected)?.take(1_048_577).read_to_end(&mut bytes)?;
-        if bytes.len() > 1_048_576 {
-            return Err(Error::Invalid("Read Pairing: Export a File Smaller Than 1 MiB".into()));
-        }
-        let document: Value =
-            serde_json::from_slice(&bytes).map_err(|error| Error::Invalid(format!("Read Pairing: Export a Version 1 Pairing: {error}")))?;
-        if document.as_object().is_none_or(|value| value.len() != 6) {
-            return Err(Error::Invalid("Read Pairing: Export All Six Version 1 Pairing Fields".into()));
-        }
-        let pairing: Pairing = serde_json::from_value(document)
-            .map_err(|error| Error::Invalid(format!("Read Pairing: Export a Valid Version 1 Pairing: {error}")))?;
-        let distinct = pairing.endpoints.iter().collect::<HashSet<_>>();
-        if pairing.version != 1
-            || !(1..=32).contains(&pairing.endpoints.len())
-            || distinct.len() != pairing.endpoints.len()
-            || pairing.backend_identifier.is_empty()
-            || pairing.backend_identifier.len() > 128
-            || pairing.backend_identifier.chars().any(|character| character.is_whitespace() || character.is_control())
-            || pairing.label.trim().is_empty()
-            || pairing.label.len() > 256
-            || pairing.label.chars().any(char::is_control)
-            || pairing
-                .access_key
-                .as_ref()
-                .is_some_and(|key| !(32..=4096).contains(&key.len()) || !key.bytes().all(|byte| (33..=126).contains(&byte)))
-        {
-            return Err(Error::Invalid("Read Pairing: Export a Valid Version 1 Pairing With Distinct Endpoints and Valid Identity".into()));
-        }
-        certificate = pairing.certificate_pem;
-        access_key = pairing.access_key;
-        identity = Some(pairing.backend_identifier);
-        pairing.endpoints
+        let pairing = Pairing::read(Path::new(&selected))?;
+        certificate = pairing.certificate_pem.clone();
+        access_key = pairing.access_key.clone();
+        identity = Some(pairing.backend_identifier.clone());
+        pairing.endpoints.clone()
     } else {
-        let origin = endpoint(&selected)?;
+        let origin = origin(&selected)?;
         if origin.scheme_str() != Some("http") || certificate.is_some() {
             return Err(Error::Invalid("Connect: Use a Direct HTTP Origin or a Pinned HTTPS Pairing File".into()));
         }
@@ -156,7 +115,7 @@ pub async fn connect_with(settings: ConnectionSettings) -> Result<Client> {
     let mut failures = Vec::new();
     for selected in endpoints {
         let attempt = async {
-            let origin = endpoint(&selected)?;
+            let origin = origin(&selected)?;
             let mut endpoint = Endpoint::from_shared(selected.clone())?.connect_timeout(settings.connect_timeout);
             if origin.scheme_str() == Some("https") {
                 let certificate =
@@ -192,27 +151,5 @@ pub async fn connect_with(settings: ConnectionSettings) -> Result<Client> {
 }
 
 /* === Private Functions === */
-
-fn endpoint(selected: &str) -> Result<Uri> {
-    let invalid = || {
-        Error::Invalid(
-            "Connect: Supply an HTTP(S) Origin With an Explicit Host and Port, Without Credentials, Path, Query or Fragment".into(),
-        )
-    };
-    if selected.chars().any(|character| character.is_whitespace() || character.is_control()) || selected.contains(['#', '@']) {
-        return Err(invalid());
-    }
-    let origin: Uri = selected.parse().map_err(|_| invalid())?;
-    let authority = origin.authority().ok_or_else(invalid)?;
-    let suffix = selected.split_once("://").map(|(_, suffix)| suffix).ok_or_else(invalid)?;
-    if !matches!(origin.scheme_str(), Some("http" | "https"))
-        || origin.host().is_none_or(str::is_empty)
-        || authority.port_u16().is_none_or(|port| port == 0)
-        || suffix != authority.as_str()
-    {
-        return Err(invalid());
-    }
-    Ok(origin)
-}
 
 /* === Tests === */

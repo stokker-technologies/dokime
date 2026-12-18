@@ -92,14 +92,7 @@ impl Codec {
         Ok(Self { descriptor, schema, digest, wide })
     }
     pub fn batch(&self, samples: &[Sample]) -> Result<RecordBatch> {
-        let mut rows = Vec::with_capacity(samples.len());
-        for sample in samples {
-            let row = DynamicMessage::decode(self.descriptor.clone(), sample.row.as_slice())?;
-            if row.unknown_fields().next().is_some() {
-                return Err(Error::Data("include every sample field in the frozen descriptors"));
-            }
-            rows.push(Some(Value::Message(row)));
-        }
+        let values = self.values(samples.iter().map(|sample| sample.row.as_slice()))?;
         let storage = StructArray::from(vec![
             (
                 Arc::new(Field::new("position", DataType::UInt64, false)),
@@ -115,8 +108,19 @@ impl Codec {
                     as ArrayRef,
             ),
         ]);
-        let values = layout::conform(&column(&self.wide, &rows)?, self.schema.field(1).data_type())?;
         Ok(RecordBatch::try_new(self.schema.clone(), vec![Arc::new(storage), values])?)
+    }
+    /// Decode Encoded Rows of This Stream's Frozen Message Into Its Payload Column.
+    pub fn values<'a>(&self, rows: impl IntoIterator<Item = &'a [u8]>) -> Result<ArrayRef> {
+        let mut decoded = Vec::new();
+        for row in rows {
+            let row = DynamicMessage::decode(self.descriptor.clone(), row)?;
+            if row.unknown_fields().next().is_some() {
+                return Err(Error::Data("include every sample field in the frozen descriptors"));
+            }
+            decoded.push(Some(Value::Message(row)));
+        }
+        layout::conform(&column(&self.wide, &decoded)?, self.schema.field(1).data_type())
     }
     /// Decode One Stored `harmos.batch.<row>` Row Straight Into This Row's Arrow Columns.
     ///

@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Tooltip } from "bits-ui";
-  import { Clipboard, RotateCcw } from "lucide-svelte";
+  import { Clipboard, RotateCcw } from "@lucide/svelte";
   import { failureOf } from "../../lib/notification-details";
   import { toast } from "../../lib/notifications";
   import type { FileDefinition } from "../../lib/types";
@@ -73,11 +73,7 @@
   }
 </script>
 
-{#snippet labelCell(
-  label: string,
-  id: string,
-  description?: string | null,
-)}
+{#snippet labelCell(label: string, id: string, description?: string | null)}
   <div class="grid min-w-0 gap-1">
     <label class="min-w-0 text-sm leading-snug font-medium" for={id} title={label}>{label}</label>
     {#if description}
@@ -86,14 +82,7 @@
   </div>
 {/snippet}
 
-{#snippet iconAction(
-  label: string,
-  hint: string,
-  Icon: typeof RotateCcw,
-  onclick: () => void,
-  testId?: string,
-  disabled?: boolean,
-)}
+{#snippet iconAction(label: string, hint: string, Icon: typeof RotateCcw, onclick: () => void, testId?: string, disabled?: boolean)}
   <Tooltip.Root>
     <Tooltip.Trigger
       aria-label={label}

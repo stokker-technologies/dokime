@@ -134,14 +134,10 @@ pub(super) async fn collect(
         ..Default::default()
     };
     if execution.is_none()
-        && let Some(cycle) = capture.cycle.as_mut().and_then(|cycle| cycle.cycle.as_mut())
-        && cycle.phase == host::CyclePhase::Sealing as i32
+        && capture.cycle.as_ref().and_then(|cycle| cycle.cycle.as_ref()).is_some_and(|cycle| cycle.sealed)
+        && let Some(report) = capture.report.as_mut()
     {
-        cycle.phase = host::CyclePhase::Sealed as i32;
-        cycle.sealed = true;
-        if let Some(report) = capture.report.as_mut() {
-            report.origin = host::ReportOrigin::Sealed as i32;
-        }
+        report.origin = host::ReportOrigin::Sealed as i32;
     }
     let cases = crate::host::cases::list::handle(
         context,

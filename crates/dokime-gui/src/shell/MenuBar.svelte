@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Menubar } from "bits-ui";
-  import { Check } from "lucide-svelte";
+  import { Check } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import type { DensityPreference, ThemeModePreference } from "../lib/theme";
 
@@ -71,11 +71,7 @@
   <Menubar.Separator data-slot="menubar-separator" class="-mx-1 my-1 h-px bg-border" />
 {/snippet}
 
-{#snippet menu(
-  value: string,
-  label: string,
-  items: Snippet,
-)}
+{#snippet menu(value: string, label: string, items: Snippet)}
   <Menubar.Menu {value}>
     <Menubar.Trigger data-slot="menubar-trigger" class={triggerClass}>{label}</Menubar.Trigger>
     <Menubar.Portal>
@@ -92,20 +88,11 @@
   </Menubar.Menu>
 {/snippet}
 
-{#snippet item(
-  label: string,
-  select: () => void,
-  disabled = false,
-)}
+{#snippet item(label: string, select: () => void, disabled = false)}
   <Menubar.Item data-slot="menubar-item" class={itemClass} onSelect={select} {disabled}>{label}</Menubar.Item>
 {/snippet}
 
-{#snippet checkItem(
-  label: string,
-  checked: boolean,
-  change: (next: boolean) => void,
-  disabled = false,
-)}
+{#snippet checkItem(label: string, checked: boolean, change: (next: boolean) => void, disabled = false)}
   <Menubar.CheckboxItem data-slot="menubar-checkbox-item" class={choiceClass} {checked} {disabled} onCheckedChange={change}>
     {#if checked}
       {@render mark()}

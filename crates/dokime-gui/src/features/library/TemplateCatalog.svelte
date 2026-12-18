@@ -62,9 +62,7 @@
   </div>
 {/snippet}
 
-{#snippet headings(
-  suiteId: string | null,
-)}
+{#snippet headings(suiteId: string | null)}
   {#each sortableColumns as column (column.key)}
     {@const order = suiteId ? orders[suiteId] : undefined}
     {#if suiteId}

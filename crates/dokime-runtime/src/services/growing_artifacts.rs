@@ -127,6 +127,11 @@ async fn listed(host: &Host, execution: &str) -> Proof<Vec<ArtifactMetadata>> {
     Ok(artifacts::list::handle(&host.assembly.as_ref().unwrap().context, request).await?.artifacts)
 }
 
+// How Long Storage Keeps a Production Whose Writer Went Away.
+fn session_timeout() -> Duration {
+    harmos_runtime::storage::StoragePolicy::default().file_session_timeout
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -281,9 +286,9 @@ fn a_host_restart_closes_an_abandoned_artifact_with_an_interruption_gap() -> Pro
 }
 
 #[test]
-fn an_idle_growing_artifact_renews_its_writer_and_still_closes() -> Proof {
+fn an_idle_growing_artifact_keeps_its_writer_and_still_closes() -> Proof {
     credentials::run_paused(Box::pin(async {
-        // Open a Growing Artifact, Then Leave It Without Appends Past the File Session Timeout
+        // Open a Growing Artifact, Then Leave It Without Appends Well Past the File Session Timeout
         let root = credentials::tempdir()?;
         let host = Host::open(root.path(), settings(), operations()).await?;
         admit(&host)?;
@@ -291,13 +296,10 @@ fn an_idle_growing_artifact_renews_its_writer_and_still_closes() -> Proof {
         let mut artifact = growing::open_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
         artifact.append(b"boot\n").await?;
         tokio::time::pause();
-        for _ in 0..6 {
-            tokio::time::advance(growing::renewal_interval()).await;
-            artifact.keep_alive().await?;
-        }
+        tokio::time::advance(session_timeout() * 6).await;
         tokio::time::resume();
 
-        // Renewal Kept the Writer, So It Appends and Closes With Every Byte
+        // Its Writer Lives as Long as It Does, So It Appends and Closes With Every Byte
         artifact.append(b"ready\n").await?;
         let closed = artifact.close().await?;
         assert_eq!(
@@ -324,12 +326,11 @@ fn a_continued_artifact_keeps_every_byte_across_a_close_and_a_lost_writer() -> P
         let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
         artifact.append(b"kept\n").await?;
 
-        // Storage Gives Up on the Idle Writer; Continuing Closes It With Its Durable Bytes and Carries Them Forward
-        tokio::time::pause();
-        tokio::time::advance(growing::renewal_interval() * 4).await;
-        tokio::time::resume();
-        assert!(growing::writer_lost(&artifact.append(b"lost\n").await.err().ok_or("Refuse the Abandoned Writer")?));
+        // Its Writer Goes Away and Storage Gives Up on It; Continuing Closes It With Its Durable Bytes and Carries Them Forward
         drop(artifact);
+        tokio::time::pause();
+        tokio::time::advance(session_timeout() * 2).await;
+        tokio::time::resume();
         let mut artifact = growing::continue_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
         artifact.append(b"more\n").await?;
         let closed = artifact.close().await?;
@@ -344,19 +345,17 @@ fn a_continued_artifact_keeps_every_byte_across_a_close_and_a_lost_writer() -> P
 #[test]
 fn settling_closes_an_artifact_storage_abandoned() -> Proof {
     credentials::run_paused(Box::pin(async {
-        // Let Storage Abandon an Idle Growing Artifact's Upload
+        // Let Storage Abandon a Growing Artifact Whose Writer Went Away
         let root = credentials::tempdir()?;
         let host = Host::open(root.path(), settings(), operations()).await?;
         admit(&host)?;
         let context = host.assembly.as_ref().unwrap().context.clone();
         let mut artifact = growing::open_artifact(&context, scope("execution"), "capture/console.log", "text/plain").await?;
         artifact.append(b"kept\n").await?;
-        tokio::time::pause();
-        tokio::time::advance(growing::renewal_interval() * 4).await;
-        tokio::time::resume();
-        let refused = artifact.append(b"lost\n").await.err().ok_or("Refuse the Abandoned Writer")?;
-        assert!(growing::writer_lost(&refused), "{refused}");
         drop(artifact);
+        tokio::time::pause();
+        tokio::time::advance(session_timeout() * 2).await;
+        tokio::time::resume();
 
         // The Listing Still Shows the Bytes Storage Retained
         assert_eq!(listed(&host, "execution").await?[0].size_bytes, 5);

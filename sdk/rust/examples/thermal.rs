@@ -27,7 +27,7 @@ use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Setting, SettingKind};
 use dokime::{Severity, value};
 
 /* === Constants === */
@@ -235,16 +235,17 @@ fn main() -> Result<()> {
         streams: channels.chain([TemplateStream::window_observer::<Burst>()]).collect(),
         ..Template::of::<LoadTestTemplate>()
     };
-    let load_interval = SettingDeclaration {
-        minimum: None,
-        maximum: None,
+    let load_interval = Setting {
         name: "load_interval".into(),
         title: "Load Interval".into(),
         description: String::new(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 0, nanos: 1_000_000 })),
-        }),
-        ..Default::default()
+        kind: SettingKind::Duration {
+            default: Duration::from_millis(1),
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "thermal.thermal".into(),
@@ -296,8 +297,12 @@ fn counter(window: &Window) -> Result<CounterColumns> {
 }
 
 async fn within_limit(ctx: &Context) -> Result<bool> {
-    let stats =
-        ctx.statistics("temperature", "celsius", "hold").await?.ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
+    let stats = ctx
+        .statistics("temperature", "celsius")
+        .step(hold)
+        .read()
+        .await?
+        .ok_or_else(|| Error::Invalid("Read Statistics: Missing Payload".into()))?;
     let closed = ctx.records(&Record::<Door>::new("door", "Door Check")).step(hold).last_or_none().await?.is_some_and(|door| door.closed);
     Ok(stats.count > 0
         && matches!(stats.max.as_ref().and_then(|value| value.kind.as_ref()), Some(value::Kind::Number(value)) if *value <= ctx.get::<Bench>()?.limit)

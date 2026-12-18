@@ -14,7 +14,6 @@ import "dokime/model/v1/metadata.proto";
 import "google/protobuf/timestamp.proto";
 import "harmos/model/v1/callers.proto";
 import "harmos/model/v1/failure.proto";
-import "harmos/model/v1/file.proto";
 import "harmos/model/v1/page.proto";
 import "harmos/model/v1/position.proto";
 import "harmos/model/v1/receipt.proto";
@@ -51,7 +50,7 @@ service Cycles {
   rpc Create(.dokime.host.v1.CyclesCreateRequest) returns (.dokime.host.v1.CyclesCreateResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
-  // Admit cycle sealing and return once; observe completion through Cycles.Watch.
+  // Seal the cycle: unstarted executions seal as Not Run and the cycle takes no new work.
   rpc Seal(.dokime.host.v1.CyclesSealRequest) returns (.dokime.host.v1.CyclesSealResponse) {
     option (harmos.model.v1.callers) = CLIENTS;
   }
@@ -148,7 +147,6 @@ message CyclesSealRequest {
 message CyclesSealResponse {
   bytes seal = 1;
   .harmos.model.v1.Receipt receipt = 2;
-  // State at admission; Cycles.Watch carries Sealing, Sealed and Seal Failed with its cause.
   .dokime.host.v1.CycleSummary cycle = 3;
 }
 
@@ -172,7 +170,7 @@ message CycleOrder {
 // CycleSelection value owned by this resource.
 message CycleSelection {
   repeated string cycle_ids = 1;
-  repeated .dokime.host.v1.CyclePhase phases = 2;
+  optional bool sealed = 2;
   .dokime.model.v1.Window created_at = 3;
   optional .dokime.host.v1.ArchiveScope archive = 4;
   repeated .dokime.host.v1.CycleStatus statuses = 5;
@@ -197,7 +195,6 @@ message CycleWritable {
 message CycleSummary {
   string cycle_id = 1;
   .dokime.model.v1.Metadata metadata = 2;
-  .dokime.host.v1.CyclePhase phase = 3;
   .dokime.host.v1.CycleStatus status = 4;
   uint64 case_count = 5;
   uint64 execution_count = 6;
@@ -211,11 +208,7 @@ message CycleSummary {
   bool sealed = 14;
   uint64 running_count = 15;
   uint64 queued_count = 16;
-  optional string seal_failure = 17;
   optional string rerun_of = 18;
-  // Immutable native files published together with the cycle's sealed state.
-  .harmos.model.v1.FileReference report_file = 19;
-  .harmos.model.v1.FileReference evidence_file = 20;
 }
 
 // ResultSummary value owned by this resource.
@@ -245,15 +238,6 @@ enum ArchiveScope {
   ARCHIVE_SCOPE_UNARCHIVED = 1;
   ARCHIVE_SCOPE_ARCHIVED = 2;
   ARCHIVE_SCOPE_ALL = 3;
-}
-
-// CyclePhase choices.
-enum CyclePhase {
-  CYCLE_PHASE_UNSPECIFIED = 0;
-  CYCLE_PHASE_ACTIVE = 1;
-  CYCLE_PHASE_SEALING = 2;
-  CYCLE_PHASE_SEALED = 3;
-  CYCLE_PHASE_SEAL_FAILED = 4;
 }
 
 // CycleStatus choices.

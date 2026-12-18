@@ -18,7 +18,7 @@
 
 <script lang="ts">
   import { Dialog } from "bits-ui";
-  import { Download } from "lucide-svelte";
+  import { Download } from "@lucide/svelte";
   import { type ArtifactTreeFile, formatArtifactSize } from "../lib/artifact-tree";
   import { failureOf, type NotificationFailure } from "../lib/notification-details";
   import ArtifactTreeView, { type ArtifactTreeProps } from "./ArtifactTreeView.svelte";

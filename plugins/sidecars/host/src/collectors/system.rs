@@ -139,8 +139,8 @@ impl Collector {
 
     /// Collect One System Row; a Failed Probe Becomes a Row Naming the Failure.
     pub async fn collect(&self, ctx: &Context) -> Result<System> {
-        let timeout = ctx.duration_setting(settings::SYSTEM_PROBE_TIMEOUT).await?;
-        let deep_refresh_interval = ctx.duration_setting(settings::SYSTEM_DEEP_REFRESH_INTERVAL).await?;
+        let timeout = ctx.setting::<Duration>(settings::SYSTEM_PROBE_TIMEOUT).await?;
+        let deep_refresh_interval = ctx.setting::<Duration>(settings::SYSTEM_DEEP_REFRESH_INTERVAL).await?;
         let known = self.git.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let git = match known {
             Some(git) => git,

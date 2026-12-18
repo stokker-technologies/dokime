@@ -58,7 +58,7 @@ pub(crate) struct Settings {
     pub remote: Option<PathBuf>,
 
     #[serde(skip)]
-    pub pairing: Option<pairing::File>,
+    pub pairing: Option<dokime::Pairing>,
     pub storage: Option<PathBuf>,
     pub telemetry_rows: NonZeroUsize,
     pub telemetry_interval_ms: u64,
@@ -221,8 +221,10 @@ impl Settings {
     }
     pub fn context(&self) -> Result<CallOptions> {
         let mut context = CallOptions::default();
-        if let Some(pairing) = &self.pairing {
-            context.metadata.insert("authorization", pairing.authorization()?);
+        if let Some(pairing) = &self.pairing
+            && let Some(authorization) = pairing.authorization().map_err(|error| Error::Invalid(error.to_string()))?
+        {
+            context.metadata.insert("authorization", authorization);
         }
         Ok(context)
     }
@@ -239,7 +241,7 @@ impl Settings {
     }
     pub async fn channel(&self, endpoint: Option<String>) -> Result<Channel> {
         if let Some(pairing) = &self.pairing {
-            return pairing.channel(self).await;
+            return pairing::channel(pairing, self).await;
         }
         let endpoint = endpoint
             .ok_or_else(|| Error::Invalid("Supply --remote FILE, Set DOKIME_REMOTE, or Supply --endpoint http://HOST:PORT".into()))?;

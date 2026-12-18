@@ -2,7 +2,7 @@
 <script lang="ts">
   /* === External Imports === */
 
-  import { House, RotateCcw, RotateCw } from "lucide-svelte";
+  import { House, RotateCcw, RotateCw } from "@lucide/svelte";
 
   /* === Local Imports === */
 
