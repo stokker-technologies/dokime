@@ -137,8 +137,6 @@ pub struct Store {
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
-    /// Every Change, Saved Samples Included.
-    pub(crate) changed: Sender<u64>,
     /// Evidence and Lifecycle Changes; Samples Never Signal It.
     pub(crate) evidence: Sender<u64>,
     pub(crate) tally: Sender<Tally>,
@@ -374,7 +372,6 @@ impl Store {
             live: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
             frozen: Arc::default(),
-            changed: watch::channel(0).0,
             evidence: watch::channel(0).0,
             tally: watch::channel(tally).0,
             gate,
@@ -441,7 +438,6 @@ impl Store {
             live: self.live.clone(),
             verified: self.verified.clone(),
             frozen: self.frozen.clone(),
-            changed: self.changed.clone(),
             evidence: self.evidence.clone(),
             tally: self.tally.clone(),
             gate: self.gate.clone(),
@@ -522,13 +518,13 @@ impl Store {
     pub fn subscribe_evidence(&self) -> Receiver<u64> {
         self.evidence.subscribe()
     }
-    /// The Running Evidence and Saved Sample Counts; Each Change Signals Its Receivers.
+    /// The Running Evidence and Saved Sample Counts; Every Change, Saved Samples and Lifecycle Included, Signals Its Receivers.
     pub fn tally(&self) -> Receiver<Tally> {
         self.tally.subscribe()
     }
     pub(crate) fn evidence_changed(&self) {
         self.evidence.send_modify(|revision| *revision += 1);
-        self.changed.send_modify(|revision| *revision += 1);
+        self.tally.send_modify(|_| ());
     }
 
     pub fn require_run_open(&self, execution: &str) -> Result<()> {

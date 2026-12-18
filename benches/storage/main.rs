@@ -492,7 +492,7 @@ fn main() {
             fixture.store.create(&execution).unwrap();
             let streams = catalog.streams.iter().map(|stream| stream.id.clone()).collect::<Vec<_>>();
             fixture.store.open_streams("live", &streams).unwrap();
-            let mut changes = fixture.store.subscribe();
+            let mut changes = fixture.store.tally();
             let mut elapsed = Duration::ZERO;
             let mut notifications = 0;
             for frame in 0..iterations {
