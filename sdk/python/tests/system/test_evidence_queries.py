@@ -28,7 +28,7 @@ from harmos._generated.proto.model.v1.setting_pb2 import SettingValues
 # Local Imports
 from dokime_sdk import Client, Plugin, ResultStatus, Suite, operations
 from dokime_sdk.operations import OperationError, Setting, Settings
-from dokime_sdk.templates import Context, Observer, TestTemplate, criterion, record, step
+from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criterion, step
 
 # Type Checking Imports
 
@@ -37,7 +37,7 @@ from dokime_sdk.templates import Context, Observer, TestTemplate, criterion, rec
 # === Constants === #
 
 REPOSITORY = Path(__file__).resolve().parents[4]
-FLAG = record(bool, label="Captured Flag", identifier="flag")
+FLAG = Record(bool, label="Captured Flag", identifier="flag")
 
 # === Types === #
 
@@ -131,7 +131,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
             sample_count: int = Setting.integer("Sample Count", default=0, min=0, max=10, description="Samples per Capture")
 
         written = asyncio.Event()
-        flag = record(bool, identifier="flag")
+        flag = Record(bool, identifier="flag")
 
         class ObserverTestTemplateReading(Observer[float]):
             identifier = "reading"
@@ -234,7 +234,7 @@ class EvidenceQueryStory(unittest.IsolatedAsyncioTestCase):
                     self.level += 1.0
                 return self.level
 
-        event = record(int, label="Event", identifier="event")
+        event = Record(int, label="Event", identifier="event")
 
         class FollowTestTemplate(TestTemplate):
             streams = (FollowLevel,)

@@ -34,13 +34,13 @@ from dokime_sdk.templates import (
     Observer,
     Parameter,
     Parameters,
+    Record,
     Section,
     Stream,
     TestTemplate,
     criterion,
     materialize,
     prompt,
-    record,
     step,
 )
 
@@ -50,7 +50,7 @@ from dokime_sdk.templates import (
 
 # === Constants === #
 
-CONFIRMATION = record(bool, label="Confirmation", identifier="confirmation")
+CONFIRMATION = Record(bool, label="Confirmation", identifier="confirmation")
 
 # === Types === #
 
@@ -116,7 +116,7 @@ class AuthoringStory(unittest.TestCase):
             x=sampled, filters=[templates.Filter(sampled.detail("event"), templates.FilterOperator.EQ, "disconnected")]
         )
         document = Document("Tracking", sections=[Section("Events", cards=[plot])])
-        reading = record(str, identifier="reading")
+        reading = Record(str, identifier="reading")
 
         class ReadingsTestTemplate(TestTemplate):
             documents = (document,)
@@ -151,7 +151,7 @@ class AuthoringStory(unittest.TestCase):
             async def sample(self, ctx: dokime_sdk.operations.Context) -> int:
                 return 1
 
-        reading = record(int, identifier="example.reading")
+        reading = Record(int, identifier="example.reading")
 
         class TrackingTestTemplate(TestTemplate):
             streams = (TrackingTestTemplateStatus,)
@@ -285,7 +285,7 @@ class AuthoringStory(unittest.TestCase):
         self.assertRaises(ValueError, other.resolve, "other.confirmation")
 
     def test_acronyms_suffixes_and_local_overrides(self) -> None:
-        reading = record(int, identifier="rms")
+        reading = Record(int, identifier="rms")
 
         class ReadHTTPVoltageTestTemplate(TestTemplate):
             label = "Explicit Label"
@@ -329,7 +329,7 @@ class AuthoringStory(unittest.TestCase):
 
         for member, slot in (
             (Parameter.flag("Bare"), "Parameters Class"),
-            (record(int, identifier="bare"), "records"),
+            (Record(int, identifier="bare"), "records"),
             (Stream("peer.bare"), "streams"),
             (Reading, "streams"),
         ):

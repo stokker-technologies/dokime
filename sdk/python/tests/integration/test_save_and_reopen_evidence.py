@@ -23,7 +23,7 @@ from zipfile import ZipFile
 # Local Imports
 from dokime_sdk import Evidence, Plugin, ResultStatus, Suite, operations
 from dokime_sdk.operations import Model
-from dokime_sdk.templates import Context, Observer, TestTemplate, criterion, record, step
+from dokime_sdk.templates import Context, Observer, Record, TestTemplate, criterion, step
 
 # Type Checking Imports
 
@@ -42,8 +42,8 @@ class Reading(Model):
     note: str | None = None
 
 
-READING = record(Reading, identifier="example.reading")
-FLAG = record(bool, identifier="example.flag")
+READING = Record(Reading, identifier="example.reading")
+FLAG = Record(bool, identifier="example.flag")
 
 
 class Level(Observer[float]):

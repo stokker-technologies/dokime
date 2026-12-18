@@ -135,9 +135,9 @@ A Python plugin looks like this:
 import asyncio
 
 from dokime_sdk import Plugin, Suite
-from dokime_sdk.templates import Context, TestTemplate, criterion, record, step
+from dokime_sdk.templates import Context, Record, TestTemplate, criterion, step
 
-CONFIRMATION = record(bool, identifier="confirmation", label="Confirmation")
+CONFIRMATION = Record(bool, identifier="confirmation", label="Confirmation")
 
 
 class ConfirmationTestTemplate(TestTemplate):

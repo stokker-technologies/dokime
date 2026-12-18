@@ -16,11 +16,11 @@ from dokime_sdk import Plugin, Suite
 from dokime_sdk._generated.proto.host.v1.evidence.records_pb2 import RecordsAppendResponse
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import Context
-from dokime_sdk.templates import Document, Section, TestTemplate, TimeSeries, record
+from dokime_sdk.templates import Document, Record, Section, TestTemplate, TimeSeries
 
 # === Classes === #
 
-EVENT = record(int, identifier="event", label="Event")
+EVENT = Record(int, identifier="event", label="Event")
 
 
 class CaptureTestTemplate(TestTemplate):
@@ -46,8 +46,8 @@ class EventPlugin(Plugin):
 
 class PluginRecordTests(IsolatedAsyncioTestCase):
     def test_documents_bind_plugin_records_without_template_record_declarations(self) -> None:
-        began = record(str, identifier="began")
-        ended = record(str, identifier="ended")
+        began = Record(str, identifier="began")
+        ended = Record(str, identifier="ended")
         elapsed = ended.time_since(began)
 
         class DurationTemplate(TestTemplate):
@@ -70,6 +70,7 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
         self.assertEqual(elapsed.message.transform.input.record.identifier, "ended")
 
     def test_records_are_declared_once_at_plugin_scope(self) -> None:
+        self.assertRaises(TypeError, Record, object, identifier="event")
         owner = EventPlugin()
         section = next(item for item in owner.declarations().sections if item.type == RecordContracts.DESCRIPTOR.full_name)
         records = RecordContracts.FromString(section.payload).records

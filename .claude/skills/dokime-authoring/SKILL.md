@@ -181,9 +181,9 @@ explicitly in cleanup. Keep unique evidence definitions with the owning template
 share only definitions used by several templates.
 
 ```python
-from dokime_sdk.templates import Context, Parameter, Parameters, TestTemplate, record, step
+from dokime_sdk.templates import Context, Parameter, Parameters, Record, TestTemplate, step
 
-FAULT = record(int, identifier="fault", label="Fault")
+FAULT = Record(int, identifier="fault", label="Fault")
 
 
 class LoadParameters(Parameters):

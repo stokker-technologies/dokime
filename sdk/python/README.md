@@ -34,7 +34,7 @@ The starter holds a confirmation suite, an echo operation and a client flow. See
 ```python
 from dokime_sdk import Plugin, ResultStatus, Suite, connect
 from dokime_sdk.operations import Context, Visibility, operation
-from dokime_sdk.templates import TestTemplate, criterion, record, step
+from dokime_sdk.templates import Record, TestTemplate, criterion, step
 ```
 
 The operation and template modules each own a distinct `Context`. Import a
@@ -60,7 +60,7 @@ receives the same instance. Plugin start refuses a `Parameter`, `Record`, `Strea
 observer class declared directly on the template body.
 
 ```python
-READING = record(int, identifier="reading")
+READING = Record(int, identifier="reading")
 
 
 class ConnectionParameters(Parameters):
@@ -87,8 +87,8 @@ readings = Section(
 )
 ```
 
-Import these authoring values from `dokime_sdk.templates`. Document record fields
-require an explicit record identifier; the plugin qualifies record references and markers. Observer and window payloads preserve proto3 optional field presence, including explicit zero values.
+Import these authoring values from `dokime_sdk.templates`. The plugin qualifies
+record references and markers. Observer and window payloads preserve proto3 optional field presence, including explicit zero values.
 Observers are plugin-owned classes. The library starts a fresh instance when sampling demand
 begins and calls its optional `close()` when the last sampling scope stops. Templates select
 classes in `streams`; optional observer `plots` are placed explicitly in template documents.
@@ -163,7 +163,7 @@ class ExamplePlugin(Plugin):
 ```
 
 Structured `OperationError` values retain their classification and recovery action.
-Declare every record once on the plugin with `records = (EVENT,)`, where `EVENT = record(int, identifier="event")`.
+Declare every record once on the plugin with `records = (EVENT,)`, where `EVENT = Record(int, identifier="event")`.
 Observers write it with `await ctx.record(EVENT, value)`; a template writes it only after listing it in its own `records`.
 A template's `await ctx.note(text)` writes on its own execution, authored by the plugin's identifier.
 An observer write reaches every execution capturing that call and no other execution.
