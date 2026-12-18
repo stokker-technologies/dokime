@@ -263,6 +263,34 @@ fn bundles_added_to_or_removed_from_the_plugins_folder_install_and_uninstall() -
 }
 
 #[test]
+fn plugins_saved_under_hashed_entry_names_return_under_their_identity() -> Result<(), Box<dyn Error>> {
+    support::run(Box::pin(async {
+        tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
+            // Earlier Releases Named Entries by a Hash of the Identity; the Saved Choice Follows the Bundle.
+            let root = support::tempdir()?;
+            let installation = tempfile::tempdir()?;
+            open(root.path(), installation.path()).await?.0.close().await?;
+            let folder = root.path().join(dokime_runtime::layout::PLUGINS);
+            fs::create_dir_all(&folder)?;
+            fs::write(folder.join("example_pack.dokime"), shipped_bundle(&support::thermal_fixture()?, "example_pack", "1.0.0")?)?;
+            let hashed = Sha256::digest(b"example_pack")[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            let settings = root.path().join(dokime_runtime::layout::SETTINGS);
+            let earlier = fs::read_to_string(&settings).unwrap_or_default();
+            fs::write(&settings, format!("{earlier}\n[plugins.plugin_{hashed}]\nbundle = \"example_pack.dokime\"\nenabled = false\n"))?;
+            let (server, client) = open(root.path(), installation.path()).await?;
+            let entries = inventory(&client).await?;
+            assert_eq!(entries.keys().collect::<Vec<_>>(), ["example_pack"]);
+            assert!(!entries["example_pack"].value.as_ref().unwrap().enabled);
+            let kept = fs::read_to_string(&settings)?;
+            assert!(kept.contains("[plugins.example_pack]") && !kept.contains(&hashed), "{kept}");
+            server.close().await?;
+            Ok::<(), Box<dyn Error>>(())
+        })
+        .await?
+    }))
+}
+
+#[test]
 fn corrupt_bundles_report_health_and_keep_valid_bundles() -> Result<(), Box<dyn Error>> {
     support::run(Box::pin(async {
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {

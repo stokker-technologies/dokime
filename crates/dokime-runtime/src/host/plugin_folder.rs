@@ -173,8 +173,8 @@ impl Host {
     async fn scan_plugin_folders(&self, folders: &mut Folders, starting: bool) -> Result<Vec<(String, PathBuf)>> {
         let context = self.plugin_context("Scan the Plugins Folder")?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
-        let saved = self.saved_plugins()?;
-        let wanted = self.wanted_plugins(folders, &saved);
+        let mut saved = self.saved_plugins()?;
+        let wanted = self.wanted_plugins(folders, &mut saved)?;
         let entries: BTreeMap<String, PluginEntry> = context
             .operations
             .call_protobuf::<List>(PluginsListRequest { at: None })
@@ -264,9 +264,12 @@ impl Host {
     }
 
     /// Every Bundle the Installation and Plugins Folders Hold, by Entry Name; the Plugins Folder Wins a Shared Name.
-    fn wanted_plugins(&self, folders: &mut Folders, saved: &BTreeMap<String, Saved>) -> BTreeMap<String, Wanted> {
-        let claimed: HashMap<&str, &str> =
-            saved.iter().filter_map(|(name, entry)| Some((entry.bundle.as_deref()?, name.as_str()))).collect();
+    ///
+    /// Choices Saved Under an Earlier Name for the Same Bundle Move to the Name Its Identity Runs As.
+    fn wanted_plugins(&self, folders: &mut Folders, saved: &mut BTreeMap<String, Saved>) -> Result<BTreeMap<String, Wanted>> {
+        let claimed: HashMap<String, String> =
+            saved.iter().filter_map(|(name, entry)| Some((entry.bundle.clone()?, name.clone()))).collect();
+        let mut renamed = false;
         let mut sources = Vec::new();
         match self.installation_directory() {
             Ok(directory) => sources.push((directory.join(installation::PLUGINS), INSTALLATION_ORIGIN)),
@@ -284,10 +287,16 @@ impl Host {
                 seen.insert(path.clone());
                 let Some((identity, digest)) = self.read_bundle(folders, &path) else { continue };
                 let file = path.file_name().and_then(|file| file.to_str()).unwrap_or_default();
-                let name = match claimed.get(file) {
-                    Some(name) if origin.is_empty() => (*name).to_owned(),
-                    _ => bundle::entry_name(&identity),
-                };
+                let name = bundle::entry_name(&identity);
+                let claim = claimed.get(file).filter(|_| origin.is_empty()).cloned();
+                for earlier in claim.into_iter().chain([hashed_entry_name(&identity)]) {
+                    if earlier != name
+                        && let Some(entry) = saved.remove(&earlier)
+                    {
+                        saved.entry(name.clone()).or_insert(entry);
+                        renamed = true;
+                    }
+                }
                 if named.insert(name.clone(), path.clone()).is_some() {
                     self.report_plugin_admission_failure(&path, format!("Another Bundle Here Also Installs {identity}; Keep One"));
                     continue;
@@ -296,7 +305,10 @@ impl Host {
             }
         }
         folders.files.retain(|path, _| seen.contains(path));
-        wanted
+        if renamed {
+            self.store.host_settings().save(SAVED, saved)?;
+        }
+        Ok(wanted)
     }
 
     /// The Bundle's Identity and Digest, Read Again Only When the File Changed.
@@ -500,6 +512,12 @@ pub(super) fn clear_unpacked(root: &Path) -> Result<()> {
 }
 
 /* === Private Functions === */
+
+/// The Entry Name Earlier Releases Gave a Bundle Identity: `plugin_` and the Hex of Its SHA-256's First 16 Bytes.
+fn hashed_entry_name(identity: &str) -> String {
+    let digest = Sha256::digest(identity.as_bytes());
+    format!("plugin_{}", digest[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+}
 
 /// The Bundle Files in One Folder, in Name Order; Hidden and Staged Files Are Skipped.
 fn bundles(directory: &Path) -> io::Result<Vec<PathBuf>> {

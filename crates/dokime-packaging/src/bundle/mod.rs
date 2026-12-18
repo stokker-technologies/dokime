@@ -294,13 +294,17 @@ pub fn inspect(path: &Path) -> Result<Value> {
 
 /// The Plugin Entry Name a Bundle Identity Runs As, So a Plugin Always Returns Under the Same Owner Name.
 ///
-/// Identities may hold characters an operation owner cannot, so the name is `plugin_` and the hex of the first
-/// 16 bytes of the identity's SHA-256.
+/// The entry name is the owner of every operation, stream and record the plugin publishes, so it is the identity
+/// itself, lowercased and with each character an owner segment cannot hold replaced by `_`.
 pub fn entry_name(identity: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let digest = Sha256::digest(identity.as_bytes());
-    let hex = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-    format!("plugin_{hex}")
+    let name = identity
+        .chars()
+        .map(|character| match character.to_ascii_lowercase() {
+            lower @ ('a'..='z' | '0'..='9' | '_') => lower,
+            _ => '_',
+        })
+        .collect::<String>();
+    if name.starts_with(|character: char| character.is_ascii_lowercase()) { name } else { format!("plugin_{name}") }
 }
 
 /// Read and Verify a Bundle Against the Current Product Compatibility Policy.
@@ -466,6 +470,19 @@ mod tests {
         file.flush()?;
         drop(file);
         Ok(fixture)
+    }
+
+    #[test]
+    fn entry_names_are_the_plugin_identity_as_an_owner_segment() {
+        for (identity, name) in [
+            ("hcl", "hcl"),
+            ("starter_project", "starter_project"),
+            ("com.example.testhub", "com_example_testhub"),
+            ("Class-Identifier", "class_identifier"),
+            ("2fa", "plugin_2fa"),
+        ] {
+            assert_eq!(super::entry_name(identity), name, "identity {identity:?}");
+        }
     }
 
     #[test]

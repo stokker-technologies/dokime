@@ -1,10 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { createQuery } from "@tanstack/svelte-query";
   import type { ConnectedSession } from "../app/native-session/session";
   import { createRecordsQuery } from "../features/cycle/live-document.svelte";
-  import { pluginsListQueryOptions } from "../features/settings/plugins/plugin-queries";
-  import { admittedPluginRecords } from "../lib/api/native-plugins";
   import { failureOf } from "../lib/notification-details";
   import { storeState } from "../stores/store-state";
   import { uiStore } from "../stores/ui-store";
@@ -24,12 +21,6 @@
     () => session,
     () => ({ enabled: opened && scope !== null, scope }),
   );
-  // Records Name Their Plugin by Its Installation Id; Show the Plugin's Own Name Instead.
-  const plugins = createQuery(
-    () => ({ ...pluginsListQueryOptions(session), select: admittedPluginRecords }),
-    () => session.queryClient,
-  );
-  const names = $derived(new Map((plugins.data ?? []).map((plugin) => [plugin.plugin_id, plugin.label])));
   const readBuffers = storeState(consoleRecordsStore, (state) => state.buffers);
   const readFilter = storeState(consoleRecordsStore, (state) => state.filter);
   const { setConsoleState } = uiStore.getState();
@@ -65,9 +56,6 @@
     dropped: trace?.dropped ?? 0n,
     error: trace?.error ?? null,
     failure: trace ? trace.failure : records.error ? failureOf(records.error, "Records Unavailable") : undefined,
-    records: recordsAfter(held, cleared[clearKey]).map((record) => {
-      const name = names.get(record.source);
-      return name ? { ...record, source: name } : record;
-    }),
+    records: recordsAfter(held, cleared[clearKey]),
   }}
 />
