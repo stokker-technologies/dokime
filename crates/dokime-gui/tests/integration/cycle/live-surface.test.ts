@@ -25,6 +25,7 @@ import { onTestFinished, test, vi } from "vitest";
 
 // Local Imports
 import type { ConnectedSession } from "@/app/native-session/session";
+import ExecutionSections from "@/features/cycle/ExecutionSections.svelte";
 import { createPlotWindow } from "@/features/cycle/plot-window-state";
 import type { NativePlotStreamMessage } from "@/lib/api/native-plots";
 import { documentCard, documentView } from "@/lib/document-presentation";
@@ -35,14 +36,28 @@ import LiveSurfaceProbe from "./LiveSurfaceProbe.svelte";
 
 /* === Constants === */
 
-const backend = vi.hoisted(() => ({ fetch: vi.fn(), watch: vi.fn() }));
+const backend = vi.hoisted(() => ({ fetch: vi.fn(), watch: vi.fn(), notes: vi.fn(async () => [] as unknown[]), detail: vi.fn() }));
 vi.mock("@/lib/api/native-document-session", () => ({ fetchNativeDocument: (...args: unknown[]) => backend.fetch(...args) }));
 vi.mock("@/lib/api/native-documents", () => ({
   mapNativeDocument: (capture: { view: DocumentViewPayload }) => capture.view,
   mapNativeDocumentCard: () => undefined,
   nativeDocumentCardKey: (_capture: unknown, id: string) => id,
 }));
-vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: async () => [], fetchNativeHealth: async () => [] }));
+vi.mock("@/lib/api/native-annotations", () => ({ fetchNativeNotes: () => backend.notes(), fetchNativeHealth: async () => [] }));
+vi.mock("@/lib/api/native-execution", async (original) => ({
+  ...(await original<typeof import("@/lib/api/native-execution")>()),
+  fetchNativeTestExecutionDetail: () => backend.detail(),
+}));
+vi.mock("@/lib/api/native-prompts", () => ({ fetchNativeAnsweredPrompts: async () => [] }));
+vi.mock("@/lib/api/native-evidence", async (original) => ({
+  ...(await original<typeof import("@/lib/api/native-evidence")>()),
+  fetchNativeRecordTail: async () => ({ records: [], cursor: null, total: 0 }),
+  openNativeRecordStream: async () => ({ cancel: async () => {}, async *[Symbol.asyncIterator]() {} }),
+}));
+vi.mock("@/components/suite-picker/server-state", () => ({
+  testSuitesQueryOptions: () => ({ queryKey: ["suites"], queryFn: async () => [] }),
+}));
+vi.mock("@/app/live/execution-progress", () => ({ observeExecutionProgress: () => () => {} }));
 vi.mock("@/lib/api/native-content", () => ({ fetchNativeExecutionArtifacts: async () => [] }));
 vi.mock("@/lib/api/native-observation", () => ({ fetchNativeTraceability: async () => null }));
 vi.mock("@/lib/api/native-plots", async (original) => ({
@@ -405,4 +420,44 @@ test("A Plot Scrolling In for the First Time Joins Its Group's Running Watch", a
   assert.equal(watches.length, 1, "a first scroll-in reopens no watch");
   assert.equal(watches[0].stream.cancel.mock.calls.length, 0);
   assert.match(shown("beta") ?? "", /2 Points/, "the plot draws the frame its group already served");
+});
+
+// The Summary Row Has No Times, So The Page Reads Them From The Execution's Detail Like The Report Does.
+test("A Finished Execution Shows Its Duration and Counts Note Times From Its Own Start", async () => {
+  const { session } = connect();
+  serve([documentCard({ identifier: "notes", label: "Notes" }, "notes", {})]);
+  const summary = { test_execution_id: "execution", status: "passed", started_at: null, finished_at: null, parameters: null, steps: [] };
+  backend.detail.mockResolvedValue({ ...summary, started_at: "2026-11-01T01:00:00Z", finished_at: "2026-11-01T01:02:00Z" });
+  backend.notes.mockResolvedValueOnce([
+    {
+      note_id: "note",
+      author: "Operator",
+      text: "Checked",
+      timestamp: "2026-11-01T01:00:30Z",
+      scope: { cycleId: "cycle", executionId: "execution" },
+    },
+  ]);
+  const { container, unmount } = render(ExecutionSections, {
+    props: {
+      context: { session, plotPalette: ["#123456"], reportDefaults: BUILT_IN_REPORT_DEFAULTS },
+      // No Command Runs Here; Each Reads as Idle.
+      commands: new Proxy({}, { get: () => ({ isPending: false }) }),
+      cycleId: "cycle",
+      focus: { focused: false },
+      plan: { templates: [], test_cycle: { title: "Cycle", phase: "active", started_at: "2026-11-01T00:00:00Z" } },
+      row: { key: "execution", case: { caseId: "case", templateId: "template" }, execution: summary, ordinal: 1, newest: true },
+      snapshot: null,
+      titlePrefix: "",
+      label: "Measurement",
+      onRename: null,
+      menu: {},
+      prompts: [],
+      onSelectExecution: () => {},
+      observedExecutionId: null,
+      progress: null,
+    },
+  } as never);
+  onTestFinished(unmount);
+  await vi.waitFor(() => assert.match(container.textContent ?? "", /T\+30 s/));
+  assert.match(container.querySelector('[aria-label="Execution Status"]')?.textContent ?? "", /2 min/);
 });

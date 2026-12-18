@@ -71,6 +71,7 @@
   const pluginAvailable = $derived(
     suites.data?.some((suite) => suite.members.some((template) => template.template_id === row.case.templateId)),
   );
+  // The Summary Carries No Times or Steps, So It Stands In Only Until the Detail Arrives.
   const started = $derived(row.execution && !isUnstartedExecution(row.execution.status) ? row.execution : null);
   const startedId = $derived(started?.test_execution_id ?? null);
   const scope = $derived(startedId ? { cycleId, executionId: startedId } : { cycleId, caseId: row.case.caseId });
@@ -96,7 +97,7 @@
       return { case: row.case.testCase?.parameters, execution: execution?.parameters };
     },
     get noteElapsedStart() {
-      return started?.started_at ?? plan.test_cycle.started_at;
+      return execution?.started_at ?? plan.test_cycle.started_at;
     },
     plotWindow,
     get traceabilityExportName() {
@@ -174,7 +175,7 @@
   {titlePrefix}
   {label}
   {onRename}
-  {started}
+  started={execution}
   {surface}
   {pane}
   {plotWindow}
