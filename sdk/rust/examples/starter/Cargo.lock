@@ -174,8 +174,6 @@ dependencies = [
 [[package]]
 name = "dokime"
 version = "0.1.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ad35357233422d14d05807ab26e9b1e2ba946c89b8e634e028debb1da22fb85"
 dependencies = [
  "dokime-derive",
  "dokime-protocol",
@@ -197,8 +195,6 @@ dependencies = [
 [[package]]
 name = "dokime-derive"
 version = "0.1.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8a1aa196a24596837fe1374ff7f3fd28f876e897985cf781bc01fb26ff9e9f2"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -209,8 +205,6 @@ dependencies = [
 [[package]]
 name = "dokime-protocol"
 version = "0.1.25"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8785bb09087052670fc25eb515fae9a3f6b2bedcf1953e7975cce1d148bc7404"
 dependencies = [
  "harmos-protocol",
  "prost",
