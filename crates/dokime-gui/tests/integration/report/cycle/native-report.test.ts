@@ -215,6 +215,8 @@ test("Execution Reports Keep and Search Records Without a Case Tag", async () =>
   await vi.waitFor(() => assert.match(container.textContent ?? "", /No records match the current filters/));
   await fireEvent.input(search, { target: { value: "captured*" } });
   await vi.waitFor(() => assert.equal(records(), 1));
+  assert.ok(container.querySelector('[aria-label="Record Level"]'), "the timeline filters by level");
+  assert.equal(container.querySelector('[aria-label="Console"]'), null, "the records are listed once");
 });
 
 test("Captured Plot Bindings Preserve Categories and Sample Instants", async () => {

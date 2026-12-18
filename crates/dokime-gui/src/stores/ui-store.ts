@@ -17,7 +17,8 @@ import { createJSONStorage, persist } from "zustand/middleware";
 
 import { isTauriDesktop } from "../lib/surface-environment";
 import type { DensityPreference } from "../lib/theme";
-import type { ConsoleLevel, ConsoleScope } from "../shell/console-view-model";
+import type { RecordLevel } from "../lib/record-display";
+import type { ConsoleScope } from "../shell/console-view-model";
 
 /* === Types === */
 
@@ -29,7 +30,7 @@ export type ConsoleState = {
   follow: boolean;
   /** Drawer height in pixels, dragged by the operator. */
   height: number;
-  level: ConsoleLevel;
+  level: RecordLevel;
   /** Wall-clock ms the drawer was last opened; the badge counts from here. */
   lastOpenedAt: number;
   open: boolean;

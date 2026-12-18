@@ -38,12 +38,21 @@
   import { Select } from "bits-ui";
   import { ChevronDownIcon, Search } from "@lucide/svelte";
   import { onDestroy, tick } from "svelte";
-  import { recordClockLabel, recordLevelLabel, recordLevelVariant, recordToneRowClass } from "../../lib/record-display";
+  import {
+    type RecordLevel,
+    reachesRecordLevel,
+    recordClockLabel,
+    recordLevelLabel,
+    recordLevelOptions,
+    recordLevelVariant,
+    recordToneRowClass,
+  } from "../../lib/record-display";
   import { observeRowWindow, ROW_WINDOW_THRESHOLD, rowWindow, type RowWindowMeasurements } from "../../lib/row-window";
   import { cn } from "../../lib/utils";
   import RecordDetailsDialog from "../RecordDetailsDialog.svelte";
   import { badgeVariants } from "../ui/badge-variants";
   import Button from "../ui/Button.svelte";
+  import SelectField from "../ui/SelectField.svelte";
 
   let { records, total }: RecordTimelineProps = $props();
   const searchText = new Map<string, string[]>();
@@ -51,6 +60,7 @@
   let deferredQuery = $state("");
   let queryFrame: number | undefined;
   let recordType = $state("all");
+  let level = $state<RecordLevel>("trace");
   let selectedRecord = $state.raw<HubRecord | null>(null);
   let selectedTrigger: HTMLButtonElement | undefined;
   let rowsElement: HTMLOListElement | undefined = $state();
@@ -79,7 +89,7 @@
       .join("");
     const matcher = pattern ? new RegExp(pattern, "is") : null;
     return orderedRecords.filter((record) => {
-      if (recordType !== "all" && record.record_type !== recordType) {
+      if ((recordType !== "all" && record.record_type !== recordType) || !reachesRecordLevel(record.level, level)) {
         return false;
       }
       if (!matcher) {
@@ -145,7 +155,7 @@
 </script>
 
 <div class="grid gap-2">
-  <div class="grid items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_--spacing(56)]">
+  <div class="grid items-center gap-x-3 text-sm sm:grid-cols-[minmax(0,1fr)_--spacing(32)_--spacing(56)]">
     <div class="relative">
       <Search aria-hidden="true" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
       <input
@@ -157,6 +167,15 @@
         value={query}
       >
     </div>
+    <SelectField
+      label="Record Level"
+      class="h-[var(--bar-control-height)] w-full"
+      value={level}
+      options={recordLevelOptions}
+      onChange={(next) => {
+        level = next;
+      }}
+    />
     <Select.Root type="single" bind:value={recordType}>
       <Select.Trigger
         aria-label="Record Type"
@@ -223,7 +242,7 @@
     </div>
   {:else}
     <p class="py-6 text-center text-sm text-muted-foreground">
-      {query.trim() || recordType !== "all" ? "No records match the current filters." : "No records yet."}
+      {query.trim() || recordType !== "all" || level !== "trace" ? "No records match the current filters." : "No records yet."}
     </p>
   {/if}
 </div>

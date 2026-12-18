@@ -1,20 +1,16 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
 import type { EvidenceScope } from "@generated/host/model";
 import { recordMessage } from "../lib/dashboard";
-import { recordLevelLabel } from "../lib/record-display";
+import { type RecordLevel, reachesRecordLevel } from "../lib/record-display";
 import type { Wire } from "../lib/rpc/canonical";
 import type { HubRecord } from "../lib/types";
 
-const consoleLevels = ["trace", "debug", "info", "warning", "error"] as const;
-export type ConsoleLevel = (typeof consoleLevels)[number];
 export type ConsoleScope = "instance" | "cycle" | "execution";
-export const consoleLevelOptions = consoleLevels.map((value) => ({ value, label: recordLevelLabel(value) }));
 
-export function visibleConsoleRecords(records: HubRecord[], level: ConsoleLevel, filter: string): HubRecord[] {
-  const threshold = consoleLevels.indexOf(level);
+export function visibleConsoleRecords(records: HubRecord[], level: RecordLevel, filter: string): HubRecord[] {
   const needle = filter.trim().toLowerCase();
   return records.filter((record) => {
-    if (consoleLevels.indexOf(record.level) < threshold) {
+    if (!reachesRecordLevel(record.level, level)) {
       return false;
     }
     return !needle || `${record.source} ${recordMessage(record)}`.toLowerCase().includes(needle);

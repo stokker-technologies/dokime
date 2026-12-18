@@ -20,6 +20,10 @@ import { cn, isRecord, numericValue } from "./utils";
 /** A datetime value on the wire: the one-key tagged map `{"$datetime": "<rfc3339>"}`. */
 type DatetimeValue = { $datetime: string };
 
+/** Record levels from the least to the most severe. */
+const recordLevels = ["trace", "debug", "info", "warning", "error"] as const;
+export type RecordLevel = (typeof recordLevels)[number];
+
 /* === Public Functions === */
 
 export function recordToneShellClass(tone: RecordTone, className?: string): string {
@@ -53,6 +57,13 @@ export function fallbackRecordDisplay(severity: string): RecordDisplay {
  */
 export function recordLevelLabel(level: string): string {
   return level ? level.charAt(0).toUpperCase() + level.slice(1) : "Info";
+}
+
+/** The choices of a level filter, each showing its own level and the more severe ones. */
+export const recordLevelOptions = recordLevels.map((value) => ({ value, label: recordLevelLabel(value) }));
+
+export function reachesRecordLevel(level: string, threshold: RecordLevel): boolean {
+  return recordLevels.indexOf(level as RecordLevel) >= recordLevels.indexOf(threshold);
 }
 
 export function recordLevelVariant(level: string): "outline" | "destructive" | "warning" {

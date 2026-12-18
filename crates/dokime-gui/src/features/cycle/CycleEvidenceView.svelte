@@ -12,7 +12,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
-  import FrozenConsole from "../../shell/FrozenConsole.svelte";
   import { pageContentClass } from "../../shell/page-layout";
   import { BUSY_NOTICE, type evidencePaneState } from "./document-query-model";
   import type { DocumentSurface } from "./document-view-model";
@@ -61,9 +60,6 @@
           <DocumentViewPresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
         {/if}
         <RecordsSection records={surface.view.records} total={surface.view.recordTotal} failure={surface.view.recordsFailure} />
-        {#if !surface.options.live}
-          <FrozenConsole records={surface.view.records} />
-        {/if}
       </div>
     {/if}
   </div>

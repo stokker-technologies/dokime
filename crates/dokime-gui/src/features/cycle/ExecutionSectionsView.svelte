@@ -26,7 +26,6 @@
   import TraceabilityJsonDialog from "../../components/traceability/TraceabilityJsonDialog.svelte";
   import { mediaArtifactKind } from "../../lib/media";
   import type { TestCyclePlan, TestExecution } from "../../lib/types";
-  import FrozenConsole from "../../shell/FrozenConsole.svelte";
   import { pageContentClass } from "../../shell/page-layout";
   import { cycleRowStatus, type CycleExecutionRow } from "./cycle-workspace-model";
   import { BUSY_NOTICE, type evidencePaneState } from "./document-query-model";
@@ -244,10 +243,6 @@
               <DocumentTraceability traceability={view.traceability} />
             {/if}
           </ExecutionSectionCard>
-        {/if}
-
-        {#if !surface.options.live}
-          <FrozenConsole records={view.records} />
         {/if}
       {/if}
     {/if}
