@@ -71,7 +71,7 @@ export function reportOutcome(source: CycleSnapshotSource): { label: string; var
   return { label: "Not Evaluated", variant: "secondary" };
 }
 
-async function reportSource(capture: ReportCapture, urls: Map<string, string>): Promise<CycleSnapshotSource> {
+async function reportSource(capture: ReportCapture, urls: Map<string, Blob>): Promise<CycleSnapshotSource> {
   const metadata = required(capture.report, "Open Report Metadata");
   const cycle = required(capture.cycle?.cycle, "Open Report Cycle");
   const plan = mapNativeCyclePlan(
@@ -206,32 +206,31 @@ function fileKey(file: Wire<FileReference>): string {
   return `${file.length}/${[...file.sha256].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-async function fileUrls(capture: ReportCapture): Promise<Map<string, string>> {
-  const urls = new Map<string, string>();
-  for (const entry of capture.files) {
-    const file = required(entry.file, "Open Report File Reference");
-    const bytes = new Uint8Array(entry.reads.reduce((length, reply) => length + reply.data.length, 0));
-    let offset = 0;
-    for (const reply of entry.reads) {
-      bytes.set(reply.data, offset);
-      offset += reply.data.length;
-    }
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-    if (BigInt(bytes.length) !== file.length || cutKey(digest) !== cutKey(file.sha256))
-      throw new Error("Open Report: Restore Its Digest-Matched File Bytes");
-    let binary = "";
-    for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-    urls.set(fileKey(file), `data:${file.metadata?.mediaType || "application/octet-stream"};base64,${btoa(binary)}`);
-  }
-  return urls;
+/** Every embedded file, its digest checked concurrently, held as a Blob; a link is made only for an artifact that names it. */
+async function fileUrls(capture: ReportCapture): Promise<Map<string, Blob>> {
+  const verified = await Promise.all(
+    capture.files.map(async (entry) => {
+      const file = required(entry.file, "Open Report File Reference");
+      const blob = new Blob(
+        entry.reads.map((reply) => reply.data as Uint8Array<ArrayBuffer>),
+        { type: file.metadata?.mediaType || "application/octet-stream" },
+      );
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+      if (BigInt(blob.size) !== file.length || cutKey(digest) !== cutKey(file.sha256))
+        throw new Error("Open Report: Restore Its Digest-Matched File Bytes");
+      return [fileKey(file), blob] as const;
+    }),
+  );
+  return new Map(verified);
 }
 
 /** An artifact whose bytes never reached the report, such as an abandoned growing artifact, stays listed without a link. */
-function attachFile(artifact: ArtifactRecord, file: Wire<FileReference> | undefined, urls: Map<string, string>): ArtifactRecord {
-  const url = file ? urls.get(fileKey(file)) : undefined;
-  if (!url) return { ...artifact, href: null, downloadHref: null, stream_state: null };
-  const typed = artifact.media_type ? url.replace(/^data:[^;]*;/, `data:${artifact.media_type};`) : url;
-  return { ...artifact, href: typed, downloadHref: typed };
+function attachFile(artifact: ArtifactRecord, file: Wire<FileReference> | undefined, urls: Map<string, Blob>): ArtifactRecord {
+  const blob = file ? urls.get(fileKey(file)) : undefined;
+  if (!blob) return { ...artifact, href: null, downloadHref: null, stream_state: null };
+  // An object URL points at the embedded bytes without copying or re-encoding them; it lives as long as the report page.
+  const url = URL.createObjectURL(artifact.media_type ? blob.slice(0, blob.size, artifact.media_type) : blob);
+  return { ...artifact, href: url, downloadHref: url };
 }
 
 /* === Entry Point === */

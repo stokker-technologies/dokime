@@ -15,14 +15,18 @@ export type ArtifactSource = {
   transfers?: MediaTransfers;
 };
 
-/** Reads the bytes a report carries as `data:` links. */
+/** Whether a link points at bytes embedded in the page rather than at a page of its own. */
+export function isEmbeddedHref(href: string | null | undefined): boolean {
+  return /^(?:data|blob):/u.test(href ?? "");
+}
+
+/** Reads the bytes a report carries behind its embedded links. */
 export const embeddedArtifactSource: ArtifactSource = {
   async read({ href }) {
-    const encoded = /^data:[^,]*;base64,(.*)$/su.exec(href ?? "")?.[1];
-    if (encoded === undefined) {
+    if (!href || !isEmbeddedHref(href)) {
       throw new Error("This file's bytes were not saved with the report.");
     }
-    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    const bytes = new Uint8Array(await (await fetch(href)).arrayBuffer());
     return async (offset, maxBytes) => ({
       offset,
       observedSizeBytes: bytes.length,
