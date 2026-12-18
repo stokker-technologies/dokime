@@ -215,9 +215,9 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                 let entry = installation["entry"]["name"].as_str().ok_or("Install Plugin: Missing Managed Entry")?;
                 let suites: Value = serde_json::from_str(&super::run(&["--endpoint", &endpoint, "catalog", "list", "--json"]).await?)?;
                 let suite = suites["values"][0]["metadata"]["identifier"].as_str().ok_or("List Suites: Missing Suite Identity")?;
+                let template = format!("{suite}.confirmation");
                 // Preview Without Registration, Then Recover the Same Registered Reply
-                let plan =
-                    serde_json::json!({"plan":{"selections":[{"suite_id":suite,"template_id":"example.capture.confirmation"}],"max_cases":1}});
+                let plan = serde_json::json!({"plan":{"selections":[{"suite_id":suite,"template_id":template}],"max_cases":1}});
                 let input = directory.path().join("plan.json");
                 fs::write(&input, serde_json::to_vec(&plan)?)?;
                 let preview: Value = serde_json::from_str(
@@ -249,7 +249,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                     "--suite",
                     suite,
                     "--template",
-                    "example.capture.confirmation",
+                    &template,
                     "--out",
                     cases.to_str().unwrap(),
                 ])
