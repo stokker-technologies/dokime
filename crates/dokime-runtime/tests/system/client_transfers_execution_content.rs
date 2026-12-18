@@ -114,7 +114,7 @@ fn native_archive_preserves_file_bytes_and_history() -> Result<(), Box<dyn Error
                 .unwrap();
             let mut bytes_out = Vec::new();
             while bytes_out.len() < archived.length as usize {
-                let page = client.files.read(archived.clone(), bytes_out.len() as u64, 1024).await?;
+                let page = client.files.read(archived.clone(), bytes_out.len() as u64, CONTENT_CHUNK_BYTES as u64).await?;
                 assert!(!page.data.is_empty());
                 bytes_out.extend(page.data);
             }
