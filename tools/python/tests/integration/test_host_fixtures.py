@@ -13,6 +13,7 @@
 
 # Standard Library Imports
 import io
+import json
 import os
 import subprocess
 import tempfile
@@ -24,6 +25,7 @@ from unittest.mock import patch
 # Third Party Imports
 # Local Imports
 import dokime_tools.build.rust.tests
+import dokime_tools.test.archive
 from dokime_tools.build import cargo, cli_fixtures, desktop_fixtures, host_fixtures, lint, paths
 from dokime_tools.prepare import generated
 
@@ -51,8 +53,8 @@ class HostFixtureTests(unittest.TestCase):
                 bundle.write_bytes(b"archive")
                 bundle.with_name(f"{bundle.name}.sha256").write_text("a" * 64, encoding="utf-8")
                 output = root / "target/build/dev/native"
-                (output / "bin").mkdir(parents=True)
-                (output / "bin" / f"dokime{extension}").write_bytes(b"product cli")
+                (output / "fixtures/host").mkdir(parents=True)
+                (output / "fixtures/host" / f"dokime{extension}").write_bytes(b"archive cli")
                 placements = []
 
                 def run(
@@ -91,8 +93,8 @@ class HostFixtureTests(unittest.TestCase):
                 executable.write_bytes(b"prepared plugin")
                 executable.chmod(0o755)
                 output = root / "target/build/dev/native"
-                (output / "bin").mkdir(parents=True)
-                (output / "bin" / f"dokime{extension}").write_bytes(b"product cli")
+                (output / "fixtures/host").mkdir(parents=True)
+                (output / "fixtures/host" / f"dokime{extension}").write_bytes(b"archive cli")
 
                 def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                     if command[1:3] == ["plugin", "new"]:
@@ -205,11 +207,7 @@ class HostFixtureTests(unittest.TestCase):
                 fixture = root / "library/sdk/python/tests/fixtures/conformance/__init__.py"
                 fixture.parent.mkdir(parents=True)
                 fixture.write_bytes(b"fixture source")
-                product = paths.output(root, "build", "release") / "bin"
-                product.mkdir(parents=True)
-                extension = ".exe" if os.name == "nt" else ""
-                for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
-                    (product / f"{name}{extension}").write_bytes(b"product")
+                _archive(root, "release", b"archive")
                 report = root / "target/generated/report/report.html"
                 report.parent.mkdir(parents=True)
                 report.write_bytes(b"report")
@@ -272,11 +270,7 @@ class HostFixtureTests(unittest.TestCase):
             (output / "fixture").write_bytes(b"fixture")
             stamp = output.parent / "stamp.json"
             stamp.write_text('{"files":{"existing":"digest"},"metadata":{"owner":"tests"}}')
-            product = output.parents[1] / "bin"
-            product.mkdir()
-            extension = ".exe" if os.name == "nt" else ""
-            for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
-                (product / f"{name}{extension}").write_bytes(b"product")
+            _archive(root, "dev", b"archive")
             report = root / "target/generated/report/report.html"
             report.parent.mkdir(parents=True)
             report.write_bytes(b"report")
@@ -318,22 +312,17 @@ class HostFixtureTests(unittest.TestCase):
         finally:
             temporary_directory.cleanup()
 
-    def test_desktop_selects_requested_cli_bytes_and_refuses_missing_profile(self) -> None:
+    def test_desktop_bundles_with_the_staged_cli_and_refuses_a_missing_one(self) -> None:
         extension = ".exe" if os.name == "nt" else ""
         for profile in ("dev", "release"):
             temporary_directory = tempfile.TemporaryDirectory()
             try:
                 root = Path(temporary_directory.name)
-                for compiler_profile in ("dev", "release"):
-                    executable = paths.output(root, "build", compiler_profile) / "bin" / f"dokime{extension}"
-                    executable.parent.mkdir(parents=True)
-                    executable.write_bytes(compiler_profile.encode())
                 output = paths.output(root, "build", profile)
                 fixtures = output / "fixtures/host"
                 fixtures.mkdir(parents=True)
-                for name in ("dokime-rust-thermal", "plugin-obc"):
-                    (fixtures / f"{name}{extension}").write_bytes(b"plugin")
-                (output / "bin/plugin-obc.dokime").write_bytes(b"product bundle")
+                for name in ("dokime", "dokime-rust-thermal", "plugin-obc"):
+                    (fixtures / f"{name}{extension}").write_bytes(profile.encode())
                 with (
                     self.subTest(profile=profile),
                     patch.object(desktop_fixtures.configuration, "ROOT", root),
@@ -342,10 +331,13 @@ class HostFixtureTests(unittest.TestCase):
                 ):
                     desktop_fixtures.build(profile)
                     self.assertEqual((output / "fixtures/desktop" / f"dokime{extension}").read_bytes(), profile.encode())
-                    self.assertEqual((output / "fixtures/desktop/plugin-obc.dokime").read_bytes(), b"product bundle")
-                    self.assertEqual(len(run.call_args_list), 1)
-                    self.assertEqual(run.call_args.args[0][0], str(output / "bin" / f"dokime{extension}"))
-                    (output / "bin" / f"dokime{extension}").unlink()
+                    commands = [call.args[0] for call in run.call_args_list]
+                    self.assertEqual({command[0] for command in commands}, {str(fixtures / f"dokime{extension}")})
+                    self.assertEqual(
+                        [Path(command[-1]).name for command in commands],
+                        ["thermal.dokime", "plugin-obc.dokime"],
+                    )
+                    (fixtures / f"dokime{extension}").unlink()
                     self.assertRaises(ValueError, desktop_fixtures.build, profile)
             finally:
                 temporary_directory.cleanup()
@@ -364,9 +356,6 @@ class HostFixtureTests(unittest.TestCase):
                     "dokime-rust-capture",
                     "dokime-rust-history",
                     "dokime-rust-plugin",
-                    "dokime-host",
-                    "plugin-obc",
-                    "plugin-fabric",
                 )
                 for compiler_profile in ("debug", "release"):
                     directory = root / "target" / compiler_profile
@@ -374,10 +363,7 @@ class HostFixtureTests(unittest.TestCase):
                     for name in names:
                         (directory / f"{name}{extension}").write_bytes(compiler_profile.encode())
                     (directory / f"content_fixture{extension}").write_bytes(compiler_profile.encode())
-                product = paths.output(root, "build", profile) / "bin"
-                product.mkdir(parents=True)
-                for name in ("dokime-host", "plugin-obc", "plugin-fabric"):
-                    (product / f"{name}{extension}").write_bytes(profile.encode())
+                _archive(root, profile, b"archive")
                 report = root / "target/generated/report/report.html"
                 report.parent.mkdir(parents=True)
                 report.write_bytes(b"report")
@@ -398,8 +384,10 @@ class HostFixtureTests(unittest.TestCase):
                     selected = "debug" if profile == "dev" else profile
                     output = paths.output(root, "build", profile) / "fixtures/host"
                     for name in (*names, "content_fixture"):
-                        expected = profile if name in ("dokime-host", "plugin-obc", "plugin-fabric") else selected
-                        self.assertEqual((output / f"{name}{extension}").read_bytes(), expected.encode())
+                        self.assertEqual((output / f"{name}{extension}").read_bytes(), selected.encode())
+                    # The Host, Command-Line Tool and Plugins Come From the Test Archive, Never the Product Build.
+                    for name in host_fixtures.STAGED:
+                        self.assertEqual((output / f"{name}{extension}").read_bytes(), b"archive")
                     commands = [call.args[0] for call in run.call_args_list]
                     for command in commands:
                         # Cargo Install Spells the Dev Profile as --debug.
@@ -418,6 +406,26 @@ class HostFixtureTests(unittest.TestCase):
 
 
 # === Private Functions === #
+
+
+def _archive(root: Path, profile: str, content: bytes) -> None:
+    """Write the Executables and Compiler Messages a Test Archive Build Leaves Behind."""
+    extension = ".exe" if os.name == "nt" else ""
+    messages = dokime_tools.test.archive.location(root, profile).with_name(dokime_tools.test.archive.MESSAGES)
+    messages.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for name in host_fixtures.STAGED:
+        executable = root / "target/debug/archive" / f"{name}{extension}"
+        executable.parent.mkdir(parents=True, exist_ok=True)
+        executable.write_bytes(content)
+        artifact = {
+            "reason": "compiler-artifact",
+            "target": {"name": name, "kind": ["bin"]},
+            "profile": {"test": False},
+            "executable": str(executable),
+        }
+        lines.append(json.dumps(artifact))
+    messages.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 # === Entry Point === #

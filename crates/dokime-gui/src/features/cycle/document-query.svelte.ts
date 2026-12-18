@@ -6,7 +6,15 @@ import { fetchNativeDocument, type NativeDocumentRequest } from "../../lib/api/n
 import { mapNativeDocumentCard, nativeDocumentCardKey } from "../../lib/api/native-documents";
 import { failureOf } from "../../lib/notification-details";
 import { documentRetry, documentRetryDelay } from "./document-query-model";
-import { type CardRead, capturedDocument, nativeDocumentSession, nativeEpoch, type RootDocument, selectDocument } from "./server-state";
+import {
+  type CardRead,
+  capturedDocument,
+  holdDocumentWatch,
+  nativeDocumentSession,
+  nativeEpoch,
+  type RootDocument,
+  selectDocument,
+} from "./server-state";
 import { workflowQueryKeys } from "./workflow-query-keys";
 
 type Input = { cycleId: string | null; executionId: string | null; enabled: boolean };
@@ -49,6 +57,11 @@ export function createScopedDocumentQuery(session: () => ConnectedSession, input
       retryDelay: documentRetryDelay,
     };
   }, client);
+  // A Live Document Follows the Host's Document Watch; a Page Chosen Through Navigation Stays Fixed.
+  $effect(() => {
+    if (!enabled || token) return;
+    return holdDocumentWatch(client(), connection, request, captureKey, cardKey);
+  });
   const root = $derived(query.data ? client().getQueryData<RootDocument>(captureKey) : undefined);
   const candidates = $derived.by(() =>
     (query.data?.cards ?? []).flatMap((card) => {

@@ -29,6 +29,7 @@ use dokime_storage::settings::Settings;
 
 // One native entry per backend identity names the folder that owns its credential accounts.
 const OWNER: &str = "root";
+// The Slot Journals Leave With the Earlier Credential-Slot Migration (host/earlier.rs).
 const CREDENTIAL_RECORDS: [&str; 4] = ["secrets", "secret-key-slots", "access", "access-key-slots"];
 
 /* === Macros === */

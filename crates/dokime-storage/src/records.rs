@@ -126,6 +126,10 @@ pub(crate) fn request(operation: &str, request: &str) -> Identifier {
         .expect("hex request identifier")
 }
 
+/// The Stored Fingerprint of a Request's Content: Its Digest, So a Fact Never Stores Its Request a Second Time.
+pub(crate) fn fingerprint(content: &[u8]) -> Vec<u8> {
+    Sha256::digest(content).to_vec()
+}
 /// One Fact as the Record the Storage Manager Admits, With the Request and Resource It Answers.
 pub(crate) fn input(execution: &str, evidence: &Evidence, request: Option<(Identifier, &[u8])>, resource: &str) -> Result<RecordInput> {
     let (source, fingerprint) = request.map(|(source, fingerprint)| (Some(source), fingerprint.to_vec())).unwrap_or_default();

@@ -12,6 +12,8 @@
 /* === Modules === */
 
 #[rustfmt::skip]
+// The Native Policies Below Shadow the Wire Policies This Generated List Names.
+#[allow(unused_imports)]
 mod exports;
 mod wire {
     pub(crate) use dokime_protocol::{host, model, plugin};
@@ -61,6 +63,7 @@ pub use dokime_derive::{Message, Parameters, Record, Row};
 pub use dokime_protocol::documents;
 pub use dokime_protocol::parameters;
 pub use exports::*;
+pub use operations::{OperationPolicy, RetryPolicy};
 pub use payload::Payload;
 
 pub use plugin::Plugin;

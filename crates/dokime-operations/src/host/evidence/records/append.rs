@@ -57,14 +57,22 @@ pub async fn handle(resources: &Resources, mut request: RecordsAppendRequest) ->
     for execution in &resources.capturing_executions {
         resources.store.require_run_open(execution)?;
     }
-    let mut first = None;
-    for execution in &resources.capturing_executions {
+    // Each Capturing Execution Admits Its Copy at Once, So a Fan-Out Costs One Save, Not One per Execution.
+    let mut appends = tokio::task::JoinSet::new();
+    for (index, execution) in resources.capturing_executions.iter().enumerate() {
         let mut target = resources.clone();
         target.execution = execution.clone();
         let mut request = request.clone();
         request.execution = execution.clone();
-        let response = append(&target, request).await?;
-        first.get_or_insert(response);
+        appends.spawn(async move { (index, append(&target, request).await) });
+    }
+    let mut first = None;
+    while let Some(joined) = appends.join_next().await {
+        let (index, response) = joined.map_err(|error| crate::Error::Unavailable(format!("Append Record: {error}")))?;
+        let response = response?;
+        if index == 0 {
+            first = Some(response);
+        }
     }
     Ok(first.expect("Capturing Executions Are Nonempty"))
 }
