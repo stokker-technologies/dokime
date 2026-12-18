@@ -170,6 +170,18 @@ private:
                      std::shared_ptr<dokime::detail::PluginState>)>
       register_;
 };
+// The Members a Template Composes; Template::from<T> Takes Them as Named Fields.
+struct TemplateOptions {
+  std::optional<std::string> identifier{};
+  std::vector<Parameter> parameters{};
+  std::vector<Document> documents{};
+  std::vector<FileParameter> files{};
+  std::vector<Step> steps{};
+  std::vector<Criterion> criteria{};
+  std::vector<TemplateRecord> records{};
+  std::vector<TemplateStream> streams{};
+  std::vector<PromptDeclaration> prompts{};
+};
 struct Template : Declaration {
   std::type_index type{typeid(void)};
   std::vector<Parameter> parameters;
@@ -185,10 +197,18 @@ struct Template : Declaration {
   std::function<void(Case &, const google::protobuf::Map<std::string, Value> &)> materialize;
   Template(std::string name, std::string label = {}, std::optional<std::string> identifier = {})
       : Declaration(std::move(name), std::move(label), std::move(identifier)) {}
-  template <class T> static Template from(std::string label = {}, std::optional<std::string> identifier = {}) {
+  template <class T> static Template from(std::string label = {}, TemplateOptions options = {}) {
     static_assert(std::is_base_of_v<TestTemplate, T>, "Declare Template: Derive the Author Class From TestTemplate");
-    Template value(detail::type_name<T>(), std::move(label), std::move(identifier));
+    Template value(detail::type_name<T>(), std::move(label), std::move(options.identifier));
     value.type = typeid(T);
+    value.parameters = std::move(options.parameters);
+    value.documents = std::move(options.documents);
+    value.files = std::move(options.files);
+    value.steps = std::move(options.steps);
+    value.criteria = std::move(options.criteria);
+    value.records = std::move(options.records);
+    value.streams = std::move(options.streams);
+    value.prompts = std::move(options.prompts);
     if constexpr (requires(T &instance, Context &context) { instance.initialize(context); })
       value.initialize = [](Context &context) {
         context.instance<T>()->initialize(context);

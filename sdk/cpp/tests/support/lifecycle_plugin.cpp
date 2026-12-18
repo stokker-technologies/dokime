@@ -81,10 +81,7 @@ private:
 class LifecycleSuite : public Suite {
 public:
   static Suite definition() {
-    auto value = Suite::from<LifecycleSuite>();
-    value.identifier = "lifecycle.lifecycle";
-    value.templates = {Template::from<FailedTestTemplate>()};
-    return value;
+    return Suite::from<LifecycleSuite>({}, {.identifier = "lifecycle.lifecycle", .templates = {Template::from<FailedTestTemplate>()}});
   }
 };
 class LifecyclePlugin : public Plugin {
