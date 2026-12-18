@@ -37,9 +37,7 @@
   }
 </script>
 
-{#snippet heading(
-  title: string,
-)}
+{#snippet heading(title: string)}
   <h3 class="text-sm font-semibold">{title}</h3>
 {/snippet}
 

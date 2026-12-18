@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Check, Copy, FolderOpen } from "lucide-svelte";
+  import { Check, Copy, FolderOpen } from "@lucide/svelte";
   import { onDestroy } from "svelte";
   import Button from "../../components/ui/Button.svelte";
   import { openLocalPath } from "../../lib/desktop-open";

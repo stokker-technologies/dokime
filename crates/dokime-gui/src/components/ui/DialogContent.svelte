@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog, type DialogContentProps } from "bits-ui";
-  import { XIcon } from "lucide-svelte";
+  import { XIcon } from "@lucide/svelte";
   import { cn } from "../../lib/utils";
   import { buttonVariants } from "./button-variants";
 

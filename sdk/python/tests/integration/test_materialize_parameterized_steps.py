@@ -15,7 +15,7 @@ import runpy
 import unittest
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 
 # Third Party Imports
 from harmos import plugin
@@ -82,11 +82,11 @@ class MaterializationStory(unittest.IsolatedAsyncioTestCase):
                 cast(ChannelsPlugin, ctx.plugin).events.append((ctx.execution, ctx.termination))
 
         class ChannelsSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ChannelsTestTemplate]
+            templates = [ChannelsTestTemplate]
 
         class ChannelsPlugin(Plugin):
             version = "1.0.0"
-            suites: ClassVar[list[type[Suite]]] = [ChannelsSuite]
+            suites = [ChannelsSuite]
 
             def __init__(self) -> None:
                 self.events: list[tuple[str, object]] = []
@@ -223,11 +223,11 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
                 return True
 
         class DurationSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [DurationTestTemplate]
+            templates = [DurationTestTemplate]
 
         class DurationPlugin(Plugin):
             version = "1.0.0"
-            suites: ClassVar[list[type[Suite]]] = [DurationSuite]
+            suites = [DurationSuite]
 
         mechanical = Path(__file__).resolve().parents[2] / "tests/support/host.py"
         host = await runpy.run_path(str(mechanical))["Host"].start(self)
@@ -283,11 +283,11 @@ class NativeAuthoringStory(unittest.IsolatedAsyncioTestCase):
                 return self.measured_channels == [4, 16]
 
         class ChannelsSuite(Suite):
-            templates: ClassVar[list[type[TestTemplate]]] = [ChannelsTestTemplate]
+            templates = [ChannelsTestTemplate]
 
         class ChannelsPlugin(Plugin):
             version = "1.0.0"
-            suites: ClassVar[list[type[Suite]]] = [ChannelsSuite]
+            suites = [ChannelsSuite]
 
             async def initialize(self, ctx: dokime_sdk.operations.Context) -> None:
                 lifecycle.append(("initialize", ctx.plugin))

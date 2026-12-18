@@ -24,8 +24,12 @@ use tauri::Manager;
 
 // Local Imports
 use dokime_packaging::organization::{self, Appearance, ResolvedPack, policy};
+use dokime_runtime::policy::Policy;
 
 /* === Constants === */
+
+// The Update Source Name an Enforced Manifest Takes.
+const ENFORCED_SOURCE: &str = "organization";
 
 /* === Macros === */
 
@@ -36,6 +40,8 @@ use dokime_packaging::organization::{self, Appearance, ResolvedPack, policy};
 pub(crate) struct OrganizationState {
     pack: Option<LoadedPack>,
     error: Option<String>,
+    // Group Policy, Intune or the Linux Policy File; Unlike the Pack, Users Cannot Change It.
+    enforced: Policy,
 }
 
 // The pack as the frontend applies it before it renders.
@@ -83,9 +89,33 @@ impl OrganizationState {
     }
 
     pub(crate) fn update_policy(&self) -> Result<policy::UpdatePolicy, String> {
-        let updates = self.pack.as_ref().and_then(|pack| pack.updates.clone()).unwrap_or_default();
+        let mut updates = self.pack.as_ref().and_then(|pack| pack.updates.clone()).unwrap_or_default();
+        if let Some(manifest) = &self.enforced.update_manifest {
+            updates.sources = [(
+                ENFORCED_SOURCE.to_owned(),
+                policy::Source::Direct {
+                    manifest: manifest.clone(),
+                    plugins: None,
+                },
+            )]
+            .into();
+            updates.connections.clear();
+            updates.source = Some(ENFORCED_SOURCE.to_owned());
+        }
+        if let Some(mode) = self.enforced.update_mode {
+            updates.mode = mode;
+        }
         updates.validate()?;
         Ok(updates)
+    }
+
+    /// Whether Organization Policy Sets the Update Mode or Source.
+    pub(crate) fn manages_updates(&self) -> bool {
+        self.enforced.update_mode.is_some() || self.enforced.update_manifest.is_some()
+    }
+
+    pub(crate) fn enforced(&self) -> &Policy {
+        &self.enforced
     }
 
     // The script every main window runs before the frontend loads.
@@ -102,10 +132,20 @@ impl OrganizationState {
 /* === Public Functions === */
 
 pub(crate) fn resolve() -> OrganizationState {
-    match installed_or_bundled().and_then(loaded) {
-        Ok(pack) => OrganizationState { pack: Some(pack), error: None },
-        Err(error) => OrganizationState { pack: None, error: Some(error) },
-    }
+    // An Unreadable Policy Fails Closed: No Updates, No Remote Access and No Plugin Changes.
+    let (enforced, policy_error) = match Policy::read() {
+        Ok(enforced) => (enforced, None),
+        Err(error) => (Policy::locked(), Some(error.to_string())),
+    };
+    let (pack, pack_error) = match installed_or_bundled().and_then(loaded) {
+        Ok(pack) => (Some(pack), None),
+        Err(error) => (None, Some(error)),
+    };
+    let error = match (policy_error, pack_error) {
+        (Some(policy), Some(pack)) => Some(format!("{policy}; {pack}")),
+        (policy, pack) => policy.or(pack),
+    };
+    OrganizationState { pack, error, enforced }
 }
 
 pub(crate) fn setup(app: &tauri::App) -> tauri::Result<()> {

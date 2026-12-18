@@ -79,7 +79,7 @@ roxmltree = { workspace = true }
 
 # Networking
 reqwest = { workspace = true }
-rustls = { workspace = true, optional = true, features = ["ring"] }
+rustls = { workspace = true, optional = true, features = ["aws_lc_rs"] }
 
 # Storage
 

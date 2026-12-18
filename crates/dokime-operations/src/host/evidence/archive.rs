@@ -143,7 +143,7 @@ pub async fn freeze_cycle(context: &Context, cycle: &str) -> Result<FileReferenc
     // The Host Settles an Admitted Build After a Caller's Deadline Drops Its Receiver, Unless It Stops.
     let (owned, cycle) = (context.clone(), cycle.to_owned());
     let receiver = crate::host::stoppable_work(context, "Freeze Evidence", async move {
-        let _admitted = owned.archives.lock().await;
+        let _admitted = owned.archives.admit(&key).await;
         let (saved, revision) = administration::message::<FileReference>(&owned, &key).await?;
         if !revision.is_empty() {
             return Ok(saved);

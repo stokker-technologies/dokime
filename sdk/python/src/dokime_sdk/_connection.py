@@ -12,6 +12,7 @@
 
 # Standard Library Imports
 import json
+import unicodedata
 from asyncio import wait_for
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from math import isfinite
@@ -51,6 +52,7 @@ from ._transport import chain, transport_error
 
 _CONNECT_TIMEOUT_S = 30.0
 _RECONNECT_TIMEOUT_S = 600.0
+_PAIRING_BYTES = 1_048_576
 
 # === Types === #
 
@@ -234,44 +236,51 @@ async def _ready(channel: Channel, client: dokime_sdk._generated.client.Client, 
 
 
 def _pairing(path: Path) -> Pairing:
-    source = path.open("rb")
+    """Read a .pair File Under the Rules of the Rust SDK's Pairing: Every Field Required, HTTPS Endpoints Pinned."""
+    with path.open("rb") as source:
+        content = source.read(_PAIRING_BYTES + 1)
+    if len(content) > _PAIRING_BYTES:
+        raise ValueError("Read Pairing: Export a File Smaller Than 1 MiB")
     try:
-        content = source.read(1_048_577)
-    finally:
-        source.close()
-    if len(content) > 1_048_576:
-        raise ValueError("Pairing file exceeds 1 MiB")
-    pairing = json.loads(content)
+        pairing = json.loads(content)
+    except ValueError as error:
+        raise ValueError(f"Read Pairing: Export a Version 1 Pairing: {error}") from None
     required = {"version", "endpoints", "backend_identifier", "label", "certificate_pem", "access_key"}
     if not isinstance(pairing, dict) or set(pairing) != required or type(pairing["version"]) is not int or pairing["version"] != 1:
-        raise ValueError("Invalid version 1 pairing file")
-    endpoints = pairing["endpoints"]
-    if not isinstance(endpoints, list) or not 1 <= len(endpoints) <= 32 or any(not isinstance(endpoint, str) for endpoint in endpoints):
-        raise ValueError("Pairing requires between 1 and 32 endpoint strings")
-    if len(set(endpoints)) != len(endpoints):
-        raise ValueError("Pairing endpoints must be distinct")
-    identity = pairing["backend_identifier"]
-    label = pairing["label"]
+        raise ValueError("Read Pairing: Export a Version 1 Pairing")
+    endpoints, identity, label, key, certificate = (
+        pairing["endpoints"],
+        pairing["backend_identifier"],
+        pairing["label"],
+        pairing["access_key"],
+        pairing["certificate_pem"],
+    )
     if (
-        not isinstance(identity, str)
+        not isinstance(endpoints, list)
+        or not 1 <= len(endpoints) <= 32
+        or any(not isinstance(endpoint, str) for endpoint in endpoints)
+        or len(set(endpoints)) != len(endpoints)
+        or not isinstance(identity, str)
         or not identity
         or len(identity.encode()) > 128
-        or any(character.isspace() or ord(character) < 32 for character in identity)
+        or any(character.isspace() or _control(character) for character in identity)
+        or not isinstance(label, str)
+        or not label.strip()
+        or len(label.encode()) > 256
+        or any(_control(character) for character in label)
+        or (key is not None and (not isinstance(key, str) or not 32 <= len(key) <= 4096 or not all(33 <= ord(item) <= 126 for item in key)))
+        or (certificate is not None and not isinstance(certificate, str))
     ):
-        raise ValueError("Invalid pairing backend identifier")
-    if not isinstance(label, str) or not label.strip() or len(label.encode()) > 256 or any(ord(character) < 32 for character in label):
-        raise ValueError("Invalid pairing label")
-    key = pairing["access_key"]
-    if key is not None and (
-        not isinstance(key, str) or not 32 <= len(key) <= 4096 or not all(33 <= ord(character) <= 126 for character in key)
-    ):
-        raise ValueError("Invalid pairing access key")
-    certificate = pairing["certificate_pem"]
-    if certificate is not None and not isinstance(certificate, str):
-        raise ValueError("Read Pairing: Certificate Must Be PEM Text")
+        raise ValueError("Read Pairing: Export a Valid Version 1 Pairing With Distinct Endpoints and Valid Identity")
+    if any(_endpoint(endpoint).scheme == "https" for endpoint in endpoints) and not certificate:
+        raise ValueError("Read Pairing: Export a Pairing That Pins Its HTTPS Certificate")
     return Pairing(
         version=1, endpoints=list(endpoints), backend_identifier=identity, label=label, certificate_pem=certificate, access_key=key
     )
+
+
+def _control(character: str) -> bool:
+    return unicodedata.category(character) == "Cc"
 
 
 # === Entry Point === #

@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog, Select } from "bits-ui";
-  import { CheckIcon, ChevronDownIcon, Settings2 } from "lucide-svelte";
+  import { CheckIcon, ChevronDownIcon, Settings2 } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
   import Button from "../components/ui/Button.svelte";

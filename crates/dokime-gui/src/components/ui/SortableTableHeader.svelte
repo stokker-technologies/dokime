@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { ArrowDown, ArrowUp } from "lucide-svelte";
+  import { ArrowDown, ArrowUp } from "@lucide/svelte";
   import Button from "./Button.svelte";
 
   let {

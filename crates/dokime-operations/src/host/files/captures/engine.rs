@@ -40,6 +40,9 @@ use dokime_protocol::model::{ArtifactScope, CaptureGap, CaptureGapReason, Captur
 
 /* === Constants === */
 
+/// How Long a Rotated Stream File Stays Quiet Before Its Artifact Closes, So It Holds No Writer.
+const QUIET: Duration = Duration::from_secs(20);
+
 /* === Macros === */
 
 /* === Type Aliases === */
@@ -159,16 +162,11 @@ impl Capture {
         // The Call Already Took the First Pass, So the Next Runs One Interval Later.
         let mut ticks = tokio::time::interval_at(Instant::now() + interval, interval);
         ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        // A Quiet Source Appends Nothing, So Its Growing Artifacts Renew Their Writers Between Appends.
-        let renewal = growing::renewal_interval();
-        let mut renewals = tokio::time::interval_at(Instant::now() + renewal, renewal);
-        renewals.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 () = stopped(&mut stop) => break,
                 changed = changes.changed() => if changed.is_err() || host.shutting_down() { break },
                 _ = ticks.tick() => self.live().await,
-                _ = renewals.tick() => self.renew().await,
             }
         }
         self.finish().await
@@ -185,28 +183,6 @@ impl Capture {
                 tracing::warn!(execution = %self.execution, %error, "File Capture Pass Failed; Retrying Every Interval");
             }
             _ => {}
-        }
-    }
-    // Every Growing Artifact Renews at Once, So Slow Storage Never Queues One Writer Past Its Session Behind Another.
-    async fn renew(&mut self) {
-        let mut renewing = tokio::task::JoinSet::new();
-        for (path, tracked) in &mut self.files {
-            let Some(mut artifact) = tracked.artifact.take() else { continue };
-            let path = path.clone();
-            renewing.spawn(async move {
-                let renewed = artifact.keep_alive().await;
-                (path, artifact, renewed)
-            });
-        }
-        while let Some(joined) = renewing.join_next().await {
-            let Ok((path, artifact, renewed)) = joined else { continue };
-            let Some(tracked) = self.files.get_mut(&path) else { continue };
-            tracked.artifact = Some(artifact);
-            if let Err(error) = renewed
-                && let Err(error) = self.lost(&path, error).await
-            {
-                tracing::warn!(execution = %self.execution, %error, "Renew Streamed Artifact; Storage May Abandon It While Its Source Is Quiet");
-            }
         }
     }
     async fn finish(mut self) -> CapturesStopResponse {
@@ -299,14 +275,13 @@ impl Capture {
             }
         }
         if self.mode == Mode::Stream && !last {
-            let renewal = growing::renewal_interval();
             for path in rotated {
                 let quiet = self
                     .files
                     .get(&path)
                     .filter(|tracked| !tracked.retired)
                     .and_then(|tracked| tracked.grown)
-                    .is_some_and(|grown| grown.elapsed() >= renewal);
+                    .is_some_and(|grown| grown.elapsed() >= QUIET);
                 if quiet && let Err(error) = self.retire(&path).await {
                     failure.get_or_insert(error);
                 }
@@ -469,12 +444,9 @@ impl Capture {
             closed => closed,
         }
     }
-    // A Writer Storage Expired or Fenced Is Gone for Good: It Is Dropped and a Gap Marks the Cursor, Where the File's Next
-    // Bytes Continue the Same Artifact After Its Durable Bytes; Any Other Failure Is Returned.
+    // A Writer That Failed Is Dropped and a Gap Marks the Cursor, Where the File's Next Bytes Continue the Same Artifact
+    // After Its Durable Bytes.
     async fn lost(&mut self, path: &str, error: Error) -> Result<()> {
-        if !growing::writer_lost(&error) {
-            return Err(error);
-        }
         let Some(tracked) = self.files.get_mut(path) else { return Err(error) };
         tracked.artifact = None;
         let offset = tracked.cursor.as_ref().map_or(0, |cursor| cursor.offset);

@@ -177,7 +177,7 @@ fn plugin_secret_requirements_follow_secret_storage() -> Result<(), Box<dyn erro
 
             // Removing the Stored Secret Makes the Requirement Missing; a Deleted Entry Has No View
             let initial = client.secrets.list().await?;
-            let deleted = client
+            client
                 .secrets
                 .delete_with(
                     vec!["secrets.owned".into()],
@@ -188,7 +188,6 @@ fn plugin_secret_requirements_follow_secret_storage() -> Result<(), Box<dyn erro
                     },
                 )
                 .await?;
-            assert!(!deleted.cleanup_pending);
             assert!(!client.plugins.secrets.list_with(options()).await?.secrets[0].available);
             let entry = client.plugins.get("secret_reader").await?.entry.unwrap();
             client.plugins.delete(entry.name, entry.revision).await?;
@@ -392,7 +391,7 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
 
             // The Same Identifier Has the Same Refusal After Administrative Deletion
             let initial = secrets.list().await?;
-            let deleted = secrets
+            secrets
                 .delete_with(
                     vec!["secrets.other".into()],
                     initial.generation.to_be_bytes().to_vec(),
@@ -402,7 +401,6 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
                     },
                 )
                 .await?;
-            assert!(!deleted.cleanup_pending);
             let absent = read(&client, "secret_reader", "secrets.other").await?;
             assert_eq!(absent, existing);
 
@@ -418,7 +416,7 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
 
             // Remove Every Credential Created by This Story
             let initial = secrets.list().await?;
-            let deleted = secrets
+            secrets
                 .delete_with(
                     vec!["secrets.owned".into(), "secrets.text".into()],
                     initial.generation.to_be_bytes().to_vec(),
@@ -428,7 +426,6 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
                     },
                 )
                 .await?;
-            assert!(!deleted.cleanup_pending);
             assert!(secrets.list().await?.entries.is_empty());
 
             process.close().await?;

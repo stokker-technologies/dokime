@@ -13,11 +13,10 @@
 
 /* === Imports === */
 
-import type { ApplicationSettings, SettingsScope } from "@generated/typescript/application-settings";
+import type { ApplicationSettings, PreferencesSnapshot, SettingsScope } from "@generated/typescript/application-settings";
 import type { QueryClient } from "@tanstack/svelte-query";
 import type { ConnectedSession } from "@/app/native-session/session";
 import { preferencesCommands } from "@/lib/desktop/settings";
-import { withNativeListener, saveNativeListenerPreferences, type ScopedPreferencesSnapshot } from "@/lib/api/native-remote";
 import { uiStore } from "@/stores/ui-store";
 
 // Standard Library Imports
@@ -43,29 +42,21 @@ export function preferencesKey(scope: SettingsScope, generation?: string) {
 export function preferencesQuery(scope: SettingsScope, session: ConnectedSession | null) {
   return {
     queryKey: preferencesKey(scope, session?.identity.generation),
-    queryFn: async () => {
-      const snapshot = await preferencesCommands.desktopSettingsRead(scope);
-      return scope === "backend" && session ? withNativeListener(session.identity, snapshot) : snapshot;
-    },
+    queryFn: () => preferencesCommands.desktopSettingsRead(scope),
     retry: false,
   };
 }
 
 export function preferencesMutation(scope: SettingsScope, session: ConnectedSession | null, client: QueryClient) {
   return {
-    mutationFn: ({ previous, settings }: { previous: ScopedPreferencesSnapshot; settings: ApplicationSettings }) => {
-      if (scope === "backend" && session && JSON.stringify(previous.settings.listener) !== JSON.stringify(settings.listener)) {
-        return saveNativeListenerPreferences(session.identity, previous, settings);
-      }
-      return preferencesCommands.desktopSettingsUpdate(scope, { expected_revision: previous.revision, settings });
-    },
-    onSuccess: (snapshot: ScopedPreferencesSnapshot) => {
+    mutationFn: ({ previous, settings }: { previous: PreferencesSnapshot; settings: ApplicationSettings }) =>
+      preferencesCommands.desktopSettingsUpdate(scope, { expected_revision: previous.revision, settings }),
+    onSuccess: (snapshot: PreferencesSnapshot) => {
       client.setQueryData(preferencesKey(scope, session?.identity.generation), snapshot);
       if (scope === "local") {
         uiStore.getState().setUiState({ density: snapshot.settings.appearance.density });
       }
       void client.invalidateQueries({ queryKey: ["settings", "application"] });
-      void client.invalidateQueries({ queryKey: ["settings", "firewall"] });
       // A Local Backend Resolves Both Scopes To The Same Revision.
       void client.invalidateQueries({ queryKey: ["settings", "preferences"] });
     },

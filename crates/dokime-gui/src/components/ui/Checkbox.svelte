@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Checkbox } from "bits-ui";
-  import { Check } from "lucide-svelte";
+  import { Check } from "@lucide/svelte";
   import type { ComponentProps } from "svelte";
   import { cn } from "../../lib/utils";
 
@@ -16,10 +16,7 @@
   )}
   {...props}
 >
-  {#snippet children({
-    checked,
-    indeterminate,
-  })}
+  {#snippet children({ checked, indeterminate })}
     {#if checked || indeterminate}
       <Check aria-hidden="true" class="size-4" />
     {/if}

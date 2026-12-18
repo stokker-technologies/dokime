@@ -1,7 +1,7 @@
 // Dokime — SPDX-License-Identifier: Apache-2.0
 import type { ApplicationSettings } from "@generated/typescript/application-settings";
 
-export type PreferencesSection = "appearance" | "remote";
+export type PreferencesSection = "appearance";
 type PreferenceGroup = keyof ApplicationSettings;
 export type PreferenceField = {
   group: PreferenceGroup;
@@ -67,30 +67,6 @@ export const PREFERENCE_FIELDS: PreferenceField[] = [
     label: "Telemetry Interval",
     help: "Delay between telemetry samples.",
     unit: "ms",
-    advanced: true,
-  },
-  {
-    group: "listener",
-    key: "enabled",
-    label: "Listener Enabled",
-    help: "Allow remote clients after restarting the listener.",
-    kind: "boolean",
-  },
-  { group: "listener", key: "address", label: "Listener Address", help: "Host and port to bind, for example 0.0.0.0:8765." },
-  { group: "listener", key: "tls_enabled", label: "Listener TLS", help: "Encrypt traffic using this host’s certificate.", kind: "boolean" },
-  {
-    group: "listener",
-    key: "authentication_enabled",
-    label: "Listener Authentication",
-    help: "Require an access key from remote clients.",
-    kind: "boolean",
-  },
-  {
-    group: "listener",
-    key: "certificate_names",
-    label: "Certificate Names",
-    help: "DNS names or IP addresses separated by commas. Regenerate the certificate to apply.",
-    kind: "list",
     advanced: true,
   },
 ];

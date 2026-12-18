@@ -22,7 +22,7 @@ use std::{collections::HashMap, error::Error, path::Path};
 use harmos_protocol::host::plugin_placement;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 use harmos_protocol::model::setting_value;
-use harmos_protocol::model::{SettingDeclaration, SettingValue, SettingValues, SettingsDeclarations};
+use harmos_protocol::model::{SettingValue, SettingValues};
 use harmos_protocol::plugin::instance_server::{Instance, InstanceServer};
 use harmos_protocol::plugin::{
     InstanceGetRequest, InstanceGetResponse, InstanceInvokeRequest, InstanceInvokeResponse, InstanceSamplesRequest,
@@ -103,22 +103,16 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
     super::support::run(Box::pin(async {
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Declare Typed Library Settings on a Real Plugin Carrier
-            let declarations = SettingsDeclarations {
-                values: vec![SettingDeclaration {
-                    minimum: None,
-                    maximum: None,
-                    name: "enabled".into(),
-                    title: "Enabled".into(),
-                    description: String::new(),
-                    default: Some(SettingValue {
-                        value: Some(setting_value::Value::Flag(true)),
-                    }),
-                    ..Default::default()
-                }],
+            let enabled = dokime::Setting {
+                name: "enabled".into(),
+                title: "Enabled".into(),
+                description: String::new(),
+                kind: dokime::SettingKind::Flag { default: true },
+                required: false,
             };
             let catalog = Plugin {
                 id: "settings_fixture".into(),
-                settings: vec![declarations.values[0].clone()],
+                settings: vec![enabled],
                 ..Plugin::of::<()>("0.1.0")
             }
             .declarations()?;

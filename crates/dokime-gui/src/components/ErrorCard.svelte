@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { AlertCircle } from "lucide-svelte";
+  import { AlertCircle } from "@lucide/svelte";
   import { untrack } from "svelte";
   import { routeFailure } from "../lib/failure-routing";
   import { failureOf, failureText, isWaitingFailure, type NotificationFailure } from "../lib/notification-details";

@@ -51,6 +51,7 @@ serde_json = { workspace = true }
 
 # Cryptography
 sha2 = { workspace = true }
+zeroize = { workspace = true }
 
 # Configuration
 
@@ -65,7 +66,7 @@ regex = { workspace = true }
 tokio = { workspace = true }
 
 # Networking
-tonic = { workspace = true, features = ["codegen", "transport", "tls-ring"] }
+tonic = { workspace = true, features = ["codegen", "transport", "tls-aws-lc"] }
 
 # Storage
 

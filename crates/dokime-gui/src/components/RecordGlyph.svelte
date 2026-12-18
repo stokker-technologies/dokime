@@ -25,7 +25,7 @@
     TimerReset,
     Wrench,
     Zap,
-  } from "lucide-svelte";
+  } from "@lucide/svelte";
 
   import { recordToneShellClass } from "@/lib/record-display";
   import type { RecordDisplay } from "@/lib/types";

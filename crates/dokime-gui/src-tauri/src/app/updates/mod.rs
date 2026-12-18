@@ -55,6 +55,7 @@ struct Shared {
 
 struct Inner {
     policy: UpdatePolicy,
+    managed: bool,
     generation: u64,
     error: Option<String>,
     last: Option<UpdateCheck>,
@@ -76,6 +77,7 @@ pub struct UpdateStatus {
     pub mode: Mode,
     pub source: Option<String>,
     pub sources: Vec<String>,
+    pub managed: bool,
     pub last_check: Option<UpdateCheck>,
     pub error: Option<String>,
 }
@@ -108,6 +110,7 @@ impl UpdateState {
             mode: inner.policy.mode,
             source: inner.policy.source.clone(),
             sources: inner.policy.sources.keys().cloned().collect(),
+            managed: inner.managed,
             last_check: inner.last.clone(),
             error: inner.error.clone(),
         })
@@ -120,6 +123,9 @@ impl UpdateState {
 
     fn configure(&self, selection: UpdateSelection) -> Result<(), String> {
         let mut inner = self.0.inner.lock().map_err(|_| "Update configuration is unavailable")?;
+        if inner.managed {
+            return Err("Your organization manages update checks and the release source".into());
+        }
         let mut policy = inner.policy.clone();
         policy.mode = selection.mode;
         policy.source = selection.source.clone();
@@ -229,9 +235,13 @@ impl UpdateState {
 
 pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let store = app.state::<Arc<Store>>().inner().clone();
-    let mut policy = app.state::<OrganizationState>().update_policy()?;
+    let organization = app.state::<OrganizationState>();
+    let managed = organization.manages_updates();
+    let mut policy = organization.update_policy()?;
     let mut error = None;
     match settings::load(store.path()) {
+        // A Saved Choice Never Overrides What the Organization Enforces.
+        Ok(_) if managed => {}
         Ok(settings) => {
             if let Some(selection) = settings.updates {
                 let mut selected = policy.clone();
@@ -255,6 +265,7 @@ pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         store,
         inner: Mutex::new(Inner {
             policy,
+            managed,
             generation: 0,
             error,
             last: None,
@@ -329,6 +340,7 @@ impl UpdateProbe {
             store: Arc::new(Store::new(path)),
             inner: Mutex::new(Inner {
                 policy,
+                managed: false,
                 generation: 0,
                 error: None,
                 last: None,

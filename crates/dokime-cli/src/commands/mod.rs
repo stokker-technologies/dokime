@@ -125,7 +125,7 @@ pub(crate) async fn run(command: Command, endpoint: Option<String>, mut settings
         _ => false,
     };
     if !local {
-        settings.pairing = settings.remote.as_deref().map(pairing::File::read).transpose()?;
+        settings.pairing = settings.remote.as_deref().map(pairing::read).transpose()?;
     }
     match command {
         Command::Installer(args) => installer::run(args).await,

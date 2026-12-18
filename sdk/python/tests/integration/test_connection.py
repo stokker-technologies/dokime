@@ -111,7 +111,7 @@ class ConnectionStory(unittest.IsolatedAsyncioTestCase):
 
     async def test_accepted_pairing_endpoint_does_not_inspect_later_endpoints(self) -> None:
         accepted = await self.listening("intended-host")
-        client = await connect(self.pairing([accepted, "not-an-origin"]))
+        client = await connect(self.pairing([accepted, self.refused()]))
         self.addAsyncCleanup(client.close)
         self.assertEqual(len(self.channels), 1)
         self.assertEqual((await client._transport.status.get()).status.identity.host_id, "intended-host")
@@ -159,6 +159,11 @@ class ConnectionStory(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(failure.HasField("cause"))
         self.assertEqual((failure.code, failure.cause.code), ("access", "revoked"))
         self.assertEqual(failure.cause.details, {"key": "identity"})
+
+    async def test_pairings_refused_on_read(self) -> None:
+        for endpoints in ([], ["not-an-origin"], ["http://host:7000", "http://host:7000"], ["https://host:7000"]):
+            with self.assertRaises(ValueError):
+                await connect(self.pairing(endpoints))
 
     async def test_invalid_connection_budget(self) -> None:
         for value in (0.0, -1.0, float("inf"), float("nan")):

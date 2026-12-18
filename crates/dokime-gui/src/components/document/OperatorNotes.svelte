@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Tabs } from "bits-ui";
-  import { Pencil, Plus } from "lucide-svelte";
+  import { Pencil, Plus } from "@lucide/svelte";
   import {
     CLOSED_NOTE_DRAFT,
     type NoteDraft,

@@ -34,6 +34,8 @@ pub(super) struct Store {
     settings: dokime_storage::settings::Settings,
     vault: Vault,
     commit: Mutex<()>,
+    // Organization Policy Can Keep the Listener Off Whatever Was Saved Before It Applied.
+    remote_access: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -58,8 +60,13 @@ pub(crate) struct SavedPairing {
 /* === Implementations === */
 
 impl Store {
-    pub(super) fn new(settings: dokime_storage::settings::Settings, vault: Vault) -> Self {
-        Self { settings, vault, commit: Mutex::new(()) }
+    pub(super) fn new(settings: dokime_storage::settings::Settings, vault: Vault, remote_access: bool) -> Self {
+        Self {
+            settings,
+            vault,
+            commit: Mutex::new(()),
+            remote_access,
+        }
     }
 
     /// Removes the Saved Key, Any Unpublished Next Key and Any Retired Previous Key, Then the Access State.
@@ -83,10 +90,12 @@ impl CredentialStore for Store {
             let _guard = self.commit.lock().map_err(|_| io::Error::other("Load Access Credentials: Store Lock Failed"))?;
             let Some(value) = self.settings.get::<Snapshot>(KEY)? else { return Ok(None) };
             let private_key = self.vault.get(&key(value.revision))?;
+            let mut listener = value.listener.ok_or_else(|| io::Error::other("Load Access Credentials: Missing Listener"))?;
+            listener.enabled &= self.remote_access;
             Ok(Some(Credentials {
                 revision: value.revision,
                 listener_revision: value.listener_revision,
-                listener: value.listener.ok_or_else(|| io::Error::other("Load Access Credentials: Missing Listener"))?,
+                listener,
                 certificate_pem: value.certificate_pem,
                 private_key_pem: private_key.to_string(),
                 pairings: value

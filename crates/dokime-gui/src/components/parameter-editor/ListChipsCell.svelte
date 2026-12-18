@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { Plus, X } from "lucide-svelte";
+  import { Plus, X } from "@lucide/svelte";
   import {
     emptyListItem,
     expandChipValue,

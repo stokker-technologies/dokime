@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { listen } from "@tauri-apps/api/event";
-  import { Check } from "lucide-svelte";
+  import { Check } from "@lucide/svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import PathPill from "../../components/PathPill.svelte";
   import Button from "../../components/ui/Button.svelte";

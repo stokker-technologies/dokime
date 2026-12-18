@@ -27,7 +27,7 @@ use dokime::documents::{Document, Records, Section, TimeSeries, Trace};
 use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{SettingDeclaration, SettingValue, setting_value};
+use dokime::{Setting, SettingKind};
 use dokime::{Severity, value};
 
 /* === Constants === */
@@ -235,16 +235,17 @@ fn main() -> Result<()> {
         streams: channels.chain([TemplateStream::window_observer::<Burst>()]).collect(),
         ..Template::of::<LoadTestTemplate>()
     };
-    let load_interval = SettingDeclaration {
-        minimum: None,
-        maximum: None,
+    let load_interval = Setting {
         name: "load_interval".into(),
         title: "Load Interval".into(),
         description: String::new(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Duration(prost_types::Duration { seconds: 0, nanos: 1_000_000 })),
-        }),
-        ..Default::default()
+        kind: SettingKind::Duration {
+            default: Duration::from_millis(1),
+            minimum: None,
+            maximum: None,
+            choices: Vec::new(),
+        },
+        required: false,
     };
     let suite = Suite {
         id: "thermal.thermal".into(),

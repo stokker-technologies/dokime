@@ -274,7 +274,6 @@ fn snapshot(context: &Context, catalog: &Catalog, plugins: &[PluginEntry]) -> Re
                 known_uses: uses.remove(&metadata.0.identifier).unwrap_or_default().into_iter().collect(),
             })
             .collect(),
-        cleanup_pending: false,
     })
 }
 

@@ -1,7 +1,7 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
   import { Dialog, Tooltip } from "bits-ui";
-  import { Braces, Copy, Download } from "lucide-svelte";
+  import { Braces, Copy, Download } from "@lucide/svelte";
   import { failureOf } from "../../lib/notification-details";
   import { toast } from "../../lib/notifications";
   import { traceabilityJson, traceabilityJsonFilename, type TraceabilityExportName } from "../../lib/traceability";

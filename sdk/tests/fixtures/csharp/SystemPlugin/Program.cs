@@ -22,11 +22,8 @@ public sealed class ThermalPlugin : Dokime.Plugin
 
 public sealed class ThermalSettings : Dokime.Operations.Settings
 {
-  public override IReadOnlyList<Harmos.SettingDeclaration> Declarations => [new()
-  {
-    Name = "load_interval", Title = "Load Interval",
-    Default = new() { Duration = Google.Protobuf.WellKnownTypes.Duration.FromTimeSpan(TimeSpan.FromMilliseconds(1)) }
-  }];
+  public override IReadOnlyList<Dokime.Operations.Setting> Declarations =>
+    [new Dokime.Operations.DurationSetting("load_interval", "Load Interval", TimeSpan.FromMilliseconds(1))];
 }
 
 public sealed class ThermalSuite : Suite

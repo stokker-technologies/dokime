@@ -3613,7 +3613,7 @@ class SecretsResource:
         call_metadata: Metadata | None = None,
         timeout: float | None = None,
         credentials: CallCredentials | None = None,
-    ) -> SecretsDeleteResponse:
+    ) -> Receipt:
         request = SecretsDeleteRequest(
             names=names, expected_revision=expected_revision, request_id=request_id if request_id is not None else str(uuid4())
         )
@@ -3627,7 +3627,9 @@ class SecretsResource:
             credentials=credentials,
             action="secrets.delete",
         )
-        return response
+        if not response.HasField("receipt"):
+            raise ValueError("Read Secrets.Delete: Missing Payload")
+        return response.receipt
 
     async def export(
         self,

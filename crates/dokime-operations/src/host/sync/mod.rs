@@ -213,8 +213,7 @@ impl services::Service for Service {
 /// Wait Before the Next.
 async fn cycle(context: &Context) -> Duration {
     let read = async {
-        let settings =
-            crate::host::settings::preferences::read(context, None).await?.value.and_then(|value| value.sync).unwrap_or_default();
+        let settings = crate::host::settings::preferences::read(context)?.value.and_then(|value| value.sync).unwrap_or_default();
         Ok::<_, Error>((settings, transport::stores(context).await?))
     };
     let (settings, stores) = match read.await {

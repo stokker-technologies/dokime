@@ -23,7 +23,7 @@ use std::env;
 // Local Imports
 use dokime::prelude::*;
 use dokime::templates::Context;
-use dokime::{Metadata, SecretDeclaration, SettingDeclaration, SettingValue, setting_value};
+use dokime::{Metadata, SecretDeclaration, Setting, SettingKind};
 
 /* === Constants === */
 
@@ -90,16 +90,15 @@ fn main() -> Result<()> {
         templates: vec![template],
         ..Suite::of::<()>()
     };
-    let text = SettingDeclaration {
-        minimum: None,
-        maximum: None,
+    let text = Setting {
         name: "secrets.text".into(),
         title: "Text Setting".into(),
         description: String::new(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Text(String::new())),
-        }),
-        ..Default::default()
+        kind: SettingKind::Text {
+            default: String::new(),
+            choices: Vec::new(),
+        },
+        required: false,
     };
     Plugin {
         id: plugin.into(),

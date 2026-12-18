@@ -30,16 +30,7 @@ export type Metadata = {
 };
 
 export type RunStatus =
-  | "idle"
-  | "running"
-  | "waiting_for_prompt"
-  | "finalizing"
-  | "paused"
-  | "stopping"
-  | "completed"
-  | "failed"
-  | "stopped"
-  | "disconnected";
+  "idle" | "running" | "waiting_for_prompt" | "finalizing" | "paused" | "stopping" | "completed" | "failed" | "stopped" | "disconnected";
 
 export type ExecutionOutcome = "completed" | "failed" | "interrupted" | "stopped" | "unknown";
 
@@ -138,19 +129,7 @@ export type ArtifactRecord = {
 };
 
 export type DocumentStatistic =
-  | "last"
-  | "first"
-  | "mean"
-  | "median"
-  | "std"
-  | "rms"
-  | "min"
-  | "max"
-  | "max_abs"
-  | "sum"
-  | "count"
-  | "p95"
-  | "p99";
+  "last" | "first" | "mean" | "median" | "std" | "rms" | "min" | "max" | "max_abs" | "sum" | "count" | "p95" | "p99";
 
 export type ExecutionFact = {
   test_cycle_id: string;

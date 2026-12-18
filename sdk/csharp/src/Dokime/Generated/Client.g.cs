@@ -3458,7 +3458,7 @@ internal sealed class SecretsResource
       yield return response;
     }
   }
-  public async Task<global::Dokime.Clients.SecretsDeleteResponse> Delete(IReadOnlyList<string> names, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
+  public async Task<global::Harmos.Receipt> Delete(IReadOnlyList<string> names, ByteString expectedRevision, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.SecretsDeleteRequest
     {
@@ -3479,7 +3479,7 @@ internal sealed class SecretsResource
     {
       throw new RpcException(new Status(error.StatusCode, "Call secrets.delete: " + error.Status.Detail), error.Trailers);
     }
-    return response;
+    return response.Receipt ?? throw new InvalidOperationException("Read Secrets.Delete: Missing Payload");
   }
   public async Task<global::Dokime.Clients.SecretsExportResponse> Export(IReadOnlyList<string> names, ulong generation, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {

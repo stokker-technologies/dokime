@@ -73,9 +73,8 @@
       }
       writing = true;
       try {
-        const { appearance, client, report, telemetry, listener } = input.settings;
-        const settings =
-          scope === "local" ? { ...previous.settings, appearance, client } : { ...previous.settings, report, telemetry, listener };
+        const { appearance, client, report, telemetry } = input.settings;
+        const settings = scope === "local" ? { ...previous.settings, appearance, client } : { ...previous.settings, report, telemetry };
         baseline = await save.mutateAsync({ previous, settings });
         toast.success("Settings Saved", { source: "Settings" });
         if (version === input.version) {
@@ -101,14 +100,7 @@
   const fields = $derived(
     PREFERENCE_FIELDS.filter((field) => {
       const local = field.group === "appearance" || field.group === "client";
-      return (
-        local === (scope === "local") &&
-        (section === "remote"
-          ? field.group === "listener"
-          : section === "appearance"
-            ? field.group === "appearance"
-            : field.group !== "listener")
-      );
+      return local === (scope === "local") && (section !== "appearance" || field.group === "appearance");
     }),
   );
 
@@ -128,8 +120,6 @@
     const max = field.max ?? Number.MAX_SAFE_INTEGER;
     if (field.unit && (!Number.isSafeInteger(next) || Number(next) <= 0 || Number(next) > max)) {
       errors[name] = `Enter a whole number from 1 to ${max}.`;
-    } else if (field.group === "listener" && field.key === "address" && !validAddress(next)) {
-      errors[name] = "Enter a host and port from 1 to 65535.";
     } else {
       delete errors[name];
     }
@@ -160,37 +150,25 @@
     }
   }
 
-  function validAddress(value: FieldValue): boolean {
-    if (typeof value !== "string" || !/^.+:\d+$/.test(value.trim())) {
-      return false;
-    }
-    const port = Number(value.slice(value.lastIndexOf(":") + 1));
-    return port >= 1 && port <= 65535;
-  }
-
   function validationFailure(error: unknown): boolean {
     return typeof error === "object" && error !== null && "kind" in error && error.kind === "validation";
   }
 </script>
 
-{#snippet row(
-  field: PreferenceField,
-  settings: ApplicationSettings,
-)}
+{#snippet row(field: PreferenceField, settings: ApplicationSettings)}
   {@const name = `${field.group}.${field.key}`}
   {@const id = `${scope}-${name}`}
   {@const label = formatUnitLabel(field.label, field.unit)}
   {@const value = (settings[field.group] as unknown as Record<string, FieldValue>)[field.key]}
-  {@const locked = field.group === "listener" && (field.key === "tls_enabled" || field.key === "authentication_enabled")}
   {@const error =
     invalid[name] ??
     (edited.has(name) && (failure || save.error) ? failureOf(failure ?? save.error, "Settings Operation Failed").message : undefined)}
-  <SettingsRow {label} description={locked ? "This Host Requires TLS and Pairing Authentication." : field.help} for={id} {error}>
+  <SettingsRow {label} description={field.help} for={id} {error}>
     {#snippet status()}
       <span data-state={error ? "error" : edited.has(name) ? saveState : "saved"} class="inline-block min-h-5"></span>
     {/snippet}
     {#if field.kind === "boolean"}
-      <Switch disabled={locked} {id} aria-label={label} checked={Boolean(value)} onCheckedChange={(next) => change(field, name, next)} />
+      <Switch {id} aria-label={label} checked={Boolean(value)} onCheckedChange={(next) => change(field, name, next)} />
     {:else if field.options}
       <SelectField
         {id}

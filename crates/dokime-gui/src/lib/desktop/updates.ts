@@ -35,6 +35,8 @@ export type UpdateCheck = {
 
 export type UpdateStatus = UpdateSelection & {
   sources: string[];
+  /** Organization policy sets the mode and source; the user cannot change them. */
+  managed: boolean;
   lastCheck: UpdateCheck | null;
   error: string | null;
 };

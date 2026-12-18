@@ -78,10 +78,7 @@
 
 <main class="mx-auto max-w-6xl p-6">
   <DocumentViewRenderer document={documentView}>
-    {#snippet renderCard(
-      card,
-      section,
-    )}
+    {#snippet renderCard(card, section)}
       <PlotGroupGrid
         documentPlots={card.plots}
         {liveStates}

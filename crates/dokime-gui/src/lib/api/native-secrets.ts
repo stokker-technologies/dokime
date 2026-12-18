@@ -45,7 +45,6 @@ export type SecretSnapshot = Omit<Snapshot, "entries"> & {
   entries: SecretEntry[];
   hostId: string;
   hostLabel: string;
-  cleanupPending?: boolean;
 };
 type WirePreview = Wire<NonNullable<Awaited<ReturnType<typeof rpc.secretsImport>>["preview"]>>;
 export type SecretPreview = Omit<WirePreview, "entries"> & {
@@ -74,12 +73,12 @@ export async function putSecret(session: SessionIdentity, metadata: SecretMetada
 }
 
 export async function removeSecret(session: SessionIdentity, identifier: string, generation: bigint) {
-  const reply = await rpc.secretsDelete(session, {
+  await rpc.secretsDelete(session, {
     names: [identifier],
     expectedRevision: revision(generation),
     requestId: crypto.randomUUID(),
   });
-  return { ...(await readSecrets(session)), cleanupPending: reply.cleanupPending };
+  return readSecrets(session);
 }
 
 export async function exportSecrets(session: SessionIdentity, identifiers: string[], generation: bigint) {

@@ -63,13 +63,10 @@ public:
     return true;
   }
   static Template definition() {
-    auto value = Template::from<HTTPAccuracyTestTemplate>();
-    value.records = {accepted_reading};
-    value.prompts.push_back(question);
-    value.steps.push_back(Step::method<&HTTPAccuracyTestTemplate::readVoltage>(
+    auto read = Step::method<&HTTPAccuracyTestTemplate::readVoltage>(
         "Completely Different Label",
-        {.policy = OperationPolicy{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}}, .replay_safe = true}));
-    value.criteria.push_back(Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label"));
+        {.policy = OperationPolicy{.retries = RetryPolicy{.total_attempts = 3, .initial = milliseconds(100)}}, .replay_safe = true});
+    auto ok = Criterion::method<&HTTPAccuracyTestTemplate::readingOK>("Another Label");
     Observer<double> observer{temperature,
                               [](Context &) {
                                 return 20.0;
@@ -78,8 +75,8 @@ public:
                               {},
                               {}};
     observer.interval.set_seconds(1);
-    value.streams = {observer};
-    return value;
+    return Template::from<HTTPAccuracyTestTemplate>(
+        {}, {.steps = {read}, .criteria = {ok}, .records = {accepted_reading}, .streams = {observer}, .prompts = {question}});
   }
 };
 class VoltageTestTemplate : public dokime::templates::TestTemplate {
@@ -87,10 +84,8 @@ public:
   inline static const Record<int64_t> reading{"reading", "Reading", "exact"};
   void read_voltage(Context &) {}
   static Template definition() {
-    auto value = Template::from<VoltageTestTemplate>();
-    value.records = {reading};
-    value.steps.push_back(Step::method<&VoltageTestTemplate::read_voltage>("Read", {.identifier = "take"}));
-    return value;
+    auto read = Step::method<&VoltageTestTemplate::read_voltage>("Read", {.identifier = "take"});
+    return Template::from<VoltageTestTemplate>({}, {.steps = {read}, .records = {reading}});
   }
 };
 } // namespace
@@ -115,10 +110,7 @@ template <class T> void roundtrip(const T &value) {
 class AccuracySuite : public Suite {
 public:
   static Suite definition() {
-    auto value = Suite::from<AccuracySuite>();
-    value.identifier = "example.accuracy";
-    value.templates = {HTTPAccuracyTestTemplate::definition()};
-    return value;
+    return Suite::from<AccuracySuite>({}, {.identifier = "example.accuracy", .templates = {HTTPAccuracyTestTemplate::definition()}});
   }
 };
 class ExamplePlugin : public Plugin {

@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { GripVertical, RotateCcw } from "lucide-svelte";
+  import { GripVertical, RotateCcw } from "@lucide/svelte";
   import { onDestroy } from "svelte";
   import Metric from "../../Metric.svelte";
   import Button from "../../ui/Button.svelte";

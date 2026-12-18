@@ -53,16 +53,13 @@ pub async fn handle(context: &Context, plugin: Option<&str>, request: SecretsDel
             request.expected_revision = crate::host::secrets::store::generation(&context.host.store())?;
         }
         let receipt = crate::host::views::receipt(context, &request.request_id)?;
-        let crate::host::secrets::store::Reply::Snapshot(snapshot) =
+        let crate::host::secrets::store::Reply::Snapshot(_) =
             crate::host::secrets::store::perform(context, crate::host::secrets::store::Action::Remove(request.clone())).await?
         else {
             return Err(Error::Invalid("Delete Secret: Restart the Secret Store".into()));
         };
         context.host.signal_change();
-        Ok(SecretsDeleteResponse {
-            receipt: Some(receipt),
-            cleanup_pending: snapshot.cleanup_pending,
-        })
+        Ok(SecretsDeleteResponse { receipt: Some(receipt) })
     })
     .await
 }

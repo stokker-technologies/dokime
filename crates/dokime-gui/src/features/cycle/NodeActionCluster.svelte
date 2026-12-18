@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script lang="ts">
-  import { FileArchive, Maximize2, Minimize2 } from "lucide-svelte";
+  import { FileArchive, Maximize2, Minimize2 } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import Button from "../../components/ui/Button.svelte";
   import { failureOf } from "../../lib/notification-details";
