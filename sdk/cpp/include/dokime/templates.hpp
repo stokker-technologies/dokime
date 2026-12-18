@@ -27,39 +27,54 @@
 
 namespace dokime::templates {
 class TestTemplate {};
+// Names a Step's Identifier, Policy and Replay Safety; Retries Take Effect Only When It Is Replay Safe.
+struct StepOptions {
+  std::optional<std::string> identifier;
+  std::optional<operations::OperationPolicy> policy;
+  bool replay_safe = false;
+  bool repeatable = false;
+};
 struct Step : Declaration {
   std::function<void(Context &)> run;
-  std::uint32_t retries = 0;
+  std::optional<operations::OperationPolicy> policy;
+  bool replay_safe = false;
   bool repeatable = false;
-  Step(std::string name, std::string label, std::function<void(Context &)> run, std::optional<std::string> identifier = {},
-       std::uint32_t retries = 0, bool repeatable = false)
-      : Declaration(std::move(name), std::move(label), std::move(identifier)), run(std::move(run)), retries(retries),
-        repeatable(repeatable) {}
-  template <auto Method>
-  static Step method(std::string label, std::optional<std::string> identifier = {}, std::uint32_t retries = 0, bool repeatable = false) {
+  Step(std::string name, std::string label, std::function<void(Context &)> run, StepOptions options = {})
+      : Declaration(std::move(name), std::move(label), std::move(options.identifier)), run(std::move(run)),
+        policy(std::move(options.policy)), replay_safe(options.replay_safe), repeatable(options.repeatable) {}
+  template <auto Method> static Step method(std::string label, StepOptions options = {}) {
     Step value(
         detail::method_name<Method>(), std::move(label),
         [](Context &context) {
           auto instance = context.instance<decltype(detail::member_owner(Method))>();
           ((*instance).*Method)(context);
         },
-        std::move(identifier), retries, repeatable);
+        std::move(options));
     value.key = detail::Member<Method>::key;
     return value;
   }
 };
+// Names a Criterion's Identifier, Policy and Replay Safety.
+struct CriterionOptions {
+  std::optional<std::string> identifier;
+  std::optional<operations::OperationPolicy> policy;
+  bool replay_safe = false;
+};
 struct Criterion : Declaration {
   std::function<bool(Context &)> evaluate;
-  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, std::optional<std::string> identifier = {})
-      : Declaration(std::move(name), std::move(label), std::move(identifier)), evaluate(std::move(evaluate)) {}
-  template <auto Method> static Criterion method(std::string label, std::optional<std::string> identifier = {}) {
+  std::optional<operations::OperationPolicy> policy;
+  bool replay_safe = false;
+  Criterion(std::string name, std::string label, std::function<bool(Context &)> evaluate, CriterionOptions options = {})
+      : Declaration(std::move(name), std::move(label), std::move(options.identifier)), evaluate(std::move(evaluate)),
+        policy(std::move(options.policy)), replay_safe(options.replay_safe) {}
+  template <auto Method> static Criterion method(std::string label, CriterionOptions options = {}) {
     Criterion value(
         detail::method_name<Method>(), std::move(label),
         [](Context &context) {
           auto instance = context.instance<decltype(detail::member_owner(Method))>();
           return ((*instance).*Method)(context);
         },
-        std::move(identifier));
+        std::move(options));
     value.key = detail::Member<Method>::key;
     return value;
   }
