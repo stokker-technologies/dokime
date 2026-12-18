@@ -259,18 +259,6 @@ from dokime_sdk._generated.proto.host.v1.files_pb2 import (
     FilesWatchRequest,
     FilesWatchResponse,
 )
-from dokime_sdk._generated.proto.host.v1.media.captures_pb2 import (
-    CaptureKind,
-    CapturesCreateRequest,
-    CapturesCreateResponse,
-    CapturesGetRequest,
-    CapturesGetResponse,
-    CapturesStopRequest,
-    CapturesStopResponse,
-    CapturesWatchRequest,
-    CapturesWatchResponse,
-    RecordingAudio,
-)
 from dokime_sdk._generated.proto.host.v1.plots.settings_pb2 import PlotSettingsValue
 from dokime_sdk._generated.proto.host.v1.plots.snapshots_pb2 import (
     PlotRequest,
@@ -1331,119 +1319,6 @@ class FilesUploadsResource:
             timeout=timeout,
             credentials=credentials,
             action="files.uploads.delete",
-        )
-        return response
-
-
-class MediaCapturesResource:
-    def __init__(self, channel: Channel) -> None:
-        self._channel = channel
-
-    async def create(
-        self,
-        scope: ArtifactScope,
-        kind: CaptureKind,
-        audio: RecordingAudio,
-        *,
-        input: int | None = None,
-        camera: int | None = None,
-        display: int | None = None,
-        maximum_seconds: int | None = None,
-        request_id: str | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> CapturesCreateResponse:
-        request = CapturesCreateRequest(
-            scope=scope,
-            kind=kind,
-            input=input,
-            camera=camera,
-            display=display,
-            audio=audio,
-            maximum_seconds=maximum_seconds,
-            request_id=request_id if request_id is not None else str(uuid4()),
-        )
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.media.Captures/Create",
-            request,
-            CapturesCreateResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="media.captures.create",
-        )
-        return response
-
-    async def get(
-        self,
-        name: str,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> CapturesGetResponse:
-        request = CapturesGetRequest(name=name, at=at)
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.media.Captures/Get",
-            request,
-            CapturesGetResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="media.captures.get",
-        )
-        return response
-
-    async def watch(
-        self,
-        name: str,
-        *,
-        at: ReadCut | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> AsyncGenerator[CapturesWatchResponse]:
-        request = CapturesWatchRequest(name=name, at=at)
-        call = stream(
-            self._channel,
-            "/dokime.host.v1.media.Captures/Watch",
-            request,
-            CapturesWatchResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-        )
-        try:
-            async for response in call:
-                yield response
-        except AioRpcError as error:
-            raise call_error("media.captures.watch", error) from error
-        finally:
-            call.cancel()
-
-    async def stop(
-        self,
-        name: str,
-        *,
-        request_id: str | None = None,
-        call_metadata: Metadata | None = None,
-        timeout: float | None = None,
-        credentials: CallCredentials | None = None,
-    ) -> CapturesStopResponse:
-        request = CapturesStopRequest(name=name, request_id=request_id if request_id is not None else str(uuid4()))
-        response = await unary(
-            self._channel,
-            "/dokime.host.v1.media.Captures/Stop",
-            request,
-            CapturesStopResponse,
-            metadata=call_metadata,
-            timeout=timeout,
-            credentials=credentials,
-            action="media.captures.stop",
         )
         return response
 
@@ -2941,16 +2816,6 @@ class InvocationsResource:
         return response.payload
 
 
-class MediaResource:
-    def __init__(self, channel: Channel) -> None:
-        self._channel = channel
-        self._resource_captures = MediaCapturesResource(channel)
-
-    @property
-    def captures(self) -> MediaCapturesResource:
-        return self._resource_captures
-
-
 class OperationsResource:
     def __init__(self, channel: Channel) -> None:
         self._channel = channel
@@ -3947,7 +3812,6 @@ class Client(_connection.Connection):
         self._resource_executions = ExecutionsResource(channel)
         self._resource_files = FilesResource(channel)
         self._resource_invocations = InvocationsResource(channel)
-        self._resource_media = MediaResource(channel)
         self._resource_operations = OperationsResource(channel)
         self._resource_plots = PlotsResource(channel)
         self._resource_plugins = PluginsResource(channel)
@@ -4005,10 +3869,6 @@ class Client(_connection.Connection):
     @property
     def invocations(self) -> InvocationsResource:
         return self._resource_invocations
-
-    @property
-    def media(self) -> MediaResource:
-        return self._resource_media
 
     @property
     def operations(self) -> OperationsResource:

@@ -26,7 +26,6 @@
 #include "dokime/host/v1/files/follows.pb.h"
 #include "dokime/host/v1/files/uploads.pb.h"
 #include "dokime/host/v1/invocations.pb.h"
-#include "dokime/host/v1/media/captures.pb.h"
 #include "dokime/host/v1/operations.pb.h"
 #include "dokime/host/v1/plots/settings.pb.h"
 #include "dokime/host/v1/plots/snapshots.pb.h"
@@ -879,22 +878,6 @@ inline constexpr auto EXECUTION_COMMAND_PHASE_FAILED = static_cast<::dokime::hos
 inline constexpr auto EXECUTION_COMMAND_PHASE_INTERRUPTED = static_cast<::dokime::host::v1::executions::ExecutionCommandPhase>(7);
 using ::dokime::host::v1::executions::ProgressWatchResponse;
 using ::dokime::host::v1::executions::SchemasGetResponse;
-using ::dokime::host::v1::media::CapturesCreateResponse;
-using ::dokime::host::v1::media::CapturesGetResponse;
-using ::dokime::host::v1::media::CapturesWatchResponse;
-namespace host::media {
-using ::dokime::host::v1::media::CapturesStopResponse;
-}
-using ::dokime::host::v1::media::Capture;
-using ::dokime::host::v1::media::CaptureKind;
-using ::dokime::host::v1::media::RecordingAudio;
-using ::dokime::host::v1::media::RecordingProgress;
-inline constexpr auto CAPTURE_KIND_UNSPECIFIED = static_cast<::dokime::host::v1::media::CaptureKind>(0);
-inline constexpr auto CAPTURE_KIND_AUDIO = static_cast<::dokime::host::v1::media::CaptureKind>(1);
-inline constexpr auto CAPTURE_KIND_CAMERA = static_cast<::dokime::host::v1::media::CaptureKind>(2);
-inline constexpr auto CAPTURE_KIND_PHOTO = static_cast<::dokime::host::v1::media::CaptureKind>(3);
-inline constexpr auto CAPTURE_KIND_SCREEN = static_cast<::dokime::host::v1::media::CaptureKind>(4);
-inline constexpr auto CAPTURE_KIND_SCREENSHOT = static_cast<::dokime::host::v1::media::CaptureKind>(5);
 namespace host::plots {
 using ::dokime::host::v1::plots::SettingsGetResponse;
 }
@@ -1029,17 +1012,15 @@ using ::dokime::host::v1::storage::StorageSources;
 namespace plugin {
 using ::dokime::host::v1::BackendEnvironmentResponse;
 using ::dokime::host::v1::DocumentsAppendPartsResponse;
+using ::dokime::host::v1::PromptsCreateResponse;
 using ::dokime::host::v1::evidence::LogsAppendResponse;
 using ::dokime::host::v1::evidence::RecordsAppendResponse;
 using ::dokime::host::v1::evidence::TraceabilitySetResponse;
 using ::dokime::host::v1::executions::ProgressSetResponse;
 using ::dokime::host::v1::files::CapturesCopyResponse;
 using ::dokime::host::v1::files::CapturesMirrorResponse;
-using ::dokime::host::v1::files::CapturesStreamResponse;
-namespace host::files {
 using ::dokime::host::v1::files::CapturesStopResponse;
-}
-using ::dokime::host::v1::PromptsCreateResponse;
+using ::dokime::host::v1::files::CapturesStreamResponse;
 using ::dokime::host::v1::files::FollowedChunk;
 using ::dokime::host::v1::files::FollowsCloseResponse;
 using ::dokime::host::v1::files::FollowsOpenResponse;

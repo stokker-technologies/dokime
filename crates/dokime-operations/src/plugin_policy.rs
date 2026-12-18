@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 // Local Imports
 use crate::host::files::transfer::NativeReader;
-use crate::host::{Context, PluginEdit, PluginSource};
+use crate::host::{Context, PluginEdit};
 use crate::native::Binding;
 use dokime_protocol::host::PluginsCreateRequest;
 
@@ -42,6 +42,13 @@ use dokime_protocol::host::PluginsCreateRequest;
 
 /// The Library's Failure Code for a Create Whose Entry Name Is Already Registered.
 const EXISTS: &str = "entry_exists";
+
+/// An Install Returns Once the Plugin Is Ready, and a First Start May Build the Plugin's Environment.
+const INSTALL: OperationPolicy = OperationPolicy {
+    timeout: std::time::Duration::from_secs(360),
+    attempt_timeout: std::time::Duration::from_secs(360),
+    ..<plugins::Create as NativeOperation>::POLICY
+};
 
 /* === Macros === */
 
@@ -124,7 +131,7 @@ impl ProtobufOperation for Create {
     type Endpoints = ();
     const ID: &'static str = "dokime.host.v1.Plugins/Create";
     const GRPC: Option<Grpc> = Some(Grpc::new("dokime.host.v1", "Plugins", "Create"));
-    const POLICY: OperationPolicy = <plugins::Create as NativeOperation>::POLICY;
+    const POLICY: OperationPolicy = INSTALL;
     const VISIBILITY: Visibility = Visibility::Public;
     const RESOURCES: &'static [Resource] = &[Resource::of::<HostContext>(), Resource::of::<Binding>()];
     fn service() -> Option<ServiceDescriptor> {
@@ -134,10 +141,25 @@ impl ProtobufOperation for Create {
         let host = execution.resource::<HostContext>().map_err(|_| ServingError::Catalog)?;
         let context = bound(&execution)?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
-        let staged = stage(&context, request.placement.as_ref()).await?;
-        let created = register(host.for_call(), request).await;
-        placed(&context, staged, created.as_ref().map(|created| created.entry.as_ref())).await?;
-        created
+        let enabled = request.value.is_none_or(|value| value.enabled);
+        if let Some(entry) = install(&context, &request.name, request.placement.as_ref(), enabled).await? {
+            return Ok(host::PluginsCreateResponse { entry: Some(entry), receipt: None });
+        }
+        // A Plugin That Registers Itself Ends With Its Process, So Only an Address Registered From Outside Is Kept.
+        let registered = request.sdk_version.is_some();
+        let created = register(host.for_call(), request).await?;
+        if let Some(entry) = &created.entry
+            && let Some(host::plugin_placement::Kind::Remote(remote)) =
+                entry.placement.as_ref().and_then(|placement| placement.kind.as_ref())
+        {
+            let edit = PluginEdit::Remote {
+                name: entry.name.clone(),
+                address: (!registered).then(|| remote.url.clone()),
+                enabled: entry.value.as_ref().is_some_and(|value| value.enabled),
+            };
+            context.host.record_plugin(edit).await.map_err(crate::native::failure)?;
+        }
+        Ok(created)
     }
 }
 
@@ -147,20 +169,22 @@ impl ProtobufOperation for Replace {
     type Endpoints = ();
     const ID: &'static str = "dokime.host.v1.Plugins/Replace";
     const GRPC: Option<Grpc> = Some(Grpc::new("dokime.host.v1", "Plugins", "Replace"));
-    const POLICY: OperationPolicy = <plugins::Replace as NativeOperation>::POLICY;
+    const POLICY: OperationPolicy = INSTALL;
     const VISIBILITY: Visibility = Visibility::Public;
     const RESOURCES: &'static [Resource] = &[Resource::of::<HostContext>(), Resource::of::<Binding>()];
     fn service() -> Option<ServiceDescriptor> {
         dokime_protocol::descriptor_pool().get_service_by_name("dokime.host.v1.Plugins")
     }
     async fn run(execution: ExecutionContext, request: Self::Request, _: &()) -> Result<Self::Response, ServingError> {
-        let host = execution.resource::<HostContext>().map_err(|_| ServingError::Catalog)?;
         let context = bound(&execution)?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
-        let staged = stage(&context, request.placement.as_ref()).await?;
-        let replaced = host.for_call().call::<plugins::Replace>(request).await.map_err(|source| ServingError::Native(Arc::new(source)));
-        placed(&context, staged, replaced.as_ref().map(|replaced| replaced.entry.as_ref())).await?;
-        replaced
+        let entries = context.host.plugins().await.map_err(crate::native::failure)?;
+        let enabled =
+            entries.iter().find(|entry| entry.name == request.name).is_none_or(|entry| entry.value.is_some_and(|value| value.enabled));
+        let entry = install(&context, &request.name, request.placement.as_ref(), enabled)
+            .await?
+            .ok_or_else(|| crate::native::failure(crate::Error::Invalid("Replace Plugin: Supply a Managed Bundle".into())))?;
+        Ok(host::PluginsReplaceResponse { entry: Some(entry), receipt: None })
     }
 }
 
@@ -247,16 +271,30 @@ recorded!(
     }
 );
 
-recorded!(
-    Delete,
-    plugins::Delete,
-    host::PluginsDeleteRequest,
-    host::PluginsDeleteResponse,
-    "dokime.host.v1",
-    "Plugins",
-    "Delete",
-    |context, request, response| Some(PluginEdit::Removed { name: request.name })
-);
+/// Remove a Plugin: Its Bundle Leaves the Plugins Folder First, So a Failed Removal Never Brings It Back.
+pub struct Delete;
+
+impl ProtobufOperation for Delete {
+    type Request = host::PluginsDeleteRequest;
+    type Response = host::PluginsDeleteResponse;
+    type Endpoints = ();
+    const ID: &'static str = "dokime.host.v1.Plugins/Delete";
+    const GRPC: Option<Grpc> = Some(Grpc::new("dokime.host.v1", "Plugins", "Delete"));
+    const POLICY: OperationPolicy = <plugins::Delete as NativeOperation>::POLICY;
+    const VISIBILITY: Visibility = Visibility::Public;
+    const RESOURCES: &'static [Resource] = &[Resource::of::<HostContext>(), Resource::of::<Binding>()];
+    fn service() -> Option<ServiceDescriptor> {
+        dokime_protocol::descriptor_pool().get_service_by_name("dokime.host.v1.Plugins")
+    }
+    async fn run(execution: ExecutionContext, request: Self::Request, _: &()) -> Result<Self::Response, ServingError> {
+        let host = execution.resource::<HostContext>().map_err(|_| ServingError::Catalog)?;
+        let context = bound(&execution)?;
+        let _edit = context.plugin_folder.clone().lock_owned().await;
+        let edit = PluginEdit::Removed { name: request.name.clone() };
+        context.host.record_plugin(edit).await.map_err(crate::native::failure)?;
+        host.for_call().call::<plugins::Delete>(request).await.map_err(|source| ServingError::Native(Arc::new(source)))
+    }
+}
 
 unary!(Restart, plugins::Restart, host::PluginsRestartRequest, host::PluginsRestartResponse, "dokime.host.v1", "Plugins", "Restart");
 
@@ -309,18 +347,25 @@ fn bound(execution: &ExecutionContext) -> Result<Arc<Context>, ServingError> {
     execution.resource::<Binding>().map_err(|_| ServingError::Catalog)?.context().ok_or(ServingError::Catalog)
 }
 
-/// Copy a Managed Placement's Bundle Into the Plugins Folder Before the Edit, So a Failed Copy Changes Nothing.
-async fn stage(context: &Context, placement: Option<&host::PluginPlacement>) -> Result<Option<PathBuf>, ServingError> {
+/// Install or Upgrade a Managed Placement's Bundle Through the Plugins Folder; Returns None for Any Other Placement.
+///
+/// The uploaded content is released once the folder holds its copy, so a bundle is kept only once.
+async fn install(
+    context: &Context, name: &str, placement: Option<&host::PluginPlacement>, enabled: bool,
+) -> Result<Option<host::PluginEntry>, ServingError> {
     let Some(host::plugin_placement::Kind::Managed(managed)) = placement.and_then(|placement| placement.kind.as_ref()) else {
         return Ok(None);
     };
-    let Some(content) = managed.content.clone() else { return Ok(None) };
+    let content = managed
+        .content
+        .clone()
+        .ok_or_else(|| crate::native::failure(crate::Error::Invalid("Install Plugin: Upload the Bundle and Supply Its Content".into())))?;
     let folder = PathBuf::from(context.host.bootstrap_paths().plugins);
     let staged = folder.join(format!(".{}.partial", Uuid::now_v7()));
     let io = |error: std::io::Error| crate::Error::Unavailable(format!("Keep Plugin Bundle in {}: {error}", folder.display()));
     let copied = async {
         tokio::fs::create_dir_all(&folder).await.map_err(io)?;
-        let mut reader = NativeReader::new(context, content, None)?;
+        let mut reader = NativeReader::new(context, content.clone(), None)?;
         let mut file = tokio::fs::File::create(&staged).await.map_err(io)?;
         while let Some(chunk) = reader.next_chunk().await? {
             file.write_all(&chunk).await.map_err(io)?;
@@ -333,30 +378,10 @@ async fn stage(context: &Context, placement: Option<&host::PluginPlacement>) -> 
         discard(&staged).await;
         return Err(crate::native::failure(error));
     }
-    Ok(Some(staged))
-}
-
-/// Keep a Created or Replaced Entry's Placement, or Drop Its Staged Bundle When the Edit Failed.
-async fn placed(
-    context: &Context, staged: Option<PathBuf>, applied: Result<Option<&host::PluginEntry>, &ServingError>,
-) -> Result<(), ServingError> {
-    let Ok(Some(entry)) = applied else {
-        if let Some(staged) = &staged {
-            discard(staged).await;
-        }
-        return Ok(());
-    };
-    let source = match (staged, entry.placement.as_ref().and_then(|placement| placement.kind.as_ref())) {
-        (Some(staged), _) => PluginSource::Bundle(staged),
-        (None, Some(host::plugin_placement::Kind::Remote(remote))) => PluginSource::Remote(remote.url.clone()),
-        _ => return Ok(()),
-    };
-    let edit = PluginEdit::Placed {
-        name: entry.name.clone(),
-        source,
-        enabled: entry.value.as_ref().is_some_and(|value| value.enabled),
-    };
-    context.host.record_plugin(edit).await.map_err(crate::native::failure)
+    if let Err(error) = crate::host::files::delete::release(context, content, &Uuid::now_v7().to_string()).await {
+        tracing::warn!(%error, "Release Uploaded Plugin Bundle");
+    }
+    context.host.install_bundle(staged, name, enabled).await.map(Some).map_err(crate::native::failure)
 }
 
 async fn discard(staged: &Path) {

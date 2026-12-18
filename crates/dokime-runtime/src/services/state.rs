@@ -183,6 +183,9 @@ impl host::Host for State {
     async fn record_plugin(&self, edit: host::PluginEdit) -> Result<()> {
         self.host.record_plugin(edit).map_err(convert)
     }
+    async fn install_bundle(&self, staged: std::path::PathBuf, name: &str, enabled: bool) -> Result<PluginEntry> {
+        self.host.install_bundle(&staged, name, enabled).await.map_err(convert)
+    }
     fn plugin_admission_failures(&self) -> Result<Vec<(String, String)>> {
         Ok(crate::host::lock(&self.host.plugin_admission_failures).map_err(convert)?.clone())
     }

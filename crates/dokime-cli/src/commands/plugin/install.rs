@@ -162,7 +162,8 @@ pub(crate) async fn attach(bundle: &Path, endpoint: Option<String>, settings: &S
     let placement = PluginPlacement {
         kind: Some(Kind::Managed(PluginManaged { content: Some(content), sha256 })),
     };
-    let mut value = client
+    // The Host Answers Once the Plugin Is Ready, Upgrading an Installed One in Place.
+    let value = client
         .plugins
         .create_with(
             name,
@@ -174,8 +175,7 @@ pub(crate) async fn attach(bundle: &Path, endpoint: Option<String>, settings: &S
             },
         )
         .await?;
-    let entry = value.entry.take().ok_or("Install Plugin: Missing Registered Entry")?;
-    value.entry = Some(super::await_ready(&client, entry, settings, "Install Plugin").await?);
+    value.entry.as_ref().ok_or("Install Plugin: Missing Installed Entry")?;
     if let Some(json) = output {
         if json {
             output::print(&value, true)?;

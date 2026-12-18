@@ -3,7 +3,6 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { testSuitesQueryOptions } from "../../components/suite-picker/server-state";
   import ArtifactUploadButton from "../../components/ArtifactUploadButton.svelte";
-  import MediaCaptureControls from "../../components/MediaCaptureControls.svelte";
   import MediaGalleryView from "../../components/MediaGalleryView.svelte";
   import NativeArtifactTree from "../../components/NativeArtifactTree.svelte";
   import { nativeMediaTransfers } from "../../components/native-media-transfers";
@@ -201,9 +200,6 @@
     {/if}
   {/snippet}
   {#snippet mediaContent()}
-    {#if startedId}
-      <MediaCaptureControls />
-    {/if}
     {#if surface.shared.mediaArtifacts.length}
       <MediaGalleryView artifacts={surface.shared.mediaArtifacts} emptyMessage="" {transfers} />
     {/if}
