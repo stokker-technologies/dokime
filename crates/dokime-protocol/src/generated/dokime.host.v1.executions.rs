@@ -149,7 +149,6 @@ pub mod commands_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -291,7 +290,6 @@ pub mod commands_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with CommandsServer.
@@ -598,7 +596,6 @@ pub mod progress_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -764,7 +761,6 @@ pub mod progress_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ProgressServer.
@@ -1081,7 +1077,6 @@ pub mod schemas_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1199,7 +1194,6 @@ pub mod schemas_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SchemasServer.

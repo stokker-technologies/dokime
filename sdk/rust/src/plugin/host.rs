@@ -1274,10 +1274,12 @@ impl HostSecretsResource {
         let response: SecretsSetResponse = self.context.operation_with(request, options.policy).await?;
         Ok(response)
     }
-    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<Receipt> {
+    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<SecretsDeleteResponse> {
         self.delete_with(names, expected_revision, HostSecretsDeleteOptions::default()).await
     }
-    pub async fn delete_with(&self, names: Vec<String>, expected_revision: Vec<u8>, options: HostSecretsDeleteOptions) -> Result<Receipt> {
+    pub async fn delete_with(
+        &self, names: Vec<String>, expected_revision: Vec<u8>, options: HostSecretsDeleteOptions,
+    ) -> Result<SecretsDeleteResponse> {
         let request = SecretsDeleteRequest {
             names,
             expected_revision,
@@ -1287,6 +1289,6 @@ impl HostSecretsResource {
             },
         };
         let response: SecretsDeleteResponse = self.context.operation_with(request, options.policy).await?;
-        response.receipt.ok_or_else(|| Error::Invalid("Read SecretsDelete: Missing Payload".into()))
+        Ok(response)
     }
 }

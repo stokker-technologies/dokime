@@ -35,7 +35,6 @@ pub mod pages_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -177,7 +176,6 @@ pub mod pages_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with PagesServer.
@@ -434,7 +432,6 @@ pub mod secrets_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -552,7 +549,6 @@ pub mod secrets_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SecretsServer.
@@ -735,7 +731,6 @@ pub mod settings_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -881,7 +876,6 @@ pub mod settings_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SettingsServer.

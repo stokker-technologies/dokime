@@ -25,7 +25,6 @@ pub mod criteria_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -143,7 +142,6 @@ pub mod criteria_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with CriteriaServer.
@@ -354,7 +352,6 @@ pub mod executions_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -496,7 +493,6 @@ pub mod executions_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with ExecutionsServer.
@@ -746,7 +742,6 @@ pub mod steps_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -864,7 +859,6 @@ pub mod steps_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with StepsServer.
@@ -1139,7 +1133,6 @@ pub mod sync_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1377,7 +1370,6 @@ pub mod sync_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with SyncServer.
@@ -1825,7 +1817,6 @@ pub mod test_cases_client {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     use tonic::codegen::http::Uri;
@@ -1943,7 +1934,6 @@ pub mod test_cases_server {
         missing_docs,
         clippy::wildcard_imports,
         clippy::let_unit_value,
-        clippy::double_must_use,
     )]
     use tonic::codegen::*;
     /// Generated trait containing gRPC methods that should be implemented for use with TestCasesServer.
