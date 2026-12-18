@@ -21,6 +21,7 @@ import platform
 import shutil
 import sys
 import time
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -66,6 +67,7 @@ def run(directory: Path, tier: str, refresh: bool, extra: Sequence[str], binary:
         "platform": [sys.platform, platform.machine(), platform.platform(), platform.processor()],
         "runner": os.environ.get("RUNNER_NAME", os.environ.get("CI_RUNNER_ID", platform.node())),
         "profile": "bench",
+        "codegen": _codegen(directory),
         "arguments": list(extra),
         "rustc": archive._toolchain(directory),
     }
@@ -181,6 +183,12 @@ def baseline_identity(identity: dict) -> str:
 
 
 # === Private Functions === #
+
+
+def _codegen(directory: Path) -> dict:
+    """The Release And Bench Profiles The Benches Build With; Counts Under Other Codegen Settings Are Not Comparable."""
+    profiles = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8")).get("profile", {})
+    return {name: profiles.get(name, {}) for name in ("release", "bench")}
 
 
 def _system(
