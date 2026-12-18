@@ -322,6 +322,8 @@ pub(super) fn prepare(
 }
 
 pub fn assemble(manifest: &Manifest, distribution: &Distribution, settings: &Settings, output: &Path) -> Result<Vec<PathBuf>, Error> {
+    // The bundler downloads its NSIS tools over ureq's rustls, which uses the process-wide provider.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let bundles = tauri_bundler::bundle_project(settings).map_err(|error| {
         let message = error.to_string();
         Error::Invalid(message)
