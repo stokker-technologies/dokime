@@ -168,31 +168,34 @@
           </ExecutionSectionCard>
         {/if}
 
-        {#if live || shared.mediaArtifacts.length}
-          <ExecutionSectionCard empty={shared.mediaArtifacts.length ? null : "No media recorded."} title="Media">
-            {#if mediaContent}
-              {@render mediaContent()}
-            {:else if shared.mediaArtifacts.length}
-              <MediaGalleryView artifacts={shared.mediaArtifacts} emptyMessage="" />
-            {/if}
-          </ExecutionSectionCard>
-        {/if}
-
-        {#if live || shared.artifacts.length}
-          <ExecutionSectionCard
-            action={artifactsAction}
-            empty={shared.artifacts.length ? null : "No artifacts recorded."}
-            title="Artifacts"
-          >
-            {#if shared.artifacts.length}
-              {#if artifactsContent}
-                {@render artifactsContent()}
-              {:else}
-                <ArtifactTreeView artifacts={shared.artifacts} emptyMessage="" />
+        <!-- Media Sits Beside the Artifacts It Previews; Either Fills the Row Alone. -->
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] items-start gap-6">
+          {#if live || shared.artifacts.length}
+            <ExecutionSectionCard
+              action={artifactsAction}
+              empty={shared.artifacts.length ? null : "No artifacts recorded."}
+              title="Artifacts"
+            >
+              {#if shared.artifacts.length}
+                {#if artifactsContent}
+                  {@render artifactsContent()}
+                {:else}
+                  <ArtifactTreeView artifacts={shared.artifacts} emptyMessage="" />
+                {/if}
               {/if}
-            {/if}
-          </ExecutionSectionCard>
-        {/if}
+            </ExecutionSectionCard>
+          {/if}
+
+          {#if live || shared.mediaArtifacts.length}
+            <ExecutionSectionCard empty={shared.mediaArtifacts.length ? null : "No media recorded."} title="Media">
+              {#if mediaContent}
+                {@render mediaContent()}
+              {:else if shared.mediaArtifacts.length}
+                <MediaGalleryView artifacts={shared.mediaArtifacts} emptyMessage="" />
+              {/if}
+            </ExecutionSectionCard>
+          {/if}
+        </div>
 
         {#if present.has("report") || live}
           <ExecutionSectionCard

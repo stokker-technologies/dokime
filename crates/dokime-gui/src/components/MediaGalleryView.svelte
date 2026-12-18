@@ -26,10 +26,11 @@
     () => transfers,
   );
   const actions = mediaActions(() => transfers);
+  // Newest First, So a Running Test's Latest Capture Leads the Grid.
   const resolved = $derived(
-    artifacts.flatMap(
-      (artifact) => resolveMediaArtifact(artifact, runDir, preview.get(artifact.artifact_id)?.url, Boolean(transfers)) ?? [],
-    ),
+    artifacts
+      .flatMap((artifact) => resolveMediaArtifact(artifact, runDir, preview.get(artifact.artifact_id)?.url, Boolean(transfers)) ?? [])
+      .sort((left, right) => (right.created_at ?? "").localeCompare(left.created_at ?? "")),
   );
   const selected = $derived(resolved.find((artifact) => artifact.artifact_id === selectedId));
 
