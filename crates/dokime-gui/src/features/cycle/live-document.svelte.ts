@@ -123,8 +123,9 @@ export function createLiveDocumentSurface(
       gcTime: GUI_EVIDENCE_GC_MS,
     };
   }, client);
-  // Every Page Shows Its Records Section, So the Tail Is Read Whatever the Document Authors.
-  const records = createRecordsQuery(session, () => ({ enabled: true, scope }), source);
+  // Every Page Shows Its Records Section, So the Tail Is Read Whatever the Document Authors. A Planned Case Has
+  // No Records Yet, and the Host Refuses a Case Scope, So Its Section Stays Empty Until the Case Starts.
+  const records = createRecordsQuery(session, () => ({ enabled: !scope?.caseId && !scope?.sessionId, scope }), source);
   // Records Name Their Plugin by Its Installation Id; Show the Plugin's Own Name Instead.
   const plugins = createQuery(() => ({ ...pluginsListQueryOptions(session()), select: admittedPluginRecords }), client);
   const pluginNames = $derived(new Map((plugins.data ?? []).map((plugin) => [plugin.plugin_id, plugin.label])));

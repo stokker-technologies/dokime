@@ -578,7 +578,12 @@ impl Session {
                     Ok(Some(message)) => Ok(message.encode_to_vec()),
                     Ok(None) => break,
                     Err(error) => {
-                        log_failure(path, error.code(), &status_failure(&error), "");
+                        // A Watch Reaching Its Host Deadline Is Its Planned Rotation, Not a Failure: the Frontend Reopens It.
+                        if error.code() == Code::DeadlineExceeded {
+                            tracing::debug!(operation = path, "Watch Reached Its Deadline");
+                        } else {
+                            log_failure(path, error.code(), &status_failure(&error), "");
+                        }
                         Err(Error::Rpc(error))
                     }
                 };

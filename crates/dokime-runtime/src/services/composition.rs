@@ -53,7 +53,8 @@ use dokime_storage::{Backend, BackendLease, persisted};
 
 /* === Constants === */
 
-/// Full-Size Messages the Host Prepares at Once Before a Response Waits.
+/// Full-Size Messages the Host Prepares at Once at Least; Each Core Adds One, So Concurrent Replies Never Refuse
+/// Each Other on a Busy Machine. A Reply Beyond the Budget Fails With "Operation Preparation Bytes Are Retained".
 const PREPARED_MESSAGES: NonZeroUsize = NonZeroUsize::new(4).unwrap();
 
 const PAIRING_LABEL_BYTES: NonZeroUsize = NonZeroUsize::new(256).unwrap();
@@ -205,7 +206,7 @@ pub(super) async fn launch(
             .grpc_plugin_settings(plugin_settings(placement));
         setup.settings().operation_settings(operations::Settings {
             // Responses Prepare Concurrently; One Full-Size Message Must Never Need the Whole Budget.
-            preparation_bytes: Some(bytes.saturating_mul(PREPARED_MESSAGES)),
+            preparation_bytes: Some(prepared_bytes(bytes)),
             ..Default::default()
         });
         setup.catalog(harmos_operations::host_catalog(), Lane::default());
@@ -255,5 +256,11 @@ pub(super) fn access_settings(settings: &ClientSettings) -> AccessSettings {
 }
 
 /* === Private Functions === */
+
+/// The Bytes Concurrent Replies May Prepare, Within the Library's 32-Bit Budget.
+fn prepared_bytes(message: NonZeroUsize) -> NonZeroUsize {
+    let messages = PREPARED_MESSAGES.max(std::thread::available_parallelism().unwrap_or(PREPARED_MESSAGES));
+    message.saturating_mul(messages).min(NonZeroUsize::new(u32::MAX as usize).unwrap())
+}
 
 /* === Tests === */
