@@ -5525,6 +5525,20 @@ pub struct DocumentFrontiers {
     pub evidence: ::core::option::Option<DocumentTelemetryCut>,
 }
 #[allow(clippy::all)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DocumentGrid {
+    #[prost(string, tag = "1")]
+    pub node_id: ::prost::alloc::string::String,
+    #[prost(uint32, repeated, tag = "2")]
+    pub widths: ::prost::alloc::vec::Vec<u32>,
+    #[prost(message, optional, tag = "3")]
+    pub column_span: ::core::option::Option<DocumentSpan>,
+    #[prost(uint32, tag = "4")]
+    pub row_span: u32,
+    #[prost(int32, tag = "5")]
+    pub order: i32,
+}
+#[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DocumentHeader {
     #[prost(string, tag = "1")]
@@ -5549,7 +5563,7 @@ pub struct DocumentLayoutNode {
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct DocumentLayoutNodeNode {
-    #[prost(oneof = "document_layout_node_node::Kind", tags = "1, 2")]
+    #[prost(oneof = "document_layout_node_node::Kind", tags = "1, 2, 3")]
     pub kind: ::core::option::Option<document_layout_node_node::Kind>,
 }
 /// Nested message and enum types in `DocumentLayoutNodeNode`.
@@ -5561,6 +5575,8 @@ pub mod document_layout_node_node {
         Section(super::DocumentSection),
         #[prost(message, tag = "2")]
         Placement(super::DocumentPlacement),
+        #[prost(message, tag = "3")]
+        Grid(super::DocumentGrid),
     }
 }
 #[allow(clippy::all)]

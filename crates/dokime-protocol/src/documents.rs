@@ -51,8 +51,10 @@ macro_rules! plot_kinds {
             /// The plotted values, one trace each; an expression converts into a left-axis trace.
             pub y: Vec<Trace>,
             pub unit: String,
-            /// The card width in a twelve-column section row.
+            /// The columns the card spans: of twelve in a section, or of its layout's widths.
             pub columns: Option<u32>,
+            /// The rows the card spans in its section or layout.
+            pub rows: Option<u32>,
             pub series_by: Option<DataExpression>,
             pub cells: Option<DataExpression>,
             pub facet: Option<DataExpression>,
@@ -85,6 +87,7 @@ macro_rules! plot_kinds {
                     y: Vec::new(),
                     unit: String::new(),
                     columns: None,
+                    rows: None,
                     series_by: None,
                     cells: None,
                     facet: None,
@@ -155,7 +158,7 @@ macro_rules! plot_kinds {
 
         impl From<$name> for model::Card {
             fn from(plot: $name) -> Self {
-                let layout = plot.columns.map(|columns| CardLayout { columns, ..Default::default() });
+                let layout = placement(plot.columns, plot.rows);
                 let plot = model::Plot::from(plot);
                 model::Card {
                     metadata: plot.metadata.clone(),
@@ -231,6 +234,9 @@ pub struct Document {
 pub struct Summary {
     pub label: String,
     pub tiles: Vec<Tile>,
+    /// The columns the card spans: of twelve in a section, or of its layout's widths.
+    pub columns: Option<u32>,
+    pub rows: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -245,6 +251,8 @@ pub struct Tile {
 pub struct Text {
     pub label: String,
     pub markdown: String,
+    pub columns: Option<u32>,
+    pub rows: Option<u32>,
 }
 
 /// The execution's records.
@@ -252,12 +260,28 @@ pub struct Text {
 pub struct Records {
     pub label: String,
     pub id: String,
+    pub columns: Option<u32>,
+    pub rows: Option<u32>,
 }
 
 /// The execution's traceability evidence.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Traceability {
     pub label: String,
+    pub columns: Option<u32>,
+    pub rows: Option<u32>,
+}
+
+/// A borderless grid: its cards fill columns of relative `widths` left to right, then wrap onto the next row.
+/// No widths stacks the cards in one column; `widths: vec![1, 1]` sets two cards side by side.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layout {
+    /// Relative column widths; `vec![2, 1]` gives the first column two thirds of the width.
+    pub widths: Vec<u32>,
+    pub cards: Vec<model::Card>,
+    /// The columns the layout spans: of twelve in a section, or of its parent layout's widths.
+    pub columns: Option<u32>,
+    pub rows: Option<u32>,
 }
 
 /* === Enums === */
@@ -340,6 +364,8 @@ impl Default for Summary {
         Self {
             label: "Summary".into(),
             tiles: Vec::new(),
+            columns: None,
+            rows: None,
         }
     }
 }
@@ -358,6 +384,7 @@ impl From<Summary> for model::Card {
         model::Card {
             metadata: Some(metadata::from_label(summary.label)),
             body: Some(card::Body::Summary(model::Summary { tiles })),
+            layout: placement(summary.columns, summary.rows),
             ..Default::default()
         }
     }
@@ -368,6 +395,7 @@ impl From<Text> for model::Card {
         model::Card {
             metadata: Some(metadata::from_label(text.label)),
             body: Some(card::Body::Markdown(text.markdown)),
+            layout: placement(text.columns, text.rows),
             ..Default::default()
         }
     }
@@ -378,6 +406,8 @@ impl Default for Records {
         Self {
             label: "Records".into(),
             id: String::new(),
+            columns: None,
+            rows: None,
         }
     }
 }
@@ -387,6 +417,7 @@ impl From<Records> for model::Card {
         model::Card {
             metadata: Some(identified(records.label, records.id)),
             body: Some(card::Body::Evidence(EvidenceCard::Records as i32)),
+            layout: placement(records.columns, records.rows),
             ..Default::default()
         }
     }
@@ -394,7 +425,11 @@ impl From<Records> for model::Card {
 
 impl Default for Traceability {
     fn default() -> Self {
-        Self { label: "Traceability".into() }
+        Self {
+            label: "Traceability".into(),
+            columns: None,
+            rows: None,
+        }
     }
 }
 
@@ -403,6 +438,20 @@ impl From<Traceability> for model::Card {
         model::Card {
             metadata: Some(metadata::from_label(traceability.label)),
             body: Some(card::Body::Evidence(EvidenceCard::Traceability as i32)),
+            layout: placement(traceability.columns, traceability.rows),
+            ..Default::default()
+        }
+    }
+}
+
+impl From<Layout> for model::Card {
+    fn from(layout: Layout) -> Self {
+        model::Card {
+            body: Some(card::Body::Arrangement(model::Layout {
+                widths: layout.widths,
+                cards: layout.cards,
+            })),
+            layout: placement(layout.columns, layout.rows),
             ..Default::default()
         }
     }
@@ -411,6 +460,15 @@ impl From<Traceability> for model::Card {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// A card's spans, absent when it declares neither so the card fills its row.
+fn placement(columns: Option<u32>, rows: Option<u32>) -> Option<CardLayout> {
+    (columns.is_some() || rows.is_some()).then(|| CardLayout {
+        columns: columns.unwrap_or_default(),
+        rows: rows.unwrap_or_default(),
+        order: 0,
+    })
+}
 
 fn identified(label: String, id: String) -> Metadata {
     let mut metadata = metadata::from_label(label);

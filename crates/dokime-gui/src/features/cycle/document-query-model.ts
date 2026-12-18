@@ -111,12 +111,13 @@ export function mergeDocumentProgress(current: DocumentViewPayload, previous?: D
       if (node.type === "section") {
         oldNodes.set(node.node_id, node);
         index(node.children);
-      }
+      } else if (node.type === "grid") index(node.children);
   };
   index(previous.layout.nodes);
   const merge = (nodes: DocumentViewNode[]): DocumentViewNode[] =>
     nodes.map((node) => {
       if (node.type === "card") return node;
+      if (node.type === "grid") return { ...node, children: merge(node.children) };
       const old = oldNodes.get(node.node_id);
       if (node.loading && old?.type === "section" && !old.loading && !old.unavailable) return { ...old, refreshing: true };
       return { ...node, children: merge(node.children) };

@@ -64,7 +64,7 @@ pub async fn handle(context: &Context, request: SettingsSetRequest) -> Result<Se
         let mut sections = document.sections.iter().collect::<Vec<_>>();
         let mut found = None;
         while let Some(section) = sections.pop() {
-            for card in &section.cards {
+            for card in section.leaf_cards() {
                 if let Some(card::Body::Plot(plot)) = card.body.as_ref()
                     && plot.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.plot_id)
                 {

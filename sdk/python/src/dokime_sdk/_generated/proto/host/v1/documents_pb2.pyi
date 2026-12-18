@@ -398,6 +398,21 @@ class DocumentFrontiers(_message.Message, metaclass=GeneratedProtocolMessageType
     def __init__(self, process_epoch: _Optional[str] = ..., state_revision: _Optional[int] = ..., telemetry: _Optional[_Union[DocumentTelemetryCut, _Mapping]] = ..., artifacts_sha256: _Optional[str] = ..., evidence: _Optional[_Union[DocumentTelemetryCut, _Mapping]] = ...) -> None: ...
 
 @final
+class DocumentGrid(_message.Message, metaclass=GeneratedProtocolMessageType):
+    __slots__: tuple[str, ...]
+    NODE_ID_FIELD_NUMBER: _ClassVar[int]
+    WIDTHS_FIELD_NUMBER: _ClassVar[int]
+    COLUMN_SPAN_FIELD_NUMBER: _ClassVar[int]
+    ROW_SPAN_FIELD_NUMBER: _ClassVar[int]
+    ORDER_FIELD_NUMBER: _ClassVar[int]
+    node_id: str
+    widths: _containers.RepeatedScalarFieldContainer[int]
+    column_span: DocumentSpan
+    row_span: int
+    order: int
+    def __init__(self, node_id: _Optional[str] = ..., widths: _Optional[_Iterable[int]] = ..., column_span: _Optional[_Union[DocumentSpan, _Mapping]] = ..., row_span: _Optional[int] = ..., order: _Optional[int] = ...) -> None: ...
+
+@final
 class DocumentHeader(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     DOCUMENT_ID_FIELD_NUMBER: _ClassVar[int]
@@ -426,9 +441,11 @@ class DocumentLayoutNodeNode(_message.Message, metaclass=GeneratedProtocolMessag
     __slots__: tuple[str, ...]
     SECTION_FIELD_NUMBER: _ClassVar[int]
     PLACEMENT_FIELD_NUMBER: _ClassVar[int]
+    GRID_FIELD_NUMBER: _ClassVar[int]
     section: DocumentSection
     placement: DocumentPlacement
-    def __init__(self, section: _Optional[_Union[DocumentSection, _Mapping]] = ..., placement: _Optional[_Union[DocumentPlacement, _Mapping]] = ...) -> None: ...
+    grid: DocumentGrid
+    def __init__(self, section: _Optional[_Union[DocumentSection, _Mapping]] = ..., placement: _Optional[_Union[DocumentPlacement, _Mapping]] = ..., grid: _Optional[_Union[DocumentGrid, _Mapping]] = ...) -> None: ...
 
 @final
 class DocumentOwnerReference(_message.Message, metaclass=GeneratedProtocolMessageType):

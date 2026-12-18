@@ -26,6 +26,7 @@ from .._generated.proto.model.v1.documents_pb2 import (
     SummaryTile,
 )
 from .._generated.proto.model.v1.documents_pb2 import Document as DocumentMessage
+from .._generated.proto.model.v1.documents_pb2 import Layout as LayoutMessage
 from .._generated.proto.model.v1.documents_pb2 import Section as SectionMessage
 from .._generated.proto.model.v1.documents_pb2 import Summary as SummaryMessage
 from .._generated.proto.model.v1.expressions_pb2 import DataExpression
@@ -75,8 +76,10 @@ class Tile:
 
 
 class Summary:
-    def __init__(self, label: str = "Summary", *, tiles: Iterable[Tile] = ()) -> None:
+    def __init__(self, label: str = "Summary", *, tiles: Iterable[Tile] = (), columns: int | None = None, rows: int | None = None) -> None:
         self.label = label
+        self.columns = columns
+        self.rows = rows
         self.message = SummaryMessage()
         for tile in tiles:
             if not isinstance(tile, Tile):
@@ -85,23 +88,45 @@ class Summary:
 
 
 class Text:
-    def __init__(self, label: str, markdown: str) -> None:
-        self.card = Card(metadata=metadata(label), markdown=markdown)
+    def __init__(self, label: str, markdown: str, *, columns: int | None = None, rows: int | None = None) -> None:
+        self.card = _placed(Card(metadata=metadata(label), markdown=markdown), columns, rows)
 
 
 class Records:
-    def __init__(self, label: str = "Records", *, id: str | None = None) -> None:
-        self.card = Card(metadata=metadata(label), evidence=EVIDENCE_CARD_RECORDS)
+    def __init__(self, label: str = "Records", *, id: str | None = None, columns: int | None = None, rows: int | None = None) -> None:
+        self.card = _placed(Card(metadata=metadata(label), evidence=EVIDENCE_CARD_RECORDS), columns, rows)
         if id is not None:
             self.card.metadata.identifier = id
 
 
 class Traceability:
-    def __init__(self, label: str = "Traceability") -> None:
-        self.card = Card(metadata=metadata(label), evidence=EVIDENCE_CARD_TRACEABILITY)
+    def __init__(self, label: str = "Traceability", *, columns: int | None = None, rows: int | None = None) -> None:
+        self.card = _placed(Card(metadata=metadata(label), evidence=EVIDENCE_CARD_TRACEABILITY), columns, rows)
 
 
-type SectionCard = Plot | Summary | Text | Records | Traceability | Card
+class Layout:
+    """A Borderless Grid: Its Cards Fill Columns of Relative Widths Left to Right, Then Wrap Onto the Next Row.
+
+    No widths stacks the cards in one column; ``widths=[1, 1]`` sets two cards side by side and ``widths=[2, 1]`` gives
+    the first column two thirds of the width. A card's ``columns`` and ``rows`` span this layout's columns and rows;
+    the layout's own ``columns`` and ``rows`` span its section (of twelve columns) or its parent layout.
+    """
+
+    def __init__(
+        self,
+        *,
+        cards: Iterable["SectionCard"] = (),
+        widths: Iterable[int] = (),
+        columns: int | None = None,
+        rows: int | None = None,
+    ) -> None:
+        message = LayoutMessage(widths=list(widths))
+        for item in cards:
+            message.cards.add().CopyFrom(_card(item))
+        self.card = _placed(Card(arrangement=message), columns, rows)
+
+
+type SectionCard = Plot | Summary | Text | Records | Traceability | Layout | Card
 
 
 class Section:
@@ -145,7 +170,7 @@ def _warn_duplicate_cards(sections: Iterable[SectionMessage]) -> None:
     pending = list(reversed(list(sections)))
     while pending:
         section = pending.pop()
-        for card in section.cards:
+        for card in _leaves(section.cards):
             identity = card.metadata.identifier
             if not identity:
                 continue
@@ -163,17 +188,29 @@ def _warn_duplicate_cards(sections: Iterable[SectionMessage]) -> None:
 
 def _card(item: SectionCard) -> Card:
     if isinstance(item, Plot):
-        card = Card(metadata=item.message.metadata, plot=item.message)
-        if item.columns is not None:
-            card.layout.CopyFrom(CardLayout(columns=item.columns))
-        return card
+        return _placed(Card(metadata=item.message.metadata, plot=item.message), item.columns, item.rows)
     if isinstance(item, Summary):
-        return Card(metadata=metadata(item.label), summary=item.message)
-    if isinstance(item, (Text, Records, Traceability)):
+        return _placed(Card(metadata=metadata(item.label), summary=item.message), item.columns, item.rows)
+    if isinstance(item, (Text, Records, Traceability, Layout)):
         return item.card
     if isinstance(item, Card):
         return item
-    raise TypeError("Section cards require Plot, Summary, Text, Records, Traceability or Card values")
+    raise TypeError("Section cards require Plot, Summary, Text, Records, Traceability, Layout or Card values")
+
+
+def _placed(card: Card, columns: int | None, rows: int | None) -> Card:
+    """Records a Card's Spans; One Without Either Fills Its Row."""
+    if columns is not None or rows is not None:
+        card.layout.CopyFrom(CardLayout(columns=columns or 0, rows=rows or 0))
+    return card
+
+
+def _leaves(cards: Iterable[Card]) -> Iterable[Card]:
+    for card in cards:
+        if card.WhichOneof("body") == "arrangement":
+            yield from _leaves(card.arrangement.cards)
+        else:
+            yield card
 
 
 def expression_label(value: DataExpression) -> str:
