@@ -308,7 +308,7 @@ pub fn status(error: Error) -> Status {
         Error::Bound(_) => Code::ResourceExhausted,
         Error::Conflict(_) | Error::Storage(dokime_storage::Error::Conflict(_)) => Code::Aborted,
         Error::Unavailable(_) => Code::Unavailable,
-        Error::Native { source, .. } if transient(source) => Code::Unavailable,
+        Error::Native { source, .. } if crate::native::transient(source) => Code::Unavailable,
         Error::Native { .. } => Code::Internal,
         Error::Cancelled(_) => Code::Cancelled,
         Error::Storage(dokime_storage::Error::AlreadyExists(_)) => Code::AlreadyExists,
@@ -327,18 +327,6 @@ pub fn bounded_reply<T: prost::Message>(context: &Context, reply: T) -> Result<T
 }
 
 /* === Private Functions === */
-
-/// Whether a Native Failure Is a Backend Saying a Retry Can Succeed, Such as an Unreachable Source Server.
-fn transient(error: &harmos_runtime::Error) -> bool {
-    let mut link: Option<&(dyn std::error::Error + 'static)> = Some(error);
-    while let Some(error) = link {
-        if let Some(harmos_runtime::Error::Backend { kind, .. }) = error.downcast_ref::<harmos_runtime::Error>() {
-            return *kind == harmos_runtime::BackendFailure::Transient;
-        }
-        link = error.source();
-    }
-    false
-}
 
 /* === Tests === */
 

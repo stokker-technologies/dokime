@@ -227,13 +227,25 @@ pub fn classify(error: &(dyn std::error::Error + Send + Sync + 'static)) -> harm
                     FailureKind::Invalid
                 }
                 Code::PermissionDenied | Code::Unauthenticated => FailureKind::Unauthorized,
-                Code::Unavailable => FailureKind::Transient,
+                Code::Unavailable if transient(status) => FailureKind::Transient,
                 _ => FailureKind::Permanent,
             };
         }
         link = error.source();
     }
     FailureKind::Permanent
+}
+
+/// Whether a Failure Is a Backend Saying a Retry Can Succeed, Such as an Unreachable Source Server.
+pub(crate) fn transient(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut link = Some(error);
+    while let Some(error) = link {
+        if let Some(harmos_runtime::Error::Backend { kind, .. }) = error.downcast_ref::<harmos_runtime::Error>() {
+            return *kind == harmos_runtime::BackendFailure::Transient;
+        }
+        link = error.source();
+    }
+    false
 }
 
 pub fn failure(source: Error) -> ServingError {
