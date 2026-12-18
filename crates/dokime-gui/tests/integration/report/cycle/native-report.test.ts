@@ -36,7 +36,6 @@ import {
   ArtifactsGetResponseSchema,
   BackendAppearanceResponseSchema,
   CaseStatus,
-  CyclePhase,
   CycleStatus,
   DocumentCardKind,
   DocumentsGetResponseSchema,
@@ -77,7 +76,6 @@ async function nativeReport() {
     cycle: {
       cycle: {
         cycleId: scope.cycleId,
-        phase: CyclePhase.ACTIVE,
         status: CycleStatus.COMPLETED,
         updatedAt: { seconds: 1n },
         result: { status: ResultStatus.PASSED },

@@ -19,7 +19,6 @@ export type CycleMenu = {
   onSettings: () => void;
   onToggleFollowActive: () => void;
   onSeal: (() => void) | null;
-  sealFailed: boolean;
 };
 
 /** The execution page's "…" menu. */
