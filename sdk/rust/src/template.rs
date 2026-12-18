@@ -24,18 +24,18 @@ use std::{
 };
 
 // Third Party Imports
-use ::harmos::OperationPolicy;
 use ::harmos::Visibility;
 use ::harmos::plugin;
 use prost_reflect::{DynamicMessage, ReflectMessage};
 
 // Local Imports
 use crate::plugin::{
-    CriteriaEvaluateResponse, ExecutionsCleanupResponse, ExecutionsInitializeResponse, StepsExecuteResponse, TestCasesMaterializeResponse,
+    BinaryObserver, CriteriaEvaluateResponse, ExecutionsCleanupResponse, ExecutionsInitializeResponse, Observer, PluginStream,
+    StepsExecuteResponse, TestCasesMaterializeResponse, TextObserver, WindowObserver,
 };
 use crate::wire::model;
 use crate::{
-    Context, Error, Message, Payload, Record, Result, Sampling, Stream,
+    Context, Error, Message, OperationPolicy, Payload, Record, Result, Stream,
     authoring::{build_identifier, code_name, plugin_member},
     context::Executions,
     data,
@@ -69,7 +69,7 @@ pub struct Step {
     pub label: String,
     pub description: String,
     pub handler: Action<()>,
-    pub policy: OperationPolicy,
+    pub policy: Option<OperationPolicy>,
     pub repeatable: bool,
     pub replay_safe: bool,
 }
@@ -81,6 +81,8 @@ pub struct Criterion {
     pub label: String,
     pub description: String,
     pub handler: Action<bool>,
+    pub policy: Option<OperationPolicy>,
+    pub replay_safe: bool,
 }
 
 /// An inert template; compose it with `..Template::of::<T>()`. Its materializer never creates execution resources.
@@ -136,6 +138,8 @@ pub(crate) struct Composed {
     pub(crate) prompts: Vec<crate::Prompt>,
     // Plugin Observers the Template Selects, by Plugin-Local Identifier.
     pub(crate) observers: Vec<String>,
+    // Observers the Template Declares; the Plugin Registers Each Once.
+    pub(crate) declared: Vec<PluginStream>,
 }
 
 // A Validated Template: Its Frozen Case Skeleton and the Handlers Behind Each Operation.
@@ -182,7 +186,7 @@ impl Step {
             label: label.into(),
             description: String::new(),
             handler: operation::action(handler),
-            policy: OperationPolicy::default(),
+            policy: None,
             repeatable: false,
             replay_safe: false,
         }
@@ -208,6 +212,8 @@ impl Criterion {
             label: label.into(),
             description: String::new(),
             handler: operation::action(handler),
+            policy: None,
+            replay_safe: false,
         }
     }
 
@@ -256,12 +262,26 @@ impl<T: Message> From<Stream<T>> for TemplateStream {
 }
 
 impl TemplateStream {
-    /// The stream of plugin observer `T`.
-    pub fn observer<T: Sampling>() -> Self {
-        Self(Box::new(|template| {
-            template.observers.push(T::identifier());
-            template.streams.push(T::identifier());
-        }))
+    /// The stream of observer `T`, registered once however many templates declare it.
+    pub fn observer<T: Observer + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::observer::<T>())
+    }
+    /// The stream of text observer `T` and its `<observer>.match` record.
+    pub fn text_observer<T: TextObserver + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::text_observer::<T>())
+    }
+    pub fn binary_observer<T: BinaryObserver + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::binary_observer::<T>())
+    }
+    pub fn window_observer<T: WindowObserver + Default>() -> Self {
+        Self::declared(T::identifier(), PluginStream::window_observer::<T>())
+    }
+    /// One of many streams sharing window observer type `T`.
+    pub fn window_observer_as<T: WindowObserver>(
+        identifier: impl Into<String>, label: impl Into<String>, create: impl Fn() -> T + Send + Sync + 'static,
+    ) -> Self {
+        let identifier = identifier.into();
+        Self::declared(identifier.clone(), PluginStream::window_observer_as(identifier, label, create))
     }
     /// An already declared stream, subscribed without registering a second producer.
     pub fn external(identifier: impl Into<String>) -> Self {
@@ -269,6 +289,13 @@ impl TemplateStream {
         Self(Box::new(move |template| {
             template.external_streams.insert(identifier.clone());
             template.streams.push(identifier);
+        }))
+    }
+    fn declared(identifier: String, stream: PluginStream) -> Self {
+        Self(Box::new(move |template| {
+            template.observers.push(identifier.clone());
+            template.streams.push(identifier);
+            template.declared.push(stream);
         }))
     }
 }
@@ -339,6 +366,7 @@ impl Template {
             records: Vec::new(),
             prompts: self.prompts.into_iter().map(Into::into).collect(),
             observers: Vec::new(),
+            declared: Vec::new(),
         };
         for stream in self.streams {
             (stream.0)(&mut composed);
@@ -477,7 +505,6 @@ impl Composed {
         };
         let mut steps = Vec::new();
         for step in self.steps {
-            operation::validate_policy(&step.policy)?;
             let operation = step.id.clone();
             case.steps.push(model::Step {
                 metadata: Some(step.metadata()),
@@ -550,31 +577,34 @@ impl Composed {
                     Ok(Wire(StepsExecuteResponse {}))
                 },
             );
-            let handler =
-                if step.policy.timeout.is_some() || step.policy.retries.is_some() { handler.policy(step.policy) } else { handler };
-            let handler = if step.replay_safe { handler.replay_safe() } else { handler };
+            let handler = operation::declared(handler, step.policy, step.replay_safe);
             plugin = plugin.register(|registrar| registrar.register(handler))?;
         }
         for (operation, criterion) in criteria {
             let store = executions.clone();
             let template = identifier.clone();
+            let (policy, replay_safe) = (criterion.policy.clone(), criterion.replay_safe);
             plugin = plugin.register(|registrar| {
-                registrar.register(operation::wire(
-                    operation.clone(),
-                    Visibility::Protected,
-                    async move |transport: &plugin::Context, Wire(request): Wire<CriteriaEvaluateRequest>| {
-                        let context =
-                            Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
-                        let present = context.test_case()?.criteria.iter().any(|criterion| {
-                            criterion.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.criterion)
-                                && criterion.operation == operation
-                        });
-                        if !present {
-                            return Err(Error::Invalid("Criterion Does Not Match the Frozen Test Case".into()));
-                        }
-                        let passed = criterion.handler.execute(&context).await?;
-                        Ok(Wire(CriteriaEvaluateResponse { passed }))
-                    },
+                registrar.register(operation::declared(
+                    operation::wire(
+                        operation.clone(),
+                        Visibility::Protected,
+                        async move |transport: &plugin::Context, Wire(request): Wire<CriteriaEvaluateRequest>| {
+                            let context =
+                                Context::execution(transport, &store, &request.execution, request.test_case, request.origin, &template)?;
+                            let present = context.test_case()?.criteria.iter().any(|criterion| {
+                                criterion.metadata.as_ref().is_some_and(|metadata| metadata.identifier == request.criterion)
+                                    && criterion.operation == operation
+                            });
+                            if !present {
+                                return Err(Error::Invalid("Criterion Does Not Match the Frozen Test Case".into()));
+                            }
+                            let passed = criterion.handler.execute(&context).await?;
+                            Ok(Wire(CriteriaEvaluateResponse { passed }))
+                        },
+                    ),
+                    policy,
+                    replay_safe,
                 ))
             })?;
         }

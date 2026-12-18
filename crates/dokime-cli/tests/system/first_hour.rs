@@ -159,7 +159,7 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
             // Create a Rust Project From the Embedded SDK Starter
             let directory = super::credentials::tempdir()?;
             let project = directory.path().join("first-rust");
-            super::run(&["new", project.to_str().unwrap(), "--lang", "rust", "--from", super::root().to_str().unwrap()]).await?;
+            super::run(&["plugin", "new", project.to_str().unwrap(), "--lang", "rust", "--from", super::root().to_str().unwrap()]).await?;
             assert!(project.join("src/bin/client.rs").is_file());
 
             // Bundle the Executable Built From Those Exact Starter Sources
@@ -307,11 +307,12 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
 
                 // Create and Serve the Pure Python Starter Remotely
                 let project = directory.path().join("first-python");
-                super::run(&["new", project.to_str().unwrap(), "--lang", "python", "--from", super::root().to_str().unwrap()]).await?;
+                super::run(&["plugin", "new", project.to_str().unwrap(), "--lang", "python", "--from", super::root().to_str().unwrap()])
+                    .await?;
                 remote_plugin = Some(
                     super::command()
                         .envs(credentials.environment.iter().cloned())
-                        .args(["dev", "--plugin", project.to_str().unwrap(), "--no-desktop"])
+                        .args(["plugin", "dev", project.to_str().unwrap(), "--no-desktop"])
                         .stdin(Stdio::piped())
                         .stdout(Stdio::piped())
                         .stderr(Stdio::inherit())

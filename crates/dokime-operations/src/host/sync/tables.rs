@@ -16,6 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
+use std::fmt::Display;
 use std::sync::Arc;
 
 // Third Party Imports
@@ -25,7 +26,10 @@ use arrow_array::types::{
     Int8Type, Int16Type, Int32Type, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType,
     UInt8Type, UInt16Type, UInt32Type, UInt64Type,
 };
-use arrow_array::{Array, ArrayRef, Int64Array, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray};
+use arrow_array::{
+    Array, ArrayRef, ArrowPrimitiveType, Int64Array, RecordBatch, StringArray, StructArray, TimestampMicrosecondArray, make_array,
+};
+use arrow_buffer::NullBuffer;
 use arrow_ipc::writer::StreamWriter;
 use arrow_schema::{ArrowError, DataType, Field, Schema, TimeUnit};
 use prost::Message;
@@ -511,54 +515,81 @@ fn flatten(batch: &RecordBatch, execution: &str, spans: &Spans, key: &str) -> st
     let mut columns: Vec<ArrayRef> = vec![
         Arc::new(StringArray::from(vec![execution; batch.num_rows()])),
         Arc::new(positions.iter().map(|position| position.and_then(|position| spans.step(position))).collect::<StringArray>()),
-        scalar_column(keys).ok_or_else(|| layout(key))?,
-        scalar_column(times).ok_or_else(|| layout("source_time"))?,
+        scalar_column(key, keys)?.ok_or_else(|| layout(key))?,
+        scalar_column("source_time", times)?.ok_or_else(|| layout("source_time"))?,
     ];
     if let Some(payload) = batch.column_by_name("payload").and_then(|column| column.as_struct_opt()) {
-        leaves("", payload, &mut fields, &mut columns);
+        leaves("", payload, None, &mut fields, &mut columns)?;
     }
     RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)
 }
 
-/// Each Scalar Field Under `parent` as a Column; Lists, Maps and Bytes Have No Report Column.
-fn leaves(prefix: &str, parent: &StructArray, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>) {
+/// Each Scalar Field Under `parent` as a Column, Null Wherever an Enclosing Struct Is; Lists, Maps and Bytes Have No Report Column.
+fn leaves(
+    prefix: &str, parent: &StructArray, absent: Option<&NullBuffer>, fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>,
+) -> std::result::Result<(), ArrowError> {
+    let absent = NullBuffer::union(absent, parent.nulls());
     for (field, column) in parent.fields().iter().zip(parent.columns()) {
         let name = format!("{prefix}{}", field.name());
         if let Some(nested) = column.as_struct_opt() {
-            leaves(&format!("{name}_"), nested, fields, columns);
-        } else if let Some(column) = scalar_column(column) {
+            leaves(&format!("{name}_"), nested, absent.as_ref(), fields, columns)?;
+            continue;
+        }
+        let column = match &absent {
+            Some(absent) => make_array(column.to_data().into_builder().nulls(NullBuffer::union(Some(absent), column.nulls())).build()?),
+            None => column.clone(),
+        };
+        if let Some(column) = scalar_column(&name, &column)? {
             fields.push(Field::new(name, column.data_type().clone(), true));
             columns.push(column);
         }
     }
+    Ok(())
 }
 
-/// A Column in a Type Delta Tables Hold: Integers as Int64, Times as UTC Microseconds; None for Other Kinds.
-fn scalar_column(column: &ArrayRef) -> Option<ArrayRef> {
-    fn wide<T: arrow_array::ArrowPrimitiveType>(column: &ArrayRef, convert: impl Fn(T::Native) -> Option<i64>) -> ArrayRef {
-        Arc::new(column.as_primitive::<T>().iter().map(|value| value.and_then(&convert)).collect::<Int64Array>())
+/// A Column in a Type Delta Tables Hold: Integers as Int64, Times as UTC Microseconds; None for Other Kinds. A Value Beyond
+/// Those Ranges Fails Naming Its Column.
+fn scalar_column(name: &str, column: &ArrayRef) -> std::result::Result<Option<ArrayRef>, ArrowError> {
+    fn wide<T: ArrowPrimitiveType<Native: Display>>(
+        name: &str, column: &ArrayRef, convert: impl Fn(T::Native) -> Option<i64>,
+    ) -> std::result::Result<ArrayRef, ArrowError> {
+        let values =
+            column.as_primitive::<T>().iter().map(|value| value.map(|value| convert(value).ok_or_else(|| beyond(name, value))).transpose());
+        Ok(Arc::new(values.collect::<std::result::Result<Int64Array, _>>()?))
     }
-    fn micros<T: arrow_array::ArrowPrimitiveType<Native = i64>>(column: &ArrayRef, scale: impl Fn(i64) -> i64) -> ArrayRef {
-        let values = column.as_primitive::<T>().iter().map(|value| value.map(&scale)).collect::<TimestampMicrosecondArray>();
-        Arc::new(values.with_timezone("UTC"))
+    fn micros<T: ArrowPrimitiveType<Native = i64>>(
+        name: &str, column: &ArrayRef, scale: impl Fn(i64) -> Option<i64>,
+    ) -> std::result::Result<ArrayRef, ArrowError> {
+        let values =
+            column.as_primitive::<T>().iter().map(|value| value.map(|value| scale(value).ok_or_else(|| beyond(name, value))).transpose());
+        Ok(Arc::new(values.collect::<std::result::Result<TimestampMicrosecondArray, _>>()?.with_timezone("UTC")))
     }
-    Some(match column.data_type() {
+    Ok(Some(match column.data_type() {
         DataType::Boolean | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::LargeUtf8 | DataType::Int64 => {
             column.clone()
         }
-        DataType::Int8 => wide::<Int8Type>(column, |value| Some(value.into())),
-        DataType::Int16 => wide::<Int16Type>(column, |value| Some(value.into())),
-        DataType::Int32 => wide::<Int32Type>(column, |value| Some(value.into())),
-        DataType::UInt8 => wide::<UInt8Type>(column, |value| Some(value.into())),
-        DataType::UInt16 => wide::<UInt16Type>(column, |value| Some(value.into())),
-        DataType::UInt32 => wide::<UInt32Type>(column, |value| Some(value.into())),
-        DataType::UInt64 => wide::<UInt64Type>(column, |value| i64::try_from(value).ok()),
-        DataType::Timestamp(TimeUnit::Second, _) => micros::<TimestampSecondType>(column, |value| value.saturating_mul(1_000_000)),
-        DataType::Timestamp(TimeUnit::Millisecond, _) => micros::<TimestampMillisecondType>(column, |value| value.saturating_mul(1_000)),
-        DataType::Timestamp(TimeUnit::Microsecond, _) => micros::<TimestampMicrosecondType>(column, |value| value),
-        DataType::Timestamp(TimeUnit::Nanosecond, _) => micros::<TimestampNanosecondType>(column, |value| value.div_euclid(1_000)),
-        _ => return None,
-    })
+        DataType::Int8 => wide::<Int8Type>(name, column, |value| Some(value.into()))?,
+        DataType::Int16 => wide::<Int16Type>(name, column, |value| Some(value.into()))?,
+        DataType::Int32 => wide::<Int32Type>(name, column, |value| Some(value.into()))?,
+        DataType::UInt8 => wide::<UInt8Type>(name, column, |value| Some(value.into()))?,
+        DataType::UInt16 => wide::<UInt16Type>(name, column, |value| Some(value.into()))?,
+        DataType::UInt32 => wide::<UInt32Type>(name, column, |value| Some(value.into()))?,
+        DataType::UInt64 => wide::<UInt64Type>(name, column, |value| i64::try_from(value).ok())?,
+        DataType::Timestamp(TimeUnit::Second, _) => micros::<TimestampSecondType>(name, column, |value| value.checked_mul(1_000_000))?,
+        DataType::Timestamp(TimeUnit::Millisecond, _) => {
+            micros::<TimestampMillisecondType>(name, column, |value| value.checked_mul(1_000))?
+        }
+        DataType::Timestamp(TimeUnit::Microsecond, _) => micros::<TimestampMicrosecondType>(name, column, Some)?,
+        DataType::Timestamp(TimeUnit::Nanosecond, _) => {
+            micros::<TimestampNanosecondType>(name, column, |value| Some(value.div_euclid(1_000)))?
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// A Value a Report Table Cannot Hold, Named by Its Column.
+fn beyond(name: &str, value: impl Display) -> ArrowError {
+    ArrowError::ComputeError(format!("Column {name} Holds {value}, Beyond the Signed 64-Bit Range of Report Tables"))
 }
 
 /// Batches of One Schema as One Arrow IPC Stream.
@@ -653,7 +684,8 @@ mod tests {
     use arrow_array::cast::AsArray;
     use arrow_array::types::{Int64Type, TimestampMicrosecondType};
     use arrow_array::{
-        Array, ArrayRef, BinaryArray, Float64Array, RecordBatch, StructArray, TimestampNanosecondArray, UInt32Array, UInt64Array,
+        Array, ArrayRef, BinaryArray, Float64Array, RecordBatch, StructArray, TimestampNanosecondArray, TimestampSecondArray, UInt32Array,
+        UInt64Array,
     };
     use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 
@@ -670,10 +702,14 @@ mod tests {
                 Arc::new(TimestampNanosecondArray::from(vec![1_500, 2_500]).with_timezone("UTC")) as ArrayRef,
             ),
         ]);
-        let supply = StructArray::from(vec![(
-            Arc::new(Field::new("volts", DataType::Float64, true)),
-            Arc::new(Float64Array::from(vec![Some(24.0), None])) as ArrayRef,
-        )]);
+        // The Second Supply Is Absent, Though Its Child Still Holds a Stored Value
+        let volts = Field::new("volts", DataType::Float64, true);
+        let supply = StructArray::try_new(
+            vec![volts].into(),
+            vec![Arc::new(Float64Array::from(vec![24.0, 30.0])) as ArrayRef],
+            Some(vec![true, false].into()),
+        )
+        .unwrap();
         let payload = StructArray::from(vec![
             (Arc::new(Field::new("count", DataType::UInt32, true)), Arc::new(UInt32Array::from(vec![3, 4])) as ArrayRef),
             (Arc::new(Field::new("supply", supply.data_type().clone(), true)), Arc::new(supply) as ArrayRef),
@@ -696,6 +732,16 @@ mod tests {
         assert_eq!(flat.column(3).as_primitive::<TimestampMicrosecondType>().values().to_vec(), vec![1, 2]);
         assert_eq!(flat.column(4).as_primitive::<Int64Type>().values().to_vec(), vec![3, 4]);
         assert!(flat.column(5).is_null(1));
+    }
+
+    #[test]
+    fn unrepresentable_values_fail_naming_their_column() {
+        let unsigned = Arc::new(UInt64Array::from(vec![u64::MAX])) as ArrayRef;
+        let seconds = Arc::new(TimestampSecondArray::from(vec![i64::MAX])) as ArrayRef;
+        for (name, column) in [("count", unsigned), ("started", seconds)] {
+            let error = super::scalar_column(name, &column).unwrap_err();
+            assert!(error.to_string().contains(name), "{error}");
+        }
     }
 
     #[test]

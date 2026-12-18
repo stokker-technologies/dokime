@@ -328,7 +328,7 @@ async function startSessionMeasured(
   endpoint: string | undefined,
   evidence: string,
   distribution?: { identifier: string; shell: string },
-  { startLocal = true, downloadsRoot }: { startLocal?: boolean; downloadsRoot?: string } = {},
+  { downloadsRoot }: { downloadsRoot?: string } = {},
 ): Promise<Session> {
   const home = join(work, "shell");
   const downloads = downloadsRoot ?? join(evidence, "downloads");
@@ -809,7 +809,6 @@ async function startSessionMeasured(
     if (!navigated) {
       await measured("navigation", "deep link", () => session.load(url));
       if (path.startsWith("file:")) return;
-      if (!endpoint && startLocal) await session.clickNamed("button", "Start Local Backend");
     }
     await session.connected();
     await until(`route ${path}`, async () => (await session.location()).pathname === target.pathname, WAIT_MS);
@@ -984,7 +983,6 @@ async function startSessionMeasured(
     (["http:", "https:"].includes(initial.protocol) && initial.hostname === "tauri.localhost");
   assert.ok(embedded, `the packaged shell must render embedded assets, received ${initial.href}`);
   session.origin = `${initial.protocol}//${initial.host}`;
-  if (!endpoint && startLocal) await session.clickNamed("button", "Start Local Backend");
   return session;
 }
 

@@ -103,7 +103,7 @@ pub async fn handle(context: &Context, request: FilesWatchRequest) -> Result<Out
                 match result {
                     Ok(Ok(())) => {},
                     Ok(Err(cause)) => { let _ = sender.send(Err(crate::host::status(cause))).await; },
-                    Err(_) => { let _ = sender.send(Err(Status::deadline_exceeded(format!("{ID}: Reopen After Its Deadline")))).await; },
+                    Err(_) => { let _ = sender.send(Err(crate::host::reopen(ID))).await; },
                 }
             }
         }

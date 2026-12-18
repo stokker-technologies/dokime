@@ -44,10 +44,10 @@ def build(profile: str, language: str = "rust") -> None:
     root = configuration.ROOT
     extension = ".exe" if os.name == "nt" else ""
 
-    # Use the Command-Line Tool From the Matching Product Build.
-    cli = paths.output(root, "build", profile) / "bin" / f"dokime{extension}"
+    # Use the Command-Line Tool the Host Fixtures Staged From the Test Archive.
+    cli = paths.output(root, "build", profile) / "fixtures/host" / f"dokime{extension}"
     if not cli.is_file():
-        raise ValueError(f"Build CLI Fixtures: Run build:product --profile {profile} or Download Its build-cli Artifact: {cli}")
+        raise ValueError(f"Build CLI Fixtures: Run build:host-fixtures --profile {profile} --language rust First: {cli}")
     output = paths.output(root, "build", profile) / "fixtures/cli"
     output.mkdir(parents=True, exist_ok=True)
     # A Freshly Generated Project Has No Tool Lock; Resolve Its Declared Tools Unlocked.
@@ -65,7 +65,7 @@ def build(profile: str, language: str = "rust") -> None:
 
             # Generate the User's Rust Project With the Real Command-Line Tool.
             subprocess.run(
-                [str(cli), "new", str(project), "--lang", "rust", "--from", str(root)],
+                [str(cli), "plugin", "new", str(project), "--lang", "rust", "--from", str(root)],
                 cwd=root,
                 check=True,
                 creationflags=spawn_flags(),
@@ -107,12 +107,23 @@ def build(profile: str, language: str = "rust") -> None:
         try:
             project = Path(scratch) / language
             example = project
-            arguments = [str(cli), "new", str(project), "--lang", language, "--from", str(root)]
+            arguments = [str(cli), "plugin", "new", str(project), "--lang", language, "--from", str(root)]
             if language == "cpp":
                 # Create the Project as an Author Would, Against the Bundled SDK Package.
                 bundle = next((root / "target/cp/release").glob("dokime-cpp-*.tar.gz"))
                 digest = bundle.with_name(f"{bundle.name}.sha256").read_text(encoding="utf-8").split()[0]
-                arguments = [str(cli), "new", str(project), "--lang", language, "--sdk-url", bundle.as_posix(), "--sdk-sha256", digest]
+                arguments = [
+                    str(cli),
+                    "plugin",
+                    "new",
+                    str(project),
+                    "--lang",
+                    language,
+                    "--sdk-url",
+                    bundle.as_posix(),
+                    "--sdk-sha256",
+                    digest,
+                ]
             subprocess.run(
                 arguments,
                 cwd=root,

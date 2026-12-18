@@ -21,7 +21,6 @@ use std::num::NonZeroUsize;
 // Third Party Imports
 use prost::Message;
 use rusqlite::params;
-use tokio::sync::watch::Receiver;
 
 // Local Imports
 use crate::{Evidence, Execution, ExecutionCut, ExecutionState, Result, Store, records};
@@ -67,9 +66,6 @@ impl Store {
         let connection = self.reader()?;
         let state = connection.query_row("SELECT state FROM executions WHERE id=?1", [execution], |row| row.get(0))?;
         Ok((ExecutionState::stored(state)?, self.readable_position(&connection, execution)?))
-    }
-    pub fn subscribe(&self) -> Receiver<u64> {
-        self.changed.subscribe()
     }
     pub fn cycle_evidence_frontier(&self, cycle: &str) -> Result<u64> {
         let last: Option<i64> = self.reader()?.query_row(

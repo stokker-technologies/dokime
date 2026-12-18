@@ -59,29 +59,15 @@ export async function deliverNativeContent(session: SessionIdentity, request: Na
   return delivered;
 }
 
-/**
- * Materialize one verified artifact or execution file in the private media
- * preview cache and return its path (`"<generation>/<key>"`, not a URL: the
- * caller turns it into one with `convertFileSrc(path, "dokime-media")`).
- */
-export async function prepareNativeMedia(session: SessionIdentity, source: ArtifactSource): Promise<string> {
+/** A Bounded PNG Thumbnail of One Verified Image Artifact; Audio and Video Open in the System Player. */
+export async function nativeMediaThumbnail(session: SessionIdentity, source: ArtifactSource): Promise<Blob> {
   if (!isTauriDesktop()) {
-    throw new NativeApiUnsupportedError("Prepare native media preview", "desktop_media_prepare (native media preview cache)");
+    throw new NativeApiUnsupportedError("Preview native media", "desktop_media_thumbnail (native image thumbnail)");
   }
   assertCurrent(session);
-  const path = await commands.desktopMediaPrepare(session.generation, source);
+  const bytes = await commands.desktopMediaThumbnail(session.generation, source);
   assertCurrent(session);
-  return path;
-}
-
-/**
- * Release one generation's media preview cache. Best-effort: called on
- * disconnect and generation change, when the connection this cache belonged
- * to is already gone.
- */
-export async function releaseNativeMedia(generation: string): Promise<void> {
-  if (!isTauriDesktop()) return;
-  await commands.desktopMediaRelease(generation).catch(() => undefined);
+  return new Blob([bytes], { type: "image/png" });
 }
 
 /* === Private Functions === */

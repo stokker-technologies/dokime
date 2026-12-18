@@ -165,7 +165,7 @@ impl Options {
             interval: Duration::from_secs(30),
             rotate_s: 0.0,
             freeze_wait: Duration::from_secs(600),
-            output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/soak/{started}")),
+            output: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../target/soak/{started}-{}", std::process::id())),
             host: binaries.join(format!("dokime-host{EXE_SUFFIX}")),
             plugin: binaries.join(format!("plugin-obc{EXE_SUFFIX}")),
             fabric: Some(FABRIC.into()),
@@ -179,10 +179,10 @@ impl Options {
         while let Some(argument) = arguments.next() {
             let mut value = || arguments.next().ok_or_else(|| format!("Soak: Supply a Value for {argument}"));
             match argument.as_str() {
-                "--duration" => options.duration = duration(&value()?)?,
-                "--interval" => options.interval = duration(&value()?)?,
-                "--rotate" => options.rotate_s = duration(&value()?)?.as_secs_f64(),
-                "--freeze-wait" => options.freeze_wait = duration(&value()?)?,
+                "--duration" => options.duration = positive(&argument, &value()?)?,
+                "--interval" => options.interval = positive(&argument, &value()?)?,
+                "--rotate" => options.rotate_s = duration(&argument, &value()?)?.as_secs_f64(),
+                "--freeze-wait" => options.freeze_wait = duration(&argument, &value()?)?,
                 "--output" => options.output = PathBuf::from(value()?),
                 "--host" => options.host = PathBuf::from(value()?),
                 "--plugin" => options.plugin = PathBuf::from(value()?),
@@ -255,7 +255,8 @@ fn main() -> Result<()> {
 async fn soak(options: Options) -> Result<bool> {
     let storage = options.output.join("storage");
     let device = soak::logs();
-    fs::create_dir_all(&storage)?;
+    claim(&options.output)?;
+    fs::create_dir(&storage)?;
     let output = fs::canonicalize(&options.output)?;
     println!("Soak | {} for {:?}, Sampling Every {:?}", output.display(), options.duration, options.interval);
     let credentials = CredentialStore::start(&output).await?;
@@ -310,13 +311,14 @@ async fn soak(options: Options) -> Result<bool> {
     let recorder = Recorder::new(started);
     let load = load::start(&client, &snapshots, &scope, &live, &recorder);
     loop {
+        let (storage_bytes, storage_files) = probe::tree(&storage);
         let sample = Sample {
             elapsed_s: started.elapsed().as_secs_f64(),
             host: probe::footprint(host.pid()).unwrap_or_default(),
             plugin: probe::footprint(plugin.id()).unwrap_or_default(),
             fabric: fabric.as_ref().and_then(|fabric| probe::footprint(fabric.id())).unwrap_or_default(),
-            storage_bytes: probe::tree(&storage).0,
-            storage_files: probe::tree(&storage).1,
+            storage_bytes,
+            storage_files,
             database_bytes: probe::size(&storage.join("storage.sqlite3")),
             wal_bytes: probe::size(&storage.join("storage.sqlite3-wal")),
             retained_views: probe::views(&storage),
@@ -874,15 +876,65 @@ fn client_settings(placement: &PlacementSettings) -> ClientSettings {
     }
 }
 
-/// Seconds, or a Number With an h, m or s Suffix.
-fn duration(text: &str) -> Result<Duration> {
+/// Seconds, or a Number With an h, m or s Suffix; Negative, Non-Finite and Overflowing Values Are Refused.
+fn duration(option: &str, text: &str) -> Result<Duration> {
     let (number, scale) = match text.chars().last() {
         Some('h') => (&text[..text.len() - 1], 3600.0),
         Some('m') => (&text[..text.len() - 1], 60.0),
         Some('s') => (&text[..text.len() - 1], 1.0),
         _ => (text, 1.0),
     };
-    Ok(Duration::from_secs_f64(number.parse::<f64>()? * scale))
+    number
+        .parse::<f64>()
+        .ok()
+        .and_then(|number| Duration::try_from_secs_f64(number * scale).ok())
+        .ok_or_else(|| format!("Soak: Supply {option} as Non-Negative Seconds, Not {text}").into())
+}
+
+/// A Duration That Paces the Run; Zero Would Never Advance the Sampling Grid.
+fn positive(option: &str, text: &str) -> Result<Duration> {
+    Some(duration(option, text)?)
+        .filter(|value| !value.is_zero())
+        .ok_or_else(|| format!("Soak: Supply a Positive {option}, Not {text}").into())
+}
+
+/// Claim a New Run Directory, or an Empty One the Operator Named; Never One Holding an Earlier Run.
+fn claim(output: &Path) -> Result<()> {
+    if let Some(parent) = output.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    match fs::create_dir(output) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && fs::read_dir(output)?.next().is_some() => {
+            Err(format!("Soak: Choose an Empty --output; {} Holds an Earlier Run", output.display()).into())
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations_refuse_values_that_cannot_pace_a_run() {
+        assert_eq!(duration("--rotate", "1.5m").unwrap(), Duration::from_secs(90));
+        assert_eq!(duration("--rotate", "0").unwrap(), Duration::ZERO);
+        for text in ["-1s", "NaN", "inf", "1e400h"] {
+            assert!(duration("--duration", text).is_err(), "{text}");
+        }
+        assert!(positive("--interval", "0s").is_err());
+    }
+
+    #[test]
+    fn a_run_refuses_an_output_holding_an_earlier_run() {
+        let root = tempfile::tempdir().unwrap();
+        let output = root.path().join("run");
+        claim(&output).unwrap();
+        claim(&output).unwrap();
+        fs::write(output.join("samples.csv"), "").unwrap();
+        assert!(claim(&output).is_err());
+    }
+}

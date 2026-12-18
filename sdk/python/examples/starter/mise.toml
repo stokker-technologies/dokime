@@ -24,8 +24,8 @@ run = "uv sync"
 # === Check === #
 
 [tasks.check]
-description = "Lint, Check Formatting and Check Types"
-run = ["uv run ruff check", "uv run ruff format --check", "uv run ty check"]
+description = "Lint, Check Formatting, Check Types and Check the Plugin's Declarations"
+run = ["uv run ruff check", "uv run ruff format --check", "uv run ty check", "dokime plugin check ."]
 
 [tasks.format]
 description = "Format and Apply Safe Lint Fixes"
@@ -35,7 +35,7 @@ run = ["uv run ruff check --fix", "uv run ruff format"]
 
 [tasks.dev]
 description = "Run the Plugin in a Temporary Dokime"
-run = "dokime dev --plugin ."
+run = "dokime plugin dev ."
 
 [tasks.run]
 description = "Drive the Plugin Through a Running Dokime"

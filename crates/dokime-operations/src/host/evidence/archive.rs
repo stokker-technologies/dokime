@@ -40,6 +40,7 @@ use crate::{
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, AnnotationSelection, annotation_owner_owner};
 use dokime_protocol::host::evidence_subject;
 use dokime_protocol::host::{CycleSummary, EvidenceArchiveRequest, EvidenceArchiveResponse, EvidenceSubject};
+use dokime_protocol::host::{ReportSubject, ReportsCreateRequest, report_subject};
 use dokime_storage::persisted::Scope;
 use dokime_storage::{ArchivedContent, ArchivedNativeFile, ExecutionState};
 
@@ -87,16 +88,10 @@ pub async fn handle(context: &Context, request: EvidenceArchiveRequest) -> Resul
         let key = format!("archive/{}", crate::host::views::hex(&subject.encode_to_vec()));
         let (mut reply, cut) = crate::host::views::read(context, scope, &key, request.at.as_ref(), async {
             if let Some(evidence_subject::Kind::Cycle(cycle)) = subject.kind.as_ref() {
-                let saved = crate::host::cycles::stored::get(context, cycle)
-                    .await?
-                    .ok_or_else(|| Error::NotFound("Download Evidence: Select an Existing Cycle".into()))?;
-                if !saved.sealed {
-                    return Err(Error::Precondition(format!("Download Evidence: Seal Cycle {cycle} and Await Its Completion First")));
-                }
-                let file = saved.evidence_file.ok_or_else(|| {
-                    Error::Precondition(format!("Download Evidence: Restore the Retained Archive for Sealed Cycle {cycle}"))
-                })?;
-                return Ok(EvidenceArchiveResponse { file: Some(file), resolved_at: None });
+                return Ok(EvidenceArchiveResponse {
+                    file: Some(freeze_cycle(context, cycle).await?),
+                    resolved_at: None,
+                });
             }
             let Some(evidence_subject::Kind::Execution(execution)) = subject.kind.as_ref() else {
                 return Err(Error::Invalid("Download Evidence: Select an Execution".into()));
@@ -132,14 +127,57 @@ pub async fn freeze(context: &Context, execution: &str) -> Result<FileReference>
     receiver.await.map_err(|_| Error::Cancelled("Freeze Evidence: Reconnect After the Host Stops".into()))?
 }
 
-pub(crate) fn materialize(
-    context: &Context, subject: EvidenceSubject, report: Option<FileReference>, scope: Option<Identifier>,
+/// The Sealed Cycle's Evidence Archive With Its Report, Built Once by Its First Export.
+pub async fn freeze_cycle(context: &Context, cycle: &str) -> Result<FileReference> {
+    let saved = crate::host::cycles::stored::get(context, cycle)
+        .await?
+        .ok_or_else(|| Error::NotFound("Download Evidence: Select an Existing Cycle".into()))?;
+    if !saved.sealed {
+        return Err(Error::Precondition(format!("Download Evidence: Seal Cycle {cycle} First")));
+    }
+    let key = format!("cycle-evidence/{cycle}");
+    let (saved, revision) = administration::message::<FileReference>(context, &key).await?;
+    if !revision.is_empty() {
+        return Ok(saved);
+    }
+    // The Host Settles an Admitted Build After a Caller's Deadline Drops Its Receiver, Unless It Stops.
+    let (owned, cycle) = (context.clone(), cycle.to_owned());
+    let receiver = crate::host::stoppable_work(context, "Freeze Evidence", async move {
+        let _admitted = owned.archives.lock().await;
+        let (saved, revision) = administration::message::<FileReference>(&owned, &key).await?;
+        if !revision.is_empty() {
+            return Ok(saved);
+        }
+        let started = Instant::now();
+        let report = crate::host::reports::create::prepare(
+            &owned,
+            ReportsCreateRequest {
+                subject: Some(ReportSubject {
+                    kind: Some(report_subject::Kind::Cycle(cycle.clone())),
+                }),
+                request_id: crate::host::reports::create::sealed(&cycle),
+                ..Default::default()
+            },
+        )
+        .await?
+        .file
+        .ok_or_else(|| Error::Precondition("Download Evidence: Restore the Cycle's Report".into()))?;
+        let subject = EvidenceSubject {
+            kind: Some(evidence_subject::Kind::Cycle(cycle.clone())),
+        };
+        let file = materialize(&owned, subject, Some(report)).await?;
+        let file = administration::retain(&owned, &key, Scope::Cycle(&cycle).identifier()?, &file).await?;
+        tracing::info!(%cycle, creation_ms = started.elapsed().as_secs_f64() * 1000.0, "Evidence Frozen");
+        Ok(file)
+    })?;
+    receiver.await.map_err(|_| Error::Cancelled("Freeze Evidence: Reconnect After the Host Stops".into()))?
+}
+
+fn materialize(
+    context: &Context, subject: EvidenceSubject, report: Option<FileReference>,
 ) -> Pin<Box<dyn Future<Output = Result<FileReference>> + Send + '_>> {
     Box::pin(async move {
-        let scope = match scope {
-            Some(scope) => scope,
-            None => subject_scope(&subject)?,
-        };
+        let scope = subject_scope(&subject)?;
         // One Retained Cut Serves Every Native File the Archive Streams, Released Once It Is Published.
         let snapshot = context.storage::<CreateSnapshot>(CreateSnapshotRequest { at: None }).await?;
         let built = build_archive(context, &subject, report, scope, snapshot.resolved_at.clone()).await;
@@ -247,7 +285,7 @@ async fn build(context: &Context, execution: &str, key: &str) -> Result<FileRefe
     let subject = EvidenceSubject {
         kind: Some(evidence_subject::Kind::Execution(execution.into())),
     };
-    let file = materialize(context, subject, None, None).await?;
+    let file = materialize(context, subject, None).await?;
     let file = administration::retain(context, key, Scope::Execution(execution).identifier()?, &file).await?;
     tracing::info!(%execution, creation_ms = started.elapsed().as_secs_f64() * 1000.0, "Evidence Frozen");
     Ok(file)
@@ -272,7 +310,6 @@ async fn content(context: &Context, execution: &str, at: Option<ReadCut>) -> Res
         template_label,
         files,
         host: identity.backend_id,
-        reports: crate::host::reports::published::stored(context, execution).await?,
         ..Default::default()
     })
 }

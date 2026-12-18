@@ -21,12 +21,12 @@ use std::{
     error::Error,
     fs,
     io::{Cursor, Read},
-    time::Duration,
 };
 
 // Third Party Imports
 use harmos_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::FileMetadata;
+use prost::Message;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tonic::{Code, transport::Endpoint};
@@ -36,9 +36,7 @@ use zip::ZipArchive;
 use super::{client_runs_thermal_suite_over_grpc::HostProcess, documents_and_reports::decode_report, support};
 use dokime_client_internal::{Client, ContentArtifactsCreateOptions, EvidenceSubject, ExecutionMode, ReportSubject};
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable, annotation_owner_owner};
-use dokime_protocol::host::{
-    CyclePhase, CycleSelection, CycleSummary, ExecutionState, evidence_subject, execution_outcome, report_subject,
-};
+use dokime_protocol::host::{CycleSummary, ExecutionState, evidence_subject, execution_outcome, report_subject};
 use dokime_protocol::model::{ArtifactScope, Metadata, Termination};
 use dokime_runtime::PluginProcess;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
@@ -60,47 +58,6 @@ use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-async fn latched(client: &Client) -> Result<(), Box<dyn Error>> {
-    // A Sealing Cycle Refuses Notes, So Probe the Latch With an Independent Native Write.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while client
-        .cycles
-        .create(
-            Vec::new(),
-            Metadata {
-                label: "Latch Probe".into(),
-                ..Default::default()
-            },
-            false,
-            "",
-        )
-        .await
-        .is_ok()
-    {
-        if tokio::time::Instant::now() > deadline {
-            return Err("Native Storage Did Not Latch After the Injected Failure".into());
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    Ok(())
-}
-
-async fn settlement(client: &Client, name: &str) -> Result<CycleSummary, Box<dyn Error>> {
-    let selection = CycleSelection {
-        cycle_ids: vec![name.into()],
-        ..Default::default()
-    };
-    let mut watch = client.cycles.watch(selection, Default::default(), Default::default()).await?;
-    while let Some(frame) = watch.next().await? {
-        assert!(frame.resync_required.is_none(), "{frame:?}");
-        let cycle = frame.cycles.into_iter().find(|cycle| cycle.cycle_id == name).ok_or("Watch Cycle: Return the Selected Cycle")?;
-        if cycle.sealed || cycle.phase == CyclePhase::SealFailed as i32 {
-            return Ok(cycle);
-        }
-    }
-    Err("Watch Cycle: Return Its Seal Settlement".into())
-}
 
 /* === Tests === */
 
@@ -164,14 +121,11 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             let scope = ArtifactScope { cycle_id: Some(name.clone()), ..Default::default() };
             let artifact = client.content.artifacts.create_with(file.clone(), "cycle.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope.clone()), ..Default::default() }).await?.artifact.unwrap();
 
-            // Observe Materialization Followed by Its Retained Completion.
+            // Seal Answers Sealed at Once; It Copies No File.
             let admission = client.cycles.seal(name.clone()).await?;
-            assert_eq!(admission.cycle.unwrap().phase, CyclePhase::Sealing as i32);
-            let retained = settlement(&client, &name).await?;
-            assert!(retained.sealed, "{:?}", retained.seal_failure);
-            assert!(retained.seal_failure.is_none());
-            assert!(client.files.delete(retained.report_file.clone().unwrap()).await.is_err());
-            assert!(client.files.delete(retained.evidence_file.clone().unwrap()).await.is_err());
+            assert!(admission.receipt.unwrap().completed);
+            let retained = admission.cycle.unwrap();
+            assert!(retained.sealed);
             assert_eq!(retained.result.as_ref().map(|result| (result.passed, result.failed)), Some((0, 0)));
             let not_run = client.executions.get(unstarted.clone()).await?.execution.unwrap();
             assert_eq!(not_run.summary.as_ref().unwrap().state, ExecutionState::Sealed as i32);
@@ -183,16 +137,15 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             assert!(client.content.artifacts.create_with(file, "late-cycle.bin", "application/octet-stream", ContentArtifactsCreateOptions { scope: Some(scope), ..Default::default() }).await.is_err());
             assert!(client.files.uploads.create(FileMetadata { scope: Some(format!("cycle/{name}")), ..Default::default() }).await.is_err());
 
-            // Two Downloads Return Each Retained File, Including the Report in the Archive.
+            // The Sealed Report and the Archive Holding It Are Built Once; Every Download Returns the Same Files.
             let report_subject = ReportSubject { kind: Some(report_subject::Kind::Cycle(name.clone())) };
             let evidence_subject = EvidenceSubject { kind: Some(evidence_subject::Kind::Cycle(name.clone())) };
             let mut reports = Vec::new();
             let mut archives = Vec::new();
             for _ in 0..2 {
                 let report = client.reports.create(report_subject.clone(), "").await?.file.unwrap();
-                assert_eq!(Some(&report), retained.report_file.as_ref());
                 let archive = client.evidence.archive(evidence_subject.clone()).await?.file.unwrap();
-                assert_eq!(Some(&archive), retained.evidence_file.as_ref());
+                assert!(client.files.delete(archive.clone()).await.is_err());
                 for (file, outputs) in [(report, &mut reports), (archive, &mut archives)] {
                     let mut bytes = Vec::new();
                     while (bytes.len() as u64) < file.length {
@@ -204,30 +157,36 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
                     outputs.push(bytes);
                 }
             }
-            assert_eq!(Sha256::digest(&reports[0]), Sha256::digest(&reports[1]));
             assert_eq!(Sha256::digest(&archives[0]), Sha256::digest(&archives[1]));
-            let capture = decode_report(&reports[0])?;
-            assert_eq!(capture.executions.len(), 2);
-            assert!(capture.executions.iter().any(|execution| matches!(execution.detail.as_ref().unwrap().execution.as_ref().unwrap().outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32)));
+            assert_eq!(Sha256::digest(&reports[0]), Sha256::digest(&reports[1]));
             let mut archive = ZipArchive::new(Cursor::new(&archives[0]))?;
             let mut html = Vec::new();
             archive.by_name("report.html")?.read_to_end(&mut html)?;
+            for report in [&reports[0], &reports[1], &html] {
+                let capture = decode_report(report)?;
+                assert_eq!(capture.executions.len(), 2);
+                assert!(capture.executions.iter().any(|execution| matches!(execution.detail.as_ref().unwrap().execution.as_ref().unwrap().outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32)));
+            }
             assert_eq!(html, reports[0]);
-            let metadata: serde_json::Value = serde_json::from_reader(archive.by_name("data/cycle.json")?)?;
-            assert_eq!(metadata["cycle"]["updated_at"]["seconds"], retained.updated_at.as_ref().unwrap().seconds);
-            assert!(metadata["notes"].as_array().unwrap().iter().any(|saved| saved["note_id"] == note.note_id));
-            assert!(metadata["artifacts"].as_array().unwrap().iter().any(|saved| saved["artifact"]["artifact_id"] == artifact.artifact_id));
-            let member = archive.file_names().filter_map(Result::ok).find(|member| member.starts_with("executions/01 ") && member.ends_with("/data/notes.json")).unwrap().into_owned();
-            let metadata: serde_json::Value = serde_json::from_reader(archive.by_name(&member)?)?;
-            assert!(metadata.as_array().unwrap().iter().any(|saved| saved["note_id"] == before.note_id));
+            let (_directory, catalog) = support::catalog(&archives[0])?;
+            let cycle: Vec<u8> = catalog.query_row("SELECT cycle FROM archive WHERE subject='cycle'", [], |row| row.get(0))?;
+            assert_eq!(CycleSummary::decode(cycle.as_slice())?.updated_at, retained.updated_at);
+            let noted = |id: &str, owned: bool| -> rusqlite::Result<bool> {
+                catalog.query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND (execution IS NULL)=?2)", rusqlite::params![id, !owned], |row| row.get(0))
+            };
+            assert!(noted(&note.note_id, false)? && noted(&before.note_id, true)?);
+            let artifacts: Vec<Vec<u8>> = catalog.prepare("SELECT artifact FROM files WHERE execution IS NULL AND artifact IS NOT NULL")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            assert!(artifacts.iter().any(|stored| dokime_storage::StoredArtifact::decode(stored.as_slice()).is_ok_and(|stored| stored.artifact.is_some_and(|saved| saved.artifact_id == artifact.artifact_id))));
 
-            // Retained Downloads Survive Host Restart.
+            // The Seal and the Built Archive Survive Host Restart.
+            let built = client.evidence.archive(evidence_subject.clone()).await?.file;
             process.close().await?;
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
-            assert_eq!(client.cycles.get(name.clone()).await?.cycle.unwrap().evidence_file, retained.evidence_file);
+            assert!(client.cycles.get(name.clone()).await?.cycle.unwrap().sealed);
+            assert_eq!(client.evidence.archive(evidence_subject).await?.file, built);
             let replay = client.cycles.seal(name).await?;
-            assert_eq!(replay.cycle.unwrap().phase, CyclePhase::Sealed as i32);
+            assert!(replay.cycle.unwrap().sealed);
             process.close().await?;
             plugin.close().await?;
             Ok(())
@@ -262,138 +221,21 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
             let cycle = client.cycles.create(vec![cases[0].origin.clone().unwrap()], Metadata { label: "Report Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
             let name = cycle.cycle_id;
 
-            // Obstruct Temporary Files: the Report Renders in Memory and the Archive Streams Into Storage, So the Seal Needs None.
+            // Obstruct Temporary Files: the Report Renders in Memory and the Archive Streams Into Storage, So Neither Needs One.
             fs::remove_dir(&report_directory)?;
             fs::write(&report_directory, b"Obstruct Temporary Reports")?;
-            client.cycles.seal(name.clone()).await?;
-            let sealed = settlement(&client, &name).await?;
-            assert!(sealed.sealed, "{:?}", sealed.seal_failure);
-            assert!(sealed.report_file.is_some() && sealed.evidence_file.is_some());
+            assert!(client.cycles.seal(name.clone()).await?.cycle.unwrap().sealed);
+            let subject = EvidenceSubject { kind: Some(evidence_subject::Kind::Cycle(name.clone())) };
+            client.evidence.archive(subject).await?;
             let execution = client.executions.list(name.clone(), Default::default(), Default::default(), Default::default()).await?.executions.remove(0);
             assert!(matches!(execution.outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32));
             let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
-            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
+            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/sealed-cycle/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
             assert_eq!((reports, archives), (1, 1));
             assert_eq!(fs::read(&report_directory)?, b"Obstruct Temporary Reports");
             process.close().await?;
             plugin.close().await?;
-            Ok(())
-        }).await?
-    }))
-}
-
-#[test]
-fn cycle_seal_retries_persistence_failure_after_reopening_host() -> Result<(), Box<dyn Error>> {
-    support::run(Box::pin(async {
-        tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
-            // Own an Empty Cycle and Its Native Storage Fault Independently of Retention Proof.
-            let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
-            let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
-            let cycle = client.cycles.create(Vec::new(), Metadata { label: "Persistence Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
-            let name = cycle.cycle_id;
-
-            // Fail the First Retained Report Write and Prove the Existing Fatal Latch.
-            let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
-            database.execute_batch("CREATE TRIGGER refuse_seal_report BEFORE INSERT ON storage_files WHEN NEW.id LIKE 'prepared-report/cycle-seal/%' BEGIN SELECT RAISE(ABORT,'Injected Report Publication Failure'); END;")?;
-            client.cycles.seal(name.clone()).await?;
-            // The Refused Write Latches Native Storage, So the Seal Outcome Cannot Be Saved Until Restart.
-            latched(&client).await?;
-            database.execute_batch("DROP TRIGGER refuse_seal_report;")?;
-            let count: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' OR id LIKE 'temporary-evidence/%'", [], |row| row.get(0))?;
-            assert_eq!(count, 0);
-            process.close_after_failure().await?;
-
-            // Reopening Preserves Seal Failed and Allows One Complete Retention.
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
-            let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
-            let recovered = client.cycles.get(name.clone()).await?.cycle.unwrap();
-            assert_eq!(recovered.phase, CyclePhase::SealFailed as i32);
-            assert!(recovered.seal_failure.as_ref().unwrap().contains("Host Restarted"));
-            assert!(!recovered.sealed && recovered.report_file.is_none() && recovered.evidence_file.is_none());
-            client.cycles.seal(name.clone()).await?;
-            let sealed = settlement(&client, &name).await?;
-            assert!(sealed.sealed);
-            assert!(sealed.report_file.is_some() && sealed.evidence_file.is_some());
-            let count: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' OR id LIKE 'temporary-evidence/%'", [], |row| row.get(0))?;
-            assert_eq!(count, 2);
-            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL", [], |row| row.get(0))?;
-            let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL", [], |row| row.get(0))?;
-            assert_eq!((reports, archives), (1, 1));
-            process.close().await?;
-            Ok(())
-        }).await?
-    }))
-}
-
-#[test]
-fn cycle_seal_retires_report_after_archive_persistence_failure() -> Result<(), Box<dyn Error>> {
-    support::run(Box::pin(async {
-        tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
-            // Own an Empty Cycle and Its Native Storage Fault Independently of Retention Proof.
-            let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
-            let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
-            let cycle = client.cycles.create(Vec::new(), Metadata { label: "Archive Persistence Failure".into(), ..Default::default() }, false, "").await?.cycle.unwrap();
-            let name = cycle.cycle_id;
-
-            // Preserve an Independent On-Demand Report Across Failed Seal Recovery.
-            let subject = ReportSubject { kind: Some(report_subject::Kind::Cycle(name.clone())) };
-            let independent = client.reports.create(subject.clone(), "").await?.file.unwrap();
-            let mut independent_bytes = Vec::new();
-            while (independent_bytes.len() as u64) < independent.length {
-                let part = client.files.read(independent.clone(), independent_bytes.len() as u64, 1024).await?;
-                assert!(!part.data.is_empty());
-                independent_bytes.extend(part.data);
-            }
-
-            // Fail Archive Publication After the Attempt Report Has Been Materialized.
-            let database = Connection::open(root.path().join("evidence/storage.sqlite3"))?;
-            database.execute_batch("CREATE TRIGGER refuse_seal_archive BEFORE INSERT ON storage_files WHEN NEW.id LIKE 'temporary-evidence/%' BEGIN SELECT RAISE(ABORT,'Injected Archive Publication Failure'); END;")?;
-            client.cycles.seal(name.clone()).await?;
-            // The Refused Write Latches Native Storage, So the Seal Outcome Cannot Be Saved Until Restart.
-            latched(&client).await?;
-            database.execute_batch("DROP TRIGGER refuse_seal_archive;")?;
-            process.close_after_failure().await?;
-
-            // Reopening Preserves Seal Failed and Allows One Complete Retention.
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
-            let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
-            let recovered = client.cycles.get(name.clone()).await?.cycle.unwrap();
-            assert_eq!(recovered.phase, CyclePhase::SealFailed as i32);
-            assert!(recovered.seal_failure.as_ref().unwrap().contains("Host Restarted"));
-            assert!(!recovered.sealed && recovered.report_file.is_none() && recovered.evidence_file.is_none());
-            let retained_reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
-            assert_eq!(retained_reports, 0, "A Failed Cycle Seal Must Retire Its Partial Report");
-            let restored = client.reports.get(subject, independent.metadata.as_ref().unwrap().id.clone()).await?.file.unwrap();
-            assert_eq!(restored, independent);
-            let mut restored_bytes = Vec::new();
-            while (restored_bytes.len() as u64) < restored.length {
-                let part = client.files.read(restored.clone(), restored_bytes.len() as u64, 1024).await?;
-                assert!(!part.data.is_empty());
-                restored_bytes.extend(part.data);
-            }
-            assert_eq!(restored_bytes, independent_bytes);
-            // Retirement Deletes the Attempt Scope; Native Storage Reclaims Its Bytes Once No Reader Cut Can Still See Them.
-            let live: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE scope=?1 AND id NOT IN (SELECT id FROM deleted_files)", [format!("cycle-seal/{name}")], |row| row.get(0))?;
-            assert_eq!(live, 0);
-            let objects: i64 = database.query_row("SELECT COUNT(*) FROM storage_rows r WHERE scope=?1 AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=r.position)", [format!("cycle-seal/{name}")], |row| row.get(0))?;
-            assert_eq!(objects, 0);
-            client.cycles.seal(name.clone()).await?;
-            let sealed = settlement(&client, &name).await?;
-            assert!(sealed.sealed);
-            assert!(sealed.report_file.is_some() && sealed.evidence_file.is_some());
-            let count: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE (id LIKE 'prepared-report/cycle-seal/%' OR id LIKE 'temporary-evidence/%') AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
-            assert_eq!(count, 2);
-            let reports: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'prepared-report/cycle-seal/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
-            let archives: i64 = database.query_row("SELECT COUNT(*) FROM storage_files WHERE id LIKE 'temporary-evidence/%' AND finished IS NOT NULL AND id NOT IN (SELECT id FROM deleted_files)", [], |row| row.get(0))?;
-            assert_eq!((reports, archives), (1, 1));
-            process.close().await?;
             Ok(())
         }).await?
     }))

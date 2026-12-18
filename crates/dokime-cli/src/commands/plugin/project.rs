@@ -19,10 +19,11 @@
 use std::{io::ErrorKind, path::Path, process::Stdio};
 
 // Third Party Imports
+use harmos_protocol::plugin::InstanceGetResponse;
 use tokio::process::Command;
 
 // Local Imports
-use crate::{Result, error::Error};
+use crate::{Result, error::Error, settings::Settings};
 use dokime_packaging::project::PluginProject;
 use dokime_runtime::PluginProcess;
 
@@ -61,6 +62,20 @@ pub(in crate::commands) async fn prepare(root: &Path) -> Result<PluginProject> {
     let project = PluginProject::read(&project.root)?;
     project.validate_inputs()?;
     Ok(project)
+}
+
+/// Build the Project, Start It Once and Freeze Its Own Description.
+pub(in crate::commands) async fn describe(root: &Path, settings: &Settings) -> Result<(PluginProject, InstanceGetResponse)> {
+    let project = prepare(root).await?;
+    let mut process = PluginProcess::start(&project.root, false, &settings.placement()).await?;
+    let description = process.describe().await;
+    let closed = process.close().await;
+    // A Plugin That Crashes While Describing Itself Fails Both; Its Exit and Standard Error Come From the Close.
+    match (description, closed) {
+        (Ok(description), Ok(())) => Ok((project, description)),
+        (Err(described), Err(closed)) => Err(Error::Invalid(format!("{described}\n{closed}"))),
+        (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error.into()),
+    }
 }
 
 /* === Private Functions === */

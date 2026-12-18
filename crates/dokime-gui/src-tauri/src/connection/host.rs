@@ -11,15 +11,15 @@
 
 /* === Modules === */
 
-mod pairing;
+pub(crate) mod pairing;
 #[rustfmt::skip]
 mod operations;
 
 
 /* === Re-Exports === */
 
+pub use dokime_sdk::Pairing;
 pub(crate) use operations::DESCRIPTOR_SHA256;
-pub use pairing::Pairing;
 
 /* === Imports === */
 
@@ -54,6 +54,7 @@ use super::ConnectionTarget;
 use dokime_client_internal::{CallOptions, FilesDeleteOptions, PluginsCreateOptions, PluginsDeleteOptions, PluginsListOptions};
 use dokime_client_internal::{PluginsGetOptions, PluginsWatchOptions};
 use dokime_client_internal::{PluginsReplaceOptions, PluginsSetOptions};
+use dokime_runtime::{failure_text, status_failure};
 use dokime_sdk::FileReference;
 use harmos_protocol::host::PluginEntry;
 use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue};
@@ -169,7 +170,7 @@ impl Session {
                 Self::connect(endpoint, None, settings).await
             }
             super::ConnectionTarget::Remote { pairing_file } => {
-                let pairing = Arc::new(Pairing::read(Path::new(pairing_file))?);
+                let pairing = Arc::new(pairing::read(Path::new(pairing_file))?);
                 let mut failure = None;
                 for endpoint in &pairing.endpoints {
                     match Self::connect(endpoint, Some(pairing.clone()), settings).await {
@@ -374,7 +375,7 @@ impl Session {
     pub fn call_options(&self) -> Result<CallOptions, Error> {
         let mut options = CallOptions::default();
         if let Some(pairing) = &self.pairing {
-            options.metadata.insert("authorization", pairing.authorization()?);
+            options.metadata.insert("authorization", pairing::authorization(pairing)?);
         }
         Ok(options)
     }
@@ -432,7 +433,7 @@ impl Session {
         let mut request = Request::new(message);
         request.set_timeout(self.read_timeout);
         if let Some(pairing) = &self.pairing {
-            request.metadata_mut().insert("authorization", pairing.authorization()?);
+            request.metadata_mut().insert("authorization", pairing::authorization(pairing)?);
         }
         Ok(request)
     }
@@ -599,10 +600,9 @@ impl Session {
     async fn connect(endpoint: &str, pairing: Option<Arc<Pairing>>, settings: &ConnectionSettings) -> Result<Self, Error> {
         let mut transport = Endpoint::from_shared(endpoint.to_owned())?.connect_timeout(settings.connect_timeout);
         if let Some(pairing) = &pairing {
-            transport = transport.tls_config(
-                tonic::transport::ClientTlsConfig::new()
-                    .ca_certificate(tonic::transport::Certificate::from_pem(pairing.certificate_pem.as_bytes())),
-            )?;
+            transport = transport.tls_config(tonic::transport::ClientTlsConfig::new().ca_certificate(
+                tonic::transport::Certificate::from_pem(pairing.certificate_pem.as_deref().unwrap_or_default().as_bytes()),
+            ))?;
         }
         let channel = transport.connect().await?;
         let client = Client::from_channel(channel.clone(), settings.client)?;
@@ -702,7 +702,7 @@ impl Connection {
     }
 
     pub async fn attach_remote(&mut self, pairing: Pairing) -> Result<Session, Error> {
-        pairing.validate()?;
+        pairing::validate(&pairing)?;
         self.close().await?;
         let pairing = Arc::new(pairing);
         let mut failure = None;
@@ -808,29 +808,6 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
 /// The WebView always receives one generated `harmos.model.v1.Failure` protobuf in
 /// `error.detail.details`, including plain statuses. Postcard is a host carrier
 /// encoding, never a desktop wire contract. Unknown bytes remain support diagnostics.
-pub(crate) fn status_failure(status: &Status) -> model::Failure {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-
-    let bytes = status.details();
-    let decoded = if bytes.first() == Some(&1) {
-        harmos_runtime::Failure::decode(bytes).ok().map(|failure| model::Failure::from(&failure))
-    } else if bytes.is_empty() {
-        None
-    } else {
-        model::Failure::decode(bytes).ok()
-    };
-    decoded.unwrap_or_else(|| model::Failure {
-        code: status.code().to_string(),
-        message: if bytes.is_empty() { status.message().into() } else { format!("gRPC {}: {}", status.code() as i32, status.message()) },
-        diagnostics: if bytes.is_empty() {
-            String::new()
-        } else {
-            format!("Undecodable Host Details (Base64): {}", STANDARD.encode(bytes))
-        },
-        ..Default::default()
-    })
-}
-
 fn log_plugin_failure(entry: &PluginEntry, seen: &mut HashMap<String, (u64, model::Failure)>) -> bool {
     let Some(failure) = &entry.failure else {
         seen.remove(&entry.name);
@@ -876,13 +853,9 @@ fn enabled(entry: &PluginEntry) -> bool {
 fn log_failure(operation: &str, code: Code, failure: &model::Failure, plugin: &str) {
     let mut current = Some(failure);
     let mut plugin = plugin;
-    let mut action = "";
     while let Some(cause) = current {
         if plugin.is_empty() {
             plugin = &cause.plugin;
-        }
-        if action.is_empty() {
-            action = &cause.action;
         }
         current = cause.cause.as_deref();
     }
@@ -892,9 +865,9 @@ fn log_failure(operation: &str, code: Code, failure: &model::Failure, plugin: &s
             model::Classification::Refused | model::Classification::Cancelled | model::Classification::TimedOut
         );
     if !expected && matches!(code, Code::Internal | Code::Unknown | Code::DataLoss) {
-        tracing::error!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure.message, action, plugin);
+        tracing::error!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure_text(failure), plugin);
     } else {
-        tracing::warn!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure.message, action, plugin);
+        tracing::warn!(operation, failure_operation = %failure.operation, code = code as i32, failure_code = %failure.code, message = %failure_text(failure), plugin);
     }
 }
 
@@ -1027,7 +1000,7 @@ mod tests {
         for value in [&failure.code, &failure.message, &failure.action, &failure.plugin] {
             assert!(text.contains(value));
         }
-        for field in ["operation=", "code=", "action=", "plugin="] {
+        for field in ["operation=", "code=", "plugin="] {
             assert!(text.contains(field));
         }
         assert!(!text.contains(&failure.diagnostics));

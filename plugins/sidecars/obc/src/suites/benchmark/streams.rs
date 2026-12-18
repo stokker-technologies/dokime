@@ -237,7 +237,7 @@ async fn capture(ctx: &Context) -> Result<()> {
 
 async fn captured(ctx: &Context) -> Result<bool> {
     for module in 0..MODULES {
-        let count = ctx.statistics(&stream(module), "ac_voltage_v", "").await?.map_or(0, |statistics| statistics.count);
+        let count = ctx.statistics(stream(module), "ac_voltage_v").read().await?.map_or(0, |statistics| statistics.count);
         if count == 0 {
             return Ok(false);
         }

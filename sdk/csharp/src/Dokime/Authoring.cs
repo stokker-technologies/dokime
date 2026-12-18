@@ -13,7 +13,8 @@ namespace Dokime.Templates;
 
 internal sealed record Step(string Label, Func<Context, Task> Run, string? Identifier = null,
     OperationPolicy? Policy = null, bool ReplaySafe = false, bool Repeatable = false);
-internal sealed record Criterion(string Label, Func<Context, Task<bool>> Evaluate, string? Identifier = null, OperationPolicy? Policy = null);
+internal sealed record Criterion(string Label, Func<Context, Task<bool>> Evaluate, string? Identifier = null,
+    OperationPolicy? Policy = null, bool ReplaySafe = false);
 
 public interface IRecord
 {
@@ -28,7 +29,7 @@ public interface IRecord
   internal void Register(Harmos.Plugins.Registrar registrar, RecordContracts contracts, string identifier);
 }
 
-public sealed class Record<T>(string label = "", string? identifier = null) : IRecord
+public sealed class Record<T>(string? identifier = null, string label = "") : IRecord
 {
   public string? Identifier { get; } = identifier;
   public string Label { get; } = label;
@@ -126,31 +127,38 @@ public interface IStream
   {
     get;
   }
-  internal void Register(Harmos.Plugins.Registrar registrar, string identifier, Func<Harmos.Plugins.Context, Context> context);
+  string Label
+  {
+    get;
+  }
+  internal void Register(Harmos.Plugins.Registrar registrar, string identifier, ISampler? observer, Func<Harmos.Plugins.Context, Context> context);
 }
 
 /// <summary>Registers One Observer Form for Its Stream.</summary>
 internal interface ISampler
 {
-  void Register(Harmos.Plugins.Registrar registrar, string stream, Func<Harmos.Plugins.Context, Context> context);
+  IStream Stream
+  {
+    get;
+  }
+  void Register(Harmos.Plugins.Registrar registrar, string stream, string description, Func<Harmos.Plugins.Context, Context> context);
 }
 
-/// <summary>A device-driven stream; an Observer supplies samples in host-granted windows instead.</summary>
-public sealed class Stream<T>(string? identifier = null, Func<Context, Publisher<T>, Task>? produce = null) : IStream
+/// <summary>A stream a template captures: a device-driven producer, or the stream an Observer or WindowObserver samples.</summary>
+public sealed class Stream<T>(string? identifier = null, string label = "", Func<Context, Publisher<T>, Task>? produce = null) : IStream
 {
   public string? Identifier
   {
     get;
   } = identifier;
-  internal ISampler? Observer
+  public string Label
   {
     get;
-    set;
-  }
-  void IStream.Register(Harmos.Plugins.Registrar registrar, string identifier, Func<Harmos.Plugins.Context, Context> context)
+  } = label;
+  void IStream.Register(Harmos.Plugins.Registrar registrar, string identifier, ISampler? observer, Func<Harmos.Plugins.Context, Context> context)
   {
-    if (Observer is { } observer)
-      observer.Register(registrar, identifier, context);
+    if (observer is not null)
+      observer.Register(registrar, identifier, Label, context);
     else if (produce is not null)
       GetType().GetMethod(nameof(RegisterProducer), BindingFlags.Instance | BindingFlags.NonPublic)!
         .MakeGenericMethod(Payload<T>.Descriptor.ClrType).Invoke(this, [registrar, identifier, context]);
@@ -162,7 +170,7 @@ public sealed class Stream<T>(string? identifier = null, Func<Context, Publisher
     where TWire : IMessage<TWire>, new()
   {
     registrar.Register<TWire>(identifier, (raw, publisher) => produce!(context(raw), new Publisher<T>((value, at) =>
-      publisher.PublishAsync((TWire)Payload<T>.Pack(value), at is null ? null : Timestamp.FromDateTimeOffset(at.Value)))));
+      publisher.PublishAsync((TWire)Payload<T>.Pack(value), at is null ? null : Timestamp.FromDateTimeOffset(at.Value)))), Label);
   }
 }
 
@@ -172,23 +180,21 @@ public sealed class Observer<T> : ISampler
 {
   public Observer(Stream<T> stream, TimeSpan? interval, Func<Context, Task<T>> read, string intervalSetting = "", string windowSetting = "")
   {
-    if (stream.Observer is not null)
-      throw new ArgumentException($"Declare Observer {stream.Identifier}: Remove the Duplicate Observer");
     Stream = stream;
     Interval = interval;
     Read = read;
     IntervalSetting = intervalSetting;
     WindowSetting = windowSetting;
-    stream.Observer = this;
   }
-  void ISampler.Register(Harmos.Plugins.Registrar registrar, string stream, Func<Harmos.Plugins.Context, Context> context) =>
+  IStream ISampler.Stream => Stream;
+  void ISampler.Register(Harmos.Plugins.Registrar registrar, string stream, string description, Func<Harmos.Plugins.Context, Context> context) =>
       GetType().GetMethod(nameof(RegisterWire), BindingFlags.Instance | BindingFlags.NonPublic)!
-      .MakeGenericMethod(Payload<T>.Descriptor.ClrType).Invoke(this, [registrar, stream, context]);
+      .MakeGenericMethod(Payload<T>.Descriptor.ClrType).Invoke(this, [registrar, stream, description, context]);
 
-  private void RegisterWire<TWire>(Harmos.Plugins.Registrar registrar, string stream, Func<Harmos.Plugins.Context, Context> context)
+  private void RegisterWire<TWire>(Harmos.Plugins.Registrar registrar, string stream, string description, Func<Harmos.Plugins.Context, Context> context)
     where TWire : IMessage<TWire>, new() =>
     registrar.Register<TWire>(stream, Interval is null ? null : Duration.FromTimeSpan(Interval.Value), async raw => (TWire)Payload<T>.Pack(await Read(context(raw))),
-      intervalSetting: IntervalSetting, windowSetting: WindowSetting);
+      description: description, intervalSetting: IntervalSetting, windowSetting: WindowSetting);
   public string WindowSetting
   {
     get;
@@ -219,24 +225,22 @@ public sealed class WindowObserver<T, TColumns> : ISampler
   public WindowObserver(Stream<T> stream, TimeSpan? interval, Func<Context, SampleWindow, Task<TColumns>> read,
       string intervalSetting = "", string windowSetting = "")
   {
-    if (stream.Observer is not null)
-      throw new ArgumentException($"Declare Observer {stream.Identifier}: Remove the Duplicate Observer");
     Stream = stream;
     Interval = interval;
     Read = read;
     IntervalSetting = intervalSetting;
     WindowSetting = windowSetting;
-    stream.Observer = this;
   }
-  void ISampler.Register(Harmos.Plugins.Registrar registrar, string stream, Func<Harmos.Plugins.Context, Context> context) =>
+  IStream ISampler.Stream => Stream;
+  void ISampler.Register(Harmos.Plugins.Registrar registrar, string stream, string description, Func<Harmos.Plugins.Context, Context> context) =>
       GetType().GetMethod(nameof(RegisterWire), BindingFlags.Instance | BindingFlags.NonPublic)!
-      .MakeGenericMethod(Payload<T>.Descriptor.ClrType).Invoke(this, [registrar, stream, context]);
+      .MakeGenericMethod(Payload<T>.Descriptor.ClrType).Invoke(this, [registrar, stream, description, context]);
 
-  private void RegisterWire<TWire>(Harmos.Plugins.Registrar registrar, string stream, Func<Harmos.Plugins.Context, Context> context)
+  private void RegisterWire<TWire>(Harmos.Plugins.Registrar registrar, string stream, string description, Func<Harmos.Plugins.Context, Context> context)
     where TWire : IMessage<TWire>, new() =>
     registrar.Register<TWire, TColumns>(stream, Interval is null ? null : Duration.FromTimeSpan(Interval.Value),
       (raw, window) => Read(context(raw), new SampleWindow(window.Start.ToDateTimeOffset(), window.Period.ToTimeSpan(), window.Count)),
-      intervalSetting: IntervalSetting, windowSetting: WindowSetting);
+      description: description, intervalSetting: IntervalSetting, windowSetting: WindowSetting);
   public Stream<T> Stream
   {
     get;
@@ -287,10 +291,19 @@ internal sealed class Template(string identifier, string label)
         template.Prompts.Add(prompt);
       else if (declaration is IStream stream)
         template.Streams.Add(stream);
+      else if (declaration is ISampler sampler)
+      {
+        if (!template.Observers.TryAdd(sampler.Stream, sampler))
+          throw new ArgumentException($"Declare Observer {field.Name}: Give Each Stream One Observer");
+        continue;
+      }
       else
         continue;
       template.names.Add(declaration, field.Name);
     }
+    // An Observer's Stream Need Not Be a Field of Its Own; It Then Names Itself With Its Identifier.
+    foreach (var stream in template.Observers.Keys.Where(stream => !template.Streams.Contains(stream)))
+      template.Streams.Add(stream);
     foreach (var method in typeof(T).GetMethods().OrderBy(method => method.MetadataToken))
     {
       if (method.GetCustomAttribute<StepAttribute>() is { } step)
@@ -304,7 +317,7 @@ internal sealed class Template(string identifier, string label)
             await task;
           else if (method.ReturnType != typeof(void))
             throw new ArgumentException("Run Step: Return Task or void");
-        }, step.Identifier, Policy: step.Policy()?.ToWire(), ReplaySafe: step.ReplaySafe, Repeatable: step.Repeatable);
+        }, step.Identifier, Policy: step.Resolve(typeof(T))?.ToWire(), ReplaySafe: step.ReplaySafe, Repeatable: step.Repeatable);
         template.Steps.Add(declaration);
         template.names.Add(declaration, method.Name);
         template.names.Add(method, method.Name);
@@ -318,7 +331,7 @@ internal sealed class Template(string identifier, string label)
           var result = Invoke(method, context.Instance, arguments);
           return result is Task<bool> task ? await task : result is bool passed ? passed
               : throw new ArgumentException("Evaluate Criterion: Return bool or Task<bool>");
-        }, criterion.Identifier, criterion.Policy()?.ToWire());
+        }, criterion.Identifier, criterion.Resolve(typeof(T))?.ToWire(), criterion.ReplaySafe);
         template.Criteria.Add(declaration);
         template.names.Add(declaration, method.Name);
         template.names.Add(method, method.Name);
@@ -385,6 +398,8 @@ internal sealed class Template(string identifier, string label)
     bound.Steps.AddRange(Steps);
     bound.Criteria.AddRange(Criteria);
     bound.Streams.AddRange(Streams);
+    foreach (var (stream, observer) in Observers)
+      bound.Observers.Add(stream, observer);
     bound.Records.AddRange(Records);
     bound.Prompts.AddRange(Prompts);
     foreach (var item in names)
@@ -437,6 +452,10 @@ internal sealed class Template(string identifier, string label)
   {
     get;
   } = [];
+  internal Dictionary<IStream, ISampler> Observers
+  {
+    get;
+  } = new(ReferenceEqualityComparer.Instance);
   internal Func<Context, Task>? InitializeBody
   {
     get;

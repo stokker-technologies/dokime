@@ -34,7 +34,7 @@ ExamplePlugin::ExamplePlugin()
            .records = {ConfirmationTestTemplate::confirmation},
            .operations = {OperationValue<string, string>{.identifier = "starter_project.echo", .handler = echo}},
            .settings = {PluginSettings::of<ConnectionSettings>()}},
-          // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime new` Names It
+          // The Plugin Identifier Owns Its Operations, Streams and Records; `dokime plugin new` Names It
           // After the Project.
           "starter_project")) {}
 } // namespace starter_project
