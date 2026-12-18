@@ -309,9 +309,9 @@ fn local_dependency(language: Language, relative: &str, text: String, checkout: 
 
 fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Option<&Path>) -> Result<Vec<(String, Vec<u8>)>> {
     let name = directory.file_name().and_then(|value| value.to_str()).ok_or("Create C# Project: Choose a UTF-8 Folder Name")?;
-    let namespace = name
-        .split(|character: char| !character.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
+    let words = name.split(|character: char| !character.is_ascii_alphanumeric()).filter(|word| !word.is_empty()).collect::<Vec<_>>();
+    let namespace = words
+        .iter()
         .map(|word| {
             let mut characters = word.chars();
             let first = characters.next().expect("A project word is nonempty").to_ascii_uppercase();
@@ -321,6 +321,8 @@ fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Optio
     if !namespace.starts_with(|character: char| character.is_ascii_alphabetic()) || namespace == "Dokime" || namespace == "System" {
         return Err("Create C# Project: Choose a Name Beginning with a Letter That Does Not Shadow Dokime or System".into());
     }
+    // The Plugin Identifier Is the Project Name in Lowercase Words Joined by `_`, Like the Other Starters.
+    let identifier = words.join("_").to_ascii_lowercase();
     files
         .into_iter()
         .map(|(relative, bytes)| {
@@ -329,7 +331,9 @@ fn csharp_files(directory: &Path, files: Vec<(String, Vec<u8>)>, checkout: Optio
                 Ok(text) => local_dependency(
                     Language::Csharp,
                     &relative,
-                    text.replace("Example", &namespace).replace("Starter Project", &project_title(name)),
+                    text.replace("Example", &namespace)
+                        .replace("starter_project", &identifier)
+                        .replace("Starter Project", &project_title(name)),
                     checkout,
                 )?
                 .into_bytes(),
@@ -703,6 +707,23 @@ mod tests {
             Some(environment.path().canonicalize()?)
         );
         assert_eq!(super::source_checkout(None, None)?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn csharp_projects_rename_the_plugin_identifier_and_namespace() -> Result<(), Box<dyn Error>> {
+        let files = vec![(
+            "src/Example/Plugin/ExamplePlugin.cs".to_owned(),
+            b"namespace Example.Plugin; Identifier => \"starter_project\"; [Operation(\"starter_project.echo\")]".to_vec(),
+        )];
+        let renamed = super::csharp_files(Path::new("My-Project"), files, None)?;
+        let (relative, bytes) = &renamed[0];
+        assert_eq!(relative, "src/MyProject/Plugin/MyProjectPlugin.cs");
+        let text = str::from_utf8(bytes)?;
+        assert!(
+            text.contains("namespace MyProject.Plugin;") && text.contains("\"my_project\"") && text.contains("\"my_project.echo\""),
+            "{text}"
+        );
         Ok(())
     }
 

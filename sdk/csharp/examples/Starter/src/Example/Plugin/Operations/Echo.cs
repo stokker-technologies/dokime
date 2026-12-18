@@ -17,7 +17,7 @@ namespace Example.Plugin.Operations;
 
 public static class Echo
 {
-  [Operation("example.echo", Visibility = Visibility.Public)]
+  [Operation("starter_project.echo", Visibility = Visibility.Public)]
   public static Task<string> Call(Context context, string request)
   {
     return Task.FromResult(request);
