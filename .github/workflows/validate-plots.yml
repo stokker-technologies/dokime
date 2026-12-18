@@ -1,0 +1,78 @@
+name: Validation / Plots
+# The GPUI Plots Prototype Is Its Own Workspace on Rust 1.100, So It Validates Apart From the Main Lanes and Only When It Changes.
+'on':
+  push:
+    branches:
+    - dev
+    paths:
+    - crates/dokime-plots/**
+    - .github/workflows/validate-plots.yml
+  pull_request:
+    paths:
+    - crates/dokime-plots/**
+    - .github/workflows/validate-plots.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: plots-${{ github.event_name == 'push' && github.sha || github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: always
+  # Only dev Pushes and Manual dev Runs Write Caches; Reviews Restore dev's Copies Through GitHub's Default Branch Scope.
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/dev' && github.event_name != 'pull_request' }}
+jobs:
+  plots:
+    name: Check / Plots (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [linux, windows]
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-24.04' || 'windows-2025' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/dokime-plots
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Install Linux GPUI Libraries
+      if: runner.os == 'Linux'
+      run: |-
+        sudo apt-get update -q
+        sudo apt-get install -yq --no-install-recommends \
+          libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev
+    - name: Install the Toolchain From rust-toolchain.toml
+      run: rustup show active-toolchain || rustup toolchain install
+    - id: cache
+      name: Cache / Plots Build
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |-
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          crates/dokime-plots/target
+        key: plots-${{ runner.os }}-${{ hashFiles('crates/dokime-plots/Cargo.lock', 'crates/dokime-plots/rust-toolchain.toml') }}
+        restore-keys: plots-${{ runner.os }}-
+    - name: Check Formatting
+      if: runner.os == 'Linux'
+      run: cargo fmt --check
+    - name: Lint With Warnings Denied
+      run: cargo clippy --locked --all-targets -- -D warnings
+    - name: Lint the Core Without GPUI
+      if: runner.os == 'Linux'
+      run: cargo clippy --locked --lib --no-default-features -- -D warnings
+    # Testing Links the Sandbox Binary Too, So It Proves the Whole Crate Builds.
+    - name: Test
+      run: cargo test --locked
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      if: success() && env.SAVE_CACHES == 'true' && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: |-
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          crates/dokime-plots/target
+        key: ${{ steps.cache.outputs.cache-primary-key }}
