@@ -141,7 +141,7 @@ impl PluginProcess {
         let started = managed
             .start(&owner, OutputTail::default(), settings.plugin_load, STOP_GRACE)
             .await
-            .map_err(|source| Error::Invalid(format!("Start Plugin: {source}")))?;
+            .map_err(|source| failure("Start Plugin", &source))?;
         Ok(Self {
             endpoint: started.endpoint().to_owned(),
             started: Some(started),
@@ -194,7 +194,7 @@ impl PluginProcess {
             return Ok(());
         };
         let exit = if self.remote { Duration::ZERO } else { STOP_GRACE };
-        started.close(exit, STOP_GRACE).await.map_err(|source| Error::Invalid(format!("Close Plugin: {source}")))
+        started.close(exit, STOP_GRACE).await.map_err(|source| failure("Close Plugin", &source))
     }
 }
 
@@ -247,6 +247,19 @@ pub fn plugin_settings(placement: &PlacementSettings) -> GrpcPluginSettings {
 }
 
 /* === Private Functions === */
+
+/// A Failed Plugin Process, With the Exit Status and Standard-Error Tail Harmos Kept So the Cause Reaches the Caller.
+fn failure(action: &str, source: &harmos_runtime::plugin::grpc::Error) -> Error {
+    // The Message Already Names the Process and Its Exit Status; the Diagnostics Add the Standard-Error Tail.
+    let tail = source.diagnostics().map(|diagnostics| match diagnostics.find("standard error tail") {
+        Some(start) => diagnostics[start..].to_owned(),
+        None => "the plugin wrote nothing to standard error".to_owned(),
+    });
+    match tail {
+        Some(tail) => Error::Invalid(format!("{action}: {source}\n{tail}")),
+        None => Error::Invalid(format!("{action}: {source}")),
+    }
+}
 
 /// The First Executable Named `program` in a PATH Directory.
 fn on_path(program: &str) -> Option<PathBuf> {
@@ -395,6 +408,35 @@ mod tests {
         let project = PluginProject::read(root.path()).map_err(|source| Error::Invalid(source.to_string()))?;
         let command = PluginProcess::command(&project, project.manifest.scripts.launch.as_deref().unwrap())?;
         assert_eq!(command.get_program(), project.root.join("bin/interpreter").as_os_str());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn start_failure_reports_the_plugin_standard_error() -> Result<()> {
+        use std::{num::NonZeroUsize, time::Duration};
+
+        use super::{INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings};
+
+        let root = tempfile::tempdir()?;
+        let manifest = r#"[plugin]
+[scripts]
+launch = ["sh", "-c", "echo 'ModuleNotFoundError: No module named fixture' >&2; exit 3"]
+"#;
+        fs::write(root.path().join("dokime.toml"), manifest)?;
+        let settings = PlacementSettings {
+            reconnect_delay: Duration::from_millis(25),
+            stream_window: NonZeroUsize::new(8).unwrap(),
+            interval_window: INTERVAL_WINDOW,
+            interval_lag: INTERVAL_LAG,
+            message_bytes: NonZeroUsize::new(4 * 1024 * 1024).unwrap(),
+            plugin_load: PLUGIN_LOAD,
+        };
+        let Err(Error::Invalid(message)) = PluginProcess::start(root.path(), false, &settings).await else {
+            panic!("A Plugin That Exits Before Announcing Must Fail to Start");
+        };
+        assert!(message.starts_with("Start Plugin: "), "{message}");
+        assert!(message.contains("standard error tail (1 lines):\nModuleNotFoundError: No module named fixture"), "{message}");
         Ok(())
     }
 }
