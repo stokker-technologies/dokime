@@ -25,7 +25,6 @@ use harmos_protocol::model::Failure;
 use tokio::sync::{mpsc, watch};
 use tokio::time;
 use tokio_stream::wrappers::ReceiverStream;
-use tonic::Status;
 
 // Local Imports
 use super::list;
@@ -304,7 +303,7 @@ pub async fn handle(context: &Context, request: SnapshotsWatchRequest) -> Result
                 }
             };
             if time::timeout(context.settings.watch_timeout, work).await.is_err() {
-                let _ = sender.try_send(Err(Status::deadline_exceeded(format!("{ID}: Reopen After Its Deadline"))));
+                let _ = sender.try_send(Err(crate::host::reopen(ID)));
             }
         });
         Ok(ReceiverStream::new(output))

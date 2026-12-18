@@ -18,7 +18,7 @@
 <script lang="ts">
   import { createQuery } from "@tanstack/svelte-query";
   import { Dialog } from "bits-ui";
-  import { Archive, LockKeyhole, RotateCcw } from "@lucide/svelte";
+  import { LockKeyhole } from "@lucide/svelte";
   import { createExecutionProgress } from "../../app/live/execution-progress.svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import Button from "../../components/ui/Button.svelte";
@@ -65,38 +65,18 @@
   import { cycleSettingsReadOnly } from "./settings-fields";
   import SettingsDialog from "./SettingsDialog.svelte";
 
-  const CONFIRMS = {
-    archive: {
-      action: "Archive Cycle",
-      description:
-        "Archiving hides this cycle from the default lists. Its unsealed evidence and the recorded seal failure are kept, and Unarchive brings it back.",
-      done: "Archived",
-      failed: "The Archive Mark Could Not Be Set",
-      pending: "Archiving",
-      title: "Archive Cycle",
-    },
-    retry: {
-      action: "Retry Seal",
-      description:
-        "Retrying seals this cycle again from its saved evidence. If the evidence still cannot be read, the cycle returns to Seal Failed with the new cause.",
-      done: "Cycle Sealed",
-      failed: "Cycle Seal Failed Again",
-      pending: "Sealing — Saving Evidence",
-      title: "Retry Seal",
-    },
-    seal: {
-      action: "Seal Cycle",
-      description:
-        "Sealing closes this cycle permanently and retains its report and complete evidence archive. Never-started executions are sealed as not run. Wait for any running execution to seal before continuing.",
-      done: "Cycle Sealed",
-      failed: "Cycle Seal Could Not Be Confirmed",
-      pending: "Sealing — Saving Evidence",
-      title: "Seal Cycle",
-    },
+  const SEAL = {
+    action: "Seal Cycle",
+    description:
+      "Sealing closes this cycle permanently. Never-started executions are sealed as not run. Wait for any running execution to seal before continuing.",
+    done: "Cycle Sealed",
+    failed: "Cycle Seal Could Not Be Confirmed",
+    pending: "Sealing",
+    title: "Seal Cycle",
   } as const;
 
   let { cycleId, context, focus, selection, onSelectionChange, openCycle, addCases }: CycleWorkspaceProps = $props();
-  let confirm = $state<keyof typeof CONFIRMS | null>(null);
+  let confirm = $state(false);
   let deleteOpen = $state(false);
   let settingsOpen = $state(false);
   const session = () => context.session;
@@ -150,8 +130,7 @@
   );
   const selectedStatus = $derived(selected?.execution?.status);
   const snapshot = $derived(runtime.data ?? null);
-  const confirming = $derived(confirm ? CONFIRMS[confirm] : null);
-  const confirmPending = $derived(commands.sealCycle.isPending || commands.archiveCycle.isPending);
+  const confirmPending = $derived(commands.sealCycle.isPending);
   let previousActive: string | null = null;
   let previousSelected: FollowState["previousSelected"] = null;
 
@@ -263,12 +242,11 @@
     },
     onToggleFollowActive: () => selectionStore.getState().setSelectionState({ followActive: !follow() }),
     onSeal:
-      !runningRow && (phase === "active" || phase === "seal_failed")
+      !runningRow && phase === "active"
         ? () => {
-            confirm = phase === "seal_failed" ? "retry" : "seal";
+            confirm = true;
           }
         : null,
-    sealFailed: phase === "seal_failed",
   });
 
   function deleteCase(caseId: string) {
@@ -280,33 +258,17 @@
   }
 
   function confirmCycleAction() {
-    const action = confirm;
-    if (!action) {
-      return;
-    }
-    confirm = null;
-    const { done, failed } = CONFIRMS[action];
-    run({ done, failed }, () => (action === "archive" ? commands.archiveCycle.mutateAsync(true) : commands.sealCycle.mutateAsync()));
+    confirm = false;
+    run({ done: SEAL.done, failed: SEAL.failed }, () => commands.sealCycle.mutateAsync());
   }
 </script>
 
 {#snippet sealActions()}
   {#if control.actions.includes("Seal Cycle")}
-    <Button class="h-[var(--bar-control-height)] px-3" onclick={() => (confirm = "seal")} variant="outline">
+    <Button class="h-[var(--bar-control-height)] px-3" onclick={() => (confirm = true)} variant="outline">
       <LockKeyhole data-icon="inline-start" />
       Seal Cycle
     </Button>
-  {:else if control.actions.includes("Retry Seal")}
-    <Button class="h-[var(--bar-control-height)] px-3" onclick={() => (confirm = "retry")} variant="outline">
-      <RotateCcw data-icon="inline-start" />
-      Retry Seal
-    </Button>
-    {#if control.actions.includes("Archive") && !plan?.test_cycle.archived}
-      <Button class="h-[var(--bar-control-height)] px-3" onclick={() => (confirm = "archive")} variant="outline">
-        <Archive data-icon="inline-start" />
-        Archive
-      </Button>
-    {/if}
   {/if}
 {/snippet}
 
@@ -421,11 +383,6 @@
           progress={runningRow && progress ? { completed: progress.completed, phase: progress.phase, total: progress.total } : null}
           state={control.line}
         >
-          {#if phase === "seal_failed" && cycle.seal_failure}
-            <ErrorCard
-              failure={failureOf(cycle.seal_failure, "Cycle Finalization Failed", [cycleId, "seal", cycle.seal_failure].join(":"))}
-            />
-          {/if}
           {#if rerunNotices}
             {#each rerunNoticeLines(rerunNotices) as line (line)}
               <p class="text-sm text-muted-foreground" data-rerun-notice>{line}</p>
@@ -464,22 +421,22 @@
       }}
     />
     <Dialog.Root
-      open={confirming !== null}
+      open={confirm}
       onOpenChange={(next) => {
         if (!next && !confirmPending) {
-          confirm = null;
+          confirm = false;
         }
       }}
     >
       <DialogContent>
         <div class="flex flex-col gap-2 pr-8" data-slot="dialog-header">
-          <Dialog.Title class="font-sans text-base leading-none font-medium">{confirming?.title}</Dialog.Title>
-          <Dialog.Description class="text-sm text-muted-foreground">{confirming?.description}</Dialog.Description>
+          <Dialog.Title class="font-sans text-base leading-none font-medium">{SEAL.title}</Dialog.Title>
+          <Dialog.Description class="text-sm text-muted-foreground">{SEAL.description}</Dialog.Description>
         </div>
         <div class="-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-lg border-t bg-muted/50 p-4 sm:flex-row sm:justify-end">
-          <Button disabled={confirmPending} onclick={() => (confirm = null)} variant="outline">Cancel</Button>
+          <Button disabled={confirmPending} onclick={() => (confirm = false)} variant="outline">Cancel</Button>
           <Button disabled={confirmPending} onclick={confirmCycleAction} variant="danger">
-            {confirmPending ? confirming?.pending : confirming?.action}
+            {confirmPending ? SEAL.pending : SEAL.action}
           </Button>
         </div>
       </DialogContent>

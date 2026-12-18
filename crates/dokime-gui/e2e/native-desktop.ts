@@ -323,7 +323,7 @@ async function cycleSeal() {
   }).then((reply) => reply.cycle);
   await desktop.goto(`/cycles/${cycle.cycleId}`, { reload: true });
 
-  // Seal From the Cycle's Own Menu and Await Its Completion.
+  // Seal From the Cycle's Own Menu.
   await desktop.clickNamed("button", "Cycle Actions");
   await desktop.clickNamed("menuitem", "Seal Cycle");
   await until("Seal Confirmation", () => desktop.find("css selector", "[role=dialog]"));
@@ -334,15 +334,10 @@ async function cycleSeal() {
      }
      button.click();`,
   );
-  const retained = await until("Sealed Cycle With Retained Files", async () => {
+  await until("Sealed Cycle", async () => {
     const current = await call(desktop, "Cycles", "Get", { name: cycle.cycleId }).then((reply) => reply.cycle);
-    if (current.phase === "CYCLE_PHASE_SEAL_FAILED") {
-      throw new Error(current.sealFailure);
-    }
     return current.sealed ? current : null;
   });
-  assert.ok(retained.reportFile);
-  assert.ok(retained.evidenceFile);
   const executions = await call(desktop, "Executions", "List", { parent: cycle.cycleId });
   assert.equal(executions.executions.length, 2);
   for (const execution of executions.executions) {

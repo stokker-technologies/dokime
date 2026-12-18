@@ -407,7 +407,6 @@ async fn apply(context: &Context, entry: &Entry) -> Result<Applied> {
                     return Err(Error::Invalid(format!("Sync: Cycle {cycle} Arrived Under Another Identity")));
                 }
                 let summary = CycleSummary {
-                    phase: dokime_protocol::host::CyclePhase::Active as i32,
                     status: dokime_protocol::host::CycleStatus::Ready as i32,
                     updated_at: shared.created_at,
                     ..shared

@@ -7,7 +7,7 @@
  * ***
  */
 
-// Endpoints a Pairing File Advertises
+// Pairing Files a Host Exports
 
 /* === Modules === */
 
@@ -19,8 +19,11 @@
 use std::net::{IpAddr, SocketAddr};
 
 // Third Party Imports
+use dokime::Pairing;
+use tonic::Status;
 
 // Local Imports
+use crate::{AccessListenerGetOptions, AccessListenerSetOptions, AccessPairingsCreateOptions, CallOptions, Client, StatusGetOptions};
 
 /* === Constants === */
 
@@ -37,6 +40,38 @@ use std::net::{IpAddr, SocketAddr};
 /* === Implementations === */
 
 /* === Public Functions === */
+
+/// Creates a Pairing Named `label` and Returns Its File With the New Pairing's Id.
+///
+/// A listener that is not bound is enabled on its saved address first, so the file always names a live endpoint.
+pub async fn create_pairing(client: &Client, context: &CallOptions, label: String) -> Result<(Pairing, String), Status> {
+    let current = client.access.listener.get_with(AccessListenerGetOptions { context: context.clone() }).await?;
+    let mut value = current.value.ok_or_else(|| Status::internal("Host Did Not Report Listener Settings"))?;
+    let mut bound = current.bound_endpoint;
+    if bound.is_empty() {
+        value.enabled = true;
+        bound = client
+            .access
+            .listener
+            .set_with(value.clone(), current.revision, AccessListenerSetOptions { context: context.clone() })
+            .await?
+            .bound_endpoint;
+    }
+    let endpoints = pairing_endpoints(&bound, &value.certificate_names).map_err(Status::failed_precondition)?;
+    let status = client.status.get_with(StatusGetOptions { context: context.clone() }).await?;
+    let identity = status.status.and_then(|status| status.identity).ok_or_else(|| Status::internal("Host Did Not Report Its Identity"))?;
+    let created = client.access.pairings.create_with(label, AccessPairingsCreateOptions { context: context.clone() }).await?;
+    let pairing = created.pairing.ok_or_else(|| Status::internal("Host Did Not Report the Created Pairing"))?;
+    let file = Pairing {
+        version: Pairing::VERSION,
+        endpoints,
+        backend_identifier: identity.host_id,
+        label: pairing.label,
+        certificate_pem: Some(created.pinned_certificate_pem),
+        access_key: Some(created.credential),
+    };
+    Ok((file, pairing.id))
+}
 
 /// Clients verify the pinned certificate against the host they dial, so only certificate names can pass TLS.
 /// A wildcard bind advertises each certificate name of its address family, network names before loopback ones.

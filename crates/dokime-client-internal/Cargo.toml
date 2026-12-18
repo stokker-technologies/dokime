@@ -27,6 +27,7 @@ publish = false
 
 [dependencies]
 # Local
+dokime = { version = "0.1.25", path = "../../sdk/rust" }
 dokime-protocol = { workspace = true }
 
 # Git

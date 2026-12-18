@@ -85,7 +85,7 @@ use crate::gate::{self, ReadGate};
 /// A Stream File Unwritten This Long Is Closed Until Its Next Append.
 const STREAM_IDLE: std::time::Duration = std::time::Duration::from_secs(60);
 
-const FORMAT: &str = "dokime.columnar.v5";
+const FORMAT: &str = "dokime.columnar.v6";
 /// Concurrent Snapshot Reads Beside the Single Writer.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -999,13 +999,12 @@ pub(crate) fn create_layout(connection: &Connection) -> rusqlite::Result<()> {
             CREATE TABLE IF NOT EXISTS arrow_schemas(id INTEGER PRIMARY KEY, data BLOB NOT NULL UNIQUE);
             CREATE TABLE IF NOT EXISTS storage_stream_files(id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, scope TEXT, end INTEGER NOT NULL, hash BLOB NOT NULL, UNIQUE(source,scope));
             CREATE INDEX IF NOT EXISTS storage_stream_scope ON storage_stream_files(scope);
-            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), block BLOB NOT NULL, file INTEGER NOT NULL REFERENCES storage_stream_files(id), start_ns INTEGER, end_ns INTEGER, data BLOB, level INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS arrow_chunks(id INTEGER PRIMARY KEY, source TEXT NOT NULL, first INTEGER NOT NULL, last INTEGER NOT NULL, rows INTEGER NOT NULL, schema INTEGER NOT NULL REFERENCES arrow_schemas(id), file INTEGER NOT NULL REFERENCES storage_stream_files(id), start_ns INTEGER, end_ns INTEGER, offset INTEGER NOT NULL, end INTEGER NOT NULL, hash BLOB NOT NULL, columns BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS arrow_source ON arrow_chunks(source,last,first);
             CREATE INDEX IF NOT EXISTS arrow_file ON arrow_chunks(file,first);
             CREATE INDEX IF NOT EXISTS arrow_file_end ON arrow_chunks(file,end_ns,first);
             CREATE TABLE IF NOT EXISTS stream_previews(file INTEGER NOT NULL REFERENCES storage_stream_files(id),field TEXT NOT NULL,through INTEGER NOT NULL,start_ns INTEGER NOT NULL,end_ns INTEGER NOT NULL,encoding INTEGER NOT NULL CHECK(encoding=1),payload BLOB NOT NULL,PRIMARY KEY(file,field));
             CREATE TABLE IF NOT EXISTS chunk_buckets(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id) ON DELETE CASCADE,field TEXT NOT NULL,width INTEGER NOT NULL,payload BLOB NOT NULL,PRIMARY KEY(chunk,field,width)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS arrow_columns(chunk INTEGER NOT NULL REFERENCES arrow_chunks(id), name TEXT NOT NULL, data INTEGER NOT NULL, minimum REAL, maximum REAL, PRIMARY KEY(chunk,name));
             CREATE TABLE IF NOT EXISTS deleted_files(id TEXT PRIMARY KEY,generation INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS storage_files(id TEXT PRIMARY KEY, scope TEXT, metadata BLOB NOT NULL, length INTEGER NOT NULL, finished BLOB);
             CREATE INDEX IF NOT EXISTS storage_file_scope ON storage_files(scope,id);

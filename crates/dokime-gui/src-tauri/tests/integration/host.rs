@@ -306,10 +306,10 @@ fn pinned_pairing_identity_and_certificate_rotation() -> Result<(), Box<dyn erro
                 backend_identifier: identity.clone(),
                 label: "Desktop Story".into(),
                 endpoints: vec![local.endpoint().replacen("http://", "https://", 1), created.endpoint],
-                certificate_pem: created.pinned_certificate_pem,
-                access_key: created.credential,
+                certificate_pem: Some(created.pinned_certificate_pem),
+                access_key: Some(created.credential),
             };
-            assert!(!format!("{pairing:?}").contains(&pairing.access_key));
+            assert!(!format!("{pairing:?}").contains(pairing.access_key.as_deref().unwrap()));
             let path = root.path().join("desktop.pair");
             std::fs::write(&path, serde_json::to_vec(&pairing)?)?;
             let mut remote = Connection::new(settings())?;
@@ -326,14 +326,14 @@ fn pinned_pairing_identity_and_certificate_rotation() -> Result<(), Box<dyn erro
             local.execute("Access.Certificates.Create", local.client().access.certificates.create()).await?;
             assert!(remote.attach_remote(Pairing::read(&path)?).await.is_err());
             let rotated = local.execute("Access.Pairings.Create", local.client().access.pairings.create("Rotated Desktop Story")).await?;
-            assert_ne!(rotated.pinned_certificate_pem, pairing.certificate_pem);
+            assert_ne!(Some(&rotated.pinned_certificate_pem), pairing.certificate_pem.as_ref());
             let replacement = Pairing {
                 version: 1,
                 backend_identifier: identity,
                 label: "Rotated Desktop Story".into(),
                 endpoints: vec![rotated.endpoint],
-                certificate_pem: rotated.pinned_certificate_pem,
-                access_key: rotated.credential,
+                certificate_pem: Some(rotated.pinned_certificate_pem),
+                access_key: Some(rotated.credential),
             };
             remote.attach_remote(replacement).await?;
             remote.close().await?;

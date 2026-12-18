@@ -35,8 +35,7 @@ use dokime_protocol::host::evidence::RecordsAppendRequest;
 use dokime_protocol::host::evidence_client::EvidenceClient;
 use dokime_protocol::host::reports_client::ReportsClient;
 use dokime_protocol::host::{
-    ArchiveScope, CycleFilter, CyclePhase, CycleSelection, CyclesSealRequest, CyclesWatchRequest, EvidenceArchiveRequest, EvidenceSubject,
-    ReportSubject, ReportsCreateRequest, evidence_subject, report_subject,
+    CyclesSealRequest, EvidenceArchiveRequest, EvidenceSubject, ReportSubject, ReportsCreateRequest, evidence_subject, report_subject,
 };
 use dokime_protocol::model::{Aggregate, Document, EvidenceCard, FieldReference, Metadata, Summary, SummaryTile, Termination, card::Body};
 use dokime_runtime::services;
@@ -270,33 +269,14 @@ async fn serve(root: &TempDir) -> Clients {
     }
 }
 
-/// Seal the Run's Cycle and Observe Its Completion as the SDK's `cycle.seal()` Does.
+/// Seal the Run's Cycle as the SDK's `cycle.seal()` Does; It Answers Sealed.
 async fn seal_cycle(clients: &mut Clients, cycle: &str) {
     let request = CyclesSealRequest {
         name: cycle.into(),
         request_id: format!("seal-{cycle}"),
     };
-    clients.cycles.seal(request).await.unwrap();
-    let request = CyclesWatchRequest {
-        selection: Some(CycleSelection {
-            cycle_ids: vec![cycle.into()],
-            ..Default::default()
-        }),
-        filter: Some(CycleFilter {
-            archive: Some(ArchiveScope::All as i32),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    let mut frames = clients.cycles.watch(request).await.unwrap().into_inner();
-    while let Some(frame) = frames.message().await.unwrap() {
-        let Some(summary) = frame.cycles.into_iter().find(|summary| summary.cycle_id == cycle) else { continue };
-        assert_ne!(summary.phase, CyclePhase::SealFailed as i32, "Seal Cycle: {:?}", summary.seal_failure);
-        if summary.sealed {
-            return;
-        }
-    }
-    panic!("Seal Cycle: The Watch Ended Before the Seal Settled");
+    let sealed = clients.cycles.seal(request).await.unwrap().into_inner();
+    assert!(sealed.cycle.is_some_and(|summary| summary.sealed), "Seal Cycle: {cycle}");
 }
 
 fn identifier(index: usize) -> String {

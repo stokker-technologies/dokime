@@ -36,7 +36,7 @@
     } else {
       switch (item) {
         case "Seal Cycle":
-          return { Icon: LockKeyhole, label: menu.sealFailed ? "Retry Seal" : item, action: menu.onSeal };
+          return { Icon: LockKeyhole, label: item, action: menu.onSeal };
         case "Rerun Cycle":
           return { Icon: Repeat, label: item, action: menu.onRerunCycle };
         case "Add Cases":
