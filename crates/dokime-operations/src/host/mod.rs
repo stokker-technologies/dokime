@@ -216,7 +216,6 @@ pub trait Host: Send + Sync {
     async fn refresh_plugin_states(&self) -> Result<()>;
     fn suites(&self) -> Result<Vec<(String, Suite)>>;
     async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin>;
-    async fn start(&self, origins: Vec<Origin>) -> Result<StartedCycle>;
     fn progress(&self, execution: &str) -> Result<watch::Receiver<Progress>>;
     fn pending(&self) -> Result<Vec<(String, PromptsCreateRequest)>>;
     fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()>;

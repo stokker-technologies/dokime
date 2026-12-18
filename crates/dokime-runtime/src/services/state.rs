@@ -281,13 +281,6 @@ impl host::Host for State {
         run.validate().map_err(Error::Invalid)?;
         Ok(Origin { kind: Some(Kind::PluginRun(run)) })
     }
-    async fn start(&self, origins: Vec<Origin>) -> Result<StartedCycle> {
-        let cycle = self.host.start_cycle(origins).await.map_err(convert)?;
-        Ok(StartedCycle {
-            identifier: cycle.identifier,
-            executions: cycle.executions,
-        })
-    }
     fn progress(&self, execution: &str) -> Result<watch::Receiver<Progress>> {
         self.host.executions.progress(execution).map_err(convert)
     }

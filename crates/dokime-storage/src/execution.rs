@@ -131,6 +131,14 @@ pub struct ExecutionSnapshot {
     pub seal: Vec<u8>,
 }
 
+/// One of a Cycle's Executions With Its Case Binding, Read Without Evidence.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CycleRow {
+    pub snapshot: ExecutionSnapshot,
+    pub case_id: String,
+    pub archived: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct StepBoundary {
     pub start: Option<u64>,
