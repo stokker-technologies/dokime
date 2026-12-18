@@ -1044,6 +1044,7 @@ pub(super) fn prune(state: &mut State, through: &StorageCursor, maximum: NonZero
             params![integer(*position)?, schema, schema_id, item, scope],
         )
         .map_err(db)?;
+        tx.execute("DELETE FROM storage_index_entries WHERE position=?1", [integer(*position)?]).map_err(db)?;
         tx.execute("DELETE FROM storage_rows WHERE position=?1", [integer(*position)?]).map_err(db)?;
     }
     if !remove.is_empty() {
