@@ -62,15 +62,17 @@ Client connect(ConnectionSettings settings) {
   const auto values = detail::configuration::load();
   const auto selected = detail::configuration::resolve("DOKIME_REMOTE", settings.remote, values);
   vector<string> endpoints{selected};
+  const std::regex origin(R"(^(http|https)://(\[[0-9a-fA-F:.]+\]|[^\s/:@?#]+):([0-9]+)$)");
+  // A .pair File Follows the Rust SDK's Pairing: Every Field Required, Endpoints Distinct Origins, HTTPS Pinned.
   if (selected.ends_with(".pair")) {
     std::ifstream input(selected, std::ios::binary);
     if (!input)
-      throw invalid_argument("Connect: Open a Readable Pairing File Exported by the Intended Host");
+      throw invalid_argument("Read Pairing: Open a Readable Pairing File Exported by the Intended Host");
     string content(1048577, '\0');
     input.read(content.data(), static_cast<std::streamsize>(content.size()));
     content.resize(static_cast<std::size_t>(input.gcount()));
     if (content.size() > 1048576 || input.bad())
-      throw invalid_argument("Connect: Supply a Readable Pairing File of at Most 1 MiB");
+      throw invalid_argument("Read Pairing: Export a File Smaller Than 1 MiB");
     Struct pairing;
     const auto parsed = JsonStringToMessage(content, &pairing);
     const auto &fields = pairing.fields();
@@ -81,14 +83,14 @@ Client connect(ConnectionSettings settings) {
       actual.insert(key);
     }
     if (!parsed.ok() || actual != required || !fields.at("version").has_number_value() || fields.at("version").number_value() != 1)
-      throw invalid_argument("Connect: Export a Valid Version 1 Pairing File");
+      throw invalid_argument("Read Pairing: Export a Valid Version 1 Pairing File");
     const auto &identity = fields.at("backend_identifier");
     const auto &label = fields.at("label");
     if (!identity.has_string_value() || identity.string_value().empty() || identity.string_value().size() > 128 ||
         std::any_of(identity.string_value().begin(), identity.string_value().end(), [](unsigned char value) {
           return value <= 32;
         }))
-      throw invalid_argument("Connect: Export a Pairing With a Valid Backend Identifier");
+      throw invalid_argument("Read Pairing: Export a Pairing With a Valid Backend Identifier");
     if (!label.has_string_value() || label.string_value().empty() || label.string_value().size() > 256 ||
         std::all_of(label.string_value().begin(), label.string_value().end(),
                     [](unsigned char value) {
@@ -97,34 +99,40 @@ Client connect(ConnectionSettings settings) {
         std::any_of(label.string_value().begin(), label.string_value().end(), [](unsigned char value) {
           return value < 32;
         }))
-      throw invalid_argument("Connect: Export a Pairing With a Valid Host Label");
+      throw invalid_argument("Read Pairing: Export a Pairing With a Valid Host Label");
     settings.expected_backend_id = identity.string_value();
     const auto &certificate = fields.at("certificate_pem");
     const auto &key = fields.at("access_key");
     if ((!certificate.has_null_value() && !certificate.has_string_value()) || (!key.has_null_value() && !key.has_string_value()))
-      throw invalid_argument("Connect: Export a Pairing With Valid Credentials");
+      throw invalid_argument("Read Pairing: Export a Pairing With Valid Credentials");
     settings.certificate_pem = certificate.has_string_value() ? std::optional<string>(certificate.string_value()) : std::nullopt;
     settings.access_key = key.has_string_value() ? std::optional<string>(key.string_value()) : std::nullopt;
     if (settings.access_key && (settings.access_key->size() < 32 || settings.access_key->size() > 4096 ||
                                 std::any_of(settings.access_key->begin(), settings.access_key->end(), [](unsigned char value) {
                                   return value < 33 || value > 126;
                                 })))
-      throw invalid_argument("Connect: Export a Pairing With a Valid Access Key");
+      throw invalid_argument("Read Pairing: Export a Pairing With a Valid Access Key");
     if (!fields.at("endpoints").has_list_value())
-      throw invalid_argument("Connect: Export a Pairing With an Ordered Endpoint List");
+      throw invalid_argument("Read Pairing: Export a Pairing With an Ordered Endpoint List");
     endpoints.clear();
     std::set<string> unique;
     for (const auto &endpoint : fields.at("endpoints").list_value().values()) {
       if (!endpoint.has_string_value() || !unique.insert(endpoint.string_value()).second)
-        throw invalid_argument("Connect: Export a Pairing With Distinct Endpoint Strings");
+        throw invalid_argument("Read Pairing: Export a Pairing With Distinct Endpoint Strings");
       endpoints.push_back(endpoint.string_value());
     }
     if (endpoints.empty() || endpoints.size() > 32)
-      throw invalid_argument("Connect: Export a Pairing With Between 1 and 32 Endpoints");
+      throw invalid_argument("Read Pairing: Export a Pairing With Between 1 and 32 Endpoints");
+    for (const auto &endpoint : endpoints) {
+      std::smatch match;
+      if (!std::regex_match(endpoint, match, origin))
+        throw invalid_argument("Read Pairing: Export a Pairing Whose Endpoints Are HTTP(S) Origins With Explicit Ports");
+      if (match[1] == "https" && (!settings.certificate_pem || settings.certificate_pem->empty()))
+        throw invalid_argument("Read Pairing: Export a Pairing That Pins Its HTTPS Certificate");
+    }
   } else if (!selected.starts_with("http://") || (settings.certificate_pem && !settings.certificate_pem->empty())) {
     throw invalid_argument("Connect: Use a Direct HTTP Origin or a Pinned HTTPS Pairing File");
   }
-  const std::regex origin(R"(^(http|https)://(\[[0-9a-fA-F:.]+\]|[^\s/:@?#]+):([0-9]+)$)");
   vector<Failure> failures;
   for (const auto &endpoint : endpoints) {
     try {
