@@ -89,7 +89,7 @@ pub struct CycleResult {
 }
 struct ActiveRun {
     bindings: Vec<(ScopedBinding, Vec<String>)>,
-    release: Option<Release>,
+    release: Option<Arc<Release>>,
 }
 // Releases the Run's Scope, Failures and Prompts When Dropped.
 struct Release {
@@ -128,12 +128,32 @@ impl Cycle {
     }
 }
 impl ActiveRun {
-    // Stop Scoped Calls and Await Accepted Ingestion; the Scope Stays Until Drop.
+    // Stop Scoped Calls and Await Accepted Ingestion, Every Owner's Binding at Once; the Scope Stays Until Drop.
+    //
+    // Each close is its own task holding the release, so a dropped close still drains before the scope is released.
     async fn close(&mut self) -> Result<()> {
+        let closing = self
+            .bindings
+            .drain(..)
+            .map(|(binding, _)| {
+                let release = self.release.clone();
+                tokio::spawn(async move {
+                    let closed = binding.close().await;
+                    drop(release);
+                    closed
+                })
+            })
+            .collect::<Vec<_>>();
         let mut failure = None;
-        while let Some((binding, _)) = self.bindings.pop() {
-            if let Err(source) = binding.close().await {
-                failure.get_or_insert_with(|| settlement("Close Execution Binding", &source));
+        for closed in closing {
+            match closed.await {
+                Ok(Ok(())) => {}
+                Ok(Err(source)) => {
+                    failure.get_or_insert_with(|| settlement("Close Execution Binding", &source));
+                }
+                Err(error) => {
+                    failure.get_or_insert(Error::Join(error));
+                }
             }
         }
         failure.map_or(Ok(()), Err)
@@ -477,79 +497,86 @@ fn launch(
             Ok(Completed { executions, states, counts })
         }
         .await;
-        // Settle Every Admitted Execution Even If a Worker Failed to Join
+        // Settle Every Admitted Execution Even If a Worker Failed to Join; the Cycle's Executions Settle Together.
         let mut result = result;
-        for execution in &observed {
-            // A Failed Worker's Binding Drains Before Its Streams Close.
-            if let Err(error) = host.settled(execution).await {
-                result = Err(error);
-            }
-            if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
-                host.settle_content(execution).await;
-            }
-            let context = host.inner.context.get().and_then(Weak::upgrade);
-            let _finality = match context.as_ref() {
-                Some(context) => Some(context.administration.lock().await),
-                None => None,
-            };
-            let settled = async {
-                let cut = host.inner.store.cut(execution)?;
-                if cut.state == ExecutionState::Open {
-                    host.inner.store.close_streams(execution)?;
-                    host.inner
-                        .store
-                        .close(
-                            execution,
-                            Termination::Interrupted,
-                            ExecutionOutcome {
-                                attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
-                                    termination: Termination::Interrupted as i32,
-                                    reason: "Execution Worker Failed; Inspect the Host Diagnostic".into(),
-                                })),
-                            },
-                        )
-                        .await?;
-                }
-                if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
-                    host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
-                }
-                Ok::<(), Error>(())
-            }
-            .await;
-            if let Err(error) = settled {
-                result = Err(error);
-            }
-            if let Err(error) = host.finish_progress(execution, result.as_ref().err().map(ToString::to_string)) {
+        let mut settling = JoinSet::new();
+        for execution in observed.iter().cloned() {
+            let host = host.clone();
+            settling.spawn(async move {
+                let settled = settle_admitted(&host, &execution).await;
+                let finished = host.finish_progress(&execution, settled.as_ref().err().map(ToString::to_string));
+                settled.and(finished)
+            });
+        }
+        while let Some(settled) = settling.join_next().await {
+            if let Err(error) = settled.map_err(Error::Join).and_then(|settled| settled) {
                 result = Err(error);
             }
         }
-        // Every Termination Freezes Its Reports; an Evidence Archive Copies Files Only When an Export Asks for It.
-        if let Some(context) = host.inner.context.get().and_then(Weak::upgrade) {
-            let sealed = observed
-                .iter()
-                .filter(|execution| host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Sealed))
-                .collect::<Vec<_>>();
-            for execution in &sealed {
-                if !context.host.shutting_down()
-                    && let Err(error) = reports::create::freeze(&context, execution).await
-                {
-                    tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
-                }
+        // Every Termination Freezes Its Reports, All at Once; an Evidence Archive Copies Files Only When an Export Asks for It.
+        if let Some(context) = host.inner.context.get().and_then(Weak::upgrade)
+            && !context.host.shutting_down()
+        {
+            let mut freezing = JoinSet::new();
+            for execution in
+                observed.iter().filter(|execution| host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Sealed))
+            {
+                let (context, execution) = (context.clone(), execution.clone());
+                freezing.spawn(async move {
+                    if let Err(error) = reports::create::freeze(&context, &execution).await {
+                        tracing::warn!(%execution, %error, "Freeze Report: Download Creates It on Demand");
+                    }
+                });
             }
+            while freezing.join_next().await.is_some() {}
         }
         let _ = send.send(result);
     })?;
     Ok(Cycle { identifier, executions, store, result })
 }
 
+/// Close and Seal an Admitted Execution Its Worker Left Open, Once Its Run Has Drained.
+async fn settle_admitted(host: &ExecutionManager, execution: &str) -> Result<()> {
+    // A Failed Worker's Binding Drains Before Its Streams Close.
+    host.settled(execution).await?;
+    if host.inner.store.cut(execution).is_ok_and(|cut| cut.state == ExecutionState::Open) {
+        host.settle_content(execution).await;
+    }
+    let context = host.inner.context.get().and_then(Weak::upgrade);
+    let _finality = match context.as_ref() {
+        Some(context) => Some(context.administration.lock().await),
+        None => None,
+    };
+    if host.inner.store.cut(execution)?.state == ExecutionState::Open {
+        host.inner.store.close_streams(execution)?;
+        host.inner
+            .store
+            .close(
+                execution,
+                Termination::Interrupted,
+                ExecutionOutcome {
+                    attribution: Some(Attribution::NotEvaluated(UnevaluatedOutcome {
+                        termination: Termination::Interrupted as i32,
+                        reason: "Execution Worker Failed; Inspect the Host Diagnostic".into(),
+                    })),
+                },
+            )
+            .await?;
+    }
+    if host.inner.store.cut(execution)?.state == ExecutionState::Closed {
+        host.inner.store.seal(execution, clock::date(host.inner.settings.clock.now_ns()).into())?;
+    }
+    Ok(())
+}
+
 async fn drive(host: ExecutionManager, execution: String, origin: Origin, entry: PluginEntry) -> Result<(String, Vec<RunState>)> {
     let mut states = Vec::new();
     let mut active = ActiveRun {
         bindings: Vec::new(),
-        release: Some(Release {
+        release: Some(Arc::new(Release {
             host: host.clone(),
             execution: execution.clone(),
-        }),
+        })),
     };
     let cancellation = lock(&host.inner.active)?.get(&execution).unwrap().cancellation.clone();
     let control = lock(&host.inner.active)?.get(&execution).unwrap().control.clone();

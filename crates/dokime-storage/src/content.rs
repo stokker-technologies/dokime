@@ -322,10 +322,14 @@ impl Store {
             connection.query_row("SELECT state,payload,seal,case_id,label FROM executions WHERE id=?1", [execution], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
             })?;
-        if state != 2 || crate::store::digest(&connection, execution)? != seal {
+        if state != 2 {
             return Err(Error::Invalid("Download Evidence: Select a Valid Sealed Execution".into()));
         }
         let evidence = crate::records::read(&connection, &crate::records::Selection::all(execution, i64::MAX as u64))?;
+        drop(connection);
+        if !self.verify_seal(execution, &payload, &seal)? {
+            return Err(Error::Invalid("Download Evidence: Select a Valid Sealed Execution".into()));
+        }
         Ok(ArchivedExecution {
             execution: Execution::decode(payload.as_slice())?,
             evidence,

@@ -57,8 +57,16 @@ impl Store {
     pub fn delete_sealed_execution(
         &self, request: &str, execution: &str, expected: &[u8], response: &ExecutionsDeleteResponse,
     ) -> Result<()> {
+        let payload: Option<Vec<u8>> = self
+            .reader()?
+            .query_row("SELECT payload FROM executions WHERE id=?1 AND state=2 AND seal=?2", params![execution, expected], |row| row.get(0))
+            .optional()?;
+        let verified = match payload {
+            Some(payload) => self.verify_seal(execution, &payload, expected)?,
+            None => false,
+        };
         self.remove(execution, |transaction, state, _, seal| {
-            if state != 2 || seal != expected || crate::store::digest(transaction, execution)? != seal {
+            if !verified || state != 2 || seal != expected {
                 return Err(Error::Invalid("Delete Execution: Inspect Its Current Seal Before Deleting".into()));
             }
             transaction

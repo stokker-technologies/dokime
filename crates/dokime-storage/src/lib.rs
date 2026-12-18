@@ -39,6 +39,7 @@ mod records;
 mod report;
 mod resource_values;
 mod scalar;
+mod seal;
 pub mod settings;
 mod store;
 mod stream_windows;
