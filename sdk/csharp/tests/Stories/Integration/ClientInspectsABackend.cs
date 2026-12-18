@@ -156,4 +156,36 @@ public sealed class ClientInspectsABackend
   [InlineData("X=\"unclosed")]
   [InlineData("X=\"bad\\q\"")]
   public void RefuseMalformedAssignments(string text) => Assert.Throws<ArgumentException>(() => Configuration.Parse(text, "settings.env"));
+
+  private const string Key = "0123456789abcdef0123456789abcdef";
+
+  [Fact]
+  public async Task ReadAPlainHttpPairing()
+  {
+    var path = await PairingFile($$"""{"version":1,"endpoints":["http://host:7000"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":"{{Key}}"}""");
+    var pairing = await Pairing.ReadAsync(path, CancellationToken.None);
+    Assert.Equal(["http://host:7000"], pairing.Endpoints);
+    Assert.Equal("host-1", pairing.BackendIdentifier);
+    Assert.Equal(Key, pairing.AccessKey);
+  }
+
+  [Theory]
+  [InlineData("""{"version":2,"endpoints":["http://host:7000"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":null}""")]
+  [InlineData("""{"version":1,"endpoints":["http://host:7000"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null}""")]
+  [InlineData("""{"version":1,"endpoints":[],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":null}""")]
+  [InlineData("""{"version":1,"endpoints":["http://host:7000","http://host:7000"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":null}""")]
+  [InlineData("""{"version":1,"endpoints":["https://host:7000"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":null}""")]
+  [InlineData("""{"version":1,"endpoints":["http://host:7000"],"backend_identifier":"host 1","label":"Bench","certificate_pem":null,"access_key":null}""")]
+  [InlineData("""{"version":1,"endpoints":["http://host:7000"],"backend_identifier":"host-1","label":" ","certificate_pem":null,"access_key":null}""")]
+  [InlineData("""{"version":1,"endpoints":["http://host:7000"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":"short"}""")]
+  [InlineData("""{"version":1,"endpoints":["http://host:7000/path"],"backend_identifier":"host-1","label":"Bench","certificate_pem":null,"access_key":null}""")]
+  public async Task RefuseInvalidPairings(string text) =>
+    await Assert.ThrowsAsync<ArgumentException>(async () => await Pairing.ReadAsync(await PairingFile(text), CancellationToken.None));
+
+  private static async Task<string> PairingFile(string text)
+  {
+    var path = Path.Combine(Directory.CreateTempSubdirectory().FullName, "host.pair");
+    await System.IO.File.WriteAllTextAsync(path, text);
+    return path;
+  }
 }

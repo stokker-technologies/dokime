@@ -10,7 +10,6 @@
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dokime.Clients;
 using Dokime.Clients.EvidenceResources;
@@ -74,16 +73,11 @@ public sealed class Client : IAsyncDisposable
     string? expectedHost = null;
     if (selected.EndsWith(".pair", StringComparison.Ordinal))
     {
-      using var document = JsonDocument.Parse(await System.IO.File.ReadAllBytesAsync(selected, cancellationToken));
-      var pairing = document.RootElement;
-      if (pairing.GetProperty("version").GetInt32() != 1)
-        throw new ArgumentException("Connect: Export a Version 1 Pairing from the Intended Host");
-      endpoints = pairing.GetProperty("endpoints").EnumerateArray().Select(value => value.GetString()!).ToArray();
-      certificate = pairing.TryGetProperty("certificate_pem", out var pem) ? pem.GetString() : null;
-      token = pairing.TryGetProperty("access_key", out var key) ? key.GetString() : null;
-      expectedHost = pairing.GetProperty("backend_identifier").GetString();
-      if (endpoints.Length == 0 || string.IsNullOrWhiteSpace(expectedHost))
-        throw new ArgumentException("Connect: Export a Pairing with Endpoints and a Host Identity");
+      var pairing = await Pairing.ReadAsync(selected, cancellationToken);
+      endpoints = [.. pairing.Endpoints];
+      certificate = pairing.CertificatePem;
+      token = pairing.AccessKey;
+      expectedHost = pairing.BackendIdentifier;
     }
     List<Exception> failures = [];
     foreach (var endpoint in endpoints)
