@@ -159,7 +159,7 @@ pub async fn install(
     }
     let session = lease.client();
     let client = session.client();
-    let name = format!("plugin_{:032x}", rand::random::<u128>());
+    let name = format!("plugin_{}", uuid::Uuid::now_v7().simple());
     let metadata = FileMetadata {
         id: name.clone(),
         media_type: "application/vnd.dokime.plugin".into(),
