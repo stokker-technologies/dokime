@@ -8,20 +8,16 @@
     clearNotifications,
     getNotificationSummary,
     markNotificationsRead,
-    type NotificationCursor,
-    type NotificationPage,
-    notificationPage,
+    type NotificationRecord,
+    notificationHistory,
     subscribeNotificationSummary,
     toast,
   } from "../../lib/notifications";
   import NotificationHistoryEntry from "./NotificationHistoryEntry.svelte";
 
-  type Selection = { cursor?: NotificationCursor; direction: "older" | "newer" };
-
   let { onNavigate }: { onNavigate: (href: string) => void } = $props();
   let summary = $state.raw(getNotificationSummary());
-  let selection = $state.raw<Selection>({ direction: "older" });
-  let page = $state.raw<NotificationPage>({ records: [], older: false, newer: false });
+  let records = $state.raw<NotificationRecord[]>([]);
   let error = $state.raw<unknown>(null);
   let loading = $state(true);
   let now = $state(Date.now());
@@ -50,10 +46,10 @@
     }
     let active = true;
     loading = true;
-    void notificationPage(selection.cursor, selection.direction)
+    void notificationHistory()
       .then((value) => {
         if (active) {
-          page = value;
+          records = value;
           error = null;
         }
       })
@@ -75,7 +71,6 @@
   async function clearHistory() {
     try {
       await clearNotifications();
-      selection = { direction: "older" };
     } catch (failure: unknown) {
       toast.error(failureOf(failure, "Notifications Could Not Be Cleared"));
     }
@@ -90,21 +85,9 @@
   <ErrorCard failure={failureOf(error ?? summary.error, "Notification History Unavailable")} />
 {/if}
 <ol class="divide-y rounded-lg border bg-card" aria-busy={loading}>
-  {#each page.records as record (record.id)}
+  {#each records as record (record.id)}
     <NotificationHistoryEntry {record} {now} {onNavigate} />
   {:else}
     <li class="px-4 py-8 text-center text-muted-foreground">{loading ? "Loading Notifications" : "No Notifications"}</li>
   {/each}
 </ol>
-<div class="flex justify-end gap-2">
-  <Button variant="outline" disabled={!page.newer || loading} onclick={() => (selection = { cursor: page.records[0], direction: "newer" })}>
-    Newer
-  </Button>
-  <Button
-    variant="outline"
-    disabled={!page.older || loading}
-    onclick={() => (selection = { cursor: page.records.at(-1), direction: "older" })}
-  >
-    Older
-  </Button>
-</div>

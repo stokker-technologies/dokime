@@ -516,7 +516,7 @@ flag "--duration <duration>" help="Run Length, Such as 4h, 30m or 600s; 4h, or 2
 flag "--interval <interval>" default="30s" help="Time Between Probes"
 flag "--rotate <rotate>" help="Device Log Rotation, Such as 180s; 5s With --quick"
 flag "--quick" help="Early Warning: a Debug Build for 20 Minutes With Fast Log Rotation"
-flag "--output <output>" help="Report Directory; target/soak/<start> by Default"
+flag "--output <output>" help="Report Directory; target/soak/<start>-<process> by Default"
 flag "--no-sync" help="Skip Syncing Through the Local Fabric Stand-In"
 '''
 run = [
