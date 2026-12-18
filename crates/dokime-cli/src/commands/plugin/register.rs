@@ -60,7 +60,7 @@ pub(crate) async fn attach(url: String, endpoint: Option<String>, settings: &Set
     let placement = PluginPlacement {
         kind: Some(Kind::Remote(PluginRemote { url })),
     };
-    let mut value = client
+    let entry = client
         .plugins
         .create_with(
             description.id,
@@ -72,13 +72,12 @@ pub(crate) async fn attach(url: String, endpoint: Option<String>, settings: &Set
             },
         )
         .await?;
-    let entry = value.entry.take().ok_or("Register Plugin: Missing Registered Entry")?;
-    value.entry = Some(super::await_ready(&client, entry, settings, "Register Plugin").await?);
+    let entry = super::await_ready(&client, entry, settings, "Register Plugin").await?;
     if let Some(json) = output {
         if json {
-            output::print(&value, true)?;
+            output::print(&entry, true)?;
         } else {
-            println!("{}", super::list::summary(value.entry.as_ref().unwrap()));
+            println!("{}", super::list::summary(&entry));
         }
     }
     Ok(())

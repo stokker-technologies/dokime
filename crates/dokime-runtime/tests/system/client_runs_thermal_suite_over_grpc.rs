@@ -185,9 +185,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             let entry = super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             assert_eq!(client.plugins.list().await?.entries, vec![entry]);
             let suites = client.suites.list().await?;

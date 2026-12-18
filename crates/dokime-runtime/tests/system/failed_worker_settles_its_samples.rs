@@ -181,9 +181,7 @@ fn failed_worker_settles_its_samples() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&client.plugins, entry, harmos_protocol::host::PluginState::Ready).await?;
             let cycle = client
                 .cycles

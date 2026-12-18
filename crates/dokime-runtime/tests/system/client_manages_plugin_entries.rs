@@ -103,7 +103,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
             let enabled = PluginValue { enabled: true };
-            let entry = client.plugins.create_with("thermal", placement.clone(), enabled, registration()).await?.entry.unwrap();
+            let entry = client.plugins.create_with("thermal", placement.clone(), enabled, registration()).await?;
             let entry = support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             assert_eq!(entry.name, "thermal");
             assert_eq!(entry.state, PluginState::Ready as i32);
@@ -132,7 +132,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             assert!(client.plugins.list().await?.entries.is_empty(), "a plugin that registered itself is not kept");
-            let saved = client.plugins.create_with("thermal", placement.clone(), enabled, registration()).await?.entry.unwrap();
+            let saved = client.plugins.create_with("thermal", placement.clone(), enabled, registration()).await?;
             assert_eq!(saved.name, entry.name);
             assert_eq!(saved.placement, entry.placement);
             let restarted = client.plugins.restart(saved.name.clone(), saved.revision.clone()).await?;
@@ -149,7 +149,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             eprintln!("Plugin Registration: Deletion Leaves the User-Owned Remote Process Available for Reattachment");
             client.plugins.delete(restarted.name, restarted.revision).await?;
             assert!(client.plugins.list().await?.entries.is_empty());
-            let readded = client.plugins.create_with("thermal", placement, enabled, registration()).await?.entry.unwrap();
+            let readded = client.plugins.create_with("thermal", placement, enabled, registration()).await?;
             let readded = support::plugin_state(&client.plugins, readded, PluginState::Ready).await?;
             assert_eq!(readded.name, entry.name);
             assert_eq!(readded.state, PluginState::Ready as i32);
@@ -185,7 +185,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let moved = PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
-            let again = client.plugins.create_with("thermal", moved.clone(), enabled, registration()).await?.entry.unwrap();
+            let again = client.plugins.create_with("thermal", moved.clone(), enabled, registration()).await?;
             let again = support::plugin_state(&client.plugins, again, PluginState::Ready).await?;
             assert_eq!(again.placement, Some(moved));
             let listed = client.plugins.list().await?.entries;
@@ -215,23 +215,17 @@ fn product_plugin_policy_preserves_origin_cuts_and_replay() -> Result<(), Box<dy
         };
         let options = PluginsCreateOptions {
             origin: Some("fixture".into()),
-            request_id: Some("origin-round-trip".into()),
             ..registration()
         };
-        let created = client.plugins.create_with("fixture", placement.clone(), PluginValue { enabled: false }, options.clone()).await?;
-        let entry = created.entry.as_ref().unwrap();
+        let entry = client.plugins.create_with("fixture", placement.clone(), PluginValue { enabled: false }, options.clone()).await?;
         assert_eq!(entry.origin, "fixture");
         assert_eq!(entry.placement, Some(placement.clone()));
-        assert_eq!(client.plugins.get("fixture").await?.entry.as_ref(), Some(entry));
+        assert_eq!(client.plugins.get("fixture").await?.entry.as_ref(), Some(&entry));
         let listed = client.plugins.list().await?;
         assert_eq!(listed.entries, vec![entry.clone()]);
-        let replayed = client.plugins.create_with("fixture", placement.clone(), PluginValue { enabled: false }, options.clone()).await?;
-        assert_eq!(replayed, created);
-        let conflict = PluginsCreateOptions {
-            origin: Some("changed".into()),
-            ..options
-        };
-        assert!(client.plugins.create_with("fixture", placement, PluginValue { enabled: false }, conflict).await.is_err());
+        // Registering the Same Address Again Reuses the Entry.
+        let again = client.plugins.create_with("fixture", placement, PluginValue { enabled: false }, options).await?;
+        assert_eq!(again, entry);
 
         // The Product Watch Returns the Same Entry and Retained Read Boundary.
         let mut watch = client
@@ -253,7 +247,7 @@ fn product_plugin_policy_preserves_origin_cuts_and_replay() -> Result<(), Box<dy
         // Settings Admission and Conditional Mutations Share the Native Policy Owner.
         assert!(client.plugins.settings.list_with("fixture", PluginsSettingsListOptions::default()).await.is_err());
         assert!(client.plugins.delete("fixture", vec![0]).await.is_err());
-        let updated = client.plugins.set("fixture", PluginValue { enabled: false }, entry.revision.clone()).await?.entry.unwrap();
+        let updated = client.plugins.set("fixture", PluginValue { enabled: false }, entry.revision.clone()).await?;
         assert_eq!(updated.origin, entry.origin);
         client.plugins.delete("fixture", updated.revision).await?;
         assert!(client.plugins.list().await?.entries.is_empty());
@@ -290,17 +284,16 @@ fn externally_owned_listener_survives_disable_and_remove() -> Result<(), Box<dyn
             };
 
             // Disabling Detaches the Registry and Leaves the Externally Owned Listener Serving.
-            let disabled = client.plugins.set("fixture", PluginValue { enabled: false }, entry.revision).await?.entry.unwrap();
+            let disabled = client.plugins.set("fixture", PluginValue { enabled: false }, entry.revision).await?;
             assert_eq!(disabled.state, PluginState::Stopped as i32);
             describe_plugin(&remote.url, &support::settings().placement).await?;
-            let enabled = client.plugins.set("fixture", PluginValue { enabled: true }, disabled.revision).await?.entry.unwrap();
+            let enabled = client.plugins.set("fixture", PluginValue { enabled: true }, disabled.revision).await?;
             let ready = support::plugin_state(&client.plugins, enabled, PluginState::Ready).await?;
 
             // Removing Also Leaves That Same Listener Available for Reattachment.
             client.plugins.delete("fixture", ready.revision).await?;
             describe_plugin(&remote.url, &support::settings().placement).await?;
-            let created =
-                client.plugins.create_with("fixture", placement, PluginValue { enabled: true }, registration()).await?.entry.unwrap();
+            let created = client.plugins.create_with("fixture", placement, PluginValue { enabled: true }, registration()).await?;
             support::plugin_state(&client.plugins, created, PluginState::Ready).await?;
             server.close().await?;
             owner.close().await?;

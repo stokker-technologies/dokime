@@ -330,35 +330,32 @@ class Plugins:
         self._templates: dict[str, _Template] = {}
         self._pending: set[asyncio.Task[RegisteredPlugin]] = set()
 
-    async def register(self, plugin: "Plugin", *, address: str | None = None, request_id: str | None = None) -> "RegisteredPlugin":
-        pending = asyncio.create_task(self._register(plugin, address=address, request_id=request_id))
+    async def register(self, plugin: "Plugin", *, address: str | None = None) -> "RegisteredPlugin":
+        pending = asyncio.create_task(self._register(plugin, address=address))
         self._pending.add(pending)
         try:
             return await pending
         finally:
             self._pending.discard(pending)
 
-    async def _register(self, plugin: "Plugin", *, address: str | None = None, request_id: str | None = None) -> "RegisteredPlugin":
+    async def _register(self, plugin: "Plugin", *, address: str | None = None) -> "RegisteredPlugin":
         if self._client._close_task is not None:
             raise ValueError("Register Plugin: Connect a New Client After Close")
-        identity = _identity(request_id)
         endpoint = await plugin._activate(address)
         entry: RegisteredPlugin | None = None
         try:
-            reply = await call(
+            created = await call(
                 "plugins.create",
                 self._client._transport.plugins.create(
                     plugin.identifier,
                     PluginPlacement(remote=PluginRemote(url=f"http://{endpoint.address}")),
                     PluginValue(enabled=True),
-                    request_id=identity,
                     sdk_version=version("dokime-sdk"),
                 ),
-                identity,
             )
-            entry = RegisteredPlugin._bind(self._client, reply.entry, endpoint, label=plugin._label, owner=plugin)
+            entry = RegisteredPlugin._bind(self._client, created, endpoint, label=plugin._label, owner=plugin)
             self._owned[entry.identifier] = entry
-            entry._check_failure(identity)
+            entry._check_failure()
             if entry.state != "Ready":
                 watch = self._client._transport.plugins.watch(name=entry.identifier)
                 try:
@@ -374,16 +371,16 @@ class Plugins:
                         for observed in entries:
                             if observed.name == entry.identifier:
                                 entry._entry.CopyFrom(observed)
-                                entry._check_failure(identity)
+                                entry._check_failure()
                                 if entry.state == "Ready":
                                     self._bind(plugin, entry.identifier)
                                     return entry
-                    raise invalid("plugins.watch", "Plugin Readiness Observation Ended Before Ready", request_id=identity)
+                    raise invalid("plugins.watch", "Plugin Readiness Observation Ended Before Ready")
                 except AioRpcError as error:
-                    raise transport_error("plugins.watch", error, identity) from error
+                    raise transport_error("plugins.watch", error) from error
                 finally:
                     await watch.aclose()
-            entry._check_failure(identity)
+            entry._check_failure()
             self._bind(plugin, entry.identifier)
             return entry
         except BaseException as error:
@@ -463,18 +460,14 @@ class RegisteredPlugin:
     def state(self) -> str:
         return PluginState.Name(self._entry.state).removeprefix("PLUGIN_STATE_").title()
 
-    def _check_failure(self, request_id: str) -> None:
+    def _check_failure(self) -> None:
         if self._entry.HasField("failure"):
-            failure = OperationError(self._entry.failure)
-            if request_id is not None:
-                failure.value.details["request_id"] = request_id
-            raise failure
+            raise OperationError(self._entry.failure)
         if self.state in ("Unavailable", "Offline", "Stopped", "Stopping"):
             raise refused(
                 "plugins.register",
                 "The Host Refused Plugin Readiness",
                 "Resolve the Plugin Failure and Register Again",
-                request_id=request_id,
             )
 
     async def refresh(self) -> "RegisteredPlugin":

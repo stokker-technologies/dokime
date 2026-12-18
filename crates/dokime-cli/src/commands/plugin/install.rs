@@ -158,29 +158,28 @@ pub(crate) async fn attach(bundle: &Path, endpoint: Option<String>, settings: &S
             .map_err(|cause| format!("Install Plugin: {work:?}; Abandon Upload: {cause}"))?;
     }
     let content = work?;
-    let sha256 = content.sha256.clone();
     let placement = PluginPlacement {
-        kind: Some(Kind::Managed(PluginManaged { content: Some(content), sha256 })),
+        kind: Some(Kind::Managed(PluginManaged { sha256: content.sha256.clone() })),
     };
     // The Host Answers Once the Plugin Is Ready, Upgrading an Installed One in Place.
-    let value = client
+    let entry = client
         .plugins
         .create_with(
             name,
             placement,
             PluginValue { enabled: true },
             PluginsCreateOptions {
+                bundle: Some(content),
                 context: settings.context()?,
                 ..Default::default()
             },
         )
         .await?;
-    value.entry.as_ref().ok_or("Install Plugin: Missing Installed Entry")?;
     if let Some(json) = output {
         if json {
-            output::print(&value, true)?;
+            output::print(&entry, true)?;
         } else {
-            println!("{}", super::list::summary(value.entry.as_ref().unwrap()));
+            println!("{}", super::list::summary(&entry));
         }
     }
     Ok(())

@@ -209,9 +209,7 @@ fn client_transfers_execution_content() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             let cases = super::support::materialize(&client, "content", "content.progress", HashMap::new()).await?;
             let executions = super::support::admit(&client, vec![cases[0].clone(), cases[0].clone()]).await?;

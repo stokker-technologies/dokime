@@ -126,7 +126,7 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
 
         plugin = ExamplePlugin()
         self.assertEqual(plugin.identifier, "example")
-        registration = asyncio.create_task(self.client.plugins.register(plugin, address="127.0.0.1:0", request_id="register"))
+        registration = asyncio.create_task(self.client.plugins.register(plugin, address="127.0.0.1:0"))
         await self.observing.wait()
         self.assertFalse(registration.done())
         self.ready.set()
@@ -181,8 +181,7 @@ class ClientStory(unittest.IsolatedAsyncioTestCase):
         self.fail_ready = True
         self.ready.set()
         with self.assertRaises(OperationError) as failed:
-            await self.client.plugins.register(FailingPlugin(), address="127.0.0.1:0", request_id="register-failure")
-        self.assertEqual(failed.exception.value.details["request_id"], "register-failure")
+            await self.client.plugins.register(FailingPlugin(), address="127.0.0.1:0")
         cause = failed.exception.value.cause
         self.assertTrue(failed.exception.value.HasField("cause"))
         self.assertEqual(cause.details, {"port": "1"})

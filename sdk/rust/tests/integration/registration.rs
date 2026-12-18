@@ -196,7 +196,6 @@ async fn registration_sends_the_sdk_version_and_close_keeps_the_entry() -> TestR
         .await?;
         let options = PluginRegisterOptions {
             address: Some("127.0.0.1:0".into()),
-            ..Default::default()
         };
         let registered = client.plugins().register_with(plugin(), options).await?;
         assert_eq!(registered.identifier(), "registered");
@@ -223,7 +222,6 @@ async fn a_refused_registration_reports_the_host_message() -> TestResult {
     .await?;
     let options = PluginRegisterOptions {
         address: Some("127.0.0.1:0".into()),
-        ..Default::default()
     };
     let Err(error) = client.plugins().register_with(plugin(), options).await else {
         return Err("The Fixture Host Refusal Must Fail Registration".into());

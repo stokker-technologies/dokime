@@ -151,29 +151,25 @@ pub(super) async fn launch(
         },
     )
     .map_err(|source| Error::ComposedStartup(Box::new(source)))?;
-    let plugins = Manager::new(
-        storage.clone(),
-        PluginManagerSettings {
-            namespace: store.identity().to_owned(),
-            state: PluginStateSettings { max_bytes: bytes },
-            directory: root.canonicalize()?.join(crate::host::plugin_folder::FOLDER).join(crate::host::plugin_folder::UNPACKED),
-            target: dokime_packaging::bundle::native_target().into(),
-            placement: PlacementSettings {
-                reconnect_delay: placement.reconnect_delay,
-                stop_grace: STOP_GRACE,
-                stream_window: placement.stream_window,
-                interval_window: placement.interval_window,
-                interval_lag: IntervalLag::new(placement.interval_lag, NonZeroU32::new(3).unwrap()),
-            },
-            bundle: Default::default(),
-            entries: capacity,
-            create_receipts: capacity,
-            command_capacity: capacity,
-            retained_cuts: capacity,
-            watch_capacity: capacity,
-            response_bytes: bytes,
+    let plugins = Manager::new(PluginManagerSettings {
+        namespace: store.identity().to_owned(),
+        state: PluginStateSettings { max_bytes: bytes },
+        directory: root.canonicalize()?.join(crate::host::plugin_folder::FOLDER).join(crate::host::plugin_folder::UNPACKED),
+        target: dokime_packaging::bundle::native_target().into(),
+        placement: PlacementSettings {
+            reconnect_delay: placement.reconnect_delay,
+            stop_grace: STOP_GRACE,
+            stream_window: placement.stream_window,
+            interval_window: placement.interval_window,
+            interval_lag: IntervalLag::new(placement.interval_lag, NonZeroU32::new(3).unwrap()),
         },
-    )
+        bundle: Default::default(),
+        entries: capacity,
+        command_capacity: capacity,
+        retained_cuts: capacity,
+        watch_capacity: capacity,
+        response_bytes: bytes,
+    })
     .map_err(|source| Error::ComposedStartup(Box::new(source)))?;
     let runtime = Box::pin(Runtime::<Application>::start_with((), Some(settings.clone()), |setup| {
         setup.resource::<Binding>(binding);

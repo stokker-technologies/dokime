@@ -73,10 +73,6 @@ namespace Dokime.Internal.Client;
     static readonly grpc::Marshaller<global::Harmos.Clients.PluginsRestartRequest> __Marshaller_harmos_host_v1_PluginsRestartRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.PluginsRestartRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Harmos.Clients.PluginsRestartResponse> __Marshaller_harmos_host_v1_PluginsRestartResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.PluginsRestartResponse.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Harmos.Clients.PluginsReplaceRequest> __Marshaller_harmos_host_v1_PluginsReplaceRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.PluginsReplaceRequest.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Harmos.Clients.PluginsReplaceResponse> __Marshaller_harmos_host_v1_PluginsReplaceResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Harmos.Clients.PluginsReplaceResponse.Parser));
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Harmos.Clients.PluginsGetRequest, global::Harmos.Clients.PluginsGetResponse> __Method_Get = new grpc::Method<global::Harmos.Clients.PluginsGetRequest, global::Harmos.Clients.PluginsGetResponse>(
@@ -134,14 +130,6 @@ namespace Dokime.Internal.Client;
         __Marshaller_harmos_host_v1_PluginsRestartRequest,
         __Marshaller_harmos_host_v1_PluginsRestartResponse);
 
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Harmos.Clients.PluginsReplaceRequest, global::Harmos.Clients.PluginsReplaceResponse> __Method_Replace = new grpc::Method<global::Harmos.Clients.PluginsReplaceRequest, global::Harmos.Clients.PluginsReplaceResponse>(
-        grpc::MethodType.Unary,
-        __ServiceName,
-        "Replace",
-        __Marshaller_harmos_host_v1_PluginsReplaceRequest,
-        __Marshaller_harmos_host_v1_PluginsReplaceResponse);
-
     /// <summary>Service descriptor</summary>
     public static global::Google.Protobuf.Reflection.ServiceDescriptor Descriptor
     {
@@ -190,12 +178,6 @@ namespace Dokime.Internal.Client;
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Harmos.Clients.PluginsRestartResponse> Restart(global::Harmos.Clients.PluginsRestartRequest request, grpc::ServerCallContext context)
-      {
-        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
-      }
-
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Harmos.Clients.PluginsReplaceResponse> Replace(global::Harmos.Clients.PluginsReplaceRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -359,26 +341,6 @@ namespace Dokime.Internal.Client;
       {
         return CallInvoker.AsyncUnaryCall(__Method_Restart, null, options, request);
       }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Harmos.Clients.PluginsReplaceResponse Replace(global::Harmos.Clients.PluginsReplaceRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return Replace(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Harmos.Clients.PluginsReplaceResponse Replace(global::Harmos.Clients.PluginsReplaceRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.BlockingUnaryCall(__Method_Replace, null, options, request);
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Harmos.Clients.PluginsReplaceResponse> ReplaceAsync(global::Harmos.Clients.PluginsReplaceRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return ReplaceAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Harmos.Clients.PluginsReplaceResponse> ReplaceAsync(global::Harmos.Clients.PluginsReplaceRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.AsyncUnaryCall(__Method_Replace, null, options, request);
-      }
       /// <summary>Creates a new instance of client from given <c>ClientBaseConfiguration</c>.</summary>
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       protected override PluginsClient NewInstance(ClientBaseConfiguration configuration)
@@ -399,8 +361,7 @@ namespace Dokime.Internal.Client;
           .AddMethod(__Method_Create, serviceImpl.Create)
           .AddMethod(__Method_Set, serviceImpl.Set)
           .AddMethod(__Method_Delete, serviceImpl.Delete)
-          .AddMethod(__Method_Restart, serviceImpl.Restart)
-          .AddMethod(__Method_Replace, serviceImpl.Replace).Build();
+          .AddMethod(__Method_Restart, serviceImpl.Restart).Build();
     }
 
     /// <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
@@ -417,7 +378,6 @@ namespace Dokime.Internal.Client;
       serviceBinder.AddMethod(__Method_Set, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Harmos.Clients.PluginsSetRequest, global::Harmos.Clients.PluginsSetResponse>(serviceImpl.Set));
       serviceBinder.AddMethod(__Method_Delete, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Harmos.Clients.PluginsDeleteRequest, global::Harmos.Clients.PluginsDeleteResponse>(serviceImpl.Delete));
       serviceBinder.AddMethod(__Method_Restart, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Harmos.Clients.PluginsRestartRequest, global::Harmos.Clients.PluginsRestartResponse>(serviceImpl.Restart));
-      serviceBinder.AddMethod(__Method_Replace, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Harmos.Clients.PluginsReplaceRequest, global::Harmos.Clients.PluginsReplaceResponse>(serviceImpl.Replace));
     }
 
   }

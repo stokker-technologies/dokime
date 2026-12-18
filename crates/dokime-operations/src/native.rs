@@ -280,7 +280,6 @@ pub fn registration(settings: &ClientSettings) -> Result<Registration> {
         (factory::<crate::plugin_policy::Set>, settings.mutation_timeout),
         (factory::<crate::plugin_policy::Delete>, settings.mutation_timeout),
         (factory::<crate::plugin_policy::Restart>, settings.mutation_timeout),
-        (factory::<crate::plugin_policy::Replace>, settings.mutation_timeout),
         (factory::<crate::plugin_policy::SettingsList>, settings.read_timeout),
         (factory::<crate::plugin_policy::SettingsSet>, settings.mutation_timeout),
         (factory::<crate::wrappers::ListenerGet>, settings.read_timeout),

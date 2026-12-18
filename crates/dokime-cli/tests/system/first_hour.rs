@@ -82,9 +82,9 @@ fn unmanaged_plugin_keeps_one_entry_across_restarts_until_removed() -> Result<()
             let result: Result<(), Box<dyn Error>> = async {
                 let registered: Value =
                     serde_json::from_str(&super::run(&["--endpoint", &host.endpoint, "plugin", "register", &url, "--json"]).await?)?;
-                assert_eq!(registered["entry"]["placement"]["remote"]["url"], url);
-                assert_eq!(registered["entry"]["state"], "PLUGIN_STATE_READY");
-                let name = registered["entry"]["name"].as_str().ok_or("Register Plugin: Return Its Entry Name")?.to_owned();
+                assert_eq!(registered["placement"]["remote"]["url"], url);
+                assert_eq!(registered["state"], "PLUGIN_STATE_READY");
+                let name = registered["name"].as_str().ok_or("Register Plugin: Return Its Entry Name")?.to_owned();
 
                 // Restarting the Plugin at a New Address Reuses Its One Entry.
                 plugin.kill().await?;
@@ -92,9 +92,9 @@ fn unmanaged_plugin_keeps_one_entry_across_restarts_until_removed() -> Result<()
                 plugin = restarted;
                 let again: Value =
                     serde_json::from_str(&super::run(&["--endpoint", &host.endpoint, "plugin", "register", &moved, "--json"]).await?)?;
-                assert_eq!(again["entry"]["name"], name.as_str());
-                assert_eq!(again["entry"]["placement"]["remote"]["url"], moved);
-                assert_eq!(again["entry"]["state"], "PLUGIN_STATE_READY");
+                assert_eq!(again["name"], name.as_str());
+                assert_eq!(again["placement"]["remote"]["url"], moved);
+                assert_eq!(again["state"], "PLUGIN_STATE_READY");
                 let listed: Value = serde_json::from_str(&super::run(&["--endpoint", &host.endpoint, "plugin", "list", "--json"]).await?)?;
                 assert_eq!(listed["entries"].as_array().map(Vec::len), Some(1));
 
@@ -145,7 +145,7 @@ fn managed_installation_preserves_resolved_bundle_version() -> Result<(), Box<dy
             let installed = super::run(&["--endpoint", &host.endpoint, "plugin", "install", output.to_str().unwrap(), "--json"]).await;
             host.close().await?;
             let installed: Value = serde_json::from_str(&installed?)?;
-            assert_eq!(installed["entry"]["description"]["version"], version);
+            assert_eq!(installed["description"]["version"], version);
             Ok(())
         })
         .await?
@@ -211,8 +211,8 @@ fn first_hour_from_rust_bundle_to_python_remote() -> Result<(), Box<dyn Error>> 
                 let installation: Value = serde_json::from_str(
                     &super::run(&["--endpoint", &endpoint, "plugin", "install", bundle.to_str().unwrap(), "--json"]).await?,
                 )?;
-                assert_eq!(installation["entry"]["description"]["declarations"], description["declarations"]);
-                let entry = installation["entry"]["name"].as_str().ok_or("Install Plugin: Missing Managed Entry")?;
+                assert_eq!(installation["description"]["declarations"], description["declarations"]);
+                let entry = installation["name"].as_str().ok_or("Install Plugin: Missing Managed Entry")?;
                 let suites: Value = serde_json::from_str(&super::run(&["--endpoint", &endpoint, "catalog", "list", "--json"]).await?)?;
                 let suite = suites["values"][0]["metadata"]["identifier"].as_str().ok_or("List Suites: Missing Suite Identity")?;
                 let template = format!("{suite}.confirmation");

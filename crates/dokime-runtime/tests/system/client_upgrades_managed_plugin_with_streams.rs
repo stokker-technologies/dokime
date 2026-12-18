@@ -19,17 +19,16 @@
 use std::error::Error;
 
 // Third Party Imports
-use sha2::{Digest, Sha256};
 use tonic::transport::Endpoint;
 
 // Local Imports
 use super::client_runs_thermal_suite_over_grpc::HostProcess;
 use super::support;
-use super::support::bundles::{bundle, upload};
+use super::support::bundles::{bundle, installation};
 use dokime::{EvidenceScope, MapValue};
 use dokime_client_internal::{Client, EvidenceSamplesListOptions};
 use dokime_protocol::host::evidence::TelemetrySample;
-use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginValue, plugin_placement};
+use harmos_protocol::host::{PluginState, PluginValue};
 
 /* === Constants === */
 
@@ -48,14 +47,6 @@ use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginState, PluginV
 /* === Public Functions === */
 
 /* === Private Functions === */
-
-async fn placement(client: &Client, archive: Vec<u8>) -> Result<PluginPlacement, Box<dyn Error>> {
-    let sha256 = Sha256::digest(&archive).to_vec();
-    let content = upload(client, archive).await?;
-    Ok(PluginPlacement {
-        kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(content), sha256 })),
-    })
-}
 
 // Run One Thermal Cycle to Completion, Answering Its Operator Prompts.
 async fn run(client: &Client) -> Result<String, Box<dyn Error>> {
@@ -108,23 +99,23 @@ fn client_upgrades_managed_plugin_with_streams() -> Result<(), Box<dyn Error>> {
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
-            let first = placement(&client, bundle(&executable, "thermal", "1.0.0")?).await?;
-            let installed = client.plugins.create("thermal", first, PluginValue { enabled: true }).await?.entry.unwrap();
+            let (first, options) = installation(&client, bundle(&executable, "thermal", "1.0.0")?).await?;
+            let installed = client.plugins.create_with("thermal", first, PluginValue { enabled: true }, options).await?;
             assert_eq!(installed.state, PluginState::Ready as i32);
             let recorded = run(&client).await?;
             let before = temperatures(&client, &recorded).await?;
             assert!(!before.is_empty(), "the first bundle publishes temperatures");
 
             // A Bundle Runs Only Under the Plugin Identifier It Declares, So No Second Entry Can Claim Its Streams
-            let duplicate = placement(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
-            let refused = client.plugins.create("thermal_copy", duplicate, PluginValue { enabled: true }).await.unwrap_err();
+            let (duplicate, options) = installation(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
+            let refused = client.plugins.create_with("thermal_copy", duplicate, PluginValue { enabled: true }, options).await.unwrap_err();
             assert!(format!("{refused:?}").contains("Install It Under That Name"), "{refused:?}");
             assert_eq!(client.plugins.list().await?.entries.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["thermal"]);
 
             // Upgrading the Installed Entry Keeps Its Streams and Recorded Evidence
             // Installing the Newer Bundle Upgrades the Running Plugin in One Call That Answers Once It Is Ready
-            let second = placement(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
-            let upgraded = client.plugins.create("thermal", second, PluginValue { enabled: true }).await?.entry.unwrap();
+            let (second, options) = installation(&client, bundle(&executable, "thermal", "2.0.0")?).await?;
+            let upgraded = client.plugins.create_with("thermal", second, PluginValue { enabled: true }, options).await?;
             assert_eq!(upgraded.state, PluginState::Ready as i32);
             assert_eq!(upgraded.description.as_ref().unwrap().version, "2.0.0");
             assert_eq!(temperatures(&client, &recorded).await?, before, "the earlier execution stays readable");

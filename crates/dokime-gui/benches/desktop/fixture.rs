@@ -234,14 +234,13 @@ impl Fixture {
         let placement = PluginPlacement {
             kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
         };
-        let admitted = session
+        let mut entry = session
             .execute(
                 "Plugins.Create",
                 session.client().plugins.create_with("desktop.benchmark", placement, PluginValue { enabled: true }, options),
             )
             .await
             .unwrap();
-        let mut entry = admitted.entry.expect("Admit Benchmark Fixture: Missing Entry");
         let options = PluginsWatchOptions {
             name: Some(entry.name.clone()),
             context: session.call_options().unwrap(),

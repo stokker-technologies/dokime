@@ -195,24 +195,21 @@ impl Session {
     /// The host stops the running bundle, starts the new one and answers once it is ready; when the new
     /// bundle fails it brings the previous one back and answers with the failure.
     pub async fn install_plugin(&self, plugin: &str, file: FileReference) -> Result<PluginEntry, Error> {
-        let sha256 = file.sha256.clone();
         let placement = PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file), sha256 })),
+            kind: Some(plugin_placement::Kind::Managed(PluginManaged { sha256: file.sha256.clone() })),
         };
         let installing = self.with_timeout(INSTALL_TIMEOUT);
         let options = PluginsCreateOptions {
-            origin: None,
-            request_id: None,
-            sdk_version: None,
+            bundle: Some(file),
             context: installing.call_options()?,
+            ..Default::default()
         };
-        let reply = installing
+        installing
             .execute(
                 "Plugins.Create",
                 installing.client.plugins.create_with(plugin.to_owned(), placement, PluginValue { enabled: true }, options),
             )
-            .await?;
-        Ok(reply.entry.ok_or_else(|| Status::data_loss("Install Plugin: Host Omitted Its Entry"))?)
+            .await
     }
 
     pub fn call_options(&self) -> Result<CallOptions, Error> {

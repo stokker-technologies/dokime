@@ -130,7 +130,7 @@ fn plugin_secret_requirements_follow_secret_storage() -> Result<(), Box<dyn erro
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
             let created = client.plugins.create("secret_reader", placement.clone(), PluginValue { enabled: true }).await?;
-            support::plugin_state(&client.plugins, created.entry.unwrap(), harmos_protocol::host::PluginState::Ready).await?;
+            support::plugin_state(&client.plugins, created, harmos_protocol::host::PluginState::Ready).await?;
             let options = || PluginsSecretsListOptions {
                 name: Some("secret_reader".into()),
                 ..Default::default()
@@ -250,7 +250,7 @@ fn declared_defaults_seed_only_missing_secrets() -> Result<(), Box<dyn error::Er
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
             };
             let created = client.plugins.create("secret_defaults", placement, PluginValue { enabled: true }).await?;
-            super::support::plugin_state(&client.plugins, created.entry.unwrap(), harmos_protocol::host::PluginState::Ready).await?;
+            super::support::plugin_state(&client.plugins, created, harmos_protocol::host::PluginState::Ready).await?;
             loop {
                 let frame = catalog.next().await?.ok_or("Await the Seeded Default: Reopen the Closed Secret Watch")?;
                 if frame
@@ -317,9 +317,7 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             let reader_entry =
                 super::support::plugin_state(&client.plugins, reader_entry, harmos_protocol::host::PluginState::Ready).await?;
             assert_eq!(reader_entry.state, PluginState::Ready as i32, "{reader_entry:?}");
@@ -332,9 +330,7 @@ fn plugin_reads_only_declared_secrets() -> Result<(), Box<dyn error::Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             let owner_entry = super::support::plugin_state(&client.plugins, owner_entry, harmos_protocol::host::PluginState::Ready).await?;
             assert_eq!(owner_entry.state, PluginState::Ready as i32, "{owner_entry:?}");
             let secrets = Client::from_channel(channel, super::support::client_settings())?.secrets.clone();

@@ -22,7 +22,7 @@ use std::sync::Arc;
 // Third Party Imports
 use harmos_operations::host::declarations::{plugins, settings};
 use harmos_protocol::host;
-use harmos_protocol::model::{Classification, Failure};
+use harmos_protocol::model::{Classification, Failure, FileReference};
 use harmos_runtime::operations::{
     ExecutionContext, Grpc, HostContext, NativeOperation, OperationPolicy, ProtobufOperation, ProtobufOutput, Resource, ServingError,
     Visibility,
@@ -39,9 +39,6 @@ use crate::native::Binding;
 use dokime_protocol::host::PluginsCreateRequest;
 
 /* === Constants === */
-
-/// The Library's Failure Code for a Create Whose Entry Name Is Already Registered.
-const EXISTS: &str = "entry_exists";
 
 /// An Install Returns Once the Plugin Is Ready, and a First Start May Build the Plugin's Environment.
 const INSTALL: OperationPolicy = OperationPolicy {
@@ -141,9 +138,10 @@ impl ProtobufOperation for Create {
         let host = execution.resource::<HostContext>().map_err(|_| ServingError::Catalog)?;
         let context = bound(&execution)?;
         let _edit = context.plugin_folder.clone().lock_owned().await;
-        let enabled = request.value.is_none_or(|value| value.enabled);
-        if let Some(entry) = install(&context, &request.name, request.placement.as_ref(), enabled).await? {
-            return Ok(host::PluginsCreateResponse { entry: Some(entry), receipt: None });
+        if let Some(bundle) = request.bundle {
+            let enabled = request.value.is_none_or(|value| value.enabled);
+            let entry = install(&context, &request.name, request.placement.as_ref(), bundle, enabled).await?;
+            return Ok(host::PluginsCreateResponse { entry: Some(entry) });
         }
         // A Plugin That Registers Itself Ends With Its Process, So Only an Address Registered From Outside Is Kept.
         let registered = request.sdk_version.is_some();
@@ -160,31 +158,6 @@ impl ProtobufOperation for Create {
             context.host.record_plugin(edit).await.map_err(crate::native::failure)?;
         }
         Ok(created)
-    }
-}
-
-impl ProtobufOperation for Replace {
-    type Request = host::PluginsReplaceRequest;
-    type Response = host::PluginsReplaceResponse;
-    type Endpoints = ();
-    const ID: &'static str = "dokime.host.v1.Plugins/Replace";
-    const GRPC: Option<Grpc> = Some(Grpc::new("dokime.host.v1", "Plugins", "Replace"));
-    const POLICY: OperationPolicy = INSTALL;
-    const VISIBILITY: Visibility = Visibility::Public;
-    const RESOURCES: &'static [Resource] = &[Resource::of::<HostContext>(), Resource::of::<Binding>()];
-    fn service() -> Option<ServiceDescriptor> {
-        dokime_protocol::descriptor_pool().get_service_by_name("dokime.host.v1.Plugins")
-    }
-    async fn run(execution: ExecutionContext, request: Self::Request, _: &()) -> Result<Self::Response, ServingError> {
-        let context = bound(&execution)?;
-        let _edit = context.plugin_folder.clone().lock_owned().await;
-        let entries = context.host.plugins().await.map_err(crate::native::failure)?;
-        let enabled =
-            entries.iter().find(|entry| entry.name == request.name).is_none_or(|entry| entry.value.is_some_and(|value| value.enabled));
-        let entry = install(&context, &request.name, request.placement.as_ref(), enabled)
-            .await?
-            .ok_or_else(|| crate::native::failure(crate::Error::Invalid("Replace Plugin: Supply a Managed Bundle".into())))?;
-        Ok(host::PluginsReplaceResponse { entry: Some(entry), receipt: None })
     }
 }
 
@@ -210,14 +183,8 @@ async fn register(call: harmos_runtime::Call, request: PluginsCreateRequest) -> 
             Some(host::plugin_placement::Kind::Remote(registered)) => registered.url.clone(),
             _ => return call.call::<plugins::Create>(library(request)).await.map_err(native),
         };
-        // The Library Answers a Replayed Request Identifier With Its Original Response and Refuses a Conflicting One.
         let value = request.value.unwrap_or_default();
         let create = library(request);
-        match call.call::<plugins::Create>(create.clone()).await {
-            Ok(replayed) => return Ok(replayed),
-            Err(error) if error.failure().map(Failure::from).is_some_and(|failure| failure.code == EXISTS) => {}
-            Err(error) => return Err(native(error)),
-        }
         if registered != url {
             // The Library Keeps a Remote Placement Fixed, So a New Address Replaces the Entry Under the Same Name.
             call.call::<plugins::Delete>(host::PluginsDeleteRequest {
@@ -237,12 +204,12 @@ async fn register(call: harmos_runtime::Call, request: PluginsCreateRequest) -> 
                 })
                 .await
                 .map_err(native)?;
-            return Ok(host::PluginsCreateResponse { entry: set.entry, receipt: set.receipt });
+            return Ok(host::PluginsCreateResponse { entry: set.entry });
         }
         if !value.enabled
             || matches!(host::PluginState::try_from(existing.state), Ok(host::PluginState::Ready | host::PluginState::Connecting))
         {
-            return Ok(host::PluginsCreateResponse { entry: Some(existing), receipt: None });
+            return Ok(host::PluginsCreateResponse { entry: Some(existing) });
         }
         let restarted = call
             .call::<plugins::Restart>(host::PluginsRestartRequest {
@@ -251,7 +218,7 @@ async fn register(call: harmos_runtime::Call, request: PluginsCreateRequest) -> 
             })
             .await
             .map_err(native)?;
-        Ok(host::PluginsCreateResponse { entry: restarted.entry, receipt: None })
+        Ok(host::PluginsCreateResponse { entry: restarted.entry })
     }
 }
 
@@ -297,8 +264,6 @@ impl ProtobufOperation for Delete {
 }
 
 unary!(Restart, plugins::Restart, host::PluginsRestartRequest, host::PluginsRestartResponse, "dokime.host.v1", "Plugins", "Restart");
-
-pub struct Replace;
 
 unary!(
     SettingsList,
@@ -347,19 +312,15 @@ fn bound(execution: &ExecutionContext) -> Result<Arc<Context>, ServingError> {
     execution.resource::<Binding>().map_err(|_| ServingError::Catalog)?.context().ok_or(ServingError::Catalog)
 }
 
-/// Install or Upgrade a Managed Placement's Bundle Through the Plugins Folder; Returns None for Any Other Placement.
+/// Install or Upgrade an Uploaded Bundle Through the Plugins Folder.
 ///
 /// The uploaded content is released once the folder holds its copy, so a bundle is kept only once.
 async fn install(
-    context: &Context, name: &str, placement: Option<&host::PluginPlacement>, enabled: bool,
-) -> Result<Option<host::PluginEntry>, ServingError> {
-    let Some(host::plugin_placement::Kind::Managed(managed)) = placement.and_then(|placement| placement.kind.as_ref()) else {
-        return Ok(None);
-    };
-    let content = managed
-        .content
-        .clone()
-        .ok_or_else(|| crate::native::failure(crate::Error::Invalid("Install Plugin: Upload the Bundle and Supply Its Content".into())))?;
+    context: &Context, name: &str, placement: Option<&host::PluginPlacement>, content: FileReference, enabled: bool,
+) -> Result<host::PluginEntry, ServingError> {
+    if !matches!(placement.and_then(|placement| placement.kind.as_ref()), None | Some(host::plugin_placement::Kind::Managed(_))) {
+        return Err(crate::native::failure(crate::Error::Invalid("Install Plugin: A Bundle Installs a Managed Placement Only".into())));
+    }
     let folder = PathBuf::from(context.host.bootstrap_paths().plugins);
     let staged = folder.join(format!(".{}.partial", Uuid::now_v7()));
     let io = |error: std::io::Error| crate::Error::Unavailable(format!("Keep Plugin Bundle in {}: {error}", folder.display()));
@@ -381,7 +342,7 @@ async fn install(
     if let Err(error) = crate::host::files::delete::release(context, content, &Uuid::now_v7().to_string()).await {
         tracing::warn!(%error, "Release Uploaded Plugin Bundle");
     }
-    context.host.install_bundle(staged, name, enabled).await.map(Some).map_err(crate::native::failure)
+    context.host.install_bundle(staged, name, enabled).await.map_err(crate::native::failure)
 }
 
 async fn discard(staged: &Path) {
@@ -395,7 +356,6 @@ async fn discard(staged: &Path) {
 /// The Library Create Request Without the Product's SDK Version.
 fn library(request: PluginsCreateRequest) -> host::PluginsCreateRequest {
     host::PluginsCreateRequest {
-        request_id: request.request_id,
         name: request.name,
         placement: request.placement,
         value: request.value,

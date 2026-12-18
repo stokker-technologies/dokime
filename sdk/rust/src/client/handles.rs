@@ -92,7 +92,6 @@ struct OwnedRegistration {
 #[derive(Default)]
 pub struct PluginRegisterOptions {
     pub address: Option<String>,
-    pub request_id: Option<String>,
 }
 
 pub struct Plugins {
@@ -292,7 +291,6 @@ impl Plugins {
     async fn register_owned(&self, plugin: Plugin, options: PluginRegisterOptions) -> Result<RegisteredPlugin> {
         let mut owned = self.client.lifetime.owned.lock().await;
         self.client.ensure_open()?;
-        let request_id = mutations::request_id(options.request_id)?;
         let address = options.address.as_deref().unwrap_or("127.0.0.1:0");
         let plugin = plugin.assemble();
         let identifier = plugin.registration_identifier().to_owned();
@@ -313,15 +311,14 @@ impl Plugins {
                 placement,
                 PluginValue { enabled: true },
                 super::PluginsCreateOptions {
-                    origin: None,
-                    request_id: Some(request_id),
                     sdk_version: Some(env!("CARGO_PKG_VERSION").into()),
                     context: self.client.context.clone(),
+                    ..Default::default()
                 },
             )
             .await;
-        let reply = match created {
-            Ok(reply) => reply,
+        let entry = match created {
+            Ok(entry) => entry,
             Err(error) => {
                 listener.close().await?;
                 if let Ok(failure) = <Failure as prost::Message>::decode(error.details())
@@ -332,7 +329,6 @@ impl Plugins {
                 return Err(error.into());
             }
         };
-        let entry = reply.entry.ok_or_else(|| invalid("Register Plugin", "Return Its Registry Entry"))?;
         owned.push(OwnedRegistration {
             identifier: entry.name.clone(),
             listener,

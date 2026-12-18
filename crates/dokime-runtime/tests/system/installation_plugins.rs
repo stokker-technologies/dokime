@@ -26,7 +26,7 @@ use std::{
 };
 
 // Third Party Imports
-use harmos_protocol::host::{PluginEntry, PluginManaged, PluginPlacement, PluginState, PluginValue, plugin_placement};
+use harmos_protocol::host::{PluginEntry, PluginState, PluginValue, plugin_placement};
 use harmos_runtime::bundle::Identity;
 use sha2::{Digest, Sha256};
 use tonic::transport::Endpoint;
@@ -110,12 +110,8 @@ fn kept(root: &Path) -> Result<Vec<String>, Box<dyn Error>> {
 }
 
 async fn install_user(client: &Client, bytes: Vec<u8>, identity: &str, enabled: bool) -> Result<PluginEntry, Box<dyn Error>> {
-    let sha256 = Sha256::digest(&bytes).to_vec();
-    let file = support::bundles::upload(client, bytes).await?;
-    let placement = PluginPlacement {
-        kind: Some(plugin_placement::Kind::Managed(PluginManaged { content: Some(file), sha256 })),
-    };
-    let entry = client.plugins.create(identity.to_owned(), placement, PluginValue { enabled }).await?.entry.unwrap();
+    let (placement, options) = support::bundles::installation(client, bytes).await?;
+    let entry = client.plugins.create_with(identity.to_owned(), placement, PluginValue { enabled }, options).await?;
     let state = if enabled { PluginState::Ready } else { PluginState::Stopped };
     support::plugin_state(&client.plugins, entry, state).await
 }

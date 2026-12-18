@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [112, 146, 142, 40, 108, 53, 63, 44, 140, 14, 172, 177, 119, 11, 246, 126, 110, 121, 123, 223, 10, 171, 32, 189, 112, 81, 103, 99, 96, 159, 3, 140];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [182, 72, 61, 167, 112, 41, 135, 37, 207, 167, 181, 107, 65, 86, 217, 59, 97, 94, 167, 162, 55, 76, 169, 207, 26, 163, 130, 175, 222, 217, 191, 1];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -41,7 +41,6 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.Plugins/Delete" => Box::pin(session.call::<harmos_protocol::host::PluginsDeleteRequest, harmos_protocol::host::PluginsDeleteResponse>("/dokime.host.v1.Plugins/Delete", payload)).await,
         "/dokime.host.v1.Plugins/Get" => Box::pin(session.call::<harmos_protocol::host::PluginsGetRequest, harmos_protocol::host::PluginsGetResponse>("/dokime.host.v1.Plugins/Get", payload)).await,
         "/dokime.host.v1.Plugins/List" => Box::pin(session.call::<harmos_protocol::host::PluginsListRequest, harmos_protocol::host::PluginsListResponse>("/dokime.host.v1.Plugins/List", payload)).await,
-        "/dokime.host.v1.Plugins/Replace" => Box::pin(session.call::<harmos_protocol::host::PluginsReplaceRequest, harmos_protocol::host::PluginsReplaceResponse>("/dokime.host.v1.Plugins/Replace", payload)).await,
         "/dokime.host.v1.Plugins/Restart" => Box::pin(session.call::<harmos_protocol::host::PluginsRestartRequest, harmos_protocol::host::PluginsRestartResponse>("/dokime.host.v1.Plugins/Restart", payload)).await,
         "/dokime.host.v1.Plugins/Set" => Box::pin(session.call::<harmos_protocol::host::PluginsSetRequest, harmos_protocol::host::PluginsSetResponse>("/dokime.host.v1.Plugins/Set", payload)).await,
         "/dokime.host.v1.PromptDefinitions/Get" => Box::pin(session.call::<host::PromptDefinitionsGetRequest, host::PromptDefinitionsGetResponse>("/dokime.host.v1.PromptDefinitions/Get", payload)).await,

@@ -80,9 +80,7 @@ fn client_plans_parameter_selections() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&client.plugins, entry, harmos_protocol::host::PluginState::Ready).await?;
             let cases = Client::from_channel(channel.clone(), super::support::client_settings())?.cases.clone();
             let selection = RegisteredSelection {

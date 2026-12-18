@@ -85,9 +85,7 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
                     },
                     PluginValue { enabled: true },
                 )
-                .await?
-                .entry
-                .unwrap();
+                .await?;
             super::support::plugin_state(&host.plugins, entry, PluginState::Ready).await?;
             let cases = super::support::materialize(&host, "content", "content.progress", HashMap::new()).await?;
             let cycle = Client::from_channel(channel.clone(), super::support::client_settings())?

@@ -811,7 +811,7 @@ optional<Progress> ProgressStream::next() try {
   throw;
 }
 Plugins::Plugins(shared_ptr<detail::ClientState> client) : client_(move(client)) {}
-RegisteredPlugin Plugins::register_owned(shared_ptr<Plugin> plugin, optional<string> address, optional<string> request_id) {
+RegisteredPlugin Plugins::register_owned(shared_ptr<Plugin> plugin, optional<string> address) {
   lock_guard lock(client_->registrations_mutex);
   client_->context();
   const auto identifier = plugin->identifier();
@@ -830,10 +830,8 @@ RegisteredPlugin Plugins::register_owned(shared_ptr<Plugin> plugin, optional<str
     value.set_enabled(true);
     client::PluginsCreateOptions options;
     options.context = client_->context();
-    options.request_id = detail::mutation_identity(move(request_id));
     options.sdk_version = DOKIME_SDK_VERSION;
-    const auto created = client_->transport->plugins.create(identifier, placement, value, options);
-    registration->entry = created.entry();
+    registration->entry = client_->transport->plugins.create(identifier, placement, value, options);
     if (registration->entry.name() != identifier)
       throw runtime_error("Register Plugin: Read the Requested Plugin Entry Identity");
     client_->registrations.emplace(identifier, registration);
