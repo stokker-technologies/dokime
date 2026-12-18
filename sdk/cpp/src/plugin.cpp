@@ -53,7 +53,6 @@ using std::vector;
 using google::protobuf::util::MessageDifferencer;
 using harmos::Declarations;
 using harmos::OperationError;
-using harmos::OperationPolicy;
 using harmos::VISIBILITY_PROTECTED;
 using harmos::plugin::Contribution;
 using harmos::plugin::Operation;
@@ -62,7 +61,6 @@ using std::invalid_argument;
 using std::lock_guard;
 using std::make_shared;
 using std::move;
-using std::numeric_limits;
 using std::set;
 using std::shared_ptr;
 using std::string;
@@ -200,6 +198,16 @@ void Case::criterion(const Criterion &criterion, string label, optional<string> 
 }
 } // namespace dokime::templates
 namespace dokime {
+namespace {
+// Apply an Author's Declared Policy and Replay Safety; the Host Validates Both When the Plugin Registers.
+template <class Q, class R>
+void declare(Operation<Q, R> &operation, const optional<operations::OperationPolicy> &policy, bool replay_safe) {
+  if (replay_safe)
+    operation.replay_safe();
+  if (policy)
+    operation.policy(operations::detail::encode_policy(*policy));
+}
+} // namespace
 using templates::build_identifier;
 using templates::Declaration;
 using templates::HostOperation;
@@ -275,8 +283,8 @@ void Plugin::suite(Suite suite) {
     };
     for (const auto &step : value.steps) {
       bind(step, id);
-      if (!step.run || step.retries == numeric_limits<uint32_t>::max())
-        throw invalid_argument("Declare Step: Supply a Handler and a Smaller Retry Count");
+      if (!step.run)
+        throw invalid_argument("Declare Step: Supply a Handler");
     }
     for (const auto &criterion : value.criteria) {
       bind(criterion, id);
@@ -344,13 +352,7 @@ void Plugin::suite(Suite suite) {
             run(ctx);
             return StepsExecuteResponse{};
           });
-      if (step.retries) {
-        OperationPolicy policy;
-        policy.mutable_retries()->set_total_attempts(step.retries + 1);
-        policy.mutable_retries()->mutable_initial()->set_nanos(100000000);
-        operation.replay_safe();
-        operation.policy(policy);
-      }
+      declare(operation, step.policy, step.replay_safe);
       registrar.add(operation);
     }
     for (auto &criterion : value.criteria) {
@@ -359,7 +361,7 @@ void Plugin::suite(Suite suite) {
       *declared->mutable_metadata() = metadata(operation_id, criterion.label);
       declared->set_operation(operation_id);
       const auto item = operation_id;
-      registrar.add(Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse>(
+      Operation<CriteriaEvaluateRequest, CriteriaEvaluateResponse> evaluation(
           operation_id, VISIBILITY_PROTECTED,
           [state, plugin, bindings, id, item, evaluate = criterion.evaluate](harmos::plugin::Context &transport,
                                                                              CriteriaEvaluateRequest request) {
@@ -372,7 +374,9 @@ void Plugin::suite(Suite suite) {
             CriteriaEvaluateResponse response;
             response.set_passed(evaluate(ctx));
             return response;
-          }));
+          });
+      declare(evaluation, criterion.policy, criterion.replay_safe);
+      registrar.add(evaluation);
     }
     for (const auto &stream : value.streams) {
       test_case.add_streams(bindings->identifiers.at(stream.declaration.key));

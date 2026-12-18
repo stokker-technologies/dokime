@@ -86,10 +86,9 @@ jobs:
     with:
       channel: ci
       profile: ${{ (startsWith(github.ref, 'refs/tags/v') || startsWith(github.head_ref, 'release/v')) && 'release' || 'dev' }}
-    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true' && needs.build_product.result == 'success'
+    if: needs.impact.result == 'success' && !cancelled() && needs.impact.outputs.build_tests == 'true'
     needs:
     - impact
-    - build_product
   bench_micro:
     name: Bench
     uses: ./.github/workflows/validate-bench-micro.yml

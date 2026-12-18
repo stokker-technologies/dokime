@@ -19,7 +19,7 @@
 
 // Local Imports
 
-import { documentsGet, plotsSettingsGet, plotsSettingsSet } from "@/lib/host/client";
+import { documentsGet, documentsWatch, plotsSettingsGet, plotsSettingsSet } from "@/lib/host/client";
 
 import { cutKey, required } from "@/lib/rpc/canonical";
 
@@ -30,6 +30,8 @@ import type { DocumentDownsampleTechnique, DocumentTrace } from "@/lib/types";
 import { ColorScale, Downsample, TraceAxis } from "@generated/host/model";
 
 import { assembleDocument, sameFrontiers, type CompletedDocument } from "@/lib/api/native-documents";
+
+import type { DocumentFrame } from "@generated/host/model";
 
 /* === Re-Exports === */
 
@@ -209,6 +211,67 @@ export async function fetchNativeDocument(
       },
     );
     return Object.assign(document, { resolvedAt: required(at, "Read Document Cut") });
+  } finally {
+    dispose();
+  }
+}
+
+/**
+ * Follow a live document's structure through the host's document watch. Each
+ * pass the watch sends ends with its completion frame and is assembled at its
+ * own cut; a pass that reads the same inputs as the one before is skipped.
+ * Returns once the host ends the watch, such as after its execution closed.
+ */
+export async function followNativeDocument(
+  session: NativeDocumentSession,
+  request: NativeDocumentRequest,
+  apply: (document: NativeDocumentCapture) => void,
+  signal?: AbortSignal,
+  held?: NativeDocumentCapture,
+): Promise<void> {
+  const scope = createDocumentScope(request);
+  const documentId = request.executionId && request.documentId === "default" ? "" : request.documentId;
+  let cancelled = false;
+  const stream = await documentsWatch(session, { scope, documentId, structureOnly: true, maxFrames: DOCUMENT_FRAME_PAGE_SIZE });
+  const dispose = session.own(() => {
+    cancelled = true;
+    void stream.cancel();
+  });
+  const active = () => !cancelled && !signal?.aborted && session.isCurrent();
+  signal?.addEventListener("abort", () => void stream.cancel(), { once: true });
+  let previous = held;
+  let pass: DocumentFrame[] = [];
+  let at: NativeDocumentRequest["at"];
+  try {
+    for await (const reply of stream) {
+      if (!active()) return;
+      if (reply.resyncRequired) throw new Error(reply.resyncRequired.message || "Watch Document: Resynchronize");
+      at = required(reply.resolvedAt, "Watch Document Cut");
+      for (const frame of reply.frames) {
+        pass.push(frame);
+        if (frame.frame?.kind.case !== "completion") continue;
+        const frames = pass;
+        pass = [];
+        const resolvedAt = at;
+        const document = await assembleDocument(
+          (async function* () {
+            yield* frames;
+          })(),
+          { scope, documentId, epoch: request.epoch, structureOnly: true },
+          active,
+          undefined,
+          async (header) =>
+            previous &&
+            cutKey(previous.resolvedAt.revisions) === cutKey(resolvedAt.revisions) &&
+            sameFrontiers(header.frontiers, previous.header.frontiers)
+              ? previous
+              : undefined,
+        );
+        if (document === previous) continue;
+        previous = Object.assign(document, { resolvedAt });
+        apply(previous);
+      }
+    }
   } finally {
     dispose();
   }
