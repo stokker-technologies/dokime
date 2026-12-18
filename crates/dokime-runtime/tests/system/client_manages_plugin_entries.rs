@@ -62,6 +62,28 @@ fn registration() -> PluginsCreateOptions {
     }
 }
 
+/// A Plugin That Stores a Value Through Its Library State Handle on Its First Initialization and Reports What It Read.
+fn stateful_fixture(observations: mpsc::UnboundedSender<String>) -> Plugin {
+    let initialize = Lifecycle::new(async move |context| {
+        // Read Through the Library Handle and Persist Before Initialization Completes.
+        let state = context.state()?;
+        let value = state.get::<String>().await?;
+        if value.is_empty() {
+            let stale = context.state()?;
+            assert_eq!(state.put(&String::from("durable value")).await?, 1);
+            let error = stale.put(&String::from("stale value")).await.unwrap_err();
+            assert!(format!("{error:?}").contains("state_revision_conflict"), "{error:?}");
+        }
+        observations.send(value).map_err(|_| dokime::Error::Invalid("Observe Plugin State: Keep the Story Receiver Open".into()))?;
+        Ok(())
+    });
+    Plugin {
+        id: "fixture".into(),
+        initialize: Some(initialize),
+        ..Plugin::of::<()>("1.0.0")
+    }
+}
+
 /* === Tests === */
 
 #[test]
@@ -104,12 +126,13 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             eprintln!("Plugin Registration: Close Host");
             process.close().await?;
 
-            // Retain the Same Entry Across Restart and Fence Old Read Cuts
-            eprintln!("Plugin Registration: Retain the Same Entry Across Restart and Fence Old Read Cuts");
+            // A Registration Ends With the Host; the Plugin Registers Again, and Old Read Cuts Are Fenced
+            eprintln!("Plugin Registration: A Registration Ends With the Host; Register Again and Fence Old Read Cuts");
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
-            let saved = client.plugins.get("thermal").await?.entry.unwrap();
+            assert!(client.plugins.list().await?.entries.is_empty(), "a plugin that registered itself is not kept");
+            let saved = client.plugins.create_with("thermal", placement.clone(), enabled, registration()).await?.entry.unwrap();
             assert_eq!(saved.name, entry.name);
             assert_eq!(saved.placement, entry.placement);
             let restarted = client.plugins.restart(saved.name.clone(), saved.revision.clone()).await?;
@@ -149,19 +172,15 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             eprintln!("Plugin Registration: Close Host");
             process.close().await?;
 
-            // The Offline Entry Survives a Host Restart
-            eprintln!("Plugin Registration: The Offline Entry Survives a Host Restart");
+            // A Registration Is Not Reconnected After a Host Restart
+            eprintln!("Plugin Registration: A Registration Is Not Reconnected After a Host Restart");
             let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
-            let saved = client.plugins.get("thermal").await?.entry.unwrap();
-            eprintln!("Plugin Registration: Await Retained Entry Offline");
-            let saved = support::plugin_state(&client.plugins, saved, PluginState::Offline).await?;
-            // settings.toml keeps the address only; the description returns once the plugin reconnects.
-            assert_eq!(saved.placement, readded.placement);
+            assert!(client.plugins.list().await?.entries.is_empty());
 
-            // Starting the Plugin Again Reuses Its Entry at Its New Address and Brings It Back Online
-            eprintln!("Plugin Registration: Starting the Plugin Again Reuses Its Entry at Its New Address and Brings It Back Online");
+            // Starting the Plugin Again Registers It at Its New Address and Brings It Back Online
+            eprintln!("Plugin Registration: Starting the Plugin Again Registers It at Its New Address and Brings It Back Online");
             let mut plugin = PluginProcess::start(&support::thermal_fixture()?, true, &support::settings().placement).await?;
             let moved = PluginPlacement {
                 kind: Some(plugin_placement::Kind::Remote(PluginRemote { url: plugin.endpoint().into() })),
@@ -306,36 +325,24 @@ fn plugin_state_survives_product_host_restart_and_refuses_stale_revisions() -> R
             })
             .await?;
             let (observations, mut observed) = mpsc::unbounded_channel();
-            let initialize = Lifecycle::new(async move |context| {
-                // Read Through the Library Handle and Persist Before Initialization Completes.
-                let state = context.state()?;
-                let value = state.get::<String>().await?;
-                if value.is_empty() {
-                    let stale = context.state()?;
-                    assert_eq!(state.put(&String::from("durable value")).await?, 1);
-                    let error = stale.put(&String::from("stale value")).await.unwrap_err();
-                    assert!(format!("{error:?}").contains("state_revision_conflict"), "{error:?}");
-                }
-                observations
-                    .send(value)
-                    .map_err(|_| dokime::Error::Invalid("Observe Plugin State: Keep the Story Receiver Open".into()))?;
-                Ok(())
-            });
-            let plugin = Plugin {
-                id: "fixture".into(),
-                initialize: Some(initialize),
-                ..Plugin::of::<()>("1.0.0")
-            };
+            let plugin = stateful_fixture(observations.clone());
             let registered = client.plugins().register(plugin).await?;
             assert_eq!(registered.identifier(), "fixture");
             assert_eq!(observed.recv().await.ok_or("Observe Plugin State: Return the Initialization Value")?, "");
 
-            // Restart the Host on the Same Root While the Listener Keeps Its Address and Owner.
-            server.close().await?;
-            let server = services::serve("127.0.0.1:0".parse()?, root.path(), settings, support::service_settings()).await?;
-            assert_eq!(observed.recv().await.ok_or("Observe Plugin State: Return the Reopened Value")?, "durable value");
+            // Restart the Host on the Same Root; the Plugin Registers Again and Reads What It Stored.
             server.close().await?;
             client.close().await?;
+            let server = services::serve("127.0.0.1:0".parse()?, root.path(), settings, support::service_settings()).await?;
+            let client = client::connect_with(ConnectionSettings {
+                target: Some(format!("http://{}", server.endpoint())),
+                ..Default::default()
+            })
+            .await?;
+            client.plugins().register(stateful_fixture(observations)).await?;
+            assert_eq!(observed.recv().await.ok_or("Observe Plugin State: Return the Reopened Value")?, "durable value");
+            client.close().await?;
+            server.close().await?;
             Ok::<(), Box<dyn Error>>(())
         })
         .await?

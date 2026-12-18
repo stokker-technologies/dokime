@@ -32,8 +32,8 @@ use harmos_operations::plugins::settings::{List as SettingsList, Set as Settings
 use harmos_operations::plugins::{Create, Delete, Watch};
 use harmos_protocol::host::plugins::{SettingsListRequest, SettingsSetRequest as PluginSettingsSetRequest};
 use harmos_protocol::host::{
-    PluginDescription, PluginEntry, PluginManaged, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest,
-    PluginsDeleteRequest, PluginsWatchRequest, plugin_placement,
+    PluginDescription, PluginEntry, PluginPlacement, PluginRemote, PluginState, PluginValue, PluginsCreateRequest, PluginsDeleteRequest,
+    PluginsWatchRequest, plugin_placement,
 };
 use harmos_protocol::model::SettingValue;
 use harmos_protocol::model::{FileMetadata, FileReference, Receipt};
@@ -58,7 +58,7 @@ use dokime_operations::host::files::read;
 use dokime_operations::host::files::uploads::{append, create, publish};
 use dokime_operations::host::plugins::pages;
 use dokime_operations::host::settings;
-use dokime_operations::host::{PluginEdit, PluginSource, cycles, executions};
+use dokime_operations::host::{PluginEdit, cycles, executions};
 use dokime_packaging::bundle;
 use dokime_protocol::host::backend::SyncStatus;
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, NoteWritable, NotesCreateRequest, OperatorNote};
@@ -195,22 +195,14 @@ impl Host {
         };
         let bytes = bundle::create(executable, assets, identity, None)
             .map_err(|source| Error::Invalid(format!("Create Plugin Bundle: {source}")))?;
-        let content = self
-            .upload(
-                &bytes,
-                FileMetadata {
-                    media_type: "application/x-tar".into(),
-                    ..Default::default()
-                },
-            )
-            .await?;
-        let placement = PluginPlacement {
-            kind: Some(plugin_placement::Kind::Managed(PluginManaged {
-                sha256: content.sha256.clone(),
-                content: Some(content),
-            })),
-        };
-        self.create_plugin(name.into(), placement, None).await
+        let context = self.plugin_context("Add Plugin")?;
+        let _edit = context.plugin_folder.clone().lock_owned().await;
+        let folder = self.plugins_folder();
+        fs::create_dir_all(&folder)?;
+        let staged = folder.join(format!(".{}.partial", Uuid::now_v7()));
+        fs::write(&staged, &bytes)?;
+        self.install_bundle(&staged, name, true).await?;
+        Ok(name.into())
     }
     async fn upload(&self, bytes: &[u8], metadata: FileMetadata) -> Result<FileReference> {
         let context = self
@@ -279,10 +271,9 @@ impl Host {
             .await?;
         // A Remote Entry Returns After a Restart From Its Saved Address; Development Executables Are Not Kept.
         if let Some(plugin_placement::Kind::Remote(remote)) = placement.kind {
-            let source = PluginSource::Remote(remote.url);
-            self.record_plugin(PluginEdit::Placed {
+            self.record_plugin(PluginEdit::Remote {
                 name: name.clone(),
-                source,
+                address: Some(remote.url),
                 enabled: true,
             })?;
         }

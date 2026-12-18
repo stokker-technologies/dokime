@@ -26,17 +26,17 @@ use std::{
 };
 
 // Third Party Imports
-use harmos_operations::plugins::List;
-use harmos_protocol::host::{PluginEntry, PluginsListRequest, plugin_placement};
+use harmos_operations::plugins::{Delete, List};
+use harmos_protocol::host::{PluginEntry, PluginsDeleteRequest, PluginsListRequest, plugin_placement};
 use harmos_protocol::model::SettingValues;
 use harmos_runtime::plugin::manager::{Install, InstallSource};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use super::Host;
+use super::{Host, lock};
 use crate::{Error, Result};
-use dokime_operations::host::{Context, PluginEdit, PluginSource};
+use dokime_operations::host::{Context, PluginEdit};
 use dokime_packaging::{bundle, installation};
 
 /* === Constants === */
@@ -349,31 +349,122 @@ impl Host {
         read.ok()
     }
 
+    /// Install or Upgrade the Bundle Staged in the Plugins Folder, Under the Plugin Identifier It Declares.
+    ///
+    /// The bundle takes its place in the folder before it starts, so the folder always names what should run. The
+    /// running bundle stops first; when the new one fails to become ready, the bundle the folders held before returns.
+    /// The caller holds [`Context::plugin_folder`].
+    pub(crate) async fn install_bundle(&self, staged: &Path, name: &str, enabled: bool) -> Result<PluginEntry> {
+        let identity = match bundle::open(staged) {
+            Ok(opened) => opened.manifest().identity.name.clone(),
+            Err(error) => {
+                remove(staged)?;
+                return Err(Error::Invalid(format!("Install Plugin: {error}")));
+            }
+        };
+        if !name.is_empty() && name != identity {
+            remove(staged)?;
+            return Err(Error::Invalid(format!("Install Plugin {name}: The Bundle Installs {identity}; Install It Under That Name")));
+        }
+        if self.executions.uses_plugin(&identity)? {
+            remove(staged)?;
+            return Err(Error::Invalid(format!("Install Plugin {identity}: Cancel Its Active Executions and Await Cleanup")));
+        }
+        let mut saved = self.saved_plugins()?;
+        let file = format!("{}.{EXTENSION}", file_stem(&identity));
+        let path = self.plugins_folder().join(&file);
+        let kept = self.plugins_folder().join(format!(".{file}.previous"));
+        let had_previous = path.is_file();
+        if had_previous {
+            fs::rename(&path, &kept)?;
+        }
+        if let Err(error) = fs::rename(staged, &path) {
+            if had_previous {
+                fs::rename(&kept, &path)?;
+            }
+            remove(staged)?;
+            return Err(error.into());
+        }
+        let wanted = Saved {
+            bundle: Some(file),
+            address: None,
+            enabled,
+            settings: saved.get(&identity).and_then(|entry| entry.settings.clone()),
+        };
+        let installed = self.run_bundle(&identity, &path, &wanted, "").await;
+        if let Err(error) = installed {
+            let restored = async {
+                remove(&path)?;
+                if had_previous {
+                    fs::rename(&kept, &path)?;
+                }
+                // The Folders Decide What Returns: the Earlier Bundle Here, or the One the Installation Ships.
+                match self.wanted_plugins(&mut Folders::default(), &mut saved)?.remove(&identity) {
+                    Some(previous) => {
+                        let choices = saved.get(&identity).cloned().unwrap_or_default();
+                        self.run_bundle(&identity, &previous.path, &choices, previous.origin).await.map(drop)
+                    }
+                    None => self.remove_entry(&identity).await,
+                }
+            }
+            .await;
+            return Err(match restored {
+                Ok(()) => error,
+                Err(restore) => Error::Invalid(format!("{error}; Restoring the Earlier Bundle Also Failed: {restore}")),
+            });
+        }
+        remove(&kept)?;
+        saved.insert(identity, wanted);
+        self.store.host_settings().save(SAVED, &saved)?;
+        installed
+    }
+
+    /// Replace Whatever Runs Under `name` With This Bundle, Then Wait Until an Enabled Entry Is Ready.
+    async fn run_bundle(&self, name: &str, path: &Path, saved: &Saved, origin: &str) -> Result<PluginEntry> {
+        self.remove_entry(name).await?;
+        let source = InstallSource::Bundle(fs::read(path)?);
+        self.install_plugin(name, source, saved, origin).await?;
+        if saved.enabled {
+            self.await_plugin_ready(name).await?;
+        }
+        let context = self.plugin_context("Install Plugin")?;
+        context.host.refresh_plugin_states().await?;
+        lock(&self.plugins)?.get(name).cloned().ok_or_else(|| Error::Invalid(format!("Install Plugin {name}: The Entry Was Removed")))
+    }
+
+    /// Stop and Remove the Live Entry Named `name`, if There Is One.
+    async fn remove_entry(&self, name: &str) -> Result<()> {
+        let context = self.plugin_context("Remove Plugin")?;
+        let listed = context.operations.call_protobuf::<List>(PluginsListRequest { at: None }).await?;
+        let Some(entry) = listed.entries.into_iter().find(|entry| entry.name == name) else {
+            return Ok(());
+        };
+        context
+            .operations
+            .call_protobuf::<Delete>(PluginsDeleteRequest {
+                name: entry.name,
+                expected_revision: entry.revision,
+            })
+            .await?;
+        Ok(())
+    }
+
     /// Keep an Applied Plugin Edit in the Plugins Folder and `settings.toml`.
     pub(crate) fn record_plugin(&self, edit: PluginEdit) -> Result<()> {
         let mut saved = self.saved_plugins()?;
         match edit {
-            PluginEdit::Placed { name, source, enabled } => {
-                let entry = saved.entry(name.clone()).or_default();
+            PluginEdit::Remote { name, address: Some(address), enabled } => {
+                let entry = saved.entry(name).or_default();
                 entry.enabled = enabled;
-                match source {
-                    PluginSource::Bundle(staged) => {
-                        bundle::open(&staged).map_err(|source| Error::Invalid(format!("Keep Plugin {name}: {source}")))?;
-                        let file = format!("{}.{EXTENSION}", file_stem(&name));
-                        if let Some(previous) = entry.bundle.replace(file.clone())
-                            && previous != file
-                        {
-                            remove(&self.plugins_folder().join(previous))?;
-                        }
-                        fs::rename(&staged, self.plugins_folder().join(&file))?;
-                        entry.address = None;
-                    }
-                    PluginSource::Remote(address) => {
-                        if let Some(previous) = entry.bundle.take() {
-                            remove(&self.plugins_folder().join(previous))?;
-                        }
-                        entry.address = Some(address);
-                    }
+                if let Some(previous) = entry.bundle.take() {
+                    remove(&self.plugins_folder().join(previous))?;
+                }
+                entry.address = Some(address);
+            }
+            // A Plugin That Registered Itself Ends With Its Process; Its Address Is Not Reconnected After a Restart.
+            PluginEdit::Remote { name, address: None, .. } => {
+                if saved.get(&name).is_some_and(|entry| entry.bundle.is_none()) {
+                    saved.remove(&name);
                 }
             }
             PluginEdit::Enabled { name, enabled } => saved.entry(name).or_default().enabled = enabled,
@@ -403,7 +494,7 @@ impl Host {
         self.root.join(FOLDER)
     }
 
-    fn plugin_context(&self, action: &str) -> Result<Arc<Context>> {
+    pub(super) fn plugin_context(&self, action: &str) -> Result<Arc<Context>> {
         self.executions
             .inner
             .context

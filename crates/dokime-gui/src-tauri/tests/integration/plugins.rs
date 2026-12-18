@@ -80,7 +80,7 @@ fn bundle(executable: &[u8], version: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 // Upload a Bundle and Install It the Way the Desktop Shell Does.
-async fn install(session: &Session, bytes: Vec<u8>) -> Result<PluginEntry, Box<dyn Error>> {
+async fn install(session: &Session, bytes: Vec<u8>) -> Result<(PluginEntry, FileReference), Box<dyn Error>> {
     let plugin = dokime_packaging::bundle::read(&bytes).map_err(|error| error.to_string())?.manifest().identity.name.clone();
     let uploads = &session.client().files.uploads;
     let digest = Sha256::digest(&bytes).to_vec();
@@ -96,13 +96,13 @@ async fn install(session: &Session, bytes: Vec<u8>) -> Result<PluginEntry, Box<d
         uploads.append(upload.clone(), index as u64 * created.chunk_bytes, chunk.to_vec()).await?;
     }
     let file = uploads.publish(upload, bytes.len() as u64, digest).await?.upload.ok_or("Publish Bundle: Missing Reference")?;
-    Ok(session.install_plugin(&plugin, file).await?)
+    Ok((session.install_plugin(&plugin, file.clone()).await?, file))
 }
 
-fn content(entry: &PluginEntry) -> FileReference {
+fn digest(entry: &PluginEntry) -> Vec<u8> {
     match entry.placement.as_ref().and_then(|placement| placement.kind.as_ref()) {
-        Some(plugin_placement::Kind::Managed(managed)) => managed.content.clone().unwrap(),
-        _ => panic!("Read Managed Content: {} Is Not a Managed Entry", entry.name),
+        Some(plugin_placement::Kind::Managed(managed)) => managed.sha256.clone(),
+        _ => panic!("Read Managed Bundle: {} Is Not a Managed Entry", entry.name),
     }
 }
 
@@ -117,32 +117,34 @@ fn installing_a_bundle_upgrades_or_reclaims_its_plugin_entry() -> Result<(), Box
         let session = owner.start(root.path()).await?;
 
         // A First Install Serves the Plugin's Declared Streams
-        let first = install(&session, bundle(&executable, "1.0.0")?).await?;
+        let (first, uploaded) = install(&session, bundle(&executable, "1.0.0")?).await?;
         assert_eq!(first.state, PluginState::Ready as i32);
         let declarations = first.description.as_ref().and_then(|description| description.declarations.as_ref()).unwrap();
         assert!(!declarations.streams.is_empty(), "the fixture declares streams");
 
-        // A Newer Bundle Replaces the Same Entry, Keeps Its Streams and Deletes the Old Content
-        let second = install(&session, bundle(&executable, "2.0.0")?).await?;
+        // The Host Keeps the Bundle Only in Its Plugins Folder, Not as Uploaded Content Too
+        assert!(session.client().files.get(uploaded).await.is_err(), "the uploaded bundle is released");
+
+        // A Newer Bundle Replaces the Same Entry and Keeps Its Streams
+        let (second, _) = install(&session, bundle(&executable, "2.0.0")?).await?;
         assert_eq!(second.name, first.name);
         assert_eq!(second.state, PluginState::Ready as i32);
         assert_eq!(second.description.as_ref().unwrap().version, "2.0.0");
         assert_eq!(second.declarations_digest, first.declarations_digest);
         assert_eq!(session.client().plugins.list().await?.entries.len(), 1);
-        assert!(session.client().files.get(content(&first)).await.is_err(), "the replaced bundle is deleted");
 
         // A Bundle That Cannot Start Restores the Serving Version
         let broken = install(&session, bundle(b"#!/bin/sh\nexit 3\n", "3.0.0")?).await;
         assert!(broken.is_err());
         let restored = session.client().plugins.get(first.name.clone()).await?.entry.unwrap();
         assert_eq!(restored.description.as_ref().unwrap().version, "2.0.0");
-        assert_eq!(content(&restored), content(&second));
+        assert_eq!(digest(&restored), digest(&second));
         assert_eq!(restored.state, PluginState::Ready as i32);
         assert_eq!(session.client().plugins.list().await?.entries.len(), 1);
 
         // A Removed Plugin Installed Again Reclaims the Streams It Owned
         session.client().plugins.delete(restored.name.clone(), restored.revision.clone()).await?;
-        let reinstalled = install(&session, bundle(&executable, "2.0.0")?).await?;
+        let (reinstalled, _) = install(&session, bundle(&executable, "2.0.0")?).await?;
         assert_eq!(reinstalled.name, first.name);
         assert_eq!(reinstalled.state, PluginState::Ready as i32);
         assert_eq!(reinstalled.declarations_digest, first.declarations_digest);
