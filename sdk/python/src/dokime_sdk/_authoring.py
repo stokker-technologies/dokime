@@ -88,9 +88,9 @@ class Step:
     label: str
     handler: Callable[..., object]
     identifier: str | None = None
-    retries: int = 0
     repeatable: bool = False
     policy: "operations.OperationPolicy | None" = None
+    replay_safe: bool = False
 
 
 @dataclass(frozen=True)
@@ -99,6 +99,7 @@ class Criterion:
     handler: Callable[..., object]
     identifier: str | None = None
     policy: "operations.OperationPolicy | None" = None
+    replay_safe: bool = False
 
 
 @dataclass(frozen=True)
@@ -444,38 +445,26 @@ def step[**P, R](
     label: str,
     *,
     identifier: str | None = None,
-    retries: int = 0,
     repeatable: bool = False,
     policy: "operations.OperationPolicy | None" = None,
+    replay_safe: bool = False,
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    if retries and policy is not None and policy.retries is not None:
-        raise ValueError("Declare Step: Choose retries or Policy Retries, Not Both")
-    if type(retries) is not int or retries < 0:
-        raise ValueError("Declare Step: Supply a Nonnegative Retry Count")
-
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
         if not isinstance(handler, FunctionType):
             raise TypeError("Register Definition: Supply a Function")
-        if retries:
-            identity = build_identifier(handler.__name__, identifier)
-            raise ValueError(f"Declare Operation {identity}: Supply policy.retries.initial with a Positive Backoff Instead of retries")
-        if policy is not None:
-            policy._validate(build_identifier(handler.__name__, identifier))
-        vars(handler)["__dokime_step__"] = Step(label, handler, identifier, retries, repeatable, policy)
+        vars(handler)["__dokime_step__"] = Step(label, handler, identifier, repeatable, policy, replay_safe)
         return handler
 
     return decorate
 
 
 def criterion[**P, R](
-    label: str, *, identifier: str | None = None, policy: "operations.OperationPolicy | None" = None
+    label: str, *, identifier: str | None = None, policy: "operations.OperationPolicy | None" = None, replay_safe: bool = False
 ) -> Callable[[Callable[P, R]], Callable[P, R]]:
     def decorate(handler: Callable[P, R]) -> Callable[P, R]:
         if not isinstance(handler, FunctionType):
             raise TypeError("Register Definition: Supply a Function")
-        if policy is not None:
-            policy._validate(build_identifier(handler.__name__, identifier))
-        vars(handler)["__dokime_criterion__"] = Criterion(label, handler, identifier, policy)
+        vars(handler)["__dokime_criterion__"] = Criterion(label, handler, identifier, policy, replay_safe)
         return handler
 
     return decorate

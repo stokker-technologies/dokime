@@ -30,7 +30,7 @@ import harmos
 import harmos.plugin
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
-from harmos import VISIBILITY_PROTECTED, Declarations, OperationPolicy
+from harmos import VISIBILITY_PROTECTED, Declarations
 from harmos.plugin import Catalog, Lane, Publisher, Window, observer, operation, publisher, window_observer
 
 # Local Imports
@@ -177,7 +177,7 @@ class Plugin:
             for kind, definitions in lifecycle:
                 for position, definition in enumerate(definitions):
                     methods[f"{kind}_{index}_{position}"] = self._execution(
-                        template, kind, definition.handler, getattr(definition, "retries", 0), definition.policy
+                        template, kind, definition.handler, definition.policy, definition.replay_safe
                     )
         self._streams: dict[int, str] = {}
         requires = tuple(host_requirement(item) for item in HostOperation)
@@ -332,8 +332,8 @@ class Plugin:
         template: _Template,
         kind: str,
         handler: Callable[..., object] | None = None,
-        retries: int = 0,
         policy: dokime_sdk.operations.OperationPolicy | None = None,
+        replay_safe: bool = False,
     ) -> Callable[..., Awaitable[Message]]:
         contracts: dict[str, tuple[type[Message], type[Message]]] = {
             "step": (StepsExecuteRequest, StepsExecuteResponse),
@@ -394,17 +394,13 @@ class Plugin:
                     self._sessions.pop(key, None)
 
         identity = template.resolve(handler) if handler is not None else template._lifecycle[kind]
-        wire_policy = policy._definition() if policy is not None else None
-        if retries:
-            wire_policy = wire_policy or OperationPolicy()
-            wire_policy.retries.total_attempts = retries + 1
         return operation(
             identity,
             request=request_type,
             response=response_type,
             visibility=VISIBILITY_PROTECTED,
-            policy=wire_policy,
-            replay_safe=bool(retries or policy is not None and policy.retries is not None),
+            policy=policy._definition() if policy is not None else None,
+            replay_safe=replay_safe,
         )(execute)
 
     def _observer(self, declaration: type[Observer[Any]], identity: str) -> Callable[..., Awaitable[Message]]:
