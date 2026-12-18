@@ -82,7 +82,7 @@ native_commands! {
     async desktop_settings_read [owner: tauri::State<'_, crate::native_session::DesktopSessionControl>, connection: tauri::State<'_, crate::connection::ConnectionSession>]
         (scope: crate::app::preferences::SettingsScope) -> Result<tauri::ipc::Response, crate::app::preferences::SettingsCommandError>
         => crate::app::preferences::desktop_settings_read;
-    async desktop_settings_update [app: tauri::AppHandle, owner: tauri::State<'_, crate::native_session::DesktopSessionControl>, connection: tauri::State<'_, crate::connection::ConnectionSession>]
+    async desktop_settings_update [owner: tauri::State<'_, crate::native_session::DesktopSessionControl>, connection: tauri::State<'_, crate::connection::ConnectionSession>]
         (scope: crate::app::preferences::SettingsScope, update: Vec<u8>)
         -> Result<tauri::ipc::Response, crate::app::preferences::SettingsCommandError>
         => crate::app::preferences::desktop_settings_update;

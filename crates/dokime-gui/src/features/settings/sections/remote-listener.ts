@@ -22,8 +22,8 @@ import { failureOf } from "@/lib/notification-details";
 import type { ListenerSettings, ListenerStatus } from "@/lib/api/native-remote";
 export type { ListenerSettings, ListenerStatus } from "@/lib/api/native-remote";
 
-/** One committed control; certificate identities change only through regeneration. */
-export type ListenerChange = Partial<Pick<ListenerSettings, "address" | "authenticationEnabled" | "enabled" | "tlsEnabled">>;
+/** One committed control; a certificate name change applies when the certificate is regenerated. */
+export type ListenerChange = Partial<ListenerSettings>;
 
 type Commit = {
   status: ListenerStatus;
@@ -43,8 +43,7 @@ export function listenerRunning(status: ListenerStatus): boolean {
 
 /** The host's applied settings with one committed change; never a local draft. */
 export function listenerRequest(status: ListenerStatus, change: ListenerChange): ListenerSettings {
-  const applied = appliedSettings(status);
-  return { ...applied, ...change, certificateNames: applied.certificateNames };
+  return { ...appliedSettings(status), ...change };
 }
 
 /** Applies one change; on failure the host's state stands and the host error is surfaced. */

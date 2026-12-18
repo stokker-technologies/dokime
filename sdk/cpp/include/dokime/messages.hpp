@@ -921,7 +921,6 @@ using ::dokime::detail::payloads::client::HostCardStatus;
 using ::dokime::detail::payloads::client::HostCardTone;
 using ::dokime::detail::payloads::client::ManualRefresh;
 using ::dokime::detail::payloads::client::OnDemandRefresh;
-using ::dokime::detail::payloads::client::RemoteListenerSettings;
 using ::dokime::detail::payloads::client::ReportDefaults;
 using ::dokime::detail::payloads::client::SETTINGS_CARD_STATE_DISABLED;
 using ::dokime::detail::payloads::client::SETTINGS_CARD_STATE_DISCONNECTED;

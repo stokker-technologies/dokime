@@ -161,15 +161,17 @@ using ::harmos::plugin::Watching;
   auto response = context.operation(operation, request, options.policy).get();
   return response;
 }
-::dokime::SecretsDeleteResponse HostSecretsResource::delete_(const vector<string> &names, const string &expected_revision,
-                                                             HostSecretsDeleteOptions options) {
+Receipt HostSecretsResource::delete_(const vector<string> &names, const string &expected_revision, HostSecretsDeleteOptions options) {
   SecretsDeleteRequest request;
   request.mutable_names()->Assign(names.begin(), names.end());
   request.set_expected_revision(expected_revision);
   request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
   auto operation = Operation<SecretsDeleteRequest, SecretsDeleteResponse>("dokime.host.v1.Secrets/Delete", VISIBILITY_PUBLIC);
   auto response = context.operation(operation, request, options.policy).get();
-  return response;
+  if (!response.has_receipt()) {
+    throw runtime_error("Read SecretsDelete: Missing Payload");
+  }
+  return std::move(*response.mutable_receipt());
 }
 ::dokime::plugin::PromptsCreateResponse HostPromptsResource::create(const string &prompt, const string &prompt_type,
                                                                     const std::map<string, Value> &values,
