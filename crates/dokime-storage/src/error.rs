@@ -98,8 +98,33 @@ pub enum Error {
 
 /* === Implementations === */
 
+impl Error {
+    /// Whether a Retry Can Succeed: SQLite Was Busy or Locked, or a Storage Backend Called Its Failure Transient.
+    pub fn transient(&self) -> bool {
+        match self {
+            Self::Database(error) => {
+                matches!(error.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+            }
+            Self::Query(error) => matches!(error.backend_failure(), Some(harmos_storage::BackendFailure::Transient)),
+            _ => false,
+        }
+    }
+}
+
 /* === Public Functions === */
 
 /* === Private Functions === */
 
 /* === Tests === */
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_database_is_transient() {
+        let busy = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY), None);
+        assert!(Error::Database(busy).transient());
+        assert!(!Error::Io(std::io::Error::other("disk full")).transient());
+    }
+}
