@@ -138,7 +138,7 @@ fn criteria_at(store: &Store, fixed: &ExecutionCut, declared: &[Criterion]) -> R
     let marked = store.evidence_of_kinds(&fixed.execution.identifier, &kinds, fixed.frontier)?;
     declared
         .iter()
-        .zip(marks.chunks_exact(2))
+        .zip(marks.as_chunks::<2>().0)
         .enumerate()
         .map(|(ordinal, (criterion, marks))| {
             let mut result = ExecutionCriterion {
