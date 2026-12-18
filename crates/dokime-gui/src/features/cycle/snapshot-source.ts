@@ -18,18 +18,13 @@ import type {
   HubLiveState,
   HubRecord,
   OperatorNote,
-  PlotPayload,
   TestCyclePlan,
   TestExecution,
   TraceabilitySnapshot,
 } from "@/lib/types";
+import type { LivePlotStates } from "@/plots/live-frames";
 
 /* === Types === */
-
-/** The captured plot payloads a frozen document is drawn from. */
-export type FrozenPlotPayloads = {
-  plots: Record<string, PlotPayload>;
-};
 
 /**
  * One cycle, frozen. Every member is already a GUI projection type: the
@@ -50,7 +45,8 @@ export type CycleSnapshotSource = {
   executionArtifacts: (executionId: string | null) => ArtifactRecord[];
   /** The selected execution's document, or the cycle's own for `null`. */
   document: (executionId: string | null) => DocumentViewPayload | null;
-  plotPayloads: (executionId: string | null) => FrozenPlotPayloads;
+  /** Every plot the selected document declares, with its captured frame or why it has none. */
+  plotStates: (executionId: string | null) => LivePlotStates;
   traceability: (executionId: string | null) => TraceabilitySnapshot | null;
   /** Notices about evidence interpretation in the combined report. */
   warnings?: string[];

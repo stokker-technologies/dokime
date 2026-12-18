@@ -56,10 +56,10 @@
     scope = next;
   }
   export function streams() {
-    return surface.view.streams;
+    return surface.streams;
   }
   export function sections() {
-    return surface.view.sections;
+    return surface.sections;
   }
 </script>
 

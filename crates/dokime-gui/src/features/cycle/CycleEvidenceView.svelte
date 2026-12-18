@@ -14,8 +14,8 @@
   import ErrorCard from "../../components/ErrorCard.svelte";
   import { pageContentClass } from "../../shell/page-layout";
   import { BUSY_NOTICE, type evidencePaneState } from "./document-query-model";
-  import type { DocumentSurface } from "./document-view-model";
-  import DocumentViewPresentation from "./DocumentViewPresentation.svelte";
+  import type { DocumentSurface } from "./document-surface.svelte";
+  import DocumentWorkspacePresentation from "../../components/document/DocumentWorkspacePresentation.svelte";
   import PromptHistory from "./PromptHistory.svelte";
   import RecordsSection from "./RecordsSection.svelte";
 
@@ -29,7 +29,7 @@
   };
 
   let { surface, pane, onRetry, documentView, lead, promptQueue }: Props = $props();
-  const cycleRecords = $derived(surface.view.records.filter((record) => !record.scope?.executionId));
+  const cycleRecords = $derived(surface.records.filter((record) => !record.scope?.executionId));
 </script>
 
 <div class="grid min-h-0">
@@ -57,9 +57,9 @@
         {#if documentView}
           {@render documentView()}
         {:else}
-          <DocumentViewPresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
+          <DocumentWorkspacePresentation cardFilter={isCycleEvidenceCard} {surface} {onRetry} />
         {/if}
-        <RecordsSection records={surface.view.records} total={surface.view.recordTotal} failure={surface.view.recordsFailure} />
+        <RecordsSection records={surface.records} total={surface.recordTotal} failure={surface.recordsFailure} />
       </div>
     {/if}
   </div>

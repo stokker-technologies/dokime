@@ -191,18 +191,18 @@
     {/if}
   {/snippet}
   {#snippet promptQueue()}
-    <PromptQueue prompts={pagePrompts} answered={answered.data ?? []} steps={surface.view.stepRecords} session={session()} />
+    <PromptQueue prompts={pagePrompts} answered={answered.data ?? []} steps={surface.stepRecords} session={session()} />
   {/snippet}
   {#snippet notesContent()}
     {#if startedId}
-      <OperatorNotesContent notes={surface.view.notes} {scope} session={session()} />
+      <OperatorNotesContent notes={surface.notes} {scope} session={session()} />
     {:else}
-      <OperatorNotes notes={surface.view.notes} />
+      <OperatorNotes notes={surface.notes} />
     {/if}
   {/snippet}
   {#snippet mediaContent()}
-    {#if surface.shared.mediaArtifacts.length}
-      <MediaGalleryView artifacts={surface.shared.mediaArtifacts} emptyMessage="" {transfers} />
+    {#if surface.mediaArtifacts.length}
+      <MediaGalleryView artifacts={surface.mediaArtifacts} emptyMessage="" {transfers} />
     {/if}
   {/snippet}
   {#snippet artifactsAction()}
@@ -211,6 +211,6 @@
     {/if}
   {/snippet}
   {#snippet artifactsContent()}
-    <NativeArtifactTree artifacts={surface.shared.artifacts} emptyMessage="" session={session()} />
+    <NativeArtifactTree artifacts={surface.artifacts} emptyMessage="" session={session()} />
   {/snippet}
 </ExecutionSectionsView>

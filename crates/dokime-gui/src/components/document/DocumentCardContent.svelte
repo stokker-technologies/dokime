@@ -1,71 +1,28 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
-  import type { EvidenceScope } from "@generated/host/model";
-  import type { ArtifactTreeInput } from "@/lib/artifact-tree";
-  import type { Wire } from "@/lib/rpc/canonical";
-  import type {
-    DocumentViewCard,
-    DocumentViewPlot,
-    HealthItem,
-    HubRecord,
-    OperatorNote,
-    PlotPayload,
-    StepExecutionRecord,
-    TelemetryStream,
-    TraceabilitySnapshot,
-  } from "@/lib/types";
-  import { emptyLivePlotState, type LivePlotStates } from "@/plots/live-frames";
+  import type { DocumentViewCard } from "@/lib/types";
+  import type { LivePlotStates } from "@/plots/live-frames";
   import type { PlotMeasurements } from "@/plots/plot-interaction";
   import type { ReportDefaults } from "@/plots/plot-settings";
-  import type { MediaGalleryArtifact } from "../media-gallery-model";
+  import type { DocumentSurface } from "../../features/cycle/document-surface.svelte";
   import type { PlotSettingsChange } from "./PlotGroupGrid.svelte";
 
-  type SharedProps = {
-    artifacts: ArtifactTreeInput[];
-    card: DocumentViewCard;
-    streams: TelemetryStream[];
-    criterionRecords: StepExecutionRecord[];
-    records: HubRecord[];
-    recordTotal?: number;
-    health: HealthItem[];
-    mediaArtifacts: MediaGalleryArtifact[];
-    notes: OperatorNote[];
-    plotParameterContext?: Record<string, unknown> | null;
+  /** How A Document's Plots Are Drawn; A Frozen One Draws Its Captured Frames And Saves No Settings. */
+  export type DocumentPlotProps = {
+    plotStates?: LivePlotStates;
     plotPalette?: readonly string[];
-    runDir?: string | null;
-    sectionTitle: string;
-    stepRecords: StepExecutionRecord[];
-    traceability: TraceabilitySnapshot | null | undefined;
-    onRetry?: (cardId: string) => void;
-  };
-
-  type LiveProps = SharedProps & {
-    noteScope?: Wire<EvidenceScope> | null;
-    livePlotStates: LivePlotStates;
-    onPlotSettingsChange?: PlotSettingsChange;
-    plotContextTelemetry: Record<string, TelemetryStream> | null;
-    plotResetKey: string;
+    plotResetKey?: string;
     measurements?: PlotMeasurements | null;
     reportDefaults?: ReportDefaults;
-    renderMode: "live";
+    onPlotSettingsChange?: PlotSettingsChange;
   };
 
-  type ReportProps = SharedProps & {
-    renderMode: "report";
-    reportPlots: Record<string, PlotPayload>;
-    reportTelemetry: Record<string, TelemetryStream> | null;
+  type Props = DocumentPlotProps & {
+    card: DocumentViewCard;
+    sectionTitle: string;
+    surface: DocumentSurface;
+    onRetry?: (cardId: string) => void;
   };
-
-  export type DocumentCardContentProps = LiveProps | ReportProps;
-
-  function reportPlotStates(plots: DocumentViewPlot[], payloads: Record<string, PlotPayload>): LivePlotStates {
-    return new Map(
-      plots.flatMap((plot) => {
-        const payload = payloads[plot.plot_id];
-        return payload ? [[plot.plot_id, { ...emptyLivePlotState(), payload, status: "live" as const }]] : [];
-      }),
-    );
-  }
 </script>
 
 <script lang="ts">
@@ -81,13 +38,23 @@
   import PlotGroupGrid from "./PlotGroupGrid.svelte";
   import RecordTimeline from "./RecordTimeline.svelte";
 
-  let props: DocumentCardContentProps = $props();
-  const card = $derived(props.card);
-  const report = $derived(props.renderMode === "report");
+  let {
+    card,
+    sectionTitle,
+    surface,
+    onRetry,
+    plotStates,
+    plotPalette,
+    plotResetKey = "All",
+    measurements,
+    reportDefaults,
+    onPlotSettingsChange,
+  }: Props = $props();
+  const live = $derived(surface.options.live);
 </script>
 
 {#if card.failure}
-  <ErrorCard failure={card.failure} onRetry={report || !props.onRetry ? undefined : () => props.onRetry?.(card.card_id)} />
+  <ErrorCard failure={card.failure} onRetry={onRetry ? () => onRetry(card.card_id) : undefined} />
 {:else if card.loading}
   <p role="status" class="text-sm text-muted-foreground">Loading…</p>
 {:else if card.kind === "overview"}
@@ -111,47 +78,38 @@
   <div class="plot-grid grid gap-3">
     <PlotGroupGrid
       documentPlots={card.plots}
-      records={props.records}
-      liveStates={props.renderMode === "report" ? reportPlotStates(card.plots, props.reportPlots) : props.livePlotStates}
-      parameters={props.plotParameterContext}
-      plotPalette={props.plotPalette}
-      resetKey={props.renderMode === "report" ? "All" : props.plotResetKey}
+      records={surface.records}
+      liveStates={plotStates}
+      parameters={surface.parameterContext}
+      {plotPalette}
+      resetKey={plotResetKey}
       showGroupHeaders={false}
-      telemetry={props.renderMode === "report" ? props.reportTelemetry : props.plotContextTelemetry}
-      title={props.sectionTitle}
-      viewportMode={report ? "fit" : "live"}
-      zoom={report}
-      measurements={props.renderMode === "live" ? props.measurements : undefined}
-      reportDefaults={props.renderMode === "live" ? props.reportDefaults : undefined}
-      onPlotSettingsChange={props.renderMode === "live" ? props.onPlotSettingsChange : undefined}
+      title={sectionTitle}
+      viewportMode={live ? "live" : "fit"}
+      zoom={!live}
+      {measurements}
+      {reportDefaults}
+      {onPlotSettingsChange}
     />
   </div>
 {:else if card.kind === "media"}
   <div class="grid gap-3">
-    <MediaGalleryView artifacts={props.mediaArtifacts} emptyMessage="No media recorded." runDir={props.runDir} />
+    <MediaGalleryView artifacts={surface.mediaArtifacts} emptyMessage="No media recorded." />
   </div>
 {:else if card.kind === "artifacts"}
-  <EmbeddedArtifactTree artifacts={props.artifacts} emptyMessage="No artifacts recorded." runDir={props.runDir} />
+  <EmbeddedArtifactTree artifacts={surface.artifacts} emptyMessage="No artifacts recorded." />
 {:else if card.kind === "traceability"}
-  <DocumentTraceability traceability={props.traceability} />
+  <DocumentTraceability traceability={surface.traceability} />
 {:else if card.kind === "telemetry_context"}
-  <DocumentStatus streams={props.streams} />
+  <DocumentStatus streams={surface.streams} />
 {:else if card.kind === "notes"}
-  <OperatorNotes notes={props.notes} />
+  <OperatorNotes notes={surface.notes} />
 {:else if card.kind === "steps"}
-  <ExecutionStepsCriteria
-    layout="document"
-    records={props.stepRecords}
-    emptyMessage={report ? "No step records for the selected case run." : "No step records for the selected execution yet."}
-  />
+  <ExecutionStepsCriteria layout="document" records={surface.stepRecords} emptyMessage="No steps recorded." />
 {:else if card.kind === "criteria"}
-  <ExecutionStepsCriteria
-    layout="document"
-    records={props.criterionRecords}
-    emptyMessage={report ? "No criteria records for the selected case run." : "No criteria records for the selected execution yet."}
-  />
+  <ExecutionStepsCriteria layout="document" records={surface.criterionRecords} emptyMessage="No criteria recorded." />
 {:else if card.kind === "health"}
-  <DocumentStatus health={props.health} />
+  <DocumentStatus health={surface.health} />
 {:else if card.kind === "records"}
-  <RecordTimeline records={props.records} total={props.recordTotal} />
+  <RecordTimeline records={surface.records} total={surface.recordTotal} />
 {/if}

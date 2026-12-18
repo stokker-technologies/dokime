@@ -2,7 +2,7 @@
 import { QueryClient } from "@tanstack/svelte-query";
 import { mount, unmount } from "svelte";
 import type { ConnectedSession } from "@/app/native-session/session";
-import type { DocumentSurfaceOptions } from "@/features/cycle/document-view-model";
+import type { DocumentSurfaceOptions } from "@/features/cycle/document-surface.svelte";
 import type { RecordTail } from "@/lib/api/native-evidence";
 import type { DocumentViewPlot, PlotPayload } from "@/lib/types";
 import { emptyLivePlotState, type LivePlotStates } from "@/plots/live-frames";

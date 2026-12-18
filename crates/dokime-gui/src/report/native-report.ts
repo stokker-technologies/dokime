@@ -32,8 +32,15 @@ import { timestampIso } from "@/lib/api/native-values";
 import { frozenRegistry } from "@/lib/host/schema-registry";
 import { mapSuite } from "@/lib/host/suites";
 import { cutKey, required, type Wire } from "@/lib/rpc/canonical";
-import type { ArtifactRecord, DocumentViewPayload, PlotPayload } from "@/lib/types";
-import { ReportCaptureSchema, type DocumentsGetResponse, type FileReference, type ReportCapture } from "@generated/host/model";
+import type { ArtifactRecord, DocumentViewPayload } from "@/lib/types";
+import { frozenPlotState, type LivePlotStates } from "@/plots/live-frames";
+import {
+  ReportCaptureSchema,
+  type DocumentsGetResponse,
+  type FileReference,
+  type PlotEnvelope,
+  type ReportCapture,
+} from "@generated/host/model";
 
 /* === Re-Exports === */
 
@@ -81,8 +88,12 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     capture.suites.map((reply) => mapSuite(required(reply.value, "Open Report Suite"))),
   );
   const documents = new Map<string | null, DocumentViewPayload>();
-  if (capture.document) documents.set(null, await reportDocument(capture.document));
-  const plots = new Map<string, Record<string, PlotPayload>>();
+  const plots = new Map<string | null, LivePlotStates>();
+  if (capture.document) {
+    const document = await reportDocument(capture.document);
+    documents.set(null, document);
+    plots.set(null, frozenPlots(document, []));
+  }
   const traceability = new Map(
     capture.executions.map((entry) => {
       const detail = required(entry.detail?.execution, "Open Report Execution");
@@ -122,16 +133,7 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     const id = required(detail.summary, "Open Report Execution Summary").executionId;
     const document = await reportDocument(required(entry.document, "Open Report Document"));
     documents.set(id, document);
-    const plotTypes = new Map(document.cards.flatMap((card) => card.plots.map((plot) => [plot.plot_id, plot.plot_type] as const)));
-    plots.set(
-      id,
-      Object.fromEntries(
-        required(entry.plots, "Open Report Plots").envelopes.map((envelope) => {
-          const mapped = mapNativePlotEnvelope(envelope, required(plotTypes.get(envelope.plotId), "Open Report Plot Binding"));
-          return [mapped.plot_id, mapped.payload];
-        }),
-      ),
-    );
+    plots.set(id, frozenPlots(document, required(entry.plots, "Open Report Plots").envelopes));
     const types = create(FileDescriptorSetSchema, {
       file: entry.schemas.flatMap((reply) => required(reply.types, "Open Report Schemas").file),
     });
@@ -165,7 +167,7 @@ async function reportSource(capture: ReportCapture, urls: Map<string, string>): 
     artifacts,
     document: (id) => documents.get(id) ?? null,
     executionArtifacts: (id) => (id === null ? [] : artifacts.filter((artifact) => artifact.scope?.executionId === id)),
-    plotPayloads: (id) => ({ plots: id === null ? {} : (plots.get(id) ?? {}) }),
+    plotStates: (id) => plots.get(id) ?? new Map(),
     traceability: (id) => (id === null ? cycleTraceability : (traceability.get(id) ?? null)),
     warnings: metadata.warnings,
   };
@@ -191,6 +193,17 @@ async function reportDocument(reply: DocumentsGetResponse): Promise<DocumentView
     () => true,
   );
   return mapNativeDocument(document);
+}
+
+/** Every declared plot: one the host could not capture says so instead of waiting for a frame. */
+function frozenPlots(document: DocumentViewPayload, envelopes: PlotEnvelope[]): LivePlotStates {
+  const declared = new Map(document.cards.flatMap((card) => card.plots).map((plot) => [plot.plot_id, plot.plot_type]));
+  const states = new Map([...declared.keys()].map((id) => [id, frozenPlotState(null)]));
+  for (const envelope of envelopes) {
+    const plotType = required(declared.get(envelope.plotId), "Open Report Plot Binding");
+    states.set(envelope.plotId, frozenPlotState(mapNativePlotEnvelope(envelope, plotType)));
+  }
+  return states;
 }
 
 function fileKey(file: Wire<FileReference>): string {

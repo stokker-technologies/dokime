@@ -6,7 +6,7 @@
   import RecordTimeline from "../../../src/components/document/RecordTimeline.svelte";
   import Button from "../../../src/components/ui/Button.svelte";
   import DialogContent from "../../../src/components/ui/DialogContent.svelte";
-  import type { DocumentSurfaceOptions } from "../../../src/features/cycle/document-view-model";
+  import type { DocumentSurfaceOptions } from "../../../src/features/cycle/document-surface.svelte";
   import ExecutionSectionsView from "../../../src/features/cycle/ExecutionSectionsView.svelte";
   import ExecutionStepsCriteria from "../../../src/features/cycle/ExecutionStepsCriteria.svelte";
   import { createLiveDocumentSurface } from "../../../src/features/cycle/live-document.svelte";
@@ -94,7 +94,7 @@
     ticks = enabled;
   }
   export function currentView() {
-    return surface.view;
+    return surface;
   }
 </script>
 
@@ -118,17 +118,17 @@
     {plotWindow}
   >
     {#snippet documentView()}
-      <PlotGroupGrid documentPlots={plots} liveStates={frames ?? initialFrames} records={surface.view.records} title="Measurements" />
+      <PlotGroupGrid documentPlots={plots} liveStates={frames ?? initialFrames} records={surface.records} title="Measurements" />
     {/snippet}
   </ExecutionSectionsView>
 {:else}
   <ExecutionStepsCriteria {steps} criteria={[]} />
-  <div style="height: 180px; overflow: auto;"><RecordTimeline records={surface.view.records} /></div>
+  <div style="height: 180px; overflow: auto"><RecordTimeline records={surface.records} /></div>
   <div class="grid grid-cols-2 gap-2">
     <PlotGroupGrid
       documentPlots={plots}
       liveStates={frames ?? initialFrames}
-      records={surface.view.records}
+      records={surface.records}
       title="Measurements"
       showGroupHeaders={false}
     />

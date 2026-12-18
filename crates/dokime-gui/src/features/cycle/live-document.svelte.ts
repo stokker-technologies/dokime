@@ -8,19 +8,8 @@ import type { ArtifactRecord } from "../../lib/types";
 import { fetchNativeRecordTail } from "../../lib/api/native-evidence";
 import { fetchNativeTraceability } from "../../lib/api/native-observation";
 import { failureOf } from "../../lib/notification-details";
-import { orderedDocumentSections } from "../../lib/document-layout";
 import type { Wire } from "../../lib/rpc/canonical";
-import { scopeVisibleIn } from "../../lib/scope";
-import {
-  type DocumentSurface,
-  type DocumentSurfaceOptions,
-  executionRecords,
-  scopedNotes,
-  surfaceArtifacts,
-  surfaceCards,
-  surfacePlots,
-} from "./document-view-model";
-import { mergeParameterContexts, plotContextTelemetrySnapshot, uniqueArtifacts } from "./model-document";
+import { createDocumentSurface, type DocumentSurface, type DocumentSurfaceOptions, surfaceCards } from "./document-surface.svelte";
 import { holdRecordTail, type RecordTailDelivery } from "./server-state";
 import { workflowQueryKeys } from "./workflow-query-keys";
 
@@ -60,22 +49,40 @@ export function createRecordsQuery(
   return query;
 }
 
-/**
- * The Live Evidence Surface. `options` Reads Through Getters And Every Field
- * Of The Result Is Its Own Derivation, So A Snapshot, Record Or Document Change
- * Reaches Only Its Readers And Query Options Follow Only Their Own Inputs.
- */
+/** The Surface Of A Connected Session: Each Evidence Kind Is One Query, Whose Options Follow Only Their Own Inputs. */
 export function createLiveDocumentSurface(
   session: () => ConnectedSession,
   options: DocumentSurfaceOptions,
   source?: RecordTailSource,
 ): DocumentSurface {
-  // A New Object With the Same Scope Keeps Its Queries.
-  const scopeKey = $derived(JSON.stringify(options.scope));
-  const scope = $derived(JSON.parse(scopeKey) as Wire<EvidenceScope>);
+  const surface: DocumentSurface = createDocumentSurface(options, {
+    get artifacts() {
+      return files.data ?? [];
+    },
+    get notes() {
+      return notes.data ?? [];
+    },
+    get health() {
+      return health.data ?? [];
+    },
+    get records() {
+      return records.data?.records ?? [];
+    },
+    // The Host Counts the Scope's Records; the Tail Holds Only Its Newest.
+    get recordTotal() {
+      return records.data?.total ?? 0;
+    },
+    // A Tail That Cannot Be Read Says So Instead of Reading as an Empty Run.
+    get recordsFailure() {
+      return recordsFailure;
+    },
+    get traceability() {
+      return traceability.data ?? null;
+    },
+  });
+  const scope = $derived(surface.scope);
   const executionId = $derived(scope.executionId ?? null);
-  const sections = $derived(orderedDocumentSections(options.document));
-  const cards = $derived(surfaceCards(sections));
+  const cards = $derived(surfaceCards(surface.sections));
   const shows = (...kinds: string[]) => cards.some((card) => kinds.includes(card.kind));
   const notesShown = $derived(shows("notes"));
   const healthShown = $derived(shows("health"));
@@ -157,129 +164,6 @@ export function createLiveDocumentSurface(
       for (const follow of follows) void follow.cancel().catch(() => undefined);
     };
   });
-  const artifacts = $derived(uniqueArtifacts(files.data ?? []));
-  const linked = $derived(surfaceArtifacts(artifacts, true));
-  const visibleNotes = $derived(scopedNotes(notes.data ?? [], scope, options.noteElapsedStart));
-  const visibleHealth = $derived((health.data ?? []).filter((item) => scopeVisibleIn(item.scope, scope)));
-  const visibleRecords = $derived((records.data?.records ?? []).filter((record) => scopeVisibleIn(record.scope, scope)));
-  // A Tail That Cannot Be Read Says So Instead of Reading as an Empty Run.
   const recordsFailure = $derived(records.error ? failureOf(records.error, "Records Unavailable") : null);
-  // The Host Counts the Scope's Records; the Tail Holds Only Its Newest.
-  const recordTotal = $derived(records.data?.total ?? 0);
-  const stepRecords = $derived(executionRecords(options.execution, "step"));
-  const criterionRecords = $derived(executionRecords(options.execution, "criterion"));
-  const streams = $derived(options.snapshot ? Object.values(options.snapshot.telemetry) : []);
-  // Each Scope's Parameters Keep Their Identity While Other Execution Fields Change.
-  const caseParameters = $derived(options.parameters.case);
-  const executionParameters = $derived(options.parameters.execution);
-  const parameterContext = $derived(mergeParameterContexts(caseParameters, executionParameters));
-  const plots = $derived(surfacePlots(cards));
-  // A Snapshot That Leaves The Plotted Streams Unchanged Keeps Their Telemetry.
-  let heldTelemetry: ReturnType<typeof plotContextTelemetrySnapshot> = null;
-  const plotContextTelemetry = $derived.by(() => {
-    const next = plotContextTelemetrySnapshot(options.snapshot, plots);
-    const held = heldTelemetry;
-    const same =
-      next === held ||
-      (next !== null &&
-        held !== null &&
-        Object.keys(next).length === Object.keys(held).length &&
-        Object.entries(next).every(([stream, telemetry]) => held[stream] === telemetry));
-    heldTelemetry = same ? held : next;
-    return heldTelemetry;
-  });
-  const trace = $derived(traceability.data ?? null);
-
-  return {
-    options,
-    view: {
-      get artifacts() {
-        return artifacts;
-      },
-      get criterionRecords() {
-        return criterionRecords;
-      },
-      get health() {
-        return visibleHealth;
-      },
-      get records() {
-        return visibleRecords;
-      },
-      get recordTotal() {
-        return recordTotal;
-      },
-      get recordsFailure() {
-        return recordsFailure;
-      },
-      reportPayloads: null,
-      get stepRecords() {
-        return stepRecords;
-      },
-      get streams() {
-        return streams;
-      },
-      get traceability() {
-        return trace;
-      },
-      get notes() {
-        return visibleNotes;
-      },
-      get parameterContext() {
-        return parameterContext;
-      },
-      get plotContextTelemetry() {
-        return plotContextTelemetry;
-      },
-      get sections() {
-        return sections;
-      },
-    },
-    shared: {
-      get artifacts() {
-        return linked.artifacts;
-      },
-      get mediaArtifacts() {
-        return linked.mediaArtifacts;
-      },
-      get streams() {
-        return streams;
-      },
-      get criterionRecords() {
-        return criterionRecords;
-      },
-      get document() {
-        return options.document;
-      },
-      get notes() {
-        return visibleNotes;
-      },
-      get plotParameterContext() {
-        return parameterContext;
-      },
-      get records() {
-        return visibleRecords;
-      },
-      get recordTotal() {
-        return recordTotal;
-      },
-      get recordsFailure() {
-        return recordsFailure;
-      },
-      get health() {
-        return visibleHealth;
-      },
-      get sections() {
-        return sections;
-      },
-      get stepRecords() {
-        return stepRecords;
-      },
-      get traceability() {
-        return trace;
-      },
-      get traceabilityExportName() {
-        return options.traceabilityExportName;
-      },
-    },
-  };
+  return surface;
 }

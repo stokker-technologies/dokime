@@ -197,6 +197,75 @@ async function nativeReport() {
   });
 }
 
+/** A Report Whose Document Declares One Plot, Before Its Frames Are Added. */
+async function plotReport(plotType: PlotKind) {
+  const capture = await nativeReport();
+  const execution = capture.executions[0];
+  const header = execution.document?.frames[0];
+  assert.ok(header);
+  const metadata = { identifier: "captured-plot", label: "Captured Plot" };
+  const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
+  execution.document = create(DocumentsGetResponseSchema, {
+    frames: [
+      header,
+      {
+        frame: {
+          kind: {
+            case: "card",
+            value: { metadata, body: { kind: { case: "owner", value: { kind: DocumentCardKind.PLOT, plotId: metadata.identifier } } } },
+          },
+        },
+      },
+      {
+        frame: {
+          kind: {
+            case: "binding",
+            value: { sourceId: metadata.identifier, metadata, result: { kind: { case: "pending", value: true } } },
+          },
+        },
+      },
+      {
+        frame: { kind: { case: "layoutNode", value: { node: { kind: { case: "placement", value: { cardId: metadata.identifier } } } } } },
+      },
+      { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 5n } } } },
+      { frame: { kind: { case: "evidenceCut", value: { cut: { store: "store", epoch: "execution", position: 7n } } } } },
+      {
+        frame: {
+          kind: {
+            case: "binding",
+            value: {
+              sourceId: metadata.identifier,
+              metadata,
+              result: {
+                kind: {
+                  case: "plot",
+                  value: {
+                    metadata,
+                    request: {
+                      plotId: metadata.identifier,
+                      plotType,
+                      stream: "samples",
+                      ...(plotType === PlotKind.HEAT_STRIP
+                        ? {
+                            cellExpression: { kind: { case: "stream", value: { identifier: "samples", field: "cell" } } },
+                            facetExpression: { kind: { case: "stream", value: { identifier: "samples", field: "facet" } } },
+                          }
+                        : {}),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      { frame: { kind: { case: "cardComplete", value: metadata.identifier } } },
+      { frame: { kind: { case: "completion", value: { ...counts, frameCount: 9n } } } },
+    ],
+  });
+  return capture;
+}
+
 /* === Entry Point === */
 
 test("Embedded Protobuf Uses the Live Document and Value Decoders", async () => {
@@ -264,70 +333,9 @@ test("Execution Reports Keep and Search Records Without a Case Tag", async () =>
 
 test("Captured Plot Bindings Preserve Categories and Sample Instants", async () => {
   for (const plotType of [PlotKind.BAR, PlotKind.PIE, PlotKind.TRAJECTORY, PlotKind.HEAT_STRIP, PlotKind.XY]) {
-    const capture = await nativeReport();
+    const capture = await plotReport(plotType);
     const execution = capture.executions[0];
-    const header = execution.document?.frames[0];
-    assert.ok(header);
     const metadata = { identifier: "captured-plot", label: "Captured Plot" };
-    const counts = { cardCount: 1n, layoutNodeCount: 1n, bindingCount: 1n };
-    execution.document = create(DocumentsGetResponseSchema, {
-      frames: [
-        header,
-        {
-          frame: {
-            kind: {
-              case: "card",
-              value: { metadata, body: { kind: { case: "owner", value: { kind: DocumentCardKind.PLOT, plotId: metadata.identifier } } } },
-            },
-          },
-        },
-        {
-          frame: {
-            kind: {
-              case: "binding",
-              value: { sourceId: metadata.identifier, metadata, result: { kind: { case: "pending", value: true } } },
-            },
-          },
-        },
-        {
-          frame: { kind: { case: "layoutNode", value: { node: { kind: { case: "placement", value: { cardId: metadata.identifier } } } } } },
-        },
-        { frame: { kind: { case: "structureComplete", value: { ...counts, frameCount: 5n } } } },
-        { frame: { kind: { case: "evidenceCut", value: { cut: { store: "store", epoch: "execution", position: 7n } } } } },
-        {
-          frame: {
-            kind: {
-              case: "binding",
-              value: {
-                sourceId: metadata.identifier,
-                metadata,
-                result: {
-                  kind: {
-                    case: "plot",
-                    value: {
-                      metadata,
-                      request: {
-                        plotId: metadata.identifier,
-                        plotType,
-                        stream: "samples",
-                        ...(plotType === PlotKind.HEAT_STRIP
-                          ? {
-                              cellExpression: { kind: { case: "stream", value: { identifier: "samples", field: "cell" } } },
-                              facetExpression: { kind: { case: "stream", value: { identifier: "samples", field: "facet" } } },
-                            }
-                          : {}),
-                      },
-                    },
-                  },
-                },
-              },
-            },
-          },
-        },
-        { frame: { kind: { case: "cardComplete", value: metadata.identifier } } },
-        { frame: { kind: { case: "completion", value: { ...counts, frameCount: 9n } } } },
-      ],
-    });
     const xy = plotType === PlotKind.XY;
     const coordinates = xy || plotType === PlotKind.TRAJECTORY;
     const timed = coordinates || plotType === PlotKind.HEAT_STRIP;
@@ -380,7 +388,8 @@ test("Captured Plot Bindings Preserve Categories and Sample Instants", async () 
       assert.equal(declaration?.cell_expression?.kind.case, "stream");
       assert.equal(declaration?.facet_expression?.kind.case, "stream");
     }
-    const payload = source.plotPayloads("execution").plots[metadata.identifier];
+    const payload = source.plotStates("execution").get(metadata.identifier)?.payload;
+    assert.ok(payload);
     if (xy) {
       assert.deepEqual(payload.cartesian?.series[0], { x: [2, 2], y: [3, 9], instants: ["1970-01-01T00:00:01Z", "1970-01-01T00:00:02Z"] });
     } else {
@@ -401,10 +410,20 @@ test("Captured Plot Bindings Preserve Categories and Sample Instants", async () 
       assert.equal(host.querySelector("[data-playback-instant]")?.getAttribute("data-playback-instant"), "1970-01-01T00:00:01Z");
       if (!xy) {
         assert.ok(host.querySelector<HTMLElement>("[data-cell]")?.title.includes(" · 3 · "));
-        assert.equal(source.plotPayloads("execution").plots[metadata.identifier].series[0].points[1].y, 9);
+        assert.equal(payload.series[0].points[1].y, 9);
       }
     }
   }
+});
+
+test("A Plot Whose Data Was Not Captured Says So Instead of Waiting", async () => {
+  const capture = await plotReport(PlotKind.BAR);
+  capture.executions[0].plots = create(ReportCaptureSchema, { executions: [{ plots: {} }] }).executions[0].plots;
+  const { source } = await materializeReport(capture);
+  const { container, unmount } = render(ReportCycleWorkspace, { source, selection: { executionId: "execution" } });
+  onTestFinished(unmount);
+  assert.match(container.textContent ?? "", /Plot Unavailable.*not saved with the report/s);
+  assert.doesNotMatch(container.textContent ?? "", /Waiting/);
 });
 
 test("Incomplete Embedded Documents Are Refused by the Live Assembler", async () => {

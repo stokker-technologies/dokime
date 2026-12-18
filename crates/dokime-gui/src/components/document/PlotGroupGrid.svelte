@@ -1,6 +1,6 @@
 <!-- Dokime — SPDX-License-Identifier: Apache-2.0 -->
 <script module lang="ts">
-  import type { DocumentViewPlot, HubRecord, JsonObject, TelemetryStream } from "../../lib/types";
+  import type { DocumentViewPlot, HubRecord, JsonObject } from "../../lib/types";
   import type { PlotMeasurements } from "../../plots/plot-interaction";
   import type { PlotSettingsPatch, ReportDefaults } from "../../plots/plot-settings";
   import type { LivePlotStates } from "../../plots/live-frames";
@@ -14,7 +14,6 @@
     onPlotSettingsChange?: PlotSettingsChange;
     parameters?: JsonObject | null;
     records?: readonly HubRecord[];
-    telemetry?: Record<string, TelemetryStream> | null;
     resetKey?: string;
     showGroupHeaders?: boolean;
     title: string;
@@ -42,7 +41,6 @@
     onPlotSettingsChange,
     parameters,
     records = emptyRecords,
-    telemetry,
     resetKey,
     showGroupHeaders = true,
     title,
@@ -95,7 +93,6 @@
       {resetKey}
       {titleRepeated}
       liveState={liveStates?.get(descriptor.plot_id) ?? emptyState}
-      {telemetry}
       {viewportMode}
       {reportDefaults}
     />
