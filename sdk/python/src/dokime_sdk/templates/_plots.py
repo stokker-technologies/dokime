@@ -31,13 +31,11 @@ from .._generated.proto.model.v1.plots_pb2 import AxisScale as AxisScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import BarArrangement as BarArrangementMessage
 from .._generated.proto.model.v1.plots_pb2 import ColorScale as ColorScaleMessage
 from .._generated.proto.model.v1.plots_pb2 import ContourRender as ContourRenderMessage
-from .._generated.proto.model.v1.plots_pb2 import (
-    GridAxisEntry,
-    GridHighlight,
-    PlotKind,
-    ReferenceBand,
-    ReferenceLine,
-)
+from .._generated.proto.model.v1.plots_pb2 import GridAxisEntry as GridAxisEntryMessage
+from .._generated.proto.model.v1.plots_pb2 import GridHighlight as GridHighlightMessage
+from .._generated.proto.model.v1.plots_pb2 import PlotKind
+from .._generated.proto.model.v1.plots_pb2 import ReferenceBand as ReferenceBandMessage
+from .._generated.proto.model.v1.plots_pb2 import ReferenceLine as ReferenceLineMessage
 from .._generated.proto.model.v1.plots_pb2 import GridChart as GridChartMessage
 from .._generated.proto.model.v1.plots_pb2 import Plot as PlotMessage
 from .._generated.proto.model.v1.plots_pb2 import PlotStyle as PlotStyleMessage
@@ -279,6 +277,46 @@ class Filter:
         )
 
 
+class GridAxisEntry:
+    """One Row or Column of a Grid Chart: Its Key, Label, Order and Optional Group."""
+
+    def __init__(self, key: str, label: str = "", *, order: int = 0, group: str | None = None) -> None:
+        self.message = GridAxisEntryMessage(key=key, label=label, order=order, group=group)
+
+
+class GridHighlight:
+    """Marks the Grid Cell Where Row and Column Meet."""
+
+    def __init__(self, *, row: Expression, column: Expression, label: str = "") -> None:
+        self.message = GridHighlightMessage(row=_expression(row), column=_expression(column), label=label)
+
+
+class ReferenceLine:
+    """A Horizontal Line at a Constant or an Expression's Value."""
+
+    def __init__(self, value: "Expression | float", *, label: str = "", color: str = "") -> None:
+        self.message = ReferenceLineMessage(value=_value(value), label=label, color=color)
+
+
+class ReferenceBand:
+    """A Shaded Range Between Min and Max, or Around a Center Within a Tolerance."""
+
+    def __init__(
+        self,
+        *,
+        min: "Expression | float | None" = None,
+        max: "Expression | float | None" = None,
+        center: "Expression | float | None" = None,
+        tolerance: "Expression | float | None" = None,
+        label: str = "",
+        color: str = "",
+    ) -> None:
+        self.message = ReferenceBandMessage(label=label, color=color)
+        for name, value in (("min", min), ("max", max), ("center", center), ("tolerance", tolerance)):
+            if value is not None:
+                getattr(self.message, name).CopyFrom(_value(value))
+
+
 class Grid:
     """A Grid Chart's Row, Column and Frame Bindings With Their Entries and Highlights."""
 
@@ -297,9 +335,9 @@ class Grid:
             row=_expression(row),
             column=_expression(column),
             frame=_expression(frame),
-            rows=rows,
-            columns=columns,
-            highlights=highlights,
+            rows=[_value_of(entry, GridAxisEntry).message for entry in rows],
+            columns=[_value_of(entry, GridAxisEntry).message for entry in columns],
+            highlights=[_value_of(highlight, GridHighlight).message for highlight in highlights],
             summary_label=summary_label,
         )
 
@@ -386,14 +424,8 @@ class Plot:
             if not isinstance(grid, Grid):
                 raise TypeError("Plot grid requires a Grid value")
             message.grid.CopyFrom(grid.message)
-        for line in reference_lines:
-            if not isinstance(line, ReferenceLine):
-                raise TypeError("Expected a ReferenceLine message")
-            message.reference_lines.add().CopyFrom(line)
-        for band in reference_bands:
-            if not isinstance(band, ReferenceBand):
-                raise TypeError("Expected a ReferenceBand message")
-            message.reference_bands.add().CopyFrom(band)
+        message.reference_lines.extend(_value_of(line, ReferenceLine).message for line in reference_lines)
+        message.reference_bands.extend(_value_of(band, ReferenceBand).message for band in reference_bands)
         message.marker_records.extend(markers)
         if label is None:
             first = message.traces[0] if message.traces else None
@@ -468,6 +500,22 @@ def _expression(value: Expression) -> DataExpression:
     if not isinstance(value, Expression):
         raise TypeError("plot bindings require a field expression, not text")
     return value.message
+
+
+def _value(value: "Expression | float") -> DataExpression:
+    if isinstance(value, Expression):
+        return value.message
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        constant = DataExpression()
+        constant.literal.number = float(value)
+        return constant
+    raise TypeError("expected an expression or a number")
+
+
+def _value_of[T](value: object, expected: type[T]) -> T:
+    if not isinstance(value, expected):
+        raise TypeError(f"expected {expected.__name__}")
+    return value
 
 
 def _enum(value: IntEnum, expected: type[IntEnum]) -> int:
