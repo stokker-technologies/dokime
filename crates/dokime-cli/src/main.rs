@@ -104,7 +104,7 @@ async fn run(cli: cli::Cli, command: commands::Command) -> ExitCode {
     match Box::pin(commands::run(command, cli.endpoint.or(settings.endpoint.clone()), settings)).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{action}: {error}");
+            eprintln!("{action}: {}", harmos_runtime::failure::Report(&error));
             let code = error.exit_code();
             ExitCode::from(code)
         }
