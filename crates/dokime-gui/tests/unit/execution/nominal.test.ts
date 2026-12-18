@@ -22,6 +22,7 @@ import { onTestFinished, test, vi } from "vitest";
 import Metric from "@/components/Metric.svelte";
 import OperatorNotes from "@/components/document/OperatorNotes.svelte";
 import ArtifactTreeView from "@/components/ArtifactTreeView.svelte";
+import EmbeddedArtifactTree from "@/components/EmbeddedArtifactTree.svelte";
 import MediaGalleryView from "@/components/MediaGalleryView.svelte";
 import { artifactContentKey, mediaBlobType } from "@/components/media-gallery-model";
 import PromptPanel from "@/components/PromptPanel.svelte";
@@ -677,6 +678,27 @@ test("Artifact Tree Lists Media and Previews It on Click", async () => {
   }
   await fireEvent.click(getByText("clip.webm"));
   assert.equal(onPreview.mock.calls[0]?.[0].artifact_id, "clip.webm");
+});
+
+test("Saved Report Artifacts Open a Preview Instead of Their data: Link", async () => {
+  const log = {
+    artifact_id: "log",
+    label: "saved-report.log",
+    path: "saved-report.log",
+    href: `data:text/plain;base64,${btoa("ready\n")}`,
+  };
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const image = { artifact_id: "image", label: "saved-capture.png", path: "saved-capture.png", href: png, downloadHref: png };
+  const { getByText, findByText, getAllByRole, unmount } = render(EmbeddedArtifactTree, { artifacts: [log, image], emptyMessage: "" });
+  onTestFinished(unmount);
+  assert.equal(document.querySelector('a[href^="data:"]'), null);
+  await fireEvent.click(getByText("saved-report.log"));
+  await findByText("ready");
+  await fireEvent.click(getByText("saved-capture.png"));
+  await tick();
+  const viewer = getAllByRole("dialog").find((dialog) => dialog.querySelector("img"));
+  assert.equal(viewer?.querySelector("img")?.getAttribute("src"), png);
+  assert.equal(viewer?.querySelector('a[target="_blank"]'), null);
 });
 
 test("Native Media Loads Only the Current Preview", async () => {

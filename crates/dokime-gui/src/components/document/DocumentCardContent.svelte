@@ -72,7 +72,7 @@
 
 <script lang="ts">
   import ExecutionStepsCriteria from "../../features/cycle/ExecutionStepsCriteria.svelte";
-  import ArtifactTreeView from "../ArtifactTreeView.svelte";
+  import EmbeddedArtifactTree from "../EmbeddedArtifactTree.svelte";
   import ErrorCard from "../ErrorCard.svelte";
   import MediaGalleryView from "../MediaGalleryView.svelte";
   import DocumentMetricFlow from "./overview/DocumentMetricFlow.svelte";
@@ -139,7 +139,7 @@
     <MediaGalleryView artifacts={props.mediaArtifacts} emptyMessage="No media recorded." runDir={props.runDir} />
   </div>
 {:else if card.kind === "artifacts"}
-  <ArtifactTreeView artifacts={props.artifacts} emptyMessage="No artifacts recorded." runDir={props.runDir} />
+  <EmbeddedArtifactTree artifacts={props.artifacts} emptyMessage="No artifacts recorded." runDir={props.runDir} />
 {:else if card.kind === "traceability"}
   <DocumentTraceability traceability={props.traceability} />
 {:else if card.kind === "telemetry_context"}

@@ -18,7 +18,7 @@
 <script lang="ts">
   import { Tabs } from "bits-ui";
   import type { Snippet } from "svelte";
-  import ArtifactTreeView from "../../components/ArtifactTreeView.svelte";
+  import EmbeddedArtifactTree from "../../components/EmbeddedArtifactTree.svelte";
   import DocumentTraceability from "../../components/document/DocumentTraceability.svelte";
   import ErrorCard from "../../components/ErrorCard.svelte";
   import MediaGalleryView from "../../components/MediaGalleryView.svelte";
@@ -202,7 +202,7 @@
                 {:else if artifactsContent}
                   {@render artifactsContent()}
                 {:else}
-                  <ArtifactTreeView artifacts={shared.artifacts} emptyMessage="" />
+                  <EmbeddedArtifactTree artifacts={shared.artifacts} emptyMessage="" />
                 {/if}
               </Tabs.Content>
               <Tabs.Content value="media" class="grid min-w-0 gap-3 outline-none">

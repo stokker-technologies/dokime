@@ -139,7 +139,8 @@
             <Download size={13} />
           </Button>
         {:else}
-          {#if artifact.href}
+          <!-- An Embedded File Opens Through Inspect; a data: Link Has No Page of Its Own. -->
+          {#if artifact.href && !artifact.href.startsWith("data:")}
             <a
               class={ghostLink}
               data-slot="button"
@@ -157,6 +158,7 @@
               data-size="icon-xs"
               data-variant="ghost"
               aria-label={`Download ${title}`}
+              download={title}
               href={artifact.downloadHref}
               ><Download size={13} /></a
             >
