@@ -314,6 +314,7 @@ fn labelled_source(expression: &DataExpression) -> Option<&FieldReference> {
         data_expression::Kind::Stream(reference) | data_expression::Kind::Record(reference) => Some(reference),
         data_expression::Kind::Aggregate(aggregate) => labelled_source(aggregate.input.as_deref()?),
         data_expression::Kind::Transform(transform) => labelled_source(transform.input.as_deref()?),
+        data_expression::Kind::Arithmetic(_) => expression.operands().find_map(labelled_source),
         _ => None,
     }
 }
@@ -329,6 +330,7 @@ pub(crate) fn reference(expression: &DataExpression) -> Option<(&FieldReference,
             }
             reference(transform.input.as_deref()?)
         }
+        data_expression::Kind::Arithmetic(_) => expression.per_row_operands().find_map(reference),
         _ => None,
     }
 }

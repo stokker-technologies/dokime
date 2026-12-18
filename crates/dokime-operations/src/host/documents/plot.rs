@@ -214,6 +214,7 @@ fn source(expression: &DataExpression) -> Option<(&FieldReference, bool)> {
         data_expression::Kind::Record(reference) => Some((reference, true)),
         data_expression::Kind::Aggregate(aggregate) => source(aggregate.input.as_deref()?),
         data_expression::Kind::Transform(transform) => source(transform.input.as_deref()?),
+        data_expression::Kind::Arithmetic(_) => expression.per_row_operands().find_map(source),
         _ => None,
     }
 }

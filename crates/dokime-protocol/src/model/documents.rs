@@ -195,6 +195,7 @@ fn row_local(expression: &DataExpression) -> bool {
                 || transform.input.as_deref().is_some_and(row_local)
         }
         Some(data_expression::Kind::Aggregate(aggregate)) => aggregate.input.as_deref().is_some_and(row_local),
+        Some(data_expression::Kind::Arithmetic(_)) => expression.operands().any(row_local),
         _ => false,
     }
 }

@@ -25,7 +25,7 @@ var surface = new Contour
   Label = "Temperature Map",
   Id = "temperature.map",
   X = Expressions.Field("scan", "position_x"),
-  Y = [new Dokime.Documents.Trace(Expressions.Field("scan", "position_y")) { Z = input.Scale(2).Offset(-1) }],
+  Y = [new Dokime.Documents.Trace(Expressions.Field("scan", "position_y")) { Z = input * 2 - 1 }],
   Reduction = Reduction.Mean,
   Render = ContourRender.Bands,
   ReferenceBands = [band],
@@ -38,7 +38,9 @@ if (decoded.Metadata.Identifier != "scan" || decoded.Sections[0].Metadata.Identi
     decoded.Sections[0].Cards[0].Plot.Metadata.Identifier != "temperature.map" ||
     decoded.Sections[0].Cards[0].Plot.Traces.Count != 1 ||
     decoded.Sections[0].Cards[0].Plot.Traces[0].Y.Stream.Field != "position_y" ||
-    decoded.Sections[0].Cards[0].Plot.Traces[0].Z.Transform.Input.Transform.Input.Stream.Field != "temperature" ||
+    decoded.Sections[0].Cards[0].Plot.Traces[0].Z.Arithmetic.Left.Arithmetic.Left.Stream.Field != "temperature" ||
+    decoded.Sections[0].Cards[0].Plot.Traces[0].Z.Arithmetic.Operator != ArithmeticOperator.Subtract ||
+    (input - input.Median()).Arithmetic.Right.Aggregate.Kind != Aggregate.Median ||
     decoded.Sections[0].Cards[0].Plot.Render != ContourRender.Bands ||
     decoded.Sections[0].Cards[0].Plot.ReferenceBands[0].Tolerance.Parameter != "tolerance")
   throw new InvalidOperationException("canonical contour operands were not copied");

@@ -31,7 +31,7 @@ Riccardo's blanket rule for every SDK and public API: composition, never nesting
 - Offer exactly one way to write each thing; never add a chained form beside the
   composed one.
 - Methods that derive a new value from an existing one, such as expression
-  transforms (`.mean()`, `.scale(2)`, `.at("status")`), are fine. Methods that fill
+  transforms and arithmetic (`.mean()`, `.at("status")`, `voltage - voltage.median()`), are fine. Methods that fill
   in a value under construction are not.
 
 ```python
