@@ -343,147 +343,376 @@ class Grid:
 
 
 class Plot:
-    """A Plot of One Kind: It Owns X, Axes, Scales and Window; y Lists the Plotted Values, Each an Expression or a Trace."""
+    """A Plot of One Kind: It Owns Its Axes, Scales and Window; y Lists the Plotted Values, Each an Expression or a Trace."""
 
     KIND: ClassVar[str] = "UNSPECIFIED"
-    REDUCTION: ClassVar[Reduction | None] = None
 
     def __init__(
         self,
         label: str | None = None,
         *,
-        x: Expression | None = None,
         y: "Expression | Trace | Iterable[Expression | Trace]" = (),
         id: str | None = None,
         unit: str = "",
         columns: int | None = None,
         rows: int | None = None,
-        series_by: Expression | None = None,
-        cells: Expression | None = None,
-        facet: Expression | None = None,
         filters: Iterable[Filter] = (),
-        style: PlotStyle | None = None,
-        x_scale: AxisScale | None = None,
-        y_scale: AxisScale | None = None,
-        reduction: Reduction | None = None,
-        render: ContourRender | None = None,
-        arrangement: BarArrangement | None = None,
-        interval: XyInterval | None = None,
-        pareto: bool = False,
-        hole: float | None = None,
-        sample_rate_hz: float | None = None,
-        input_samples: int | None = None,
-        bins: int | None = None,
-        display_points: int | None = None,
-        grid: Grid | None = None,
-        reference_lines: Iterable[ReferenceLine] = (),
-        reference_bands: Iterable[ReferenceBand] = (),
-        markers: Iterable[str] = (),
     ) -> None:
-        from ._documents import expression_label, metadata
-
         if type(self) is Plot:
             raise TypeError("Choose a Plot Kind, Such as TimeSeries or Xy")
-        if type(pareto) is not bool:
-            raise TypeError("pareto requires a Boolean")
-        message = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{self.KIND}")), unit=unit, pareto=pareto)
+        message = PlotMessage(kind=cast(PlotKind, PlotKind.Value(f"PLOT_KIND_{self.KIND}")), unit=unit)
         for trace in [y] if isinstance(y, (Expression, Trace)) else y:
             if isinstance(trace, Expression):
                 trace = Trace(trace)
             if not isinstance(trace, Trace):
                 raise TypeError("Plot y requires expressions or Trace values")
             message.traces.add().CopyFrom(trace.message)
-        for name, value in (("x", x), ("series_by", series_by), ("cell", cells), ("facet", facet)):
-            if value is not None:
-                getattr(message, name).CopyFrom(_expression(value))
-        for item in filters:
-            if not isinstance(item, Filter):
-                raise TypeError("Plot filters require Filter values")
-            message.filters.add().CopyFrom(item.message)
-        for name, choice, kind in (
-            ("style", style, PlotStyle),
-            ("x_scale", x_scale, AxisScale),
-            ("y_scale", y_scale, AxisScale),
-            ("reduction", self.REDUCTION if reduction is None else reduction, Reduction),
-            ("render", render, ContourRender),
-            ("arrangement", arrangement, BarArrangement),
-            ("interval", interval, XyInterval),
-        ):
-            if choice is not None:
-                setattr(message, name, _enum(choice, kind))
-        for name, number in (
-            ("hole", hole),
-            ("sample_rate_hz", sample_rate_hz),
-            ("input_samples", input_samples),
-            ("histogram_bins", bins),
-            ("display_points", display_points),
-        ):
-            if number is not None:
-                setattr(message, name, number)
-        if grid is not None:
-            if not isinstance(grid, Grid):
-                raise TypeError("Plot grid requires a Grid value")
-            message.grid.CopyFrom(grid.message)
-        message.reference_lines.extend(_value_of(line, ReferenceLine).message for line in reference_lines)
-        message.reference_bands.extend(_value_of(band, ReferenceBand).message for band in reference_bands)
-        message.marker_records.extend(markers)
+        message.filters.extend(_value_of(item, Filter).message for item in filters)
+        self.message = message
+        self.columns = columns
+        self.rows = rows
+        self._label = label
+        self._id = id
+
+    def _options(self, **options: object) -> None:
+        """Writes This Kind's Options, Then Names the Plot."""
+        from ._documents import expression_label, metadata
+
+        message = self.message
+        for name, value in options.items():
+            if value is None or value == ():
+                continue
+            if name in _EXPRESSIONS:
+                getattr(message, _EXPRESSIONS[name]).CopyFrom(_expression(cast(Expression, value)))
+            elif name in _CHOICES:
+                setattr(message, name, _enum(cast(IntEnum, value), _CHOICES[name]))
+            elif name == "pareto":
+                if type(value) is not bool:
+                    raise TypeError("pareto requires a Boolean")
+                message.pareto = value
+            elif name == "grid":
+                message.grid.CopyFrom(_value_of(value, Grid).message)
+            elif name == "reference_lines":
+                message.reference_lines.extend(_value_of(line, ReferenceLine).message for line in cast(Iterable[object], value))
+            elif name == "reference_bands":
+                message.reference_bands.extend(_value_of(band, ReferenceBand).message for band in cast(Iterable[object], value))
+            elif name == "markers":
+                message.marker_records.extend(cast(Iterable[str], value))
+            else:
+                setattr(message, _NUMBERS[name], value)
+        label = self._label
         if label is None:
             first = message.traces[0] if message.traces else None
             expression = (first.z if first.HasField("z") else first.y) if first is not None else message.x
             label = expression_label(expression)
         message.metadata.CopyFrom(metadata(label))
-        if id is not None:
-            message.metadata.identifier = id
-        self.message = message
-        self.columns = columns
-        self.rows = rows
+        if self._id is not None:
+            message.metadata.identifier = self._id
 
 
 class TimeSeries(Plot):
+    """A Time Series of Each Trace; Markers Name Record Kinds Drawn Along Time."""
+
     KIND = "TIME_SERIES"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        series_by: Expression | None = None,
+        style: PlotStyle | None = None,
+        y_scale: AxisScale | None = None,
+        display_points: int | None = None,
+        reference_lines: Iterable[ReferenceLine] = (),
+        reference_bands: Iterable[ReferenceBand] = (),
+        markers: Iterable[str] = (),
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(
+            series_by=series_by,
+            style=style,
+            y_scale=y_scale,
+            display_points=display_points,
+            reference_lines=reference_lines,
+            reference_bands=reference_bands,
+            markers=markers,
+        )
 
 
 class FrequencySeries(Plot):
+    """The Spectrum of Each Trace."""
+
     KIND = "FREQUENCY_SERIES"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        style: PlotStyle | None = None,
+        x_scale: AxisScale | None = None,
+        y_scale: AxisScale | None = None,
+        sample_rate_hz: float | None = None,
+        input_samples: int | None = None,
+        reference_lines: Iterable[ReferenceLine] = (),
+        reference_bands: Iterable[ReferenceBand] = (),
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(
+            style=style,
+            x_scale=x_scale,
+            y_scale=y_scale,
+            sample_rate_hz=sample_rate_hz,
+            input_samples=input_samples,
+            reference_lines=reference_lines,
+            reference_bands=reference_bands,
+        )
 
 
 class Xy(Plot):
+    """Each Trace Against x."""
+
     KIND = "XY"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        x: Expression | None = None,
+        series_by: Expression | None = None,
+        style: PlotStyle | None = None,
+        x_scale: AxisScale | None = None,
+        y_scale: AxisScale | None = None,
+        interval: XyInterval | None = None,
+        display_points: int | None = None,
+        reference_lines: Iterable[ReferenceLine] = (),
+        reference_bands: Iterable[ReferenceBand] = (),
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(
+            x=x,
+            series_by=series_by,
+            style=style,
+            x_scale=x_scale,
+            y_scale=y_scale,
+            interval=interval,
+            display_points=display_points,
+            reference_lines=reference_lines,
+            reference_bands=reference_bands,
+        )
 
 
 class Trajectory(Plot):
+    """Each Trace Against x in Time Order."""
+
     KIND = "TRAJECTORY"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        x: Expression | None = None,
+        series_by: Expression | None = None,
+        style: PlotStyle | None = None,
+        x_scale: AxisScale | None = None,
+        y_scale: AxisScale | None = None,
+        display_points: int | None = None,
+        reference_lines: Iterable[ReferenceLine] = (),
+        reference_bands: Iterable[ReferenceBand] = (),
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(
+            x=x,
+            series_by=series_by,
+            style=style,
+            x_scale=x_scale,
+            y_scale=y_scale,
+            display_points=display_points,
+            reference_lines=reference_lines,
+            reference_bands=reference_bands,
+        )
 
 
 class Contour(Plot):
+    """Each Trace's z Over x and the Trace's y."""
+
     KIND = "CONTOUR"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        x: Expression | None = None,
+        reduction: Reduction | None = None,
+        render: ContourRender | None = None,
+        reference_lines: Iterable[ReferenceLine] = (),
+        reference_bands: Iterable[ReferenceBand] = (),
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(x=x, reduction=reduction, render=render, reference_lines=reference_lines, reference_bands=reference_bands)
 
 
 class HeatStrip(Plot):
-    """A Heat Strip Shows Each Cell's Last Value Unless Another Reduction Is Chosen."""
+    """Each Cell's Last Value Unless Another Reduction Is Chosen."""
 
     KIND = "HEAT_STRIP"
-    REDUCTION = Reduction.LAST
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        cells: Expression | None = None,
+        facet: Expression | None = None,
+        reduction: Reduction = Reduction.LAST,
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(cells=cells, facet=facet, reduction=reduction)
 
 
 class GridChart(Plot):
+    """Values Laid Out on a Grid of Rows and Columns."""
+
     KIND = "GRID_CHART"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        grid: Grid | None = None,
+        reduction: Reduction | None = None,
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(grid=grid, reduction=reduction)
 
 
 class Bar(Plot):
+    """A Bar per Category of x; y Aggregates Choose Each Bar's Height."""
+
     KIND = "BAR"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        x: Expression | None = None,
+        series_by: Expression | None = None,
+        arrangement: BarArrangement | None = None,
+        pareto: bool = False,
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(x=x, series_by=series_by, arrangement=arrangement, pareto=pareto)
 
 
 class Pie(Plot):
+    """A Slice per Category of x."""
+
     KIND = "PIE"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        x: Expression | None = None,
+        hole: float | None = None,
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(x=x, hole=hole)
 
 
 class Histogram(Plot):
+    """Bins Each Trace's y."""
+
     KIND = "HISTOGRAM"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        series_by: Expression | None = None,
+        bins: int | None = None,
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(series_by=series_by, bins=bins)
 
 
 class BoxPlot(Plot):
+    """The Spread of Each Trace's y."""
+
     KIND = "BOX_PLOT"
+
+    def __init__(
+        self,
+        label: str | None = None,
+        *,
+        y: "Expression | Trace | Iterable[Expression | Trace]" = (),
+        id: str | None = None,
+        unit: str = "",
+        columns: int | None = None,
+        rows: int | None = None,
+        filters: Iterable[Filter] = (),
+        series_by: Expression | None = None,
+    ) -> None:
+        super().__init__(label, y=y, id=id, unit=unit, columns=columns, rows=rows, filters=filters)
+        self._options(series_by=series_by)
 
 
 # === Public Functions === #
@@ -494,6 +723,24 @@ def field(stream: str, name: str) -> Expression:
 
 
 # === Private Functions === #
+
+_EXPRESSIONS = {"x": "x", "series_by": "series_by", "cells": "cell", "facet": "facet"}
+_CHOICES: dict[str, type[IntEnum]] = {
+    "style": PlotStyle,
+    "x_scale": AxisScale,
+    "y_scale": AxisScale,
+    "reduction": Reduction,
+    "render": ContourRender,
+    "arrangement": BarArrangement,
+    "interval": XyInterval,
+}
+_NUMBERS = {
+    "hole": "hole",
+    "sample_rate_hz": "sample_rate_hz",
+    "input_samples": "input_samples",
+    "bins": "histogram_bins",
+    "display_points": "display_points",
+}
 
 
 def _expression(value: Expression) -> DataExpression:

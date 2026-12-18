@@ -307,7 +307,7 @@ fn document() -> Document {
             reports::plot(
                 format!("{stream}.events"),
                 Histogram {
-                    x: Some(value(&stream).at("event")),
+                    y: vec![Trace::from(value(&stream).at("event"))],
                     ..Default::default()
                 },
             ),
@@ -324,7 +324,7 @@ fn document() -> Document {
         reports::plot(
             format!("signal.{index}.histogram"),
             Histogram {
-                x: Some(value(&format!("signal.{index}"))),
+                y: vec![Trace::from(value(&format!("signal.{index}")))],
                 ..Default::default()
             },
         )
@@ -391,7 +391,7 @@ fn document() -> Document {
                     reports::plot(
                         "spectrum.histogram".into(),
                         Histogram {
-                            x: Some(spectrum.field("level")),
+                            y: vec![Trace::from(spectrum.field("level"))],
                             ..Default::default()
                         },
                     ),

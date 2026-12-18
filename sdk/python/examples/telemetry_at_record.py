@@ -27,8 +27,8 @@ from dokime_sdk.templates import Document, Filter, FilterOperator, Histogram, Se
 def tracking_document(stream: str, distance: str, status_record: str) -> Document:
     sampled = field(stream, distance).at(status_record)
     event = sampled.detail("event")
-    disconnected = Histogram("Distance at Disconnection", x=sampled, filters=[Filter(event, FilterOperator.EQ, "disconnected")])
-    connected = Histogram("Distance at Connection", x=sampled, filters=[Filter(event, FilterOperator.EQ, "connected")])
+    disconnected = Histogram("Distance at Disconnection", y=sampled, filters=[Filter(event, FilterOperator.EQ, "disconnected")])
+    connected = Histogram("Distance at Connection", y=sampled, filters=[Filter(event, FilterOperator.EQ, "connected")])
     events = Section("Connection Events", cards=[disconnected, connected])
     return Document("Tracking", sections=[events])
 
