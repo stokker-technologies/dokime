@@ -66,6 +66,7 @@ RecordRow = _values.RecordRow
 SampleRow = _values.SampleRow
 Statistics = _values.Statistics
 Document = _documents.Document
+Layout = _documents.Layout
 Records = _documents.Records
 Repeat = _documents.Repeat
 Section = _documents.Section

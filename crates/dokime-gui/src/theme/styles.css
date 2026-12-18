@@ -647,6 +647,16 @@
     grid-column: span 12 / span 12;
   }
 
+  /* Layout Grids Stack Their Cards Until the Section Grid Itself Opens Its Columns. */
+  .document-layout {
+    grid-auto-flow: row dense;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .document-layout > .document-card {
+    grid-row: span var(--document-card-row-span, 1) / span var(--document-card-row-span, 1);
+  }
+
   .document-card[data-density="compact"] {
     @apply text-sm;
   }
@@ -665,6 +675,16 @@
 
   .plot-empty {
     @apply min-h-72;
+  }
+}
+
+@media (min-width: 768px) {
+  .document-layout {
+    grid-template-columns: var(--document-layout-columns);
+  }
+
+  .document-layout > .document-card {
+    grid-column: span var(--document-layout-span, 1) / span var(--document-layout-span, 1);
   }
 }
 

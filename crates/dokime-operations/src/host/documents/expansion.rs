@@ -35,6 +35,7 @@ use dokime_protocol::model::PlotFilter;
 use dokime_protocol::model::Section;
 use dokime_protocol::model::Value;
 use dokime_protocol::model::data_expression;
+use dokime_protocol::model::for_each_leaf_mut;
 use dokime_protocol::model::value;
 
 /* === Constants === */
@@ -164,7 +165,8 @@ impl Reader<'_> {
         metadata.identifier = format!("{path}{suffix}");
         if include {
             self.remaining -= 1;
-            for (index, card) in result.cards.iter_mut().enumerate() {
+            let mut index = 0;
+            for_each_leaf_mut(&mut result.cards, &mut |card| {
                 let metadata = card.metadata.get_or_insert_default();
                 if metadata.identifier.is_empty() {
                     metadata.identifier = format!("{path}.card-{index}");
@@ -175,7 +177,8 @@ impl Reader<'_> {
                     operator: filter.operator,
                     value: filter.value.clone(),
                 }));
-            }
+                index += 1;
+            });
         } else {
             result.cards.clear();
         }

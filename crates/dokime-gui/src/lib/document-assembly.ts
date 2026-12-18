@@ -31,6 +31,7 @@ const DOCUMENTS_EXPANDED_NODES = 4_096;
 /* === Types === */
 export type DeclaredNode =
   | { type: "section"; node_id: string; metadata?: Metadata; repeat: boolean; collapsed: boolean; children: DeclaredNode[] }
+  | (Omit<Extract<DocumentViewNode, { type: "grid" }>, "children"> & { children: DeclaredNode[] })
   | Extract<DocumentViewNode, { type: "card" }>;
 
 export interface CaptureAssembly {
@@ -79,6 +80,14 @@ export function assembleCapture(capture: CaptureAssembly): DocumentViewPayload {
         usedCards.add(id);
         if (++count > DOCUMENTS_EXPANDED_NODES) throw new Error("Captured document expansion exceeds its budget");
         result.push({ ...node, card_id: id });
+        continue;
+      }
+      if (node.type === "grid") {
+        // A Grid Is Pure Arrangement: It Vanishes When None of Its Cards Remain.
+        const children = assemble(node.children, suffixes, depth + 1);
+        if (children.length === 0) continue;
+        if (++count > DOCUMENTS_EXPANDED_NODES) throw new Error("Captured document expansion exceeds its budget");
+        result.push({ ...node, node_id: node.node_id + suffix, children });
         continue;
       }
       const id = node.node_id + suffix;

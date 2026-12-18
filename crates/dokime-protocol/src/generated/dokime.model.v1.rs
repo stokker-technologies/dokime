@@ -1438,7 +1438,7 @@ pub struct Card {
     pub layout: ::core::option::Option<CardLayout>,
     #[prost(message, repeated, tag = "8")]
     pub filters: ::prost::alloc::vec::Vec<DocumentFilter>,
-    #[prost(oneof = "card::Body", tags = "2, 3, 4, 5, 6")]
+    #[prost(oneof = "card::Body", tags = "2, 3, 4, 5, 6, 9")]
     pub body: ::core::option::Option<card::Body>,
 }
 /// Nested message and enum types in `Card`.
@@ -1456,6 +1456,8 @@ pub mod card {
         Evidence(i32),
         #[prost(message, tag = "6")]
         Summary(super::Summary),
+        #[prost(message, tag = "9")]
+        Arrangement(super::Layout),
     }
 }
 #[allow(clippy::all)]
@@ -1467,6 +1469,14 @@ pub struct CardLayout {
     pub rows: u32,
     #[prost(sint32, tag = "3")]
     pub order: i32,
+}
+#[allow(clippy::all)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Layout {
+    #[prost(uint32, repeated, tag = "1")]
+    pub widths: ::prost::alloc::vec::Vec<u32>,
+    #[prost(message, repeated, tag = "2")]
+    pub cards: ::prost::alloc::vec::Vec<Card>,
 }
 #[allow(clippy::all)]
 #[derive(Clone, PartialEq, ::prost::Message)]

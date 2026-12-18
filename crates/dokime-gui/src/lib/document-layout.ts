@@ -39,8 +39,13 @@ export function orderedSectionCards(cards: DocumentViewCard[]): DocumentViewCard
     .map((item) => item.card);
 }
 
-export function documentCardLayoutStyle(layout: DocumentCardLayout, spans = documentCardLayoutAttributes(layout)): string {
+/**
+ * A Card's Spans as Custom Properties. Inside a Layout Grid of `tracks` Columns, It Also Spans Its Base Columns,
+ * Clamped to the Grid; the Section Grid Reads the Breakpoint Attributes Instead.
+ */
+export function documentCardLayoutStyle(layout: DocumentCardLayout, spans = documentCardLayoutAttributes(layout), tracks?: number): string {
   return [
+    ...(tracks === undefined ? [] : [`--document-layout-span:${Math.min(tracks, spans["data-col-span-base"])}`]),
     `--document-card-col-span-base:${spans["data-col-span-base"]}`,
     `--document-card-col-span-sm:${spans["data-col-span-sm"]}`,
     `--document-card-col-span-md:${spans["data-col-span-md"]}`,
@@ -63,6 +68,12 @@ export function documentCardLayoutAttributes(layout: DocumentCardLayout): Docume
   };
 }
 
+/** A Layout Grid's Relative Column Widths as Its Template; No Widths Stacks Its Cards in One Column. */
+export function documentGridStyle(widths: readonly number[]): string {
+  const tracks = widths.length ? widths.map((width) => `minmax(0,${Math.max(1, Math.round(width))}fr)`) : ["minmax(0,1fr)"];
+  return `--document-layout-columns:${tracks.join(" ")}`;
+}
+
 function clampedSpan(value: number): number {
   return Math.min(12, Math.max(1, Math.round(value)));
 }
@@ -77,13 +88,13 @@ function normalizedDocumentSections(document: DocumentViewPayload | null | undef
 
 function sectionsFromNodes(nodes: DocumentViewNode[], cardMap: Map<string, DocumentViewCard>): DocumentViewSection[] {
   return nodes.flatMap((node) => {
-    if (node.type === "card") {
-      const card = documentCardForPlacement(cardMap, node);
-      return card
+    if (node.type !== "section") {
+      const cards = cardsFromNodes([node], cardMap);
+      return cards.length
         ? [
             {
               metadata: { identifier: "default", label: "Default" },
-              cards: [card],
+              cards,
             },
           ]
         : [];
@@ -126,6 +137,7 @@ export function documentNodeHasCards(
 ): boolean {
   if (node.type === "section")
     return Boolean(node.unavailable || node.loading) || node.children.some((child) => documentNodeHasCards(child, cards, filter));
+  if (node.type === "grid") return node.children.some((child) => documentNodeHasCards(child, cards, filter));
   const card = documentCardForPlacement(cards, node);
   return card !== null && filter(card);
 }

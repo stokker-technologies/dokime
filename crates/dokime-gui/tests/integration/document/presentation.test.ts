@@ -131,3 +131,52 @@ test("Plot Sections Start Closed and Open Without Drawing Closed Content", async
   assert.equal(toggles[1].getAttribute("aria-expanded"), "false");
   assert.equal(host.querySelector('[data-section-id="text"] .document-grid'), null);
 });
+
+test("Layout Grids Arrange Their Cards in Relative Columns Without Card Chrome", async () => {
+  const notes = ["Notes", "Limits", "Wide"].map(
+    (title) => ({ ...cards[0], card_id: title.toLowerCase(), kind: "table", title }) as DocumentViewCard,
+  );
+  const span = (base: number) => ({ ...layout, col_span: { base } });
+  const view: DocumentViewPayload = {
+    ...documentView,
+    cards: notes,
+    layout: {
+      nodes: [
+        {
+          type: "section",
+          node_id: "results",
+          metadata: { identifier: "results", label: "Results" },
+          children: [
+            {
+              type: "grid",
+              node_id: "layout-1",
+              widths: [2, 1],
+              layout,
+              children: [
+                { type: "card", card_id: "notes", layout: span(1) },
+                { type: "card", card_id: "limits", layout: span(1) },
+                { type: "card", card_id: "wide", layout: span(12) },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const { container: host } = render(DocumentLayoutFixture, { document: view });
+  await tick();
+  const grid = host.querySelector<HTMLElement>("[data-layout-id='layout-1']");
+  assert.ok(grid?.classList.contains("document-layout"));
+  assert.ok(!grid?.classList.contains("border"));
+  assert.match(grid?.getAttribute("style") ?? "", /--document-layout-columns: ?minmax\(0,2fr\) minmax\(0,1fr\)/);
+  const placed = [...(grid?.querySelectorAll<HTMLElement>(":scope > .document-card") ?? [])];
+  assert.deepEqual(
+    placed.map((card) => card.querySelector("h5")?.textContent?.trim()),
+    ["Notes", "Limits", "Wide"],
+  );
+  // A Card Never Spans More Columns Than Its Layout Has.
+  assert.deepEqual(
+    placed.map((card) => /--document-layout-span: ?(\d+)/.exec(card.getAttribute("style") ?? "")?.[1]),
+    ["1", "1", "2"],
+  );
+});

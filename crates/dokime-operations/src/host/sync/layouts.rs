@@ -109,7 +109,7 @@ fn layout(document: &Document, records: &[String]) -> Value {
 }
 
 fn cards(section: &Section, records: &[String], visuals: &mut Vec<Value>) {
-    for card in &section.cards {
+    for card in section.leaf_cards() {
         visuals.extend(visual(card, records));
     }
     for nested in &section.sections {
