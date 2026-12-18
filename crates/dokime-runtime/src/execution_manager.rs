@@ -243,15 +243,6 @@ impl ExecutionManager {
     pub(crate) fn uses_plugin(&self, plugin: &str) -> Result<bool> {
         Ok(lock(&self.inner.active)?.values().any(|active| active.plugin == plugin))
     }
-    pub(crate) fn cancel(&self, execution: &str) -> Result<()> {
-        let active = lock(&self.inner.active)?;
-        let active = active
-            .get(execution)
-            .ok_or_else(|| Error::Invalid("Cancel Execution: Select a Running Execution; Queued Executions Cannot Be Cancelled".into()))?;
-        active.control.cancel(&active.cancellation)?;
-        self.signal_change();
-        Ok(())
-    }
     async fn reap_finished(&self) -> Result<()> {
         let tasks = mem::take(&mut *lock(&self.inner.tasks)?);
         let mut failure = None;

@@ -117,7 +117,7 @@ fn process_interruption() -> Result<(), Box<dyn Error>> {
             host.await_plugin_ready("execution").await?;
             assert_eq!(host.entry_state("execution")?, PluginState::Ready);
             assert!(host.description("execution")?.declarations.is_some());
-            assert!(!host.capabilities(&execution)?.cancel);
+            assert!(!host.capabilities(&execution)?.running);
 
             // Reattach Without Replaying Operations or Samples
             assert_eq!(host.entry_state("execution")?, PluginState::Ready);

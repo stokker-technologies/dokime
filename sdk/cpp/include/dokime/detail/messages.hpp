@@ -590,7 +590,6 @@ using ::dokime::host::v1::ExecutionOrderKey;
 using ::dokime::host::v1::ExecutionOutcome;
 using ::dokime::host::v1::ExecutionOutcomeCounts;
 using ::dokime::host::v1::ExecutionParameterSet;
-using ::dokime::host::v1::ExecutionsCancelResponse;
 using ::dokime::host::v1::ExecutionsCreateResponse;
 using ::dokime::host::v1::ExecutionsDeleteResponse;
 using ::dokime::host::v1::ExecutionSelection;

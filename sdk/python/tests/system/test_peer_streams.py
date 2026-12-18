@@ -112,8 +112,8 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
         cycle = await client.cycle(label="Peer Streams")
         cases = await client.cases.materialize(PeerCheck)
 
-        # Complete and Cancel Runs; Frozen Schemas Decode Every Stored Peer Row.
-        for cancelled in (False, True):
+        # Complete and Stop Runs; Frozen Schemas Decode Every Stored Peer Row.
+        for stopped in (False, True):
             peer.sampled.clear()
             caller.entered.clear()
             caller.proceed.clear()
@@ -121,8 +121,8 @@ class PeerStreamsStory(unittest.IsolatedAsyncioTestCase):
             await execution.start()
             await peer.sampled.wait()
             await caller.entered.wait()
-            if cancelled:
-                await execution.cancel()
+            if stopped:
+                await execution.stop()
             else:
                 caller.proceed.set()
             async for _ in execution.watch():

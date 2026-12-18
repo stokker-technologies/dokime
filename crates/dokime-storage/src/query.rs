@@ -24,7 +24,7 @@ use rusqlite::OptionalExtension;
 
 // Local Imports
 use crate::execution::StepBoundary;
-use crate::{Error, Evidence, Execution, ExecutionState, Result, Sample, SampleWindow, Store, records, store};
+use crate::{Error, Evidence, Execution, ExecutionState, Result, Sample, SampleWindow, Store, records};
 
 use dokime_protocol::host::EvidenceStatisticsRequest;
 use dokime_protocol::host::EvidenceStatisticsResponse;
@@ -110,17 +110,11 @@ impl Store {
         if state != ExecutionState::Sealed && !seal.is_empty() {
             return Err(Error::Invalid("Inspect Execution: Seal Does Not Match Evidence; Restore a Valid Backup".into()));
         }
-        if state == ExecutionState::Sealed {
-            let mut verified =
-                self.verified.lock().map_err(|_| Error::Invalid("Inspect Execution: Restart After Seal Verification Failed".into()))?;
-            if verified.get(execution) != Some(&seal) {
-                if store::digest(&connection, execution)? != seal {
-                    return Err(Error::Invalid("Inspect Execution: Seal Does Not Match Evidence; Restore a Valid Backup".into()));
-                }
-                verified.insert(execution.into(), seal.clone());
-            }
-        }
         let frontier = self.readable_position(&connection, execution)?;
+        drop(connection);
+        if state == ExecutionState::Sealed && !self.verify_seal(execution, &payload, &seal)? {
+            return Err(Error::Invalid("Inspect Execution: Seal Does Not Match Evidence; Restore a Valid Backup".into()));
+        }
         Ok(ExecutionCut {
             execution: Execution::decode(payload.as_slice())?,
             state,

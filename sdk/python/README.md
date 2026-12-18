@@ -133,16 +133,17 @@ declarations. Binding qualifies both identifiers in the expression. Reference
 lines and bands use the existing `plot.reference_line(...)` and
 `plot.reference_band(...)` builders and are placed explicitly in sections.
 
-Stop releases execution-scoped host waits normally. The current step finishes,
-criteria evaluate, cleanup runs and the execution seals with `Termination.STOPPED`,
-retaining streams and records. Author loops read `ctx.stop_requested`:
+Stop ends the execution where it is: the current step is cancelled, criteria do not
+evaluate, cleanup still runs and the execution seals with `Termination.STOPPED`,
+retaining the streams and records written so far. A step that runs until the
+operator stops it simply loops; Stop cancels it:
 
 ```python
-while not ctx.stop_requested:
+while True:
     await ctx.sleep(10)
 ```
 
-Cancel still aborts active work.
+Pause holds the execution's clock: `ctx.sleep` and sample windows wait until Resume.
 
 Handler exceptions become Permanent failures carrying their identity and exception text.
 Declare a plugin-level failure mapper for application exceptions:

@@ -49,8 +49,6 @@ use dokime_protocol::host::ExecutionOrder;
 use dokime_protocol::host::ExecutionParameterSet;
 use dokime_protocol::host::ExecutionSelection;
 use dokime_protocol::host::ExecutionWritable;
-use dokime_protocol::host::ExecutionsCancelRequest;
-use dokime_protocol::host::ExecutionsCancelResponse;
 use dokime_protocol::host::ExecutionsCreateRequest;
 use dokime_protocol::host::ExecutionsCreateResponse;
 use dokime_protocol::host::ExecutionsDeleteRequest;
@@ -677,22 +675,6 @@ pub struct ExecutionsStopOptions {
     pub context: CallOptions,
 }
 impl Clone for ExecutionsStopOptions {
-    fn clone(&self) -> Self {
-        Self {
-            request_id: self.request_id.clone(),
-            context: CallOptions {
-                metadata: self.context.metadata.clone(),
-                timeout: self.context.timeout,
-            },
-        }
-    }
-}
-#[derive(Default)]
-pub struct ExecutionsCancelOptions {
-    pub request_id: Option<String>,
-    pub context: CallOptions,
-}
-impl Clone for ExecutionsCancelOptions {
     fn clone(&self) -> Self {
         Self {
             request_id: self.request_id.clone(),
@@ -3914,32 +3896,6 @@ impl Executions {
         let response = response.into_inner();
         Ok(response)
     }
-    pub async fn cancel(&self, name: impl Into<String>) -> Result<ExecutionsCancelResponse, tonic::Status> {
-        self.cancel_with(name, ExecutionsCancelOptions::default()).await
-    }
-    pub async fn cancel_with(
-        &self, name: impl Into<String>, options: ExecutionsCancelOptions,
-    ) -> Result<ExecutionsCancelResponse, tonic::Status> {
-        let value = ExecutionsCancelRequest {
-            name: name.into(),
-            request_id: match options.request_id {
-                Some(value) => value,
-                None => request_id()?,
-            },
-        };
-        let request = options.context.request(value);
-        let response = self
-            .client
-            .unary::<ExecutionsCancelRequest, ExecutionsCancelResponse>(
-                PathAndQuery::from_static("/dokime.host.v1.Executions/Cancel"),
-                request,
-                ExecutionsCancelResponse::default().descriptor(),
-            )
-            .await
-            .map_err(|error| action_error("executions.cancel", error))?;
-        let response = response.into_inner();
-        Ok(response)
-    }
     pub async fn seal(&self, name: impl Into<String>) -> Result<ExecutionsSealResponse, tonic::Status> {
         self.seal_with(name, ExecutionsSealOptions::default()).await
     }
@@ -5445,12 +5401,12 @@ impl Secrets {
         let response = response.with_action("secrets.watch");
         Ok(response)
     }
-    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<SecretsDeleteResponse, tonic::Status> {
+    pub async fn delete(&self, names: Vec<String>, expected_revision: Vec<u8>) -> Result<Receipt, tonic::Status> {
         self.delete_with(names, expected_revision, SecretsDeleteOptions::default()).await
     }
     pub async fn delete_with(
         &self, names: Vec<String>, expected_revision: Vec<u8>, options: SecretsDeleteOptions,
-    ) -> Result<SecretsDeleteResponse, tonic::Status> {
+    ) -> Result<Receipt, tonic::Status> {
         let value = SecretsDeleteRequest {
             names,
             expected_revision,
@@ -5470,7 +5426,7 @@ impl Secrets {
             .await
             .map_err(|error| action_error("secrets.delete", error))?;
         let response = response.into_inner();
-        Ok(response)
+        response.receipt.ok_or_else(|| tonic::Status::data_loss("Read Secrets.Delete: Missing Payload"))
     }
     pub async fn export(&self, names: Vec<String>, generation: u64) -> Result<SecretsExportResponse, tonic::Status> {
         self.export_with(names, generation, SecretsExportOptions::default()).await

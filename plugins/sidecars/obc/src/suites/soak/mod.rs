@@ -327,7 +327,7 @@ async fn track(ctx: &Context) -> Result<()> {
     let (mut lines, mut files, mut sequence) = (0u64, 1u64, 0u64);
     let (mut rotated, mut statused, mut mirrored, mut connected) = (started, started, started, started);
     let mut log = log_path(&root, files);
-    while started.elapsed() < duration && !ctx.stop_requested() {
+    while started.elapsed() < duration {
         lines += 1;
         let line = if lines.is_multiple_of(50) {
             format!("{lines} ERROR {} link quality dropped\n", lines % 7)

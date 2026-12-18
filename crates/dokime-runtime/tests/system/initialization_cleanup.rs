@@ -64,7 +64,7 @@ fn initialization_failure_and_cancellation_clean_partial_resources_once() -> Res
                 let execution = cycle.executions[0].clone();
                 if cancelled {
                     host.next_prompt(&execution).await?;
-                    host.cancel(&execution)?;
+                    host.stop_execution(&execution)?;
                 }
 
                 // Join the Run and Inspect Acknowledged Cleanup Evidence.
@@ -72,7 +72,7 @@ fn initialization_failure_and_cancellation_clean_partial_resources_once() -> Res
                 let snapshot = &settled.executions[0];
                 assert_eq!(snapshot.state, ExecutionState::Sealed);
                 if cancelled {
-                    assert_eq!(snapshot.execution.termination, Termination::Cancelled as i32);
+                    assert_eq!(snapshot.execution.termination, Termination::Stopped as i32);
                 } else {
                     assert_eq!(
                         snapshot.execution.termination,

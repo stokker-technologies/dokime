@@ -105,15 +105,37 @@ pub struct ClientSettings {
     pub message_bytes: usize,
     pub stream_buffer: usize,
 }
+/// Admits One Holder per Key at a Time; Different Keys Proceed Together.
+#[derive(Default)]
+pub struct Admissions(std::sync::Mutex<HashMap<String, std::sync::Weak<Mutex<()>>>>);
+
+impl Admissions {
+    pub async fn admit(&self, key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            held.retain(|_, lock| lock.strong_count() > 0);
+            match held.get(key).and_then(std::sync::Weak::upgrade) {
+                Some(lock) => lock,
+                None => {
+                    let lock = Arc::new(Mutex::new(()));
+                    held.insert(key.into(), Arc::downgrade(&lock));
+                    lock
+                }
+            }
+        };
+        lock.lock_owned().await
+    }
+}
+
 #[derive(Clone)]
 pub struct Context {
     pub administration: Arc<Mutex<()>>,
     /// Admits One Plugin Edit or Plugins Folder Scan at a Time, So the Folder and the Live Entries Agree.
     pub plugin_folder: Arc<Mutex<()>>,
-    /// Admits One Frozen Report Render at a Time, So a Download Joins the Seal's.
-    pub reports: Arc<Mutex<()>>,
-    /// Admits One Evidence Archive Build at a Time, So an Export Joins the Seal's.
-    pub archives: Arc<Mutex<()>>,
+    /// Admits One Frozen Report Render per Execution, So a Download Joins the Seal's While Other Executions Render.
+    pub reports: Arc<Admissions>,
+    /// Admits One Evidence Archive Build per Execution, So an Export Joins the Seal's While Other Executions Build.
+    pub archives: Arc<Admissions>,
     /// Admits One Execution Import at a Time, So a Failed Import Discards Only Its Own Partial Copy.
     pub imports: Arc<Mutex<()>>,
     pub sync: Arc<sync::Shared>,
@@ -150,7 +172,6 @@ pub struct StartedCycle {
 /* === Enums === */
 
 pub enum RunAction {
-    Cancel,
     Pause,
     Resume,
     Stop,
@@ -404,5 +425,15 @@ mod tests {
         let io = Error::Storage(dokime_storage::Error::Io(std::io::Error::other("disk full")));
         assert_eq!(status(io).code(), Code::Internal);
         assert_eq!(status(Error::Storage(dokime_storage::Error::NotFound("Execution".into()))).code(), Code::NotFound);
+    }
+
+    #[tokio::test]
+    async fn admissions_hold_one_key_and_let_others_through() {
+        let admissions = Admissions::default();
+        let first = admissions.admit("a").await;
+        let _other = admissions.admit("b").await;
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(20), admissions.admit("a")).await.is_err());
+        drop(first);
+        let _again = admissions.admit("a").await;
     }
 }

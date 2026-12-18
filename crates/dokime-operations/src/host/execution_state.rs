@@ -317,7 +317,7 @@ fn summarize(context: &Context, mut cycle: CycleSummary, rows: &[CycleRow], case
     let mut paused = cycle.status == CycleStatus::Paused as i32;
     for row in rows {
         let controls = context.host.controls(&row.snapshot.execution.identifier)?;
-        running += u64::from(controls.can_cancel);
+        running += u64::from(controls.running);
         queued += u64::from(controls.can_start);
         paused |= controls.paused;
     }
@@ -385,7 +385,7 @@ fn case_summary(context: &Context, case: PlannedCase, rows: &[&CycleRow]) -> Res
         entry.latest_execution_id = Some(snapshot.execution.identifier.clone());
         entry.latest_execution_status = Some(projection::summary(snapshot, controls.clone()).state);
         entry.latest_execution_outcome = snapshot.execution.outcome.clone();
-        entry.status = if controls.can_cancel {
+        entry.status = if controls.running {
             CaseStatus::Running
         } else if snapshot.state != ExecutionState::Sealed {
             CaseStatus::Queued

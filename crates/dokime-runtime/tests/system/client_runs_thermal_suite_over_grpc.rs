@@ -452,7 +452,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                     }
                 }
                 let running = client.executions.get(id.clone()).await?.execution.unwrap();
-                assert!(running.controls.unwrap().can_cancel);
+                assert!(running.controls.unwrap().running);
                 let pending = client.prompts.list(id.clone(), true).await?;
                 let prompt = pending.prompts[0].prompt.as_ref().unwrap().prompt_id.clone();
                 client.prompts.answers.create(prompt, if closed { "0" } else { "1" }, MapValue::default(), true).await?;
@@ -493,7 +493,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 let detail = client.executions.get(id.clone()).await?.execution.unwrap();
                 let controls = detail.controls.unwrap();
                 assert!(controls.can_export && controls.can_inspect);
-                assert!(!controls.can_start && !controls.can_cancel);
+                assert!(!controls.can_start && !controls.running);
                 assert_eq!(detail.cycle_counts.unwrap().evaluated_count, 2);
             }
             assert_ne!(record_ids[0], record_ids[1]);
