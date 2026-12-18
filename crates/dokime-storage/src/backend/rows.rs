@@ -524,7 +524,8 @@ fn append_columns(
     Ok(())
 }
 
-/// Index Contiguous Identities; Sample Payloads and Metadata Stay in Arrow.
+/// Keep One Row per Stream Identity's Life: Its First and Last Positions, Until a Scope Deletion Ends It. Sample Payloads
+/// and Metadata Stay in Arrow, So an Append Only Moves Its Stream's Last Position.
 fn sample_ranges(connection: &Connection, source: &ColumnSource, batch: &RecordBatch) -> Result<()> {
     let metadata =
         batch.column_by_name("_storage").and_then(|value| value.as_any().downcast_ref::<StructArray>()).ok_or_else(incompatible)?;
@@ -536,54 +537,33 @@ fn sample_ranges(connection: &Connection, source: &ColumnSource, batch: &RecordB
     let positions =
         metadata.column_by_name("position").and_then(|value| value.as_any().downcast_ref::<UInt64Array>()).ok_or_else(incompatible)?;
     let scope = |index| (!scopes.is_null(index)).then(|| scopes.value(index));
-    let mut first = 0;
-    for end in 1..=batch.num_rows() {
-        if end < batch.num_rows()
-            && items.value(end) == items.value(first)
-            && scope(end) == scope(first)
-            && streams.value(end) == streams.value(first)
-            && positions.value(end - 1).checked_add(1) == Some(positions.value(end))
-        {
-            continue;
-        }
-        let identity = params![text(&source.schema)?, source.schema.id.as_str(), items.value(first), scope(first), streams.value(first)];
-        let stream = match connection
-            .prepare_cached(
-                "SELECT id FROM storage_sample_streams WHERE schema_key=?1 AND schema_id=?2 AND item=?3 AND scope IS ?4 AND stream=?5",
-            )
-            .map_err(db)?
-            .query_row(identity, |row| row.get::<_, i64>(0))
-            .optional()
-            .map_err(db)?
-        {
-            Some(stream) => stream,
-            None => {
-                connection
-                    .prepare_cached("INSERT INTO storage_sample_streams(schema_key,schema_id,item,scope,stream) VALUES(?1,?2,?3,?4,?5)")
-                    .map_err(db)?
-                    .execute(identity)
-                    .map_err(db)?;
-                connection.last_insert_rowid()
-            }
-        };
-        let (start, through) = (integer(positions.value(first))?, integer(positions.value(end - 1))?);
-        // A Stream Appending Alone Extends Its Last Range, as No Other Position Lies Between Them. Only the Stream's Newest
-        // Range Can End Right Before a New Position, So It Is Found by Index Rather Than by Scanning Every Range of the Stream.
+    let mut spans = BTreeMap::<(&str, Option<&str>, &str), (u64, u64)>::new();
+    for row in 0..batch.num_rows() {
+        let position = positions.value(row);
+        spans
+            .entry((items.value(row), scope(row), streams.value(row)))
+            .and_modify(|(_, last)| *last = position)
+            .or_insert((position, position));
+    }
+    let key = text(&source.schema)?;
+    for ((item, scope, stream), (first, last)) in spans {
+        let (first, last) = (integer(first)?, integer(last)?);
         let extended = connection
             .prepare_cached(
-                "UPDATE storage_sample_ranges SET last=?2 WHERE first=(SELECT max(first) FROM storage_sample_ranges WHERE stream=?3) AND last=?1-1",
+                "UPDATE storage_sample_streams SET last=?5 WHERE schema_key=?1 AND item=?2 AND scope IS ?3 AND stream=?4 AND ended IS NULL",
             )
             .map_err(db)?
-            .execute(params![start, through, stream])
+            .execute(params![key, item, scope, stream, last])
             .map_err(db)?;
         if extended == 0 {
             connection
-                .prepare_cached("INSERT INTO storage_sample_ranges VALUES(?1,?2,?3)")
+                .prepare_cached(
+                    "INSERT INTO storage_sample_streams(schema_key,schema_id,item,scope,stream,first,last) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                )
                 .map_err(db)?
-                .execute(params![start, through, stream])
+                .execute(params![key, source.schema.id.as_str(), item, scope, stream, first, last])
                 .map_err(db)?;
         }
-        first = end;
     }
     Ok(())
 }
@@ -746,9 +726,7 @@ pub(super) fn list_identities(
     let sql = format!(
         "WITH identity_rows AS (
             SELECT position,kind,schema_key,schema_id,item,scope,stream FROM storage_rows
-            UNION ALL SELECT * FROM (SELECT (SELECT min(r.first) FROM storage_sample_ranges r WHERE r.stream=s.id
-              AND NOT EXISTS(SELECT 1 FROM storage_scope_deletions d WHERE d.scope=s.scope AND d.position>r.last AND d.position<=?2)) AS position,
-              3,schema_key,schema_id,item,scope,stream FROM storage_sample_streams s) WHERE position IS NOT NULL
+            UNION ALL SELECT first,3,schema_key,schema_id,item,scope,stream FROM storage_sample_streams WHERE ended IS NULL OR ended>?2
          ) SELECT schema_key,scope,item,stream,position FROM identity_rows WHERE position IN
          (SELECT MIN(position) FROM identity_rows WHERE kind=?1 AND position<=?2
           AND NOT EXISTS(SELECT 1 FROM storage_row_deletions d WHERE d.position=identity_rows.position AND d.deleted_at<=?2)
@@ -872,13 +850,7 @@ pub(super) fn list_samples(
                 .column_by_name("source_time")
                 .and_then(|array| array.as_any().downcast_ref::<TimestampNanosecondArray>())
                 .ok_or_else(incompatible)?;
-            let visible = compound::visible_positions(
-                &state.connection,
-                &source,
-                positions.value(0),
-                positions.value(batch.num_rows() - 1),
-                snapshot.at.sequence,
-            )?;
+            let visible = compound::visible_samples(&state.connection, chunk, snapshot.at.sequence)?;
             for row in 0..batch.num_rows() {
                 if positions.value(row) <= after || positions.value(row) > upper || sequences.value(row) <= selection.after {
                     continue;
