@@ -393,15 +393,19 @@ class AuthoringStory(unittest.TestCase):
             return None
 
         for request, reply, action in (
-            (int, int, r"Annotate the Request as a Request\[Reply\] Model"),
-            (Struct, Struct, r"Annotate the Request as a Request\[Reply\] Model"),
-            (Voltage, Voltage, r"Annotate the Request as a Request\[Reply\] Model"),
-            (Measure | None, Voltage, r"Annotate the Request as a Request\[Reply\] Model"),
-            (Measure, None, "Return Voltage, the Reply of Measure"),
-            (Hold, Voltage, "Return None, the Reply of Hold"),
+            (
+                int,
+                int,
+                r"Annotate request With a Request\[Reply\] Model Instead of int; Declare One as class Measure\(Request\[Voltage\]\)",
+            ),
+            (Struct, Struct, r"Annotate request With a Request\[Reply\] Model Instead of Struct; .+"),
+            (Voltage, Voltage, r"Annotate request With a Request\[Reply\] Model Instead of Voltage; .+"),
+            (Measure | None, Voltage, r"Annotate request With a Request\[Reply\] Model Instead of .*Measure \| None; .+"),
+            (Measure, None, "Return Voltage, the Reply of Measure, Instead of NoneType"),
+            (Hold, Voltage, "Return None, the Reply of Hold, Instead of Voltage"),
         ):
             handler.__annotations__ = {"ctx": dokime_sdk.operations.Context, "request": request, "return": reply}
-            self.assertRaisesRegex(TypeError, f"^Declare Operation: {action}$", operation(), handler)
+            self.assertRaisesRegex(TypeError, f"^Declare Operation handler: {action}$", operation(), handler)
 
     def test_policy_has_one_retry_source_and_requires_replay_safety(self) -> None:
         policy = OperationPolicy(retries=RetryPolicy(2, timedelta(milliseconds=100)))

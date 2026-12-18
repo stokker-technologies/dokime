@@ -314,31 +314,38 @@ def operation[F: Callable[..., object]](
     lane: plugin.Lane | None = None,
 ) -> Callable[[F], F]:
     def decorate(handler: F) -> F:
+        name = getattr(handler, "__name__", repr(handler))
         if not isinstance(handler, FunctionType) or not inspect.iscoroutinefunction(handler):
-            raise TypeError("Declare Operation: Supply an Async Plain Function")
+            raise TypeError(f"Declare Operation {name}: Supply an Async Plain Function")
         parameters = tuple(inspect.signature(handler).parameters.values())
         if len(parameters) != 2 or any(item.kind not in (item.POSITIONAL_ONLY, item.POSITIONAL_OR_KEYWORD) for item in parameters):
-            raise TypeError("Declare Operation: Annotate Exactly ctx and One Request Argument")
+            raise TypeError(f"Declare Operation {name}: Annotate Exactly ctx and One Request Argument")
         try:
             annotations = get_type_hints(handler)
             request = annotations[parameters[1].name]
             response = annotations["return"]
         except (KeyError, NameError, TypeError) as error:
-            raise TypeError("Declare Operation: Supply Resolvable Request and Reply Annotations") from error
+            raise TypeError(f"Declare Operation {name}: Supply Resolvable Request and Reply Annotations ({error})") from error
         if not isinstance(request, type) or not issubclass(request, Request):
-            raise TypeError("Declare Operation: Annotate the Request as a Request[Reply] Model")
+            found = request.__name__ if isinstance(request, type) else repr(request)
+            raise TypeError(
+                f"Declare Operation {name}: Annotate {parameters[1].name} With a Request[Reply] Model Instead of {found}; "
+                "Declare One as class Measure(Request[Voltage])"
+            )
         reply = reply_type(request)
         if response is not (NoneType if reply is None else reply):
-            raise TypeError(f"Declare Operation: Return {'None' if reply is None else reply.__name__}, the Reply of {request.__name__}")
+            expected = "None" if reply is None else reply.__name__
+            found = response.__name__ if isinstance(response, type) else repr(response)
+            raise TypeError(f"Declare Operation {name}: Return {expected}, the Reply of {request.__name__}, Instead of {found}")
         identity = identifier if identifier is not None else build_identifier(handler.__name__)
         if not isinstance(visibility, Visibility):
-            raise TypeError("Declare Operation: Supply a Visibility Member")
+            raise TypeError(f"Declare Operation {identity}: Supply a Visibility Member")
         if not re.fullmatch(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*", identity):
-            raise ValueError("Declare Operation: Supply a Lowercase Dotted Identifier")
+            raise ValueError(f"Declare Operation {identity}: Supply a Lowercase Dotted Identifier")
         if policy is not None:
             policy._validate(identity)
         if policy is not None and policy.retries is not None and policy.retries.total_attempts > 1 and not replay_safe:
-            raise ValueError("Declare Operation: Mark Retried Operations replay_safe")
+            raise ValueError(f"Declare Operation {identity}: Mark Retried Operations replay_safe")
         # The Plugin Qualifies the Identity, Then Harmos Declares the Request and Its Reply.
         vars(handler)["__dokime_operation__"] = (
             identity,
