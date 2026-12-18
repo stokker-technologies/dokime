@@ -40,6 +40,7 @@ mod report;
 mod resource_values;
 mod scalar;
 mod seal;
+mod serial;
 pub mod settings;
 mod store;
 mod stream_windows;

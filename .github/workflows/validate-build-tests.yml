@@ -42,11 +42,6 @@ jobs:
       with:
         platform: ${{ runner.os == 'Windows' && 'windows' || 'unix' }}
         bootstrap: ${{ runner.os == 'Linux' && '["mise run ci:prerequisites -- --gui-packages"]' || '[]' }}
-    - name: Download Matching Product Binaries
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-      with:
-        name: build-cli-${{ env.PROFILE }}-${{ matrix.platform }}
-        path: target/ci
     - name: Read Locked Library Release
       id: library
       shell: python

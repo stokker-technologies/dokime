@@ -11,7 +11,7 @@
 
 /* === Modules === */
 
-mod earlier;
+pub(crate) mod earlier;
 mod installation;
 pub(crate) mod plugin_folder;
 
