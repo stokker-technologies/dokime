@@ -16,7 +16,7 @@
 /* === Imports === */
 
 // Standard Library Imports
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 // Third Party Imports
 
@@ -141,8 +141,8 @@ async fn collect_link(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
     let options = LinkOptions {
         adapter: settings::selected(ctx, settings::BLUETOOTH_ADAPTER).await?,
         rssi_devices: settings::selections(ctx, settings::BLUETOOTH_RSSI_DEVICES).await?,
-        probe_timeout: ctx.duration_setting(settings::BLUETOOTH_PROBE_TIMEOUT).await?,
-        minimum_rate_window: ctx.duration_setting(settings::MINIMUM_RATE_WINDOW).await?,
+        probe_timeout: ctx.setting::<Duration>(settings::BLUETOOTH_PROBE_TIMEOUT).await?,
+        minimum_rate_window: ctx.setting::<Duration>(settings::MINIMUM_RATE_WINDOW).await?,
     };
     let reading = ctx.plugin::<Arc<Host>>()?.bluetooth.link(options).await?;
     publish_link(reading, rows);
@@ -152,8 +152,8 @@ async fn collect_link(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
 async fn collect_inventory(ctx: &Context, rows: &CollectionOutput) -> Result<()> {
     let options = InventoryOptions {
         adapter: settings::selected(ctx, settings::BLUETOOTH_ADAPTER).await?,
-        probe_timeout: ctx.duration_setting(settings::BLUETOOTH_PROBE_TIMEOUT).await?,
-        deep_refresh_interval: ctx.duration_setting(settings::BLUETOOTH_DEEP_REFRESH_INTERVAL).await?,
+        probe_timeout: ctx.setting::<Duration>(settings::BLUETOOTH_PROBE_TIMEOUT).await?,
+        deep_refresh_interval: ctx.setting::<Duration>(settings::BLUETOOTH_DEEP_REFRESH_INTERVAL).await?,
         timing: Timing::read(ctx).await?,
     };
     let reading = ctx.plugin::<Arc<Host>>()?.bluetooth.inventory(options).await?;

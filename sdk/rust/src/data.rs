@@ -24,9 +24,7 @@ use prost_reflect::{DynamicMessage, Kind, ReflectMessage};
 // Local Imports
 use crate::ExactNumber;
 use crate::{Error, Message, Result};
-use crate::{
-    Metadata, Null, Parameter, ParameterExpression, SettingValues, Value, ValueList, ValueType, parameter_expression, setting_value, value,
-};
+use crate::{Metadata, Null, Parameter, ParameterExpression, Value, ValueList, ValueType, parameter_expression, value};
 
 /* === Constants === */
 
@@ -237,24 +235,6 @@ pub(crate) fn parameters<T: Message>(defaults: T) -> Result<Vec<Parameter>> {
             })
         })
         .collect()
-}
-
-pub(crate) fn decode_settings<T: Message>(settings: SettingValues) -> Result<T> {
-    let values = settings
-        .values
-        .into_iter()
-        .map(|(name, value)| {
-            let kind = match value.value {
-                Some(setting_value::Value::Flag(value)) => value::Kind::Boolean(value),
-                Some(setting_value::Value::Integer(value)) => value::Kind::Integer(value),
-                Some(setting_value::Value::Number(value)) => value::Kind::Number(value),
-                Some(setting_value::Value::Text(value)) => value::Kind::Text(value),
-                _ => return Err(invalid("Read Settings: Unsupported or Missing Typed Value")),
-            };
-            Ok((name, Value { kind: Some(kind) }))
-        })
-        .collect::<Result<HashMap<_, _>>>()?;
-    decode(&values)
 }
 
 /* === Private Functions === */

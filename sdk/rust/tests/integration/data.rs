@@ -26,7 +26,7 @@ use dokime::operations;
 use dokime::prelude::*;
 use dokime::templates::Context;
 use dokime::{
-    DataExpression, ExactNumber, FieldReference, FromValue, SettingDeclaration, SettingValue, Value, encoding, setting_value, value,
+    DataExpression, ExactNumber, FieldReference, FromValue, Setting, SettingKind, Value, encoding, value,
 };
 
 /* === Constants === */
@@ -89,16 +89,12 @@ fn compose_typed_data_and_refuse_invalid_declarations_at_startup() -> Result<()>
         ..Template::of::<()>()
     };
     let echo = Operation::new("data.echo", Visibility::Public, async |_: &operations::Context, request: Payload| Ok(request));
-    let enabled = SettingDeclaration {
+    let enabled = Setting {
         name: "enabled".into(),
         title: "Enabled".into(),
         description: String::new(),
-        default: Some(SettingValue {
-            value: Some(setting_value::Value::Flag(true)),
-        }),
-        minimum: None,
-        maximum: None,
-        ..Default::default()
+        kind: SettingKind::Flag { default: true },
+        required: false,
     };
     let declarations = Plugin {
         id: "data".into(),

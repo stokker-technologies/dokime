@@ -95,8 +95,8 @@ impl Collector {
         let capacity_gflops = self
             .capacity_gflops
             .get_or_try_init(|| async {
-                let window = ctx.duration_setting(settings::CPU_CALIBRATION_WINDOW).await?;
-                let batch_iterations = u32::try_from(settings::integer(ctx, settings::CALIBRATION_BATCH_ITERATIONS).await?)
+                let window = ctx.setting::<Duration>(settings::CPU_CALIBRATION_WINDOW).await?;
+                let batch_iterations = u32::try_from(ctx.setting::<i64>(settings::CALIBRATION_BATCH_ITERATIONS).await?)
                     .map_err(|_| Error::Invalid("Calibrate CPU Capacity: Configure a Smaller Calibration Batch".into()))?;
                 tokio::task::spawn_blocking(move || calibrate(window, batch_iterations))
                     .await
