@@ -49,7 +49,7 @@ fn scaffold_languages_and_export_protocol_without_a_host() -> Result<(), Box<dyn
             for language in ["rust", "python", "csharp", "cpp"] {
                 // Create the Checkout's Starter With Its Native Local Dependency.
                 let project = directory.path().join(language);
-                let arguments = ["new", project.to_str().unwrap(), "--lang", language, "--from", repository.to_str().unwrap()];
+                let arguments = ["plugin", "new", project.to_str().unwrap(), "--lang", language, "--from", repository.to_str().unwrap()];
                 super::run(&arguments).await?;
                 for file in ["dokime.toml", "mise.toml", ".gitignore", ".gitattributes"] {
                     assert!(project.join(file).is_file(), "{language}/{file}");

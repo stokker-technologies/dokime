@@ -17,7 +17,7 @@
 use std::{collections::BTreeSet, io::Cursor, result};
 
 // Third Party Imports
-use arrow_array::{Array, Float64Array, Int64Array, RecordBatch, StringArray, TimestampNanosecondArray, UInt64Array};
+use arrow_array::{Array, Float64Array, RecordBatch, StringArray, TimestampNanosecondArray, UInt64Array};
 use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::SchemaRef;
 use harmos_query::columnar::{self, ColumnKind, ColumnSource, ScanEvidence};
@@ -231,25 +231,17 @@ fn insert(
         files.preview_chunk(chunk, batch);
     }
     for (field, column) in flat.schema().fields().iter().zip(flat.columns()) {
-        let range = column
-            .as_any()
-            .downcast_ref::<Float64Array>()
-            .map(|column| {
-                let finite = column.iter().flatten().filter(|value| value.is_finite()).collect::<Vec<_>>();
-                (finite.iter().copied().reduce(f64::min), finite.iter().copied().reduce(f64::max))
+        // Predicates Prune Chunks by Their Finite Float Bounds; Other Columns Keep Only Their Size.
+        let range = column.as_any().downcast_ref::<Float64Array>().and_then(|column| {
+            column.iter().flatten().filter(|value| value.is_finite()).fold(None, |range, value| match range {
+                None => Some((value, value)),
+                Some((minimum, maximum)) => Some((f64::min(minimum, value), f64::max(maximum, value))),
             })
-            .unwrap_or((None, None));
-        let time = if let Some(array) = column.as_any().downcast_ref::<Int64Array>() {
-            (array.iter().flatten().min(), array.iter().flatten().max())
-        } else if let Some(array) = column.as_any().downcast_ref::<TimestampNanosecondArray>() {
-            (array.iter().flatten().min(), array.iter().flatten().max())
-        } else {
-            (None, None)
-        };
+        });
         connection
             .execute(
-                "INSERT INTO arrow_columns VALUES(?1,?2,?3,?4,?5,?6,?7)",
-                params![chunk, field.name(), bytes_of(column.as_ref()) as i64, range.0, range.1, time.0, time.1],
+                "INSERT INTO arrow_columns VALUES(?1,?2,?3,?4,?5)",
+                params![chunk, field.name(), bytes_of(column.as_ref()) as i64, range.map(|range| range.0), range.map(|range| range.1)],
             )
             .map_err(db)?;
     }

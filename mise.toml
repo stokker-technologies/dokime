@@ -41,8 +41,6 @@ taplo = "0.10.0"
 # Protocols and Code Generation
 protoc = "36.2"
 "aqua:bufbuild/buf" = "1.75.0"
-# The Library CLI Installs From Its Release Commit; It Bundles the Library Protocol and Generates Every SDK Binding.
-"cargo:https://github.com/stokker-technologies/harmos" = { version = "rev:1850eb5d5cad983d8adc24851cad1cfa24f0a1e7", crate = "harmos-cli", bin = "harmos" }
 
 # Documentation
 "aqua:d2lang/d2" = "0.9.0"
@@ -87,15 +85,9 @@ run = [
 ]
 
 [tasks."generate"]
-description = "Generate Clients from Contracts"
-usage = 'flag "--check" help="Check Checked-In Protocol Bindings"; flag "--protocol" help="Generate Checked-In Protocol Bindings Only"; flag "--language <language>" { choices "rust" "python" "csharp" "cpp" }'
-run = """
-{% if usage.protocol or usage.check %}
-{{vars.tools}} dokime_tools.build.protocol {% if usage.check %}--check{% endif %}{% if usage.language %} --language {{usage.language}}{% endif %}
-{% else %}
-{{vars.tools}} dokime_tools.prepare.generated --generate
-{% endif %}
-"""
+description = "Generate Every Checked-In Binding From the Contracts"
+usage = 'flag "--check" help="Check Instead of Writing"; flag "--language <language>" help="Only One SDK Language" { choices "rust" "python" "csharp" "cpp" }'
+run = "{{vars.tools}} dokime_tools.build.protocol{% if usage.check %} --check{% endif %}{% if usage.language %} --language {{usage.language}}{% endif %}"
 
 [tasks.format]
 description = "Format Every Language"
@@ -524,7 +516,7 @@ flag "--duration <duration>" help="Run Length, Such as 4h, 30m or 600s; 4h, or 2
 flag "--interval <interval>" default="30s" help="Time Between Probes"
 flag "--rotate <rotate>" help="Device Log Rotation, Such as 180s; 5s With --quick"
 flag "--quick" help="Early Warning: a Debug Build for 20 Minutes With Fast Log Rotation"
-flag "--output <output>" help="Report Directory; target/soak/<start> by Default"
+flag "--output <output>" help="Report Directory; target/soak/<start>-<process> by Default"
 flag "--no-sync" help="Skip Syncing Through the Local Fabric Stand-In"
 '''
 run = [
@@ -654,12 +646,6 @@ run = "{{vars.tools}} dokime_tools.release.run finalize"
 hide = true
 description = "Publish the Pure Python SDK to Its Registry"
 run = "{{vars.tools}} dokime_tools.release.run python"
-
-[tasks."check:generated"]
-hide = true
-description = "Compile Generated SDK Barrels Without Product Consumers"
-usage = 'flag "--language <language>"'
-run = "{{vars.tools}} dokime_tools.build.generation{% if usage.language %} --language {{usage.language}}{% endif %}"
 
 [tasks."generate:typescript"]
 hide = true

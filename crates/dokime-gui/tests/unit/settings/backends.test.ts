@@ -233,7 +233,7 @@ test("Pairing Commands Pass Only Identifiers and Saved Paths Across IPC", async 
   assert.deepEqual(fixture.invoke.mock.calls.at(-1)?.slice(0, 2), ["desktop_pairing_create", undefined]);
 });
 
-test("Startup Without a Pairing Leaves Selection to the Operator", async () => {
+test("Startup Without a Pairing Starts the Local Backend", async () => {
   fixture.invoke.mockImplementation(async (command: string) => {
     if (command === "desktop_session_launch") {
       return { target: null, expectedBackendId: null, localBackendAvailable: true, error: null };
@@ -247,7 +247,7 @@ test("Startup Without a Pairing Leaves Selection to the Operator", async () => {
     throw new Error(`Unexpected Command: ${command}`);
   });
   const owner = new NativeSession();
-  const select = vi.spyOn(owner, "select");
+  const select = vi.spyOn(owner, "select").mockResolvedValue(undefined);
   const published = vi.fn();
   await launchDesktopSession(owner, () => true, published);
   assert.deepEqual(
@@ -255,8 +255,7 @@ test("Startup Without a Pairing Leaves Selection to the Operator", async () => {
     ["desktop_session_launch", "desktop_session_status"],
   );
   assert.equal(published.mock.calls.length, 1);
-  assert.equal(select.mock.calls.length, 0);
-  assert.equal(owner.snapshot().phase, "disconnected");
+  assert.deepEqual(select.mock.calls, [[{ kind: "owned_local" }]]);
 });
 
 const launch = { target: null, expectedBackendId: null, localBackendAvailable: true, error: null };

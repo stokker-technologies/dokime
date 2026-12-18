@@ -20,10 +20,10 @@ The [`dokime` command](https://github.com/stokker-technologies/dokime#install)
 creates a starter project and runs it against a disposable host:
 
 ```sh
-dokime new my-project --lang python
+dokime plugin new my-project --lang python
 cd my-project
 mise trust
-dokime dev --plugin .
+dokime plugin dev .
 ```
 
 The starter holds a confirmation suite, an echo operation and a client flow. See
@@ -470,7 +470,7 @@ temporary file for each read, so extract the archive to read large streams repea
 ## Starter
 
 [The starter](https://github.com/stokker-technologies/dokime/tree/dev/sdk/python/examples/starter/) contains one uv project with an installed
-`src/starter_project/` package. `dokime new <name> --lang python` substitutes the
+`src/starter_project/` package. `dokime plugin new <name> --lang python` substitutes the
 project name and its normalized Python package name. There are no root entry
 scripts, argument parsing or shipped lockfile. The user's first `uv sync`
 creates the lock.

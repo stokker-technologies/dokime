@@ -179,6 +179,18 @@ class ImpactTests(unittest.TestCase):
                     # The SDK's Own Tests Run in Its Check Row, So a Review Selects No Product Tests.
                     self.assertEqual(result["test"], event != "review")
 
+    def test_host_changes_leave_the_native_sdks_to_their_own_reviews(self) -> None:
+        for path in ("crates/dokime-runtime/src/lib.rs", "plugins/sidecars/obc/src/main.rs", "sdk/rust/src/lib.rs"):
+            for event, expected in (("review", []), ("push", ["cpp", "csharp"]), ("full", ["cpp", "csharp"])):
+                with self.subTest(path=path, event=event):
+                    result = impact.plan(impact.classify([path]), event)
+                    self.assertEqual(result["sdks"], expected)
+                    checked = {row["language"] for row in result["check_matrix"]["include"]}
+                    self.assertEqual(checked & impact.NATIVE_SDKS, set(expected))
+        for path in ("Cargo.lock", "proto/dokime/host/v1/files.proto", "sdk/cpp/vcpkg.json"):
+            with self.subTest(path=path):
+                self.assertIn("cpp", impact.plan(impact.classify([path]), "review")["sdks"])
+
     def test_diff_decoder_keeps_deletions_and_both_rename_sides(self) -> None:
         paths = impact.diff_paths(b"R100\0sdk/python/old.py\0sdk/cpp/new.cpp\0D\0README.md\0A\0file with space.py\0")
         self.assertEqual(paths, ["sdk/python/old.py", "sdk/cpp/new.cpp", "README.md", "file with space.py"])

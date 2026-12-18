@@ -26,6 +26,7 @@ use std::{
 // Third Party Imports
 use harmos_protocol::host::{PluginState, plugin_placement};
 use harmos_protocol::model::FileMetadata;
+use prost::Message;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tonic::{Code, transport::Endpoint};
@@ -35,7 +36,7 @@ use zip::ZipArchive;
 use super::{client_runs_thermal_suite_over_grpc::HostProcess, documents_and_reports::decode_report, support};
 use dokime_client_internal::{Client, ContentArtifactsCreateOptions, EvidenceSubject, ExecutionMode, ReportSubject};
 use dokime_protocol::host::evidence::{AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable, annotation_owner_owner};
-use dokime_protocol::host::{ExecutionState, evidence_subject, execution_outcome, report_subject};
+use dokime_protocol::host::{CycleSummary, ExecutionState, evidence_subject, execution_outcome, report_subject};
 use dokime_protocol::model::{ArtifactScope, Metadata, Termination};
 use dokime_runtime::PluginProcess;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
@@ -166,13 +167,16 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
                 assert_eq!(capture.executions.len(), 2);
                 assert!(capture.executions.iter().any(|execution| matches!(execution.detail.as_ref().unwrap().execution.as_ref().unwrap().outcome.as_ref().unwrap().attribution.as_ref(), Some(execution_outcome::Attribution::NotEvaluated(outcome)) if outcome.termination == Termination::NotRun as i32)));
             }
-            let metadata: serde_json::Value = serde_json::from_reader(archive.by_name("data/cycle.json")?)?;
-            assert_eq!(metadata["cycle"]["updated_at"]["seconds"], retained.updated_at.as_ref().unwrap().seconds);
-            assert!(metadata["notes"].as_array().unwrap().iter().any(|saved| saved["note_id"] == note.note_id));
-            assert!(metadata["artifacts"].as_array().unwrap().iter().any(|saved| saved["artifact"]["artifact_id"] == artifact.artifact_id));
-            let member = archive.file_names().filter_map(Result::ok).find(|member| member.starts_with("executions/01 ") && member.ends_with("/data/notes.json")).unwrap().into_owned();
-            let metadata: serde_json::Value = serde_json::from_reader(archive.by_name(&member)?)?;
-            assert!(metadata.as_array().unwrap().iter().any(|saved| saved["note_id"] == before.note_id));
+            assert_eq!(html, reports[0]);
+            let (_directory, catalog) = support::catalog(&archives[0])?;
+            let cycle: Vec<u8> = catalog.query_row("SELECT cycle FROM archive WHERE subject='cycle'", [], |row| row.get(0))?;
+            assert_eq!(CycleSummary::decode(cycle.as_slice())?.updated_at, retained.updated_at);
+            let noted = |id: &str, owned: bool| -> rusqlite::Result<bool> {
+                catalog.query_row("SELECT EXISTS(SELECT 1 FROM notes WHERE id=?1 AND (execution IS NULL)=?2)", rusqlite::params![id, !owned], |row| row.get(0))
+            };
+            assert!(noted(&note.note_id, false)? && noted(&before.note_id, true)?);
+            let artifacts: Vec<Vec<u8>> = catalog.prepare("SELECT artifact FROM files WHERE execution IS NULL AND artifact IS NOT NULL")?.query_map([], |row| row.get(0))?.collect::<Result<_, _>>()?;
+            assert!(artifacts.iter().any(|stored| dokime_storage::StoredArtifact::decode(stored.as_slice()).is_ok_and(|stored| stored.artifact.is_some_and(|saved| saved.artifact_id == artifact.artifact_id))));
 
             // The Seal and the Built Archive Survive Host Restart.
             let built = client.evidence.archive(evidence_subject.clone()).await?.file;

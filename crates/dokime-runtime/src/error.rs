@@ -18,7 +18,7 @@
 // Standard Library Imports
 
 // Third Party Imports
-use harmos_protocol::model::Failure;
+use harmos_protocol::model::{Classification, Failure};
 use harmos_runtime::failure::Report;
 
 // Local Imports
@@ -79,7 +79,7 @@ pub enum Error {
     #[error("Execution Stopped by the Operator; Its Plugin Was Still Working After the Stop Grace, So the Host Cancelled It")]
     StopGraceElapsed,
 
-    #[error("{}", plugin_failure(.0))]
+    #[error("{}", failure_text(.0))]
     Plugin(Box<harmos_protocol::model::Failure>),
 
     #[error("Host Worker Failed; Restart the Host and Inspect Interrupted Evidence: {0}")]
@@ -99,27 +99,55 @@ pub enum Error {
 
 /* === Public Functions === */
 
-/* === Private Functions === */
+/// The One Failure a Host or Plugin Status Carries, Whichever Encoding Its Details Use; a Status Without One Becomes Its Own.
+pub fn status_failure(status: &tonic::Status) -> Failure {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use prost::Message;
 
-fn plugin_failure(failure: &Failure) -> String {
+    let bytes = status.details();
+    let decoded = if bytes.first() == Some(&1) {
+        harmos_runtime::Failure::decode(bytes).ok().map(|failure| Failure::from(&failure))
+    } else if bytes.is_empty() {
+        None
+    } else {
+        Failure::decode(bytes).ok()
+    };
+    decoded.unwrap_or_else(|| Failure {
+        code: status.code().to_string(),
+        message: if bytes.is_empty() { status.message().into() } else { format!("gRPC {}: {}", status.code() as i32, status.message()) },
+        diagnostics: if bytes.is_empty() {
+            String::new()
+        } else {
+            format!("Undecodable Host Details (Base64): {}", STANDARD.encode(bytes))
+        },
+        ..Default::default()
+    })
+}
+
+/// A Failure and Its Causes on One Line, Each With Its Action, Ending in the Deepest Classification and Code.
+pub fn failure_text(failure: &Failure) -> String {
     let mut message = String::new();
     let mut cause = Some(failure);
     while let Some(failure) = cause {
-        if !message.is_empty() {
-            message.push_str(": ");
+        if !failure.message.is_empty() && !message.contains(&failure.message) {
+            if !message.is_empty() {
+                message.push_str(": ");
+            }
+            message.push_str(&failure.message);
         }
-        message.push_str(&failure.message);
         if !failure.action.is_empty() {
             message.push_str("; ");
             message.push_str(&failure.action);
         }
         cause = failure.cause.as_deref();
-        if cause.is_none() {
+        if cause.is_none() && failure.classification() != Classification::Unspecified && !failure.code.is_empty() {
             message.push_str(&format!(" [{:?}, {}]", failure.classification(), failure.code));
         }
     }
     message.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+/* === Private Functions === */
 
 /* === Tests === */
 
@@ -167,5 +195,23 @@ mod tests {
         assert_eq!(message.lines().count(), 1);
         let Error::Plugin(failure) = error else { unreachable!() };
         assert_eq!(failure.cause.unwrap().classification, cause.classification);
+    }
+
+    #[test]
+    fn a_status_reads_as_its_failure_chain_once() {
+        use prost::Message;
+        let cause = Failure {
+            message: "Disk Full".into(),
+            action: "Free Space".into(),
+            ..Default::default()
+        };
+        let failure = Failure {
+            message: "Save Report".into(),
+            cause: Some(Box::new(cause)),
+            ..Default::default()
+        };
+        let status = tonic::Status::with_details(tonic::Code::Internal, "Save Report", failure.encode_to_vec().into());
+        assert_eq!(failure_text(&status_failure(&status)), "Save Report: Disk Full; Free Space");
+        assert_eq!(failure_text(&status_failure(&tonic::Status::not_found("Execution Missing"))), "Execution Missing");
     }
 }

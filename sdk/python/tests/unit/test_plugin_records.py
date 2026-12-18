@@ -77,18 +77,20 @@ class PluginRecordTests(IsolatedAsyncioTestCase):
         for template in owner._suites[0].templates:
             self.assertEqual(template.resolve(EVENT), "event.event")
 
-    async def test_templates_write_only_listed_records_the_plugin_declares(self) -> None:
+    async def test_templates_write_only_the_records_they_list(self) -> None:
         owner = EventPlugin()
         transport = plugin.Context(Request(scope="execution", attempt=1), owner.identifier, {})
         inspect = dokime_sdk.templates.Context(transport, owner, {}, owner._suites[0].templates[1])
         with self.assertRaisesRegex(ValueError, "Template's records"):
             await inspect.record(EVENT, 1)
 
-        class UndeclaredPlugin(Plugin):
+        # The Template's Own Listing Declares the Record; the Plugin Need Not Repeat It.
+        class TemplateOnlyPlugin(Plugin):
             version = "1.0.0"
             suites = (CaptureSuite,)
 
-        self.assertRaisesRegex(ValueError, "Plugin's records", UndeclaredPlugin)
+        declared = TemplateOnlyPlugin()
+        self.assertEqual(declared._suites[0].templates[0].resolve(EVENT), "template_only.event")
 
     async def test_observer_record_calls_leave_recipient_selection_to_the_host(self) -> None:
         owner = EventPlugin()

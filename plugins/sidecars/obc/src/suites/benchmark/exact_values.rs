@@ -119,7 +119,7 @@ pub fn template() -> Template {
         parameters: [duration].into_iter().collect(),
         records: charger::catalog().into_iter().chain([contracts().into()]).collect(),
         prompts: vec![prompt()],
-        streams: vec![TemplateStream::observer::<MeterObserver>()],
+        streams: vec![TemplateStream::window_observer::<MeterObserver>()],
         initialize: Some(Handler::new(initialize)),
         steps: vec![
             Step {

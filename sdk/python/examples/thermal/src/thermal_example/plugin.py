@@ -27,7 +27,7 @@ from google.protobuf.message import Message
 
 # Local Imports
 from thermal_example import sampling
-from thermal_example.load import CHANNELS, Burst, ThermalLoadTestTemplate
+from thermal_example.load import ThermalLoadTestTemplate
 from thermal_example.models import Counter, CounterColumns, Door, Temperature
 
 # Type Checking Imports
@@ -91,7 +91,12 @@ class ThermalCycleTestTemplate(TestTemplate):
         self.target_celsius = ctx.parameters(ThermalCycleParameters).limit
         log.info("Initialized")
 
-    @step("Ramp to Target", identifier="ramp", policy=OperationPolicy(retries=RetryPolicy(3, timedelta(milliseconds=100))))
+    @step(
+        "Ramp to Target",
+        identifier="ramp",
+        policy=OperationPolicy(retries=RetryPolicy(3, timedelta(milliseconds=100))),
+        replay_safe=True,
+    )
     async def ramp(self, ctx: Context) -> None:
         await ctx.progress(1, 2, label="Ramp to Target")
 
@@ -131,10 +136,8 @@ class ThermalSettings(Settings):
 class ThermalPlugin(Plugin):
     version = "1.0.0"
     suites = [ThermalSuite]
-    records = (DOOR,)
     operations = [echo]
     settings = (ThermalSettings,)
-    observers = (TemperatureObserver, CounterObserver, *CHANNELS, Burst)
 
 
 # === Public Functions === #

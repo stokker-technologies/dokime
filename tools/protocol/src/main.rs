@@ -11,6 +11,8 @@
 
 /* === Modules === */
 
+mod protocol;
+
 /* === Re-Exports === */
 
 /* === Imports === */
@@ -23,7 +25,6 @@ use std::path::Path;
 // Third Party Imports
 
 // Local Imports
-use dokime_protocol_generator::protocol;
 
 /* === Constants === */
 
@@ -44,16 +45,23 @@ use dokime_protocol_generator::protocol;
 /* === Private Functions === */
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // `--check` Compares Instead of Writing, So CI Proves the Checked-In Crate Matches Its Contracts.
+    let check = std::env::args().skip(1).any(|argument| argument == "--check");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let output = tempfile::tempdir()?;
     protocol::generate(&root, output.path())?;
     let generated_root = root.join("crates/dokime-protocol/src/generated");
     fs::create_dir_all(&generated_root)?;
+    let mut differences = Vec::new();
     // Remove Outputs Whose Contract Package Was Deleted.
     for entry in fs::read_dir(&generated_root)? {
         let path = entry?.path();
         if path.extension().is_some_and(|extension| extension == "rs") && !output.path().join(path.file_name().unwrap()).is_file() {
-            fs::remove_file(path)?;
+            if check {
+                differences.push(format!("Obsolete: {}", path.display()));
+            } else {
+                fs::remove_file(path)?;
+            }
         }
     }
     for entry in fs::read_dir(output.path())? {
@@ -69,8 +77,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         };
         let bytes = fs::read(entry.path())?;
         if fs::read(&destination).ok().as_deref() != Some(bytes.as_slice()) {
-            fs::write(destination, bytes)?;
+            if check {
+                differences.push(format!("Changed: {}", destination.display()));
+            } else {
+                fs::write(destination, bytes)?;
+            }
         }
+    }
+    if !differences.is_empty() {
+        return Err(format!("Check Protocol Crate: Run mise run generate\n{}", differences.join("\n")).into());
     }
     Ok(())
 }

@@ -60,7 +60,7 @@ def check(directory: Path, *, warn: bool = False) -> bool:
 
 
 def python_git_dependencies(directory: Path) -> set[str]:
-    """Find Git Sources in the Published SDK Wheel Metadata and the Starters `dokime new` Ships."""
+    """Find Git Sources in the Published SDK Wheel Metadata and the Starters `dokime plugin new` Ships."""
     sdk = directory / "sdk/python/pyproject.toml"
     names: set[str] = set()
     for manifest in [sdk, *sorted((directory / "sdk/python/examples").glob("*/pyproject.toml"))]:

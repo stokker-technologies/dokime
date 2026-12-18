@@ -75,7 +75,7 @@ pub const LEASE: &str = "local.lock";
 pub const HOST_ENTRIES: [&str; 6] = [IDENTITY, crate::settings::FILE, PLUGINS, LOGS, LEASE, EVIDENCE];
 pub(crate) const APPLICATION_ID: i32 = 0x444b4e58;
 /// Raised on Every Layout Change; Older Roots Are Refused, Never Migrated.
-pub(crate) const FORMAT_VERSION: i32 = 9;
+pub(crate) const FORMAT_VERSION: i32 = 10;
 /// Concurrent Host Reads; Each Holds One Read-Only Connection for One Query.
 const READERS: usize = 4;
 static READ_TURN: AtomicUsize = AtomicUsize::new(0);
@@ -135,8 +135,6 @@ pub struct Store {
     pub(crate) verified: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     /// Frozen Catalogs Never Change, So the Host Store and Its Read Sessions Share Their Decoded Pools.
     pub(crate) frozen: Arc<frozen::FrozenCatalogs>,
-    /// Every Change, Saved Samples Included.
-    pub(crate) changed: Sender<u64>,
     /// Evidence and Lifecycle Changes; Samples Never Signal It.
     pub(crate) evidence: Sender<u64>,
     pub(crate) tally: Sender<Tally>,
@@ -208,6 +206,13 @@ impl Drop for Spill {
         if workspace.directory.as_ref() == Some(&self.0) {
             harmos_query::config::configure(harmos_query::config::QueryWorkspace { directory: None, ..workspace });
         }
+    }
+}
+
+impl Store {
+    /// A Private Folder in the Root's Spill Folder, Removed When Dropped and Cleared at the Next Open After a Crash.
+    pub(crate) fn scratch(&self) -> Result<tempfile::TempDir> {
+        Ok(tempfile::tempdir_in(&self.spill.0)?)
     }
 }
 
@@ -372,7 +377,6 @@ impl Store {
             live: Arc::default(),
             verified: Arc::new(Mutex::new(HashMap::new())),
             frozen: Arc::default(),
-            changed: watch::channel(0).0,
             evidence: watch::channel(0).0,
             tally: watch::channel(tally).0,
             gate,
@@ -439,7 +443,6 @@ impl Store {
             live: self.live.clone(),
             verified: self.verified.clone(),
             frozen: self.frozen.clone(),
-            changed: self.changed.clone(),
             evidence: self.evidence.clone(),
             tally: self.tally.clone(),
             gate: self.gate.clone(),
@@ -510,23 +513,18 @@ impl Store {
         }
         Ok(outcomes)
     }
-    pub fn export(&self, execution: &str) -> Result<Vec<u8>> {
-        let mut bytes = Vec::new();
-        self.write_execution_archive(execution, &mut bytes, Default::default())?;
-        Ok(bytes)
-    }
 
     /// Evidence and Lifecycle Changes, Never a Sample's Admission or Flush.
     pub fn subscribe_evidence(&self) -> Receiver<u64> {
         self.evidence.subscribe()
     }
-    /// The Running Evidence and Saved Sample Counts; Each Change Signals Its Receivers.
+    /// The Running Evidence and Saved Sample Counts; Every Change, Saved Samples and Lifecycle Included, Signals Its Receivers.
     pub fn tally(&self) -> Receiver<Tally> {
         self.tally.subscribe()
     }
     pub(crate) fn evidence_changed(&self) {
         self.evidence.send_modify(|revision| *revision += 1);
-        self.changed.send_modify(|revision| *revision += 1);
+        self.tally.send_modify(|_| ());
     }
 
     pub fn require_run_open(&self, execution: &str) -> Result<()> {

@@ -95,9 +95,3 @@ checksum = "sha256:07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78d
 checksum_source = "mise-versions"
 url = "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-win.zip"
 url_api = "https://api.github.com/repos/ninja-build/ninja/releases/assets/318863577"
-
-[[tools."pipx:clang-format"]]
-version = "21.1.8"
-backend = "pipx:clang-format"
-specifiers = ["21.1.8"]
-uv = { path = ".mise/locks/pipx-clang-format/21.1.8", digest = "sha256:add0ad32466f5dfab4b09a4895369c843595d5f6679898a3335e72cb0561b487" }

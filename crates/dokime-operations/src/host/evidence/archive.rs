@@ -310,7 +310,6 @@ async fn content(context: &Context, execution: &str, at: Option<ReadCut>) -> Res
         template_label,
         files,
         host: identity.backend_id,
-        reports: crate::host::reports::published::stored(context, execution).await?,
         ..Default::default()
     })
 }

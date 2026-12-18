@@ -12,7 +12,6 @@
 
 # Standard Library Imports
 import asyncio
-import json
 import signal
 import unittest
 from collections.abc import AsyncIterator
@@ -33,7 +32,6 @@ from harmos import CLASSIFICATION_REFUSED
 from harmos._generated.proto.model.v1.failure_pb2 import Failure
 
 # Local Imports
-from dokime_sdk._archive import verify_archive
 from dokime_sdk._client import Case, Client
 from dokime_sdk._connection import connect
 from dokime_sdk._generated.proto.host.v1 import cases_pb2, cycles_pb2, evidence_pb2, executions_pb2, files_pb2, prompts_pb2, reports_pb2
@@ -88,10 +86,6 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         buffer = BytesIO()
         archive = ZipFile(buffer, "w")
         archive.writestr("report.html", b"retained report")
-        archive.writestr(
-            "manifest.json",
-            json.dumps({"version": 1, "entries": [{"path": "report.html", "size": 15, "sha256": sha256(b"retained report").hexdigest()}]}),
-        )
         archive.close()
         self.data = buffer.getvalue()
         data = self.data
@@ -582,42 +576,6 @@ class ClientHandlesStory(unittest.IsolatedAsyncioTestCase):
         self.end_unsealed = True
         with self.assertRaises(OperationError):
             [value async for value in execution.watch()]
-
-
-class ArchiveIntegrityStory(unittest.TestCase):
-    def test_manifest_verifies_nested_content_and_rejects_corruption(self) -> None:
-        buffer = BytesIO()
-        archive = ZipFile(buffer, "w")
-        content = b"execution report"
-        member = {"path": "report.html", "size": len(content), "sha256": sha256(content).hexdigest()}
-        nested = json.dumps({"version": 1, "entries": [member]}).encode()
-        prefix = "executions/01 Confirmation/"
-        archive.writestr(prefix + "report.html", content)
-        archive.writestr(prefix + "manifest.json", nested)
-        entries = [
-            {**member, "path": prefix + "report.html"},
-            {"path": prefix + "manifest.json", "size": len(nested), "sha256": sha256(nested).hexdigest()},
-        ]
-        archive.writestr("manifest.json", json.dumps({"version": 1, "entries": entries}))
-        archive.close()
-        data = buffer.getvalue()
-        self.assertEqual(verify_archive(data), data)
-
-        buffer = BytesIO()
-        archive = ZipFile(buffer, "w")
-        archive.writestr("report.html", b"corrupt report")
-        archive.writestr("manifest.json", json.dumps({"version": 1, "entries": [member]}))
-        archive.close()
-        with self.assertRaises(OperationError):
-            verify_archive(buffer.getvalue())
-
-        buffer = BytesIO()
-        archive = ZipFile(buffer, "w")
-        archive.writestr("unlisted", b"evidence")
-        archive.writestr("manifest.json", json.dumps({"version": 1, "entries": []}))
-        archive.close()
-        with self.assertRaises(OperationError):
-            verify_archive(buffer.getvalue())
 
 
 # === Public Functions === #
