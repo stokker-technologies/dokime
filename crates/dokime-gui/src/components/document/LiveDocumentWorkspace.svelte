@@ -12,7 +12,6 @@
   import type { PlotSettingsPatch, ReportDefaults } from "../../plots/plot-settings";
   import { withTraces } from "../../plots/traces";
   import { summaryWindowStore } from "../../stores/summary-window-store";
-  import MediaCaptureControls from "../MediaCaptureControls.svelte";
   import MediaGalleryView from "../MediaGalleryView.svelte";
   import NativeArtifactTree from "../NativeArtifactTree.svelte";
   import { nativeMediaTransfers } from "../native-media-transfers";
@@ -155,12 +154,7 @@
     content,
   )}
     {#if content.card.kind === "media"}
-      <div class="grid gap-3">
-        {#if session && content.captureScope}
-          <MediaCaptureControls />
-        {/if}
-        <MediaGalleryView artifacts={content.mediaArtifacts} emptyMessage="No media recorded." runDir={content.runDir} {transfers} />
-      </div>
+      <MediaGalleryView artifacts={content.mediaArtifacts} emptyMessage="No media recorded." runDir={content.runDir} {transfers} />
     {:else if content.card.kind === "artifacts"}
       <NativeArtifactTree artifacts={content.artifacts} emptyMessage="No artifacts recorded." runDir={content.runDir} {session} />
     {:else if content.card.kind === "notes"}

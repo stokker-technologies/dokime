@@ -304,7 +304,7 @@ struct HostFilesCapturesResource {
                        HostFilesCapturesStreamOptions options = {});
   std::uint64_t mirror(const ::harmos::Source &source, const std::string &output, const std::uint32_t &interval_ms,
                        HostFilesCapturesMirrorOptions options = {});
-  ::dokime::plugin::host::files::CapturesStopResponse stop(const std::uint64_t &capture_id, HostFilesCapturesStopOptions options = {});
+  ::dokime::plugin::CapturesStopResponse stop(const std::uint64_t &capture_id, HostFilesCapturesStopOptions options = {});
 };
 struct HostFilesResource {
   Context context;

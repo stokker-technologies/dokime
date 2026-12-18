@@ -271,13 +271,6 @@ pub use crate::wire::host::executions::ExecutionCommandReceipt;
 pub use crate::wire::host::executions::ProgressWatchResponse;
 pub use crate::wire::host::executions::SchemasGetResponse;
 pub use crate::wire::host::host_card_block_kind;
-pub use crate::wire::host::media::Capture;
-pub use crate::wire::host::media::CaptureKind;
-pub use crate::wire::host::media::CapturesCreateResponse;
-pub use crate::wire::host::media::CapturesGetResponse;
-pub use crate::wire::host::media::CapturesWatchResponse;
-pub use crate::wire::host::media::RecordingAudio;
-pub use crate::wire::host::media::RecordingProgress;
 pub use crate::wire::host::plots::ContourGrid;
 pub use crate::wire::host::plots::GridCell;
 pub use crate::wire::host::plots::GridFrame;
@@ -395,9 +388,6 @@ pub mod host {
     pub use crate::wire::host::SettingsSetResponse;
     pub use crate::wire::host::StatusGetResponse;
     pub use crate::wire::host::StatusWatchResponse;
-    pub mod media {
-        pub use crate::wire::host::media::CapturesStopResponse;
-    }
     pub mod plots {
         pub use crate::wire::host::plots::SettingsGetResponse;
         pub use crate::wire::host::plots::SettingsSetResponse;

@@ -137,7 +137,6 @@
     }
     return Object.defineProperties(shared, {
       renderMode: { value: "live", enumerable: true },
-      captureScope: { get: () => (props.scope?.cycleId && props.scope.executionId ? props.scope : null), enumerable: true },
       livePlotStates: { get: () => props.livePlotStates ?? noLivePlots, enumerable: true },
       measurements: { get: () => props.measurements, enumerable: true },
       reportDefaults: { get: () => props.reportDefaults, enumerable: true },
