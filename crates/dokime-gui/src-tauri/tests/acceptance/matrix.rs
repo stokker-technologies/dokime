@@ -50,7 +50,7 @@ fn desktop_runs_matrix() {
         let mut plugin = fixture.thermal().await;
         let harness = Harness::new(fixture.session.clone());
         let mut failure = None;
-        for scenario in ["complete", "refuse", "cancel"] {
+        for scenario in ["complete", "refuse", "stop"] {
             // Drive the Canonical Frontend Client Through Real Tauri IPC
             let mut child = Process(
                 dokime_runtime::process::command("node")

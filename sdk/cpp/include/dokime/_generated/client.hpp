@@ -106,10 +106,6 @@ struct ExecutionsStopOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
 };
-struct ExecutionsCancelOptions {
-  std::optional<std::string> request_id;
-  std::shared_ptr<grpc::ClientContext> context;
-};
 struct ExecutionsSealOptions {
   std::optional<std::string> request_id;
   std::shared_ptr<grpc::ClientContext> context;
@@ -2068,18 +2064,6 @@ struct ExecutionsResource {
     const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Stop(context.get(), request, &response);
     if (!status.ok()) {
       throw ::dokime::detail::rpc_error("executions.stop", status, *context);
-    }
-    return response;
-  }
-  ::dokime::client::ExecutionsCancelResponse cancel(const std::string &name, client::ExecutionsCancelOptions options = {}) {
-    detail::packages::dokime::host::ExecutionsCancelRequest request;
-    request.set_name(name);
-    request.set_request_id(options.request_id ? *options.request_id : ::harmos::detail::request_id());
-    auto context = options.context ? options.context : std::make_shared<grpc::ClientContext>();
-    detail::packages::dokime::host::ExecutionsCancelResponse response;
-    const auto status = detail::packages::dokime::host::Executions::NewStub(channel)->Cancel(context.get(), request, &response);
-    if (!status.ok()) {
-      throw ::dokime::detail::rpc_error("executions.cancel", status, *context);
     }
     return response;
   }

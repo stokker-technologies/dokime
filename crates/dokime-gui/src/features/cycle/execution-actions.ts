@@ -13,8 +13,8 @@
  * execution (`executionControlState`), what the card says and which actions
  * it offers; the card and the page bar's primary action both read that one
  * decision, so they never disagree. The host admits Start for an unstarted
- * attempt and Cancel for active work. Pause or Resume and Stop belong to a
- * running attempt; Stop is the only destructive action. Once the last step settles the card says it is
+ * attempt. Pause or Resume and Stop belong to a running attempt: Pause holds
+ * the run's clock and Stop ends it where it is; Stop is the only destructive action. Once the last step settles the card says it is
  * finalizing and offers nothing until the execution seals; the newest sealed
  * execution of a case offers New Execution, which adds one and selects it. The card exists
  * only while live: a file has nothing to command.
@@ -29,7 +29,6 @@ import type { createCycleCommands } from "./cycle-queries";
 import { type CycleExecutionRow, caseActionTooltip, NEW_EXECUTION_REPORT } from "./cycle-workspace-model";
 
 const REPORTS: Record<ExecutionAction, { done: string; failed: string }> = {
-  Cancel: { done: "Execution Cancelled", failed: "Execution Could Not Be Cancelled" },
   Pause: { done: "Execution Pause Requested", failed: "Execution Control Failed" },
   "New Execution": NEW_EXECUTION_REPORT,
   Resume: { done: "Execution Resume Requested", failed: "Execution Control Failed" },
@@ -87,8 +86,6 @@ export function executionActions(
     switch (action) {
       case "Start":
         return { pending: commands.startExecution.isPending, run: () => commands.startExecution.mutateAsync(id) };
-      case "Cancel":
-        return { pending: commands.cancelExecution.isPending, run: () => commands.cancelExecution.mutateAsync(id) };
       case "Pause":
         return { pending: commands.pauseExecution.isPending, run: () => commands.pauseExecution.mutateAsync(id) };
       case "Resume":

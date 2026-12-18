@@ -147,7 +147,7 @@ fn thermal_suite_survives_host_restart() -> Result<(), Box<dyn Error>> {
                 assert_eq!(snapshot.logs()?.len(), 2);
                 assert_eq!(snapshot.progress()?.iter().map(|progress| progress.completed).collect::<Vec<_>>(), vec![1, 2]);
                 assert!(!snapshot.seal.is_empty());
-                assert!(host.cancel(&execution).is_err());
+                assert!(host.stop_execution(&execution).is_err());
                 assert!(host.streams_closed(&execution)?);
                 snapshots.push(snapshot.clone());
                 host.remove_plugin(&entry).await?;

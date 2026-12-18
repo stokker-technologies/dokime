@@ -74,10 +74,6 @@ namespace Dokime.Internal.Client;
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsStopResponse> __Marshaller_dokime_host_v1_ExecutionsStopResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsStopResponse.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsCancelRequest> __Marshaller_dokime_host_v1_ExecutionsCancelRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsCancelRequest.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsCancelResponse> __Marshaller_dokime_host_v1_ExecutionsCancelResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsCancelResponse.Parser));
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsSealRequest> __Marshaller_dokime_host_v1_ExecutionsSealRequest = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsSealRequest.Parser));
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Marshaller<global::Dokime.Clients.ExecutionsSealResponse> __Marshaller_dokime_host_v1_ExecutionsSealResponse = grpc::Marshallers.Create(__Helper_SerializeMessage, context => __Helper_DeserializeMessage(context, global::Dokime.Clients.ExecutionsSealResponse.Parser));
@@ -153,14 +149,6 @@ namespace Dokime.Internal.Client;
         "Stop",
         __Marshaller_dokime_host_v1_ExecutionsStopRequest,
         __Marshaller_dokime_host_v1_ExecutionsStopResponse);
-
-    [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-    static readonly grpc::Method<global::Dokime.Clients.ExecutionsCancelRequest, global::Dokime.Clients.ExecutionsCancelResponse> __Method_Cancel = new grpc::Method<global::Dokime.Clients.ExecutionsCancelRequest, global::Dokime.Clients.ExecutionsCancelResponse>(
-        grpc::MethodType.Unary,
-        __ServiceName,
-        "Cancel",
-        __Marshaller_dokime_host_v1_ExecutionsCancelRequest,
-        __Marshaller_dokime_host_v1_ExecutionsCancelResponse);
 
     [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
     static readonly grpc::Method<global::Dokime.Clients.ExecutionsSealRequest, global::Dokime.Clients.ExecutionsSealResponse> __Method_Seal = new grpc::Method<global::Dokime.Clients.ExecutionsSealRequest, global::Dokime.Clients.ExecutionsSealResponse>(
@@ -250,12 +238,6 @@ namespace Dokime.Internal.Client;
 
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ExecutionsStopResponse> Stop(global::Dokime.Clients.ExecutionsStopRequest request, grpc::ServerCallContext context)
-      {
-        throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
-      }
-
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::System.Threading.Tasks.Task<global::Dokime.Clients.ExecutionsCancelResponse> Cancel(global::Dokime.Clients.ExecutionsCancelRequest request, grpc::ServerCallContext context)
       {
         throw new grpc::RpcException(new grpc::Status(grpc::StatusCode.Unimplemented, ""));
       }
@@ -450,26 +432,6 @@ namespace Dokime.Internal.Client;
         return CallInvoker.AsyncUnaryCall(__Method_Stop, null, options, request);
       }
       [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.ExecutionsCancelResponse Cancel(global::Dokime.Clients.ExecutionsCancelRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return Cancel(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual global::Dokime.Clients.ExecutionsCancelResponse Cancel(global::Dokime.Clients.ExecutionsCancelRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.BlockingUnaryCall(__Method_Cancel, null, options, request);
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ExecutionsCancelResponse> CancelAsync(global::Dokime.Clients.ExecutionsCancelRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
-      {
-        return CancelAsync(request, new grpc::CallOptions(headers, deadline, cancellationToken));
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
-      public virtual grpc::AsyncUnaryCall<global::Dokime.Clients.ExecutionsCancelResponse> CancelAsync(global::Dokime.Clients.ExecutionsCancelRequest request, grpc::CallOptions options)
-      {
-        return CallInvoker.AsyncUnaryCall(__Method_Cancel, null, options, request);
-      }
-      [global::System.CodeDom.Compiler.GeneratedCode("grpc_csharp_plugin", null)]
       public virtual global::Dokime.Clients.ExecutionsSealResponse Seal(global::Dokime.Clients.ExecutionsSealRequest request, grpc::Metadata headers = null, global::System.DateTime? deadline = null, global::System.Threading.CancellationToken cancellationToken = default(global::System.Threading.CancellationToken))
       {
         return Seal(request, new grpc::CallOptions(headers, deadline, cancellationToken));
@@ -590,7 +552,6 @@ namespace Dokime.Internal.Client;
           .AddMethod(__Method_Create, serviceImpl.Create)
           .AddMethod(__Method_Start, serviceImpl.Start)
           .AddMethod(__Method_Stop, serviceImpl.Stop)
-          .AddMethod(__Method_Cancel, serviceImpl.Cancel)
           .AddMethod(__Method_Seal, serviceImpl.Seal)
           .AddMethod(__Method_Delete, serviceImpl.Delete)
           .AddMethod(__Method_Import, serviceImpl.Import)
@@ -612,7 +573,6 @@ namespace Dokime.Internal.Client;
       serviceBinder.AddMethod(__Method_Create, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsCreateRequest, global::Dokime.Clients.ExecutionsCreateResponse>(serviceImpl.Create));
       serviceBinder.AddMethod(__Method_Start, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsStartRequest, global::Dokime.Clients.ExecutionsStartResponse>(serviceImpl.Start));
       serviceBinder.AddMethod(__Method_Stop, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsStopRequest, global::Dokime.Clients.ExecutionsStopResponse>(serviceImpl.Stop));
-      serviceBinder.AddMethod(__Method_Cancel, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsCancelRequest, global::Dokime.Clients.ExecutionsCancelResponse>(serviceImpl.Cancel));
       serviceBinder.AddMethod(__Method_Seal, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsSealRequest, global::Dokime.Clients.ExecutionsSealResponse>(serviceImpl.Seal));
       serviceBinder.AddMethod(__Method_Delete, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsDeleteRequest, global::Dokime.Clients.ExecutionsDeleteResponse>(serviceImpl.Delete));
       serviceBinder.AddMethod(__Method_Import, serviceImpl == null ? null : new grpc::UnaryServerMethod<global::Dokime.Clients.ExecutionsImportRequest, global::Dokime.Clients.ExecutionsImportResponse>(serviceImpl.Import));

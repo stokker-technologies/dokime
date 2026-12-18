@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [14, 201, 224, 255, 209, 60, 244, 233, 222, 51, 205, 216, 45, 254, 39, 56, 6, 169, 2, 244, 209, 120, 39, 49, 54, 131, 78, 128, 192, 105, 138, 53];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [55, 71, 121, 168, 64, 87, 51, 238, 227, 209, 29, 156, 6, 140, 24, 153, 13, 45, 146, 190, 73, 30, 171, 185, 93, 16, 75, 165, 226, 37, 50, 229];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -21,7 +21,6 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.Documents/Get" => Box::pin(session.call::<host::DocumentsGetRequest, host::DocumentsGetResponse>("/dokime.host.v1.Documents/Get", payload)).await,
         "/dokime.host.v1.Evidence/Archive" => Box::pin(session.call::<host::EvidenceArchiveRequest, host::EvidenceArchiveResponse>("/dokime.host.v1.Evidence/Archive", payload)).await,
         "/dokime.host.v1.Evidence/Statistics" => Box::pin(session.call::<host::EvidenceStatisticsRequest, host::EvidenceStatisticsResponse>("/dokime.host.v1.Evidence/Statistics", payload)).await,
-        "/dokime.host.v1.Executions/Cancel" => Box::pin(session.call::<host::ExecutionsCancelRequest, host::ExecutionsCancelResponse>("/dokime.host.v1.Executions/Cancel", payload)).await,
         "/dokime.host.v1.Executions/Create" => Box::pin(session.call::<host::ExecutionsCreateRequest, host::ExecutionsCreateResponse>("/dokime.host.v1.Executions/Create", payload)).await,
         "/dokime.host.v1.Executions/Delete" => Box::pin(session.call::<host::ExecutionsDeleteRequest, host::ExecutionsDeleteResponse>("/dokime.host.v1.Executions/Delete", payload)).await,
         "/dokime.host.v1.Executions/Get" => Box::pin(session.call::<host::ExecutionsGetRequest, host::ExecutionsGetResponse>("/dokime.host.v1.Executions/Get", payload)).await,

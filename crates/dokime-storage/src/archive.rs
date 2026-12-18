@@ -227,7 +227,7 @@ impl Store {
             [execution],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
         )?;
-        if state != 2 || crate::store::digest(&*self.reader()?, execution)? != seal {
+        if state != 2 || !self.verify_seal(execution, &payload, &seal)? {
             return Err(Error::Invalid("Download Evidence: Select a Valid Sealed Execution".into()));
         }
         let stored = Execution::decode(payload.as_slice())?;

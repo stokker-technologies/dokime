@@ -104,7 +104,6 @@ pub use crate::wire::host::ExecutionState;
 pub use crate::wire::host::ExecutionStep;
 pub use crate::wire::host::ExecutionSummary;
 pub use crate::wire::host::ExecutionWritable;
-pub use crate::wire::host::ExecutionsCancelResponse;
 pub use crate::wire::host::ExecutionsCreateResponse;
 pub use crate::wire::host::ExecutionsDeleteResponse;
 pub use crate::wire::host::ExecutionsGetResponse;

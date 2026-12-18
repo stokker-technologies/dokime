@@ -11,7 +11,6 @@
 
 /* === Modules === */
 
-mod cancelling_a_thermal_step_runs_cleanup;
 mod client_answers_operator_prompts;
 mod client_browses_catalog;
 mod client_browses_sealed_history;
@@ -61,6 +60,7 @@ mod publication_boundaries;
 mod python_client_runs_thermal_suite_over_grpc;
 mod python_plugin_matches_rust_thermal_evidence;
 mod step_failure_and_retries;
+mod stopping_a_thermal_step_runs_cleanup;
 mod storage_root_admission;
 mod testers_sync_through_microsoft_fabric;
 mod thermal_suite_survives_host_restart;

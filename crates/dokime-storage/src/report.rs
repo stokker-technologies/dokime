@@ -23,7 +23,7 @@ use prost::{Message, encoding};
 use sha2::{Digest, Sha256};
 
 // Local Imports
-use crate::{Error, Result, Store, store};
+use crate::{Error, Result, Store};
 
 use dokime_protocol::model::Document;
 
@@ -88,10 +88,11 @@ impl Store {
         self.require_snapshot(execution, &report.execution_seal, "Read Report: Restore the Execution Matching the Published Snapshot")
     }
     fn require_snapshot(&self, execution: &str, expected: &[u8], refusal: &str) -> Result<()> {
-        let connection = self.reader()?;
-        let (state, seal): (i32, Vec<u8>) =
-            connection.query_row("SELECT state,seal FROM executions WHERE id=?1", [execution], |row| Ok((row.get(0)?, row.get(1)?)))?;
-        if state != 2 || seal != expected || store::digest(&connection, execution)? != seal {
+        let (state, payload, seal): (i32, Vec<u8>, Vec<u8>) =
+            self.reader()?.query_row("SELECT state,payload,seal FROM executions WHERE id=?1", [execution], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?;
+        if state != 2 || seal != expected || !self.verify_seal(execution, &payload, &seal)? {
             return Err(Error::Invalid(refusal.into()));
         }
         Ok(())

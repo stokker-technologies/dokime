@@ -77,11 +77,6 @@ class ExecutionsStub:
                 request_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsStopRequest.SerializeToString,
                 response_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsStopResponse.FromString,
                 _registered_method=True)
-        self.Cancel = channel.unary_unary(
-                '/dokime.host.v1.Executions/Cancel',
-                request_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsCancelRequest.SerializeToString,
-                response_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsCancelResponse.FromString,
-                _registered_method=True)
         self.Seal = channel.unary_unary(
                 '/dokime.host.v1.Executions/Seal',
                 request_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsSealRequest.SerializeToString,
@@ -168,13 +163,6 @@ class ExecutionsServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
-    def Cancel(self, request, context):
-        """Cancel the Executions resource; admission and policy are owned by the executor.
-        """
-        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
-        context.set_details('Method not implemented!')
-        raise NotImplementedError('Method not implemented!')
-
     def Seal(self, request, context):
         """Return the outcome automatically sealed by a completed run; repetition returns the same outcome.
         Refuse running and never-started executions without starting, cancelling or waiting for work.
@@ -248,11 +236,6 @@ def add_ExecutionsServicer_to_server(servicer, server):
                     servicer.Stop,
                     request_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsStopRequest.FromString,
                     response_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsStopResponse.SerializeToString,
-            ),
-            'Cancel': grpc.unary_unary_rpc_method_handler(
-                    servicer.Cancel,
-                    request_deserializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsCancelRequest.FromString,
-                    response_serializer=dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsCancelResponse.SerializeToString,
             ),
             'Seal': grpc.unary_unary_rpc_method_handler(
                     servicer.Seal,
@@ -476,33 +459,6 @@ class Executions:
             '/dokime.host.v1.Executions/Stop',
             dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsStopRequest.SerializeToString,
             dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsStopResponse.FromString,
-            options,
-            channel_credentials,
-            insecure,
-            call_credentials,
-            compression,
-            wait_for_ready,
-            timeout,
-            metadata,
-            _registered_method=True)
-
-    @staticmethod
-    def Cancel(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(
-            request,
-            target,
-            '/dokime.host.v1.Executions/Cancel',
-            dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsCancelRequest.SerializeToString,
-            dokime_dot_host_dot_v1_dot_executions__pb2.ExecutionsCancelResponse.FromString,
             options,
             channel_credentials,
             insecure,

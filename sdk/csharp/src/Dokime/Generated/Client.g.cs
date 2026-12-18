@@ -1696,28 +1696,6 @@ internal sealed class ExecutionsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.ExecutionsCancelResponse> Cancel(string name, string? requestId = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.ExecutionsCancelRequest
-    {
-      Name = name,
-      RequestId = requestId ?? Guid.NewGuid().ToString("N"),
-    };
-    var method = new Method<global::Dokime.Clients.ExecutionsCancelRequest, global::Dokime.Clients.ExecutionsCancelResponse>(MethodType.Unary, "dokime.host.v1.Executions", "Cancel",
-        Marshallers.Create<global::Dokime.Clients.ExecutionsCancelRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsCancelRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.ExecutionsCancelResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.ExecutionsCancelResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.ExecutionsCancelResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call executions.cancel: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
   public async Task<global::Dokime.Clients.ExecutionsSealResponse> Seal(string name, string? requestId = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.ExecutionsSealRequest

@@ -735,12 +735,6 @@ void Execution::stop(optional<string> request_id) {
   options.context = state_->client->context();
   state_->observe(state_->client->transport->executions.stop(identifier(), options).execution());
 }
-void Execution::cancel(optional<string> request_id) {
-  client::ExecutionsCancelOptions options;
-  options.request_id = detail::mutation_identity(move(request_id));
-  options.context = state_->client->context();
-  state_->observe(state_->client->transport->executions.cancel(identifier(), options).execution());
-}
 Outcome Execution::seal(optional<string> request_id) {
   client::ExecutionsSealOptions options;
   options.request_id = detail::mutation_identity(move(request_id));

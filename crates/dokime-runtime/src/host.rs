@@ -586,9 +586,6 @@ impl Host {
     pub fn answer(&self, execution: &str, answer: PromptsCreateResponse) -> Result<()> {
         self.prompts.answer(execution, answer)
     }
-    pub fn cancel(&self, execution: &str) -> Result<()> {
-        self.executions.cancel(execution)
-    }
     pub fn changes(&self) -> Receiver<u64> {
         self.changed.subscribe()
     }

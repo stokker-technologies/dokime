@@ -115,7 +115,6 @@ impl host::Host for State {
     }
     fn control_execution(&self, execution: &str, action: RunAction) -> Result<()> {
         match action {
-            RunAction::Cancel => self.host.cancel(execution),
             RunAction::Pause => self.host.pause_execution(execution, true),
             RunAction::Resume => self.host.pause_execution(execution, false),
             RunAction::Stop => self.host.stop_execution(execution),
