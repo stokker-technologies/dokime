@@ -16,6 +16,7 @@
 </script>
 
 <script lang="ts">
+  import { Tabs } from "bits-ui";
   import type { Snippet } from "svelte";
   import ArtifactTreeView from "../../components/ArtifactTreeView.svelte";
   import DocumentTraceability from "../../components/document/DocumentTraceability.svelte";
@@ -23,6 +24,7 @@
   import MediaGalleryView from "../../components/MediaGalleryView.svelte";
   import OperatorNotes from "../../components/document/OperatorNotes.svelte";
   import TraceabilityJsonDialog from "../../components/traceability/TraceabilityJsonDialog.svelte";
+  import { mediaArtifactKind } from "../../lib/media";
   import type { TestCyclePlan, TestExecution } from "../../lib/types";
   import FrozenConsole from "../../shell/FrozenConsole.svelte";
   import { pageContentClass } from "../../shell/page-layout";
@@ -97,11 +99,19 @@
   const reportSections = $derived(view.sections.map((section) => ({ ...section, cards: section.cards.filter(isExecutionReportCard) })));
   const template = $derived(plan?.templates.find((item) => item.template_id === row.case.templateId));
   const parameterRows = $derived(executionParameterRows(row.case.testCase?.parameters, template?.parameters ?? []));
+  const mediaCount = $derived(shared.mediaArtifacts.filter((artifact) => mediaArtifactKind(artifact)).length);
+  let artifactPanel = $state("files");
   const hasSteps = $derived(view.stepRecords.length > 0 || view.criterionRecords.length > 0);
   const hasTraceability = $derived(Boolean(view.traceability?.groups.length || view.traceability?.warnings.length));
 
   const unstartedNotice = "This case has not run yet. These are the parameters the next attempt will use.";
 </script>
+
+{#snippet emptyPanel(
+  message: string,
+)}
+  <p class="rounded-lg border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">{message}</p>
+{/snippet}
 
 {#snippet plotAction()}
   {#if plotWindow}
@@ -168,34 +178,46 @@
           </ExecutionSectionCard>
         {/if}
 
-        <!-- Media Sits Beside the Artifacts It Previews; Either Fills the Row Alone. -->
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] items-start gap-6">
-          {#if live || shared.artifacts.length}
-            <ExecutionSectionCard
-              action={artifactsAction}
-              empty={shared.artifacts.length ? null : "No artifacts recorded."}
-              title="Artifacts"
-            >
-              {#if shared.artifacts.length}
-                {#if artifactsContent}
+        {#if live || shared.artifacts.length}
+          <!-- One Viewer, Two Panels: Every File as a Tree, and the Media Among Them as a Preview Grid. -->
+          <ExecutionSectionCard action={artifactsAction} title="Artifacts">
+            <Tabs.Root bind:value={artifactPanel} class="grid min-w-0 gap-3">
+              <Tabs.List aria-label="Artifact Panels" class="flex gap-1">
+                {#each [
+                  { id: "files", label: "Files", count: shared.artifacts.length },
+                  { id: "media", label: "Media", count: mediaCount },
+                ] as panel (panel.id)}
+                  <Tabs.Trigger
+                    value={panel.id}
+                    class="h-(--control-height) rounded-lg px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                  >
+                    {panel.label}
+                    <span class="ml-1 tabular-nums text-muted-foreground">{panel.count}</span>
+                  </Tabs.Trigger>
+                {/each}
+              </Tabs.List>
+              <Tabs.Content value="files" class="min-w-0 outline-none">
+                {#if !shared.artifacts.length}
+                  {@render emptyPanel("No artifacts recorded.")}
+                {:else if artifactsContent}
                   {@render artifactsContent()}
                 {:else}
                   <ArtifactTreeView artifacts={shared.artifacts} emptyMessage="" />
                 {/if}
-              {/if}
-            </ExecutionSectionCard>
-          {/if}
-
-          {#if live || shared.mediaArtifacts.length}
-            <ExecutionSectionCard empty={shared.mediaArtifacts.length ? null : "No media recorded."} title="Media">
-              {#if mediaContent}
-                {@render mediaContent()}
-              {:else if shared.mediaArtifacts.length}
-                <MediaGalleryView artifacts={shared.mediaArtifacts} emptyMessage="" />
-              {/if}
-            </ExecutionSectionCard>
-          {/if}
-        </div>
+              </Tabs.Content>
+              <Tabs.Content value="media" class="grid min-w-0 gap-3 outline-none">
+                {#if mediaContent}
+                  {@render mediaContent()}
+                {:else if mediaCount}
+                  <MediaGalleryView artifacts={shared.mediaArtifacts} emptyMessage="" />
+                {/if}
+                {#if !mediaCount}
+                  {@render emptyPanel("No media recorded.")}
+                {/if}
+              </Tabs.Content>
+            </Tabs.Root>
+          </ExecutionSectionCard>
+        {/if}
 
         {#if present.has("report") || live}
           <ExecutionSectionCard
