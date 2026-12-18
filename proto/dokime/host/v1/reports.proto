@@ -9,12 +9,10 @@ package dokime.host.v1;
 // === Imports === //
 
 import "dokime/host/v1/backend.proto";
-import "dokime/host/v1/backend/overview.proto";
 import "dokime/host/v1/cases.proto";
 import "dokime/host/v1/content/artifacts.proto";
 import "dokime/host/v1/cycles.proto";
 import "dokime/host/v1/documents.proto";
-import "dokime/host/v1/evidence/health_events.proto";
 import "dokime/host/v1/evidence/notes.proto";
 import "dokime/host/v1/evidence/records.proto";
 import "dokime/host/v1/evidence/traceability.proto";
@@ -98,12 +96,12 @@ message ReportCapture {
   .dokime.host.v1.DocumentsGetResponse document = 5;
   .dokime.host.v1.BackendAppearanceResponse appearance = 6;
   repeated .dokime.host.v1.evidence.NotesListResponse notes = 7;
-  repeated .dokime.host.v1.evidence.HealthEventsListResponse health = 8;
   repeated .dokime.host.v1.evidence.RecordsListResponse records = 9;
   repeated .dokime.host.v1.content.ArtifactsGetResponse artifacts = 10;
   repeated .dokime.host.v1.ReportFile files = 11;
   repeated .dokime.host.v1.SuitesGetResponse suites = 12;
-  .dokime.host.v1.backend.OverviewGetResponse overview = 13;
+  reserved 8, 13;
+  reserved "health", "overview";
 }
 
 // One case's native detail and resolved parameters.

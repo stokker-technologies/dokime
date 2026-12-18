@@ -25,94 +25,90 @@ namespace Dokime.Clients;
       byte[] descriptorData = global::System.Convert.FromBase64String(
           string.Concat(
             "Chxkb2tpbWUvaG9zdC92MS9yZXBvcnRzLnByb3RvEg5kb2tpbWUuaG9zdC52",
-            "MRocZG9raW1lL2hvc3QvdjEvYmFja2VuZC5wcm90bxolZG9raW1lL2hvc3Qv",
-            "djEvYmFja2VuZC9vdmVydmlldy5wcm90bxoaZG9raW1lL2hvc3QvdjEvY2Fz",
-            "ZXMucHJvdG8aJmRva2ltZS9ob3N0L3YxL2NvbnRlbnQvYXJ0aWZhY3RzLnBy",
-            "b3RvGhtkb2tpbWUvaG9zdC92MS9jeWNsZXMucHJvdG8aHmRva2ltZS9ob3N0",
-            "L3YxL2RvY3VtZW50cy5wcm90bxorZG9raW1lL2hvc3QvdjEvZXZpZGVuY2Uv",
-            "aGVhbHRoX2V2ZW50cy5wcm90bxojZG9raW1lL2hvc3QvdjEvZXZpZGVuY2Uv",
-            "bm90ZXMucHJvdG8aJWRva2ltZS9ob3N0L3YxL2V2aWRlbmNlL3JlY29yZHMu",
-            "cHJvdG8aKmRva2ltZS9ob3N0L3YxL2V2aWRlbmNlL3RyYWNlYWJpbGl0eS5w",
-            "cm90bxofZG9raW1lL2hvc3QvdjEvZXhlY3V0aW9ucy5wcm90bxonZG9raW1l",
-            "L2hvc3QvdjEvZXhlY3V0aW9ucy9zY2hlbWFzLnByb3RvGhpkb2tpbWUvaG9z",
-            "dC92MS9maWxlcy5wcm90bxokZG9raW1lL2hvc3QvdjEvcGxvdHMvc25hcHNo",
-            "b3RzLnByb3RvGhxkb2tpbWUvaG9zdC92MS9wcm9tcHRzLnByb3RvGhtkb2tp",
-            "bWUvaG9zdC92MS9zdWl0ZXMucHJvdG8aHmRva2ltZS9tb2RlbC92MS9tZXRh",
-            "ZGF0YS5wcm90bxofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90bxod",
-            "aGFybW9zL21vZGVsL3YxL2NhbGxlcnMucHJvdG8aGmhhcm1vcy9tb2RlbC92",
-            "MS9maWxlLnByb3RvGh5oYXJtb3MvbW9kZWwvdjEvcG9zaXRpb24ucHJvdG8a",
-            "HWhhcm1vcy9tb2RlbC92MS9yZWNlaXB0LnByb3RvIosBChRSZXBvcnRzQ3Jl",
-            "YXRlUmVxdWVzdBI3CgdzdWJqZWN0GAEgASgLMh0uZG9raW1lLmhvc3QudjEu",
-            "UmVwb3J0U3ViamVjdFIHc3ViamVjdBIdCgpyZXF1ZXN0X2lkGAQgASgJUgly",
-            "ZXF1ZXN0SWRKBAgCEANKBAgDEARSC2RvY3VtZW50X2lkUgJhdCLyAQoVUmVw",
-            "b3J0c0NyZWF0ZVJlc3BvbnNlEjYKBnJlcG9ydBgBIAEoCzIeLmRva2ltZS5o",
-            "b3N0LnYxLlJlcG9ydE1ldGFkYXRhUgZyZXBvcnQSMgoEZmlsZRgCIAEoCzIe",
-            "Lmhhcm1vcy5tb2RlbC52MS5GaWxlUmVmZXJlbmNlUgRmaWxlEjkKC3Jlc29s",
-            "dmVkX2F0GAMgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRSCnJlc29s",
-            "dmVkQXQSMgoHcmVjZWlwdBgEIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWNl",
-            "aXB0UgdyZWNlaXB0IuMCCg5SZXBvcnRNZXRhZGF0YRIiCg10ZXN0X2N5Y2xl",
-            "X2lkGAEgASgJUgt0ZXN0Q3ljbGVJZBIvChF0ZXN0X2V4ZWN1dGlvbl9pZBgC",
-            "IAEoCUgAUg90ZXN0RXhlY3V0aW9uSWSIAQESHgoKaWRlbnRpZmllchgDIAEo",
-            "CVIKaWRlbnRpZmllchI1CghtZXRhZGF0YRgEIAEoCzIZLmRva2ltZS5tb2Rl",
-            "bC52MS5NZXRhZGF0YVIIbWV0YWRhdGESPQoMZ2VuZXJhdGVkX2F0GAUgASgL",
-            "MhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFILZ2VuZXJhdGVkQXQSNAoG",
-            "b3JpZ2luGAYgASgOMhwuZG9raW1lLmhvc3QudjEuUmVwb3J0T3JpZ2luUgZv",
-            "cmlnaW4SGgoId2FybmluZ3MYByADKAlSCHdhcm5pbmdzQhQKEl90ZXN0X2V4",
-            "ZWN1dGlvbl9pZCJPCg1SZXBvcnRTdWJqZWN0Eh4KCWV4ZWN1dGlvbhgBIAEo",
-            "CUgAUglleGVjdXRpb24SFgoFY3ljbGUYAiABKAlIAFIFY3ljbGVCBgoEa2lu",
-            "ZCLXBgoNUmVwb3J0Q2FwdHVyZRI2CgZyZXBvcnQYASABKAsyHi5kb2tpbWUu",
-            "aG9zdC52MS5SZXBvcnRNZXRhZGF0YVIGcmVwb3J0EjcKBWN5Y2xlGAIgASgL",
-            "MiEuZG9raW1lLmhvc3QudjEuQ3ljbGVzR2V0UmVzcG9uc2VSBWN5Y2xlEjAK",
-            "BWNhc2VzGAMgAygLMhouZG9raW1lLmhvc3QudjEuUmVwb3J0Q2FzZVIFY2Fz",
-            "ZXMSPwoKZXhlY3V0aW9ucxgEIAMoCzIfLmRva2ltZS5ob3N0LnYxLlJlcG9y",
-            "dEV4ZWN1dGlvblIKZXhlY3V0aW9ucxJACghkb2N1bWVudBgFIAEoCzIkLmRv",
-            "a2ltZS5ob3N0LnYxLkRvY3VtZW50c0dldFJlc3BvbnNlUghkb2N1bWVudBJJ",
-            "CgphcHBlYXJhbmNlGAYgASgLMikuZG9raW1lLmhvc3QudjEuQmFja2VuZEFw",
-            "cGVhcmFuY2VSZXNwb25zZVIKYXBwZWFyYW5jZRJACgVub3RlcxgHIAMoCzIq",
-            "LmRva2ltZS5ob3N0LnYxLmV2aWRlbmNlLk5vdGVzTGlzdFJlc3BvbnNlUgVu",
-            "b3RlcxJJCgZoZWFsdGgYCCADKAsyMS5kb2tpbWUuaG9zdC52MS5ldmlkZW5j",
-            "ZS5IZWFsdGhFdmVudHNMaXN0UmVzcG9uc2VSBmhlYWx0aBJGCgdyZWNvcmRz",
-            "GAkgAygLMiwuZG9raW1lLmhvc3QudjEuZXZpZGVuY2UuUmVjb3Jkc0xpc3RS",
-            "ZXNwb25zZVIHcmVjb3JkcxJKCglhcnRpZmFjdHMYCiADKAsyLC5kb2tpbWUu",
-            "aG9zdC52MS5jb250ZW50LkFydGlmYWN0c0dldFJlc3BvbnNlUglhcnRpZmFj",
-            "dHMSMAoFZmlsZXMYCyADKAsyGi5kb2tpbWUuaG9zdC52MS5SZXBvcnRGaWxl",
-            "UgVmaWxlcxI5CgZzdWl0ZXMYDCADKAsyIS5kb2tpbWUuaG9zdC52MS5TdWl0",
-            "ZXNHZXRSZXNwb25zZVIGc3VpdGVzEkcKCG92ZXJ2aWV3GA0gASgLMisuZG9r",
-            "aW1lLmhvc3QudjEuYmFja2VuZC5PdmVydmlld0dldFJlc3BvbnNlUghvdmVy",
-            "dmlldyKPAQoKUmVwb3J0Q2FzZRI4CgZkZXRhaWwYASABKAsyIC5kb2tpbWUu",
-            "aG9zdC52MS5DYXNlc0dldFJlc3BvbnNlUgZkZXRhaWwSRwoKcGFyYW1ldGVy",
-            "cxgCIAEoCzInLmRva2ltZS5ob3N0LnYxLkNhc2VzUGFyYW1ldGVyc1Jlc3Bv",
-            "bnNlUgpwYXJhbWV0ZXJzIo0FCg9SZXBvcnRFeGVjdXRpb24SPQoGZGV0YWls",
-            "GAEgASgLMiUuZG9raW1lLmhvc3QudjEuRXhlY3V0aW9uc0dldFJlc3BvbnNl",
-            "UgZkZXRhaWwSRAoGaW5wdXRzGAIgASgLMiwuZG9raW1lLmhvc3QudjEuRXhl",
-            "Y3V0aW9uc1BhcmFtZXRlcnNSZXNwb25zZVIGaW5wdXRzEkYKB291dHB1dHMY",
-            "AyABKAsyLC5kb2tpbWUuaG9zdC52MS5FeGVjdXRpb25zUGFyYW1ldGVyc1Jl",
-            "c3BvbnNlUgdvdXRwdXRzEj0KBXN0ZXBzGAQgASgLMicuZG9raW1lLmhvc3Qu",
-            "djEuRXhlY3V0aW9uc1N0ZXBzUmVzcG9uc2VSBXN0ZXBzEkAKCGRvY3VtZW50",
-            "GAUgASgLMiQuZG9raW1lLmhvc3QudjEuRG9jdW1lbnRzR2V0UmVzcG9uc2VS",
-            "CGRvY3VtZW50EkEKBXBsb3RzGAYgASgLMisuZG9raW1lLmhvc3QudjEucGxv",
-            "dHMuU25hcHNob3RzTGlzdFJlc3BvbnNlUgVwbG90cxJUCgx0cmFjZWFiaWxp",
-            "dHkYByADKAsyMC5kb2tpbWUuaG9zdC52MS5ldmlkZW5jZS5UcmFjZWFiaWxp",
-            "dHlHZXRSZXNwb25zZVIMdHJhY2VhYmlsaXR5EkcKB3NjaGVtYXMYCSADKAsy",
-            "LS5kb2tpbWUuaG9zdC52MS5leGVjdXRpb25zLlNjaGVtYXNHZXRSZXNwb25z",
-            "ZVIHc2NoZW1hcxI9Cgdwcm9tcHRzGAogAygLMiMuZG9raW1lLmhvc3QudjEu",
-            "UHJvbXB0c0xpc3RSZXNwb25zZVIHcHJvbXB0c0oECAgQCVIFZmlsZXMieQoK",
-            "UmVwb3J0RmlsZRIyCgRmaWxlGAEgASgLMh4uaGFybW9zLm1vZGVsLnYxLkZp",
-            "bGVSZWZlcmVuY2VSBGZpbGUSNwoFcmVhZHMYAiADKAsyIS5kb2tpbWUuaG9z",
-            "dC52MS5GaWxlc1JlYWRSZXNwb25zZVIFcmVhZHMqYgoMUmVwb3J0T3JpZ2lu",
-            "Eh0KGVJFUE9SVF9PUklHSU5fVU5TUEVDSUZJRUQQABIYChRSRVBPUlRfT1JJ",
-            "R0lOX1NFQUxFRBABEhkKFVJFUE9SVF9PUklHSU5fQ1VSUkVOVBACMmYKB1Jl",
-            "cG9ydHMSWwoGQ3JlYXRlEiQuZG9raW1lLmhvc3QudjEuUmVwb3J0c0NyZWF0",
-            "ZVJlcXVlc3QaJS5kb2tpbWUuaG9zdC52MS5SZXBvcnRzQ3JlYXRlUmVzcG9u",
-            "c2UiBMjzGAFCEaoCDkRva2ltZS5DbGllbnRzYgZwcm90bzM="));
+            "MRocZG9raW1lL2hvc3QvdjEvYmFja2VuZC5wcm90bxoaZG9raW1lL2hvc3Qv",
+            "djEvY2FzZXMucHJvdG8aJmRva2ltZS9ob3N0L3YxL2NvbnRlbnQvYXJ0aWZh",
+            "Y3RzLnByb3RvGhtkb2tpbWUvaG9zdC92MS9jeWNsZXMucHJvdG8aHmRva2lt",
+            "ZS9ob3N0L3YxL2RvY3VtZW50cy5wcm90bxojZG9raW1lL2hvc3QvdjEvZXZp",
+            "ZGVuY2Uvbm90ZXMucHJvdG8aJWRva2ltZS9ob3N0L3YxL2V2aWRlbmNlL3Jl",
+            "Y29yZHMucHJvdG8aKmRva2ltZS9ob3N0L3YxL2V2aWRlbmNlL3RyYWNlYWJp",
+            "bGl0eS5wcm90bxofZG9raW1lL2hvc3QvdjEvZXhlY3V0aW9ucy5wcm90bxon",
+            "ZG9raW1lL2hvc3QvdjEvZXhlY3V0aW9ucy9zY2hlbWFzLnByb3RvGhpkb2tp",
+            "bWUvaG9zdC92MS9maWxlcy5wcm90bxokZG9raW1lL2hvc3QvdjEvcGxvdHMv",
+            "c25hcHNob3RzLnByb3RvGhxkb2tpbWUvaG9zdC92MS9wcm9tcHRzLnByb3Rv",
+            "Ghtkb2tpbWUvaG9zdC92MS9zdWl0ZXMucHJvdG8aHmRva2ltZS9tb2RlbC92",
+            "MS9tZXRhZGF0YS5wcm90bxofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5w",
+            "cm90bxodaGFybW9zL21vZGVsL3YxL2NhbGxlcnMucHJvdG8aGmhhcm1vcy9t",
+            "b2RlbC92MS9maWxlLnByb3RvGh5oYXJtb3MvbW9kZWwvdjEvcG9zaXRpb24u",
+            "cHJvdG8aHWhhcm1vcy9tb2RlbC92MS9yZWNlaXB0LnByb3RvIosBChRSZXBv",
+            "cnRzQ3JlYXRlUmVxdWVzdBI3CgdzdWJqZWN0GAEgASgLMh0uZG9raW1lLmhv",
+            "c3QudjEuUmVwb3J0U3ViamVjdFIHc3ViamVjdBIdCgpyZXF1ZXN0X2lkGAQg",
+            "ASgJUglyZXF1ZXN0SWRKBAgCEANKBAgDEARSC2RvY3VtZW50X2lkUgJhdCLy",
+            "AQoVUmVwb3J0c0NyZWF0ZVJlc3BvbnNlEjYKBnJlcG9ydBgBIAEoCzIeLmRv",
+            "a2ltZS5ob3N0LnYxLlJlcG9ydE1ldGFkYXRhUgZyZXBvcnQSMgoEZmlsZRgC",
+            "IAEoCzIeLmhhcm1vcy5tb2RlbC52MS5GaWxlUmVmZXJlbmNlUgRmaWxlEjkK",
+            "C3Jlc29sdmVkX2F0GAMgASgLMhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRS",
+            "CnJlc29sdmVkQXQSMgoHcmVjZWlwdBgEIAEoCzIYLmhhcm1vcy5tb2RlbC52",
+            "MS5SZWNlaXB0UgdyZWNlaXB0IuMCCg5SZXBvcnRNZXRhZGF0YRIiCg10ZXN0",
+            "X2N5Y2xlX2lkGAEgASgJUgt0ZXN0Q3ljbGVJZBIvChF0ZXN0X2V4ZWN1dGlv",
+            "bl9pZBgCIAEoCUgAUg90ZXN0RXhlY3V0aW9uSWSIAQESHgoKaWRlbnRpZmll",
+            "chgDIAEoCVIKaWRlbnRpZmllchI1CghtZXRhZGF0YRgEIAEoCzIZLmRva2lt",
+            "ZS5tb2RlbC52MS5NZXRhZGF0YVIIbWV0YWRhdGESPQoMZ2VuZXJhdGVkX2F0",
+            "GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFILZ2VuZXJhdGVk",
+            "QXQSNAoGb3JpZ2luGAYgASgOMhwuZG9raW1lLmhvc3QudjEuUmVwb3J0T3Jp",
+            "Z2luUgZvcmlnaW4SGgoId2FybmluZ3MYByADKAlSCHdhcm5pbmdzQhQKEl90",
+            "ZXN0X2V4ZWN1dGlvbl9pZCJPCg1SZXBvcnRTdWJqZWN0Eh4KCWV4ZWN1dGlv",
+            "bhgBIAEoCUgAUglleGVjdXRpb24SFgoFY3ljbGUYAiABKAlIAFIFY3ljbGVC",
+            "BgoEa2luZCLhBQoNUmVwb3J0Q2FwdHVyZRI2CgZyZXBvcnQYASABKAsyHi5k",
+            "b2tpbWUuaG9zdC52MS5SZXBvcnRNZXRhZGF0YVIGcmVwb3J0EjcKBWN5Y2xl",
+            "GAIgASgLMiEuZG9raW1lLmhvc3QudjEuQ3ljbGVzR2V0UmVzcG9uc2VSBWN5",
+            "Y2xlEjAKBWNhc2VzGAMgAygLMhouZG9raW1lLmhvc3QudjEuUmVwb3J0Q2Fz",
+            "ZVIFY2FzZXMSPwoKZXhlY3V0aW9ucxgEIAMoCzIfLmRva2ltZS5ob3N0LnYx",
+            "LlJlcG9ydEV4ZWN1dGlvblIKZXhlY3V0aW9ucxJACghkb2N1bWVudBgFIAEo",
+            "CzIkLmRva2ltZS5ob3N0LnYxLkRvY3VtZW50c0dldFJlc3BvbnNlUghkb2N1",
+            "bWVudBJJCgphcHBlYXJhbmNlGAYgASgLMikuZG9raW1lLmhvc3QudjEuQmFj",
+            "a2VuZEFwcGVhcmFuY2VSZXNwb25zZVIKYXBwZWFyYW5jZRJACgVub3RlcxgH",
+            "IAMoCzIqLmRva2ltZS5ob3N0LnYxLmV2aWRlbmNlLk5vdGVzTGlzdFJlc3Bv",
+            "bnNlUgVub3RlcxJGCgdyZWNvcmRzGAkgAygLMiwuZG9raW1lLmhvc3QudjEu",
+            "ZXZpZGVuY2UuUmVjb3Jkc0xpc3RSZXNwb25zZVIHcmVjb3JkcxJKCglhcnRp",
+            "ZmFjdHMYCiADKAsyLC5kb2tpbWUuaG9zdC52MS5jb250ZW50LkFydGlmYWN0",
+            "c0dldFJlc3BvbnNlUglhcnRpZmFjdHMSMAoFZmlsZXMYCyADKAsyGi5kb2tp",
+            "bWUuaG9zdC52MS5SZXBvcnRGaWxlUgVmaWxlcxI5CgZzdWl0ZXMYDCADKAsy",
+            "IS5kb2tpbWUuaG9zdC52MS5TdWl0ZXNHZXRSZXNwb25zZVIGc3VpdGVzSgQI",
+            "CBAJSgQIDRAOUgZoZWFsdGhSCG92ZXJ2aWV3Io8BCgpSZXBvcnRDYXNlEjgK",
+            "BmRldGFpbBgBIAEoCzIgLmRva2ltZS5ob3N0LnYxLkNhc2VzR2V0UmVzcG9u",
+            "c2VSBmRldGFpbBJHCgpwYXJhbWV0ZXJzGAIgASgLMicuZG9raW1lLmhvc3Qu",
+            "djEuQ2FzZXNQYXJhbWV0ZXJzUmVzcG9uc2VSCnBhcmFtZXRlcnMijQUKD1Jl",
+            "cG9ydEV4ZWN1dGlvbhI9CgZkZXRhaWwYASABKAsyJS5kb2tpbWUuaG9zdC52",
+            "MS5FeGVjdXRpb25zR2V0UmVzcG9uc2VSBmRldGFpbBJECgZpbnB1dHMYAiAB",
+            "KAsyLC5kb2tpbWUuaG9zdC52MS5FeGVjdXRpb25zUGFyYW1ldGVyc1Jlc3Bv",
+            "bnNlUgZpbnB1dHMSRgoHb3V0cHV0cxgDIAEoCzIsLmRva2ltZS5ob3N0LnYx",
+            "LkV4ZWN1dGlvbnNQYXJhbWV0ZXJzUmVzcG9uc2VSB291dHB1dHMSPQoFc3Rl",
+            "cHMYBCABKAsyJy5kb2tpbWUuaG9zdC52MS5FeGVjdXRpb25zU3RlcHNSZXNw",
+            "b25zZVIFc3RlcHMSQAoIZG9jdW1lbnQYBSABKAsyJC5kb2tpbWUuaG9zdC52",
+            "MS5Eb2N1bWVudHNHZXRSZXNwb25zZVIIZG9jdW1lbnQSQQoFcGxvdHMYBiAB",
+            "KAsyKy5kb2tpbWUuaG9zdC52MS5wbG90cy5TbmFwc2hvdHNMaXN0UmVzcG9u",
+            "c2VSBXBsb3RzElQKDHRyYWNlYWJpbGl0eRgHIAMoCzIwLmRva2ltZS5ob3N0",
+            "LnYxLmV2aWRlbmNlLlRyYWNlYWJpbGl0eUdldFJlc3BvbnNlUgx0cmFjZWFi",
+            "aWxpdHkSRwoHc2NoZW1hcxgJIAMoCzItLmRva2ltZS5ob3N0LnYxLmV4ZWN1",
+            "dGlvbnMuU2NoZW1hc0dldFJlc3BvbnNlUgdzY2hlbWFzEj0KB3Byb21wdHMY",
+            "CiADKAsyIy5kb2tpbWUuaG9zdC52MS5Qcm9tcHRzTGlzdFJlc3BvbnNlUgdw",
+            "cm9tcHRzSgQICBAJUgVmaWxlcyJ5CgpSZXBvcnRGaWxlEjIKBGZpbGUYASAB",
+            "KAsyHi5oYXJtb3MubW9kZWwudjEuRmlsZVJlZmVyZW5jZVIEZmlsZRI3CgVy",
+            "ZWFkcxgCIAMoCzIhLmRva2ltZS5ob3N0LnYxLkZpbGVzUmVhZFJlc3BvbnNl",
+            "UgVyZWFkcypiCgxSZXBvcnRPcmlnaW4SHQoZUkVQT1JUX09SSUdJTl9VTlNQ",
+            "RUNJRklFRBAAEhgKFFJFUE9SVF9PUklHSU5fU0VBTEVEEAESGQoVUkVQT1JU",
+            "X09SSUdJTl9DVVJSRU5UEAIyZgoHUmVwb3J0cxJbCgZDcmVhdGUSJC5kb2tp",
+            "bWUuaG9zdC52MS5SZXBvcnRzQ3JlYXRlUmVxdWVzdBolLmRva2ltZS5ob3N0",
+            "LnYxLlJlcG9ydHNDcmVhdGVSZXNwb25zZSIEyPMYAUIRqgIORG9raW1lLkNs",
+            "aWVudHNiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
-          new pbr::FileDescriptor[] { global::Dokime.Clients.BackendReflection.Descriptor, global::Dokime.Clients.BackendResources.OverviewReflection.Descriptor, global::Dokime.Clients.CasesReflection.Descriptor, global::Dokime.Clients.ContentResources.ArtifactsReflection.Descriptor, global::Dokime.Clients.CyclesReflection.Descriptor, global::Dokime.Clients.DocumentsReflection.Descriptor, global::Dokime.Clients.EvidenceResources.HealthEventsReflection.Descriptor, global::Dokime.Clients.EvidenceResources.NotesReflection.Descriptor, global::Dokime.Clients.EvidenceResources.RecordsReflection.Descriptor, global::Dokime.Clients.EvidenceResources.TraceabilityReflection.Descriptor, global::Dokime.Clients.ExecutionsReflection.Descriptor, global::Dokime.Clients.ExecutionsResources.SchemasReflection.Descriptor, global::Dokime.Clients.FilesReflection.Descriptor, global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor, global::Dokime.Clients.PromptsReflection.Descriptor, global::Dokime.Clients.SuitesReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FileReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
+          new pbr::FileDescriptor[] { global::Dokime.Clients.BackendReflection.Descriptor, global::Dokime.Clients.CasesReflection.Descriptor, global::Dokime.Clients.ContentResources.ArtifactsReflection.Descriptor, global::Dokime.Clients.CyclesReflection.Descriptor, global::Dokime.Clients.DocumentsReflection.Descriptor, global::Dokime.Clients.EvidenceResources.NotesReflection.Descriptor, global::Dokime.Clients.EvidenceResources.RecordsReflection.Descriptor, global::Dokime.Clients.EvidenceResources.TraceabilityReflection.Descriptor, global::Dokime.Clients.ExecutionsReflection.Descriptor, global::Dokime.Clients.ExecutionsResources.SchemasReflection.Descriptor, global::Dokime.Clients.FilesReflection.Descriptor, global::Dokime.Clients.PlotsResources.SnapshotsReflection.Descriptor, global::Dokime.Clients.PromptsReflection.Descriptor, global::Dokime.Clients.SuitesReflection.Descriptor, global::Dokime.MetadataReflection.Descriptor, global::Google.Protobuf.WellKnownTypes.TimestampReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.FileReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, global::Harmos.ReceiptReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(new[] {typeof(global::Dokime.Clients.ReportOrigin), }, null, new pbr::GeneratedClrTypeInfo[] {
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportsCreateRequest), global::Dokime.Clients.ReportsCreateRequest.Parser, new[]{ "Subject", "RequestId" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportsCreateResponse), global::Dokime.Clients.ReportsCreateResponse.Parser, new[]{ "Report", "File", "ResolvedAt", "Receipt" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportMetadata), global::Dokime.Clients.ReportMetadata.Parser, new[]{ "TestCycleId", "TestExecutionId", "Identifier", "Metadata", "GeneratedAt", "Origin", "Warnings" }, new[]{ "TestExecutionId" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportSubject), global::Dokime.Clients.ReportSubject.Parser, new[]{ "Execution", "Cycle" }, new[]{ "Kind" }, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportCapture), global::Dokime.Clients.ReportCapture.Parser, new[]{ "Report", "Cycle", "Cases", "Executions", "Document", "Appearance", "Notes", "Health", "Records", "Artifacts", "Files", "Suites", "Overview" }, null, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportCapture), global::Dokime.Clients.ReportCapture.Parser, new[]{ "Report", "Cycle", "Cases", "Executions", "Document", "Appearance", "Notes", "Records", "Artifacts", "Files", "Suites" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportCase), global::Dokime.Clients.ReportCase.Parser, new[]{ "Detail", "Parameters" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportExecution), global::Dokime.Clients.ReportExecution.Parser, new[]{ "Detail", "Inputs", "Outputs", "Steps", "Document", "Plots", "Traceability", "Schemas", "Prompts" }, null, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.ReportFile), global::Dokime.Clients.ReportFile.Parser, new[]{ "File", "Reads" }, null, null, null, null)
@@ -1499,12 +1495,10 @@ namespace Dokime.Clients;
       document_ = other.document_ != null ? other.document_.Clone() : null;
       appearance_ = other.appearance_ != null ? other.appearance_.Clone() : null;
       notes_ = other.notes_.Clone();
-      health_ = other.health_.Clone();
       records_ = other.records_.Clone();
       artifacts_ = other.artifacts_.Clone();
       files_ = other.files_.Clone();
       suites_ = other.suites_.Clone();
-      overview_ = other.overview_ != null ? other.overview_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
 
@@ -1595,17 +1589,6 @@ namespace Dokime.Clients;
       get { return notes_; }
     }
 
-    /// <summary>Field number for the "health" field.</summary>
-    public const int HealthFieldNumber = 8;
-    private static readonly pb::FieldCodec<global::Dokime.Clients.EvidenceResources.HealthEventsListResponse> _repeated_health_codec
-        = pb::FieldCodec.ForMessage(66, global::Dokime.Clients.EvidenceResources.HealthEventsListResponse.Parser);
-    private readonly pbc::RepeatedField<global::Dokime.Clients.EvidenceResources.HealthEventsListResponse> health_ = new pbc::RepeatedField<global::Dokime.Clients.EvidenceResources.HealthEventsListResponse>();
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public pbc::RepeatedField<global::Dokime.Clients.EvidenceResources.HealthEventsListResponse> Health {
-      get { return health_; }
-    }
-
     /// <summary>Field number for the "records" field.</summary>
     public const int RecordsFieldNumber = 9;
     private static readonly pb::FieldCodec<global::Dokime.Clients.EvidenceResources.RecordsListResponse> _repeated_records_codec
@@ -1650,18 +1633,6 @@ namespace Dokime.Clients;
       get { return suites_; }
     }
 
-    /// <summary>Field number for the "overview" field.</summary>
-    public const int OverviewFieldNumber = 13;
-    private global::Dokime.Clients.BackendResources.OverviewGetResponse overview_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public global::Dokime.Clients.BackendResources.OverviewGetResponse Overview {
-      get { return overview_; }
-      set {
-        overview_ = value;
-      }
-    }
-
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override bool Equals(object other) {
@@ -1684,12 +1655,10 @@ namespace Dokime.Clients;
       if (!object.Equals(Document, other.Document)) return false;
       if (!object.Equals(Appearance, other.Appearance)) return false;
       if(!notes_.Equals(other.notes_)) return false;
-      if(!health_.Equals(other.health_)) return false;
       if(!records_.Equals(other.records_)) return false;
       if(!artifacts_.Equals(other.artifacts_)) return false;
       if(!files_.Equals(other.files_)) return false;
       if(!suites_.Equals(other.suites_)) return false;
-      if (!object.Equals(Overview, other.Overview)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
 
@@ -1704,12 +1673,10 @@ namespace Dokime.Clients;
       if (document_ != null) hash ^= Document.GetHashCode();
       if (appearance_ != null) hash ^= Appearance.GetHashCode();
       hash ^= notes_.GetHashCode();
-      hash ^= health_.GetHashCode();
       hash ^= records_.GetHashCode();
       hash ^= artifacts_.GetHashCode();
       hash ^= files_.GetHashCode();
       hash ^= suites_.GetHashCode();
-      if (overview_ != null) hash ^= Overview.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
       }
@@ -1747,15 +1714,10 @@ namespace Dokime.Clients;
         output.WriteMessage(Appearance);
       }
       notes_.WriteTo(output, _repeated_notes_codec);
-      health_.WriteTo(output, _repeated_health_codec);
       records_.WriteTo(output, _repeated_records_codec);
       artifacts_.WriteTo(output, _repeated_artifacts_codec);
       files_.WriteTo(output, _repeated_files_codec);
       suites_.WriteTo(output, _repeated_suites_codec);
-      if (overview_ != null) {
-        output.WriteRawTag(106);
-        output.WriteMessage(Overview);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(output);
       }
@@ -1785,15 +1747,10 @@ namespace Dokime.Clients;
         output.WriteMessage(Appearance);
       }
       notes_.WriteTo(ref output, _repeated_notes_codec);
-      health_.WriteTo(ref output, _repeated_health_codec);
       records_.WriteTo(ref output, _repeated_records_codec);
       artifacts_.WriteTo(ref output, _repeated_artifacts_codec);
       files_.WriteTo(ref output, _repeated_files_codec);
       suites_.WriteTo(ref output, _repeated_suites_codec);
-      if (overview_ != null) {
-        output.WriteRawTag(106);
-        output.WriteMessage(Overview);
-      }
       if (_unknownFields != null) {
         _unknownFields.WriteTo(ref output);
       }
@@ -1819,14 +1776,10 @@ namespace Dokime.Clients;
         size += 1 + pb::CodedOutputStream.ComputeMessageSize(Appearance);
       }
       size += notes_.CalculateSize(_repeated_notes_codec);
-      size += health_.CalculateSize(_repeated_health_codec);
       size += records_.CalculateSize(_repeated_records_codec);
       size += artifacts_.CalculateSize(_repeated_artifacts_codec);
       size += files_.CalculateSize(_repeated_files_codec);
       size += suites_.CalculateSize(_repeated_suites_codec);
-      if (overview_ != null) {
-        size += 1 + pb::CodedOutputStream.ComputeMessageSize(Overview);
-      }
       if (_unknownFields != null) {
         size += _unknownFields.CalculateSize();
       }
@@ -1866,17 +1819,10 @@ namespace Dokime.Clients;
         Appearance.MergeFrom(other.Appearance);
       }
       notes_.Add(other.notes_);
-      health_.Add(other.health_);
       records_.Add(other.records_);
       artifacts_.Add(other.artifacts_);
       files_.Add(other.files_);
       suites_.Add(other.suites_);
-      if (other.overview_ != null) {
-        if (overview_ == null) {
-          Overview = new global::Dokime.Clients.BackendResources.OverviewGetResponse();
-        }
-        Overview.MergeFrom(other.Overview);
-      }
       _unknownFields = pb::UnknownFieldSet.MergeFrom(_unknownFields, other._unknownFields);
     }
 
@@ -1936,10 +1882,6 @@ namespace Dokime.Clients;
             notes_.AddEntriesFrom(input, _repeated_notes_codec);
             break;
           }
-          case 66: {
-            health_.AddEntriesFrom(input, _repeated_health_codec);
-            break;
-          }
           case 74: {
             records_.AddEntriesFrom(input, _repeated_records_codec);
             break;
@@ -1954,13 +1896,6 @@ namespace Dokime.Clients;
           }
           case 98: {
             suites_.AddEntriesFrom(input, _repeated_suites_codec);
-            break;
-          }
-          case 106: {
-            if (overview_ == null) {
-              Overview = new global::Dokime.Clients.BackendResources.OverviewGetResponse();
-            }
-            input.ReadMessage(Overview);
             break;
           }
         }
@@ -2022,10 +1957,6 @@ namespace Dokime.Clients;
             notes_.AddEntriesFrom(ref input, _repeated_notes_codec);
             break;
           }
-          case 66: {
-            health_.AddEntriesFrom(ref input, _repeated_health_codec);
-            break;
-          }
           case 74: {
             records_.AddEntriesFrom(ref input, _repeated_records_codec);
             break;
@@ -2040,13 +1971,6 @@ namespace Dokime.Clients;
           }
           case 98: {
             suites_.AddEntriesFrom(ref input, _repeated_suites_codec);
-            break;
-          }
-          case 106: {
-            if (overview_ == null) {
-              Overview = new global::Dokime.Clients.BackendResources.OverviewGetResponse();
-            }
-            input.ReadMessage(Overview);
             break;
           }
         }

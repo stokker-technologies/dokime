@@ -4,12 +4,10 @@ from typing import final
 import datetime
 
 from dokime_sdk._generated.proto.host.v1 import backend_pb2 as _backend_pb2
-from dokime_sdk._generated.proto.host.v1.backend import overview_pb2 as _overview_pb2
 from dokime_sdk._generated.proto.host.v1 import cases_pb2 as _cases_pb2
 from dokime_sdk._generated.proto.host.v1.content import artifacts_pb2 as _artifacts_pb2
 from dokime_sdk._generated.proto.host.v1 import cycles_pb2 as _cycles_pb2
 from dokime_sdk._generated.proto.host.v1 import documents_pb2 as _documents_pb2
-from dokime_sdk._generated.proto.host.v1.evidence import health_events_pb2 as _health_events_pb2
 from dokime_sdk._generated.proto.host.v1.evidence import notes_pb2 as _notes_pb2
 from dokime_sdk._generated.proto.host.v1.evidence import records_pb2 as _records_pb2
 from dokime_sdk._generated.proto.host.v1.evidence import traceability_pb2 as _traceability_pb2
@@ -103,12 +101,10 @@ class ReportCapture(_message.Message, metaclass=GeneratedProtocolMessageType):
     DOCUMENT_FIELD_NUMBER: _ClassVar[int]
     APPEARANCE_FIELD_NUMBER: _ClassVar[int]
     NOTES_FIELD_NUMBER: _ClassVar[int]
-    HEALTH_FIELD_NUMBER: _ClassVar[int]
     RECORDS_FIELD_NUMBER: _ClassVar[int]
     ARTIFACTS_FIELD_NUMBER: _ClassVar[int]
     FILES_FIELD_NUMBER: _ClassVar[int]
     SUITES_FIELD_NUMBER: _ClassVar[int]
-    OVERVIEW_FIELD_NUMBER: _ClassVar[int]
     report: ReportMetadata
     cycle: _cycles_pb2.CyclesGetResponse
     cases: _containers.RepeatedCompositeFieldContainer[ReportCase]
@@ -116,13 +112,11 @@ class ReportCapture(_message.Message, metaclass=GeneratedProtocolMessageType):
     document: _documents_pb2.DocumentsGetResponse
     appearance: _backend_pb2.BackendAppearanceResponse
     notes: _containers.RepeatedCompositeFieldContainer[_notes_pb2.NotesListResponse]
-    health: _containers.RepeatedCompositeFieldContainer[_health_events_pb2.HealthEventsListResponse]
     records: _containers.RepeatedCompositeFieldContainer[_records_pb2.RecordsListResponse]
     artifacts: _containers.RepeatedCompositeFieldContainer[_artifacts_pb2.ArtifactsGetResponse]
     files: _containers.RepeatedCompositeFieldContainer[ReportFile]
     suites: _containers.RepeatedCompositeFieldContainer[_suites_pb2.SuitesGetResponse]
-    overview: _overview_pb2.OverviewGetResponse
-    def __init__(self, report: _Optional[_Union[ReportMetadata, _Mapping]] = ..., cycle: _Optional[_Union[_cycles_pb2.CyclesGetResponse, _Mapping]] = ..., cases: _Optional[_Iterable[_Union[ReportCase, _Mapping]]] = ..., executions: _Optional[_Iterable[_Union[ReportExecution, _Mapping]]] = ..., document: _Optional[_Union[_documents_pb2.DocumentsGetResponse, _Mapping]] = ..., appearance: _Optional[_Union[_backend_pb2.BackendAppearanceResponse, _Mapping]] = ..., notes: _Optional[_Iterable[_Union[_notes_pb2.NotesListResponse, _Mapping]]] = ..., health: _Optional[_Iterable[_Union[_health_events_pb2.HealthEventsListResponse, _Mapping]]] = ..., records: _Optional[_Iterable[_Union[_records_pb2.RecordsListResponse, _Mapping]]] = ..., artifacts: _Optional[_Iterable[_Union[_artifacts_pb2.ArtifactsGetResponse, _Mapping]]] = ..., files: _Optional[_Iterable[_Union[ReportFile, _Mapping]]] = ..., suites: _Optional[_Iterable[_Union[_suites_pb2.SuitesGetResponse, _Mapping]]] = ..., overview: _Optional[_Union[_overview_pb2.OverviewGetResponse, _Mapping]] = ...) -> None: ...
+    def __init__(self, report: _Optional[_Union[ReportMetadata, _Mapping]] = ..., cycle: _Optional[_Union[_cycles_pb2.CyclesGetResponse, _Mapping]] = ..., cases: _Optional[_Iterable[_Union[ReportCase, _Mapping]]] = ..., executions: _Optional[_Iterable[_Union[ReportExecution, _Mapping]]] = ..., document: _Optional[_Union[_documents_pb2.DocumentsGetResponse, _Mapping]] = ..., appearance: _Optional[_Union[_backend_pb2.BackendAppearanceResponse, _Mapping]] = ..., notes: _Optional[_Iterable[_Union[_notes_pb2.NotesListResponse, _Mapping]]] = ..., records: _Optional[_Iterable[_Union[_records_pb2.RecordsListResponse, _Mapping]]] = ..., artifacts: _Optional[_Iterable[_Union[_artifacts_pb2.ArtifactsGetResponse, _Mapping]]] = ..., files: _Optional[_Iterable[_Union[ReportFile, _Mapping]]] = ..., suites: _Optional[_Iterable[_Union[_suites_pb2.SuitesGetResponse, _Mapping]]] = ...) -> None: ...
 
 @final
 class ReportCase(_message.Message, metaclass=GeneratedProtocolMessageType):
