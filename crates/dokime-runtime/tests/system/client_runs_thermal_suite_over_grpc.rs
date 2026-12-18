@@ -192,9 +192,9 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
                 .unwrap();
             let entry = super::support::plugin_state(&client.plugins, entry, PluginState::Ready).await?;
             assert_eq!(client.plugins.list().await?.entries, vec![entry]);
-            let suites = client.suites.list(String::new()).await?;
+            let suites = client.suites.list().await?;
             let suite_id = suites.values[0].metadata.as_ref().unwrap().identifier.clone();
-            let suite = client.suites.get(suite_id.clone(), String::new(), 0).await?.value.unwrap();
+            let suite = client.suites.get(suite_id.clone()).await?.value.unwrap();
             assert_eq!(suite.templates[0].metadata.as_ref().unwrap().identifier, "thermal.thermal.cycle");
             let cases = super::support::materialize(
                 &client,

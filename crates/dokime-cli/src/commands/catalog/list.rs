@@ -48,13 +48,10 @@ pub(crate) async fn run(args: Args, endpoint: Option<String>, settings: crate::s
     let client = settings.sdk(endpoint).await?;
     let value = client
         .suites
-        .list_with(
-            "",
-            SuitesListOptions {
-                context: settings.context()?,
-                ..Default::default()
-            },
-        )
+        .list_with(SuitesListOptions {
+            context: settings.context()?,
+            ..Default::default()
+        })
         .await?;
     if args.json {
         return crate::output::print(&value, true);

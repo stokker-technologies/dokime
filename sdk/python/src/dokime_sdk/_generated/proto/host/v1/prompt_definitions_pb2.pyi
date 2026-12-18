@@ -16,14 +16,10 @@ DESCRIPTOR: _descriptor.FileDescriptor
 class PromptDefinitionsGetRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
     NAME_FIELD_NUMBER: _ClassVar[int]
-    PARENT_FIELD_NUMBER: _ClassVar[int]
-    SCHEMA_VERSION_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
     name: str
-    parent: str
-    schema_version: int
     at: _position_pb2.ReadCut
-    def __init__(self, name: _Optional[str] = ..., parent: _Optional[str] = ..., schema_version: _Optional[int] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, name: _Optional[str] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class PromptDefinitionsGetResponse(_message.Message, metaclass=GeneratedProtocolMessageType):
@@ -37,11 +33,9 @@ class PromptDefinitionsGetResponse(_message.Message, metaclass=GeneratedProtocol
 @final
 class PromptDefinitionsListRequest(_message.Message, metaclass=GeneratedProtocolMessageType):
     __slots__: tuple[str, ...]
-    PARENT_FIELD_NUMBER: _ClassVar[int]
     AT_FIELD_NUMBER: _ClassVar[int]
-    parent: str
     at: _position_pb2.ReadCut
-    def __init__(self, parent: _Optional[str] = ..., at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
+    def __init__(self, at: _Optional[_Union[_position_pb2.ReadCut, _Mapping]] = ...) -> None: ...
 
 @final
 class PromptDefinitionsListResponse(_message.Message, metaclass=GeneratedProtocolMessageType):

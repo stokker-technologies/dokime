@@ -191,7 +191,7 @@ fn every_obc_template_plans_its_declared_defaults() -> Result<(), Box<dyn Error>
             install(&client).await?;
 
             // Plan Every Catalog Template Through Cases/Create With No Overrides
-            let suites = client.suites.list(String::new()).await?;
+            let suites = client.suites.list().await?;
             assert!(!suites.values.is_empty());
             let mut selections = Vec::new();
             for suite in suites.values {
@@ -235,7 +235,7 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             install(&client).await?;
-            let suites = client.suites.list(String::new()).await?;
+            let suites = client.suites.list().await?;
             let suites = suites.values.iter().map(|suite| suite.metadata.as_ref().unwrap().identifier.clone()).collect::<BTreeSet<_>>();
             assert!(["obc.steady_state", "obc.transient", "obc.benchmark"].iter().all(|suite| suites.contains(*suite)));
 

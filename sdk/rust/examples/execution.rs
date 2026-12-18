@@ -99,7 +99,7 @@ impl Observer for ReadingObserver {
 
 fn main() -> Result<()> {
     let reading = TimeSeries {
-        traces: vec![Trace::new(ReadingObserver::field("value"))],
+        y: vec![Trace::from(ReadingObserver::field("value"))],
         ..Default::default()
     };
     let label = dokime::DataExpression {
@@ -108,7 +108,7 @@ fn main() -> Result<()> {
     };
     let latest = HeatStrip {
         label: "Latest Reading".into(),
-        traces: vec![Trace::new(ReadingObserver::field("value"))],
+        y: vec![Trace::from(ReadingObserver::field("value"))],
         cells: Some(label),
         ..Default::default()
     };

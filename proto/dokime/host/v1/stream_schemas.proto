@@ -40,7 +40,6 @@ service StreamSchemas {
 message StreamSchemasGetRequest {
   string name = 1;
   string parent = 2;
-  uint32 schema_version = 3;
   optional .harmos.model.v1.ReadCut at = 90;
 }
 

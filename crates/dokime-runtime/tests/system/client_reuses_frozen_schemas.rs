@@ -165,6 +165,13 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
             let door = cache.decode(&client, &first, &records[0].record_type, records[0].payload.as_slice()).await?;
             assert_eq!(door.get_field_by_name("closed").unwrap().as_ref(), &Value::Bool(true));
 
+            // The Live Catalog Forgets a Removed Plugin's Records; an Execution Keeps the Schemas It Froze.
+            let record_type = &records[0].record_type;
+            assert!(client.record_schemas.get(record_type, String::new()).await.is_err());
+            let frozen = client.record_schemas.get(record_type, executions[0].clone()).await?.value.unwrap();
+            assert_eq!(frozen.message_name, "thermal.Door");
+            assert!(client.record_schemas.list(executions[0].clone()).await?.values.contains(&frozen));
+
             // Refuse Invalid Continuations and a Page Too Small for One Descriptor.
             let schemas = Client::from_channel(channel, super::support::client_settings())?.executions.schemas.clone();
             let mut request = SchemasGetRequest {

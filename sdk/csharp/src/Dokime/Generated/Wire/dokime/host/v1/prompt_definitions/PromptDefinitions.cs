@@ -27,31 +27,29 @@ namespace Dokime.Clients;
             "Cidkb2tpbWUvaG9zdC92MS9wcm9tcHRfZGVmaW5pdGlvbnMucHJvdG8SDmRv",
             "a2ltZS5ob3N0LnYxGh1kb2tpbWUvbW9kZWwvdjEvcHJvbXB0cy5wcm90bxod",
             "aGFybW9zL21vZGVsL3YxL2NhbGxlcnMucHJvdG8aHmhhcm1vcy9tb2RlbC92",
-            "MS9wb3NpdGlvbi5wcm90byKmAQobUHJvbXB0RGVmaW5pdGlvbnNHZXRSZXF1",
-            "ZXN0EhIKBG5hbWUYASABKAlSBG5hbWUSFgoGcGFyZW50GAIgASgJUgZwYXJl",
-            "bnQSJQoOc2NoZW1hX3ZlcnNpb24YAyABKA1SDXNjaGVtYVZlcnNpb24SLQoC",
-            "YXQYWiABKAsyGC5oYXJtb3MubW9kZWwudjEuUmVhZEN1dEgAUgJhdIgBAUIF",
-            "CgNfYXQiiAEKHFByb21wdERlZmluaXRpb25zR2V0UmVzcG9uc2USLQoFdmFs",
-            "dWUYASABKAsyFy5kb2tpbWUubW9kZWwudjEuUHJvbXB0UgV2YWx1ZRI5Cgty",
-            "ZXNvbHZlZF9hdBhaIAEoCzIYLmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0Ugpy",
-            "ZXNvbHZlZEF0ImwKHFByb21wdERlZmluaXRpb25zTGlzdFJlcXVlc3QSFgoG",
-            "cGFyZW50GAEgASgJUgZwYXJlbnQSLQoCYXQYWiABKAsyGC5oYXJtb3MubW9k",
-            "ZWwudjEuUmVhZEN1dEgAUgJhdIgBAUIFCgNfYXQiiwEKHVByb21wdERlZmlu",
-            "aXRpb25zTGlzdFJlc3BvbnNlEi8KBnZhbHVlcxgBIAMoCzIXLmRva2ltZS5t",
-            "b2RlbC52MS5Qcm9tcHRSBnZhbHVlcxI5CgtyZXNvbHZlZF9hdBhaIAEoCzIY",
-            "Lmhhcm1vcy5tb2RlbC52MS5SZWFkQ3V0UgpyZXNvbHZlZEF0MuYBChFQcm9t",
-            "cHREZWZpbml0aW9ucxJmCgNHZXQSKy5kb2tpbWUuaG9zdC52MS5Qcm9tcHRE",
-            "ZWZpbml0aW9uc0dldFJlcXVlc3QaLC5kb2tpbWUuaG9zdC52MS5Qcm9tcHRE",
-            "ZWZpbml0aW9uc0dldFJlc3BvbnNlIgTI8xgBEmkKBExpc3QSLC5kb2tpbWUu",
-            "aG9zdC52MS5Qcm9tcHREZWZpbml0aW9uc0xpc3RSZXF1ZXN0Gi0uZG9raW1l",
-            "Lmhvc3QudjEuUHJvbXB0RGVmaW5pdGlvbnNMaXN0UmVzcG9uc2UiBMjzGAFC",
-            "EaoCDkRva2ltZS5DbGllbnRzYgZwcm90bzM="));
+            "MS9wb3NpdGlvbi5wcm90byJnChtQcm9tcHREZWZpbml0aW9uc0dldFJlcXVl",
+            "c3QSEgoEbmFtZRgBIAEoCVIEbmFtZRItCgJhdBhaIAEoCzIYLmhhcm1vcy5t",
+            "b2RlbC52MS5SZWFkQ3V0SABSAmF0iAEBQgUKA19hdCKIAQocUHJvbXB0RGVm",
+            "aW5pdGlvbnNHZXRSZXNwb25zZRItCgV2YWx1ZRgBIAEoCzIXLmRva2ltZS5t",
+            "b2RlbC52MS5Qcm9tcHRSBXZhbHVlEjkKC3Jlc29sdmVkX2F0GFogASgLMhgu",
+            "aGFybW9zLm1vZGVsLnYxLlJlYWRDdXRSCnJlc29sdmVkQXQiVAocUHJvbXB0",
+            "RGVmaW5pdGlvbnNMaXN0UmVxdWVzdBItCgJhdBhaIAEoCzIYLmhhcm1vcy5t",
+            "b2RlbC52MS5SZWFkQ3V0SABSAmF0iAEBQgUKA19hdCKLAQodUHJvbXB0RGVm",
+            "aW5pdGlvbnNMaXN0UmVzcG9uc2USLwoGdmFsdWVzGAEgAygLMhcuZG9raW1l",
+            "Lm1vZGVsLnYxLlByb21wdFIGdmFsdWVzEjkKC3Jlc29sdmVkX2F0GFogASgL",
+            "MhguaGFybW9zLm1vZGVsLnYxLlJlYWRDdXRSCnJlc29sdmVkQXQy5gEKEVBy",
+            "b21wdERlZmluaXRpb25zEmYKA0dldBIrLmRva2ltZS5ob3N0LnYxLlByb21w",
+            "dERlZmluaXRpb25zR2V0UmVxdWVzdBosLmRva2ltZS5ob3N0LnYxLlByb21w",
+            "dERlZmluaXRpb25zR2V0UmVzcG9uc2UiBMjzGAESaQoETGlzdBIsLmRva2lt",
+            "ZS5ob3N0LnYxLlByb21wdERlZmluaXRpb25zTGlzdFJlcXVlc3QaLS5kb2tp",
+            "bWUuaG9zdC52MS5Qcm9tcHREZWZpbml0aW9uc0xpc3RSZXNwb25zZSIEyPMY",
+            "AUIRqgIORG9raW1lLkNsaWVudHNiBnByb3RvMw=="));
       descriptor = pbr::FileDescriptor.FromGeneratedCode(descriptorData,
           new pbr::FileDescriptor[] { global::Dokime.PromptsReflection.Descriptor, global::Harmos.CallersReflection.Descriptor, global::Harmos.PositionReflection.Descriptor, },
           new pbr::GeneratedClrTypeInfo(null, null, new pbr::GeneratedClrTypeInfo[] {
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptDefinitionsGetRequest), global::Dokime.Clients.PromptDefinitionsGetRequest.Parser, new[]{ "Name", "Parent", "SchemaVersion", "At" }, new[]{ "At" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptDefinitionsGetRequest), global::Dokime.Clients.PromptDefinitionsGetRequest.Parser, new[]{ "Name", "At" }, new[]{ "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptDefinitionsGetResponse), global::Dokime.Clients.PromptDefinitionsGetResponse.Parser, new[]{ "Value", "ResolvedAt" }, null, null, null, null),
-            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptDefinitionsListRequest), global::Dokime.Clients.PromptDefinitionsListRequest.Parser, new[]{ "Parent", "At" }, new[]{ "At" }, null, null, null),
+            new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptDefinitionsListRequest), global::Dokime.Clients.PromptDefinitionsListRequest.Parser, new[]{ "At" }, new[]{ "At" }, null, null, null),
             new pbr::GeneratedClrTypeInfo(typeof(global::Dokime.Clients.PromptDefinitionsListResponse), global::Dokime.Clients.PromptDefinitionsListResponse.Parser, new[]{ "Values", "ResolvedAt" }, null, null, null, null)
           }));
     }
@@ -95,8 +93,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PromptDefinitionsGetRequest(PromptDefinitionsGetRequest other) : this() {
       name_ = other.name_;
-      parent_ = other.parent_;
-      schemaVersion_ = other.schemaVersion_;
       at_ = other.at_ != null ? other.at_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -116,30 +112,6 @@ namespace Dokime.Clients;
       get { return name_; }
       set {
         name_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "parent" field.</summary>
-    public const int ParentFieldNumber = 2;
-    private string parent_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Parent {
-      get { return parent_; }
-      set {
-        parent_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
-    }
-
-    /// <summary>Field number for the "schema_version" field.</summary>
-    public const int SchemaVersionFieldNumber = 3;
-    private uint schemaVersion_;
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public uint SchemaVersion {
-      get { return schemaVersion_; }
-      set {
-        schemaVersion_ = value;
       }
     }
 
@@ -171,8 +143,6 @@ namespace Dokime.Clients;
         return true;
       }
       if (Name != other.Name) return false;
-      if (Parent != other.Parent) return false;
-      if (SchemaVersion != other.SchemaVersion) return false;
       if (!object.Equals(At, other.At)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -182,8 +152,6 @@ namespace Dokime.Clients;
     public override int GetHashCode() {
       int hash = 1;
       if (Name.Length != 0) hash ^= Name.GetHashCode();
-      if (Parent.Length != 0) hash ^= Parent.GetHashCode();
-      if (SchemaVersion != 0) hash ^= SchemaVersion.GetHashCode();
       if (at_ != null) hash ^= At.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -207,14 +175,6 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(Name);
       }
-      if (Parent.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(Parent);
-      }
-      if (SchemaVersion != 0) {
-        output.WriteRawTag(24);
-        output.WriteUInt32(SchemaVersion);
-      }
       if (at_ != null) {
         output.WriteRawTag(210, 5);
         output.WriteMessage(At);
@@ -233,14 +193,6 @@ namespace Dokime.Clients;
         output.WriteRawTag(10);
         output.WriteString(Name);
       }
-      if (Parent.Length != 0) {
-        output.WriteRawTag(18);
-        output.WriteString(Parent);
-      }
-      if (SchemaVersion != 0) {
-        output.WriteRawTag(24);
-        output.WriteUInt32(SchemaVersion);
-      }
       if (at_ != null) {
         output.WriteRawTag(210, 5);
         output.WriteMessage(At);
@@ -257,12 +209,6 @@ namespace Dokime.Clients;
       int size = 0;
       if (Name.Length != 0) {
         size += 1 + pb::CodedOutputStream.ComputeStringSize(Name);
-      }
-      if (Parent.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Parent);
-      }
-      if (SchemaVersion != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeUInt32Size(SchemaVersion);
       }
       if (at_ != null) {
         size += 2 + pb::CodedOutputStream.ComputeMessageSize(At);
@@ -281,12 +227,6 @@ namespace Dokime.Clients;
       }
       if (other.Name.Length != 0) {
         Name = other.Name;
-      }
-      if (other.Parent.Length != 0) {
-        Parent = other.Parent;
-      }
-      if (other.SchemaVersion != 0) {
-        SchemaVersion = other.SchemaVersion;
       }
       if (other.at_ != null) {
         if (at_ == null) {
@@ -317,14 +257,6 @@ namespace Dokime.Clients;
             Name = input.ReadString();
             break;
           }
-          case 18: {
-            Parent = input.ReadString();
-            break;
-          }
-          case 24: {
-            SchemaVersion = input.ReadUInt32();
-            break;
-          }
           case 722: {
             if (at_ == null) {
               At = new global::Harmos.ReadCut();
@@ -353,14 +285,6 @@ namespace Dokime.Clients;
             break;
           case 10: {
             Name = input.ReadString();
-            break;
-          }
-          case 18: {
-            Parent = input.ReadString();
-            break;
-          }
-          case 24: {
-            SchemaVersion = input.ReadUInt32();
             break;
           }
           case 722: {
@@ -665,7 +589,6 @@ namespace Dokime.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PromptDefinitionsListRequest(PromptDefinitionsListRequest other) : this() {
-      parent_ = other.parent_;
       at_ = other.at_ != null ? other.at_.Clone() : null;
       _unknownFields = pb::UnknownFieldSet.Clone(other._unknownFields);
     }
@@ -674,18 +597,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public PromptDefinitionsListRequest Clone() {
       return new PromptDefinitionsListRequest(this);
-    }
-
-    /// <summary>Field number for the "parent" field.</summary>
-    public const int ParentFieldNumber = 1;
-    private string parent_ = "";
-    [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
-    [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
-    public string Parent {
-      get { return parent_; }
-      set {
-        parent_ = pb::ProtoPreconditions.CheckNotNull(value, "value");
-      }
     }
 
     /// <summary>Field number for the "at" field.</summary>
@@ -715,7 +626,6 @@ namespace Dokime.Clients;
       if (ReferenceEquals(other, this)) {
         return true;
       }
-      if (Parent != other.Parent) return false;
       if (!object.Equals(At, other.At)) return false;
       return Equals(_unknownFields, other._unknownFields);
     }
@@ -724,7 +634,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public override int GetHashCode() {
       int hash = 1;
-      if (Parent.Length != 0) hash ^= Parent.GetHashCode();
       if (at_ != null) hash ^= At.GetHashCode();
       if (_unknownFields != null) {
         hash ^= _unknownFields.GetHashCode();
@@ -744,10 +653,6 @@ namespace Dokime.Clients;
     #if !GOOGLE_PROTOBUF_REFSTRUCT_COMPATIBILITY_MODE
       output.WriteRawMessage(this);
     #else
-      if (Parent.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Parent);
-      }
       if (at_ != null) {
         output.WriteRawTag(210, 5);
         output.WriteMessage(At);
@@ -762,10 +667,6 @@ namespace Dokime.Clients;
     [global::System.Diagnostics.DebuggerNonUserCodeAttribute]
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     void pb::IBufferMessage.InternalWriteTo(ref pb::WriteContext output) {
-      if (Parent.Length != 0) {
-        output.WriteRawTag(10);
-        output.WriteString(Parent);
-      }
       if (at_ != null) {
         output.WriteRawTag(210, 5);
         output.WriteMessage(At);
@@ -780,9 +681,6 @@ namespace Dokime.Clients;
     [global::System.CodeDom.Compiler.GeneratedCode("protoc", null)]
     public int CalculateSize() {
       int size = 0;
-      if (Parent.Length != 0) {
-        size += 1 + pb::CodedOutputStream.ComputeStringSize(Parent);
-      }
       if (at_ != null) {
         size += 2 + pb::CodedOutputStream.ComputeMessageSize(At);
       }
@@ -797,9 +695,6 @@ namespace Dokime.Clients;
     public void MergeFrom(PromptDefinitionsListRequest other) {
       if (other == null) {
         return;
-      }
-      if (other.Parent.Length != 0) {
-        Parent = other.Parent;
       }
       if (other.at_ != null) {
         if (at_ == null) {
@@ -826,10 +721,6 @@ namespace Dokime.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, input);
             break;
-          case 10: {
-            Parent = input.ReadString();
-            break;
-          }
           case 722: {
             if (at_ == null) {
               At = new global::Harmos.ReadCut();
@@ -856,10 +747,6 @@ namespace Dokime.Clients;
           default:
             _unknownFields = pb::UnknownFieldSet.MergeFieldFrom(_unknownFields, ref input);
             break;
-          case 10: {
-            Parent = input.ReadString();
-            break;
-          }
           case 722: {
             if (at_ == null) {
               At = new global::Harmos.ReadCut();

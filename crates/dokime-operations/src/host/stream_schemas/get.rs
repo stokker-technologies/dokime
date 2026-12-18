@@ -45,9 +45,6 @@ pub const ID: &str = "dokime.host.v1.StreamSchemas/Get";
 
 pub async fn handle(context: &Context, request: StreamSchemasGetRequest) -> Result<StreamSchemasGetResponse> {
     crate::host::complete(ID, context.settings.read_timeout, async {
-        if request.schema_version != 0 && request.schema_version != 1 {
-            return Err(Error::Invalid("Get Stream Schema: Select Schema Version 1".into()));
-        }
         let reply =
             crate::host::stream_schemas::list::handle(context, StreamSchemasListRequest { parent: request.parent, at: request.at }).await?;
         let value = reply

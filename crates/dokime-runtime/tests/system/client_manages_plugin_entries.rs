@@ -153,7 +153,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let readded = support::plugin_state(&client.plugins, readded, PluginState::Ready).await?;
             assert_eq!(readded.name, entry.name);
             assert_eq!(readded.state, PluginState::Ready as i32);
-            let suites = client.suites.list(String::new()).await?.values;
+            let suites = client.suites.list().await?.values;
             assert!(!suites.is_empty() && suites.iter().all(|suite| !suite.unavailable));
 
             // A Stopped Plugin Stays Listed as Offline With Its Last Description and Unavailable Suites
@@ -163,7 +163,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             let offline = support::plugin_state(&client.plugins, offline, PluginState::Offline).await?;
             assert_eq!(offline.failure, None);
             assert_eq!(offline.description, readded.description);
-            let retained = client.suites.list(String::new()).await?.values;
+            let retained = client.suites.list().await?.values;
             assert_eq!(
                 retained.iter().map(|suite| &suite.metadata).collect::<Vec<_>>(),
                 suites.iter().map(|suite| &suite.metadata).collect::<Vec<_>>()
@@ -190,7 +190,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             assert_eq!(again.placement, Some(moved));
             let listed = client.plugins.list().await?.entries;
             assert_eq!(listed.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), ["thermal"]);
-            assert!(client.suites.list(String::new()).await?.values.iter().all(|suite| !suite.unavailable));
+            assert!(client.suites.list().await?.values.iter().all(|suite| !suite.unavailable));
             plugin.close().await?;
             let offline = support::plugin_state(&client.plugins, again, PluginState::Offline).await?;
             client.plugins.delete(offline.name, offline.revision).await?;

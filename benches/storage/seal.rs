@@ -301,7 +301,7 @@ fn document() -> Document {
             reports::plot(
                 format!("{stream}.series"),
                 TimeSeries {
-                    traces: vec![Trace::new(value(&stream))],
+                    y: vec![Trace::from(value(&stream))],
                     ..Default::default()
                 },
             ),
@@ -356,7 +356,7 @@ fn document() -> Document {
                         "position.path".into(),
                         Xy {
                             x: Some(position.field("x")),
-                            traces: vec![Trace::new(position.field("y"))],
+                            y: vec![Trace::from(position.field("y"))],
                             ..Default::default()
                         },
                     ),
@@ -364,7 +364,7 @@ fn document() -> Document {
                         "position.speed".into(),
                         Xy {
                             x: Some(position.field("heading")),
-                            traces: vec![Trace::new(position.field("speed"))],
+                            y: vec![Trace::from(position.field("speed"))],
                             ..Default::default()
                         },
                     ),
@@ -372,7 +372,7 @@ fn document() -> Document {
                         "position.events".into(),
                         Xy {
                             x: Some(position.field("x").at("event")),
-                            traces: vec![Trace::new(position.field("y").at("event"))],
+                            y: vec![Trace::from(position.field("y").at("event"))],
                             ..Default::default()
                         },
                     ),
@@ -385,7 +385,7 @@ fn document() -> Document {
                         "spectrum.bands".into(),
                         HeatStrip {
                             cells: Some(spectrum.field("channel")),
-                            traces: vec![Trace::new(spectrum.field("level"))],
+                            y: vec![Trace::from(spectrum.field("level"))],
                             ..Default::default()
                         },
                     ),
@@ -399,7 +399,7 @@ fn document() -> Document {
                     reports::plot(
                         "spectrum.series".into(),
                         TimeSeries {
-                            traces: vec![Trace::new(spectrum.field("level"))],
+                            y: vec![Trace::from(spectrum.field("level"))],
                             ..Default::default()
                         },
                     ),

@@ -15,7 +15,6 @@ internal sealed class Client : IDisposable
 {
   private GrpcChannel? ownedChannel;
   public AccessResource Access { get; }
-  public AggregatesResource Aggregates { get; }
   public BackendResource Backend { get; }
   public CasesResource Cases { get; }
   public ContentResource Content { get; }
@@ -41,7 +40,6 @@ internal sealed class Client : IDisposable
   public Client(CallInvoker invoker)
   {
     Access = new AccessResource(invoker);
-    Aggregates = new AggregatesResource(invoker);
     Backend = new BackendResource(invoker);
     Cases = new CasesResource(invoker);
     Content = new ContentResource(invoker);
@@ -233,43 +231,6 @@ internal sealed class AccessPairingsResource
     catch (RpcException error)
     {
       throw new RpcException(new Status(error.StatusCode, "Call access.pairings.delete: " + error.Status.Detail), error.Trailers);
-    }
-    return response;
-  }
-}
-internal sealed class AggregatesResource
-{
-  private readonly CallInvoker invoker;
-  public AggregatesResource(CallInvoker invoker)
-  {
-    this.invoker = invoker;
-  }
-  public async Task<global::Dokime.Clients.AggregatesGetResponse> Get(global::Dokime.Clients.QuerySource source, IReadOnlyList<global::Dokime.Clients.QueryFilter> filters, IReadOnlyList<string> groupBy, IReadOnlyList<global::Dokime.Clients.QueryAggregate> aggregates, uint limit, global::Harmos.ReadCut? at = null, CallOptions context = default)
-  {
-    var request = new global::Dokime.Clients.AggregatesGetRequest
-    {
-      Source = source,
-      Limit = limit,
-    };
-    request.Filters.Add(filters);
-    request.GroupBy.Add(groupBy);
-    request.Aggregates.Add(aggregates);
-    if (at is not null)
-    {
-      request.At = at;
-    }
-    var method = new Method<global::Dokime.Clients.AggregatesGetRequest, global::Dokime.Clients.AggregatesGetResponse>(MethodType.Unary, "dokime.host.v1.Aggregates", "Get",
-        Marshallers.Create<global::Dokime.Clients.AggregatesGetRequest>(value => value.ToByteArray(), bytes => global::Dokime.Clients.AggregatesGetRequest.Parser.ParseFrom(bytes)),
-        Marshallers.Create<global::Dokime.Clients.AggregatesGetResponse>(value => value.ToByteArray(), bytes => global::Dokime.Clients.AggregatesGetResponse.Parser.ParseFrom(bytes)));
-    using var call = invoker.AsyncUnaryCall(method, null, context, request);
-    global::Dokime.Clients.AggregatesGetResponse response;
-    try
-    {
-      response = await call.ResponseAsync;
-    }
-    catch (RpcException error)
-    {
-      throw new RpcException(new Status(error.StatusCode, "Call aggregates.get: " + error.Status.Detail), error.Trailers);
     }
     return response;
   }
@@ -2859,13 +2820,11 @@ internal sealed class PromptDefinitionsResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.PromptDefinitionsGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PromptDefinitionsGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PromptDefinitionsGetRequest
     {
       Name = name,
-      Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -2886,11 +2845,10 @@ internal sealed class PromptDefinitionsResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.PromptDefinitionsListResponse> List(string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.PromptDefinitionsListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.PromptDefinitionsListRequest
     {
-      Parent = parent,
     };
     if (at is not null)
     {
@@ -3072,13 +3030,12 @@ internal sealed class RecordSchemasResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.RecordSchemasGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.RecordSchemasGetResponse> Get(string name, string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.RecordSchemasGetRequest
     {
       Name = name,
       Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -3783,13 +3740,12 @@ internal sealed class StreamSchemasResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.StreamSchemasGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.StreamSchemasGetResponse> Get(string name, string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.StreamSchemasGetRequest
     {
       Name = name,
       Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -3843,13 +3799,11 @@ internal sealed class SuitesResource
   {
     this.invoker = invoker;
   }
-  public async Task<global::Dokime.Clients.SuitesGetResponse> Get(string name, string parent, uint schemaVersion, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.SuitesGetResponse> Get(string name, global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.SuitesGetRequest
     {
       Name = name,
-      Parent = parent,
-      SchemaVersion = schemaVersion,
     };
     if (at is not null)
     {
@@ -3870,11 +3824,10 @@ internal sealed class SuitesResource
     }
     return response;
   }
-  public async Task<global::Dokime.Clients.SuitesListResponse> List(string parent, global::Harmos.ReadCut? at = null, CallOptions context = default)
+  public async Task<global::Dokime.Clients.SuitesListResponse> List(global::Harmos.ReadCut? at = null, CallOptions context = default)
   {
     var request = new global::Dokime.Clients.SuitesListRequest
     {
-      Parent = parent,
     };
     if (at is not null)
     {
