@@ -2,7 +2,7 @@
 use super::{Error, Session};
 use dokime_protocol::host;
 
-pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [201, 199, 35, 150, 47, 3, 35, 50, 233, 61, 111, 239, 194, 99, 241, 145, 223, 174, 47, 157, 134, 121, 87, 163, 93, 164, 196, 179, 9, 3, 113, 138];
+pub(crate) const DESCRIPTOR_SHA256: [u8; 32] = [14, 201, 224, 255, 209, 60, 244, 233, 222, 51, 205, 216, 45, 254, 39, 56, 6, 169, 2, 244, 209, 120, 39, 49, 54, 131, 78, 128, 192, 105, 138, 53];
 
 pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match path {
@@ -97,9 +97,6 @@ pub(super) async fn call(session: &Session, path: &str, payload: &[u8]) -> Resul
         "/dokime.host.v1.files.Uploads/Get" => Box::pin(session.call::<host::files::UploadsGetRequest, host::files::UploadsGetResponse>("/dokime.host.v1.files.Uploads/Get", payload)).await,
         "/dokime.host.v1.files.Uploads/Publish" => Box::pin(session.call::<host::files::UploadsPublishRequest, host::files::UploadsPublishResponse>("/dokime.host.v1.files.Uploads/Publish", payload)).await,
         "/dokime.host.v1.files.Uploads/Resume" => Box::pin(session.call::<host::files::UploadsResumeRequest, host::files::UploadsResumeResponse>("/dokime.host.v1.files.Uploads/Resume", payload)).await,
-        "/dokime.host.v1.media.Captures/Create" => Box::pin(session.call::<host::media::CapturesCreateRequest, host::media::CapturesCreateResponse>("/dokime.host.v1.media.Captures/Create", payload)).await,
-        "/dokime.host.v1.media.Captures/Get" => Box::pin(session.call::<host::media::CapturesGetRequest, host::media::CapturesGetResponse>("/dokime.host.v1.media.Captures/Get", payload)).await,
-        "/dokime.host.v1.media.Captures/Stop" => Box::pin(session.call::<host::media::CapturesStopRequest, host::media::CapturesStopResponse>("/dokime.host.v1.media.Captures/Stop", payload)).await,
         "/dokime.host.v1.plots.Settings/Get" => Box::pin(session.call::<host::plots::SettingsGetRequest, host::plots::SettingsGetResponse>("/dokime.host.v1.plots.Settings/Get", payload)).await,
         "/dokime.host.v1.plots.Settings/Set" => Box::pin(session.call::<host::plots::SettingsSetRequest, host::plots::SettingsSetResponse>("/dokime.host.v1.plots.Settings/Set", payload)).await,
         "/dokime.host.v1.plots.Snapshots/List" => Box::pin(session.call::<host::plots::SnapshotsListRequest, host::plots::SnapshotsListResponse>("/dokime.host.v1.plots.Snapshots/List", payload)).await,
@@ -137,7 +134,6 @@ pub(super) async fn watch(session: &Session, path: &str, payload: &[u8]) -> Resu
         "/dokime.host.v1.evidence.Samples/Watch" => Box::pin(session.watch::<host::evidence::SamplesWatchRequest, host::evidence::SamplesWatchResponse>("/dokime.host.v1.evidence.Samples/Watch", payload)).await,
         "/dokime.host.v1.evidence.Traceability/Watch" => Box::pin(session.watch::<host::evidence::TraceabilityWatchRequest, host::evidence::TraceabilityWatchResponse>("/dokime.host.v1.evidence.Traceability/Watch", payload)).await,
         "/dokime.host.v1.executions.Progress/Watch" => Box::pin(session.watch::<host::executions::ProgressWatchRequest, host::executions::ProgressWatchResponse>("/dokime.host.v1.executions.Progress/Watch", payload)).await,
-        "/dokime.host.v1.media.Captures/Watch" => Box::pin(session.watch::<host::media::CapturesWatchRequest, host::media::CapturesWatchResponse>("/dokime.host.v1.media.Captures/Watch", payload)).await,
         "/dokime.host.v1.plots.Snapshots/Watch" => Box::pin(session.watch::<host::plots::SnapshotsWatchRequest, host::plots::SnapshotsWatchResponse>("/dokime.host.v1.plots.Snapshots/Watch", payload)).await,
         "/dokime.host.v1.status.Logs/Watch" => Box::pin(session.watch::<harmos_protocol::host::status::LogsWatchRequest, harmos_protocol::host::status::LogsWatchResponse>("/dokime.host.v1.status.Logs/Watch", payload)).await,
         "/dokime.host.v1.status.TraceEvents/Watch" => Box::pin(session.watch::<harmos_protocol::host::status::TraceEventsWatchRequest, harmos_protocol::host::status::TraceEventsWatchResponse>("/dokime.host.v1.status.TraceEvents/Watch", payload)).await,

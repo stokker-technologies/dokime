@@ -24,7 +24,6 @@ pub mod execution_state;
 pub mod executions;
 pub mod files;
 pub(crate) mod follow;
-pub mod media;
 pub mod paging;
 pub mod planning;
 pub mod plots;
