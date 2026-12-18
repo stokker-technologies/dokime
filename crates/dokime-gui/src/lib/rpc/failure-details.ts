@@ -40,6 +40,7 @@ export function rpcFailureDetails(error: RpcError, reason: string): Partial<Noti
     const detail = error.detail;
     return {
       reason: detail.kind === "execution_rejected" ? detail.code : detail.kind,
+      causes: "cause" in detail && detail.cause ? [detail.cause] : undefined,
       problems:
         detail.kind === "execution_rejected"
           ? detail.issues.map((issue) => ({
