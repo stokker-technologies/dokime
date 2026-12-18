@@ -48,7 +48,7 @@ pub async fn handle(context: &Context, request: CasesParametersRequest) -> Resul
         let owner = Scope::Case(&request.name).identifier()?;
         let (mut reply, cut) =
             crate::host::views::read(context, owner, &format!("{ID}/{}/{}", request.parent, request.name), request.at.as_ref(), async {
-                let planned = crate::host::execution_state::planned(context, &request.parent, &request.name).await?;
+                let (planned, _) = crate::host::execution_state::planned(context, &request.parent, &request.name).await?;
                 let parameters = crate::host::execution_state::parameters(
                     &crate::host::execution_state::case(planned.origin.as_ref().unwrap())?.parameters,
                 );

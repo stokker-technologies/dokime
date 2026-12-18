@@ -77,14 +77,14 @@ pub(crate) async fn resolve(context: &Context, plan: &SelectionPlan) -> Result<C
     if plan.selections.is_empty() {
         return Err(Error::Invalid("Plan Selection: Supply at Least One Selection".into()));
     }
-    if !plan.cycle_id.is_empty() && crate::host::execution_state::cycle(context, &plan.cycle_id).await?.sealed {
+    if !plan.cycle_id.is_empty() && crate::host::execution_state::sealed(context, &plan.cycle_id).await? {
         return Err(Error::Precondition("Plan Selection: Select an Unsealed Cycle".into()));
     }
     let catalog = context.host.plugins().await?;
     let catalog_cursor = crate::host::paging::cursor(context, "planning.catalog".into(), catalog.iter().map(crate::host::paging::bytes));
     let suites = context.host.suites()?;
     let first_ordinal =
-        if plan.cycle_id.is_empty() { 0 } else { crate::host::cases::storage::list(context, &plan.cycle_id).await?.len() as u64 };
+        if plan.cycle_id.is_empty() { 0 } else { crate::host::execution_state::case_count(context, &plan.cycle_id).await? };
     let mut cases = Vec::new();
     for (selection_index, selection) in plan.selections.iter().enumerate() {
         let matches: Vec<_> = suites

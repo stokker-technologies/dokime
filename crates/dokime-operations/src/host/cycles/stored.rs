@@ -16,9 +16,8 @@ use std::num::NonZeroUsize;
 
 // Third Party Imports
 use harmos_operations::storage::{GetSchema, GetSchemaRequest};
-use harmos_protocol::model::{PageRequest, Receipt};
+use harmos_protocol::model::Receipt;
 use harmos_runtime::storage::ObjectDefinition;
-use harmos_runtime::storage::query::ObjectVersions;
 use prost::Message;
 use prost_types::Timestamp;
 use uuid::Uuid;
@@ -26,7 +25,6 @@ use uuid::Uuid;
 // Local Imports
 use crate::host::Context;
 use crate::host::storage::administration::{get_object, set_object};
-use crate::lifecycle::rows;
 use crate::{Error, Result};
 use dokime_protocol::host::{CycleStatus, CycleSummary};
 use dokime_protocol::model::Metadata;
@@ -58,25 +56,7 @@ pub async fn list(context: &Context) -> Result<Vec<CycleSummary>> {
     if !context.storage::<GetSchema>(GetSchemaRequest { key: Some(schema), at: None }).await?.exists {
         return Ok(Vec::new());
     }
-    let mut cycles = Vec::new();
-    let mut at = None;
-    let mut token = String::new();
-    loop {
-        let page = PageRequest {
-            page_size: context.settings.page_items as u32,
-            page_token: token,
-            ..Default::default()
-        };
-        let response = rows::list::<Cycle>(&context.operations, None, ObjectVersions::Latest, at, page).await?;
-        for saved in rows::decode::<Cycle>(&response, bytes)? {
-            cycles.push(summary(saved, bytes)?);
-        }
-        at = response.resolved_at;
-        token = response.next_page_token;
-        if token.is_empty() {
-            return Ok(cycles);
-        }
-    }
+    crate::host::storage::administration::objects::<Cycle>(context).await?.into_iter().map(|saved| summary(saved, bytes)).collect()
 }
 /// Replace a Cycle's Persisted State; the Last Save Wins, as Each Caller Writes a Complete Value.
 /// Save a Cycle; the Receipt Names the Position Its Write Was Accepted At.
