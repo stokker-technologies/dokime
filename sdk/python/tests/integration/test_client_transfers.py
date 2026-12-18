@@ -43,7 +43,7 @@ from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail
 from dokime_sdk._generated.proto.host.v1.files import uploads_pb2
 from dokime_sdk._generated.proto.host.v1.files.uploads_pb2_grpc import UploadsServicer, add_UploadsServicer_to_server
 from dokime_sdk.operations import OperationError
-from dokime_sdk.templates import Context, Document, Observer, Section, Termination, TestTemplate, record
+from dokime_sdk.templates import Context, Document, Observer, Record, Section, Termination, TestTemplate
 
 # Type Checking Imports
 
@@ -245,7 +245,7 @@ class ClientTransferStory(unittest.IsolatedAsyncioTestCase):
             async def sample(self, ctx: operations.Context) -> float:
                 return 0.0
 
-        flag = record(bool, identifier="flag")
+        flag = Record(bool, identifier="flag")
 
         class CaptureTestTemplate(TestTemplate):
             streams = (CaptureTestTemplateVoltage,)

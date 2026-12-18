@@ -52,7 +52,7 @@ from dokime_sdk._generated.proto.host.v1.executions.schemas_pb2 import SchemasGe
 from dokime_sdk._generated.proto.host.v1.executions_pb2 import ExecutionDetail, FrozenSchemas
 from dokime_sdk._generated.proto.model.v1.record_contracts_pb2 import RecordContracts
 from dokime_sdk.operations import OperationError, Visibility, operation
-from dokime_sdk.templates import Context, Observer, Stream, TestTemplate, Window, criterion, prompt, record, step
+from dokime_sdk.templates import Context, Observer, Record, Stream, TestTemplate, Window, criterion, prompt, step
 
 # Type Checking Imports
 
@@ -380,11 +380,11 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
     async def test_records_roundtrip_plain_values_and_bound_step_filters(self) -> None:
         story = self
 
-        flag = record(bool, identifier="flag")
-        text = record(str, identifier="text")
-        integer = record(int, identifier="integer")
-        number = record(float, identifier="number")
-        structured = record(BoolValue, identifier="structured")
+        flag = Record(bool, identifier="flag")
+        text = Record(str, identifier="text")
+        integer = Record(int, identifier="integer")
+        number = Record(float, identifier="number")
+        structured = Record(BoolValue, identifier="structured")
 
         class CaptureTestTemplate(TestTemplate):
             question = prompt("Choose a Reading", choices=["Yes", "No"])
@@ -522,7 +522,7 @@ class PlainValueStory(unittest.IsolatedAsyncioTestCase):
             celsius: float
             loop: str
 
-        peak = record(CoolantReading, identifier="peak")
+        peak = Record(CoolantReading, identifier="peak")
 
         class Coolant(Observer[CoolantReading]):
             row = CoolantReading

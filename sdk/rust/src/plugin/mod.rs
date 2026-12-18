@@ -379,7 +379,7 @@ impl Assembled {
         this.select_testing(template)
     }
 
-    fn select_testing(self, template: &str) -> Result<Selected> {
+    fn select_testing(mut self, template: &str) -> Result<Selected> {
         if !self.assembly.errors.is_empty() {
             return Err(Error::Invalid(self.assembly.errors.join("; ")));
         }
@@ -405,6 +405,7 @@ impl Assembled {
             ));
         }
         Ok(Selected {
+            records: bind_records(&self.assembly.identifier, &mut self.assembly.records),
             plugin: self.assembly.identifier,
             template,
             prompts,
@@ -444,7 +445,7 @@ impl Assembled {
             collections: _,
             dependencies,
             suites,
-            records: plugin_records,
+            mut records,
             settings,
             resources,
             secrets,
@@ -469,15 +470,7 @@ impl Assembled {
         for lane in lanes {
             inner = inner.lane(lane);
         }
-        let mut record_bindings = HashMap::new();
-        let mut records = Vec::new();
-        for mut record in plugin_records {
-            let metadata = record.metadata.as_mut().expect("Record Metadata");
-            let local = metadata.identifier.clone();
-            metadata.identifier = authoring::plugin_member(&identifier, &local);
-            record_bindings.insert(local, metadata.identifier.clone());
-            records.push(record);
-        }
+        let record_bindings = bind_records(&identifier, &mut records);
         let mut prompts = Vec::new();
         for suite in &suites {
             for template in &suite.templates {
@@ -524,7 +517,7 @@ impl Assembled {
         }
         let mut executions = Executions::new(state, secret_names);
         executions.resources = Arc::new(resources);
-        executions.records = Arc::new(record_bindings);
+        executions.records = record_bindings;
         let mut definitions = Vec::new();
         let mut streams = HashMap::new();
         for mut suite in suites {
@@ -752,6 +745,16 @@ impl PluginResource {
 /* === Public Functions === */
 
 /* === Private Functions === */
+
+/// Qualify Every Plugin Record and Map Its Local Name to That Identity, the Same for a Host and a `Harness`.
+fn bind_records(plugin: &str, records: &mut [RecordContract]) -> Arc<HashMap<String, String>> {
+    let bind = |record: &mut RecordContract| {
+        let metadata = record.metadata.as_mut().expect("Record Metadata");
+        let identity = authoring::plugin_member(plugin, &metadata.identifier);
+        (mem::replace(&mut metadata.identifier, identity.clone()), identity)
+    };
+    Arc::new(records.iter_mut().map(bind).collect())
+}
 
 fn lifecycle<H>(name: &'static str, handler: H) -> stream::Registration
 where

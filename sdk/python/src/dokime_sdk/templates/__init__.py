@@ -36,7 +36,6 @@ criterion = _authoring.criterion
 materialize = _authoring.materialize
 Observer = _authoring.Observer
 prompt = _authoring.prompt
-record = _authoring.record
 step = _authoring.step
 stream = _authoring.stream
 Card = _messages.Card
