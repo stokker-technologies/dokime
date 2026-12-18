@@ -8,7 +8,7 @@
  */
 
 /**
- * Durable, Paged Notification History And Toast Delivery.
+ * Durable, Bounded Notification History And Toast Delivery.
  */
 
 /* === Imports === */
@@ -28,7 +28,8 @@ import { failureOf, type NotificationFailure, remember } from "./notification-de
 
 /* === Constants === */
 
-const PAGE_SIZE = 25;
+// The Newest Notifications Kept; Older Ones Are Trimmed on Append.
+const HISTORY_LIMIT = 250;
 const delivered = new Set<string>();
 
 const listeners = new Set<() => void>();
@@ -70,10 +71,6 @@ export type NotificationRecord = {
   unread: 0 | 1;
 };
 
-export type NotificationCursor = Pick<NotificationRecord, "at" | "id">;
-
-export type NotificationPage = { records: NotificationRecord[]; older: boolean; newer: boolean };
-
 type NotificationOptions = Omit<ExternalToast<typeof NotificationToast>, "description" | "component" | "componentProps"> & {
   description?: string | null;
   source?: string;
@@ -99,50 +96,34 @@ export function getNotificationDetails(): NotificationRecord | null {
   return selectedNotification;
 }
 
+/** Append One Record, Trimming the Oldest Past the Retained History in the Same Transaction. */
 export async function recordNotification(record: NotificationRecord): Promise<void> {
   const connection = await open();
   const transaction = connection.transaction("notifications", "readwrite");
-  transaction.objectStore("notifications").put(record);
+  const store = transaction.objectStore("notifications");
+  store.put(record);
+  const counted = store.count();
+  counted.onsuccess = () => {
+    let excess = counted.result - HISTORY_LIMIT;
+    if (excess <= 0) return;
+    const oldest = store.index("order").openCursor();
+    oldest.onsuccess = () => {
+      const cursor = oldest.result;
+      if (!cursor || excess-- <= 0) return;
+      cursor.delete();
+      cursor.continue();
+    };
+  };
   await completed(transaction);
   await refresh();
 }
 
-export async function notificationPage(from?: NotificationCursor, direction: "older" | "newer" = "older"): Promise<NotificationPage> {
+/** The Retained History, Newest First. */
+export async function notificationHistory(): Promise<NotificationRecord[]> {
   const connection = await open();
   const transaction = connection.transaction("notifications", "readonly");
-  const index = transaction.objectStore("notifications").index("order");
-  const boundary = from ? [from.at, from.id] : undefined;
-  const range = boundary
-    ? direction === "older"
-      ? IDBKeyRange.upperBound(boundary, true)
-      : IDBKeyRange.lowerBound(boundary, true)
-    : undefined;
-  const request = index.openCursor(range, direction === "older" ? "prev" : "next");
-  // The Lookahead Row Answers the Paging Direction; One Key Lookup Past the First Row Answers the Other.
-  const rows = new Promise<{ records: NotificationRecord[]; ahead: boolean; behind: boolean }>((resolve, reject) => {
-    const records: NotificationRecord[] = [];
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const cursor = request.result;
-      if (cursor && records.length < PAGE_SIZE) {
-        records.push(cursor.value as NotificationRecord);
-        cursor.continue();
-        return;
-      }
-      const first = records[0];
-      if (!first) {
-        resolve({ records, ahead: false, behind: false });
-        return;
-      }
-      const edge = [first.at, first.id];
-      const behind = index.getKey(direction === "older" ? IDBKeyRange.lowerBound(edge, true) : IDBKeyRange.upperBound(edge, true));
-      behind.onerror = () => reject(behind.error);
-      behind.onsuccess = () => resolve({ records, ahead: cursor !== null, behind: behind.result !== undefined });
-    };
-  });
-  const [{ records, ahead, behind }] = await Promise.all([rows, completed(transaction)]);
-  if (direction === "older") return { records, older: ahead, newer: behind };
-  return { records: records.reverse(), older: behind, newer: ahead };
+  const [records] = await Promise.all([result(transaction.objectStore("notifications").index("order").getAll()), completed(transaction)]);
+  return (records as NotificationRecord[]).reverse();
 }
 
 export async function markNotificationsRead(): Promise<void> {
