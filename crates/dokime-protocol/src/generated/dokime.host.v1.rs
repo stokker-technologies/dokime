@@ -771,11 +771,8 @@ pub enum CycleStatus {
     Ready = 1,
     Running = 2,
     Paused = 3,
-    Stopping = 4,
     Completed = 5,
     Failed = 6,
-    Blocked = 7,
-    Stopped = 8,
 }
 impl CycleStatus {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -788,11 +785,8 @@ impl CycleStatus {
             Self::Ready => "CYCLE_STATUS_READY",
             Self::Running => "CYCLE_STATUS_RUNNING",
             Self::Paused => "CYCLE_STATUS_PAUSED",
-            Self::Stopping => "CYCLE_STATUS_STOPPING",
             Self::Completed => "CYCLE_STATUS_COMPLETED",
             Self::Failed => "CYCLE_STATUS_FAILED",
-            Self::Blocked => "CYCLE_STATUS_BLOCKED",
-            Self::Stopped => "CYCLE_STATUS_STOPPED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -802,11 +796,8 @@ impl CycleStatus {
             "CYCLE_STATUS_READY" => Some(Self::Ready),
             "CYCLE_STATUS_RUNNING" => Some(Self::Running),
             "CYCLE_STATUS_PAUSED" => Some(Self::Paused),
-            "CYCLE_STATUS_STOPPING" => Some(Self::Stopping),
             "CYCLE_STATUS_COMPLETED" => Some(Self::Completed),
             "CYCLE_STATUS_FAILED" => Some(Self::Failed),
-            "CYCLE_STATUS_BLOCKED" => Some(Self::Blocked),
-            "CYCLE_STATUS_STOPPED" => Some(Self::Stopped),
             _ => None,
         }
     }

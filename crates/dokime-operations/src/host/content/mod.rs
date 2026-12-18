@@ -511,7 +511,7 @@ pub(crate) async fn record(
     let bytes = NonZeroUsize::new(context.settings.message_bytes).unwrap();
     let sequence = key.rsplit('/').next().unwrap_or_default();
     let (_, marker, _) = administration::get_object::<Administration>(context, &scope_key(stored, sequence), None).await?;
-    let expected = [crate::lifecycle::io::token(&revision, bytes)?, crate::lifecycle::io::token(&marker, bytes)?];
+    let expected = [administration::token(&revision, bytes)?, administration::token(&marker, bytes)?];
     commit(context, key, scope, None, Some(expected), stored, request_id).await?;
     Ok(Some(replaced))
 }

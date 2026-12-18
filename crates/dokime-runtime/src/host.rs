@@ -65,7 +65,7 @@ use dokime_protocol::host::executions::{CommandsCreateRequest, ExecutionCommandR
 use dokime_protocol::host::files::{UploadsAppendRequest, UploadsCreateRequest, UploadsPublishRequest};
 use dokime_protocol::host::plugins::{PagesActRequest, PagesActResponse, PagesGetRequest, PagesGetResponse};
 use dokime_protocol::host::{ApplicationSettings, SettingsGetRequest, SettingsSetRequest, SyncSettings, WorkstationSettings};
-use dokime_protocol::host::{CycleWritable, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
+use dokime_protocol::host::{CycleWritable, CyclesCreateRequest, CyclesGetRequest, CyclesGetResponse, CyclesSealRequest, CyclesSetRequest};
 use dokime_protocol::host::{ExecutionControls, ExecutionMode, ExecutionsImportRequest, PromptsCreateRequest, PromptsCreateResponse};
 use dokime_protocol::host::{ExecutionWritable, ExecutionsGetRequest, ExecutionsGetResponse, ExecutionsSetRequest};
 use dokime_protocol::model::{Origin, Suites, Value};
@@ -380,8 +380,18 @@ impl Host {
     pub async fn materialize(&self, plugin: &str, template: &str, parameters: HashMap<String, Value>) -> Result<Origin> {
         self.executions.materialize(plugin, template, parameters).await
     }
+    /// Create a Cycle of `origins` Through Cycles.Create, Then Launch All Its Executions Together.
     pub async fn start_cycle(&self, origins: Vec<Origin>) -> Result<Cycle> {
-        self.executions.start_cycle(origins).await
+        let context = self.context("Start Cycle")?;
+        let request = CyclesCreateRequest {
+            origins,
+            request_id: Uuid::now_v7().to_string(),
+            ..Default::default()
+        };
+        let created = cycles::create::handle(&context, request).await?;
+        let cycle = created.cycle.ok_or_else(|| Error::Invalid("Start Cycle: Return the Created Cycle".into()))?;
+        let executions = self.store().cycle_executions(&cycle.cycle_id)?;
+        self.executions.start_execution_mode(&executions, ExecutionMode::Automatic).await
     }
     pub fn capabilities(&self, execution: &str) -> Result<ExecutionCapabilities> {
         self.executions.capabilities(execution)
@@ -396,7 +406,7 @@ impl Host {
         self.executions.stop_execution(execution)
     }
     pub async fn start_execution_mode(&self, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
-        self.executions.start_execution_mode(execution, mode).await
+        self.executions.start_execution_mode(&[execution.into()], mode).await
     }
     pub async fn start_execution(&self, execution: &str) -> Result<Cycle> {
         self.start_execution_mode(execution, ExecutionMode::Automatic).await

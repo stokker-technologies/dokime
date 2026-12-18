@@ -41,11 +41,8 @@ class CycleStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CYCLE_STATUS_READY: _ClassVar[CycleStatus]
     CYCLE_STATUS_RUNNING: _ClassVar[CycleStatus]
     CYCLE_STATUS_PAUSED: _ClassVar[CycleStatus]
-    CYCLE_STATUS_STOPPING: _ClassVar[CycleStatus]
     CYCLE_STATUS_COMPLETED: _ClassVar[CycleStatus]
     CYCLE_STATUS_FAILED: _ClassVar[CycleStatus]
-    CYCLE_STATUS_BLOCKED: _ClassVar[CycleStatus]
-    CYCLE_STATUS_STOPPED: _ClassVar[CycleStatus]
 
 class ResultStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -67,11 +64,8 @@ CYCLE_STATUS_UNSPECIFIED: CycleStatus
 CYCLE_STATUS_READY: CycleStatus
 CYCLE_STATUS_RUNNING: CycleStatus
 CYCLE_STATUS_PAUSED: CycleStatus
-CYCLE_STATUS_STOPPING: CycleStatus
 CYCLE_STATUS_COMPLETED: CycleStatus
 CYCLE_STATUS_FAILED: CycleStatus
-CYCLE_STATUS_BLOCKED: CycleStatus
-CYCLE_STATUS_STOPPED: CycleStatus
 RESULT_STATUS_UNSPECIFIED: ResultStatus
 RESULT_STATUS_PENDING: ResultStatus
 RESULT_STATUS_PASSED: ResultStatus

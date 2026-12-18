@@ -56,7 +56,7 @@ use dokime_protocol::plugin::{
     CriteriaEvaluateRequest, CriteriaEvaluateResponse, ExecutionsCleanupRequest, ExecutionsCleanupResponse, ExecutionsInitializeRequest,
     ExecutionsInitializeResponse, StepsExecuteRequest, StepsExecuteResponse,
 };
-use dokime_storage::{Execution, ExecutionSnapshot, ExecutionState, OutcomeCounts, Store};
+use dokime_storage::{ExecutionSnapshot, ExecutionState, OutcomeCounts, Store};
 
 /* === Constants === */
 
@@ -230,110 +230,65 @@ impl Drop for Release {
 
 /* === Public Functions === */
 
-pub(crate) async fn start(host: ExecutionManager, origins: Vec<Origin>) -> Result<Cycle> {
-    if origins.is_empty() {
-        return Err(Error::Invalid("Materialize at Least One Test Case Before Starting a Cycle".into()));
-    }
-    let identifier = uuid::Uuid::now_v7().to_string();
-    let mut prepared = Vec::new();
-    for mut origin in origins {
-        let Some(origin::Kind::PluginRun(mut run)) = origin.kind.take() else {
-            return Err(Error::Invalid("Start Cycles with PluginRun Origins; Import Evidence Separately".into()));
+/// Launch Unstarted Executions of One Cycle Together; Each Is Checked Before Any Starts.
+pub(crate) async fn start_existing_mode(host: ExecutionManager, executions: &[String], mode: ExecutionMode) -> Result<Cycle> {
+    let context = host.context("Start Execution")?;
+    let mut cycle: Option<String> = None;
+    let mut prepared = Vec::with_capacity(executions.len());
+    for execution in executions {
+        let cut = host.inner.store.cut(execution)?;
+        if cycle.as_ref().is_some_and(|cycle| *cycle != cut.execution.cycle) {
+            return Err(Error::Invalid("Start Executions: Select Executions of One Cycle".into()));
+        }
+        if let Some(cycle) = dokime_operations::host::cycles::stored::get(&context, &cut.execution.cycle).await?
+            && cycle.sealed
+        {
+            return Err(Error::Invalid(format!("Start Execution {execution}: Cycle {} Is Sealed; Create a New Cycle", cycle.cycle_id)));
+        }
+        if !can_start(&cut, host.is_active(execution)?) {
+            return Err(Error::Invalid(
+                "Start Execution: Select Unstarted Open PluginRun Evidence; Rerun Sealed Evidence Separately".into(),
+            ));
+        }
+        let origin = cut.execution.origin.ok_or_else(|| Error::Invalid("Start Execution: Supply a PluginRun Origin".into()))?;
+        let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else {
+            return Err(Error::Invalid("Start Execution: Imports Cannot Enter the Run Queue".into()));
         };
         run.validate().map_err(Error::Invalid)?;
         let entry = host.entry(&run.plugin).await?;
-        let digest = &entry
-            .description
-            .as_ref()
-            .unwrap()
-            .declarations
-            .as_ref()
-            .ok_or_else(|| Error::Invalid("Reconnect the Plugin Catalog".into()))?
-            .digest;
-        if &run.digest != digest || run.started_at != entry.description.as_ref().unwrap().started_at {
-            origin = host.materialize(&run.plugin, &run.template, run.test_case.take().unwrap().parameters).await?;
-        } else {
-            origin.kind = Some(origin::Kind::PluginRun(run));
+        if entry.description.as_ref().unwrap().declarations.as_ref().is_none_or(|catalog| catalog.digest != run.digest)
+            || entry.description.as_ref().unwrap().started_at != run.started_at
+        {
+            return Err(Error::Invalid("Start Execution: Rematerialize the Changed Plugin Catalog into New Execution Evidence".into()));
         }
-        let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
-        let catalog = host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?.catalog;
-        prepared.push((uuid::Uuid::now_v7().to_string(), origin, entry, catalog));
+        host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?;
+        cycle = Some(cut.execution.cycle);
+        prepared.push((execution.clone(), origin, entry));
     }
-    let (operator, machine) = dokime_operations::host::settings::preferences::workstation(&*host.context("Start Cycle")?).await?;
-    let admitted: Vec<_> = prepared
-        .iter()
-        .map(|(execution, origin, _, catalog)| Execution {
-            identifier: execution.clone(),
-            cycle: identifier.clone(),
-            origin: Some(origin.clone()),
-            catalog: catalog.encode_to_vec(),
-            operator: operator.clone(),
-            machine: machine.clone(),
-            ..Default::default()
-        })
-        .collect();
-    host.register_cycle(&identifier).await?;
-    host.inner.store.create_executions(&admitted)?;
-    let executions = admitted.iter().map(|execution| execution.identifier.clone()).collect();
+    let cycle = cycle.ok_or_else(|| Error::Invalid("Start Executions: Select at Least One Execution".into()))?;
+    host.register_cycle(&cycle).await?;
     {
         let mut active = lock(&host.inner.active)?;
-        for (execution, _, entry, _) in &prepared {
+        for execution in executions {
+            if !can_start(&host.inner.store.cut(execution)?, active.contains_key(execution)) {
+                return Err(Error::Invalid(
+                    "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
+                ));
+            }
+        }
+        for (execution, origin, _) in &prepared {
+            let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else { unreachable!() };
             active.insert(
                 execution.clone(),
                 Active {
-                    plugin: entry.name.clone(),
+                    plugin: run.plugin.clone(),
                     cancellation: CancellationToken::new(),
-                    control: Arc::new(RunControl::default()),
+                    control: Arc::new(if mode == ExecutionMode::Interactive { RunControl::interactive() } else { RunControl::default() }),
                 },
             );
         }
     }
-    let prepared = prepared.into_iter().map(|(execution, origin, entry, _)| (execution, origin, entry)).collect();
-    launch(host, identifier, executions, prepared)
-}
-
-pub(crate) async fn start_existing_mode(host: ExecutionManager, execution: &str, mode: ExecutionMode) -> Result<Cycle> {
-    let cut = host.inner.store.cut(execution)?;
-    let context = host.context("Start Execution")?;
-    if let Some(cycle) = dokime_operations::host::cycles::stored::get(&context, &cut.execution.cycle).await?
-        && cycle.sealed
-    {
-        return Err(Error::Invalid(format!("Start Execution {execution}: Cycle {} Is Sealed; Create a New Cycle", cycle.cycle_id)));
-    }
-    if !can_start(&cut, host.is_active(execution)?) {
-        return Err(Error::Invalid("Start Execution: Select Unstarted Open PluginRun Evidence; Rerun Sealed Evidence Separately".into()));
-    }
-    let origin = cut.execution.origin.ok_or_else(|| Error::Invalid("Start Execution: Supply a PluginRun Origin".into()))?;
-    let Some(origin::Kind::PluginRun(run)) = origin.kind.as_ref() else {
-        return Err(Error::Invalid("Start Execution: Imports Cannot Enter the Run Queue".into()));
-    };
-    run.validate().map_err(Error::Invalid)?;
-    let entry = host.entry(&run.plugin).await?;
-    if entry.description.as_ref().unwrap().declarations.as_ref().is_none_or(|catalog| catalog.digest != run.digest)
-        || entry.description.as_ref().unwrap().started_at != run.started_at
-    {
-        return Err(Error::Invalid("Start Execution: Rematerialize the Changed Plugin Catalog into New Execution Evidence".into()));
-    }
-    host.streams(&entry, &run.test_case.as_ref().unwrap().streams).await?;
-    host.register_cycle(&cut.execution.cycle).await?;
-    let current = host.inner.store.cut(execution)?;
-    {
-        let mut active = lock(&host.inner.active)?;
-        if !can_start(&current, active.contains_key(execution)) {
-            return Err(Error::Invalid(
-                "Start Execution: Reload Controls and Select Unstarted Open PluginRun Evidence Without an Active Run".into(),
-            ));
-        }
-        active.insert(
-            execution.into(),
-            Active {
-                plugin: run.plugin.clone(),
-                cancellation: CancellationToken::new(),
-                control: Arc::new(if mode == ExecutionMode::Interactive { RunControl::interactive() } else { RunControl::default() }),
-            },
-        );
-    }
-    launch(host, cut.execution.cycle, vec![execution.into()], vec![(execution.into(), origin, entry)])
+    launch(host, cycle, executions.to_vec(), prepared)
 }
 
 /* === Private Functions === */
