@@ -286,7 +286,7 @@ pub(crate) fn binary_observer<T: BinaryObserver + Default>(retired: &Retired) ->
     let source = T::default().source();
     if !source.include.is_empty() && !(source.newest && source.include.len() == 1) {
         return Err(Error::Invalid(format!(
-            "Declare Binary Observer {}: Give It One File, a Path Without Includes or .newest() of One Include",
+            "Declare Binary Observer {}: Give It One File, a Path Without Includes or newest With One Include",
             T::identifier()
         )));
     }

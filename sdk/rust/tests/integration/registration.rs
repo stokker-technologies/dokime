@@ -41,8 +41,8 @@ use dokime_protocol::host::PluginsCreateRequest;
 use dokime_protocol::host::plugins_server::{Plugins, PluginsServer};
 use harmos_protocol::host::{
     PluginEntry, PluginState, PluginsCreateResponse, PluginsDeleteRequest, PluginsDeleteResponse, PluginsGetRequest, PluginsGetResponse,
-    PluginsListRequest, PluginsListResponse, PluginsReplaceRequest, PluginsReplaceResponse, PluginsRestartRequest, PluginsRestartResponse,
-    PluginsSetRequest, PluginsSetResponse, PluginsWatchRequest, PluginsWatchResponse,
+    PluginsListRequest, PluginsListResponse, PluginsRestartRequest, PluginsRestartResponse, PluginsSetRequest, PluginsSetResponse,
+    PluginsWatchRequest, PluginsWatchResponse,
 };
 
 /* === Constants === */
@@ -104,10 +104,7 @@ impl Plugins for Host {
         entry.placement = request.placement;
         entry.value = request.value;
         entry.state = PluginState::Ready as i32;
-        Ok(Response::new(PluginsCreateResponse {
-            entry: Some(entry.clone()),
-            receipt: None,
-        }))
+        Ok(Response::new(PluginsCreateResponse { entry: Some(entry.clone()) }))
     }
     async fn delete(&self, _: Request<PluginsDeleteRequest>) -> Result<Response<PluginsDeleteResponse>, Status> {
         self.state.lock().expect("Fixture Host Poisoned").deletes += 1;
@@ -126,9 +123,6 @@ impl Plugins for Host {
         Err(Status::unimplemented("Fixture Host Answers Create Only"))
     }
     async fn restart(&self, _: Request<PluginsRestartRequest>) -> Result<Response<PluginsRestartResponse>, Status> {
-        Err(Status::unimplemented("Fixture Host Answers Create Only"))
-    }
-    async fn replace(&self, _: Request<PluginsReplaceRequest>) -> Result<Response<PluginsReplaceResponse>, Status> {
         Err(Status::unimplemented("Fixture Host Answers Create Only"))
     }
 }
@@ -194,9 +188,7 @@ async fn registration_sends_the_sdk_version_and_close_keeps_the_entry() -> TestR
             ..Default::default()
         })
         .await?;
-        let options = PluginRegisterOptions {
-            address: Some("127.0.0.1:0".into()),
-        };
+        let options = PluginRegisterOptions { address: Some("127.0.0.1:0".into()) };
         let registered = client.plugins().register_with(plugin(), options).await?;
         assert_eq!(registered.identifier(), "registered");
         client.close().await?;
@@ -220,9 +212,7 @@ async fn a_refused_registration_reports_the_host_message() -> TestResult {
         ..Default::default()
     })
     .await?;
-    let options = PluginRegisterOptions {
-        address: Some("127.0.0.1:0".into()),
-    };
+    let options = PluginRegisterOptions { address: Some("127.0.0.1:0".into()) };
     let Err(error) = client.plugins().register_with(plugin(), options).await else {
         return Err("The Fixture Host Refusal Must Fail Registration".into());
     };

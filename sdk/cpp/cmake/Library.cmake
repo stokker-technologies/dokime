@@ -132,7 +132,9 @@ target_precompile_headers(dokime_client_protocol PRIVATE <grpcpp/server_context.
 
 # Keep Authored SDK Diagnostics Identical Across Both Libraries.
 if(MSVC)
-  set(DOKIME_CXX_WARNINGS /W4 /WX /EHsc /Zc:preprocessor)
+  # gRPC 1.86 Marks IdentityKeyCertPair [[deprecated]] While Its Own tls_certificate_provider.h Still Destroys a
+  # Vector of It, and MSVC Reports That From the STL. GCC and Clang Keep -Werror on Deprecated Declarations.
+  set(DOKIME_CXX_WARNINGS /W4 /WX /wd4996 /EHsc /Zc:preprocessor)
 else()
   set(DOKIME_CXX_WARNINGS -Wall -Wextra -Werror)
 endif()

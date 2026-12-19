@@ -79,7 +79,10 @@ impl TextObserver for DeviceLogObserver {
     const PATTERNS: &'static [(&'static str, &'static str)] = &[("error", r"ERROR (?P<code>\d+)(?: (?P<detail>\w+))?")];
 
     fn source(&self) -> Source {
-        Source::plugin(&self.root).include("device.log")
+        Source {
+            include: vec!["device.log".into()],
+            ..Source::plugin(&self.root)
+        }
     }
 }
 
@@ -171,7 +174,15 @@ async fn record(ctx: &Context, result: CaptureResult) -> Result<()> {
 
 async fn copy(ctx: &Context) -> Result<()> {
     let device = ctx.parameters::<Device>()?;
-    let copied = ctx.copy(Source::plugin(&device.root).include("**"), "device").await?;
+    let copied = ctx
+        .copy(
+            Source {
+                include: vec!["**".into()],
+                ..Source::plugin(&device.root)
+            },
+            "device",
+        )
+        .await?;
     record(ctx, copied).await
 }
 
@@ -182,7 +193,16 @@ async fn ssh(ctx: &Context) -> Result<()> {
 
 async fn stream(ctx: &Context) -> Result<()> {
     let device = ctx.parameters::<Device>()?;
-    let capture = ctx.stream(Source::plugin(&device.root).include("*.log"), "window", Interval::Setting("capture_interval".into())).await?;
+    let capture = ctx
+        .stream(
+            Source {
+                include: vec!["*.log".into()],
+                ..Source::plugin(&device.root)
+            },
+            "window",
+            Interval::Setting("capture_interval".into()),
+        )
+        .await?;
     ctx.set(capture);
     Ok(())
 }
@@ -198,7 +218,17 @@ async fn produce(ctx: &Context) -> Result<()> {
 async fn mirror(ctx: &Context) -> Result<()> {
     // Only the Initial Pass and the Final Pass at Stop Run Within the Hour.
     let device = ctx.parameters::<Device>()?;
-    let capture = ctx.mirror(Source::plugin(&device.reports).include("*.txt").newest(), "mirror", Duration::from_secs(3600)).await?;
+    let capture = ctx
+        .mirror(
+            Source {
+                include: vec!["*.txt".into()],
+                newest: true,
+                ..Source::plugin(&device.reports)
+            },
+            "mirror",
+            Duration::from_secs(3600),
+        )
+        .await?;
     ctx.set(capture);
     Ok(())
 }

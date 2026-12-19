@@ -149,36 +149,13 @@ def environment(*, dependencies: bool = True) -> dict[str, str]:
         if not checkout.is_dir():
             checkout.parent.mkdir(parents=True, exist_ok=True)
             print("Prepare C++ Dependencies: Clone vcpkg", flush=True)
-            subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "--filter=blob:none",
-                    "--no-checkout",
-                    "--depth",
-                    "1",
-                    "https://github.com/microsoft/vcpkg.git",
-                    str(checkout),
-                ],
-                check=True,
-                stdout=sys.stdout,
-                stderr=sys.stderr,
-                creationflags=spawn_flags(),
-            )
-            subprocess.run(
-                ["git", "-C", str(checkout), "fetch", "--depth", "1", "origin", revision],
-                check=True,
-                stdout=sys.stdout,
-                stderr=sys.stderr,
-                creationflags=spawn_flags(),
-            )
-            subprocess.run(
+            # The Baseline Is a Commit, Not Always a Release Tag, So Clone Without Checkout and Then Check It Out.
+            # A Full Clone (About 130 MiB) Lets vcpkg Read Older Port Versions Without Lazy Fetches.
+            for command in (
+                ["git", "clone", "--no-checkout", "https://github.com/microsoft/vcpkg.git", str(checkout)],
                 ["git", "-C", str(checkout), "checkout", "--detach", revision],
-                check=True,
-                stdout=sys.stdout,
-                stderr=sys.stderr,
-                creationflags=spawn_flags(),
-            )
+            ):
+                subprocess.run(command, check=True, stdout=sys.stdout, stderr=sys.stderr, creationflags=spawn_flags())
         actual = subprocess.check_output(
             ["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True, stderr=sys.stderr, creationflags=spawn_flags()
         ).strip()
