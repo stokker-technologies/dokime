@@ -159,16 +159,21 @@ impl Viewport {
     }
 
     /// Fits y and the right axis to what the x range shows unless the viewer holds the view.
+    /// A following view settles instead: it grows at once but shrinks only once the data has
+    /// clearly left room, so the scale does not jump on every revision.
     pub fn track_y(&mut self, visible: Extent) {
-        if self.mode == Mode::Held {
-            return;
-        }
-        if let Some(y) = visible.y {
-            self.y = y.padded(0.05);
-        }
-        if let Some(right) = visible.right {
-            self.right = right.padded(0.05);
-        }
+        let fit = |current: Range, visible: Option<Range>, follow: bool| match visible.map(|range| range.padded(0.05)) {
+            Some(wanted) if follow => settle(current, wanted),
+            Some(wanted) => wanted,
+            None => current,
+        };
+        let follow = match self.mode {
+            Mode::Held => return,
+            Mode::Fit => false,
+            Mode::Follow { .. } => true,
+        };
+        self.y = fit(self.y, visible.y, follow);
+        self.right = fit(self.right, visible.right, follow);
     }
 
     /// Moves the view with a drag of `dx` and `dy` fractions of its size, rightwards and downwards.
@@ -191,6 +196,19 @@ impl Viewport {
     pub fn reset(&mut self) {
         self.mode = self.home;
     }
+}
+
+/// The fraction of a following axis the data must stop using before the axis shrinks to it.
+const SHRINK_BELOW: f64 = 0.6;
+
+/// A following axis's next range: it grows to hold `wanted` and shrinks to it only once `wanted`
+/// spans little of the axis or has moved off it.
+fn settle(current: Range, wanted: Range) -> Range {
+    let overlaps = wanted.min < current.max && wanted.max > current.min;
+    if !overlaps || wanted.span() < current.span() * SHRINK_BELOW {
+        return wanted;
+    }
+    current.union(wanted)
 }
 
 /// Shows how far a live plot trails its sources without flicker: it appears once the lag
@@ -263,6 +281,27 @@ mod tests {
         viewport.reset();
         viewport.track_x(Some(Range { min: 0.0, max: 200.0 }));
         assert_eq!(viewport.x, Range { min: 190.0, max: 200.0 });
+    }
+
+    #[test]
+    fn following_axes_grow_at_once_and_shrink_only_when_settled() {
+        let mut viewport = Viewport::new(Mode::Follow { span: 10.0 });
+        let visible = |min: f64, max: f64| Extent {
+            y: Some(Range { min, max }),
+            ..Extent::default()
+        };
+        viewport.track_y(visible(0.0, 10.0));
+        let first = viewport.y;
+        assert_eq!(first, Range { min: -0.5, max: 10.5 });
+        // A little less range keeps the axis still; a little more grows it.
+        viewport.track_y(visible(1.0, 9.0));
+        assert_eq!(viewport.y, first);
+        let close = |range: Range, min: f64, max: f64| (range.min - min).abs() < 1e-9 && (range.max - max).abs() < 1e-9;
+        viewport.track_y(visible(0.0, 12.0));
+        assert!(close(viewport.y, -0.6, 12.6), "{:?}", viewport.y);
+        // Data that settles into a small part of the axis takes it back.
+        viewport.track_y(visible(4.0, 6.0));
+        assert!(close(viewport.y, 3.9, 6.1), "{:?}", viewport.y);
     }
 
     #[test]
