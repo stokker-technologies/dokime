@@ -38,7 +38,7 @@ pub const REGISTRY_KEY: &str = r"SOFTWARE\Policies\Stokker\Dokime";
 pub const POLICY_FILE: &str = "/etc/dokime/policy.toml";
 
 // Host Operations a Policy Can Turn Off, by gRPC Path.
-const PLUGIN_INSTALLS: [&str; 3] = ["/dokime.host.v1.Plugins/Create", "/dokime.host.v1.Plugins/Replace", "/dokime.host.v1.Plugins/Delete"];
+const PLUGIN_INSTALLS: [&str; 2] = ["/dokime.host.v1.Plugins/Create", "/dokime.host.v1.Plugins/Delete"];
 const REMOTE_ACCESS: [&str; 2] = ["/dokime.host.v1.access.Listener/Set", "/dokime.host.v1.access.Pairings/Create"];
 
 /* === Macros === */

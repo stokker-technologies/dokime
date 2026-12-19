@@ -238,11 +238,12 @@ async function exactBench() {
     return captured ? {exact: Object.fromEntries(values), shown: Object.fromEntries(tiles.map(tile => [tile.dataset.documentMetric, tile.querySelector('strong [data-exact-value]')?.textContent]))} : null;`),
   );
   const base = 1152921504606847975n;
-  for (const name of ["mean", "median", "min", "max", "first", "last"]) {
+  for (const name of ["mean", "min", "max", "first", "last"]) {
     assert.equal(values.exact[name], String(base));
     assert.equal(values.shown[name], String(base));
   }
-  for (const name of ["p05", "p95", "p99"]) {
+  // Harmos selects medians and percentiles as Float64; sum, mean, min and max stay exact.
+  for (const name of ["median", "p05", "p95", "p99"]) {
     assert.equal(values.exact[name], String(BigInt(Number(base))));
   }
   const count = BigInt(values.exact.count);
