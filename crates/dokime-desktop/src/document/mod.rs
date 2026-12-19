@@ -558,7 +558,7 @@ fn notice(error: Option<&str>) -> AnyElement {
         .into_any_element()
 }
 
-fn local_offset(seconds: i64) -> time::UtcOffset {
+pub(crate) fn local_offset(seconds: i64) -> time::UtcOffset {
     use chrono::TimeZone;
     chrono::Local
         .timestamp_opt(seconds, 0)

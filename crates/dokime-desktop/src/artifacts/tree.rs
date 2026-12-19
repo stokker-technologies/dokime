@@ -7,6 +7,7 @@
 // ***
 
 use super::*;
+use dokime_presentation::format;
 
 #[derive(Clone)]
 struct Row {
@@ -138,8 +139,7 @@ impl Artifacts {
         if let Some(file) = &row.file {
             let time = file
                 .created_at
-                .and_then(|t| time::OffsetDateTime::from_unix_timestamp(t.seconds).ok())
-                .map_or_else(String::new, |t| format!("{:02}:{:02}:{:02} UTC", t.hour(), t.minute(), t.second()));
+                .map_or_else(String::new, |t| format::timestamp(&t, None, None, None, crate::document::local_offset(t.seconds)));
             line = line
                 .child(
                     h_flex()
