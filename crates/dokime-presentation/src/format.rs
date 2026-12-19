@@ -6,7 +6,7 @@
 //
 // ***
 
-//! Locale-independent reader labels. Timestamps are UTC.
+//! Locale-independent reader labels with explicit offsets for wall-clock times.
 
 use dokime_protocol::{
     host::{ValueFormat, value_format_kind::Kind as Format},
