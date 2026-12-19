@@ -131,11 +131,13 @@ pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
 }
 
 pub(super) type Lines = Vec<(String, String)>;
-pub(super) async fn parameters(host: host::Session, cycle: String, case: String, id: Option<String>) -> Result<Lines, Status> {
+pub(super) async fn parameters(
+    host: host::Session, cycle: String, case: String, id: Option<String>, defs: &[dokime_sdk::Parameter],
+) -> Result<Lines, Status> {
     let context = options(&host)?;
     let Some(id) = id else {
         let page = host.client().cases.parameters_with(case, cycle, api::CasesParametersOptions { context, ..Default::default() }).await?;
-        return Ok(model::parameter_rows(&page.parameters.into_iter().filter_map(|p| Some((p.name, p.value?))).collect(), &[]));
+        return Ok(model::parameter_rows(&page.parameters.into_iter().filter_map(|p| Some((p.name, p.value?))).collect(), defs));
     };
     let read = |set| {
         host.client().executions.parameters_with(
@@ -153,8 +155,22 @@ pub(super) async fn parameters(host: host::Session, cycle: String, case: String,
         .into_iter()
         .chain(outputs.parameters)
         .filter_map(|p| {
-            let label = p.metadata.map(|m| m.label).filter(|s| !s.is_empty()).unwrap_or_else(|| format::title(&p.name));
-            Some((format::unit(&label, p.unit.as_ref().map_or("", |u| &u.symbol)), format::value(&p.value?, None)))
+            let def = defs.iter().find(|d| d.metadata.as_ref().is_some_and(|m| m.identifier == p.name));
+            let label = p
+                .metadata
+                .as_ref()
+                .or_else(|| def?.metadata.as_ref())
+                .map(|m| m.label.clone())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| format::title(&p.name));
+            let symbol = p
+                .unit
+                .as_ref()
+                .map(|u| u.symbol.as_str())
+                .filter(|u| !u.is_empty())
+                .or_else(|| def.map(|d| d.unit.as_str()))
+                .unwrap_or_default();
+            Some((format::unit(&label, symbol), format::value(&p.value?, None)))
         })
         .collect())
 }

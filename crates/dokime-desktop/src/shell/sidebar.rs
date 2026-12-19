@@ -265,12 +265,23 @@ impl Shell {
                     .when(self.history.current == Route::Cycles, |d| d.bg(cx.theme().accent))
                     .child(Icon::new(IconName::ListChecks).small())
                     .child("Cycles")
-                    .when(pending > 0, |d| d.child(div().rounded_full().bg(cx.theme().warning).px_2().text_xs().child(pending.to_string())))
+                    .when(pending > 0, |d| {
+                        d.child(
+                            div()
+                                .rounded_full()
+                                .bg(cx.theme().warning)
+                                .text_color(cx.theme().warning_foreground)
+                                .px_2()
+                                .text_xs()
+                                .child(pending.to_string()),
+                        )
+                    })
                     .on_click(cx.listener(|this, _, w, cx| this.visit(Route::Cycles, w, cx))),
             );
         v_flex().w_full().min_w_0().gap_1().child(root).when(!self.tree.closed && count > 0, |d| {
             d.child(
                 div()
+                    .id("cycle-folders")
                     .track_focus(&self.tree.focus)
                     .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
                         if !e.keystroke.modifiers.alt {
@@ -366,7 +377,7 @@ impl Shell {
                     (label(c), suffix, icon, cx.theme().muted_foreground)
                 };
                 let (glyph, color) = if waiting {
-                    (IconName::CircleAlert, cx.theme().warning)
+                    (if node.is_some() { IconName::CircleAlert } else { IconName::FolderDot }, cx.theme().warning)
                 } else if selected && active.is_some_and(|p| p.follow) {
                     (IconName::CirclePlay, cx.theme().primary)
                 } else {

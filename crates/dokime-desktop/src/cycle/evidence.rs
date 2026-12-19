@@ -17,11 +17,40 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
-    pub fn new(session: &Entity<Session>, cycle: String, key: String, case: String, id: Option<String>, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: &Entity<Session>, cycle: String, case: api::CaseSummary, id: Option<String>, cx: &mut Context<Self>) -> Self {
+        let suite = case.suite_id;
+        let template = case.template_id;
+        let case = case.case_id;
+        let key = id.clone().unwrap_or_else(|| case.clone());
         let notes = cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), case.clone(), id.clone(), cx));
         let steps = id.clone().map(|id| Projection::load(session, &[Change::Runtime], move |h| data::steps(h, id.clone()), cx));
-        let parameters =
-            Projection::load(session, &[Change::Runtime], move |h| data::parameters(h, cycle.clone(), case.clone(), id.clone()), cx);
+        let definitions = std::sync::Arc::new(tokio::sync::OnceCell::new());
+        let parameters = Projection::load(
+            session,
+            &[Change::Runtime],
+            move |h| {
+                let (suite, template, definitions) = (suite.clone(), template.clone(), definitions.clone());
+                let (cycle, case, id) = (cycle.clone(), case.clone(), id.clone());
+                async move {
+                    let defs = definitions
+                        .get_or_init(|| async {
+                            let options = api::SuitesGetOptions {
+                                context: data::options(&h).ok()?,
+                                ..Default::default()
+                            };
+                            let suite = h.client().suites.get_with(suite, options).await.ok()?.value?;
+                            suite
+                                .templates
+                                .into_iter()
+                                .find(|t| t.metadata.as_ref().is_some_and(|m| m.identifier == template))
+                                .map(|t| t.parameters)
+                        })
+                        .await;
+                    data::parameters(h, cycle, case, id, defs.as_deref().unwrap_or_default()).await
+                }
+            },
+            cx,
+        );
         for p in [Some(&parameters), steps.as_ref()].into_iter().flatten() {
             cx.observe(p, |_, _, cx| cx.notify()).detach();
         }

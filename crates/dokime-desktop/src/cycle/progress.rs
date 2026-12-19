@@ -103,12 +103,16 @@ impl Progress {
         ))
     }
 
-    pub fn step(&self, cx: &App) -> Div {
+    pub fn step(&self, cx: &App) -> Option<Div> {
         let mut row = v_flex().gap_2();
         if let Some(e) = self.execution(cx)
             && let Some(p) = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())
         {
-            if e.finished_at.is_none() {
+            let show_label = e.finished_at.is_none() && !p.label.trim().is_empty();
+            if !show_label && p.total == 0 {
+                return None;
+            }
+            if show_label {
                 row = row.child(p.label.clone())
             }
             if p.total > 0 {
@@ -128,8 +132,9 @@ impl Progress {
                         .child(div().text_sm().child(format!("{done}/{}", p.total))),
                 );
             }
+            return Some(row);
         }
-        row
+        None
     }
     pub fn execution<'a>(&'a self, cx: &'a App) -> Option<&'a api::ExecutionDetail> {
         self.detail.read(cx).value.as_ref()?.execution.as_ref()

@@ -209,9 +209,8 @@ impl Cycle {
         if let Some(node) = node {
             self.selected = Some(node.key().into());
             if self.evidence.as_ref().is_none_or(|e| e.read(cx).key != node.key()) {
-                let key = node.key().to_owned();
-                let case = node.case.case_id.clone();
                 let id = node.id().map(str::to_owned);
+                let case = node.case.clone();
                 self.progress = id.clone().map(|name| {
                     let view = cx.new(|cx| progress::Progress::new(&self.session, name.clone(), cx));
                     cx.observe(&view, |_, _, cx| cx.notify()).detach();
@@ -227,7 +226,7 @@ impl Cycle {
                     .detach();
                     view
                 });
-                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), key, case, id, cx)));
+                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, id, cx)));
             }
         } else {
             self.evidence = None;
@@ -344,6 +343,7 @@ impl Cycle {
         if let Some(error) = &pending.error {
             body = body.child(div().text_color(cx.theme().danger).child(message(error)))
         }
+        let mut links = vec![];
         let mut open = false;
         for p in pending.value.iter().flatten().filter_map(|v| v.prompt.as_ref()) {
             let Some(def) = &p.definition else { continue };
@@ -359,7 +359,7 @@ impl Cycle {
                 if self.selected.as_ref() != Some(id) {
                     let id = id.clone();
                     let label = self.labels.get(&id).unwrap_or(&node.title);
-                    body = body.child(
+                    links.push(
                         Button::new(SharedString::from(p.prompt_id.clone())).small().label(format!("Input Needed · {label}")).on_click(
                             cx.listener(move |this, _, w, cx| {
                                 this.selected = Some(id.clone());
@@ -387,7 +387,7 @@ impl Cycle {
                 ))
             }
         }
-        body
+        body.when(!links.is_empty(), |d| d.child(h_flex().gap_2().flex_wrap().children(links)))
     }
 
     fn answers(&self, cx: &App) -> Div {
@@ -544,7 +544,7 @@ impl Render for Cycle {
         };
         let mut control = v_flex().gap_3().child(line);
         if let Some(progress) = &self.progress {
-            control = control.child(progress.read(cx).step(cx))
+            control = control.children(progress.read(cx).step(cx))
         }
         if let Some((_, reason)) = node.and_then(|n| n.execution.as_ref()).and_then(|e| e.outcome.as_ref()).and_then(model::outcome)
             && !reason.is_empty()
