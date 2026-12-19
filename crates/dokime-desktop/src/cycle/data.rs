@@ -237,3 +237,33 @@ pub(super) async fn records(
         })
         .collect())
 }
+
+pub(super) async fn control(h: host::Session, name: String, label: &str) -> Result<Option<String>, Status> {
+    let context = options(&h)?;
+    let executions = &h.client().executions;
+    match label {
+        "Start" => {
+            executions
+                .start_with(name, api::ExecutionMode::Automatic, api::ExecutionsStartOptions { context, ..Default::default() })
+                .await?;
+        }
+        "Stop" => {
+            executions.stop_with(name, api::ExecutionsStopOptions { context, ..Default::default() }).await?;
+        }
+        _ => {
+            let current = executions
+                .get_with(
+                    &name,
+                    api::ExecutionsGetOptions {
+                        context: context.clone(),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            let mut value = current.value.ok_or_else(|| Status::not_found("Execution unavailable"))?;
+            value.paused = label == "Pause";
+            executions.set_with(name, value, current.revision, api::ExecutionsSetOptions { context, ..Default::default() }).await?;
+        }
+    }
+    Ok(None)
+}

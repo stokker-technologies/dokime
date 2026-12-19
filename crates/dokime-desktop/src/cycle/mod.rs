@@ -334,52 +334,7 @@ impl Cycle {
                         .disabled(self.busy.contains(&id) || self.session.read(cx).stale)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let name = id.clone();
-                            this.command(
-                                name.clone(),
-                                move |h| async move {
-                                    let context = data::options(&h)?;
-                                    let executions = &h.client().executions;
-                                    match label {
-                                        "Start" => {
-                                            executions
-                                                .start_with(
-                                                    name,
-                                                    api::ExecutionMode::Automatic,
-                                                    api::ExecutionsStartOptions { context, ..Default::default() },
-                                                )
-                                                .await?;
-                                        }
-                                        "Stop" => {
-                                            executions
-                                                .stop_with(name, api::ExecutionsStopOptions { context, ..Default::default() })
-                                                .await?;
-                                        }
-                                        _ => {
-                                            let current = executions
-                                                .get_with(
-                                                    &name,
-                                                    api::ExecutionsGetOptions {
-                                                        context: context.clone(),
-                                                        ..Default::default()
-                                                    },
-                                                )
-                                                .await?;
-                                            let mut value = current.value.ok_or_else(|| Status::not_found("Execution unavailable"))?;
-                                            value.paused = label == "Pause";
-                                            executions
-                                                .set_with(
-                                                    name,
-                                                    value,
-                                                    current.revision,
-                                                    api::ExecutionsSetOptions { context, ..Default::default() },
-                                                )
-                                                .await?;
-                                        }
-                                    }
-                                    Ok(None)
-                                },
-                                cx,
-                            )
+                            this.command(name.clone(), move |h| data::control(h, name, label), cx);
                         })),
                 );
             }

@@ -18,16 +18,17 @@ use std::rc::Rc;
 
 #[derive(Clone)]
 enum Action {
-    Settings,
+    Settings(String, bool),
+    Start(String),
     Archive(bool),
     Delete(Vec<String>),
     New(String),
     Seal,
-    Rerun,
+    Rerun(String, bool),
     Follow,
     Library,
     Report,
-    Move(bool),
+    Move(String, bool),
     Focus,
 }
 
@@ -39,8 +40,8 @@ impl Cycle {
             node.map_or_else(|| plan.cycle.metadata.as_ref().map(|m| m.label.clone()).unwrap_or_default(), |n| n.title.clone())
         });
         if let Some(n) = node {
-            actions.push(("Move Up", Action::Move(false)));
-            actions.push(("Move Down", Action::Move(true)));
+            actions.push(("Move Up", Action::Move(n.key().into(), false)));
+            actions.push(("Move Down", Action::Move(n.key().into(), true)));
             if !plan.cycle.sealed
                 && n.newest
                 && n.execution.as_ref().is_none_or(|e| e.summary.as_ref().is_some_and(|s| s.state() != api::ExecutionState::Open))
@@ -48,7 +49,13 @@ impl Cycle {
                 actions.push(("New Execution", Action::New(n.case.case_id.clone())));
             }
             if let Some(summary) = n.execution.as_ref().and_then(|e| e.summary.as_ref()) {
-                actions.push(("Execution Settings", Action::Settings));
+                if n.execution.as_ref().and_then(|e| e.controls.as_ref()).or(summary.controls.as_ref()).is_some_and(|c| c.can_start)
+                    && !self.busy.contains(&summary.execution_id)
+                    && !self.session.read(cx).stale
+                {
+                    actions.push(("Start", Action::Start(summary.execution_id.clone())));
+                }
+                actions.push(("Execution Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
                 if summary.state() != api::ExecutionState::Open {
                     actions.push(("Download Report", Action::Report));
                     actions.push((if summary.archived { "Unarchive" } else { "Archive" }, Action::Archive(!summary.archived)));
@@ -63,9 +70,9 @@ impl Cycle {
                 ));
             }
         } else {
-            actions.push(("Cycle Settings", Action::Settings));
+            actions.push(("Cycle Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
             actions.push((if self.follow { "Stop Following" } else { "Follow Active Execution" }, Action::Follow));
-            actions.push(("Rerun Cycle", Action::Rerun));
+            actions.push(("Rerun Cycle", Action::Rerun(name, plan.cycle.continue_automatically)));
             if plan.cycle.sealed {
                 actions.push(("Download Report", Action::Report));
                 actions.push((if plan.cycle.archived { "Unarchive" } else { "Archive" }, Action::Archive(!plan.cycle.archived)));
@@ -76,7 +83,7 @@ impl Cycle {
             actions.push((if self.focus { "Exit Focus Mode" } else { "Focus Mode" }, Action::Focus));
         }
         let owner = cx.weak_entity();
-        let automatic = plan.cycle.continue_automatically;
+
         let key = node.map(Node::key).map(str::to_owned);
         Button::new(SharedString::from(format!("menu-{}", key.as_deref().unwrap_or("cycle"))))
             .small()
@@ -86,169 +93,148 @@ impl Cycle {
             .dropdown_menu(move |mut menu, _, _| {
                 for (label, action) in &actions {
                     let label = *label;
-                    let (owner, action, name, key, id) = (owner.clone(), action.clone(), name.clone(), key.clone(), id.clone());
+                    let (owner, action, id) = (owner.clone(), action.clone(), id.clone());
                     menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            let cycle = this.id.clone();
-                            match action.clone() {
-                                Action::Move(down) => this.reorder(key.as_deref().unwrap(), down, cx),
-                                Action::Follow => {
-                                    this.follow = !this.follow;
-                                    this.sync(w, cx)
-                                }
-                                Action::Report => this.download(id.clone(), cx),
-                                Action::Focus => this.navigate(
-                                    Route::Cycle {
-                                        cycle,
-                                        case: None,
-                                        execution: this.selected.clone(),
-                                        focus: !this.focus,
-                                    },
-                                    cx,
-                                ),
-                                Action::Library => this.navigate(Route::Library, cx),
-                                Action::Settings => this.settings(id.clone(), name.clone(), automatic, w, cx),
-                                Action::Archive(archive) => this.edit(id.clone(), None, None, Some(archive), cx),
-                                Action::Rerun => {
-                                    let session = this.session.clone();
-                                    let name = name.clone();
-
-                                    let Some(h) = session.read(cx).client.clone() else { return };
-                                    if !this.busy.insert("rerun".into()) {
-                                        return;
-                                    }
-                                    client::unary(
-                                        cx,
-                                        async move {
-                                            h.client()
-                                                .cycles
-                                                .create_with(
-                                                    vec![],
-                                                    dokime_sdk::Metadata {
-                                                        label: format!("{} Rerun", name),
-                                                        ..Default::default()
-                                                    },
-                                                    automatic,
-                                                    cycle,
-                                                    api::CyclesCreateOptions {
-                                                        context: data::options(&h)?,
-                                                        ..Default::default()
-                                                    },
-                                                )
-                                                .await?
-                                                .cycle
-                                                .ok_or_else(|| Status::not_found("Cycle unavailable"))
-                                        },
-                                        |this, result, cx| {
-                                            this.busy.remove("rerun");
-                                            match result {
-                                                Ok(c) => this.navigate(
-                                                    Route::Cycle {
-                                                        cycle: c.cycle_id,
-                                                        case: None,
-                                                        execution: None,
-                                                        focus: false,
-                                                    },
-                                                    cx,
-                                                ),
-                                                Err(e) => this.error = Some(e.message().into()),
-                                            }
-                                            cx.notify()
-                                        },
-                                    )
-                                    .detach();
-                                }
-                                Action::New(case_id) => this.command(
-                                    case_id.clone(),
-                                    move |h| async move {
-                                        let execution_id = harmos::client::request_id()?;
-                                        h.client()
-                                            .executions
-                                            .create_with(
-                                                cycle,
-                                                vec![api::ExecutionBinding {
-                                                    case_id,
-                                                    execution_id: execution_id.clone(),
-                                                }],
-                                                api::ExecutionsCreateOptions {
-                                                    context: data::options(&h)?,
-                                                    ..Default::default()
-                                                },
-                                            )
-                                            .await?;
-                                        Ok(Some(execution_id))
-                                    },
-                                    cx,
-                                ),
-                                Action::Delete(_) | Action::Seal => {
-                                    let owner = cx.weak_entity();
-                                    let action = action.clone();
-                                    components::Confirm {
-                                        title: format!("{label}?").into(),
-                                        description: if matches!(action, Action::Seal) {
-                                            "Sealing ends the cycle and saves its evidence."
-                                        } else {
-                                            "The selected cases will be removed from this cycle."
-                                        }
-                                        .into(),
-                                        action: label.into(),
-                                        destructive: true,
-                                    }
-                                    .open(w, cx, move |_, cx| {
-                                        let _ = owner.update(cx, |this, cx| {
-                                            let cycle = this.id.clone();
-                                            let action = action.clone();
-                                            this.command(
-                                                label.into(),
-                                                move |h| async move {
-                                                    if let Action::Delete(cases) = action {
-                                                        let mut tasks = tokio::task::JoinSet::new();
-                                                        for case in cases {
-                                                            let (h, cycle) = (h.clone(), cycle.clone());
-                                                            tasks.spawn(async move {
-                                                                h.client()
-                                                                    .cases
-                                                                    .delete_with(
-                                                                        case,
-                                                                        cycle,
-                                                                        api::CasesDeleteOptions {
-                                                                            context: data::options(&h)?,
-                                                                            ..Default::default()
-                                                                        },
-                                                                    )
-                                                                    .await
-                                                            });
-                                                        }
-                                                        while let Some(result) = tasks.join_next().await {
-                                                            result.map_err(|e| Status::internal(e.to_string()))??;
-                                                        }
-                                                    } else {
-                                                        h.client()
-                                                            .cycles
-                                                            .seal_with(
-                                                                cycle,
-                                                                api::CyclesSealOptions {
-                                                                    context: data::options(&h)?,
-                                                                    ..Default::default()
-                                                                },
-                                                            )
-                                                            .await?;
-                                                    }
-                                                    Ok(None)
-                                                },
-                                                cx,
-                                            )
-                                        });
-                                    })
-                                }
-                            }
-                        });
+                        let _ = owner.update(cx, |this, cx| this.perform(action.clone(), label, id.clone(), w, cx));
                     }));
                 }
                 menu
             })
     }
 
+    fn perform(&mut self, action: Action, label: &'static str, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+        let cycle = self.id.clone();
+        match action {
+            Action::Move(key, down) => self.reorder(&key, down, cx),
+            Action::Follow => {
+                self.follow = !self.follow;
+                self.sync(w, cx)
+            }
+            Action::Report => self.download(id, cx),
+            Action::Focus => self.navigate(
+                Route::Cycle {
+                    cycle,
+                    case: None,
+                    execution: self.selected.clone(),
+                    focus: !self.focus,
+                },
+                cx,
+            ),
+            Action::Library => self.navigate(Route::Library, cx),
+            Action::Settings(name, automatic) => self.settings(id, name, automatic, w, cx),
+            Action::Archive(archive) => self.edit(id, None, None, Some(archive), cx),
+            Action::Rerun(name, automatic) => self.rerun(name, automatic, cx),
+            Action::Start(name) => self.command(name.clone(), move |h| data::control(h, name, "Start"), cx),
+            Action::New(case_id) => self.command(
+                case_id.clone(),
+                move |h| async move {
+                    let execution_id = harmos::client::request_id()?;
+                    let binding = api::ExecutionBinding {
+                        case_id,
+                        execution_id: execution_id.clone(),
+                    };
+                    let options = api::ExecutionsCreateOptions {
+                        context: data::options(&h)?,
+                        ..Default::default()
+                    };
+                    h.client().executions.create_with(cycle, vec![binding], options).await?;
+                    Ok(Some(execution_id))
+                },
+                cx,
+            ),
+            Action::Delete(_) | Action::Seal => {
+                let owner = cx.weak_entity();
+                let description = if matches!(action, Action::Seal) {
+                    "Sealing ends the cycle and saves its evidence."
+                } else {
+                    "The selected cases will be removed from this cycle."
+                };
+                components::Confirm {
+                    title: format!("{label}?").into(),
+                    description: description.into(),
+                    action: label.into(),
+                    destructive: true,
+                }
+                .open(w, cx, move |_, cx| {
+                    let action = action.clone();
+                    let cycle = cycle.clone();
+                    let _ = owner.update(cx, |this, cx| {
+                        this.command(
+                            label.into(),
+                            move |h| async move {
+                                if let Action::Delete(cases) = action {
+                                    let mut tasks = tokio::task::JoinSet::new();
+                                    for case in cases {
+                                        let (h, cycle) = (h.clone(), cycle.clone());
+                                        let options = api::CasesDeleteOptions {
+                                            context: data::options(&h)?,
+                                            ..Default::default()
+                                        };
+                                        tasks.spawn(async move { h.client().cases.delete_with(case, cycle, options).await });
+                                    }
+                                    while let Some(result) = tasks.join_next().await {
+                                        result.map_err(|e| Status::internal(e.to_string()))??;
+                                    }
+                                } else {
+                                    let options = api::CyclesSealOptions {
+                                        context: data::options(&h)?,
+                                        ..Default::default()
+                                    };
+                                    h.client().cycles.seal_with(cycle, options).await?;
+                                }
+                                Ok(None)
+                            },
+                            cx,
+                        )
+                    });
+                })
+            }
+        }
+    }
+
+    fn rerun(&mut self, name: String, automatic: bool, cx: &mut Context<Self>) {
+        let Some(h) = self.session.read(cx).client.clone() else { return };
+        if !self.busy.insert("rerun".into()) {
+            return;
+        }
+        let cycle = self.id.clone();
+        client::unary(
+            cx,
+            async move {
+                let meta = dokime_sdk::Metadata {
+                    label: format!("{name} Rerun"),
+                    ..Default::default()
+                };
+                let options = api::CyclesCreateOptions {
+                    context: data::options(&h)?,
+                    ..Default::default()
+                };
+                h.client()
+                    .cycles
+                    .create_with(vec![], meta, automatic, cycle, options)
+                    .await?
+                    .cycle
+                    .ok_or_else(|| Status::not_found("Cycle unavailable"))
+            },
+            |this, result, cx| {
+                this.busy.remove("rerun");
+                match result {
+                    Ok(c) => this.navigate(
+                        Route::Cycle {
+                            cycle: c.cycle_id,
+                            case: None,
+                            execution: None,
+                            focus: false,
+                        },
+                        cx,
+                    ),
+                    Err(e) => this.error = Some(e.message().into()),
+                }
+                cx.notify()
+            },
+        )
+        .detach()
+    }
     fn navigate(&self, route: Route, cx: &mut Context<Self>) {
         self.session.update(cx, |s, cx| s.navigate(route, cx));
     }
