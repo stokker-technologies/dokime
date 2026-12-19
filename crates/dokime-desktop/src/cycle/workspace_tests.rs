@@ -8,13 +8,13 @@
 
 use super::{Layout, Shell};
 use crate::{
-    client,
     connection::ConnectionSession,
     native_session::{DesktopSession, backend::Backend},
     notifications::Inbox,
     paths::ApplicationPaths,
-    route::{self, Route},
+    route::Route,
     state::Session,
+    testing::{act, open},
 };
 use gpui_kit::{
     App, AppContext, Entity, ScrollDelta, TestAppContext, Window, WindowHandle,
@@ -27,38 +27,6 @@ use std::{
     path::Path,
     time::{Duration, Instant},
 };
-
-fn open(cx: &mut TestAppContext, root: &Path) -> (WindowHandle<Root>, Entity<Shell>) {
-    // The embedded host completes I/O on its Tokio runtime.
-    cx.executor().allow_parking();
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::install(cx);
-        client::init(cx);
-        route::install(cx);
-    });
-    let mut shell = None;
-    let handle = cx.open_window(size(px(1200.), px(900.)), |window, cx| {
-        let paths = ApplicationPaths::new(root);
-        let connection = ConnectionSession::default();
-        let desktop = DesktopSession::with_local_backend(connection.clone(), Backend::new(root.join("data")));
-        let inbox = cx.new(|_| Inbox::load(root.join("notifications.json")));
-        let session = cx.new(|cx| Session::new(desktop, connection.clone(), inbox, cx));
-        let view = cx.new(|cx| Shell::new(session, connection, paths, Layout::default(), window, cx));
-        shell = Some(view.clone());
-        Root::new(view, window, cx)
-    });
-    (handle, shell.unwrap())
-}
-
-fn act(handle: WindowHandle<Root>, cx: &mut TestAppContext, action: impl FnOnce(&mut Window, &mut App)) {
-    cx.update_window(handle.into(), |_, w, cx| {
-        w.render_frame(cx);
-        action(w, cx)
-    })
-    .unwrap();
-    cx.run_until_parked();
-}
 
 #[track_caller]
 fn wait(handle: WindowHandle<Root>, cx: &mut TestAppContext, ready: impl Fn(&Window, &App) -> bool) {
@@ -115,7 +83,14 @@ fn workspace(cx: &mut TestAppContext, name: &str) -> Option<(WindowHandle<Root>,
         return None;
     }
     let root = env::var_os("DOKIME_WORKSPACE_TEST").unwrap();
-    let (handle, shell) = open(cx, Path::new(&root));
+    let root = Path::new(&root);
+    let (handle, shell) = open(cx, |window, cx| {
+        let connection = ConnectionSession::default();
+        let desktop = DesktopSession::with_local_backend(connection.clone(), Backend::new(root.join("data")));
+        let inbox = cx.new(|_| Inbox::load(root.join("notifications.json")));
+        let session = cx.new(|cx| Session::new(desktop, connection.clone(), inbox, cx));
+        Shell::new(session, connection, ApplicationPaths::new(root), Layout::default(), window, cx)
+    });
     act(handle, cx, |w, cx| w.click("local", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     Some((handle, shell))
@@ -147,6 +122,7 @@ fn connect_plugin(
         ..Default::default()
     };
     runtime.block_on(host.client().plugins.create_with("desktop_plot", placement, PluginValue { enabled: true }, options)).unwrap();
+
     wait(handle, cx, |_, _| {
         runtime
             .block_on(host.client().suites.list_with(dokime_client_internal::SuitesListOptions {
@@ -203,8 +179,13 @@ fn workspace_grouping(cx: &mut TestAppContext) {
         w.press("ctrl-2", cx)
     });
     wait(handle, cx, |w, _| w.try_find("suite-obc.benchmark").is_some_and(|e| e.expanded() == Some(false)));
+    act(handle, cx, |w, cx| w.press("ctrl-k", cx));
+    wait(handle, cx, |_, cx| !shell.read(cx).tests.read(cx).loading());
+    act(handle, cx, |w, cx| w.input("Plot Families", cx));
+    act(handle, cx, |w, cx| w.press("enter", cx));
+    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families").is_some_and(|e| e.selected() == Some(true) && e.visible()));
     act(handle, cx, |w, cx| {
-        w.click("suite-obc.benchmark", cx);
+        assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
         field(w, cx, "Search Suites, Templates and Tags", "Soak Run");
     });
     wait(handle, cx, |w, _| w.find_all("configure").len() == 1);
@@ -247,6 +228,14 @@ fn workspace_flow(cx: &mut TestAppContext) {
     let host = session.read_with(cx, |s, _| s.client.clone().unwrap());
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let mut plugin = connect_plugin(handle, cx, &session, &runtime);
+    act(handle, cx, |w, cx| w.press("alt-left", cx));
+    wait(handle, cx, |w, _| w.try_find("menu-cycle").is_some());
+    act(handle, cx, |w, cx| {
+        w.click("menu-cycle", cx);
+        let action = w.find_by_label("Add Cases");
+        w.click(action.path().last().unwrap().clone(), cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("clear-cycle").is_some() && w.try_find("suite-obc.benchmark").is_some());
     act(handle, cx, |w, cx| {
         w.click("suite-obc.benchmark", cx);
         w.click("suite-obc.benchmark", cx);
@@ -314,7 +303,8 @@ fn workspace_flow(cx: &mut TestAppContext) {
     });
     wait(handle, cx, |w, _| w.try_find("Pause").is_some() && w.try_find("yes").is_some());
     act(handle, cx, |w, cx| {
-        assert_eq!(w.find(("cycle-row", folder + 1)).selected(), Some(true));
+        assert_eq!(w.find(("cycle-row", folder + 2)).selected(), Some(true));
+        w.press("left", cx);
         w.press("left", cx);
         w.press("enter", cx);
         w.click("menu-cycle", cx);
@@ -378,12 +368,131 @@ fn workspace_flow(cx: &mut TestAppContext) {
         assert!(report.visible());
         assert!(report.bounds().top() > w.find("new-note").bounds().bottom());
     });
-    act(handle, cx, |w, cx| w.click(("add", folder + 1), cx));
+    cx.simulate_window_resize(handle.into(), size(px(1280.), px(800.)));
+    act(handle, cx, |w, cx| w.within(("cycle-row", folder + 1)).click(("new", folder + 1), cx));
     wait(handle, cx, |w, _| attempt(w, "#2") && w.try_find("Stop").is_some());
     act(handle, cx, |w, cx| w.click("Stop", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();
     assert_eq!(stopped.rows.iter().map(|n| n.status()).collect::<Vec<_>>(), ["Passed", "Stopped"]);
+    use dokime_client_internal as api;
+    let context = crate::library::context(&host).unwrap();
+    runtime.block_on(async {
+        let cycles = &host.client().cycles;
+        let metadata = dokime_sdk::Metadata {
+            label: "Archive Sample".into(),
+            ..Default::default()
+        };
+        let archive = cycles
+            .create_with(
+                vec![],
+                metadata,
+                false,
+                "",
+                api::CyclesCreateOptions {
+                    context: context.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap()
+            .cycle
+            .unwrap()
+            .cycle_id;
+        let current = cycles.get_with(&archive, api::CyclesGetOptions { context: context.clone(), at: None }).await.unwrap();
+        let mut value = current.value.unwrap();
+        value.archived = true;
+        cycles
+            .set_with(
+                archive,
+                value,
+                current.revision,
+                api::CyclesSetOptions {
+                    context: context.clone(),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        cycles.seal_with(stopped.cycle.cycle_id.clone(), api::CyclesSealOptions { context, ..Default::default() }).await.unwrap();
+    });
+    act(handle, cx, |w, cx| w.press("ctrl-1", cx));
+    cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
+    wait(handle, cx, |w, _| w.try_find(("page-row", 1usize)).is_some_and(|e| e.label() == Some("Earlier")));
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find(("page-row", 0usize)).label(), Some("OBC"));
+        if w.find(("page-row", 1usize)).expanded() == Some(true) {
+            w.click(("page-row", 1usize), cx)
+        }
+        assert!(w.try_find_by_label("Archive Sample").is_none());
+        field(w, cx, "Search Cycles, Cases, Tests and Suites", "No Such Cycle");
+    });
+    wait(handle, cx, |w, _| w.try_find("clear-filters").is_some());
+    act(handle, cx, |w, cx| w.click("clear-filters", cx));
+    wait(handle, cx, |w, _| w.try_find(("page-row", 1usize)).is_some());
+    act(handle, cx, |w, cx| {
+        field(w, cx, "Search Cycles, Cases, Tests and Suites", "Archive Sample");
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("Archive Sample").is_some());
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find(("page-row", 0usize)).expanded(), Some(true));
+        w.press("ctrl-a", cx);
+        w.press("backspace", cx);
+        w.click("Status", cx);
+        w.press("down", cx);
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find(("clear", 0usize)).is_some());
+    act(handle, cx, |w, cx| {
+        w.click(("clear", 0usize), cx);
+        w.click("Date", cx);
+        w.press("down", cx);
+        w.press("down", cx);
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find(("clear", 1usize)).is_some() && w.try_find("clear-filters").is_some());
+    act(handle, cx, |w, cx| w.click(("clear", 1usize), cx));
+    wait(handle, cx, |w, _| w.find_all("check").len() == 2);
+    let attempts = |w: &Window| {
+        w.find_all("check")
+            .into_iter()
+            .map(|e| {
+                e.path()
+                    .iter()
+                    .find(|id| matches!(id, gpui_kit::ElementId::NamedInteger(name, _) if name.as_ref() == "page-row"))
+                    .unwrap()
+                    .clone()
+            })
+            .collect::<Vec<_>>()
+    };
+    act(handle, cx, |w, cx| {
+        let first = attempts(w).remove(0);
+        w.click(first, cx)
+    });
+    wait(handle, cx, |w, _| w.try_find("inline-report").is_some());
+    act(handle, cx, |w, cx| {
+        w.click(("evidence", 1usize), cx);
+        assert!(w.try_find("inline-report").is_none());
+        w.click(("evidence", 2usize), cx);
+        w.click(("evidence", 0usize), cx);
+        assert!(w.find("inline-report").visible() || w.find("inline-report").bounds().size.height > px(0.));
+        w.click("Report.html", cx);
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let report = dir.path().join("report.html");
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| Some(report.clone()));
+    wait(handle, cx, |_, _| report.exists());
+    assert!(std::fs::metadata(report).unwrap().len() > 0);
+    act(handle, cx, |w, cx| w.press("ctrl-1", cx));
+    wait(handle, cx, |w, _| w.find_all("check").len() == 2);
+    act(handle, cx, |w, cx| {
+        for row in attempts(w) {
+            w.within(row).click("check", cx);
+        }
+        w.click("compare", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find(("detail", 1usize)).is_some());
     let desktop = session.read_with(cx, |s, _| s.desktop.clone());
     act(handle, cx, |w, cx| {
         shell.update(cx, |s, cx| {

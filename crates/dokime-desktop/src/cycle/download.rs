@@ -31,7 +31,8 @@ impl Cycle {
                     |this, result, cx| {
                         this.busy.remove(key);
                         match result {
-                            Ok(path) => cx.reveal_path(&path),
+                            Ok(path) if !cfg!(test) => cx.reveal_path(&path),
+                            Ok(_) => {}
                             Err(e) => this.error = Some(message(&e)),
                         }
                         cx.notify()
