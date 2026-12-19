@@ -47,7 +47,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.25"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 description = "Dokime application and runtime packages."
 license = "Apache-2.0"
 publish = true
