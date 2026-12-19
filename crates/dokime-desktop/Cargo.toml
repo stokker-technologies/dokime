@@ -19,11 +19,35 @@ publish = false
 description = "Dokime GPUI desktop."
 
 [dependencies]
+dokime-client-internal.workspace = true
+dokime-packaging.workspace = true
 dokime-plots.workspace = true
+dokime-runtime.workspace = true
+dokime-sdk = { package = "dokime", path = "../../sdk/rust" }
 gpui-kit.workspace = true
+harmos-protocol.workspace = true
+harmos-runtime.workspace = true
+harmos.workspace = true
 image.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio-util = { workspace = true, features = ["rt"] }
+tokio.workspace = true
+tonic = { workspace = true, features = ["channel", "tls-aws-lc", "tls-native-roots"] }
+tracing.workspace = true
+url = { version = "2.5.9" }
+zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Authorization"] }
 
 [dev-dependencies]
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
+tracing-subscriber.workspace = true
 rayon.workspace = true
 
 [lints]

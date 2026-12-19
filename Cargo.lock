@@ -2698,10 +2698,32 @@ dependencies = [
 name = "dokime-desktop"
 version = "0.1.25"
 dependencies = [
+ "dokime",
+ "dokime-client-internal",
+ "dokime-packaging",
  "dokime-plots",
+ "dokime-runtime",
  "gpui-kit",
+ "harmos",
+ "harmos-protocol",
+ "harmos-runtime",
  "image",
  "rayon",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tonic",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "windows 0.62.2",
+ "zip",
 ]
 
 [[package]]

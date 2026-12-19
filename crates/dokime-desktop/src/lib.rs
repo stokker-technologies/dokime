@@ -6,7 +6,13 @@
 //
 // ***
 
+pub mod client;
+pub mod connection;
+pub mod error;
+pub mod native_session;
+pub mod paths;
 pub mod plots;
+pub mod settings;
 mod theme;
 
 use gpui_kit::{AppContext, Context, IntoElement, Render, Styled, TitlebarOptions, Window, WindowOptions, component::Theme, div};
@@ -23,6 +29,7 @@ pub fn run() {
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(|cx| {
         gpui_kit::init(cx);
         theme::install(cx);
+        client::init(cx);
         let options = WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some("Dokime".into()),
