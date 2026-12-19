@@ -2807,6 +2807,7 @@ dependencies = [
  "dokime-plots",
  "dokime-presentation",
  "dokime-runtime",
+ "dokime-test-support",
  "flate2",
  "gpui-kit",
  "harmos",

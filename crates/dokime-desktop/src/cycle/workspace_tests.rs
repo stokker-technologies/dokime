@@ -100,7 +100,7 @@ fn field(w: &mut Window, cx: &mut App, placeholder: &str, text: &str) {
 fn workspace_flow(cx: &mut TestAppContext) {
     let exe = env::current_exe().unwrap();
     if env::var_os("DOKIME_WORKSPACE_TEST").is_none() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = dokime_test_support::credentials::tempdir().unwrap();
         let root = temp.path();
         assert!(
             dokime_runtime::process::command(exe)

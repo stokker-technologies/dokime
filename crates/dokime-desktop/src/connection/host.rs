@@ -512,7 +512,7 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
     let clock = Arc::new(WallClock);
 
     #[cfg(test)]
-    let credentials = dokime_runtime::CredentialNamespace::new(format!("dokime-test-{}", std::process::id())).unwrap();
+    let credentials = dokime_test_support::credentials::namespace();
 
     // DOKIME_CREDENTIAL_NAMESPACE Configures the Desktop's Namespace, Default `dokime`.
     #[cfg(not(test))]
@@ -685,7 +685,7 @@ mod tests {
 
     #[tokio::test]
     async fn owned_host_keeps_one_observer_across_selection_and_clients() {
-        let root = tempfile::tempdir().unwrap();
+        let root = dokime_test_support::credentials::tempdir().unwrap();
         let connection = crate::connection::ConnectionSession::default();
         let owner = crate::native_session::DesktopSession::with_local_backend(
             connection.clone(),

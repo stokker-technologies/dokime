@@ -16,7 +16,7 @@ use gpui_kit::{AppContext, Focusable, TestAppContext, component::WindowExt, px, 
 
 #[gpui_kit::test]
 fn dialog(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = dokime_test_support::credentials::tempdir().unwrap();
     let paths = ApplicationPaths::new(dir.path());
     let (handle, _) = open(cx, |_, _| gpui_kit::Empty);
     let mut content = None;

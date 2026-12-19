@@ -53,7 +53,7 @@ fn owner(root: &Path) -> DesktopSession {
 
 #[tokio::test]
 async fn shutdown_releases_store() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let connection = ConnectionSession::default();
     let owner = DesktopSession::with_local_backend(connection.clone(), Backend::new(root.path().join("store")));
     let started = owner.select(BackendSelection::OwnedLocal).await.unwrap();
@@ -76,7 +76,7 @@ async fn shutdown_releases_store() {
 
 #[tokio::test]
 async fn blocked_store_recovers() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let store = root.path().join("store");
     fs::write(&store, b"occupied").unwrap();
     let owner = owner(root.path());
@@ -89,7 +89,7 @@ async fn blocked_store_recovers() {
 
 #[tokio::test]
 async fn start_reports_phases() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let mut phases = Vec::new();
     let backend = Backend::new(root.path().join("store"));
     let (mut session, endpoint) = backend::start(&backend, |phase| phases.push(phase.to_owned())).await.unwrap();
@@ -100,7 +100,7 @@ async fn start_reports_phases() {
 
 #[tokio::test]
 async fn live_owner_refused() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let first = owner(root.path());
     let initial = first.select(BackendSelection::OwnedLocal).await.unwrap();
     let successor = owner(root.path());
@@ -123,7 +123,7 @@ async fn live_owner_refused() {
 
 #[tokio::test]
 async fn failed_start_releases() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let store = root.path().join("store");
     fs::create_dir(&store).unwrap();
     fs::write(store.join("foreign-evidence"), b"preserved").unwrap();
@@ -149,7 +149,7 @@ async fn failed_start_releases() {
 
 #[tokio::test]
 async fn overlapping_selection() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let owner = owner(root.path());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pending_endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -166,7 +166,7 @@ async fn overlapping_selection() {
 
 #[tokio::test]
 async fn backup_and_reset_restarts_the_owned_host() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let store = root.path().join("store");
     let storage = StorageRoot::new(store.clone(), root.path().join("application"));
     let owner = owner(root.path());
@@ -217,7 +217,7 @@ fn reason(result: Result<crate::native_session::DesktopSessionSnapshot, DesktopS
 
 #[tokio::test]
 async fn reset_refuses_unowned() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let store = root.path().join("store");
     let storage = StorageRoot::new(store.clone(), root.path().join("application"));
     fs::create_dir_all(&store).unwrap();
@@ -236,7 +236,7 @@ async fn reset_refuses_unowned() {
 
 #[test]
 fn backup_archives_store() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let store = root.path().join("store");
     let storage = StorageRoot::new(store.clone(), root.path().join("application"));
     fs::create_dir_all(store.join("artifacts/cycle-1/nested")).unwrap();
@@ -317,7 +317,7 @@ fn backup_archives_store() {
 
 #[tokio::test]
 async fn attached_backend_survives() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let backend = owner(root.path());
     let endpoint = backend.select(BackendSelection::OwnedLocal).await.unwrap().connection.endpoint.unwrap();
 
@@ -359,7 +359,7 @@ async fn disconnect_cancels_discovery() {
 
 #[tokio::test]
 async fn invalid_local_attachment() {
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let backend = owner(root.path());
     let endpoint = backend.select(BackendSelection::OwnedLocal).await.unwrap().connection.endpoint.unwrap();
     let desktop = DesktopSession::with_local_configuration(ConnectionSession::default(), Err("Settings could not be read".into()));
@@ -374,7 +374,7 @@ async fn invalid_local_attachment() {
 #[tokio::test]
 async fn switching_cancels_work() {
     // Connect Two Independent Native Sessions to One Host
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let fixture = owner(root.path());
     let endpoint = fixture.select(BackendSelection::OwnedLocal).await.unwrap().connection.endpoint.unwrap();
     let session = ConnectionSession::default();
@@ -401,7 +401,7 @@ async fn switching_cancels_work() {
 #[tokio::test]
 async fn identity_is_consistent() {
     // Refuse an Explicit Identity Pin Without Publishing a Ready Connection
-    let root = tempfile::tempdir().unwrap();
+    let root = dokime_test_support::credentials::tempdir().unwrap();
     let fixture = owner(root.path());
     let endpoint = fixture.select(BackendSelection::OwnedLocal).await.unwrap().connection.endpoint.unwrap();
     let session = ConnectionSession::default();

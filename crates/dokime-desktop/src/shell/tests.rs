@@ -12,7 +12,7 @@ use gpui_kit::{TestAppContext, component::WindowExt, test::TestWindowExt};
 
 #[gpui_kit::test]
 fn update_badge_and_restart(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = dokime_test_support::credentials::tempdir().unwrap();
     let paths = ApplicationPaths::new(dir.path());
     let (transport, session, runtime) = cx.update(|cx| connected(dir.path(), cx));
     let (handle, shell) = open(cx, |w, cx| Shell::new(session.clone(), transport, paths, Default::default(), w, cx));
