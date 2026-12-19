@@ -128,6 +128,7 @@ impl Sandbox {
             first.update(cx, |view, _| view.clear_stats());
         }
         if elapsed >= WARM_UP + measure.length {
+            self.measure = None;
             report(self.kind, self.points, &first, cx);
             cx.quit();
             return;
@@ -193,7 +194,11 @@ impl Render for Sandbox {
                 .text_color(rgb(if selected { 0xe6e8eb } else { 0x8b929a }))
                 .when_selected(selected)
                 .hover(|style| style.bg(rgb(0x1d2126)))
-                .on_click(cx.listener(move |this, _, _, cx| this.open(kind, cx)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.measure.is_none() {
+                        this.open(kind, cx);
+                    }
+                }))
                 .child(kind.title())
         }));
         let stats = self.views.first().map(|view| {
