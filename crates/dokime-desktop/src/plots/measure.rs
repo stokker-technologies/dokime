@@ -41,9 +41,32 @@ impl Render for Grid {
     }
 }
 
-fn source(start: usize) -> Vec<u8> {
-    let time: Vec<_> = (start..start + 5000).map(|n| n as f64 / 1000.).collect();
-    let y = time.iter().map(|t| NullableNumber { value: Some((t * 314.).sin()) }).collect();
+fn source(start: usize, bounded: bool) -> Vec<u8> {
+    let samples: Vec<_> = (start..start + 5000)
+        .map(|n| {
+            let t = n as f64 / 1000.;
+            (t, (t * 314.).sin())
+        })
+        .collect();
+    // Model the host's first, low, high and last samples for each visible column.
+    let points = if bounded {
+        let mut out = Vec::with_capacity(480 * 4);
+        for i in 0..480 {
+            let bucket = &samples[i * 5000 / 480..(i + 1) * 5000 / 480];
+            let mut picks = [
+                bucket[0],
+                *bucket.iter().min_by(|a, b| a.1.total_cmp(&b.1)).unwrap(),
+                *bucket.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap(),
+                bucket[bucket.len() - 1],
+            ];
+            picks.sort_by(|a, b| a.0.total_cmp(&b.0));
+            out.extend(picks);
+        }
+        out
+    } else {
+        samples
+    };
+    let (time, y) = points.into_iter().map(|(t, v)| (t, NullableNumber { value: Some(v) })).unzip();
     let frame = PlotFrame {
         mode: Some(PlotCartesianMode::Aligned as i32),
         time,
@@ -75,45 +98,51 @@ fn frames(cx: &mut TestAppContext) {
         kind: PlotKind::TimeSeries as i32,
         ..Default::default()
     };
-    for age in [0, 36_000_000] {
-        for scrolling in [false, true] {
-            let mut samples = vec![];
-            for frame in 0..130 {
-                let data = source(age + frame * 1000 / 60);
-                let start = Instant::now();
-                grid.update(cx, |g, cx| {
-                    g.offset = if scrolling { frame * 9 } else { 0 };
-                    for i in g.offset / 240 * 3..(g.offset + 900).div_ceil(240) * 3 {
-                        let plot =
-                            project(&descriptor, &PlotEnvelope::decode(data.as_slice()).unwrap(), None, &theme, |_, _| None).unwrap();
-                        g.plots[i].update(cx, |v, cx| v.set_plot(plot, cx));
+    for bounded in [false, true] {
+        for age in [0, 36_000_000] {
+            for scrolling in [false, true] {
+                let mut samples = vec![];
+                for frame in 0..130 {
+                    let data = source(age + frame * 1000 / 60, bounded);
+                    let start = Instant::now();
+                    grid.update(cx, |g, cx| {
+                        g.offset = if scrolling { frame * 9 } else { 0 };
+                        for view in &g.plots[g.offset / 240 * 3..(g.offset + 900).div_ceil(240) * 3] {
+                            let plot =
+                                project(&descriptor, &PlotEnvelope::decode(data.as_slice()).unwrap(), None, &theme, |_, _| None).unwrap();
+                            view.update(cx, |v, cx| v.set_plot(plot, cx));
+                        }
+                        cx.notify();
+                    });
+                    let decode = start.elapsed();
+                    cx.update_window(window.into(), |_, w, cx| {
+                        w.simulate_next_frame(cx);
+                        w.render_frame(cx)
+                    })
+                    .unwrap();
+                    cx.run_until_parked();
+                    let total = start.elapsed();
+                    if frame >= 10 {
+                        samples.push((total.as_secs_f64() * 1000., decode.as_secs_f64() * 1000.));
                     }
-                    cx.notify();
+                }
+                samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mean = samples.iter().map(|p| p.0).sum::<f64>() / 120.;
+                let decode = samples.iter().map(|p| p.1).sum::<f64>() / 120.;
+                let (mut build, mut paint) = (0, 0);
+                grid.read_with(cx, |g, cx| {
+                    for v in &g.plots[g.offset / 240 * 3..(g.offset + 900).div_ceil(240) * 3] {
+                        let stats = v.read(cx).stats();
+                        build += stats.build.quantile(0.5).as_micros();
+                        paint += stats.paint.quantile(0.5).as_micros();
+                    }
                 });
-                let decode = start.elapsed();
-                cx.update_window(window.into(), |_, w, cx| w.render_frame(cx)).unwrap();
-                cx.run_until_parked();
-                let total = start.elapsed();
-                if frame >= 10 {
-                    samples.push((total.as_secs_f64() * 1000., decode.as_secs_f64() * 1000.));
-                }
+                eprintln!(
+                    "bounded={bounded} age={age} scroll={scrolling} mean={mean:.2}ms p95={:.2}ms rate={:.1}fps decode+project={decode:.2}ms medians build={build}us paint={paint}us",
+                    samples[113].0,
+                    1000. / mean
+                );
             }
-            samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-            let mean = samples.iter().map(|p| p.0).sum::<f64>() / 120.;
-            let decode = samples.iter().map(|p| p.1).sum::<f64>() / 120.;
-            let (mut build, mut paint) = (0, 0);
-            grid.read_with(cx, |g, cx| {
-                for v in &g.plots[g.offset / 240 * 3..(g.offset + 900).div_ceil(240) * 3] {
-                    let stats = v.read(cx).stats();
-                    build += stats.build.quantile(0.5).as_micros();
-                    paint += stats.paint.quantile(0.5).as_micros();
-                }
-            });
-            eprintln!(
-                "age={age} scroll={scrolling} mean={mean:.2}ms p95={:.2}ms rate={:.1}fps decode+project={decode:.2}ms medians build={build}us paint={paint}us",
-                samples[113].0,
-                1000. / mean
-            );
         }
     }
 }

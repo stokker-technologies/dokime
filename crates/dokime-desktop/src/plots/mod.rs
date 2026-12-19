@@ -207,18 +207,23 @@ impl PlotView {
                 });
                 (viewport, cache, Arc::new(scene), started.elapsed())
             });
+            let handle = window.window_handle();
             cx.spawn(async move |view, cx| {
                 let (viewport, cache, scene, elapsed) = work.await;
-                let _ = view.update(cx, |this, cx| {
-                    this.building = false;
-                    this.cache = cache;
-                    this.stats.build.push(elapsed);
-                    // A gesture during the build takes precedence over automatic fitting.
-                    if this.viewport == key.viewport {
-                        this.viewport = viewport;
-                        this.prepared = Some((SceneKey { viewport, ..key }, scene));
-                    }
-                    cx.notify();
+                let _ = handle.update(cx, |_, window, _| {
+                    window.on_next_frame(move |_, cx| {
+                        let _ = view.update(cx, |this, cx| {
+                            this.building = false;
+                            this.cache = cache;
+                            this.stats.build.push(elapsed);
+                            // A gesture during the build takes precedence over automatic fitting.
+                            if this.viewport == key.viewport {
+                                this.viewport = viewport;
+                                this.prepared = Some((SceneKey { viewport, ..key }, scene));
+                            }
+                            cx.notify();
+                        });
+                    })
                 });
             })
             .detach();
