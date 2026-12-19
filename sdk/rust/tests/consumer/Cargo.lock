@@ -896,6 +896,7 @@ dependencies = [
  "dokime-packaging",
  "dokime-protocol",
  "dokime-storage",
+ "getrandom 0.4.4",
  "harmos-domain",
  "harmos-operations",
  "harmos-protocol",
