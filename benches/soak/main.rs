@@ -63,7 +63,6 @@ use dokime_protocol::host::report_subject;
 use dokime_protocol::model::card::Body;
 use dokime_protocol::model::{Termination, origin, value};
 use dokime_runtime::{CredentialNamespace, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings, PluginProcess, process};
-use dokime_test_support::credentials::CredentialStore;
 use harmos_protocol::host::PluginState;
 use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue};
 use harmos_protocol::model::{PageRequest, StorageTransferSettings};
@@ -204,13 +203,10 @@ impl Options {
 }
 
 impl Host {
-    async fn start(
-        executable: &Path, root: &Path, namespace: &CredentialNamespace, environment: &[(&str, std::ffi::OsString)], log: &Path,
-    ) -> Result<Self> {
+    async fn start(executable: &Path, root: &Path, namespace: &CredentialNamespace, log: &Path) -> Result<Self> {
         // Every Start Appends to One Log, So the Run and Its Restart Read as One Timeline Beside the Samples.
         let log = File::options().create(true).append(true).open(log)?;
         let mut child = Command::from(process::command(executable))
-            .envs(environment.iter().cloned())
             .args(["--credential-namespace", namespace.as_str(), "--endpoint", "127.0.0.1:0", "--storage"])
             .arg(root)
             .stdin(Stdio::piped())
@@ -259,13 +255,13 @@ async fn soak(options: Options) -> Result<bool> {
     fs::create_dir(&storage)?;
     let output = fs::canonicalize(&options.output)?;
     println!("Soak | {} for {:?}, Sampling Every {:?}", output.display(), options.duration, options.interval);
-    let credentials = CredentialStore::start(&output).await?;
-    let namespace = CredentialNamespace::new(format!("dokime-soak-{}", std::process::id()))?;
+    let credentials = tempfile::tempdir()?;
+    let namespace = dokime_test_support::credentials::under(credentials.path());
     let placement = placement();
 
     // Serve the OBC Plugin and Admit It to a Real Host Process
     let mut plugin = PluginProcess::start(&options.plugin, true, &placement).await?;
-    let host = Host::start(&options.host, &storage, &namespace, &credentials.environment, &output.join("host.log")).await?;
+    let host = Host::start(&options.host, &storage, &namespace, &output.join("host.log")).await?;
     let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
     let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
     let entry = client
@@ -508,7 +504,7 @@ async fn soak(options: Options) -> Result<bool> {
     // Reopen the Sealed Root as the Desktop Does After a Restart; a Failed Reopen Is Reported, Not Fatal
     let reopening = Instant::now();
     let reopened = async {
-        let host = Host::start(&options.host, &storage, &namespace, &credentials.environment, &output.join("host.log")).await?;
+        let host = Host::start(&options.host, &storage, &namespace, &output.join("host.log")).await?;
         let restart_s = reopening.elapsed().as_secs_f64();
         let channel = Endpoint::from_shared(host.url.clone())?.connect().await?;
         let client = Client::from_channel(channel.clone(), client_settings(&placement))?;
@@ -537,17 +533,6 @@ async fn soak(options: Options) -> Result<bool> {
     if let Some(mut fabric) = fabric {
         fabric.close().await?;
     }
-    // The Host Binary Owns the Platform Credential Store, So It Removes the Root's Credentials Too.
-    let removed = Command::from(process::command(&options.host))
-        .envs(credentials.environment.iter().cloned())
-        .args(["--remove-credentials", "--credential-namespace", namespace.as_str(), "--storage"])
-        .arg(&storage)
-        .status()
-        .await?;
-    if !removed.success() {
-        println!("Soak | Removing Credentials Exited With {removed}");
-    }
-
     let (storage_bytes, storage_files) = probe::tree(&storage);
     let growth = verdict::growth(&recorder, run_s);
     let wal = verdict::wal(&recorder, &samples, run_s);

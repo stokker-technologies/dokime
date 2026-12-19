@@ -38,11 +38,6 @@ from pathlib import Path
 
 # Debian Build and Installer Prerequisites
 GUI_MARKER_PACKAGE = "libwebkit2gtk-4.1-dev"
-CREDENTIAL_STORE_PACKAGES = (
-    "dbus",
-    "gnome-keyring",
-    "libglib2.0-bin",
-)
 GUI_PACKAGES = (
     "git",
     "xz-utils",
@@ -71,10 +66,8 @@ GUI_PACKAGES = (
     "libasound2-dev",
     "linux-libc-dev",
     "libclang-dev",
-    *CREDENTIAL_STORE_PACKAGES,
 )
 GUI_RUNTIME_PACKAGES = (
-    *CREDENTIAL_STORE_PACKAGES,
     "libwebkit2gtk-4.1-0",
     "libgtk-3-0",
     "libayatana-appindicator3-1",
@@ -94,7 +87,6 @@ DESKTOP_PACKAGES = (
     "desktop-file-utils",
     "xdg-utils",
     "dbus",
-    "gnome-keyring",
     "libnss3",
     "libnspr4",
     "libgbm1",
@@ -133,8 +125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         for command in json.loads(os.environ.get("SETUP_BOOTSTRAP", "[]")):
             subprocess.run([*shell, command], check=True, stdout=sys.stderr, creationflags=spawn_flags())
         return 0
-    if arguments.gui_packages or arguments.gui_runtime or arguments.credential_store:
-        install_gui_packages(runtime=arguments.gui_runtime, desktop=arguments.desktop, credential_store=arguments.credential_store)
+    if arguments.gui_packages or arguments.gui_runtime:
+        install_gui_packages(runtime=arguments.gui_runtime, desktop=arguments.desktop)
     if arguments.desktop:
         if sys.platform == "win32":
             prepare_windows_desktop(Path.cwd())
@@ -176,17 +168,12 @@ def parse_arguments(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="install only Ubuntu GUI runtime libraries for prebuilt artifacts.",
     )
-    gui.add_argument(
-        "--credential-store",
-        action="store_true",
-        help="install only the session bus and keyring an isolated credential store needs.",
-    )
     parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--commands", action="store_true", help="Run the Workflow's Declared Prerequisite Tasks Before Preparation")
     return parser.parse_args(argv)
 
 
-def install_gui_packages(*, runtime: bool = False, desktop: bool = False, credential_store: bool = False) -> None:
+def install_gui_packages(*, runtime: bool = False, desktop: bool = False) -> None:
     """Install the declared GUI runtime or development packages when missing.
 
     A CI host that is missing them and cannot install them is broken, and the
@@ -197,7 +184,7 @@ def install_gui_packages(*, runtime: bool = False, desktop: bool = False, creden
     if sys.platform != "linux" or shutil.which("dpkg") is None:
         _step("skipping GUI packages: no dpkg here, so this is not a Debian host")
         return
-    selected = CREDENTIAL_STORE_PACKAGES if credential_store else GUI_RUNTIME_PACKAGES if runtime else GUI_PACKAGES
+    selected = GUI_RUNTIME_PACKAGES if runtime else GUI_PACKAGES
     if runtime:
         release = platform.freedesktop_os_release()
         if release.get("ID") == "ubuntu" and tuple(map(int, release["VERSION_ID"].split("."))) >= (24, 4):

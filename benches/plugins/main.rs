@@ -25,7 +25,7 @@ use std::{
     error::Error,
     num::NonZeroUsize,
     path::Path,
-    process::{self, Stdio},
+    process::Stdio,
     sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
@@ -58,7 +58,7 @@ use dokime_protocol::{
     model::{EvidenceScope, Metadata, Value, origin, value},
 };
 use dokime_runtime::{
-    CaptureSettings, CredentialNamespace, HostSettings, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings,
+    CaptureSettings, HostSettings, INTERVAL_LAG, INTERVAL_WINDOW, PLUGIN_LOAD, PlacementSettings,
     services::{self, ClientSettings, WallClock},
     storage_defaults,
 };
@@ -208,13 +208,12 @@ fn variable(language: &str) -> String {
 
 /// Serve a Fresh Host in `root` and Measure One SDK Against It.
 async fn host(root: &Path, language: &str) -> BenchResult<Vec<Measurement>> {
-    let namespace = CredentialNamespace::new(format!("sdk-bench-{}", process::id()))?;
     let server = Box::pin(services::serve(
         "127.0.0.1:0".parse()?,
         root,
         HostSettings {
             installation: None,
-            credentials: namespace.clone(),
+            credentials: dokime_test_support::credentials::under(root),
             storage: storage_defaults(),
             clock: Arc::new(WallClock),
             capture: CaptureSettings::default(),
@@ -242,7 +241,6 @@ async fn host(root: &Path, language: &str) -> BenchResult<Vec<Measurement>> {
     let channel = Channel::from_shared(endpoint.clone())?.connect().await?;
     let result = Box::pin(run(channel.clone(), &endpoint, language)).await;
     let closed = server.close().await;
-    services::remove_credentials(root, &namespace)?;
     closed?;
     result
 }

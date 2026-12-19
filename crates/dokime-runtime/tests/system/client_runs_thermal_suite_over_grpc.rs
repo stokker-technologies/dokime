@@ -68,7 +68,6 @@ use tokio::time;
 use tonic::transport::Endpoint;
 
 // Local Imports
-use super::support::CredentialStore;
 use dokime::CapturedRecordSelection;
 use dokime::EvidenceScope;
 use dokime::MapValue;
@@ -116,14 +115,14 @@ pub(super) struct HostProcess {
 /* === Implementations === */
 
 impl HostProcess {
-    pub(super) async fn start_with_environment(root: &Path, environment: &[(&str, OsString)]) -> Result<Self, Box<dyn Error>> {
-        Self::start_with_clock(root, environment, true).await
+    pub(super) async fn start(root: &Path) -> Result<Self, Box<dyn Error>> {
+        Self::start_with_clock(root, &[], true).await
     }
     pub(super) async fn start_with_clock(root: &Path, environment: &[(&str, OsString)], controlled: bool) -> Result<Self, Box<dyn Error>> {
         let mut command = Command::from(process::command(super::support::host_fixture()?));
         command
             .envs(environment.iter().cloned())
-            .args(["--credential-namespace", super::support::namespace().as_str(), "--endpoint", "127.0.0.1:0", "--storage"])
+            .args(["--credential-namespace", super::support::under(root).as_str(), "--endpoint", "127.0.0.1:0", "--storage"])
             .arg(root);
         if controlled {
             command.arg("--controlled-clock");
@@ -158,12 +157,10 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
         time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Start a Real Host Process and the Shared Thermal Plugin
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let executable = super::support::thermal_fixture()?;
             let mut plugin = PluginProcess::start(&executable, true, &settings.placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             let status = client.status.get().await?;
@@ -487,7 +484,7 @@ fn client_runs_thermal_suite_over_grpc() -> Result<(), Box<dyn Error>> {
             assert_ne!(record_ids[0], record_ids[1]);
             drop(progress);
             process.close().await?;
-            let restarted = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let restarted = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(restarted.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, super::support::client_settings())?;
             assert_eq!(client.executions.get(execution_id.clone()).await?.execution.unwrap(), detail);

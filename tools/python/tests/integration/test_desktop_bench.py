@@ -26,13 +26,10 @@ from unittest.mock import patch
 # Local Imports
 import dokime_tools.build.bench
 import dokime_tools.process
-import dokime_tools.test.credentials
 import dokime_tools.test.scratch
 from dokime_tools.ci import tasks
 from dokime_tools.release import reports
 from dokime_tools.test import benchmark, desktop_bench, lanes, policy, report
-
-from .environment import Resource
 
 # Type Checking Imports
 
@@ -161,34 +158,33 @@ class DesktopBench(unittest.TestCase):
         temporary_directory = tempfile.TemporaryDirectory()
         temporary = temporary_directory.name
         try:
-            with patch.object(dokime_tools.test.credentials, "Store", side_effect=lambda environment: Resource(environment)):
-                directory = Path(temporary)
-                cases = [*product(("rust", "python", "typescript"), policy.CATEGORIES), ("rust", "coverage"), ("python", "coverage")]
-                for language, category in cases:
-                    for failed in (False, True):
-                        key = f"{category}-{language}"
-                        scratch = directory / f"{category}-{language}-{int(failed)}"
-                        scratch.mkdir()
-                        junit = scratch / "junit.xml"
-                        lane = lanes.record(
-                            directory,
-                            rules,
-                            key,
-                            category,
-                            language,
-                            ".",
-                            "dev",
-                            [sys.executable, "-c", script, str(junit), str(int(failed))],
-                            directory,
-                            {**os.environ, "DOKIME_KEEP_EVIDENCE": "0", lanes.COVERAGE_VARIABLE: "1" if category == "coverage" else "0"},
-                            junit,
-                            scratch,
-                        )
-                        destination = report.location(directory, "dev", key)
-                        native_root = Path(json.loads((destination / "scratch.json").read_text())["root"])
-                        self.assertFalse(native_root.exists())
-                        self.assertEqual(lane["outcome"], "failed" if failed else "passed")
-                        self.assertTrue((destination / "junit.xml").is_file())
+            directory = Path(temporary)
+            cases = [*product(("rust", "python", "typescript"), policy.CATEGORIES), ("rust", "coverage"), ("python", "coverage")]
+            for language, category in cases:
+                for failed in (False, True):
+                    key = f"{category}-{language}"
+                    scratch = directory / f"{category}-{language}-{int(failed)}"
+                    scratch.mkdir()
+                    junit = scratch / "junit.xml"
+                    lane = lanes.record(
+                        directory,
+                        rules,
+                        key,
+                        category,
+                        language,
+                        ".",
+                        "dev",
+                        [sys.executable, "-c", script, str(junit), str(int(failed))],
+                        directory,
+                        {**os.environ, "DOKIME_KEEP_EVIDENCE": "0", lanes.COVERAGE_VARIABLE: "1" if category == "coverage" else "0"},
+                        junit,
+                        scratch,
+                    )
+                    destination = report.location(directory, "dev", key)
+                    native_root = Path(json.loads((destination / "scratch.json").read_text())["root"])
+                    self.assertFalse(native_root.exists())
+                    self.assertEqual(lane["outcome"], "failed" if failed else "passed")
+                    self.assertTrue((destination / "junit.xml").is_file())
         finally:
             temporary_directory.cleanup()
 

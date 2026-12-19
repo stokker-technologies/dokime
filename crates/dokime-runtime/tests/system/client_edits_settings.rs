@@ -137,9 +137,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
                     .await
             });
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let placement = PluginPlacement {
@@ -227,7 +225,7 @@ fn client_edits_settings() -> Result<(), Box<dyn Error>> {
 
             // Remote Entries Keep Their Settings Across Host Restart; They Are Editable Once the Plugin Describes Them Again
             process.close().await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let reopened = client.settings.get().await?;

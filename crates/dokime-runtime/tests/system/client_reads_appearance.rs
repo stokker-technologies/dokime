@@ -50,11 +50,7 @@ fn client_reads_appearance() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Open the Desktop Appearance on a Fresh Host
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(root.path(), &credentials.environment)
-                    .await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(root.path()).await?;
             let appearance =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .backend

@@ -47,6 +47,7 @@ from dokime_sdk import Client, Evidence, PromptAnswer, PromptQuestion, ResultSta
 
 class Host(Protocol):
     endpoint: str
+    credentials: str
 
     @property
     def client(self) -> Client: ...
@@ -115,6 +116,8 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
         flags = 0x08000000 if os.name == "nt" else 0
         process = await asyncio.create_subprocess_exec(
             str(binary),
+            "--credential-namespace",
+            f"file:{directory / 'credentials'}",
             "plugin",
             "new",
             str(project),
@@ -192,6 +195,8 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
             # List Client-Created Executions Through the Operator Command.
             listed = await asyncio.create_subprocess_exec(
                 str(binary),
+                "--credential-namespace",
+                host.credentials,
                 "--endpoint",
                 host.endpoint,
                 "execution",
@@ -209,6 +214,8 @@ class StarterStory(unittest.IsolatedAsyncioTestCase):
 
             answer = await asyncio.create_subprocess_exec(
                 str(binary),
+                "--credential-namespace",
+                host.credentials,
                 "--endpoint",
                 host.endpoint,
                 "execution",

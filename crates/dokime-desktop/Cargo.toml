@@ -46,6 +46,7 @@ zip.workspace = true
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Authorization"] }
 
 [dev-dependencies]
+dokime-test-support.workspace = true
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 tracing-subscriber.workspace = true
 rayon.workspace = true

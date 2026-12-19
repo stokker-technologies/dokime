@@ -93,10 +93,8 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
             // Create a Remote Entry Through Product Policy
             eprintln!("Plugin Registration: Create a Remote Entry Through Product Policy");
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
             let mut plugin = PluginProcess::start(&support::thermal_fixture()?, true, &support::settings().placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let placement = PluginPlacement {
@@ -128,7 +126,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
 
             // A Registration Ends With the Host; the Plugin Registers Again, and Old Read Cuts Are Fenced
             eprintln!("Plugin Registration: A Registration Ends With the Host; Register Again and Fence Old Read Cuts");
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             assert!(client.plugins.list().await?.entries.is_empty(), "a plugin that registered itself is not kept");
@@ -174,7 +172,7 @@ fn client_manages_plugin_entries() -> Result<(), Box<dyn Error>> {
 
             // A Registration Is Not Reconnected After a Host Restart
             eprintln!("Plugin Registration: A Registration Is Not Reconnected After a Host Restart");
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             assert!(client.plugins.list().await?.entries.is_empty());

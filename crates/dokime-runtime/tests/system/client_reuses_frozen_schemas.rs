@@ -70,11 +70,9 @@ fn client_reuses_frozen_schemas() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Start the Host with a Controlled Clock and the Thermal Plugin.
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let mut plugin = PluginProcess::start(&super::support::thermal_fixture()?, true, &settings.placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let entry = client

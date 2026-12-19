@@ -12,8 +12,6 @@
 # Standard Library Imports
 import asyncio
 import os
-import sys
-import uuid
 from asyncio.subprocess import Process
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,13 +40,10 @@ from dokime_tools.build import paths
 
 class Host:
     def __init__(self) -> None:
-        self.root = TemporaryDirectory(prefix="dokime-sdk-host-", delete=False)
-        # The Host Keeps Its Credentials in This Story's Own Namespace, Which Cleanup Removes.
-        self.credentials = f"dokime-story-{uuid.uuid4().hex}"
-        self.children: list[Process] = []
+        self.root = TemporaryDirectory(prefix="dokime-sdk-host-")
+        self.credentials = f"file:{Path(self.root.name) / 'credentials'}"
         self._client: Client | None = None
         self.process: Process | None = None
-        self.binary: str | None = None
         self.endpoint = ""
         self.environment = dict(os.environ)
         self.flags = 0x08000000 if os.name == "nt" else 0
@@ -57,73 +52,8 @@ class Host:
     async def start(cls, story: IsolatedAsyncioTestCase, *, manual_clock: bool = False) -> "Host":
         host = cls()
         story.addAsyncCleanup(host.close)
-        if sys.platform == "linux":
-            # Start an Isolated Credential Store for This Host.
-            home = Path(host.root.name) / "credentials"
-            home.mkdir(mode=0o700)
-            host.environment.update({key: str(home) for key in ("HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR")})
-            try:
-                bus = await asyncio.create_subprocess_exec(
-                    "dbus-daemon",
-                    "--session",
-                    "--nofork",
-                    "--print-address=1",
-                    env=host.environment,
-                    stdout=asyncio.subprocess.PIPE,
-                )
-            except FileNotFoundError as error:
-                raise RuntimeError("Start SDK Credential Store: Install the dbus Package") from error
-            host.children.append(bus)
-            if bus.stdout is None:
-                raise RuntimeError("Start SDK Credential Store: dbus-daemon Started Without an Output Pipe")
-            address = (await bus.stdout.readline()).decode().strip()
-            if not address:
-                raise RuntimeError("Start SDK Credential Store: dbus-daemon Exited Before Announcing Its Address")
-            host.environment["DBUS_SESSION_BUS_ADDRESS"] = address
-            try:
-                keyring = await asyncio.create_subprocess_exec(
-                    "gnome-keyring-daemon",
-                    "--foreground",
-                    "--components=secrets",
-                    "--unlock",
-                    "--control-directory",
-                    str(home),
-                    env=host.environment,
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.DEVNULL,
-                )
-            except FileNotFoundError as error:
-                raise RuntimeError("Start SDK Credential Store: Install the gnome-keyring Package") from error
-            host.children.append(keyring)
-            if keyring.stdin is None:
-                raise RuntimeError("Start SDK Credential Store: The Keyring Started Without an Input Pipe")
-            keyring.stdin.write(b"sdk-story-keyring-password")
-            await keyring.stdin.drain()
-            keyring.stdin.close()
-            while True:
-                if bus.returncode is not None:
-                    raise RuntimeError(f"Start SDK Credential Store: dbus-daemon Exited With {bus.returncode}; See Its Output Above")
-                if keyring.returncode is not None:
-                    raise RuntimeError(
-                        f"Start SDK Credential Store: gnome-keyring-daemon Exited With {keyring.returncode}; See Its Output Above"
-                    )
-                check = await asyncio.create_subprocess_exec(
-                    "dbus-send",
-                    "--session",
-                    "--print-reply",
-                    "--dest=org.freedesktop.DBus",
-                    "/org/freedesktop/DBus",
-                    "org.freedesktop.DBus.NameHasOwner",
-                    "string:org.freedesktop.secrets",
-                    env=host.environment,
-                    stdout=asyncio.subprocess.PIPE,
-                )
-                output, _ = await check.communicate()
-                if check.returncode == 0 and b"boolean true" in output:
-                    break
         # Launch Prepared Bytes and Await the Host's Ready Event.
         binary = str(cls.fixture("dokime-host"))
-        host.binary = binary
         host.process = await asyncio.create_subprocess_exec(
             binary,
             "--credential-namespace",
@@ -191,25 +121,6 @@ class Host:
                     if result != 0:
                         raise RuntimeError(f"Close SDK Host: Host Exited With {result}")
             finally:
-                try:
-                    if self.binary is not None:
-                        cleanup = await asyncio.create_subprocess_exec(
-                            self.binary,
-                            "--credential-namespace",
-                            self.credentials,
-                            "--storage",
-                            str(Path(self.root.name) / "evidence"),
-                            "--remove-credentials",
-                            env=self.environment,
-                            creationflags=self.flags,
-                        )
-                        if await cleanup.wait() != 0:
-                            raise RuntimeError(f"Remove SDK Host Credentials: Product Cleanup Failed; Retained Root: {self.root.name}")
-                finally:
-                    for child in reversed(self.children):
-                        if child.returncode is None:
-                            child.kill()
-                        await child.wait()
                 self.root.cleanup()
 
 

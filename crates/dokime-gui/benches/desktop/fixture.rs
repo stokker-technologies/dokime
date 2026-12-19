@@ -20,12 +20,11 @@ use std::{
     env, fs,
     num::NonZeroUsize,
     path::Path,
-    process,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 // Third Party Imports
@@ -162,7 +161,7 @@ impl Fixture {
         let settings = ConnectionSettings {
             host: HostSettings {
                 installation: None,
-                credentials: credentials(),
+                credentials: dokime_test_support::credentials::under(root),
                 capture: dokime_runtime::CaptureSettings::default(),
                 clock: Arc::new(ControlledClock::new(ORIGIN_S as i64 * 1_000_000_000)),
                 storage: storage_defaults(),
@@ -437,15 +436,6 @@ pub fn sample_ns() -> i64 {
 }
 
 /* === Private Functions === */
-
-/// The Bench Run's Credential Namespace, Which the Runner Names and Removes; Otherwise This Process's Own.
-fn credentials() -> dokime_runtime::CredentialNamespace {
-    let namespace = env::var("DOKIME_CREDENTIAL_NAMESPACE").unwrap_or_else(|_| {
-        let unique = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
-        format!("dokime-bench-{}-{unique}", process::id())
-    });
-    dokime_runtime::CredentialNamespace::new(namespace).expect("Name the Bench Credential Namespace")
-}
 
 fn document(count: usize) -> Document {
     let kinds = [

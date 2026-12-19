@@ -438,7 +438,6 @@ mod tests {
     use super::ExecutionManager;
     use crate::prompts::PromptManager;
     use crate::{CaptureSettings, ControlledClock, HostSettings, PlacementSettings};
-    use dokime_operations::host::credentials::CredentialNamespace;
     use dokime_protocol::host::execution_outcome::Attribution;
     use dokime_protocol::host::{ExecutionOutcome, UnevaluatedOutcome};
     use dokime_protocol::model::{Origin, PluginRun, Termination, origin};
@@ -450,7 +449,7 @@ mod tests {
         let (store, attached) = Store::open_attached(root.path()).await?;
         let settings = HostSettings {
             installation: None,
-            credentials: CredentialNamespace::new("dokime-seal-unit")?,
+            credentials: dokime_test_support::credentials::under(root.path()),
             storage: storage_defaults(),
             placement: PlacementSettings {
                 reconnect_delay: Duration::from_secs(1),

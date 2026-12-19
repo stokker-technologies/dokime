@@ -68,11 +68,9 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Admit Two Executions Without Starting Them.
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
             let settings = support::settings();
             let mut plugin = PluginProcess::start(&support::thermal_fixture()?, true, &settings.placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let entry = client.plugins.create("thermal", PluginPlacement {
@@ -182,7 +180,7 @@ fn cycle_seal_retains_evidence() -> Result<(), Box<dyn Error>> {
             // The Seal and the Built Archive Survive Host Restart.
             let built = client.evidence.archive(evidence_subject.clone()).await?.file;
             process.close().await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             assert!(client.cycles.get(name.clone()).await?.cycle.unwrap().sealed);
             assert_eq!(client.evidence.archive(evidence_subject).await?.file, built);
@@ -201,16 +199,14 @@ fn cycle_seal_writes_no_temporary_files() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Start the Host with Its Own Temporary Directory.
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
             let temporary = support::tempdir()?;
             let report_directory = temporary.path().join("reports");
             fs::create_dir(&report_directory)?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let mut environment = credentials.environment.clone();
+            let mut environment = Vec::new();
             for key in ["TMP", "TEMP", "TMPDIR"] {
                 environment.push((key, report_directory.as_os_str().to_owned()));
             }
-            let process = HostProcess::start_with_environment(root.path(), &environment).await?;
+            let process = HostProcess::start_with_clock(root.path(), &environment, true).await?;
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             let settings = support::settings();
             let mut plugin = PluginProcess::start(&support::thermal_fixture()?, true, &settings.placement).await?;

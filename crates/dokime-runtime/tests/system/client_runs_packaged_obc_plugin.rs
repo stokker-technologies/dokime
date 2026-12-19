@@ -176,9 +176,7 @@ fn every_obc_template_plans_its_declared_defaults() -> Result<(), Box<dyn Error>
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Install the Example Through the Host's Managed Plugin Boundary
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             install(&client).await?;
@@ -222,9 +220,7 @@ fn client_runs_packaged_obc_plugin() -> Result<(), Box<dyn Error>> {
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Install the Packaged Bundle Through a Verified Managed Upload
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             install(&client).await?;
@@ -401,10 +397,8 @@ fn real_clock_executions_end_passed() -> Result<(), Box<dyn Error>> {
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Install the Packaged OBC Bundle and the Remote Thermal Plugin on a Real-Clock Host
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
             let mut thermal = PluginProcess::start(&support::thermal_fixture()?, true, &support::settings().placement).await?;
-            let process = HostProcess::start_with_clock(root.path(), &credentials.environment, false).await?;
+            let process = HostProcess::start_with_clock(root.path(), &[], false).await?;
             let client = Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, support::client_settings())?;
             install(&client).await?;
             let placement = PluginPlacement {

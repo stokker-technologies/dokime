@@ -68,9 +68,7 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Start the Product and Admit the Plugin Through Its Client API
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let settings = support::settings();
             let mut plugin = PluginProcess::start(&support::content_fixture()?, true, &settings.placement).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
@@ -248,7 +246,7 @@ fn client_observes_revisioned_progress() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // Reopen Without Losing a Returned Position or Its Value
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             assert_eq!(

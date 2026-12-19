@@ -67,9 +67,7 @@ fn operator_exports_evidence() -> Result<(), Box<dyn Error>> {
             fs::write(prepared.join("dokime.toml"), "[plugin]\n[scripts]\nexecutable = 'plugin'\n")?;
             let bundle = directory.path().join("boundary.dokime");
             super::run(&["plugin", "bundle", prepared.to_str().unwrap(), "--out", bundle.to_str().unwrap()]).await?;
-            let credentials = super::credentials::CredentialStore::start(directory.path()).await?;
             let mut plugin = super::command()
-                .envs(credentials.environment.iter().cloned())
                 .args(["plugin", "dev", "--no-desktop"])
                 .arg(bundle)
                 .stdin(Stdio::piped())

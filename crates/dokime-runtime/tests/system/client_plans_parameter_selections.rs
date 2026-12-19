@@ -64,11 +64,9 @@ fn client_plans_parameter_selections() -> Result<(), Box<dyn Error>> {
         tokio::time::timeout(super::support::SYSTEM_HANG_GUARD, async {
             // Inspect the Library and Preview Repeated Selections Without Starting
             let root = super::support::tempdir()?;
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
             let settings = super::support::settings();
             let mut plugin = PluginProcess::start(&super::support::thermal_fixture()?, true, &settings.placement).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel.clone(), super::support::client_settings())?;
             let entry = client
@@ -212,7 +210,7 @@ fn client_plans_parameter_selections() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // The Original Registration Resolves Without a Connected Plugin After Restart.
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let cases =
                 Client::from_channel(Endpoint::from_shared(process.url.clone())?.connect().await?, super::support::client_settings())?
                     .cases

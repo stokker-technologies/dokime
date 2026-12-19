@@ -18,7 +18,7 @@ pub mod thermal;
 
 /* === Re-Exports === */
 
-pub use dokime_test_support::credentials::{CredentialStore, namespace, run, tempdir};
+pub use dokime_test_support::credentials::{namespace, run, tempdir, under};
 pub use settings::{OPERATION_TIMEOUT, SYSTEM_HANG_GUARD, settings};
 
 /* === Imports === */

@@ -53,10 +53,7 @@ fn client_cancels_managed_installation() -> Result<(), Box<dyn Error>> {
             let executable = std::fs::read(support::content_fixture()?)?;
             let bytes = support::bundles::bundle(&executable, "content", "1.0.0")?;
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let mut environment = credentials.environment.clone();
-            environment.push(("DOKIME_PENDING_INSTALL", listener.local_addr()?.to_string().into()));
+            let environment = [("DOKIME_PENDING_INSTALL", listener.local_addr()?.to_string().into())];
             let process = HostProcess::start_with_clock(root.path(), &environment, false).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;

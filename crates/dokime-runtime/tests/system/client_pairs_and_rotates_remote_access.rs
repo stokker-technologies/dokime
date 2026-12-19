@@ -88,10 +88,7 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
             // Export a Pairing File and Connect Through Its Pinned Certificate
             let root = super::support::tempdir()?;
             let storage = root.path().to_owned();
-            let credential_root = super::support::tempdir()?;
-            let credentials = super::support::CredentialStore::start(credential_root.path()).await?;
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&storage, &credentials.environment).await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(&storage).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let limits = ClientSettings {
                 transfer: StorageTransferSettings { chunk_bytes: Some(1024) },
@@ -537,8 +534,7 @@ fn client_pairs_and_rotates_remote_access() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // Restart Retains the Access Key and Certificate, Then Rotate the Certificate
-            let process =
-                super::client_runs_thermal_suite_over_grpc::HostProcess::start_with_environment(&storage, &credentials.environment).await?;
+            let process = super::client_runs_thermal_suite_over_grpc::HostProcess::start(&storage).await?;
             let management = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let remote = Client::from_channel(management, limits)?;
             let status = remote.access.listener.get().await?;

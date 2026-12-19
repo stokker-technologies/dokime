@@ -2703,6 +2703,7 @@ dependencies = [
  "dokime-packaging",
  "dokime-plots",
  "dokime-runtime",
+ "dokime-test-support",
  "gpui-kit",
  "harmos",
  "harmos-protocol",
@@ -2739,6 +2740,7 @@ dependencies = [
  "dokime-protocol",
  "dokime-runtime",
  "dokime-storage",
+ "dokime-test-support",
  "futures-util",
  "harmos-protocol",
  "harmos-runtime",
@@ -2960,7 +2962,9 @@ dependencies = [
 name = "dokime-test-support"
 version = "0.1.26"
 dependencies = [
+ "ctor",
  "dokime-runtime",
+ "libc",
  "tempfile",
  "tokio",
 ]

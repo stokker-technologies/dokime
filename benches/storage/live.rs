@@ -43,7 +43,6 @@ use dokime_protocol::host::plots::{PlotRequest, SnapshotsListRequest, SnapshotsW
 use dokime_protocol::model::{
     Document, DocumentFilter, EvidenceScope, FieldReference, FilterOperator, Termination, Value, card::Body, value,
 };
-use dokime_runtime::services;
 use dokime_storage::{Attached, StorageSettings, Store, storage_defaults};
 
 /* === Constants === */
@@ -139,7 +138,6 @@ impl Live {
         delivery.archive().await;
         println!("Freeze Evidence Archive | {} min | {:.6} ms", seconds / 60, started.elapsed().as_secs_f64() * 1000.0);
         delivery.server.close().await.unwrap();
-        services::remove_credentials(delivery.root.path(), &publication::credentials()).unwrap();
     }
 
     /// Page Starts of Watch-Paced Refreshes With Rows Always Pending: Each Starts Once the Configured Interval Since
@@ -237,7 +235,6 @@ pub(super) fn stages(executor: &Runtime, times: &reports::Times) {
         }
         server.close().await.unwrap();
     });
-    services::remove_credentials(root.path(), &publication::credentials()).unwrap();
 }
 
 pub(super) fn benchmark(criterion: &mut Criterion, executor: &Runtime, times: &reports::Times) {

@@ -509,7 +509,7 @@ pub(crate) fn desktop_settings() -> ConnectionSettings {
     let clock = Arc::new(WallClock);
 
     #[cfg(test)]
-    let credentials = dokime_runtime::CredentialNamespace::new(format!("dokime-test-{}", std::process::id())).unwrap();
+    let credentials = dokime_test_support::credentials::namespace();
 
     // DOKIME_CREDENTIAL_NAMESPACE Configures the Desktop's Namespace, Default `dokime`.
     #[cfg(not(test))]

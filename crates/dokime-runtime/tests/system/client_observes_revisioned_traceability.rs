@@ -68,9 +68,7 @@ fn client_observes_revisioned_traceability() -> Result<(), Box<dyn Error>> {
         time::timeout(support::SYSTEM_HANG_GUARD, async {
             // Start the Host and Run a Real Plugin Until Its Prompt
             let root = support::tempdir()?;
-            let credential_root = support::tempdir()?;
-            let credentials = support::CredentialStore::start(credential_root.path()).await?;
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let settings = support::settings();
             let mut plugin = PluginProcess::start(&support::content_fixture()?, true, &settings.placement).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
@@ -277,7 +275,7 @@ fn client_observes_revisioned_traceability() -> Result<(), Box<dyn Error>> {
             process.close().await?;
 
             // Retain the Same Scoped Page Across a Host Restart
-            let process = HostProcess::start_with_environment(root.path(), &credentials.environment).await?;
+            let process = HostProcess::start(root.path()).await?;
             let channel = Endpoint::from_shared(process.url.clone())?.connect().await?;
             let client = Client::from_channel(channel, support::client_settings())?;
             let restored = client
