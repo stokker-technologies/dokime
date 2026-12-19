@@ -29,11 +29,11 @@ use dokime_plots::raster::Raster;
 use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
 use dokime_plots::view::{Hidden, Lag, Range, Viewport};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum PlotEvent {
     /// None restores the owner's live window.
     WindowChanged(Option<Range>),
-    HiddenChanged(Hidden),
+    HiddenChanged(Box<Hidden>),
 }
 impl EventEmitter<PlotEvent> for PlotView {}
 
@@ -234,7 +234,7 @@ impl PlotView {
             } else {
                 self.viewport.hidden.toggle(key);
             }
-            cx.emit(PlotEvent::HiddenChanged(self.viewport.hidden));
+            cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
         } else if self.navigable() && self.area.contains(&event.position) && matches!(event.button, MouseButton::Left | MouseButton::Middle)
         {
             if event.click_count == 2 && event.button == MouseButton::Left {
