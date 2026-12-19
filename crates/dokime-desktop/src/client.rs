@@ -46,7 +46,8 @@ pub fn follow<T: 'static, R: Send + 'static>(
                 return;
             }
         };
-        while let Some(reply) = watch.next().await.transpose() {
+        loop {
+            let reply = watch.next().await.transpose().unwrap_or_else(|| Err(Status::unavailable("Stream ended")));
             let failed = reply.is_err();
             if tx.send(reply).await.is_err() || failed {
                 break;

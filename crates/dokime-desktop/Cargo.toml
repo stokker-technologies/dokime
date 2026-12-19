@@ -39,15 +39,15 @@ tokio-util = { workspace = true, features = ["rt"] }
 tokio.workspace = true
 tonic = { workspace = true, features = ["channel", "tls-aws-lc", "tls-native-roots"] }
 tracing.workspace = true
+tracing-subscriber.workspace = true
 url = { version = "2.5.9" }
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Authorization"] }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
-tracing-subscriber.workspace = true
 rayon.workspace = true
 
 [lints]

@@ -433,6 +433,9 @@ impl Connection {
         let result = Session::connect(&endpoint, Access::Local(server.credential().cloned()), &self.settings).await;
         match result {
             Ok(session) => {
+                if let Some(status) = crate::app::HOST_STATUS.get() {
+                    let _ = status.reload(Some(server.status().layer()));
+                }
                 self.server = Some(server);
                 self.session = Some(session.clone());
                 // Request failures are recorded by execute; observation is background work.
