@@ -218,18 +218,17 @@ impl<'a> Report<'a> {
             .collect()
     }
 
+    fn record_schema(&self, r: &CapturedRecord) -> Option<&RecordSchema> {
+        let (e, _) = self.schemas.get(r.scope.as_ref()?.execution_id.as_deref()?)?;
+        detail(e)?.schemas.as_ref()?.records.iter().find(|s| s.record_type == r.record_type && s.schema_version == r.schema_version)
+    }
+
     pub fn record_label(&self, r: &CapturedRecord) -> String {
         let message = records::message(r);
         if !message.is_empty() {
             return message.into();
         }
-        r.scope
-            .as_ref()
-            .and_then(|s| s.execution_id.as_deref())
-            .and_then(|id| self.schemas.get(id))
-            .and_then(|(e, _)| {
-                detail(e)?.schemas.as_ref()?.records.iter().find(|s| s.record_type == r.record_type && s.schema_version == r.schema_version)
-            })
+        self.record_schema(r)
             .map(|schema| label(&schema.metadata))
             .filter(|s| !s.is_empty())
             .map_or_else(|| format::title(r.record_type.rsplit('.').next().unwrap_or("Record")), str::to_owned)
@@ -242,12 +241,18 @@ impl<'a> Report<'a> {
             rows.push(("Details".into(), format::value(v, None)))
         }
         if let Some((e, schemas)) = r.scope.as_ref().and_then(|s| s.execution_id.as_deref()).and_then(|id| self.schemas.get(id)) {
+            let schema = self.record_schema(r);
             match schemas.get_or_init(|| records::Schemas::new(&e.schemas)).as_ref().map_err(Clone::clone).and_then(|s| s.decode(r)) {
                 Ok(m) => rows.extend(
                     records::fields(&m).into_iter().filter(|(name, _)| !name.ends_with("_id") && name != "scope" && name != "id").map(
                         |(k, v)| {
                             (
-                                format::title(&k),
+                                {
+                                    let meta = schema
+                                        .and_then(|s| s.fields.iter().filter_map(|f| f.metadata.as_ref()).find(|m| m.identifier == k));
+                                    let (name, unit) = records::field(&k, meta);
+                                    format::unit(&name, &unit)
+                                },
                                 match v {
                                     prost_reflect::Value::String(text) => text,
                                     prost_reflect::Value::Bytes(bytes) => artifacts::size(bytes.len() as u64),
@@ -532,7 +537,7 @@ fn play_samples(plot: &mut dokime_plots::Plot, frame: &plots::PlotFrame) {
                     frames: frames
                         .into_iter()
                         .map(|(t, v)| GridFrame {
-                            label: t.to_string(),
+                            label: dokime_plots::GridLabel::Local((t.unix_timestamp_nanos() / 1_000_000) as i64),
                             values: v.into(),
                             highlights: vec![],
                         })

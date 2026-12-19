@@ -122,7 +122,10 @@ pub(super) fn chart(p: &GridChart, f: Frame<'_>) -> Scene {
     let h = Header {
         title: p.title.clone(),
         entries: Vec::new(),
-        left_label: frame.label.clone(),
+        left_label: match &frame.label {
+            GridLabel::Text(label) => label.clone(),
+            GridLabel::Local(ms) => f.cache.local_time.map(|format| format(*ms, false)).unwrap_or_default(),
+        },
         right_label: String::new(),
     };
     matrix(f, h, &rows, &p.columns, p.scale, &frame.highlights)

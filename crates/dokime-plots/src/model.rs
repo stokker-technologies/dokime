@@ -295,9 +295,27 @@ pub struct Highlight {
     pub label: String,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum GridLabel {
+    Text(String),
+    Local(i64),
+}
+
+impl Default for GridLabel {
+    fn default() -> Self {
+        Self::Text(String::new())
+    }
+}
+
+impl From<&str> for GridLabel {
+    fn from(label: &str) -> Self {
+        Self::Text(label.into())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GridFrame {
-    pub label: String,
+    pub label: GridLabel,
     /// Row-major cell values with NaN for missing cells.
     pub values: Column,
     pub highlights: Vec<Highlight>,
