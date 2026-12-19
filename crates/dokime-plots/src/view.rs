@@ -301,7 +301,7 @@ mod tests {
         viewport.track_x(Some(Range { min: 0.0, max: 100.0 }));
         assert_eq!(viewport.x, Range { min: 90.0, max: 100.0 });
 
-        viewport.pan(0.5, 0.0);
+        viewport.pan(0.5, 0.25);
         let held = viewport;
         viewport.track_x(Some(Range { min: 0.0, max: 200.0 }));
         viewport.track_y(Extent {
@@ -350,11 +350,12 @@ mod tests {
         let mut v = Viewport::new(Mode::Follow { span: 10. });
         let middle = Range { min: 0.25, max: 0.75 };
         v.select(middle, Range::UNIT);
+        v.pan(0.5, 0.);
         v.track_y(Extent {
             y: Some(Range { min: 10., max: 20. }),
             ..Default::default()
         });
-        assert_eq!(v.x, middle);
+        assert_eq!(v.x, Range { min: 0., max: 0.5 });
         assert_eq!(v.y.min, 9.5);
         v.select(Range::UNIT, middle);
         v.track_x(Some(Range { min: 0., max: 40. }));
