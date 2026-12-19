@@ -333,14 +333,10 @@ function plotState({
   cartesian: PlotPayload["cartesian"];
   telemetry?: Record<string, TelemetryStream> | null;
 }): { label?: string; detail?: string } {
-  const valueField = plotType === "contour" ? "z" : "y";
   const hasFinitePoint = cartesian
     ? cartesian.point_count > 0
-    : series.some((item) => item.points.some((point) => Number.isFinite(point[valueField])));
-  if (hasFinitePoint) {
-    return {};
-  }
-  if (plotType === "grid_chart" || plotType === "contour") {
+    : series.some((item) => item.points.some((point) => Number.isFinite(point.y)));
+  if (hasFinitePoint || plotType === "grid_chart" || plotType === "contour") {
     return {};
   }
 
