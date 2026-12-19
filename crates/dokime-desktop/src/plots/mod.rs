@@ -11,6 +11,8 @@
 //! Lines and fills go through GPUI's path tessellation, text through its shaper, and rasters
 //! upload once as textures and stay cached while the frame reuses them.
 
+mod playback;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -71,6 +73,7 @@ const SAMPLES: usize = 600;
 /// viewer holds.
 pub struct PlotView {
     plot: Plot,
+    playback: playback::Playback,
     viewport: Viewport,
     theme: Theme,
     lag: Lag,
@@ -92,6 +95,7 @@ impl PlotView {
     pub fn new(plot: Plot, viewport: Viewport, theme: Theme) -> PlotView {
         PlotView {
             plot,
+            playback: Default::default(),
             viewport,
             theme,
             lag: Lag::default(),
@@ -109,6 +113,9 @@ impl PlotView {
 
     /// Takes a new revision of the plot's data; the viewport follows it only while it fits or follows.
     pub fn set_plot(&mut self, plot: Plot, cx: &mut Context<Self>) {
+        if !matches!(plot, Plot::Xy(_)) {
+            self.playback = Default::default();
+        }
         self.plot = plot;
         cx.notify();
     }
@@ -153,7 +160,7 @@ impl PlotView {
         let inside =
             local[0] >= 0.0 && local[1] >= 0.0 && local[0] <= f32::from(bounds.size.width) && local[1] <= f32::from(bounds.size.height);
         let scene = scene::build(scene::Frame {
-            plot: &self.plot,
+            plot: self.playback.held.as_ref().unwrap_or(&self.plot),
             viewport: &mut self.viewport,
             size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
             scale,
@@ -324,44 +331,54 @@ impl PlotView {
 }
 
 impl Render for PlotView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let view = cx.entity();
         let painter = view.clone();
-        div().size_full().child(
-            canvas(
-                move |bounds, window, cx| {
-                    let (scale, cursor) = (window.scale_factor(), window.mouse_position());
-                    (view.update(cx, |this, _| this.prepare(bounds, scale, cursor)), window.insert_hitbox(bounds, HitboxBehavior::Normal))
-                },
-                move |bounds, ((scene, images), hitbox), window, cx| {
-                    let started = Instant::now();
-                    let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
-                    for image in released {
-                        // A texture already gone is fine to skip.
-                        let _ = window.drop_image(image);
-                    }
-                    paint(&scene, &images, bounds, &painter.read(cx).theme.clone(), window, cx);
-                    let plot = painter.read(cx);
-                    let cursor = window.mouse_position();
-                    if let Some(selection) = plot.drag.and_then(|d| d.selection(cursor, plot.area)) {
-                        window.paint_quad(fill(selection, hsla(plot.theme.crosshair.with_alpha(0.25))));
-                    }
-                    let style = if plot.drag.is_some_and(|d| d.pan) {
-                        CursorStyle::ClosedHand
-                    } else if plot.legend_at(cursor).is_some() {
-                        CursorStyle::PointingHand
-                    } else if plot.area.contains(&cursor) && plot.navigable() {
-                        CursorStyle::Crosshair
-                    } else {
-                        CursorStyle::Arrow
-                    };
-                    window.set_cursor_style(style, &hitbox);
-                    listen(&painter, hitbox, window);
-                    painter.update(cx, |this, _| this.stats.paint(started.elapsed()));
-                },
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                canvas(
+                    move |bounds, window, cx| {
+                        let (scale, cursor) = (window.scale_factor(), window.mouse_position());
+                        (
+                            view.update(cx, |this, _| this.prepare(bounds, scale, cursor)),
+                            window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                        )
+                    },
+                    move |bounds, ((scene, images), hitbox), window, cx| {
+                        let started = Instant::now();
+                        let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
+                        for image in released {
+                            // A texture already gone is fine to skip.
+                            let _ = window.drop_image(image);
+                        }
+                        paint(&scene, &images, bounds, &painter.read(cx).theme.clone(), window, cx);
+                        let plot = painter.read(cx);
+                        let cursor = window.mouse_position();
+                        if let Some(selection) = plot.drag.and_then(|d| d.selection(cursor, plot.area)) {
+                            window.paint_quad(fill(selection, hsla(plot.theme.crosshair.with_alpha(0.25))));
+                        }
+                        let style = if plot.drag.is_some_and(|d| d.pan) {
+                            CursorStyle::ClosedHand
+                        } else if plot.legend_at(cursor).is_some() {
+                            CursorStyle::PointingHand
+                        } else if plot.area.contains(&cursor) && plot.navigable() {
+                            CursorStyle::Crosshair
+                        } else {
+                            CursorStyle::Arrow
+                        };
+                        window.set_cursor_style(style, &hitbox);
+                        listen(&painter, hitbox, window);
+                        painter.update(cx, |this, _| this.stats.paint(started.elapsed()));
+                    },
+                )
+                .w_full()
+                .flex_1()
+                .min_h_0(),
             )
-            .size_full(),
-        )
+            .children(self.controls(window, cx))
     }
 }
 

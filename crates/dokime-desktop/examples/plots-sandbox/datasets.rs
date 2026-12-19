@@ -461,6 +461,7 @@ impl Lorenz {
             title: "Lorenz Attractor".into(),
             style: XyStyle::Trajectory,
             append_id: Some(1),
+            times: (0..self.x.len()).map(|i| i as f64 * 0.004).collect(),
             y: vec![Trace {
                 label: "Path".into(),
                 x: column(self.x.clone()),

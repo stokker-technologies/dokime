@@ -100,6 +100,8 @@ pub struct Xy {
     /// Identifies an append-only stream. Change it whenever any existing point or colour value changes.
     pub append_id: Option<u64>,
     pub axes: Axes,
+    /// Ascending source seconds shared across traces. Empty uses sample positions.
+    pub times: Column,
     /// Exclusive sample position in playback order.
     pub shown_until: Option<usize>,
     pub title: String,
