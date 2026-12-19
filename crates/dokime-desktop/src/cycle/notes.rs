@@ -132,7 +132,7 @@ impl Notes {
                         this.error = None;
                         this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx))
                     }
-                    Err(e) => this.error = Some(e.message().into()),
+                    Err(e) => this.error = Some(super::message(&e)),
                 }
                 cx.notify()
             },
@@ -145,7 +145,7 @@ impl Render for Notes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut body = v_flex().gap_3();
         let state = self.notes.read(cx);
-        if let Some(e) = self.error.clone().or_else(|| state.error.as_ref().map(|e| e.message().to_owned())) {
+        if let Some(e) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
             body = body.child(div().text_color(cx.theme().danger).child(e))
         }
         for note in state.value.iter().flatten() {

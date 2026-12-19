@@ -165,7 +165,7 @@ impl Form {
                 match r {
                     Err(e) => {
                         this.sending = false;
-                        this.error = Some(e.message().into())
+                        this.error = Some(message(&e))
                     }
                     Ok(_) => this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx)),
                 }

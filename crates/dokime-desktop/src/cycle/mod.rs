@@ -36,6 +36,15 @@ use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use tonic::Status;
 
+fn message(error: &Status) -> String {
+    let mut detail = error.message();
+    while detail.starts_with("Call ") || detail.starts_with("dokime.host.") {
+        let Some((_, reason)) = detail.split_once(": ") else { break };
+        detail = reason;
+    }
+    detail.to_owned()
+}
+
 pub struct Cycle {
     session: Entity<Session>,
     id: String,
@@ -222,7 +231,7 @@ impl Cycle {
                         this.selected = Some(id)
                     }
                 }
-                Err(e) => this.error = Some(e.message().into()),
+                Err(e) => this.error = Some(message(&e)),
             }
             this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx));
             cx.notify()
@@ -253,6 +262,7 @@ impl Cycle {
                         let key = r.key().to_owned();
                         let selected = this.marked.contains(&key) || this.selected.as_ref() == Some(&key);
                         h_flex()
+                            .w_full()
                             .gap_1()
                             .id(SharedString::from(key.clone()))
                             .h(rems(3.5))
@@ -344,7 +354,7 @@ impl Cycle {
         let mut body = v_flex().gap_3();
         let pending = self.pending.read(cx);
         if let Some(error) = &pending.error {
-            body = body.child(div().text_color(cx.theme().danger).child(error.message().to_owned()))
+            body = body.child(div().text_color(cx.theme().danger).child(message(error)))
         }
         let mut open = false;
         for p in pending.value.iter().flatten().filter_map(|v| v.prompt.as_ref()) {
@@ -397,7 +407,7 @@ impl Cycle {
         let mut count = 0;
         let history = self.history.read(cx);
         if let Some(error) = &history.error {
-            body = body.child(div().text_color(cx.theme().danger).child(error.message().to_owned()))
+            body = body.child(div().text_color(cx.theme().danger).child(message(error)))
         }
         for v in history.value.iter().flatten() {
             let (Some(p), Some(a)) = (&v.prompt, &v.response) else { continue };
@@ -447,7 +457,7 @@ impl Render for Cycle {
         let state = self.plan.read(cx);
         let Some(plan) = &state.value else {
             let (title, description) = if let Some(e) = &state.error {
-                ("Cycle Unavailable", e.message().to_owned())
+                ("Cycle Unavailable", message(e))
             } else if self.session.read(cx).client.is_none() {
                 ("Disconnected", "Connect to a backend to open this cycle.".into())
             } else {
@@ -514,7 +524,7 @@ impl Render for Cycle {
                     .child(div().px_5().py_2().child(self.questions(plan, cx))),
             )
         }
-        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(|e| e.message().into())) {
+        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
             main = main.child(div().px_5().text_color(cx.theme().danger).child(error))
         }
         let scroll = v_flex().id("sections").min_h_0().overflow_y_scroll().child(content);

@@ -36,7 +36,7 @@ impl Cycle {
                         this.busy.remove("report");
                         match result {
                             Ok(path) => cx.reveal_path(&path),
-                            Err(e) => this.error = Some(e.message().into()),
+                            Err(e) => this.error = Some(message(&e)),
                         }
                         cx.notify()
                     },

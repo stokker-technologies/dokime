@@ -51,7 +51,7 @@ impl Evidence {
         let rows = projection.clone();
         let mut body = v_flex().gap_2();
         if let Some(e) = &state.error {
-            body = body.child(div().text_color(cx.theme().danger).child(e.message().to_owned()))
+            body = body.child(div().text_color(cx.theme().danger).child(message(e)))
         }
         if count > 0 {
             body = body.child(
@@ -61,6 +61,7 @@ impl Evidence {
                         .filter_map(|i| lines.get(i))
                         .map(|(name, value)| {
                             h_flex()
+                                .w_full()
                                 .gap_3()
                                 .h_8()
                                 .child(div().w_1_3().truncate().text_color(cx.theme().muted_foreground).child(name.clone()))

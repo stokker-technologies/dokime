@@ -72,7 +72,9 @@ impl Cycle {
         } else {
             actions.push(("Cycle Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
             actions.push((if self.follow { "Stop Following" } else { "Follow Active Execution" }, Action::Follow));
-            actions.push(("Rerun Cycle", Action::Rerun(name, plan.cycle.continue_automatically)));
+            if plan.cycle.running_count == 0 && plan.cycle.queued_count == 0 {
+                actions.push(("Rerun Cycle", Action::Rerun(name, plan.cycle.continue_automatically)));
+            }
             if plan.cycle.sealed {
                 actions.push(("Download Report", Action::Report));
                 actions.push((if plan.cycle.archived { "Unarchive" } else { "Archive" }, Action::Archive(!plan.cycle.archived)));
@@ -228,7 +230,7 @@ impl Cycle {
                         },
                         cx,
                     ),
-                    Err(e) => this.error = Some(e.message().into()),
+                    Err(e) => this.error = Some(message(&e)),
                 }
                 cx.notify()
             },
