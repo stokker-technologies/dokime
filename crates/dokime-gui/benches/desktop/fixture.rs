@@ -98,6 +98,7 @@ struct Row {
 
 pub struct Fixture {
     pub owner: Connection,
+    server: Option<services::Server>,
     pub session: Session,
     pub cycle: String,
     pub execution: String,
@@ -157,7 +158,7 @@ impl Observer for SamplesObserver {
 
 impl Fixture {
     pub async fn start(root: &Path, restoring: bool) -> Self {
-        // Start the Desktop's Current Embedded Host
+        // Serve on an Open Loopback Endpoint Like `dokime server`, So the Separate Desktop Process Attaches Without a Launch Credential.
         let settings = ConnectionSettings {
             host: HostSettings {
                 installation: None,
@@ -192,13 +193,17 @@ impl Fixture {
             },
             connect_timeout: Duration::from_secs(30),
         };
+        let server =
+            Box::pin(services::serve(([127, 0, 0, 1], 0).into(), root, settings.host.clone(), settings.services.clone())).await.unwrap();
         let mut owner = Connection::new(settings).unwrap();
-        let session = owner.start(root).await.unwrap();
+        let session = owner.attach_local(&format!("http://{}", server.endpoint()), None).await.unwrap();
+        let server = Some(server);
         let manifest = root.join("bench-fixture.json");
         if restoring {
             let saved: Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
             return Self {
                 owner,
+                server,
                 session,
                 cycle: saved["cycle"].as_str().unwrap().into(),
                 execution: saved["execution"].as_str().unwrap().into(),
@@ -306,6 +311,7 @@ impl Fixture {
         fs::write(manifest, serde_json::to_vec(&serde_json::json!({"cycle": cycle, "execution": execution})).unwrap()).unwrap();
         Self {
             owner,
+            server,
             session,
             cycle,
             execution,
@@ -373,8 +379,10 @@ impl Fixture {
     }
 
     pub async fn close(mut self) {
-        let host_close = self.owner.close().await;
+        let session_close = self.owner.close().await;
+        let host_close = if let Some(server) = self.server.take() { server.close().await } else { Ok(()) };
         let plugin_close = if let Some(plugin) = &mut self.plugin { plugin.close().await } else { Ok(()) };
+        session_close.unwrap();
         host_close.unwrap();
         plugin_close.unwrap();
     }
