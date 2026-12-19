@@ -83,15 +83,10 @@ impl Shell {
                         this.visit(route.clone(), window, cx)
                     }
                 }));
-            if self.layout.collapsed {
+            // The Cycle Tree Carries Its Own Cycles Row.
+            if self.layout.collapsed || name != "Cycles" {
                 items.push(parent);
-                continue;
             }
-            let mut children = vec![];
-            if name == "Cycles" {
-                continue;
-            }
-            items.push(parent.default_open(true).click_to_open(true).children(children));
         }
         let sidebar = Sidebar::new("sidebar")
             .w_full()
