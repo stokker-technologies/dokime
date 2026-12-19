@@ -207,8 +207,7 @@ class Plugins {
   friend class Plugin;
 
 public:
-  template <class T>
-  RegisteredPlugin register_plugin(T plugin, std::optional<std::string> address = {}) {
+  template <class T> RegisteredPlugin register_plugin(T plugin, std::optional<std::string> address = {}) {
     static_assert(std::is_base_of_v<Plugin, T>, "Register Plugin: Supply a Product Plugin Author Class");
     return register_owned(std::make_shared<T>(std::move(plugin)), std::move(address));
   }
