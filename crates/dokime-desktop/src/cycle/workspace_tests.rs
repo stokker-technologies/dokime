@@ -43,9 +43,8 @@ fn open(cx: &mut TestAppContext, root: &Path) -> (WindowHandle<Root>, Entity<She
         let connection = ConnectionSession::default();
         let desktop = DesktopSession::with_local_backend(connection.clone(), Backend::new(root.join("data")));
         let inbox = cx.new(|_| Inbox::load(root.join("notifications.json")));
-        let session = cx.new(|cx| Session::new(desktop, connection, inbox, cx));
-        let layout = Layout::load(&paths);
-        let view = cx.new(|cx| Shell::new(session, paths, layout, window, cx));
+        let session = cx.new(|cx| Session::new(desktop, connection.clone(), inbox, cx));
+        let view = cx.new(|cx| Shell::new(session, connection, paths, Layout::default(), window, cx));
         shell = Some(view.clone());
         Root::new(view, window, cx)
     });
@@ -201,7 +200,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
         }
         w.press("enter", cx);
     });
-    wait(handle, cx, |w, _| w.try_find(("Pause", 0usize)).is_some() && w.try_find("yes").is_some());
+    wait(handle, cx, |w, _| w.try_find("Pause").is_some() && w.try_find("yes").is_some());
     act(handle, cx, |w, cx| {
         assert_eq!(w.find(("cycle-row", folder + 1)).selected(), Some(true));
         w.press("left", cx);
@@ -225,18 +224,18 @@ fn workspace_flow(cx: &mut TestAppContext) {
     assert_eq!(plan().running_count, 1);
     let mut height = px(0.);
     act(handle, cx, |w, cx| {
-        height = w.find(("Pause", 0usize)).bounds().size.height;
-        assert_eq!(height, w.find(("Stop", 0usize)).bounds().size.height);
-        w.click(("Pause", 0usize), cx);
+        height = w.find("Pause").bounds().size.height;
+        assert_eq!(height, w.find("Stop").bounds().size.height);
+        w.click("Pause", cx);
     });
-    wait(handle, cx, |w, _| w.try_find(("Resume", 0usize)).is_some_and(|e| e.disabled() != Some(true)));
+    wait(handle, cx, |w, _| w.try_find("Resume").is_some_and(|e| e.disabled() != Some(true)));
     act(handle, cx, |w, cx| {
-        assert_eq!(height, w.find(("Resume", 0usize)).bounds().size.height);
-        w.click(("Resume", 0usize), cx);
+        assert_eq!(height, w.find("Resume").bounds().size.height);
+        w.click("Resume", cx);
     });
-    wait(handle, cx, |w, _| w.try_find(("Pause", 0usize)).is_some());
+    wait(handle, cx, |w, _| w.try_find("Pause").is_some());
     act(handle, cx, |w, cx| w.click("yes", cx));
-    wait(handle, cx, |w, _| w.try_find(("new", 0usize)).is_some());
+    wait(handle, cx, |w, _| w.try_find("new").is_some());
     assert_eq!(plan().result.unwrap().passed, 1);
     let scope = dokime_client_internal::DocumentScope {
         cycle_id: plan().cycle_id,
@@ -268,9 +267,9 @@ fn workspace_flow(cx: &mut TestAppContext) {
         assert!(report.bounds().top() > w.find("new-note").bounds().bottom());
     });
     act(handle, cx, |w, cx| w.click(("add", folder + 1), cx));
-    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #2").is_some() && w.try_find(("Stop", 0usize)).is_some());
-    act(handle, cx, |w, cx| w.click(("Stop", 0usize), cx));
-    wait(handle, cx, |w, _| w.try_find(("new", 0usize)).is_some());
+    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #2").is_some() && w.try_find("Stop").is_some());
+    act(handle, cx, |w, cx| w.click("Stop", cx));
+    wait(handle, cx, |w, _| w.try_find("new").is_some());
     let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();
     assert_eq!(stopped.rows.iter().map(|n| n.status()).collect::<Vec<_>>(), ["Passed", "Stopped"]);
     let desktop = session.read_with(cx, |s, _| s.desktop.clone());

@@ -201,7 +201,7 @@ impl Document {
                     .documents
                     .watch_with(
                         scope,
-                        "default",
+                        "",
                         api::DocumentsWatchOptions {
                             context: context(&host)?,
                             ..Default::default()

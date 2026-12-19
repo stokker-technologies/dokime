@@ -50,6 +50,9 @@ pub fn rows<'a>(cases: &'a [CaseSummary], executions: &'a [ExecutionSummary]) ->
     }
     rows
 }
+pub fn cases(count: u64) -> String {
+    format!("{count} Case{}", if count == 1 { "" } else { "s" })
+}
 pub fn cycle_label(c: &CycleSummary, waiting: bool) -> &'static str {
     if c.sealed {
         "Sealed"

@@ -81,7 +81,7 @@ impl Cycle {
                     .result
                     .as_ref()
                     .map(|r| format!("{} Passed · {} Failed · {} Blocked", r.passed, r.failed, r.blocked))
-                    .unwrap_or_else(|| format!("{} Cases", plan.cycle.case_count));
+                    .unwrap_or_else(|| model::cases(plan.cycle.case_count));
                 if previous.as_ref() != Some(&(title.clone(), summary.clone())) {
                     previous = Some((title.clone(), summary.clone()));
                     this.session.update(cx, |_, cx| {
@@ -275,13 +275,13 @@ impl Cycle {
         });
         cx.notify()
     }
-    fn controls(&self, plan: &Plan, node: Option<&Node>, primary: bool, cx: &Context<Self>) -> Div {
+    fn controls(&self, plan: &Plan, node: Option<&Node>, cx: &Context<Self>) -> Div {
         let mut row = h_flex().gap_2().flex_wrap();
         let stale = self.session.read(cx).stale;
         let Some(n) = node else {
             if !plan.cycle.sealed {
                 row = row.child(
-                    Button::new(("seal", primary as usize))
+                    Button::new("seal")
                         .icon(IconName::Lock)
                         .label("Seal Cycle")
                         .w(rems(12.))
@@ -294,7 +294,7 @@ impl Cycle {
         if n.can_create(&plan.cycle) {
             let case = n.case.case_id.clone();
             return row.child(
-                Button::new(("new", primary as usize))
+                Button::new("new")
                     .w(rems(12.))
                     .icon(IconName::Plus)
                     .label("New Execution")
@@ -319,7 +319,7 @@ impl Cycle {
             }
             let id = n.key().to_owned();
             row = row.child(
-                Button::new((verb, primary as usize))
+                Button::new(verb)
                     .w(rems(12.))
                     .icon(icon)
                     .label(label)
@@ -331,9 +331,6 @@ impl Cycle {
                         this.command(name.clone(), move |h| data::control(h, name, verb), cx)
                     })),
             );
-            if primary {
-                break;
-            }
         }
         row
     }
@@ -485,10 +482,10 @@ impl Render for Cycle {
                 div()
                     .text_sm()
                     .text_color(cx.theme().muted_foreground)
-                    .child(node.map_or_else(|| format!("{status} · {} Cases", plan.cycle.case_count), |n| n.status().to_owned())),
+                    .child(node.map_or_else(|| format!("{status} · {}", model::cases(plan.cycle.case_count)), |n| n.status().to_owned())),
             )
         };
-        let mut actions = self.controls(plan, node, true, cx);
+        let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
             ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
             ("Download Report", "Report.html", IconName::Download, false),
@@ -559,10 +556,7 @@ impl Render for Cycle {
             control = control.child(reason.to_owned())
         }
         content = content.child(
-            v_flex()
-                .gap_3()
-                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Control"))
-                .child(components::card(control.child(self.controls(plan, node, false, cx)), cx)),
+            v_flex().gap_3().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Status")).child(components::card(control, cx)),
         );
         if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
             content = content.child(self.questions(plan, cx))

@@ -311,7 +311,7 @@ impl Catalog {
                             let done = sealed_cases(&c);
                             Row {
                                 title: c.metadata.as_ref().map_or_else(|| "Untitled".into(), |m| m.label.clone()),
-                                subtitle: format!("{} Cases", c.case_count),
+                                subtitle: cycle::cases(c.case_count),
                                 status: if c.status() == api::CycleStatus::Paused { "Paused" } else { cycle::cycle_label(&c, false) }
                                     .into(),
                                 progress: format!("{done} / {}", c.case_count),
