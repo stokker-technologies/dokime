@@ -95,7 +95,7 @@ impl LivePlot {
                     for c in &delta.series {
                         let n = c.y.len();
                         if (if aligned { delta.time.len() } else { c.x.len() }) != n
-                            || [c.instants.len(), c.color.len(), c.z.len(), c.totals.len()].iter().any(|&len| len != 0 && len != n)
+                            || [c.instants.len(), c.color.len(), c.totals.len()].iter().any(|&len| len != 0 && len != n)
                         {
                             return Err("Mismatched delta columns");
                         }
@@ -180,7 +180,6 @@ fn append(base: &mut PlotFrame, mut delta: PlotFrame) {
         a.x.append(&mut b.x);
         a.y.append(&mut b.y);
         a.color.append(&mut b.color);
-        a.z.append(&mut b.z);
         a.instants.append(&mut b.instants);
         a.totals.append(&mut b.totals)
     }
@@ -209,9 +208,6 @@ fn extend_range(out: &mut PlotFrame, f: &PlotFrame, from: f64, to: f64, aligned:
         }
         if let Some(s) = b.y.get(range.clone()) {
             a.y.extend_from_slice(s)
-        }
-        if let Some(s) = b.z.get(range.clone()) {
-            a.z.extend_from_slice(s)
         }
         if let Some(s) = b.instants.get(range.clone()) {
             a.instants.extend_from_slice(s)

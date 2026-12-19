@@ -321,6 +321,8 @@ pub fn project(
         if units.all(|v| v == u) { u.to_owned() } else { String::new() }
     };
     let axes = p::Axes {
+        x_label: x_label.clone(),
+        y_label: y_label.clone(),
         lines,
         bands,
         markers,
@@ -385,20 +387,11 @@ pub fn project(
             },
             axes,
             style,
-            x_label,
-            y_label,
             title,
             right_label: String::new(),
         }
         .into(),
-        FrequencySeries => p::FrequencySeries {
-            axes,
-            title,
-            y_label,
-            style,
-            y: traces()?,
-        }
-        .into(),
+        FrequencySeries => p::FrequencySeries { axes, title, style, y: traces()? }.into(),
         Xy if plot.interval() == XyInterval::Sigma || matches!(analysis, Some(Analysis::SigmaInterval(_))) => {
             let Some(Analysis::SigmaInterval(a)) = analysis else { return Err("Missing interval analysis".into()) };
             let y = a
@@ -418,7 +411,7 @@ pub fn project(
                     }),
                 })
                 .collect();
-            p::XyInterval { title, axes, x_label, y_label, y }.into()
+            p::XyInterval { title, axes, y }.into()
         }
         Xy | Trajectory => {
             let style = match (plot.kind(), style) {
@@ -432,9 +425,9 @@ pub fn project(
             p::Xy {
                 title,
                 axes,
-                x_label,
-                y_label,
                 style,
+                times: frame()?.time.clone().into(),
+                append_id: None,
                 y: traces()?,
                 shown_until: None,
             }
@@ -655,7 +648,7 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest, String>
         facet_expression: plot.facet.clone(),
         ..Default::default()
     };
-    request.validate_heat_strip()?;
+    request.validate_plot_options()?;
     Ok(request)
 }
 
