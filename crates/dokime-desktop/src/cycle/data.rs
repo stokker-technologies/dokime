@@ -23,7 +23,6 @@ pub(crate) struct Node {
     pub case: api::CaseSummary,
     pub execution: Option<api::ExecutionDetail>,
     pub newest: bool,
-    pub ordinal: usize,
     pub title: String,
 }
 impl Node {
@@ -41,6 +40,37 @@ impl Node {
     }
     pub fn status(&self) -> &'static str {
         self.execution.as_ref().map_or_else(|| model::case_label(self.case.status()), model::execution_label)
+    }
+}
+
+pub(crate) async fn executions(
+    host: &host::Session, parent: &str, text: String, template_ids: Vec<String>,
+) -> Result<Vec<api::ExecutionDetail>, Status> {
+    let selection = api::ExecutionSelection {
+        template_ids,
+        archive: Some(api::ArchiveScope::All as i32),
+        ..Default::default()
+    };
+    let filter = api::ExecutionFilter { text, ..Default::default() };
+    let mut options = api::ExecutionsListOptions {
+        context: options(host)?,
+        at: None,
+        page: Some(api::PageRequest { page_size: 256, ..Default::default() }),
+    };
+    let mut details = vec![];
+    loop {
+        let result =
+            host.client().executions.list_with(parent, selection.clone(), filter.clone(), Default::default(), options.clone()).await?;
+        details.extend(result.executions);
+        if result.next_page_token.is_empty() {
+            return Ok(details);
+        }
+        options.at = result.resolved_at;
+        let token = &mut options.page.as_mut().unwrap().page_token;
+        if *token == result.next_page_token {
+            return Err(Status::data_loss("Execution page repeated"));
+        }
+        *token = result.next_page_token;
     }
 }
 
@@ -62,41 +92,7 @@ pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
                 ..Default::default()
             }
         ),
-        async {
-            let mut at = None;
-            let mut token = String::new();
-            let mut details = Vec::new();
-            loop {
-                let page = client
-                    .executions
-                    .list_with(
-                        &id,
-                        Default::default(),
-                        Default::default(),
-                        Default::default(),
-                        api::ExecutionsListOptions {
-                            context: context.clone(),
-                            at,
-                            page: Some(api::PageRequest {
-                                page_size: 256,
-                                page_token: token.clone(),
-                                ..Default::default()
-                            }),
-                        },
-                    )
-                    .await?;
-                details.extend(page.executions);
-                if page.next_page_token.is_empty() {
-                    break;
-                }
-                if page.next_page_token == token {
-                    return Err(Status::data_loss("Repeated execution page"));
-                }
-                token = page.next_page_token;
-                at = page.resolved_at;
-            }
-            Ok(details)
-        }
+        executions(&host, &id, String::new(), vec![])
     )?;
     // Equal ordinals keep admission order, including when the host omits them.
     let summaries: Vec<_> = executions.iter().filter_map(|e| e.summary.clone()).collect();
@@ -118,7 +114,6 @@ pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
                 case: row.case.clone(),
                 execution,
                 newest: row.newest,
-                ordinal: row.ordinal,
                 title,
             }
         })

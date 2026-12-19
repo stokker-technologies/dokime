@@ -18,6 +18,7 @@ pub(crate) mod prompts;
 use crate::{
     client, components,
     connection::host,
+    history::evidence as tables,
     route::Route,
     state::{Change, Projection, Session},
 };
@@ -60,6 +61,7 @@ pub struct Cycle {
     history: Entity<Projection<Vec<api::PromptView>>>,
     forms: HashMap<String, Entity<prompts::Form>>,
     evidence: Option<Entity<Evidence>>,
+    table: Option<Entity<component::table::TableState<tables::Evidence>>>,
     progress: Option<Entity<progress::Progress>>,
     pub(crate) labels: HashMap<String, String>,
     busy: HashSet<String>,
@@ -124,6 +126,7 @@ impl Cycle {
                 this.busy.clear();
                 this.error = None;
                 this.evidence = None;
+                this.table = None;
                 this.progress = None;
                 this.labels.clear();
                 this.forms.clear();
@@ -144,6 +147,7 @@ impl Cycle {
             history,
             forms: HashMap::new(),
             evidence: None,
+            table: None,
             progress: None,
             labels: HashMap::new(),
             busy: HashSet::new(),
@@ -227,10 +231,12 @@ impl Cycle {
                     .detach();
                     view
                 });
+                self.table = None;
                 self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, id, w, cx)));
             }
         } else {
             self.evidence = None;
+            self.table = None;
             self.progress = None;
         }
         cx.notify()
@@ -488,7 +494,7 @@ impl Render for Cycle {
         let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
             ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
-            ("Download Report", "Report.html", IconName::Download, false),
+            (if id.is_some() { "Save Report" } else { "Download Report" }, "Report.html", IconName::Download, false),
         ] {
             let id = id.clone();
             actions = actions.child(
@@ -498,6 +504,40 @@ impl Render for Cycle {
                     .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
                     .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
             );
+        }
+        if sealed
+            && let Some(detail) = node.and_then(|n| n.execution.as_ref())
+            && let Some(position) = detail.resolved_at.clone()
+        {
+            let streams = detail.schemas.iter().flat_map(|s| &s.streams).map(|s| {
+                (
+                    s.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str()),
+                    IconName::ChartLine,
+                    Some(tables::Kind::Samples(Box::new(s.clone()))),
+                )
+            });
+            for (index, (label, icon, kind)) in [
+                ("Document", IconName::FileText, None),
+                ("Records", IconName::List, Some(tables::Kind::Records(Default::default()))),
+                ("Files", IconName::Folder, Some(tables::Kind::Files)),
+            ]
+            .into_iter()
+            .chain(streams)
+            .enumerate()
+            {
+                let position = position.clone();
+                let id = id.clone().unwrap();
+                actions = actions.child(Button::new(("evidence", index)).icon(icon).label(label.to_owned()).on_click(cx.listener(
+                    move |this, _, w, cx| {
+                        this.table = kind.clone().map(|kind| {
+                            let table = tables::open(&this.session, id.clone(), position.clone(), kind, w, cx);
+                            cx.observe(&table, |_, _, cx| cx.notify()).detach();
+                            table
+                        });
+                        cx.notify()
+                    },
+                )));
+            }
         }
         actions = actions
             .child(
@@ -567,7 +607,10 @@ impl Render for Cycle {
         }) {
             content = content.child(self.answers(cx))
         }
-        if let Some(e) = &self.evidence {
+        if let Some(table) = &self.table {
+            content =
+                content.children(table.read(cx).delegate().message.clone()).child(div().h(rems(28.)).child(components::table_panel(table)));
+        } else if let Some(e) = &self.evidence {
             content = content.child(e.clone())
         } else if plan.rows.is_empty() {
             content = content.child(
@@ -600,7 +643,6 @@ mod tests {
             case: Default::default(),
             execution: None,
             newest: true,
-            ordinal: 1,
             title: String::new(),
         };
         assert!(node.can_create(&cycle));
