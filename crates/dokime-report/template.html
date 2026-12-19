@@ -23,6 +23,7 @@ async function unpack(text) {
   const [module_or_path, capture] = await Promise.all([unpack("@WASM@"), unpack(data.textContent)]);
   data.remove();
   await wasm_bindgen({module_or_path});
+  await wasm_bindgen.load_fonts();
   wasm_bindgen.open_report(capture);
 })().catch(error => document.getElementById("status").textContent = "Cannot Open Report · " + error);
 </script>
