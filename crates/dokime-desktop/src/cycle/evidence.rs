@@ -7,21 +7,26 @@
 // ***
 
 use super::*;
+use crate::document::{Document, Source};
 use data::Lines;
 
 pub(super) struct Evidence {
     pub key: String,
+    document: Option<Entity<Document>>,
     notes: Entity<notes::Notes>,
     parameters: Entity<Projection<Lines>>,
     steps: Option<Entity<Projection<Lines>>>,
 }
 
 impl Evidence {
-    pub fn new(session: &Entity<Session>, cycle: String, case: api::CaseSummary, id: Option<String>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        session: &Entity<Session>, cycle: String, case: api::CaseSummary, id: Option<String>, window: &mut Window, cx: &mut Context<Self>,
+    ) -> Self {
         let suite = case.suite_id;
         let template = case.template_id;
         let case = case.case_id;
         let key = id.clone().unwrap_or_else(|| case.clone());
+        let document = id.clone().map(|execution| cx.new(|cx| Document::new(session.clone(), Source { execution }, window, cx)));
         let notes = cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), case.clone(), id.clone(), cx));
         let steps = id.clone().map(|id| Projection::load(session, &[Change::Runtime], move |h| data::steps(h, id.clone()), cx));
         let definitions = std::sync::Arc::new(tokio::sync::OnceCell::new());
@@ -54,11 +59,7 @@ impl Evidence {
         for p in [Some(&parameters), steps.as_ref()].into_iter().flatten() {
             cx.observe(p, |_, _, cx| cx.notify()).detach();
         }
-        Self { key, notes, parameters, steps }
-    }
-
-    fn artifacts_report_records_and_traceability(&self) -> Option<AnyView> {
-        None
+        Self { key, document, notes, parameters, steps }
     }
 
     fn section(title: &'static str, description: &'static str, projection: &Entity<Projection<Lines>>, cx: &App) -> Div {
@@ -108,6 +109,6 @@ impl Render for Evidence {
             .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, cx))
             .children(self.steps.as_ref().map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, cx)))
             .child(self.notes.clone())
-            .children(self.artifacts_report_records_and_traceability())
+            .children(self.document.iter().map(|doc| v_flex().w_full().flex_none().child(doc.clone())))
     }
 }

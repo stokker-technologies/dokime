@@ -180,7 +180,7 @@ impl Cycle {
         self.perform(Action::New(case), "New Execution", None, w, cx)
     }
 
-    fn sync(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
+    fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(plan) = &self.plan.read(cx).value else {
             cx.notify();
             return;
@@ -226,7 +226,7 @@ impl Cycle {
                     .detach();
                     view
                 });
-                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, id, cx)));
+                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, id, w, cx)));
             }
         } else {
             self.evidence = None;
