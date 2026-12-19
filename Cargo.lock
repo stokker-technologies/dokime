@@ -2852,6 +2852,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dokime-presentation"
+version = "0.1.25"
+dependencies = [
+ "dokime-plots",
+ "dokime-protocol",
+ "num-bigint 0.4.8",
+ "prost-reflect",
+ "prost-types",
+ "serde_json",
+ "time",
+]
+
+[[package]]
 name = "dokime-protocol"
 version = "0.1.25"
 dependencies = [

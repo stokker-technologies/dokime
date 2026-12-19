@@ -1,0 +1,19 @@
+[package]
+name = "dokime-presentation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+dokime-plots.workspace = true
+dokime-protocol = { path = "../dokime-protocol", default-features = false }
+num-bigint = "0.4"
+prost-reflect.workspace = true
+prost-types.workspace = true
+serde_json.workspace = true
+time.workspace = true
+
+[lints]
+workspace = true
