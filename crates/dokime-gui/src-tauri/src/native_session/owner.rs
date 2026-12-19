@@ -381,20 +381,17 @@ impl DesktopSession {
                     let (process, _) = super::backend::start(&backend, move |phase| self.report_phase(revision, phase)).await?;
                     resources.local = Some(process);
                 }
-                let endpoint = resources
-                    .local
-                    .as_ref()
-                    .expect("local owner initialized")
-                    .session()
-                    .map_err(|error| DesktopSessionError::Startup {
+                let session =
+                    resources.local.as_ref().expect("local owner initialized").session().map_err(|error| DesktopSessionError::Startup {
                         message: error.to_string(),
                         diagnostics: None,
-                    })?
-                    .endpoint()
-                    .to_owned();
+                    })?;
                 (
                     ConnectRequest {
-                        target: ConnectionTarget::Local { endpoint },
+                        target: ConnectionTarget::Local {
+                            endpoint: session.endpoint().to_owned(),
+                            credential: session.local_credential().cloned(),
+                        },
                         expected_backend_id: None,
                     },
                     BackendOwnership::OwnedLocal,

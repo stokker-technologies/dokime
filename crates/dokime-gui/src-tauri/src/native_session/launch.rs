@@ -93,7 +93,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Option<Conne
     }
     match endpoint {
         Some(endpoint) => {
-            let target = ConnectionTarget::Local { endpoint };
+            let target = ConnectionTarget::Local { endpoint, credential: None };
             crate::connection::ConnectionSession::validate_target(target.clone())
                 .map_err(|_| "Invalid native backend endpoint".to_owned())?;
             Ok(Some(ConnectRequest { target, expected_backend_id: backend_id }))
@@ -143,7 +143,7 @@ mod tests {
             vec!["--endpoint=http://127.0.0.1:3210", "--expected-backend-id", "backend"],
         ] {
             let request = parse(arguments.into_iter().map(str::to_owned)).unwrap().unwrap();
-            assert!(matches!(request.target, ConnectionTarget::Local { endpoint } if endpoint == "http://127.0.0.1:3210"));
+            assert!(matches!(request.target, ConnectionTarget::Local { endpoint, .. } if endpoint == "http://127.0.0.1:3210"));
             assert_eq!(request.expected_backend_id.as_deref(), Some("backend"));
         }
     }

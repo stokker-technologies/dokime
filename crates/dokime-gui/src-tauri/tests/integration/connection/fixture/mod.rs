@@ -199,7 +199,10 @@ impl Listener {
 
     pub fn local(&self) -> ConnectRequest {
         ConnectRequest {
-            target: ConnectionTarget::Local { endpoint: self.endpoint.clone() },
+            target: ConnectionTarget::Local {
+                endpoint: self.endpoint.clone(),
+                credential: None,
+            },
             expected_backend_id: None,
         }
     }

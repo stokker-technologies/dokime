@@ -49,7 +49,7 @@ fn attached_backend_survives() {
         let attachment = DesktopSession::attached(ConnectionSession::default());
         let mut status_updates = attachment.subscribe_status();
         assert!(matches!(attachment.select(BackendSelection::OwnedLocal).await, Err(DesktopSessionError::LocalBackendUnavailable)));
-        let attached = attachment.select(attach(endpoint.clone())).await.unwrap();
+        let attached = attachment.select(attach(endpoint.clone(), backend.credential())).await.unwrap();
         assert_eq!(attached.ownership, BackendOwnership::Attached);
         status_updates.changed().await.unwrap();
         let announced = status_updates.borrow_and_update().clone();
@@ -61,7 +61,7 @@ fn attached_backend_survives() {
         assert_eq!(stopped.ownership, BackendOwnership::None);
         assert!(stopped.status_revision > announced.status_revision);
         let probe = ConnectionSession::default();
-        if let BackendSelection::Attach { request } = attach(endpoint) {
+        if let BackendSelection::Attach { request } = attach(endpoint, backend.credential()) {
             probe.connect(request).await.unwrap();
         }
         probe.disconnect().unwrap();
@@ -76,7 +76,7 @@ fn disconnect_cancels_discovery() {
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let owner = DesktopSession::attached(ConnectionSession::default());
         let connecting = owner.clone();
-        let task = tokio::spawn(async move { connecting.select(attach(endpoint)).await });
+        let task = tokio::spawn(async move { connecting.select(attach(endpoint, None)).await });
         // TCP acceptance proves an actual connection attempt is pending; no timing sleeps.
         let (_socket, _) = listener.accept().await.unwrap();
         owner.disconnect().await.unwrap();
@@ -92,7 +92,7 @@ fn invalid_local_attachment() {
         let backend = Published::start(root.path()).await;
         let desktop = DesktopSession::with_local_configuration(ConnectionSession::default(), Err("Settings could not be read".into()));
         assert!(matches!(desktop.select(BackendSelection::OwnedLocal).await, Err(DesktopSessionError::Startup { .. })));
-        assert_eq!(desktop.select(attach(backend.endpoint())).await.unwrap().ownership, BackendOwnership::Attached);
+        assert_eq!(desktop.select(attach(backend.endpoint(), backend.credential())).await.unwrap().ownership, BackendOwnership::Attached);
         desktop.shutdown().await.unwrap();
         backend.shutdown().await;
     })

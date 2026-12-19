@@ -51,6 +51,7 @@ tracing-subscriber = { workspace = true }
 
 # Utilities
 base64 = { workspace = true }
+getrandom = { workspace = true }
 keyring = { workspace = true }
 sha2 = { workspace = true }
 sysinfo = { workspace = true }

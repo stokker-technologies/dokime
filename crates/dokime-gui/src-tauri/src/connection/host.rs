@@ -40,6 +40,7 @@ use tokio::sync::{Mutex, mpsc::Receiver};
 use tokio::task::JoinSet;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
+use tonic::metadata::{Ascii, MetadataValue};
 use tonic::{Code, Request, Status, transport::Endpoint};
 
 // Local Imports
@@ -57,6 +58,7 @@ use dokime_sdk::FileReference;
 use harmos_protocol::host::PluginEntry;
 use harmos_protocol::host::{PluginManaged, PluginPlacement, PluginValue};
 
+use dokime_runtime::services::LocalCredential;
 use dokime_runtime::{HostSettings, services};
 
 #[cfg(feature = "testing")]
@@ -93,6 +95,8 @@ pub struct ConnectionSettings {
 pub struct Session {
     client: Box<Client>,
     pairing: Option<Arc<Pairing>>,
+    local_credential: Option<LocalCredential>,
+    authorization: Option<MetadataValue<Ascii>>,
     endpoint: String,
     identity: StatusGetResponse,
     product_epoch: String,
@@ -112,6 +116,12 @@ pub struct Connection {
 }
 
 /* === Enums === */
+
+/// How a Session Proves Itself: the Desktop's Own Bearer (or None for an Open Local Host), or a Pairing.
+enum Access {
+    Local(Option<LocalCredential>),
+    Paired(Arc<Pairing>),
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -166,15 +176,15 @@ impl Session {
 
     pub(crate) async fn connect_target(target: &ConnectionTarget, settings: &ConnectionSettings) -> Result<Self, Error> {
         match target {
-            super::ConnectionTarget::Local { endpoint } => {
+            super::ConnectionTarget::Local { endpoint, credential } => {
                 validate_local(endpoint)?;
-                Self::connect(endpoint, None, settings).await
+                Self::connect(endpoint, Access::Local(credential.clone()), settings).await
             }
             super::ConnectionTarget::Remote { pairing_file } => {
                 let pairing = Arc::new(pairing::read(Path::new(pairing_file))?);
                 let mut failure = None;
                 for endpoint in &pairing.endpoints {
-                    match Self::connect(endpoint, Some(pairing.clone()), settings).await {
+                    match Self::connect(endpoint, Access::Paired(pairing.clone()), settings).await {
                         Ok(session) => return Ok(session),
                         Err(error @ Error::Transport(_)) => failure = Some(error),
                         Err(error) => return Err(error),
@@ -214,8 +224,8 @@ impl Session {
 
     pub fn call_options(&self) -> Result<CallOptions, Error> {
         let mut options = CallOptions::default();
-        if let Some(pairing) = &self.pairing {
-            options.metadata.insert("authorization", pairing::authorization(pairing)?);
+        if let Some(authorization) = &self.authorization {
+            options.metadata.insert("authorization", authorization.clone());
         }
         Ok(options)
     }
@@ -252,6 +262,11 @@ impl Session {
         &self.endpoint
     }
 
+    /// The Bearer of the Desktop's Own Host, When This Session Belongs to It.
+    pub fn local_credential(&self) -> Option<&LocalCredential> {
+        self.local_credential.as_ref()
+    }
+
     pub fn identity(&self) -> &StatusGetResponse {
         &self.identity
     }
@@ -272,8 +287,8 @@ impl Session {
     pub fn request<T>(&self, message: T) -> Result<Request<T>, Error> {
         let mut request = Request::new(message);
         request.set_timeout(self.read_timeout);
-        if let Some(pairing) = &self.pairing {
-            request.metadata_mut().insert("authorization", pairing::authorization(pairing)?);
+        if let Some(authorization) = &self.authorization {
+            request.metadata_mut().insert("authorization", authorization.clone());
         }
         Ok(request)
     }
@@ -437,7 +452,18 @@ impl Session {
         Ok(tokio_stream::wrappers::ReceiverStream::new(receiver))
     }
 
-    async fn connect(endpoint: &str, pairing: Option<Arc<Pairing>>, settings: &ConnectionSettings) -> Result<Self, Error> {
+    async fn connect(endpoint: &str, access: Access, settings: &ConnectionSettings) -> Result<Self, Error> {
+        let (pairing, local_credential) = match access {
+            Access::Local(credential) => (None, credential),
+            Access::Paired(pairing) => (Some(pairing), None),
+        };
+        let authorization = match (&pairing, &local_credential) {
+            (Some(pairing), _) => Some(pairing::authorization(pairing)?),
+            (None, Some(credential)) => {
+                Some(credential.authorization().parse().map_err(|_| Error::Target("local credential is invalid".into()))?)
+            }
+            (None, None) => None,
+        };
         let mut transport = Endpoint::from_shared(endpoint.to_owned())?.connect_timeout(settings.connect_timeout);
         if let Some(pairing) = &pairing {
             transport = transport.tls_config(tonic::transport::ClientTlsConfig::new().ca_certificate(
@@ -449,6 +475,8 @@ impl Session {
         let mut session = Self {
             client: Box::new(client),
             pairing,
+            local_credential,
+            authorization,
             endpoint: endpoint.to_owned(),
             identity: Default::default(),
             product_epoch: String::new(),
@@ -513,10 +541,9 @@ impl Connection {
 
     pub async fn start(&mut self, root: &Path) -> Result<Session, Error> {
         self.close().await?;
-        let server =
-            Box::pin(services::serve(([127, 0, 0, 1], 0).into(), root, self.settings.host.clone(), self.settings.services.clone())).await?;
+        let server = Box::pin(services::serve_private(root, self.settings.host.clone(), self.settings.services.clone())).await?;
         let endpoint = format!("http://{}", server.endpoint());
-        let result = Session::connect(&endpoint, None, &self.settings).await;
+        let result = Session::connect(&endpoint, Access::Local(server.credential().cloned()), &self.settings).await;
         match result {
             Ok(session) => {
                 crate::app::logging::attach_host_status(server.status().layer());
@@ -533,10 +560,11 @@ impl Connection {
         }
     }
 
-    pub async fn attach_local(&mut self, endpoint: &str) -> Result<Session, Error> {
+    /// Attach to a Host on This Machine; a Desktop-Owned Host Admits Only Callers Holding Its `credential`.
+    pub async fn attach_local(&mut self, endpoint: &str, credential: Option<LocalCredential>) -> Result<Session, Error> {
         validate_local(endpoint)?;
         self.close().await?;
-        let session = Session::connect(endpoint, None, &self.settings).await?;
+        let session = Session::connect(endpoint, Access::Local(credential), &self.settings).await?;
         self.session = Some(session.clone());
         Ok(session)
     }
@@ -547,7 +575,7 @@ impl Connection {
         let pairing = Arc::new(pairing);
         let mut failure = None;
         for endpoint in &pairing.endpoints {
-            match Session::connect(endpoint, Some(pairing.clone()), &self.settings).await {
+            match Session::connect(endpoint, Access::Paired(pairing.clone()), &self.settings).await {
                 Ok(session) => {
                     self.session = Some(session.clone());
                     return Ok(session);

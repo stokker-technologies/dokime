@@ -23,6 +23,8 @@ use std::error::Error;
 use sha2::{Digest, Sha256};
 
 // Local Imports
+use dokime_client_internal::{FilesGetOptions, FilesUploadsAppendOptions, FilesUploadsCreateOptions, FilesUploadsPublishOptions};
+use dokime_client_internal::{PluginsDeleteOptions, PluginsGetOptions, PluginsListOptions};
 use dokime_gui::connection::host::{Connection, Session};
 use dokime_sdk::{FileMetadata, FileReference};
 use harmos_protocol::host::{PluginEntry, PluginState, plugin_placement};
@@ -90,12 +92,29 @@ async fn install(session: &Session, bytes: Vec<u8>) -> Result<(PluginEntry, File
         expected_sha256: Some(digest.clone()),
         ..Default::default()
     };
-    let created = uploads.create(metadata).await?;
+    let created = uploads
+        .create_with(
+            metadata,
+            FilesUploadsCreateOptions {
+                context: session.call_options()?,
+                ..Default::default()
+            },
+        )
+        .await?;
     let upload = created.upload.ok_or("Upload Bundle: Missing Upload")?;
     for (index, chunk) in bytes.chunks(created.chunk_bytes as usize).enumerate() {
-        uploads.append(upload.clone(), index as u64 * created.chunk_bytes, chunk.to_vec()).await?;
+        let options = FilesUploadsAppendOptions {
+            context: session.call_options()?,
+            ..Default::default()
+        };
+        uploads.append_with(upload.clone(), index as u64 * created.chunk_bytes, chunk.to_vec(), options).await?;
     }
-    let file = uploads.publish(upload, bytes.len() as u64, digest).await?.upload.ok_or("Publish Bundle: Missing Reference")?;
+    let options = FilesUploadsPublishOptions {
+        context: session.call_options()?,
+        ..Default::default()
+    };
+    let file =
+        uploads.publish_with(upload, bytes.len() as u64, digest, options).await?.upload.ok_or("Publish Bundle: Missing Reference")?;
     Ok((session.install_plugin(&plugin, file.clone()).await?, file))
 }
 
@@ -123,7 +142,11 @@ fn installing_a_bundle_upgrades_or_reclaims_its_plugin_entry() -> Result<(), Box
         assert!(!declarations.streams.is_empty(), "the fixture declares streams");
 
         // The Host Keeps the Bundle Only in Its Plugins Folder, Not as Uploaded Content Too
-        assert!(session.client().files.get(uploaded).await.is_err(), "the uploaded bundle is released");
+        let options = FilesGetOptions {
+            context: session.call_options()?,
+            ..Default::default()
+        };
+        assert!(session.client().files.get_with(uploaded, options).await.is_err(), "the uploaded bundle is released");
 
         // A Newer Bundle Replaces the Same Entry and Keeps Its Streams
         let (second, _) = install(&session, bundle(&executable, "2.0.0")?).await?;
@@ -131,19 +154,48 @@ fn installing_a_bundle_upgrades_or_reclaims_its_plugin_entry() -> Result<(), Box
         assert_eq!(second.state, PluginState::Ready as i32);
         assert_eq!(second.description.as_ref().unwrap().version, "2.0.0");
         assert_eq!(second.declarations_digest, first.declarations_digest);
-        assert_eq!(session.client().plugins.list().await?.entries.len(), 1);
+        let options = PluginsListOptions {
+            context: session.call_options()?,
+            ..Default::default()
+        };
+        assert_eq!(session.client().plugins.list_with(options).await?.entries.len(), 1);
 
         // A Bundle That Cannot Start Restores the Serving Version
         let broken = install(&session, bundle(b"#!/bin/sh\nexit 3\n", "3.0.0")?).await;
         assert!(broken.is_err());
-        let restored = session.client().plugins.get(first.name.clone()).await?.entry.unwrap();
+        let restored = session
+            .client()
+            .plugins
+            .get_with(
+                first.name.clone(),
+                PluginsGetOptions {
+                    context: session.call_options()?,
+                    ..Default::default()
+                },
+            )
+            .await?
+            .entry
+            .unwrap();
         assert_eq!(restored.description.as_ref().unwrap().version, "2.0.0");
         assert_eq!(digest(&restored), digest(&second));
         assert_eq!(restored.state, PluginState::Ready as i32);
-        assert_eq!(session.client().plugins.list().await?.entries.len(), 1);
+        assert_eq!(
+            session
+                .client()
+                .plugins
+                .list_with(PluginsListOptions {
+                    context: session.call_options()?,
+                    ..Default::default()
+                })
+                .await?
+                .entries
+                .len(),
+            1
+        );
 
         // A Removed Plugin Installed Again Reclaims the Streams It Owned
-        session.client().plugins.delete(restored.name.clone(), restored.revision.clone()).await?;
+        let options = PluginsDeleteOptions { context: session.call_options()? };
+        session.client().plugins.delete_with(restored.name.clone(), restored.revision.clone(), options).await?;
         let (reinstalled, _) = install(&session, bundle(&executable, "2.0.0")?).await?;
         assert_eq!(reinstalled.name, first.name);
         assert_eq!(reinstalled.state, PluginState::Ready as i32);
