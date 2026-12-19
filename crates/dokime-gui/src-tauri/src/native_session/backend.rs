@@ -29,6 +29,8 @@ use std::path::PathBuf;
 pub struct Backend {
     pub root: PathBuf,
     pub log: Option<PathBuf>,
+    #[cfg(any(test, feature = "testing"))]
+    credentials: dokime_runtime::CredentialNamespace,
 }
 
 /* === Enums === */
@@ -39,7 +41,13 @@ pub struct Backend {
 
 impl Backend {
     pub fn new(root: PathBuf) -> Self {
-        Self { root, log: None }
+        Self {
+            root,
+            log: None,
+            // Capture the story namespace before startup moves to a separate task.
+            #[cfg(any(test, feature = "testing"))]
+            credentials: crate::test_support::credentials(),
+        }
     }
 
     pub fn with_log(mut self, log: Option<PathBuf>) -> Self {
@@ -52,7 +60,14 @@ impl Backend {
 
 pub async fn start(backend: &Backend, mut on_phase: impl FnMut(&str) + Send) -> Result<(Connection, String), DesktopSessionError> {
     on_phase("starting");
-    let mut connection = Connection::new(host::desktop_settings()).map_err(|error| failure(backend, error))?;
+    let settings = host::desktop_settings();
+    #[cfg(any(test, feature = "testing"))]
+    let settings = {
+        let mut settings = settings;
+        settings.host.credentials = backend.credentials.clone();
+        settings
+    };
+    let mut connection = Connection::new(settings).map_err(|error| failure(backend, error))?;
     let session = connection.start(&backend.root).await.map_err(|error| failure(backend, error))?;
     tracing::info!(endpoint = session.endpoint(), root = %backend.root.display(), "Execution Host Ready");
     Ok((connection, session.endpoint().to_owned()))
