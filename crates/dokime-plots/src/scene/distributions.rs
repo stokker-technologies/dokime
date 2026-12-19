@@ -19,29 +19,46 @@ pub(super) fn histogram(p: &Histogram, f: Frame<'_>) -> Scene {
         left_label: "Count".into(),
         right_label: String::new(),
     };
-    let (x, y) = (x.map(|v| v.padded(0.)), y.map(|v| v.padded(0.04)));
+    let (x, y) = (x.map(|v| v.padded(0.)), y.map(|v| Range { min: 0., max: v.max.max(1.) * 1.04 }));
     f.viewport.fit(x, y);
     let (mut scene, m) = cartesian(&f, h, &p.axes, &p.x_label, &[], f.viewport.x, f.viewport.y);
     let mut readings = Vec::new();
-    for (i, b) in bins() {
-        let left = m.sx(project(b.lower, p.axes.log_x));
-        let right = m.sx(project(b.upper, p.axes.log_x));
-        let top = m.sy(project(b.count as f64, p.axes.log_y));
-        if !left.is_finite() || !top.is_finite() || right < m.area.x || left > m.area.right() {
-            continue;
-        }
-        let rect = Rect {
-            x: left,
-            y: top,
-            w: (right - left - 1.).max(1.),
-            h: if p.axes.log_y { m.area.bottom() } else { m.sy(0.) } - top,
-        };
-        scene.data.push(Primitive::Rect {
-            rect,
-            color: f.theme.trace(i).with_alpha(0.65),
-        });
-        if f.hover.is_some_and(|point| m.area.contains(point) && point[0] >= rect.x && point[0] < rect.right()) {
-            readings.push(format!("{} · {}–{} · {}", p.series[i].label, b.lower, b.upper, b.count));
+    for (i, t) in p.series.iter().enumerate().filter(|(i, _)| !hidden.contains(*i)) {
+        for (n, b) in t.bins.iter().enumerate() {
+            let mut left = m.sx(project(b.lower, p.axes.log_x));
+            let mut right = m.sx(project(b.upper, p.axes.log_x));
+            if b.lower == b.upper {
+                let half = (m.area.w * 0.15).min(48.);
+                left -= half;
+                right += half;
+            }
+            let top = m.sy(project(b.count as f64, p.axes.log_y));
+            if !left.is_finite() || !top.is_finite() || right < m.area.x || left > m.area.right() {
+                continue;
+            }
+            let rect = Rect {
+                x: left,
+                y: top,
+                w: (right - left - 1.).max(1.),
+                h: if p.axes.log_y { m.area.bottom() } else { m.sy(0.) } - top,
+            };
+            let hit = f.hover.is_some_and(|point| m.area.contains(point) && point[0] >= left && point[0] < right);
+            if rect.h > 0. {
+                scene.data.push(Primitive::Rect {
+                    rect,
+                    color: f.theme.trace(i).with_alpha(if hit { 1. } else { 0.8 }),
+                });
+            }
+            if hit {
+                let prefix = if p.series.len() > 1 { format!("{} · ", p.series[i].label) } else { String::new() };
+                let label = p
+                    .labels
+                    .get(i)
+                    .and_then(|labels| labels.get(n))
+                    .cloned()
+                    .unwrap_or_else(|| format!("{} – {}", ticks::number(b.lower), ticks::number(b.upper)));
+                readings.push(format!("{prefix}{label}: {}", b.count));
+            }
         }
     }
     if let Some(cursor) = f.hover
@@ -49,7 +66,7 @@ pub(super) fn histogram(p: &Histogram, f: Frame<'_>) -> Scene {
     {
         tooltip(&readings, cursor, m.area, f.theme, &mut scene.over);
     }
-    guides(&mut scene, m, &p.axes);
+    guides(&mut scene, m, &p.axes, f.hover, f.theme);
     scene
 }
 
@@ -109,9 +126,9 @@ pub(super) fn boxes(p: &BoxPlot, f: Frame<'_>) -> Scene {
             tooltip(
                 &[
                     b.label.clone(),
-                    format!("Median {}", b.median),
-                    format!("Quartiles {} – {}", b.q1, b.q3),
-                    format!("Whiskers {} – {}", b.lower, b.upper),
+                    format!("Median {}", ticks::number(b.median)),
+                    format!("Quartiles {} – {}", ticks::number(b.q1), ticks::number(b.q3)),
+                    format!("Whiskers {} – {}", ticks::number(b.lower), ticks::number(b.upper)),
                 ],
                 cursor,
                 m.area,
@@ -120,6 +137,6 @@ pub(super) fn boxes(p: &BoxPlot, f: Frame<'_>) -> Scene {
             );
         }
     }
-    guides(&mut scene, m, &p.axes);
+    guides(&mut scene, m, &p.axes, f.hover, f.theme);
     scene
 }

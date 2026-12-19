@@ -8,7 +8,7 @@
 
 //! Project plot descriptors and host columns without renderer dependencies.
 
-use crate::format::{numeric, seconds, title as human, value};
+use crate::format::{number, numeric, seconds, title as human, value};
 use dokime_plots as p;
 use dokime_protocol::{
     host::{
@@ -45,7 +45,7 @@ pub fn ordered_instants<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<&'
     }
     times.into_values().collect()
 }
-pub fn prompt_markers(prompts: &[PromptView], color: p::Color) -> Vec<p::Marker> {
+pub fn prompt_markers(prompts: &[PromptView], theme: &p::Theme) -> Vec<p::Marker> {
     let mut markers = vec![];
     for view in prompts {
         let Some(prompt) = &view.prompt else { continue };
@@ -55,13 +55,41 @@ pub fn prompt_markers(prompts: &[PromptView], color: p::Color) -> Vec<p::Marker>
                 markers.push(p::Marker {
                     x: seconds(&t),
                     label: format!("Prompt {kind}: {title}"),
-                    color,
+                    color: theme.reference(if kind == "Asked" { 2 } else { 3 }),
                 })
             }
         }
     }
     markers.sort_by(|a, b| a.x.total_cmp(&b.x));
     markers
+}
+
+pub fn note_markers<'a>(
+    notes: impl Iterator<Item = &'a dokime_protocol::host::evidence::OperatorNote>, theme: &p::Theme,
+) -> Vec<p::Marker> {
+    notes
+        .filter_map(|n| {
+            Some(p::Marker {
+                x: seconds(n.created_at.as_ref()?),
+                label: format!("Note: {}", n.message),
+                color: theme.reference(1),
+            })
+        })
+        .collect()
+}
+
+pub fn add_markers(plot: &mut p::Plot, markers: &[p::Marker]) {
+    let axes = match plot {
+        p::Plot::TimeSeries(p) => &mut p.axes,
+        p::Plot::Xy(p) => &mut p.axes,
+        p::Plot::XyInterval(p) => &mut p.axes,
+        p::Plot::Contour(p) => &mut p.axes,
+        _ => return,
+    };
+    if let Some(time) = axes.time_origin {
+        axes.markers.extend(markers.iter().map(|m| p::Marker { x: m.x - time.epoch_offset, ..m.clone() }));
+        axes.markers.sort_by(|a, b| a.x.total_cmp(&b.x));
+    }
 }
 
 fn reference(e: &DataExpression, lookup: &impl Fn(&str, &str) -> Option<f64>) -> Option<f64> {
@@ -85,7 +113,12 @@ fn reference(e: &DataExpression, lookup: &impl Fn(&str, &str) -> Option<f64>) ->
     n.is_finite().then_some(n)
 }
 fn color(s: &str, fallback: p::Color) -> p::Color {
-    s.trim().strip_prefix('#').filter(|s| s.len() == 6).and_then(|s| u32::from_str_radix(s, 16).ok()).map_or(fallback, p::Color::hex)
+    s.trim()
+        .strip_prefix('#')
+        .filter(|hex| !hex.eq_ignore_ascii_case("60706a"))
+        .filter(|s| s.len() == 6)
+        .and_then(|s| u32::from_str_radix(s, 16).ok())
+        .map_or(fallback, p::Color::hex)
 }
 fn scale(s: ColorScale) -> p::ColorScale {
     match s {
@@ -126,7 +159,7 @@ fn name(plot: &Plot, s: &PlotSeries) -> String {
 }
 fn category(v: &Value) -> String {
     match v.kind {
-        Some(value::Kind::Number(n)) if n.is_finite() => n.to_string(),
+        Some(value::Kind::Number(n)) if n.is_finite() => number(n, None, None),
         _ => value(v, None),
     }
 }
@@ -168,7 +201,7 @@ pub fn descriptor(definition: &dokime_protocol::host::DocumentPlotDefinition) ->
         kind: r.plot_type,
         x: r.x_expression.clone(),
         series_by: r.series_by_expression.clone(),
-        unit: r.unit.clone().unwrap_or_default(),
+        unit: r.histogram.as_ref().and_then(|h| h.unit.clone()).or_else(|| r.unit.clone()).unwrap_or_default(),
         marker_records: r.marker_record_types.clone(),
         arrangement: r.arrangement,
         pareto: r.pareto,
@@ -199,6 +232,9 @@ pub fn descriptor(definition: &dokime_protocol::host::DocumentPlotDefinition) ->
         ..Default::default()
     };
     if let Some(p) = &definition.presentation {
+        if let Some(unit) = p.histogram.as_ref().and_then(|h| h.unit.as_ref()) {
+            plot.unit.clone_from(unit);
+        }
         let expr = |v: &Option<dokime_protocol::host::PlotReferenceValue>| {
             let v = v.as_ref()?;
             v.constant
@@ -253,9 +289,24 @@ pub fn placeholder(data: &PlotPayload) -> Option<(&str, &str)> {
     Some((label, "No numeric samples are available in the selected window."))
 }
 
+fn bin_label(lower: f64, upper: f64, unit: &str, format: Option<&dokime_protocol::host::ValueFormat>) -> String {
+    let show = |n| number(n, format, Some(upper - lower));
+    let mut label = show(lower);
+    if lower != upper {
+        label.push_str(" – ");
+        label.push_str(&show(upper));
+    }
+    if !unit.is_empty() {
+        label.push(' ');
+        label.push_str(unit);
+    }
+    label
+}
+
 /// Resolve parameters with an empty stream name and telemetry with its stream and field.
 pub fn project(
-    plot: &Plot, envelope: &PlotEnvelope, append_id: Option<u64>, theme: &p::Theme, lookup: impl Fn(&str, &str) -> Option<f64>,
+    plot: &Plot, envelope: &PlotEnvelope, x_format: Option<&dokime_protocol::host::ValueFormat>, append_id: Option<u64>, theme: &p::Theme,
+    lookup: impl Fn(&str, &str) -> Option<f64>,
 ) -> Result<p::Plot, String> {
     let data = envelope.payload.as_ref().ok_or("Plot Unavailable")?;
     let analysis = data.analysis.as_ref().and_then(|a| a.result.as_ref()?.kind.as_ref());
@@ -263,8 +314,45 @@ pub fn project(
         return Err(e.message.clone());
     }
     let title = plot.metadata.as_ref().map_or_else(String::new, |m| m.label.clone());
-    let x_label = plot.x.as_ref().and_then(trace_key).map(human).unwrap_or_else(|| human(&data.x_key));
-    let y_label = if data.series.len() == 1 { name(plot, &data.series[0]) } else { String::new() };
+    let time_origin = matches!(plot.kind(), PlotKind::TimeSeries | PlotKind::Trajectory | PlotKind::Xy | PlotKind::Contour)
+        .then(|| {
+            let start = data
+                .run_started_at
+                .as_deref()
+                .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
+                .map(|t| t.unix_timestamp_nanos() as f64 / 1e9);
+            match data.x_key.as_str() {
+                "timestamp" => Some(p::TimeAxis {
+                    zero: start
+                        .or_else(|| data.bucket_window.map(|w| w.from))
+                        .or_else(|| {
+                            data.frame
+                                .as_ref()
+                                .and_then(|f| f.time.first().copied().or_else(|| f.series.first()?.x.first().map(coordinate)))
+                        })
+                        .unwrap_or_default(),
+                    epoch_offset: 0.,
+                }),
+                "elapsed_s" => Some(p::TimeAxis { zero: 0., epoch_offset: start? }),
+                _ => None,
+            }
+        })
+        .flatten();
+    let x_label = if time_origin.is_some() {
+        "Time".into()
+    } else {
+        plot.x.as_ref().and_then(trace_key).map(human).unwrap_or_else(|| human(&data.x_key))
+    };
+    let field = plot.traces.first().and_then(|t| t.y.as_ref());
+    let count_y = plot.reduction() == Reduction::Count
+        || matches!(field.and_then(|f|f.kind.as_ref()),Some(Kind::Aggregate(a)) if a.kind()==Aggregate::Count);
+    let y_label = if count_y {
+        "Count".into()
+    } else if plot.traces.len() <= 1 {
+        field.and_then(trace_key).map(human).filter(|label| label != &title && label != "Value").unwrap_or_default()
+    } else {
+        String::new()
+    };
     let resolve = |e: &Option<DataExpression>| reference(e.as_ref()?, &lookup);
     let lines = plot
         .reference_lines
@@ -274,7 +362,7 @@ pub fn project(
             Some(p::ReferenceLine {
                 value: resolve(&l.value)?,
                 label: l.label.clone(),
-                color: color(&l.color, theme.trace(i % 4)),
+                color: color(&l.color, theme.reference(i)),
             })
         })
         .collect();
@@ -292,20 +380,26 @@ pub fn project(
                 min,
                 max,
                 label: b.label.clone(),
-                color: color(&b.color, theme.trace(i % 4)),
+                color: color(&b.color, theme.reference(i)),
             })
         })
         .collect();
+    let mut kinds = HashMap::new();
     let markers = data
         .markers
         .iter()
-        .enumerate()
-        .filter_map(|(i, m)| {
+        .filter_map(|m| {
+            let next = kinds.len();
+            let i = plot
+                .marker_records
+                .iter()
+                .position(|k| k == &m.record_type)
+                .unwrap_or_else(|| *kinds.entry(&m.record_type).or_insert(next));
             let x = coordinate(m.x.as_ref()?);
             x.is_finite().then(|| p::Marker {
                 x,
                 label: m.label.clone(),
-                color: color(&m.color, theme.trace(i % 4)),
+                color: color(&m.color, theme.reference(i)),
             })
         })
         .collect();
@@ -320,7 +414,9 @@ pub fn project(
         let u = units.next().unwrap_or_default();
         if units.all(|v| v == u) { u.to_owned() } else { String::new() }
     };
-    let axes = p::Axes {
+    let mut axes = p::Axes {
+        time_origin,
+        count_y,
         x_label: x_label.clone(),
         y_label: y_label.clone(),
         lines,
@@ -328,7 +424,13 @@ pub fn project(
         markers,
         log_x: plot.x_scale() == AxisScale::Log,
         log_y: plot.y_scale() == AxisScale::Log,
-        x_unit: if plot.kind() == PlotKind::FrequencySeries { "Hz".into() } else { String::new() },
+        x_unit: if time_origin.is_some() {
+            "s".into()
+        } else if plot.kind() == PlotKind::FrequencySeries {
+            "Hz".into()
+        } else {
+            String::new()
+        },
         y_unit: if plot.unit.is_empty() { common(false) } else { plot.unit.clone() },
         right_unit: common(true),
     };
@@ -368,7 +470,7 @@ pub fn project(
                     y: numbers(&c.y),
                     band: None,
                     color_by,
-                    color: Some(theme.trace(i)),
+                    color: None,
                     axis: if right(i) { p::TraceAxis::Right } else { p::TraceAxis::Left },
                 })
             })
@@ -397,10 +499,9 @@ pub fn project(
             let y = a
                 .series
                 .iter()
-                .enumerate()
-                .map(|(i, s)| p::Trace {
+                .map(|s| p::Trace {
                     label: label(&s.key),
-                    color: Some(theme.trace(i)),
+                    color: None,
                     color_by: None,
                     axis: p::TraceAxis::Left,
                     x: s.bins.iter().map(|b| b.x).collect(),
@@ -456,28 +557,49 @@ pub fn project(
         }
         Histogram => {
             let Some(Analysis::Histogram(a)) = analysis else { return Err("Missing histogram".into()) };
-            p::Histogram {
-                title,
-                axes,
-                x_label: y_label,
-                series: a
-                    .series
-                    .iter()
-                    .map(|s| p::HistogramSeries {
-                        label: label(&s.key),
-                        bins: s
-                            .bins
+            axes.x_unit = std::mem::take(&mut axes.y_unit);
+            let x_label = plot
+                .x
+                .as_ref()
+                .and_then(trace_key)
+                .filter(|k| *k != "timestamp")
+                .map(human)
+                .or_else(|| field.and_then(trace_key).map(human))
+                .unwrap_or_else(|| human(&data.x_key));
+            axes.x_label = x_label.clone();
+            axes.y_label = "Count".into();
+            let series: Vec<_> = a
+                .series
+                .iter()
+                .map(|s| {
+                    let bins = if let Some(stats) = &s.statistics
+                        && let Some(v) = stats.min.as_ref().and_then(numeric)
+                        && Some(v) == stats.max.as_ref().and_then(numeric)
+                    {
+                        vec![p::Bin { lower: v, upper: v, count: s.count }]
+                    } else {
+                        s.bins
                             .iter()
                             .map(|b| p::Bin {
                                 lower: b.lower,
                                 upper: b.upper,
                                 count: b.count,
                             })
-                            .collect(),
-                    })
-                    .collect(),
-            }
-            .into()
+                            .collect()
+                    };
+                    p::HistogramSeries { label: label(&s.key), bins }
+                })
+                .collect();
+            let labels = series
+                .iter()
+                .zip(&a.series)
+                .map(|(t, s)| {
+                    let format =
+                        x_format.or(data.x_format.as_ref()).or_else(|| data.series.iter().find(|v| v.key == s.key)?.format.as_ref());
+                    t.bins.iter().map(|b| bin_label(b.lower, b.upper, &axes.x_unit, format)).collect()
+                })
+                .collect();
+            p::Histogram { title, axes, x_label, series, labels }.into()
         }
         BoxPlot => {
             let Some(Analysis::BoxPlot(a)) = analysis else { return Err("Missing box summary".into()) };
@@ -698,6 +820,12 @@ pub fn m4_indices(x: &[f64], y: &[f64], buckets: usize) -> Vec<usize> {
 mod tests {
     use super::*;
     #[test]
+    fn histogram_labels_follow_bin_precision() {
+        assert_eq!(bin_label(48.62172054839438, 48.64410842394867, "m", None), "48.62 – 48.64 m");
+        assert_eq!(bin_label(42., 42., "m", None), "42 m");
+    }
+
+    #[test]
     fn buckets_and_instants() {
         let x = [0., 1., 2., 3., 4., 5.];
         assert_eq!(m4_indices(&x, &[3., 9., f64::NAN, 1., 4., 5.], 1), [0, 1, 3, 5]);
@@ -748,7 +876,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let p::Plot::TimeSeries(t) = project(&plot, &env, None, &p::Theme::light(), |_, _| None).unwrap() else { panic!() };
+        let p::Plot::TimeSeries(t) = project(&plot, &env, None, None, &p::Theme::light(), |_, _| None).unwrap() else { panic!() };
         assert_eq!(t.axes.right_unit, "W");
         assert_eq!(t.y[0].axis, p::TraceAxis::Right);
         assert!(t.y[0].y[1].is_nan());
@@ -788,7 +916,7 @@ mod tests {
                 style: style as i32,
                 ..Default::default()
             };
-            let model = project(&descriptor, &envelope, None, &theme, |_, _| None).unwrap();
+            let model = project(&descriptor, &envelope, None, None, &theme, |_, _| None).unwrap();
             let scene = p::scene::build(p::scene::Frame {
                 plot: &model,
                 theme: &theme,

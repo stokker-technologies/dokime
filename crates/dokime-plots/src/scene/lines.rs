@@ -72,9 +72,9 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     viewport.track_y(seen);
 
     // Hovered values fill the legend, so the cursor's x is needed before the header.
-    let left_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, kind(axes.log_y));
+    let left_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, vertical_kind(axes));
     let right_ticks =
-        if has_right { ticks::ticks(viewport.right, (estimate.h / 40.0).max(2.0) as usize, kind(axes.log_y)) } else { Vec::new() };
+        if has_right { ticks::ticks(viewport.right, (estimate.h / 40.0).max(2.0) as usize, vertical_kind(axes)) } else { Vec::new() };
     let left = gutter(&left_ticks) + 6.0;
     let right = if has_right { gutter(&right_ticks) + 6.0 } else { 0.0 };
     let provisional = area(size, estimate.y, left, right, bottom);
@@ -98,26 +98,27 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         .map(|(index, (trace, point))| Entry {
             label: trace.label.clone(),
             color: trace_color(trace, index, theme),
-            value: point.map(|(_, y)| ticks::readout(y, span, kind(axes.log_y))),
+            value: point.map(|(_, y)| ticks::readout(y, span, vertical_kind(axes))),
         })
         .collect();
-    let top = header_height(
+    let (top, footer) = layout(
         &Header {
             title: plot.title.clone(),
             entries,
             left_label: unit(&plot.axes.y_label, &plot.axes.y_unit),
             right_label: unit(&plot.right_label, &axes.right_unit),
         },
-        size[0],
+        size,
+        left,
         theme,
         &mut scene,
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
-    let area = area(size, top, left, right, bottom);
+    let area = area(size, top, left, right, bottom + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
     let right_mapping = Mapping { y: viewport.right, ..mapping };
-    let x_ticks = ticks::ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, plot.x_kind);
+    let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, plot.x_kind, plot.axes.time_origin);
 
     let under = vec![grid_lines(&mapping, &x_ticks, &left_ticks, theme)];
     let mut data = Vec::new();
@@ -135,7 +136,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
 
     tick_labels(&left_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
     tick_labels(&right_ticks, |value| [area.right() + 6.0, right_mapping.sy(value)], Align::Start, Align::Center, theme, &mut over);
-    tick_labels(&x_ticks, |value| [mapping.sx(value), area.bottom() + 4.0], Align::Center, Align::Start, theme, &mut over);
+    x_labels(&x_ticks, &mapping, theme, &mut over);
     if let Some(x) = hover_x {
         let pixel = mapping.sx(x);
         over.push(Primitive::Line {
@@ -155,7 +156,12 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
                 color: trace_color(trace, index, theme),
             });
         }
-        let label = ticks::readout(x, viewport.x.span(), plot.x_kind);
+        let label = ticks::cursor(x, viewport.x.span(), plot.x_kind, plot.axes.time_origin);
+        let label = if let [Some((_, y))] = hovered.as_slice() {
+            format!("{label} · {}", ticks::readout(*y, span, vertical_kind(axes)))
+        } else {
+            label
+        };
         let width = text_width(&label, FONT) + 10.0;
         let rect = Rect {
             x: (pixel - width / 2.0).min(size[0] - width).max(0.),
@@ -179,7 +185,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     scene.under = under;
     scene.data = data;
     scene.over = over;
-    guides(&mut scene, mapping, &plot.axes);
+    guides(&mut scene, mapping, &plot.axes, hover, theme);
     scene
 }
 
@@ -218,14 +224,23 @@ fn series(reduced: &Reduced, mapping: &Mapping, color: Color, style: LineStyle) 
             let runs = columns.split(|column| column[1].is_nan());
             runs.filter(|run| !run.is_empty())
                 .map(|run| {
-                    let spans: Vec<(f32, f32, f32)> = run
-                        .iter()
-                        .map(|[x, low, high]| {
-                            let (x, top, bottom) = (mapping.sx(*x), mapping.sy(*high), mapping.sy(*low));
-                            let grow = ((LINE_WIDTH - (bottom - top)) / 2.0).max(0.0);
-                            (x, top - grow, bottom + grow)
-                        })
-                        .collect();
+                    let mut spans: Vec<(f32, f32, f32)> =
+                        run.iter().map(|[x, low, high]| (mapping.sx(*x), mapping.sy(*high), mapping.sy(*low))).collect();
+                    // A vertical strip needs more height on a slope to keep its normal width.
+                    let mut previous = spans[0];
+                    for i in 0..spans.len() {
+                        let next = spans.get(i + 1).copied().unwrap_or(spans[i]);
+                        let slope = if next.0 > previous.0 {
+                            ((next.1 - previous.1) + (next.2 - previous.2)) * 0.5 / (next.0 - previous.0)
+                        } else {
+                            0.
+                        };
+                        previous = spans[i];
+                        let (_, top, bottom) = &mut spans[i];
+                        let grow = ((LINE_WIDTH * (1. + slope * slope).sqrt() - (*bottom - *top)) * 0.5).max(0.);
+                        *top -= grow;
+                        *bottom += grow;
+                    }
                     polygon(&spans, color)
                 })
                 .collect()

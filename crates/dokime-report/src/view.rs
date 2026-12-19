@@ -128,7 +128,10 @@ fn page(r: Saved, index: usize) -> AnyView {
         }
         if sections.contains(&Section::Notes) {
             content.push(section("Operator Notes", "Observations recorded during the run.", move || {
-                table(&["Time", "Author", "Note"], s.note_rows(r))
+                s.notes(r)
+                    .map(|note| view! {<div><small>{report::note_heading(note)}</small><p>{note.message.as_str()}</p></div>})
+                    .collect_view()
+                    .into_any()
             }));
         }
         if sections.contains(&Section::Files) || sections.contains(&Section::Media) {
@@ -138,7 +141,7 @@ fn page(r: Saved, index: usize) -> AnyView {
             content.push(section("Report", "Measurements and plots at the time of capture.", move || match s.document() {
                 Ok(Some(doc)) => view! {
                     {doc.warnings.iter().map(|w|view!{<aside>{w.message.as_str()}</aside>}).collect_view()}
-                    {nodes(s,doc.nodes,&[])}
+                    {nodes(r,s,doc.nodes,&[])}
                 }
                 .into_any(),
                 Err(e) => view! {<aside>{e}</aside>}.into_any(),
@@ -291,7 +294,7 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
     })
 }
 
-fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
+fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
     let tracks = if widths.is_empty() { 12 } else { widths.len() as u32 };
     let grid = report::grid(widths);
     let children=items.into_iter().filter_map(|node|{
@@ -299,10 +302,10 @@ fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
         let body=match node {
             Node::Section{metadata,collapsed,loading,unavailable,children}=>{
                 let message=unavailable.or(loading.then_some("Section Unavailable"));
-                let inner=nodes(s,children,&[]);
+                let inner=nodes(r,s,children,&[]);
                 view!{<details class="group" open=!collapsed><summary><h3>{metadata.label.as_str()}</h3><small>{metadata.description.as_str()}</small></summary>{message}{inner}</details>}.into_any()
             }
-            Node::Grid{layout,children}=>nodes(s,children,&layout.widths),
+            Node::Grid{layout,children}=>nodes(r,s,children,&layout.widths),
             Node::Card{source,binding,rows,groups,..}=>{
                 let kind=source.body.as_ref()?.kind.as_ref()?;
                 let result=binding.result.as_ref()?.kind.as_ref()?;
@@ -323,7 +326,7 @@ fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
                     (_,Body::Owner(owner))=>{
                         let theme=canvas::theme();
                         let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
-                        match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.execution,d,owner.plot_id.as_deref(),&theme)){
+                        match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
                                 let stats=(!chart.statistics.is_empty()).then(||view!{<details><summary>"Statistics"</summary>{table(&["Series","Count","Min","Max","Mean","Median","Std Dev","RMS"],chart.statistics)}</details>});
                                 view!{{canvas::plot(chart.plot,theme)}{stats}}.into_any()

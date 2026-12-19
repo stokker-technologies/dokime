@@ -24,6 +24,7 @@ pub type Column = Arc<[f64]>;
 pub enum AxisKind {
     #[default]
     Value,
+    Count,
     /// Tick positions and viewport ranges use base-ten exponents.
     Log,
     /// Seconds counted from the start of the run, labelled as a clock.
@@ -170,8 +171,16 @@ pub struct Marker {
     pub color: Color,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimeAxis {
+    pub zero: f64,
+    pub epoch_offset: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Axes {
+    pub time_origin: Option<TimeAxis>,
+    pub count_y: bool,
     pub x_label: String,
     pub y_label: String,
     pub log_x: bool,
@@ -215,6 +224,7 @@ pub struct HistogramSeries {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Histogram {
+    pub labels: Vec<Vec<String>>,
     pub title: String,
     pub axes: Axes,
     pub x_label: String,
@@ -334,6 +344,22 @@ impl Plot {
             Plot::HeatStrip(p) => &p.title,
             Plot::GridChart(p) => &p.title,
             Plot::Contour(plot) => &plot.title,
+        }
+    }
+
+    pub fn title_mut(&mut self) -> &mut String {
+        match self {
+            Plot::TimeSeries(plot) => &mut plot.title,
+            Plot::Xy(plot) => &mut plot.title,
+            Plot::FrequencySeries(p) => &mut p.title,
+            Plot::XyInterval(p) => &mut p.title,
+            Plot::Histogram(p) => &mut p.title,
+            Plot::Bar(p) => &mut p.title,
+            Plot::BoxPlot(p) => &mut p.title,
+            Plot::Pie(p) => &mut p.title,
+            Plot::HeatStrip(p) => &mut p.title,
+            Plot::GridChart(p) => &mut p.title,
+            Plot::Contour(plot) => &mut plot.title,
         }
     }
 

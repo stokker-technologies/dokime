@@ -80,7 +80,7 @@ pub(super) fn bar(p: &Bar, f: Frame<'_>) -> Scene {
                 w: m.sx(left + width) - m.sx(left),
                 h: (base - top).abs(),
             };
-            cell(&mut scene, &f, rect, f.theme.trace(key), || format!("{} · {} {v}", labels[n], p.series[key].label));
+            cell(&mut scene, &f, rect, f.theme.trace(key), || format!("{} · {} {}", labels[n], p.series[key].label, ticks::number(v)));
         }
         if pareto && total > 0. {
             sum += totals[i] / maximum;
@@ -105,7 +105,7 @@ pub(super) fn bar(p: &Bar, f: Frame<'_>) -> Scene {
             width: LINE_WIDTH,
         });
     }
-    guides(&mut scene, m, &p.axes);
+    guides(&mut scene, m, &p.axes, f.hover, f.theme);
     scene
 }
 
