@@ -30,3 +30,5 @@ mod confirm;
 pub use confirm::*;
 mod table_panel;
 pub use table_panel::*;
+mod pill;
+pub use pill::*;

@@ -6,50 +6,54 @@
 //
 // ***
 
+mod new_cycle;
+mod review;
 mod start;
 use crate::{
-    components::{Rows, TableColumn, empty_state, table_panel},
+    components::{empty_state, pill},
     route::Route,
     state::{Change, Projection, Session},
 };
 use component::{
-    Disableable, Sizable,
-    button::Button,
+    ActiveTheme, Disableable, Icon, Sizable,
+    button::{Button, ButtonVariants},
+    h_flex,
     input::{Input, InputEvent, InputState},
-    table::{Column, TableState},
+    tooltip::Tooltip,
     v_flex,
 };
 use dokime_client_internal::{SuitesListOptions, SuitesListResponse};
-use dokime_sdk::{Metadata, TestCaseTemplate};
+use dokime_sdk::{FileParameter, Metadata, Parameter};
 use gpui_kit::*;
-pub(crate) use start::new_cycle;
-use std::rc::Rc;
+use gpui_kit::{assets::IconName, base::TestSupportExt, prelude::FluentBuilder};
+pub(crate) use new_cycle::new_cycle;
+use std::{collections::HashSet, rc::Rc};
 
 pub(crate) fn context(host: &crate::connection::host::Session) -> Result<dokime_client_internal::CallOptions, tonic::Status> {
     host.call_options().map_err(|e| tonic::Status::internal(e.to_string()))
 }
 
-#[derive(Clone)]
-struct Template {
-    suite: Metadata,
-    template: TestCaseTemplate,
-    tags: String,
-    unavailable: bool,
-    session: Entity<Session>,
+#[derive(Default)]
+struct Memory {
+    collapsed: HashSet<String>,
+    last: Option<String>,
 }
-impl Template {
-    fn name(&self) -> String {
-        self.template.metadata.as_ref().map_or_else(|| "Untitled".into(), |m| m.label.clone())
-    }
+impl Global for Memory {}
+
+struct Template {
+    suite_id: String,
+    metadata: Metadata,
+    parameters: Vec<Parameter>,
+    files: Vec<FileParameter>,
 }
 pub struct Library {
     session: Entity<Session>,
     suites: Entity<Projection<SuitesListResponse>>,
     search: Entity<InputState>,
-    table: Option<Entity<TableState<Rows<Rc<Template>>>>>,
 }
 impl Library {
     pub fn new(session: Entity<Session>, _: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.default_global::<Memory>();
         let suites = Projection::load(
             &session,
             &[Change::Library],
@@ -57,89 +61,169 @@ impl Library {
             cx,
         );
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search Suites, Templates and Tags"));
-        cx.observe(&suites, |this, _, cx| {
-            this.table = None;
-            cx.notify()
-        })
-        .detach();
-        cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
+        cx.observe(&suites, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                this.table = None;
                 cx.notify()
             }
         })
         .detach();
-        Self { session, suites, search, table: None }
+        Self { session, suites, search }
     }
-    fn rows(&self, window: &mut Window, cx: &mut App) -> Result<Entity<TableState<Rows<Rc<Template>>>>, String> {
+
+    fn sections(&self, cx: &Context<Self>) -> Result<Vec<Div>, String> {
         let data = self.suites.read(cx);
         if let Some(e) = &data.error {
             return Err(e.message().to_owned());
         }
         let data = data.value.as_ref().ok_or("Loading Suites…")?;
-        let query = self.search.read(cx).value().to_lowercase();
-        let mut rows = vec![];
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let muted = cx.theme().muted_foreground;
+        let mut sections = vec![];
         for suite in &data.values {
             let Some(meta) = &suite.metadata else { continue };
-            for template in &suite.templates {
-                let Some(info) = &template.metadata else { continue };
-                let tags = suite.tags.iter().chain(&template.tags).cloned().collect::<Vec<_>>().join(" · ");
-                let text = format!("{} {} {} {}", meta.label, info.label, info.description, tags).to_lowercase();
-                if query.split_whitespace().all(|word| text.contains(word)) {
-                    rows.push(Rc::new(Template {
-                        suite: meta.clone(),
-                        template: template.clone(),
-                        tags,
-                        unavailable: suite.unavailable,
-                        session: self.session.clone(),
-                    }))
-                }
+            let id = meta.identifier.clone();
+            let prefix = format!("{} {} {}", meta.label, id, suite.tags.join(" ")).to_lowercase();
+            let matches = suite
+                .templates
+                .iter()
+                .filter(|t| {
+                    t.metadata.as_ref().is_some_and(|m| {
+                        if query.is_empty() {
+                            return true;
+                        }
+                        let text = format!("{} {} {}", m.label, m.description, t.tags.join(" ")).to_lowercase();
+                        query.split_whitespace().all(|word| prefix.contains(word) || text.contains(word))
+                    })
+                })
+                .collect::<Vec<_>>();
+            if matches.is_empty() {
+                continue;
             }
+            let open = !query.is_empty() || !cx.global::<Memory>().collapsed.contains(&id);
+            let count = matches.len();
+            let header = h_flex()
+                .id(format!("suite-{id}"))
+                .flex_wrap()
+                .gap_2()
+                .aria_label(meta.label.clone())
+                .aria_expanded(open)
+                .child(Icon::new(if open { IconName::ChevronDown } else { IconName::ChevronRight }).small())
+                .child(div().text_xl().font_family("Roboto Slab").font_weight(FontWeight::SEMIBOLD).child(meta.label.clone()))
+                .child(div().text_sm().text_color(muted).child(format!("{count} Template{}", if count == 1 { "" } else { "s" })))
+                .children(suite.tags.iter().cloned().map(pill))
+                .when(suite.unavailable, |row| row.child(div().text_color(cx.theme().warning).child("Suite Unavailable")))
+                .when(query.is_empty(), |row| {
+                    let id = id.clone();
+                    row.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
+                        let collapsed = &mut cx.global_mut::<Memory>().collapsed;
+                        if !collapsed.remove(&id) {
+                            collapsed.insert(id.clone());
+                        }
+                        cx.notify()
+                    }))
+                })
+                .test_support();
+            let details = h_flex()
+                .pl_6()
+                .gap_2()
+                .text_sm()
+                .text_color(muted)
+                .child(div().font_family(cx.theme().mono_font_family.clone()).child(id.clone()))
+                .child(
+                    Button::new(format!("copy-{id}"))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Copy)
+                        .tooltip("Copy Suite Identifier")
+                        .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(id.clone()))),
+                )
+                .child(div().flex_1().min_w_0().child(meta.description.clone()));
+            let mut section = v_flex().gap_2().flex_shrink_0().child(header).child(details);
+            if open {
+                let mut table = v_flex().w_full().border_1().border_color(cx.theme().border).rounded(cx.theme().radius).text_sm().child(
+                    h_flex()
+                        .h_8()
+                        .px_2()
+                        .gap_2()
+                        .text_color(muted)
+                        .child(div().w(relative(0.26)).child("Template"))
+                        .child(div().flex_1().child("Description"))
+                        .child(div().w(relative(0.24)).child("Tags"))
+                        .child(div().w_8()),
+                );
+                for template in matches {
+                    let info = template.metadata.as_ref().unwrap();
+                    let description = info.description.clone();
+                    let session = self.session.clone();
+                    let item = Rc::new(Template {
+                        suite_id: meta.identifier.clone(),
+                        metadata: info.clone(),
+                        parameters: template.parameters.clone(),
+                        files: template.files.clone(),
+                    });
+                    let configure = move |window: &mut Window, cx: &mut App| start::open(session.clone(), item.clone(), window, cx);
+                    let arrow = configure.clone();
+                    table = table.child(
+                        h_flex()
+                            .id(format!("template-{}-{}", meta.identifier, info.identifier))
+                            .aria_label(info.label.clone())
+                            .min_h_10()
+                            .px_2()
+                            .py_1()
+                            .gap_2()
+                            .border_t_1()
+                            .border_color(cx.theme().border)
+                            .when(!suite.unavailable, |row| {
+                                row.cursor_pointer().hover(|s| s.bg(cx.theme().muted)).on_click(move |_, w, cx| configure(w, cx))
+                            })
+                            .child(div().w(relative(0.26)).truncate().child(info.label.clone()))
+                            .child(
+                                div()
+                                    .id("description")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(description.clone())
+                                    .tooltip(move |w, cx| Tooltip::new(description.clone()).build(w, cx)),
+                            )
+                            .child(h_flex().w(relative(0.24)).flex_wrap().gap_1().children(template.tags.iter().cloned().map(pill)))
+                            .child(
+                                div().w_8().child(
+                                    Button::new("configure")
+                                        .small()
+                                        .ghost()
+                                        .icon(IconName::ArrowRight)
+                                        .disabled(suite.unavailable)
+                                        .tooltip(if suite.unavailable { "Suite Unavailable" } else { "Configure and Add to Cycle" })
+                                        .on_click(move |_, w, cx| {
+                                            cx.stop_propagation();
+                                            arrow(w, cx)
+                                        }),
+                                ),
+                            )
+                            .test_support(),
+                    );
+                }
+                section = section.child(table);
+            }
+            sections.push(section);
         }
-        if rows.is_empty() {
+        if sections.is_empty() {
             return Err(if query.is_empty() { "No Suites" } else { "No Matching Templates" }.into());
         }
-        let columns: Vec<TableColumn<Rc<Template>>> = vec![
-            TableColumn {
-                column: Column::new("template", "Template").width(px(260.)),
-                compare: None,
-                cell: |row, _, _| div().truncate().child(row.name()).into_any_element(),
-            },
-            TableColumn {
-                column: Column::new("suite", "Suite").width(px(200.)),
-                compare: None,
-                cell: |row, _, _| div().truncate().child(row.suite.label.clone()).into_any_element(),
-            },
-            TableColumn {
-                column: Column::new("tags", "Tags").width(px(200.)),
-                compare: None,
-                cell: |row, _, _| div().truncate().child(row.tags.clone()).into_any_element(),
-            },
-            TableColumn {
-                column: Column::new("actions", "Actions").width(px(140.)),
-                compare: None,
-                cell: |row, _, _| {
-                    let row = row.clone();
-                    Button::new("configure")
-                        .small()
-                        .label(if row.unavailable { "Unavailable" } else { "Configure" })
-                        .disabled(row.unavailable)
-                        .on_click(move |_, window, cx| start::open(row.session.clone(), Some(row.clone()), window, cx))
-                        .into_any_element()
-                },
-            },
-        ];
-        Ok(cx.new(|cx| TableState::new(Rows::new(columns, rows), window, cx)))
+        Ok(sections)
     }
 }
 impl Render for Library {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.table.clone().map(Ok).unwrap_or_else(|| self.rows(window, cx)) {
-            Ok(table) => {
-                self.table = Some(table.clone());
-                table_panel(&table).into_any_element()
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = match self.sections(cx) {
+            Ok(sections) => {
+                v_flex().id("suites").gap_6().size_full().overflow_y_scroll().children(sections).test_support().into_any_element()
             }
-            Err(message) => empty_state(message, "").into_any_element(),
+            Err(message) => {
+                div().id("library-state").aria_label(message.clone()).child(empty_state(message, "")).test_support().into_any_element()
+            }
         };
         v_flex().size_full().gap_3().child(Input::new(&self.search)).child(div().flex_1().min_h_0().child(body))
     }
