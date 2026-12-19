@@ -17,9 +17,9 @@ use component::{
 };
 use dokime_sdk::{MapValue, Prompt, PromptAction, PromptActionEmphasis as Emphasis, PromptFieldKind as Field, value::Kind};
 
-pub(super) async fn load(host: host::Session, id: String, pending: bool) -> Result<Vec<api::PromptView>, Status> {
+pub(crate) async fn load(host: host::Session, id: Option<String>, pending: bool) -> Result<Vec<api::PromptView>, Status> {
     let mut query = api::PromptsListOptions {
-        cycle_id: Some(id),
+        cycle_id: id,
         context: data::options(&host)?,
         ..Default::default()
     };
@@ -178,8 +178,12 @@ impl Form {
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut body =
-            v_flex().gap_2().child(div().font_weight(FontWeight::SEMIBOLD).child(title(&self.prompt))).child(self.prompt.message.clone());
+        let heading = title(&self.prompt);
+        let detail = self.prompt.message.trim();
+        let mut body = v_flex()
+            .gap_3()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(heading.clone()))
+            .when(!detail.is_empty() && detail != heading.trim(), |b| b.child(detail.to_owned()));
         let mut booleans = self.prompt.fields.iter().enumerate().filter(|(_, f)| kind(f) == Field::Boolean && !f.multiple);
         let decision = booleans
             .next()
@@ -190,7 +194,9 @@ impl Render for Form {
             let Some(m) = &f.metadata else { continue };
             let key = &m.identifier;
             let items = self.items(i, cx);
-            body = body.child(div().text_sm().child(if m.label.is_empty() { "Value".to_owned() } else { m.label.clone() }));
+            if m.label.trim() != heading.trim() && m.label.trim() != detail {
+                body = body.child(div().text_sm().child(if m.label.is_empty() { "Value".to_owned() } else { m.label.clone() }));
+            }
             if Some(i) == decision {
                 continue;
             }
@@ -259,7 +265,7 @@ impl Render for Form {
                 body = body.child(div().text_sm().text_color(cx.theme().danger).child(error))
             }
         }
-        let mut actions = h_flex().gap_2();
+        let mut actions = h_flex().flex_wrap().justify_end().gap_2().border_t_1().border_color(cx.theme().border).pt_3();
         for a in &self.prompt.actions {
             let id = a.identifier.clone();
             if let Some(i) = decision
