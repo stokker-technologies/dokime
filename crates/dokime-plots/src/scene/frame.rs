@@ -362,7 +362,7 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
         } else {
             first
         };
-        let width = text_width(label, FONT);
+        let width = text_width(label, FONT) + 8.;
         let left = (x + 5.).min(a.right() - width);
         let mut hit = hover.is_some_and(|p| (p[0] - x).abs() <= 5.);
         if let Some(row) = ends.iter().position(|end| left >= *end) {
@@ -370,7 +370,8 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
             let rect = Rect { x: left, y, w: width, h: ROW };
             hit |= hover.is_some_and(|p| rect.contains(p));
             ends[row] = rect.right() + PAD;
-            scene.data.push(text([left, y], label, FONT, marker.color, Align::Start, Align::Start));
+            scene.over.push(Primitive::Rect { rect, color: theme.background });
+            scene.over.push(text([left + 4., y + 1.], label, FONT, marker.color, Align::Start, Align::Start));
         }
         if hit {
             for line in marker.label.lines() {
