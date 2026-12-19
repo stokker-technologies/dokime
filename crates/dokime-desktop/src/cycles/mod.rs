@@ -72,34 +72,12 @@ impl Cycles {
                 &[Change::Runtime],
                 |host| async move {
                     let mut counts = std::collections::HashMap::new();
-                    let mut token = String::new();
-                    let mut at = None;
-                    loop {
-                        let options = api::PromptsListOptions {
-                            context: context(&host)?,
-                            at: at.clone(),
-                            page: Some(api::PageRequest {
-                                page_size: 128,
-                                max_bytes: 4194304,
-                                page_token: token.clone(),
-                            }),
-                            ..Default::default()
-                        };
-                        let page = host.client().prompts.list_with("", true, options).await?;
-                        for item in page.prompts {
-                            if let Some(id) = item.prompt.and_then(|p| p.scope).and_then(|scope| scope.cycle_id) {
-                                *counts.entry(id).or_insert(0usize) += 1;
-                            }
+                    for view in crate::cycle::prompts::load(host, None, true).await? {
+                        if let Some(id) = view.prompt.and_then(|p| p.scope).and_then(|scope| scope.cycle_id) {
+                            *counts.entry(id).or_insert(0usize) += 1;
                         }
-                        if page.next_page_token.is_empty() {
-                            return Ok(counts);
-                        }
-                        if page.next_page_token == token || at.is_some() && page.resolved_at != at {
-                            return Err(Status::internal("Prompt page changed."));
-                        }
-                        token = page.next_page_token;
-                        at = page.resolved_at;
                     }
+                    Ok(counts)
                 },
                 cx,
             )
