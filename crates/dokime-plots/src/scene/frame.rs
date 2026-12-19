@@ -1,0 +1,350 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+use super::*;
+/// The estimated width of `text` at `size`.
+pub(super) fn text_width(text: &str, size: f32) -> f32 {
+    text.chars().count() as f32 * size * 0.6
+}
+
+/// Maps data values into the plot area.
+#[derive(Clone, Copy)]
+pub(super) struct Mapping {
+    pub(super) area: Rect,
+    pub(super) x: Range,
+    pub(super) y: Range,
+}
+
+impl Mapping {
+    pub(super) fn sx(&self, value: f64) -> f32 {
+        self.area.x + (self.x.fraction(value) * self.area.w as f64) as f32
+    }
+
+    pub(super) fn sy(&self, value: f64) -> f32 {
+        self.area.bottom() - (self.y.fraction(value) * self.area.h as f64) as f32
+    }
+
+    pub(super) fn point(&self, x: f64, y: f64) -> [f32; 2] {
+        [self.sx(x), self.sy(y)]
+    }
+
+    pub(super) fn data_x(&self, pixel: f32) -> f64 {
+        self.x.at(((pixel - self.area.x) / self.area.w) as f64)
+    }
+
+    pub(super) fn data_y(&self, pixel: f32) -> f64 {
+        self.y.at(((self.area.bottom() - pixel) / self.area.h) as f64)
+    }
+}
+
+/// An entry in the legend, with the hovered value beside it.
+pub(super) struct Entry {
+    pub(super) label: String,
+    pub(super) color: Color,
+    pub(super) value: Option<String>,
+}
+
+/// The rows above the plot area: title, legend and axis labels.
+pub(super) struct Header {
+    pub(super) title: String,
+    pub(super) entries: Vec<Entry>,
+    pub(super) left_label: String,
+    pub(super) right_label: String,
+}
+
+/// Lays the header out across `width` and returns its height.
+pub(super) fn header_height(header: &Header, width: f32, theme: &Theme, scene: &mut Scene, viewport: &Viewport) -> f32 {
+    let over = &mut scene.over;
+    let mut y = PAD;
+    if !header.title.is_empty() {
+        over.push(text([PAD, y], &header.title, TITLE_FONT, theme.foreground, Align::Start, Align::Start));
+        y += TITLE_FONT + 7.0;
+    }
+    if !header.entries.is_empty() {
+        let (mut x, mut row) = (PAD, 0);
+        for (index, entry) in header.entries.iter().enumerate() {
+            let label = match &entry.value {
+                Some(value) => format!("{} {value}", entry.label),
+                None => entry.label.clone(),
+            };
+            let width_needed = 14.0 + text_width(&label, FONT);
+            // The last row keeps room to say how many entries did not fit.
+            let reserve = if row + 1 == LEGEND_ROWS && index + 1 < header.entries.len() { text_width("+999 more", FONT) } else { 0.0 };
+            if x + width_needed + reserve > width - PAD && x > PAD {
+                if row + 1 == LEGEND_ROWS {
+                    let rest = format!("+{} more", header.entries.len() - index);
+                    over.push(text([x, y + row as f32 * ROW], &rest, FONT, theme.muted, Align::Start, Align::Start));
+                    break;
+                }
+                row += 1;
+                x = PAD;
+            }
+            let top = y + row as f32 * ROW;
+            over.push(Primitive::Rect {
+                rect: Rect { x, y: top + 3.0, w: 9.0, h: 9.0 },
+                color: if viewport.hidden.contains(index) { theme.muted } else { entry.color },
+            });
+            over.push(text([x + 13.0, top], &label, FONT, theme.foreground, Align::Start, Align::Start));
+            scene.legend.push((Rect { x, y: top, w: width_needed, h: ROW }, index));
+            x += width_needed + 12.0;
+        }
+        y += (row + 1) as f32 * ROW;
+    }
+    if !(header.left_label.is_empty() && header.right_label.is_empty()) {
+        y += 4.0;
+        over.push(text([PAD, y], &header.left_label, FONT, theme.muted, Align::Start, Align::Start));
+        over.push(text([width - PAD, y], &header.right_label, FONT, theme.muted, Align::End, Align::Start));
+        y += ROW;
+    }
+    y + 4.0
+}
+
+pub(super) fn text(at: [f32; 2], content: &str, size: f32, color: Color, horizontal: Align, vertical: Align) -> Primitive {
+    Primitive::Text(Text {
+        at,
+        text: content.to_owned(),
+        size,
+        color,
+        horizontal,
+        vertical,
+    })
+}
+
+/// The widest tick label, for a gutter.
+pub(super) fn gutter(ticks: &[Tick]) -> f32 {
+    ticks.iter().map(|tick| text_width(&tick.label, FONT)).fold(0.0, f32::max)
+}
+
+/// Grid lines under the data, as one broken polyline.
+pub(super) fn grid_lines(mapping: &Mapping, x_ticks: &[Tick], y_ticks: &[Tick], theme: &Theme) -> Primitive {
+    let area = mapping.area;
+    let mut points = Vec::with_capacity((x_ticks.len() + y_ticks.len()) * 3);
+    for tick in y_ticks {
+        let y = mapping.sy(tick.value).round() + 0.5;
+        points.extend([[area.x, y], [area.right(), y], [f32::NAN; 2]]);
+    }
+    for tick in x_ticks {
+        let x = mapping.sx(tick.value).round() + 0.5;
+        points.extend([[x, area.y], [x, area.bottom()], [f32::NAN; 2]]);
+    }
+    Primitive::Line { points, color: theme.grid, width: 1.0 }
+}
+
+/// Tick labels left of, right of, or below the area.
+pub(super) fn tick_labels(
+    ticks: &[Tick], at: impl Fn(f64) -> [f32; 2], horizontal: Align, vertical: Align, theme: &Theme, over: &mut Vec<Primitive>,
+) {
+    for tick in ticks {
+        over.push(text(at(tick.value), &tick.label, FONT, theme.muted, horizontal, vertical));
+    }
+}
+
+/// A box of text lines near `anchor`, kept inside `bounds`.
+pub(super) fn tooltip(lines: &[String], anchor: [f32; 2], bounds: Rect, theme: &Theme, over: &mut Vec<Primitive>) {
+    let width = lines.iter().map(|line| text_width(line, FONT)).fold(0.0, f32::max) + 12.0;
+    let height = lines.len() as f32 * ROW + 6.0;
+    let mut x = anchor[0] + 14.0;
+    if x + width > bounds.right() {
+        x = anchor[0] - 14.0 - width;
+    }
+    let y = (anchor[1] - height - 8.0).max(bounds.y);
+    over.push(Primitive::Rect {
+        rect: Rect { x, y, w: width, h: height },
+        color: theme.background.with_alpha(0.92),
+    });
+    for (index, line) in lines.iter().enumerate() {
+        over.push(text([x + 6.0, y + 3.0 + index as f32 * ROW], line, FONT, theme.foreground, Align::Start, Align::Start));
+    }
+}
+
+/// The steady falling-behind notice in the area's top-right corner.
+pub(super) fn lag_notice(lag: Option<u64>, area: Rect, theme: &Theme, over: &mut Vec<Primitive>) {
+    let Some(seconds) = lag else { return };
+    let label = format!("Falling behind · {seconds} s");
+    let width = text_width(&label, FONT) + 16.0;
+    let rect = Rect {
+        x: area.right() - width - 6.0,
+        y: area.y + 6.0,
+        w: width,
+        h: ROW + 4.0,
+    };
+    over.push(Primitive::Rect {
+        rect,
+        color: theme.warning.with_alpha(0.16),
+    });
+    over.push(text([rect.x + 8.0, rect.y + 2.0], &label, FONT, theme.warning, Align::Start, Align::Start));
+}
+
+/// A colour bar with its ticks right of the area, in the gutter the caller reserved.
+pub(super) fn color_bar(shading: Shading, area: Rect, frame_scale: f32, cache: &mut Cache, theme: &Theme, over: &mut Vec<Primitive>) {
+    let Shading { range, scale, levels } = shading;
+    let rect = Rect {
+        x: area.right() + PAD,
+        y: area.y,
+        w: COLOR_BAR,
+        h: area.h,
+    };
+    let (width, height) = ((COLOR_BAR * frame_scale).ceil() as u32, (area.h * frame_scale).ceil().max(1.0) as u32);
+    let key = hash((scale, levels, width, height, "bar"));
+    let bar = cache.raster(key, || raster::color_bar(scale, levels, width, height));
+    over.push(Primitive::Image { rect, raster: bar });
+    let mapping = Mapping { area: rect, x: Range::UNIT, y: range };
+    let ticks = ticks::ticks(range, (area.h / 40.0).max(2.0) as usize, AxisKind::Value);
+    tick_labels(&ticks, |value| [rect.right() + 4.0, mapping.sy(value)], Align::Start, Align::Center, theme, over);
+}
+
+pub(super) fn hash(value: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+pub(super) fn range_bits(range: Range) -> (u64, u64) {
+    (range.min.to_bits(), range.max.to_bits())
+}
+
+/// The first and last finite values of an ascending column.
+pub(super) fn ends(column: &[f64]) -> Option<Range> {
+    let first = column.iter().copied().find(|value| value.is_finite())?;
+    let last = column.iter().rev().copied().find(|value| value.is_finite())?;
+    Some(Range { min: first, max: last })
+}
+
+/// The range of a column, reduced in parallel.
+pub(super) fn extent(column: &[f64]) -> Option<Range> {
+    column.par_chunks(1 << 16).filter_map(|chunk| Range::of(chunk.iter().copied())).reduce_with(Range::union)
+}
+
+pub(super) fn union(a: Option<Range>, b: Option<Range>) -> Option<Range> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.union(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+pub(super) fn trace_color(trace: &Trace, index: usize, theme: &Theme) -> Color {
+    trace.color.unwrap_or_else(|| theme.trace(index))
+}
+
+/// The area left after the header, the left gutter, the right gutter and the x axis.
+pub(super) fn area(size: [f32; 2], top: f32, left: f32, right: f32, bottom: f32) -> Rect {
+    let x = PAD + left;
+    Rect {
+        x,
+        y: top,
+        w: (size[0] - x - right - PAD).max(1.0),
+        h: (size[1] - top - bottom).max(1.0),
+    }
+}
+
+pub(super) fn project(v: f64, log: bool) -> f64 {
+    if !log {
+        v
+    } else if v > 0. {
+        v.log10()
+    } else {
+        f64::NAN
+    }
+}
+pub(super) fn kind(log: bool) -> AxisKind {
+    if log { AxisKind::Log } else { AxisKind::Value }
+}
+pub(super) fn unit(label: &str, unit: &str) -> String {
+    if unit.is_empty() { label.into() } else { format!("{label} [{unit}]").trim().into() }
+}
+
+pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes) {
+    let a = map.area;
+    for band in &axes.bands {
+        let y = map.sy(project(band.max, axes.log_y));
+        let bottom = map.sy(project(band.min, axes.log_y));
+        if y.is_finite() && bottom > y {
+            scene.data.push(Primitive::Rect {
+                rect: Rect { x: a.x, y, w: a.w, h: bottom - y },
+                color: band.color.with_alpha(0.16),
+            });
+            scene.data.push(text([a.right() - 4., y], &band.label, FONT, band.color, Align::End, Align::Start));
+        }
+    }
+    for line in &axes.lines {
+        let y = map.sy(project(line.value, axes.log_y));
+        if y >= a.y && y <= a.bottom() {
+            scene.data.push(Primitive::Line {
+                points: vec![[a.x, y], [a.right(), y]],
+                color: line.color,
+                width: 1.,
+            });
+            scene.data.push(text([a.right() - 4., y], &line.label, FONT, line.color, Align::End, Align::End));
+        }
+    }
+    for marker in &axes.markers {
+        let x = map.sx(project(marker.x, axes.log_x));
+        if x >= a.x && x <= a.right() {
+            scene.data.push(Primitive::Line {
+                points: vec![[x, a.y], [x, a.bottom()]],
+                color: marker.color,
+                width: 1.,
+            });
+            scene.data.push(text([x + 3., a.y], &marker.label, FONT, marker.color, Align::Start, Align::Start));
+        }
+    }
+}
+pub(super) fn entries<'a>(labels: impl Iterator<Item = &'a String>, theme: &Theme) -> Vec<Entry> {
+    labels
+        .enumerate()
+        .map(|(i, label)| Entry {
+            label: label.clone(),
+            color: theme.trace(i),
+            value: None,
+        })
+        .collect()
+}
+
+pub(super) fn cartesian(
+    frame: &Frame, header: Header, axes: &Axes, x_label: &str, categories: &[String], x: Range, y: Range,
+) -> (Scene, Mapping) {
+    let mut scene = Scene::default();
+    let theme = frame.theme;
+    let top = header_height(&header, frame.size[0], theme, &mut scene, frame.viewport);
+    let yt = ticks::ticks(y, (frame.size[1] / 50.) as usize, kind(axes.log_y));
+    let a = area(frame.size, top, gutter(&yt) + 6., PAD, ROW * 2. + 4.);
+    scene.area = a;
+    let map = Mapping { area: a, x, y };
+    let xt = if categories.is_empty() {
+        ticks::ticks(x, (a.w / 90.).max(2.) as usize, kind(axes.log_x))
+    } else {
+        let stride = (categories.len() as f32 * 70. / a.w).ceil().max(1.) as usize;
+        categories
+            .iter()
+            .enumerate()
+            .step_by(stride)
+            .map(|(i, label)| Tick {
+                value: i as f64 + 0.5,
+                label: label.clone(),
+            })
+            .collect()
+    };
+    scene.under.push(grid_lines(&map, &xt, &yt, theme));
+    tick_labels(&yt, |v| [a.x - 6., map.sy(v)], Align::End, Align::Center, theme, &mut scene.over);
+    tick_labels(&xt, |v| [map.sx(v), a.bottom() + 4.], Align::Center, Align::Start, theme, &mut scene.over);
+    scene.over.push(text(
+        [a.x + a.w / 2., a.bottom() + ROW + 4.],
+        &unit(x_label, &axes.x_unit),
+        FONT,
+        theme.muted,
+        Align::Center,
+        Align::Start,
+    ));
+    (scene, map)
+}
+pub(super) fn cell(scene: &mut Scene, frame: &Frame, rect: Rect, color: Color, label: impl FnOnce() -> String) {
+    scene.data.push(Primitive::Rect { rect, color });
+    if let Some(p) = frame.hover.filter(|p| scene.area.contains(*p) && rect.contains(*p)) {
+        tooltip(&[label()], p, scene.area, frame.theme, &mut scene.over);
+    }
+}

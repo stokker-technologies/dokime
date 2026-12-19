@@ -6,7 +6,10 @@
 //
 // ***
 
-//! Renderer-neutral plot scenes for desktop and HTML reports.
+//! Dokime's 2D plots, independent of any renderer.
+//!
+//! Plot values ([`model`]) and a [`view`] become a [`scene`]: a list of primitives in pixels that
+//! the desktop paints with GPUI and the HTML report paints on a canvas.
 
 pub mod color;
 pub mod decimate;
@@ -17,5 +20,5 @@ pub mod ticks;
 pub mod view;
 
 pub use color::{Color, ColorScale, Theme};
-pub use model::{AxisKind, Band, ColorBy, Column, Contour, Grid, Plot, TimeSeries, Trace, TraceAxis, Xy, XyStyle};
+pub use model::*;
 pub use view::{Lag, Mode, Range, Viewport};
