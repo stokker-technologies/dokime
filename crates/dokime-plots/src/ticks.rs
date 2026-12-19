@@ -29,6 +29,7 @@ pub fn ticks(range: Range, target: usize, kind: AxisKind) -> Vec<Tick> {
         for t in &mut ticks {
             t.label = log_label(t.value);
         }
+        distinct(&mut ticks, kind);
         return ticks;
     }
     let raw = span / target as f64;
@@ -40,13 +41,25 @@ pub fn ticks(range: Range, target: usize, kind: AxisKind) -> Vec<Tick> {
     // The tolerance keeps ends like -0.3 / 0.1 = -2.999… on the grid.
     let first = (range.min / step - 1e-9).ceil() as i64;
     let last = (range.max / step + 1e-9).floor() as i64;
-    (first..=last)
+    let mut result: Vec<_> = (first..=last)
         .map(|index| {
             // Multiplying the index keeps ticks exact where repeated adds would drift.
             let value = index as f64 * step;
             Tick { value, label: label(value, step, kind) }
         })
-        .collect()
+        .collect();
+    distinct(&mut result, kind);
+    result
+}
+
+fn distinct(ticks: &mut Vec<Tick>, kind: AxisKind) {
+    if ticks.windows(2).any(|pair| pair[0].label == pair[1].label) {
+        for tick in ticks.iter_mut() {
+            let value = if kind == AxisKind::Log { 10f64.powf(tick.value) } else { tick.value };
+            tick.label = format!("{value:e}");
+        }
+        ticks.dedup_by(|a, b| a.label == b.label);
+    }
 }
 
 /// A label for `value` with the precision a hover readout needs, given the visible `span`.
@@ -154,7 +167,8 @@ fn value_label(value: f64, step: f64) -> String {
     let value = if value.abs() < step * 1e-9 { 0.0 } else { value };
     let magnitude = value.abs().max(step);
     if !(1e-4..1e7).contains(&magnitude) {
-        return format!("{value:.2e}");
+        let digits = (magnitude.log10().floor() - step.log10().floor()).clamp(2., 16.) as usize;
+        return format!("{value:.digits$e}");
     }
     format!("{value:.*}", decimals(step).min(8))
 }
@@ -186,6 +200,14 @@ mod tests {
         let local = Some((|ms, date| format!("{ms} {date}")) as fn(i64, bool) -> String);
         assert_eq!(cursor(start, 86401., AxisKind::Value, origin, &ticks, local), "1800000000000 true");
         assert_eq!(cursor(32.845, 60., AxisKind::Value, None, &ticks, None), "33");
+    }
+
+    #[test]
+    fn close_ticks_have_distinct_labels() {
+        for kind in [AxisKind::Elapsed, AxisKind::Value, AxisKind::Log] {
+            let ticks = if kind == AxisKind::Log { labels(7., 7.00001, 5, kind) } else { labels(-1.8e9, -1.8e9 + 4., 5, kind) };
+            assert!(ticks.len() > 1 && ticks.windows(2).all(|pair| pair[0] != pair[1]));
+        }
     }
 
     #[test]
