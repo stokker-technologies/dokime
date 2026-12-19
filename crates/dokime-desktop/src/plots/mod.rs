@@ -568,3 +568,5 @@ impl Samples {
         sorted.get(((sorted.len() as f64 - 1.0) * fraction).round().max(0.0) as usize).copied().unwrap_or_default()
     }
 }
+
+pub(crate) mod data;
