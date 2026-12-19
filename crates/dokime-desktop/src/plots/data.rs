@@ -35,7 +35,7 @@ use tonic::Status;
 
 type Selection = BTreeMap<String, DocumentPlotDefinition>;
 #[derive(Default)]
-pub struct Panels {
+pub(crate) struct Panels {
     active: Selection,
     pub(crate) prompts: Vec<dokime_client_internal::PromptView>,
     shown: Vec<dokime_client_internal::PromptView>,
@@ -131,6 +131,11 @@ async fn stream(
 }
 
 impl Panels {
+    #[cfg(test)]
+    pub(crate) fn painted(&self, cx: &App) -> bool {
+        self.views.values().any(|v| !v.read(cx).stats().paint.is_empty())
+    }
+
     pub(crate) fn begin(&mut self, host: Option<host::Session>, window: &mut Window, cx: &mut Context<Document>) {
         let next = Rc::new(RefCell::new(Selection::new()));
         self.next = next.clone();
