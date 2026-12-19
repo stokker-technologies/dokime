@@ -12,7 +12,7 @@ use crate::{
     connection::host,
     document::{Document, context},
 };
-use dokime_client_internal::{DocumentPlotDefinition, PlotRequest, PlotWindow, PlotsSnapshotsWatchOptions};
+use dokime_client_internal::{DocumentPlotDefinition, PlotWindow, PlotsSnapshotsWatchOptions};
 use dokime_plots::{
     color::Theme,
     model::Plot,
@@ -28,73 +28,82 @@ use gpui_kit::{
 };
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     rc::Rc,
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
 use tonic::Status;
 
-type Selection = BTreeMap<String, DocumentPlotDefinition>;
+type Selection = HashMap<String, Option<DocumentPlotDefinition>>;
+
 #[derive(Default)]
 pub(crate) struct Panels {
-    dark: bool,
-    active: Selection,
-    prompts: Vec<dokime_client_internal::PromptView>,
-    notes: Vec<dokime_sdk::OperatorNote>,
-    markers_changed: bool,
     next: Rc<RefCell<Selection>>,
-    views: HashMap<String, Entity<PlotView>>,
-    labels: HashMap<String, String>,
-    stats: HashMap<String, Entity<Statistics>>,
+    cards: HashMap<String, Card>,
     settings: HashMap<String, Settings>,
-    watch: Option<(Task<()>, Task<()>)>,
-    error: Option<String>,
+    markers: Vec<dokime_plots::Marker>,
+    dark: bool,
 }
 
+#[derive(Default)]
+struct Card {
+    watch: Option<Watch>,
+    view: Option<Entity<PlotView>>,
+    label: Option<String>,
+    stats: Option<Entity<Statistics>>,
+    source_markers: Vec<dokime_plots::Marker>,
+}
+
+struct Watch {
+    definition: DocumentPlotDefinition,
+    _worker: Task<()>,
+    _delivery: Task<()>,
+}
+
+#[derive(Default)]
 struct Frame {
-    id: String,
     plot: Option<Plot>,
     label: Option<String>,
     stats: Vec<[String; 8]>,
     behind: u64,
 }
 
-async fn stream(
-    host: host::Session, selection: Selection, markers: Vec<dokime_plots::Marker>, theme: Theme, tx: mpsc::Sender<Vec<Frame>>,
-) -> Result<(), Status> {
-    let requests = selection.values().filter_map(|def| def.request.clone()).collect();
+fn theme(cx: &App) -> Theme {
+    if cx.theme().mode == ThemeMode::Dark { Theme::dark() } else { Theme::light() }
+}
+
+async fn stream(host: host::Session, definition: DocumentPlotDefinition, theme: Theme, tx: &mpsc::Sender<Frame>) -> Result<(), Status> {
+    let Some(descriptor) = plots::descriptor(&definition) else { return Err(Status::invalid_argument("Plot Unavailable")) };
     let mut watch = host
         .client()
         .plots
         .snapshots
         .watch_with(
-            requests,
+            definition.request.into_iter().collect(),
             PlotsSnapshotsWatchOptions {
                 context: context(&host)?,
                 ..Default::default()
             },
         )
         .await?;
-    let mut held = HashMap::<String, LivePlot>::new();
+    let mut live = LivePlot::default();
+    let format = definition.presentation.as_ref().and_then(|p| p.x_format.as_ref());
     let start = Instant::now();
     while let Some(update) = watch.next().await? {
         if update.resync_required.is_some() {
             return Err(Status::aborted("Plot Data Changed"));
         }
-        let mut frames = Vec::new();
         let now = start.elapsed().as_millis() as u64;
         for change in update.updates {
-            let Some(id) = change.envelope.as_ref().map(|e| e.plot_id.clone()) else { continue };
-            let Some(definition) = selection.get(&id) else { continue };
-            let Some(descriptor) = plots::descriptor(definition) else { continue };
-            let live = held.entry(id.clone()).or_default();
+            if change.envelope.is_none() {
+                continue;
+            }
             let before = live.data_revision();
             live.apply(change, now).map_err(Status::data_loss)?;
             let changed = live.data_revision() != before;
             let append_id = live.append_id();
             let mut frame = Frame {
-                id,
                 plot: None,
                 label: live.label(now, false),
                 stats: vec![],
@@ -107,18 +116,8 @@ async fn stream(
                     frame.label = Some(format!("{title} · {reason}"))
                 } else {
                     if changed {
-                        match plots::project(
-                            &descriptor,
-                            envelope,
-                            definition.presentation.as_ref().and_then(|p| p.x_format.as_ref()),
-                            append_id,
-                            &theme,
-                            |_, _| None,
-                        ) {
-                            Ok(mut plot) => {
-                                plots::add_markers(&mut plot, &markers);
-                                frame.plot = Some(plot);
-                            }
+                        match plots::project(&descriptor, envelope, format, append_id, &theme, |_, _| None) {
+                            Ok(plot) => frame.plot = Some(plot),
                             Err(e) => frame.label = Some(e),
                         }
                     }
@@ -131,183 +130,193 @@ async fn stream(
                         .collect();
                 }
             }
-            frames.push(frame);
-        }
-        if tx.send(frames).await.is_err() {
-            return Ok(());
+
+            if tx.send(frame).await.is_err() {
+                return Ok(());
+            }
         }
     }
     Ok(())
 }
 
+impl Card {
+    fn annotate(&mut self, plot: &mut Plot, markers: &[dokime_plots::Marker], new: bool) {
+        let axes = match plot {
+            Plot::TimeSeries(p) => &mut p.axes,
+            Plot::Xy(p) => &mut p.axes,
+            Plot::XyInterval(p) => &mut p.axes,
+            Plot::Contour(p) => &mut p.axes,
+            _ => return,
+        };
+        if new {
+            self.source_markers.clone_from(&axes.markers)
+        } else {
+            axes.markers.clone_from(&self.source_markers)
+        }
+        plots::add_markers(plot, markers);
+    }
+
+    fn apply(&mut self, mut frame: Frame, markers: &[dokime_plots::Marker], cx: &mut Context<Document>) {
+        if self.view.is_some() && frame.label.as_deref() == Some("Waiting for Samples") {
+            frame.label = None
+        }
+        if self.label != frame.label {
+            self.label = frame.label;
+            cx.notify();
+        }
+        if !frame.stats.is_empty() {
+            self.stats.get_or_insert_with(|| cx.new(|_| Statistics::default())).update(cx, |table, cx| {
+                table.rows = frame.stats;
+                cx.notify();
+            });
+        }
+        if let Some(plot) = &mut frame.plot {
+            self.annotate(plot, markers, true);
+        }
+        let behind = Some(Duration::from_millis(frame.behind));
+        if let Some(view) = &self.view {
+            view.update(cx, |view, cx| {
+                view.set_behind(behind, cx);
+                if let Some(plot) = frame.plot {
+                    view.set_plot(plot, cx)
+                }
+            });
+        } else if let Some(plot) = frame.plot {
+            let view = cx.new(|cx| {
+                let mut view = PlotView::new(plot, Viewport::new(Mode::Fit), theme(cx));
+                view.card = true;
+                view
+            });
+            let mut previous = None;
+            cx.observe(&view, move |_, view, cx| {
+                let v = view.read(cx).viewport();
+                let held = (v.mode != Mode::Fit).then_some((v.mode, v.x));
+                if previous != held {
+                    previous = held;
+                    cx.notify();
+                }
+            })
+            .detach();
+            self.view = Some(view);
+            cx.notify();
+        }
+    }
+}
+
 impl Panels {
     #[cfg(test)]
     pub(crate) fn painted(&self, cx: &App) -> bool {
-        self.views.values().any(|v| !v.read(cx).stats().paint.is_empty())
+        self.cards.values().filter_map(|c| c.view.as_ref()).any(|v| !v.read(cx).stats().paint.is_empty())
     }
 
-    pub(crate) fn annotations(&mut self, prompts: &[dokime_client_internal::PromptView], notes: Vec<dokime_sdk::OperatorNote>) {
-        if prompts != self.prompts || notes != self.notes {
-            self.prompts = prompts.to_vec();
-            self.notes = notes;
-            self.markers_changed = true;
-        }
-    }
-
-    pub(crate) fn begin(&mut self, host: Option<host::Session>, window: &mut Window, cx: &mut Context<Document>) {
-        let next = Rc::new(RefCell::new(Selection::new()));
-        self.next = next.clone();
-        let weak = cx.weak_entity();
-        window.on_next_frame(move |window, cx| {
-            let _ = weak.update(cx, |doc, cx| {
-                if Rc::ptr_eq(&doc.panels.next, &next) {
-                    doc.panels.sync(host, next.take(), window, cx);
-                }
-            });
-        });
-    }
-
-    fn sync(&mut self, host: Option<host::Session>, next: Selection, window: &Window, cx: &mut Context<Document>) {
+    pub(crate) fn annotations<'a>(
+        &mut self, prompts: &[dokime_client_internal::PromptView], notes: impl Iterator<Item = &'a dokime_sdk::OperatorNote>,
+        cx: &mut Context<Document>,
+    ) {
+        let theme = theme(cx);
+        let mut markers = plots::prompt_markers(prompts, &theme);
+        markers.extend(plots::note_markers(notes, &theme));
         let dark = cx.theme().mode == ThemeMode::Dark;
-        if self.active == next && !self.markers_changed && self.dark == dark {
+        if self.markers == markers && self.dark == dark {
             return;
         }
-        if dark != self.dark {
-            self.dark = dark;
-            for view in self.views.values() {
+        for card in self.cards.values_mut() {
+            if self.dark != dark {
+                card.watch = None;
+            }
+            if let Some(view) = card.view.clone() {
                 view.update(cx, |v, cx| {
-                    v.theme = if dark { Theme::dark() } else { Theme::light() };
+                    v.theme = theme.clone();
+                    card.annotate(&mut v.plot, &markers, false);
                     v.revision += 1;
                     cx.notify();
                 });
             }
         }
-        self.watch = None;
-        self.active = next;
-        self.markers_changed = false;
-        self.views.retain(|id, _| self.active.contains_key(id));
-        self.stats.retain(|id, _| self.active.contains_key(id));
-        self.labels.clear();
-        self.error = None;
-        cx.notify();
-        let Some(host) = host.filter(|_| !self.active.is_empty()) else { return };
-        let theme = if dark { Theme::dark() } else { Theme::light() };
-        let (tx, mut rx) = mpsc::channel(1);
-        let mut markers = plots::prompt_markers(&self.prompts, &theme);
-        markers.extend(plots::note_markers(self.notes.iter(), &theme));
-        let worker = client::unary(cx, stream(host, self.active.clone(), markers, theme.clone(), tx), |doc, result, cx| {
-            doc.panels.error = result.err().map(|e| format!("Stale · {}", e.message()));
-            cx.notify();
-        });
-        let handle = window.window_handle();
-        let delivery = cx.spawn(async move |weak, cx| {
-            while let Some(first) = rx.recv().await {
-                let (send, mut tick) = tokio::sync::oneshot::channel();
-                if handle
-                    .update(cx, |_, window, _| {
-                        window.on_next_frame(move |_, _| {
-                            let _ = send.send(());
-                        })
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-                // Merge only projected frames. Every host delta has already reached LivePlot.
-                let mut frames = HashMap::new();
-                let mut batch = first;
-                loop {
-                    for mut frame in batch {
-                        if let Some(previous) = frames.remove(&frame.id) {
-                            let previous: Frame = previous;
-                            if frame.plot.is_none() {
-                                frame.plot = previous.plot;
-                            }
-                            if frame.stats.is_empty() {
-                                frame.stats = previous.stats;
-                            }
-                        }
-                        frames.insert(frame.id.clone(), frame);
+        self.dark = dark;
+        self.markers = markers;
+    }
+
+    pub(crate) fn begin(&mut self, host: Option<host::Session>, window: &mut Window, cx: &mut Context<Document>) {
+        let Some(host) = host else { return };
+        self.track(window, cx, move |definition, tx, cx| {
+            let host = host.clone();
+            let theme = theme(cx);
+            client::unary(
+                cx,
+                async move {
+                    if let Err(e) = stream(host, definition, theme, &tx).await {
+                        let _ = tx
+                            .send(Frame {
+                                label: Some(format!("Stale · {}", e.message())),
+                                ..Default::default()
+                            })
+                            .await;
                     }
-                    tokio::select! {
-                        biased;
-                        _=&mut tick => break,
-                        next=rx.recv()=>if let Some(next)=next {batch=next;}else{let _=tick.await;break;}
-                    }
-                }
-                if weak
-                    .update(cx, |doc, cx| {
-                        let panels = &mut doc.panels;
-                        let mut changed = false;
-                        for frame in frames.into_values() {
-                            let id = frame.id;
-                            if panels.labels.get(&id) != frame.label.as_ref() {
-                                changed = true;
-                                panels.labels.remove(&id);
-                                if let Some(label) = frame.label {
-                                    panels.labels.insert(id.clone(), label);
-                                }
-                            }
-                            if !frame.stats.is_empty() {
-                                panels.stats.entry(id.clone()).or_insert_with(|| cx.new(|_| Statistics::default())).update(
-                                    cx,
-                                    |table, cx| {
-                                        table.rows = frame.stats;
-                                        cx.notify();
-                                    },
-                                );
-                            }
-                            if let Some(view) = panels.views.get(&id) {
-                                view.update(cx, |view, cx| view.set_behind(Some(Duration::from_millis(frame.behind)), cx));
-                            }
-                            if let Some(plot) = frame.plot {
-                                if let Some(view) = panels.views.get(&id) {
-                                    view.update(cx, |view, cx| {
-                                        view.set_plot(plot, cx);
-                                    });
-                                } else {
-                                    let view = cx.new(|_| {
-                                        let mut view = PlotView::new(plot, Viewport::new(Mode::Fit), theme.clone());
-                                        view.card = true;
-                                        view
-                                    });
-                                    let mut previous = None;
-                                    cx.observe(&view, move |_, view, cx| {
-                                        let v = view.read(cx).viewport();
-                                        let held = (v.mode != Mode::Fit).then_some((v.mode, v.x));
-                                        if previous != held {
-                                            previous = held;
-                                            cx.notify();
-                                        }
-                                    })
-                                    .detach();
-                                    panels.views.insert(id, view);
-                                    changed = true;
-                                }
-                            }
-                        }
-                        if changed {
-                            cx.notify();
-                        }
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
+                },
+                |_, _, _| {},
+            )
         });
-        self.watch = Some((worker, delivery));
+    }
+
+    fn track(
+        &mut self, window: &mut Window, cx: &mut Context<Document>,
+        open: impl Fn(DocumentPlotDefinition, mpsc::Sender<Frame>, &Context<Document>) -> Task<()> + 'static,
+    ) {
+        self.next = Default::default();
+        let next = self.next.clone();
+        let weak = cx.weak_entity();
+        window.on_next_frame(move |_, cx| {
+            let _ = weak.update(cx, |doc, cx| {
+                let panels = &mut doc.panels;
+                if !Rc::ptr_eq(&panels.next, &next) {
+                    return;
+                }
+                let selection = next.take();
+                panels.cards.retain(|id, _| selection.contains_key(id));
+                for (id, definition) in selection {
+                    let card = panels.cards.entry(id.clone()).or_default();
+                    let Some(definition) = definition else {
+                        card.watch = None;
+                        continue;
+                    };
+                    if card.watch.as_ref().is_some_and(|w| w.definition == definition) {
+                        continue;
+                    }
+                    let (tx, mut rx) = mpsc::channel(1);
+                    let worker = open(definition.clone(), tx, cx);
+                    let delivery = cx.spawn(async move |weak, cx| {
+                        while let Some(frame) = rx.recv().await {
+                            let _ = weak.update(cx, |doc, cx| {
+                                let panels = &mut doc.panels;
+                                if let Some(card) = panels.cards.get_mut(&id) {
+                                    card.apply(frame, &panels.markers, cx);
+                                }
+                            });
+                        }
+                    });
+                    card.watch = Some(Watch {
+                        definition,
+                        _worker: worker,
+                        _delivery: delivery,
+                    });
+                }
+            });
+        });
     }
 
     pub(crate) fn panel(
         &self, def: &DocumentPlotDefinition, heading: Option<&str>, choices: &std::sync::Arc<[dokime_sdk::DataExpression]>,
         cx: &mut Context<Document>,
     ) -> Div {
-        let Some(id) = def.request.as_ref().and_then(|r| r.plot_id.clone()) else { return div().child("Plot Unavailable") };
         let mut def = def.clone();
-        if let Some(settings) = self.settings.get(&id)
-            && let Some(request) = &mut def.request
-        {
+        let Some(request) = def.request.as_mut() else { return div().child("Plot Unavailable") };
+        let Some(id) = request.plot_id.clone() else { return div().child("Plot Unavailable") };
+        let card = self.cards.get(&id);
+        let view = card.and_then(|c| c.view.as_ref());
+        // An execution watch follows published samples beyond the document's current read cut.
+        request.at = None;
+        if let Some(settings) = self.settings.get(&id) {
             request.window_s = settings.seconds;
             for y in &settings.added {
                 if !request.y_expressions.contains(y) {
@@ -316,15 +325,9 @@ impl Panels {
                 }
             }
         }
-        if let Some(view) = self.views.get(&id) {
-            let viewport = view.read(cx).viewport();
-            if let Some(request) = &mut def.request
-                && viewport.holds_x()
-            {
-                request.viewport = Some(PlotWindow { from: viewport.x.min, to: viewport.x.max });
-            }
+        if let Some(viewport) = view.map(|v| v.read(cx).viewport()).filter(|v| v.holds_x()) {
+            request.viewport = Some(PlotWindow { from: viewport.x.min, to: viewport.x.max });
         }
-        let visible = self.active.contains_key(&id);
         let key = id.clone();
         let mut panel = v_flex().relative().h(px(300.)).w_full().bg(cx.theme().popover);
         let title = heading.or_else(|| def.metadata.as_ref().map(|m| m.label.as_str())).unwrap_or_default().to_owned();
@@ -332,40 +335,33 @@ impl Panels {
         panel = panel.child(
             canvas(
                 move |bounds, window, _| {
-                    if window.content_mask().bounds.intersects(&bounds) {
-                        if let Some(PlotRequest {
-                            panel_width,
-                            panel_height,
-                            plot_type,
-                            max_points,
-                            ..
-                        }) = &mut def.request
-                        {
-                            *panel_width = Some(f32::from(bounds.size.width).round() as u32);
-                            *panel_height = Some(f32::from(bounds.size.height).round() as u32);
-                            if *plot_type == dokime_sdk::PlotKind::TimeSeries as i32 {
-                                let budget = u64::from(panel_width.unwrap_or(1).max(1)) * 4;
-                                *max_points = Some(max_points.map_or(budget, |limit| limit.min(budget)));
-                            }
+                    let mask = window.content_mask().bounds;
+                    // Keep two screens of requests warm in either scroll direction.
+                    let near = mask.dilate(mask.size.height * 2.).intersects(&bounds);
+                    if near && let Some(r) = def.request.as_mut() {
+                        let width = f32::from(bounds.size.width).round() as u32;
+                        r.panel_width = Some(width);
+                        r.panel_height = Some(f32::from(bounds.size.height).round() as u32);
+                        if r.plot_type == dokime_sdk::PlotKind::TimeSeries as i32 {
+                            let budget = u64::from(width.max(1)) * 4;
+                            r.max_points = Some(r.max_points.unwrap_or(budget).min(budget));
                         }
-                        next.borrow_mut().insert(id, def);
                     }
+                    next.borrow_mut().insert(id, near.then_some(def));
                 },
                 |_, _, _, _| {},
             )
             .absolute()
             .size_full(),
         );
-        if !visible {
-            return v_flex().w_full().pt(px(32.)).bg(cx.theme().popover).child(panel);
-        }
+
         let id = key;
-        if let Some(view) = self.views.get(&id) {
+        if let Some(view) = view {
             panel = panel.child(div().flex_1().min_h_0().child(view.clone()));
         }
-        if let Some(label) = self.error.as_ref().or(self.labels.get(&id)) {
+        if let Some(label) = card.and_then(|c| c.label.as_ref()) {
             panel = panel.child(label.clone())
-        } else if !self.views.contains_key(&id) {
+        } else if view.is_none() {
             panel = panel.child("Waiting for Samples")
         }
         let key = id.clone();
@@ -415,7 +411,7 @@ impl Panels {
                 d.centered().title("Plot Settings").child(v_flex().gap_3().child("Window [s]").child(buttons).child("Traces").child(traces))
             });
         }));
-        let stats = self.stats.get(&id).cloned();
+        let stats = card.and_then(|c| c.stats.clone());
         let mut toolbar = h_flex()
             .items_center()
             .px_2()
@@ -431,7 +427,7 @@ impl Panels {
                         .child(v_flex().children(stats.clone()).when(stats.is_none(), |v| v.child("Waiting for Statistics")))
                 });
             }));
-        if let Some(view) = self.views.get(&id) {
+        if let Some(view) = view {
             if view.read(cx).viewport().mode != Mode::Fit {
                 let view = view.clone();
                 toolbar =
@@ -498,8 +494,7 @@ mod tests {
         };
         let view = cx.new(|_| PlotView::new(plot.into(), Viewport::new(Mode::Fit), Theme::light()));
         doc.update(cx, |doc, cx| {
-            doc.panels.active.insert("p".into(), def.clone());
-            doc.panels.views.insert("p".into(), view.clone());
+            doc.panels.cards.entry("p".into()).or_default().view = Some(view.clone());
             view.update(cx, |view, cx| view.pan(0.1, 0., cx));
         });
         window
@@ -539,5 +534,99 @@ mod tests {
         cx.simulate_new_path_selection(|_| Some(path.clone()));
         cx.run_until_parked();
         assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+
+    #[gpui_kit::test]
+    fn zoom_survives_scrolling(cx: &mut TestAppContext) {
+        use crate::document::tests::{act, open};
+        use dokime_plots::{TimeSeries, Trace};
+        use gpui_kit::{
+            InteractiveElement, ParentElement, ScrollDelta, StatefulInteractiveElement, Styled, Task,
+            base::Root,
+            component::v_flex,
+            div, point, px,
+            test::{TestSupportExt, TestWindowExt},
+        };
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Report(Entity<Document>, Rc<RefCell<Vec<String>>>);
+        impl Render for Report {
+            fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let requests = self.1.clone();
+                self.0.update(cx, |doc, cx| {
+                    doc.panels.track(w, cx, move |definition, tx, _| {
+                        let request = definition.request.unwrap();
+                        requests.borrow_mut().push(request.plot_id.unwrap());
+                        // Only the initial openings supply data.
+                        if requests.borrow().len() <= 2 {
+                            let trace = Trace {
+                                x: vec![0., 1.].into(),
+                                y: vec![1., 2.].into(),
+                                ..Default::default()
+                            };
+                            let plot = TimeSeries { y: vec![trace], ..Default::default() };
+                            tx.try_send(super::Frame {
+                                plot: Some(plot.into()),
+                                ..Default::default()
+                            })
+                            .unwrap();
+                        }
+                        Task::ready(())
+                    });
+                    let mut panel = |name: &str| {
+                        let mut def = DocumentPlotDefinition::default();
+                        def.request.get_or_insert_default().plot_id = Some(name.into());
+                        doc.panels.panel(&def, Some(name), &Default::default(), cx).flex_shrink_0()
+                    };
+                    v_flex()
+                        .id("story")
+                        .size_full()
+                        .overflow_y_scroll()
+                        .test_support()
+                        .child(panel("Signal"))
+                        .child(div().h(px(1940.)).flex_shrink_0())
+                        .child(panel("Other"))
+                        .child(div().h(px(600.)).flex_shrink_0())
+                })
+            }
+        }
+        let (window, doc) = open(cx, String::new(), 420.);
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        window
+            .update(cx, |root, w, cx| {
+                let report = cx.new(|cx| {
+                    cx.observe(&doc, |_, _, cx| cx.notify()).detach();
+                    Report(doc.clone(), requests.clone())
+                });
+                *root = Root::new(report, w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        for _ in 0..5 {
+            act(window, cx, |_, _| {});
+        }
+        assert_eq!(requests.borrow().len(), 2);
+        act(window, cx, |w, cx| w.drag(point(px(130.), px(115.)), point(px(270.), px(215.)), cx));
+        for _ in 0..3 {
+            act(window, cx, |_, _| {});
+        }
+        let view = doc.read_with(cx, |doc, _| doc.panels.cards["Signal"].view.clone().unwrap());
+        let zoom = view.read_with(cx, |v, _| v.viewport());
+        assert!(zoom.holds_x());
+        assert_eq!(requests.borrow().len(), 3);
+        let scroll = |w: &mut Window, cx: &mut gpui_kit::App, y| w.scroll("story", ScrollDelta::Pixels(point(px(0.), px(y))), cx);
+        act(window, cx, |w, cx| scroll(w, cx, -2200.));
+        act(window, cx, |w, _| assert!(w.find("Plot Settings-Other").visible()));
+        assert!(doc.read_with(cx, |doc, _| doc.panels.cards["Signal"].watch.is_none()));
+        act(window, cx, |w, cx| {
+            let before = view.read(cx).stats().paint.len();
+            scroll(w, cx, 2200.);
+            assert!(w.find("Reset View-Signal").visible());
+            assert!(view.read(cx).stats().paint.len() > before);
+            assert_eq!(view.read(cx).viewport(), zoom);
+        });
+        act(window, cx, |_, _| {});
+        assert_eq!(requests.borrow().len(), 4);
+        assert_eq!(requests.borrow().iter().filter(|id| *id == "Other").count(), 1);
     }
 }

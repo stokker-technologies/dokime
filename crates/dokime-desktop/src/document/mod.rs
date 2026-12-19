@@ -189,14 +189,6 @@ impl Document {
         cx.observe(&capture, |this, capture, cx| {
             if let Some(data) = capture.read(cx).value.clone() {
                 let scope = data.scope.clone();
-                let notes = data
-                    .notes
-                    .iter()
-                    .flat_map(|page| &page.notes)
-                    .filter(|n| n.scope.as_ref().and_then(|s| s.execution_id.as_ref()) == Some(&scope.execution_id))
-                    .cloned()
-                    .collect();
-                this.panels.annotations(&data.prompts, notes);
                 if this.watch.is_none()
                     && let Some(host) = this.session.read(cx).client.clone()
                 {
@@ -458,6 +450,12 @@ impl Document {
                 ("Artifacts", "Files and Media", self.artifacts.clone().into_any_element())
             }
             Section::Report => {
+                let notes = data
+                    .notes
+                    .iter()
+                    .flat_map(|page| &page.notes)
+                    .filter(|n| n.scope.as_ref().and_then(|s| s.execution_id.as_ref()) == Some(&data.scope.execution_id));
+                self.panels.annotations(&data.prompts, notes, cx);
                 self.panels.begin(self.session.read(cx).client.clone(), window, cx);
                 if self.pages.is_empty() {
                     return notice(self.error.as_deref());
