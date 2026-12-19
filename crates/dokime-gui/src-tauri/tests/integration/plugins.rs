@@ -113,7 +113,8 @@ async fn install(session: &Session, bytes: Vec<u8>) -> Result<(PluginEntry, File
         context: session.call_options()?,
         ..Default::default()
     };
-    let file = uploads.publish_with(upload, bytes.len() as u64, digest, options).await?.upload.ok_or("Publish Bundle: Missing Reference")?;
+    let file =
+        uploads.publish_with(upload, bytes.len() as u64, digest, options).await?.upload.ok_or("Publish Bundle: Missing Reference")?;
     Ok((session.install_plugin(&plugin, file.clone()).await?, file))
 }
 

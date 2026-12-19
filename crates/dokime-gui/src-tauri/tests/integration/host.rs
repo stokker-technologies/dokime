@@ -360,8 +360,9 @@ fn pinned_pairing_identity_and_certificate_rotation() -> Result<(), Box<dyn erro
                 .await?;
             assert!(remote.attach_remote(Pairing::read(&path)?).await.is_err());
             let options = AccessPairingsCreateOptions { context: local.call_options()? };
-            let rotated =
-                local.execute("Access.Pairings.Create", local.client().access.pairings.create_with("Rotated Desktop Story", options)).await?;
+            let rotated = local
+                .execute("Access.Pairings.Create", local.client().access.pairings.create_with("Rotated Desktop Story", options))
+                .await?;
             assert_ne!(Some(&rotated.pinned_certificate_pem), pairing.certificate_pem.as_ref());
             let replacement = Pairing {
                 version: 1,
