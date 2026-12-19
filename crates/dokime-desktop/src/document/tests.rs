@@ -180,7 +180,12 @@ fn execution_document(cx: &mut TestAppContext) {
     }
     let scroll = |cx: &mut TestAppContext| act(window, cx, |w, cx| w.scroll("document", ScrollDelta::Pixels(point(px(0.), px(-450.))), cx));
     for _ in 0..4 {
-        if cx.update_window(window.into(), |_, w, _| w.find("root/0").visible()).unwrap() {
+        if cx
+            .update_window(window.into(), |_, w, _| {
+                w.find("root/0").visible() && w.find("root/0").bounds().bottom() < w.viewport_size().height
+            })
+            .unwrap()
+        {
             break;
         }
         scroll(cx);
