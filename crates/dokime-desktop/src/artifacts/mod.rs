@@ -28,10 +28,15 @@ use gpui_kit::{
 };
 use std::{collections::HashSet, path::PathBuf, sync::Arc};
 
+struct Listing {
+    files: Vec<ArtifactMetadata>,
+    writable: bool,
+}
+
 pub struct Artifacts {
     pub session: Entity<Session>,
     pub route: Route,
-    files: Entity<Projection<Arc<Vec<ArtifactMetadata>>>>,
+    files: Entity<Projection<Arc<Listing>>>,
     media: bool,
     closed: HashSet<String>,
     status: String,
@@ -48,7 +53,17 @@ impl Artifacts {
             &[Change::Runtime],
             move |host| {
                 let id = id.clone();
-                async move { transfer::list(host, id).await.map(Arc::new) }
+                async move {
+                    use dokime_client_internal::{ExecutionState, ExecutionsGetOptions};
+                    let options = ExecutionsGetOptions {
+                        context: crate::document::context(&host)?,
+                        ..Default::default()
+                    };
+                    let (files, detail) =
+                        tokio::join!(transfer::list(host.clone(), id.clone()), host.client().executions.get_with(id, options));
+                    let writable = detail.ok().and_then(|d| d.execution?.summary).is_some_and(|s| s.state() == ExecutionState::Open);
+                    Ok(Arc::new(Listing { files: files?, writable }))
+                }
             },
             cx,
         );
@@ -214,13 +229,14 @@ impl Artifacts {
 
 impl Render for Artifacts {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let writable = self.files.read(cx).value.as_ref().is_some_and(|l| l.writable);
         let mut view = v_flex()
             .id("artifacts")
             .size_full()
             .overflow_y_scroll()
             .gap_3()
             .p_4()
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload(paths.paths().to_vec(), cx)))
+            .when(writable, |view| view.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload(paths.paths().to_vec(), cx))))
             .child(div().text_xl().child("Artifacts"))
             .child(
                 h_flex()
@@ -234,7 +250,9 @@ impl Render for Artifacts {
                         ))
                     }))
                     .child(div().flex_1())
-                    .child(Button::new("upload").label("Upload").on_click(cx.listener(|this, _, _, cx| this.choose(cx)))),
+                    .when(writable, |row| {
+                        row.child(Button::new("upload").label("Upload").on_click(cx.listener(|this, _, _, cx| this.choose(cx))))
+                    }),
             )
             .child(self.status.clone());
         let data = self.files.read(cx);
@@ -242,7 +260,7 @@ impl Render for Artifacts {
             view = view.child(e.message().to_owned());
         }
         let Some(files) = data.value.clone() else { return if data.loading() { view.child("Loading Artifacts…") } else { view } };
-        let (tree, media) = artifacts::tree(&files);
+        let (tree, media) = artifacts::tree(&files.files);
         if self.media {
             if media.is_empty() {
                 return view.child(empty_state("No Media", ""));
@@ -260,7 +278,10 @@ impl Render for Artifacts {
             }
             view
         } else if tree.folders.is_empty() && tree.files.is_empty() {
-            view.child(empty_state("No Files", "Drop files here to upload them."))
+            view.child(empty_state(
+                "No Files",
+                if writable { "Drop files here to upload them." } else { "No files were attached to this execution." },
+            ))
         } else {
             view.child(self.tree(&tree, "", cx))
         }
