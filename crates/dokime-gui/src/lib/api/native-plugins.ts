@@ -35,7 +35,7 @@ export async function removeNativePlugin(session: SessionIdentity, name: string)
 
 export async function setNativePluginEnabled(session: SessionIdentity, name: string, enabled: boolean): Promise<ManagedPlugin> {
   const current = await getNativePlugin(session, name);
-  return required((await pluginsSet(session, { name, value: { enabled }, expectedRevision: current.revision })).entry, "Set Plugin");
+  return pluginsSet(session, { name, value: { enabled }, expectedRevision: current.revision });
 }
 
 export async function restartNativePlugin(session: SessionIdentity, name: string): Promise<void> {

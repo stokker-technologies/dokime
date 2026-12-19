@@ -81,7 +81,6 @@ export async function updateNativePluginSettings(session: SessionIdentity, plugi
     await pluginsSettingsSet(session, {
       name: pluginId,
       expectedRevision: current.revision,
-      requestId: crypto.randomUUID(),
       value: { values: Object.fromEntries(entries) },
     });
     requireCurrentSession(session);
