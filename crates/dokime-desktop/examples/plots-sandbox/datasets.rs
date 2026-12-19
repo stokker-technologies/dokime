@@ -294,13 +294,13 @@ impl Telemetry {
             right_label: "Current [A]".into(),
             y: vec![
                 Trace {
-                    label: "12 V rail".into(),
+                    label: "12 V Rail".into(),
                     x: t.clone(),
                     y: column(self.rail_12.clone()),
                     ..Trace::default()
                 },
                 Trace {
-                    label: "5 V rail".into(),
+                    label: "5 V Rail".into(),
                     x: t.clone(),
                     y: column(self.rail_5.clone()),
                     ..Trace::default()
@@ -457,7 +457,7 @@ impl Lorenz {
 
     fn plot(&self) -> Plot {
         Xy {
-            axes: labels("x", "z"),
+            axes: labels("X", "Z"),
             title: "Lorenz Attractor".into(),
             style: XyStyle::Trajectory,
             append_id: Some(1),
@@ -547,8 +547,8 @@ fn surfaces() -> Vec<Plot> {
     vec![
         Contour {
             title: "Peaks".into(),
-            x_label: "x".into(),
-            y_label: "y".into(),
+            x_label: "X".into(),
+            y_label: "Y".into(),
             z_label: "Height".into(),
             grid: grid(peaks),
             scale: ColorScale::Viridis,
@@ -558,8 +558,8 @@ fn surfaces() -> Vec<Plot> {
         .into(),
         Contour {
             title: "Ripple".into(),
-            x_label: "x".into(),
-            y_label: "y".into(),
+            x_label: "X".into(),
+            y_label: "Y".into(),
             z_label: "Amplitude".into(),
             grid: grid(ripple),
             scale: ColorScale::Thermal,

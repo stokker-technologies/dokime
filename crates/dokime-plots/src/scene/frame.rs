@@ -89,7 +89,8 @@ pub(super) fn header_height(header: &Header, width: f32, theme: &Theme, scene: &
                 rect: Rect { x, y: top + 3.0, w: 9.0, h: 9.0 },
                 color: if viewport.hidden.contains(index) { theme.muted } else { entry.color },
             });
-            over.push(text([x + 13.0, top], &label, FONT, theme.foreground, Align::Start, Align::Start));
+            let ink = if viewport.hidden.contains(index) { theme.muted } else { theme.foreground };
+            over.push(text([x + 13.0, top], &label, FONT, ink, Align::Start, Align::Start));
             scene.legend.push((Rect { x, y: top, w: width_needed, h: ROW }, index));
             x += width_needed + 12.0;
         }
@@ -152,6 +153,7 @@ pub(super) fn tooltip(lines: &[String], anchor: [f32; 2], bounds: Rect, theme: &
     if x + width > bounds.right() {
         x = anchor[0] - 14.0 - width;
     }
+    x = x.max(bounds.x);
     let y = (anchor[1] - height - 8.0).max(bounds.y);
     over.push(Primitive::Rect {
         rect: Rect { x, y, w: width, h: height },
@@ -165,7 +167,7 @@ pub(super) fn tooltip(lines: &[String], anchor: [f32; 2], bounds: Rect, theme: &
 /// The steady falling-behind notice in the area's top-right corner.
 pub(super) fn lag_notice(lag: Option<u64>, area: Rect, theme: &Theme, over: &mut Vec<Primitive>) {
     let Some(seconds) = lag else { return };
-    let label = format!("Falling behind · {seconds} s");
+    let label = format!("Falling Behind · {seconds} [s]");
     let width = text_width(&label, FONT) + 16.0;
     let rect = Rect {
         x: area.right() - width - 6.0,
@@ -312,7 +314,8 @@ pub(super) fn cartesian(
     let theme = frame.theme;
     let top = header_height(&header, frame.size[0], theme, &mut scene, frame.viewport);
     let yt = ticks::ticks(y, (frame.size[1] / 50.) as usize, kind(axes.log_y));
-    let a = area(frame.size, top, gutter(&yt) + 6., PAD, ROW * 2. + 4.);
+    let bottom = if x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
+    let a = area(frame.size, top, gutter(&yt) + 6., PAD, bottom);
     scene.area = a;
     let map = Mapping { area: a, x, y };
     let xt = if categories.is_empty() {

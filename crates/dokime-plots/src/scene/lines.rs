@@ -79,7 +79,9 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let right = if has_right { gutter(&right_ticks) + 6.0 } else { 0.0 };
     let provisional = area(size, estimate.y, left, right, bottom);
     let hover_x = hover
-        .filter(|point| point[0] >= provisional.x && point[0] <= provisional.right() && point[1] >= 0.0 && point[1] <= size[1])
+        .filter(|point| {
+            point[0] >= provisional.x && point[0] <= provisional.right() && point[1] >= provisional.y && point[1] <= provisional.bottom()
+        })
         .map(|point| {
             Mapping {
                 area: provisional,
@@ -158,13 +160,13 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         let label = ticks::readout(x, viewport.x.span(), plot.x_kind);
         let width = text_width(&label, FONT) + 10.0;
         let rect = Rect {
-            x: pixel - width / 2.0,
+            x: (pixel - width / 2.0).min(size[0] - width).max(0.),
             y: area.bottom() + 2.0,
             w: width,
             h: ROW,
         };
         over.push(Primitive::Rect { rect, color: theme.foreground });
-        over.push(text([pixel, rect.y + 2.0], &label, FONT, theme.background, Align::Center, Align::Start));
+        over.push(text([rect.x + width / 2., rect.y + 2.0], &label, FONT, theme.background, Align::Center, Align::Start));
     }
     over.push(text(
         [area.x + area.w / 2., area.bottom() + ROW + 4.],

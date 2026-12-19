@@ -134,7 +134,7 @@ fn elapsed_label(seconds: f64, step: f64) -> String {
     } else if minutes > 0 || step >= 60.0 {
         format!("{sign}{minutes}:{secs:02}{fraction}")
     } else {
-        format!("{sign}{secs}{fraction} s")
+        format!("{sign}{secs}{fraction} [s]")
     }
 }
 
@@ -155,7 +155,7 @@ mod tests {
     #[test]
     fn elapsed_ticks_land_on_clock_boundaries() {
         assert_eq!(labels(0.0, 300.0, 5, AxisKind::Elapsed), ["0:00", "1:00", "2:00", "3:00", "4:00", "5:00"]);
-        assert_eq!(labels(0.0, 4.0, 4, AxisKind::Elapsed), ["0 s", "1 s", "2 s", "3 s", "4 s"]);
+        assert_eq!(labels(0.0, 4.0, 4, AxisKind::Elapsed), ["0 [s]", "1 [s]", "2 [s]", "3 [s]", "4 [s]"]);
         assert_eq!(labels(3600.0, 3660.0, 2, AxisKind::Elapsed), ["1:00:00", "1:00:30", "1:01:00"]);
     }
 

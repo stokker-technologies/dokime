@@ -133,6 +133,12 @@ pub(super) fn strip(p: &HeatStrip, f: Frame<'_>) -> Scene {
     matrix(f, h, &rows, &p.categories, p.scale, &[])
 }
 
+fn ink(fill: Color) -> Color {
+    let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let luminance = 0.2126 * linear(fill.r) + 0.7152 * linear(fill.g) + 0.0722 * linear(fill.b);
+    if luminance > 0.179 { Color::hex(0) } else { Color::hex(0xffffff) }
+}
+
 fn matrix(
     f: Frame<'_>, h: Header, rows: &[(&String, &[f64])], cols: &[String], scale: crate::ColorScale, highlights: &[Highlight],
 ) -> Scene {
@@ -159,13 +165,14 @@ fn matrix(
                 h: (height - 1.).max(1.),
             };
             if v.is_finite() {
-                cell(&mut scene, &f, r, scale.at(bounds.fraction(v)), || format!("{row} · {col} · {v}"));
+                let fill = scale.at(bounds.fraction(v));
+                cell(&mut scene, &f, r, fill, || format!("{row} · {col} · {v}"));
                 if w > 48. && height > 20. {
                     scene.data.push(text(
                         [x + w / 2., y + height / 2.],
                         &ticks::readout(v, bounds.span(), AxisKind::Value),
                         FONT,
-                        f.theme.foreground,
+                        ink(fill),
                         Align::Center,
                         Align::Center,
                     ));
@@ -174,14 +181,17 @@ fn matrix(
         }
     }
     for highlight in highlights {
+        let Some((_, values)) = rows.get(highlight.row) else { continue };
+        let Some(&v) = values.get(highlight.column) else { continue };
+        let color = if v.is_finite() { ink(scale.at(bounds.fraction(v))) } else { f.theme.foreground };
         let x = a.x + highlight.column as f32 * w;
         let y = a.y + highlight.row as f32 * height;
         scene.data.push(Primitive::Line {
             points: vec![[x, y], [x + w, y], [x + w, y + height], [x, y + height], [x, y]],
-            color: f.theme.foreground,
+            color,
             width: 3.,
         });
-        scene.data.push(text([x + 3., y + 3.], &highlight.label, FONT, f.theme.foreground, Align::Start, Align::Start));
+        scene.data.push(text([x + 3., y + 3.], &highlight.label, FONT, color, Align::Start, Align::Start));
     }
     scene
 }

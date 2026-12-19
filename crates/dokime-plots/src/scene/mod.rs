@@ -309,7 +309,7 @@ mod tests {
         assert!(viewport.y.min < -1.1 && viewport.y.max > 1.1);
         let texts: Vec<&str> =
             scene.over.iter().filter_map(|p| if let Primitive::Text(t) = p { Some(t.text.as_str()) } else { None }).collect();
-        assert!(texts.contains(&"Falling behind · 3 s"));
+        assert!(texts.contains(&"Falling Behind · 3 [s]"));
         assert!(texts.iter().any(|text| text.starts_with("Sine ")), "the legend shows hovered values: {texts:?}");
     }
 

@@ -10,12 +10,15 @@ use super::*;
 
 pub(super) fn pie(p: &Pie, f: Frame<'_>) -> Scene {
     let mut scene = Scene::default();
-    let h = Header {
+    let mut h = Header {
         title: p.title.clone(),
         entries: entries(p.slices.iter().map(|s| &s.label), f.theme),
         left_label: String::new(),
         right_label: String::new(),
     };
+    for (entry, slice) in h.entries.iter_mut().zip(&p.slices) {
+        entry.value = Some(slice.value.to_string());
+    }
     let top = header_height(&h, f.size[0], f.theme, &mut scene, f.viewport);
     let a = area(f.size, top, 0., 0., PAD);
     scene.area = a;

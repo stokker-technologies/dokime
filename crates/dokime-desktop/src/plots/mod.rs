@@ -215,7 +215,10 @@ impl PlotView {
     }
 
     fn navigable(&self) -> bool {
-        matches!(self.plot, Plot::TimeSeries(_) | Plot::FrequencySeries(_) | Plot::XyInterval(_) | Plot::Xy(_) | Plot::Contour(_))
+        matches!(
+            self.plot,
+            Plot::TimeSeries(_) | Plot::FrequencySeries(_) | Plot::XyInterval(_) | Plot::Xy(_) | Plot::Contour(_) | Plot::Histogram(_)
+        )
     }
 
     fn legend_at(&self, p: Point<Pixels>) -> Option<usize> {
@@ -475,6 +478,7 @@ fn paint(scene: &Scene, images: &[Arc<RenderImage>], bounds: Bounds<Pixels>, the
                 Align::Center => px(text.at[0]) - line.width / 2.0,
                 Align::End => px(text.at[0]) - line.width,
             };
+            let x = x.min(bounds.size.width - line.width - px(2.)).max(px(2.));
             let y = match text.vertical {
                 Align::Start => px(text.at[1]),
                 Align::Center => px(text.at[1]) - line_height / 2.0,
