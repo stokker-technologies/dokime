@@ -14,8 +14,8 @@
 // running program. A system package (deb, rpm, MSI), a portable archive or a build from source only
 // learn about the release and link to it.
 
+use dokime_runtime::process::command;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use semver::Version;
 
@@ -273,7 +273,7 @@ impl Install {
         match self {
             Self::Setup { exe } => {
                 let helper = staged.path.join(HELPER);
-                let mut command = Command::new(&helper);
+                let mut command = command(&helper);
                 command
                     .arg("--wait")
                     .arg(std::process::id().to_string())
@@ -353,7 +353,7 @@ fn swap_bundle(bundle: &Path, new: &Path) -> Result<()> {
 /// Starts `target` with `launcher` once this process has exited, so two copies never share a graph.
 fn relaunch_after_exit(launcher: &[&str], target: &Path) -> Result<()> {
     let script = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; shift; exec "$@""#;
-    Command::new("/bin/sh").args(["-c", script, "sh", &std::process::id().to_string()]).args(launcher).arg(target).spawn()?;
+    command("/bin/sh").args(["-c", script, "sh", &std::process::id().to_string()]).args(launcher).arg(target).spawn()?;
     Ok(())
 }
 

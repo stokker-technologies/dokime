@@ -9,14 +9,13 @@
 // The update helper. Windows will not let a running program's files be replaced, so the app stages a
 // verified update in a folder of its own, starts this helper from there and quits. The helper waits
 // for the app's process to end, moves the installed files aside, copies the staged ones in, puts
-// everything back if any step fails, and starts the app again when asked. It depends on nothing but
-// the standard library (and the Win32 wait call), so it stays small and starts at once.
+// everything back if any step fails, and starts the app again when asked.
 
+use dokime_runtime::process::command;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 /// The helper's own executable name, without the `.exe` Windows adds.
@@ -106,7 +105,7 @@ impl Plan {
             }
         };
         if let Some(program) = &self.launch
-            && let Err(error) = Command::new(program).current_dir(&self.target).spawn()
+            && let Err(error) = command(program).current_dir(&self.target).spawn()
         {
             writeln!(log, "cannot start {}: {error}", program.display()).ok();
         }
@@ -226,7 +225,7 @@ pub fn wait_for_exit(pid: u32, limit: Duration) -> bool {
     {
         let start = Instant::now();
         while start.elapsed() < limit {
-            let alive = Command::new("kill")
+            let alive = command("kill")
                 .args(["-0", &pid.to_string()])
                 .stderr(std::process::Stdio::null())
                 .status()
@@ -283,17 +282,10 @@ fn uninstall_version(key: &str, version: &str) {
         return;
     }
     let key = format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{key}");
-    let quiet = |command: &mut Command| -> bool {
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            // `CREATE_NO_WINDOW`, So No Console Flashes Up.
-            command.creation_flags(0x0800_0000);
-        }
-        command.status().is_ok_and(|status| status.success())
-    };
-    if quiet(Command::new("reg").args(["query", &key])) {
-        quiet(Command::new("reg").args(["add", &key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]));
+    let Some(root) = std::env::var_os("SystemRoot") else { return };
+    let reg = PathBuf::from(root).join("System32/reg.exe");
+    if command(&reg).args(["query", &key]).status().is_ok_and(|status| status.success()) {
+        let _ = command(reg).args(["add", &key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]).status();
     }
 }
 
