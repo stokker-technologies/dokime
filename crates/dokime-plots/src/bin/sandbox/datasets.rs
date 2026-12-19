@@ -202,7 +202,7 @@ impl Telemetry {
         let count = (RATE * TICK) as usize;
         for index in 0..count {
             let t = start + index as f64 / RATE;
-            let load = 1.2 + 0.6 * (t * TAU / 20.0).sin() + if (t % 15.0) < 2.0 { 0.8 } else { 0.0 };
+            let load = 1.2 + 0.6 * (t * TAU / 20.0).sin() + 0.25 * (t * TAU / 7.0).sin();
             self.t.push(t);
             self.current.push(load + 0.02 * self.noise.normal());
             self.rail_12.push(12.0 - 0.08 * load + 0.015 * self.noise.normal() + 0.01 * (t * TAU * 50.0).sin());
