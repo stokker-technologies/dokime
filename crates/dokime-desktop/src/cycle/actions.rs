@@ -11,7 +11,7 @@ use component::{
     WindowExt,
     checkbox::Checkbox,
     input::{Input, InputState},
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::DropdownMenu,
 };
 use std::cell::Cell;
 use std::rc::Rc;
@@ -81,13 +81,14 @@ impl Cycle {
 
         let key = node.map(Node::key).map(str::to_owned);
         Button::new(SharedString::from(format!("menu-{}", key.as_deref().unwrap_or("cycle"))))
+            .min_h(crate::settings_page::control_height(cx))
             .icon(IconName::Ellipsis)
             .tooltip(if node.is_some() { "Case Actions" } else { "Cycle Actions" })
             .dropdown_menu(move |mut menu, _, _| {
                 for (label, action) in &actions {
                     let label = *label;
                     let (owner, action, id) = (owner.clone(), action.clone(), id.clone());
-                    menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
+                    menu = menu.item(crate::components::menu_item(label).on_click(move |_, w, cx| {
                         let _ = owner.update(cx, |this, cx| this.perform(action.clone(), label, id.clone(), w, cx));
                     }));
                 }
@@ -235,26 +236,28 @@ impl Cycle {
         let input = cx.new(|cx| InputState::new(w, cx).default_value(name));
         let auto = Rc::new(Cell::new(automatic));
         let owner = cx.weak_entity();
-        w.open_dialog(cx, move |dialog, _, _| {
+        w.open_dialog(cx, move |dialog, _, cx| {
             let (owner, id, input, auto) = (owner.clone(), id.clone(), input.clone(), auto.clone());
             let checked = auto.clone();
             dialog
                 .title(if id.is_some() { "Execution Settings" } else { "Cycle Settings" })
-                .child(components::form_row("Title", Input::new(&input)))
+                .child(components::form_row("Title", Input::new(&input).min_h(crate::settings_page::control_height(cx))))
                 .when(id.is_none(), |d| {
                     d.child(Checkbox::new("automatic").label("Continue Automatically").checked(auto.get()).on_click(move |b, w, _| {
                         checked.set(*b);
                         w.refresh()
                     }))
                 })
-                .child(Button::new("save-settings").label("Save").primary().on_click(move |_, w, cx| {
-                    let name = input.read(cx).value().trim().to_owned();
-                    if name.is_empty() {
-                        return;
-                    }
-                    let _ = owner.update(cx, |this, cx| this.edit(id.clone(), Some(name), Some(auto.get()), None, cx));
-                    w.close_dialog(cx)
-                }))
+                .child(Button::new("save-settings").min_h(crate::settings_page::control_height(cx)).label("Save").primary().on_click(
+                    move |_, w, cx| {
+                        let name = input.read(cx).value().trim().to_owned();
+                        if name.is_empty() {
+                            return;
+                        }
+                        let _ = owner.update(cx, |this, cx| this.edit(id.clone(), Some(name), Some(auto.get()), None, cx));
+                        w.close_dialog(cx)
+                    },
+                ))
         });
     }
 

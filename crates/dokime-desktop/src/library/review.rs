@@ -21,7 +21,7 @@ pub(super) struct Review {
 }
 
 impl Review {
-    pub fn render(&self, picker: Entity<Picker>, session: Entity<Session>, busy: bool) -> Div {
+    pub fn render(&self, picker: Entity<Picker>, session: Entity<Session>, busy: bool, cx: &App) -> Div {
         let cases = v_flex().id("review").max_h(rems(10.)).gap_1().overflow_y_scroll().children(self.lines.iter().enumerate().map(
             |(i, changes)| {
                 let summary = if changes.is_empty() { "Defaults".into() } else { changes.join(", ") };
@@ -45,6 +45,7 @@ impl Review {
             .child(
                 h_flex().justify_between().child("Open Cycles").child(
                     Button::new("new-cycle")
+                        .min_h(crate::settings_page::control_height(cx))
                         .icon(IconName::Plus)
                         .label("New Cycle")
                         .disabled(busy)
@@ -127,8 +128,12 @@ pub(super) fn notify(session: Entity<Session>, cycle: String, name: String, coun
         .action(move |_, _, cx| {
             let session = session.clone();
             let cycle = cycle.clone();
-            Button::new("open-cycle").small().icon(IconName::ArrowRight).label("Open Cycle").on_click(cx.listener(
-                move |notice, _, w, cx| {
+            Button::new("open-cycle")
+                .min_h(crate::settings_page::control_height(cx))
+                .small()
+                .icon(IconName::ArrowRight)
+                .label("Open Cycle")
+                .on_click(cx.listener(move |notice, _, w, cx| {
                     notice.dismiss(w, cx);
                     session.update(cx, |s, cx| {
                         s.navigate(
@@ -141,8 +146,7 @@ pub(super) fn notify(session: Entity<Session>, cycle: String, name: String, coun
                             cx,
                         )
                     });
-                },
-            ))
+                }))
         })
         .autohide(true);
     window.push_notification(toast, cx);

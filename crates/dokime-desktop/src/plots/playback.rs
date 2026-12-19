@@ -126,25 +126,30 @@ impl PlotView {
         });
         let playing = self.playback.clock.is_some();
         let disabled = count < 2;
-        let button = |id: &'static str, label: &'static str, disabled| Button::new(id).outline().xsmall().label(label).disabled(disabled);
+        let button = |id: &'static str, label: &'static str, disabled| {
+            Button::new(id).min_h(crate::settings_page::control_height(cx)).outline().xsmall().label(label).disabled(disabled)
+        };
         let play =
             button("play", "Play", disabled || playing || index == last).on_click(cx.listener(move |this, _, _, cx| this.play(index, cx)));
         let pause = button("pause", "Pause", !playing).on_click(cx.listener(move |this, _, _, cx| this.seek(index, false, cx)));
         let replay = button("replay", "Replay", disabled).on_click(cx.listener(|this, _, _, cx| this.play(0, cx)));
         let latest =
             button("latest", "Latest", self.playback.held.is_none()).on_click(cx.listener(move |this, _, _, cx| this.seek(last, true, cx)));
-        let speed =
-            Button::new("speed").outline().xsmall().disabled(disabled).label(format!("Speed {}×", SPEEDS[self.playback.speed])).on_click(
-                cx.listener(|this, _, _, cx| {
-                    let p = &mut this.playback;
-                    if let Some((wall, start)) = &mut p.clock {
-                        *start += wall.elapsed().as_secs_f64() * f64::from(SPEEDS[p.speed]);
-                        *wall = Instant::now();
-                    }
-                    p.speed = (p.speed + 1) % SPEEDS.len();
-                    cx.notify();
-                }),
-            );
+        let speed = Button::new("speed")
+            .min_h(crate::settings_page::control_height(cx))
+            .outline()
+            .xsmall()
+            .disabled(disabled)
+            .label(format!("Speed {}×", SPEEDS[self.playback.speed]))
+            .on_click(cx.listener(|this, _, _, cx| {
+                let p = &mut this.playback;
+                if let Some((wall, start)) = &mut p.clock {
+                    *start += wall.elapsed().as_secs_f64() * f64::from(SPEEDS[p.speed]);
+                    *wall = Instant::now();
+                }
+                p.speed = (p.speed + 1) % SPEEDS.len();
+                cx.notify();
+            }));
         let actions = div()
             .flex()
             .items_center()

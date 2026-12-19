@@ -58,8 +58,8 @@ impl<T: 'static> TableDelegate for Rows<T> {
     }
 }
 
-pub fn table_panel<D: TableDelegate>(state: &Entity<TableState<D>>) -> DataTable<D> {
-    DataTable::new(state).bordered(true).small()
+pub fn table_panel<D: TableDelegate>(state: &Entity<TableState<D>>, cx: &App) -> DataTable<D> {
+    DataTable::new(state).bordered(true).with_size(crate::settings_page::row_height(cx))
 }
 
 pub fn row_actions(actions: Vec<AnyElement>) -> Div {

@@ -27,7 +27,7 @@ use component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::DropdownMenu,
     v_flex,
 };
 use data::{Node, Plan};
@@ -290,6 +290,7 @@ impl Cycle {
             if !plan.cycle.sealed {
                 row = row.child(
                     Button::new("seal")
+                        .min_h(crate::settings_page::control_height(cx))
                         .icon(IconName::Lock)
                         .label("Seal Cycle")
                         .w(rems(12.))
@@ -303,6 +304,7 @@ impl Cycle {
             let case = n.case.case_id.clone();
             return row.child(
                 Button::new("new")
+                    .min_h(crate::settings_page::control_height(cx))
                     .w(rems(12.))
                     .icon(IconName::Plus)
                     .label("New Execution")
@@ -328,6 +330,7 @@ impl Cycle {
             let id = n.key().to_owned();
             row = row.child(
                 Button::new(verb)
+                    .min_h(crate::settings_page::control_height(cx))
                     .w(rems(12.))
                     .icon(icon)
                     .label(label)
@@ -366,13 +369,15 @@ impl Cycle {
                     let id = id.clone();
                     let label = self.labels.get(&id).unwrap_or(&node.title);
                     links.push(
-                        Button::new(SharedString::from(p.prompt_id.clone())).small().label(format!("Input Needed · {label}")).on_click(
-                            cx.listener(move |this, _, w, cx| {
+                        Button::new(SharedString::from(p.prompt_id.clone()))
+                            .min_h(crate::settings_page::control_height(cx))
+                            .small()
+                            .label(format!("Input Needed · {label}"))
+                            .on_click(cx.listener(move |this, _, w, cx| {
                                 this.selected = Some(id.clone());
                                 this.follow = false;
                                 this.sync(w, cx)
-                            }),
-                        ),
+                            })),
                     );
                     continue;
                 }
@@ -478,9 +483,17 @@ impl Render for Cycle {
         if node.is_none() || id.is_some() {
             let target = id.clone();
             let auto = plan.cycle.continue_automatically;
-            name = name.child(Button::new("rename").small().ghost().icon(IconName::Pencil).tooltip("Rename").on_click(
-                cx.listener(move |this, _, w, cx| this.perform(Action::Settings(title.clone(), auto), "Rename", target.clone(), w, cx)),
-            ));
+            name = name.child(
+                Button::new("rename")
+                    .min_h(crate::settings_page::control_height(cx))
+                    .small()
+                    .ghost()
+                    .icon(IconName::Pencil)
+                    .tooltip("Rename")
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.perform(Action::Settings(title.clone(), auto), "Rename", target.clone(), w, cx)
+                    })),
+            );
         }
         let mut header = v_flex().gap_1().child(name);
         header = if let Some(p) = &self.progress {
@@ -501,22 +514,20 @@ impl Render for Cycle {
             let id = id.clone();
             actions = actions.child(
                 Button::new(key)
+                    .min_h(crate::settings_page::control_height(cx))
                     .icon(icon)
                     .label(label)
                     .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
                     .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
             );
         }
-        if sealed
-            && let Some(detail) = node.and_then(|n| n.execution.as_ref())
-            && let Some(position) = detail.resolved_at.clone()
-        {
+        if sealed && let Some(detail) = node.and_then(|n| n.execution.as_ref()) {
             let owner = cx.weak_entity();
             let id = id.unwrap();
             let show = move |kind: Option<tables::Kind>, w: &mut Window, cx: &mut App| {
                 let _ = owner.update(cx, |this, cx| {
                     this.table = kind.map(|kind| {
-                        let table = tables::open(&this.session, id.clone(), position.clone(), kind, w, cx);
+                        let table = tables::open(&this.session, id.clone(), kind, w, cx);
                         cx.observe(&table, |_, _, cx| cx.notify()).detach();
                         table
                     });
@@ -532,28 +543,39 @@ impl Render for Cycle {
             .enumerate()
             {
                 let show = show.clone();
-                actions = actions
-                    .child(Button::new(("evidence", index)).icon(icon).label(label).on_click(move |_, w, cx| show(kind.clone(), w, cx)));
+                actions = actions.child(
+                    Button::new(("evidence", index))
+                        .min_h(crate::settings_page::control_height(cx))
+                        .icon(icon)
+                        .label(label)
+                        .on_click(move |_, w, cx| show(kind.clone(), w, cx)),
+                );
             }
             let streams: Vec<_> = detail.schemas.iter().flat_map(|s| &s.streams).cloned().collect();
             if !streams.is_empty() {
-                actions = actions.child(Button::new("streams").icon(IconName::ChartLine).label("Streams").dropdown_menu(
-                    move |mut menu, _, _| {
-                        for (index, stream) in streams.iter().enumerate() {
-                            let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
-                            let label = format!("{} · {name}", index + 1);
-                            let kind = tables::Kind::Samples(Box::new(stream.clone()));
-                            let show = show.clone();
-                            menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| show(Some(kind.clone()), w, cx)));
-                        }
-                        menu
-                    },
-                ));
+                actions = actions.child(
+                    Button::new("streams")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .icon(IconName::ChartLine)
+                        .label("Streams")
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (index, stream) in streams.iter().enumerate() {
+                                let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
+                                let label = format!("{} · {name}", index + 1);
+                                let kind = tables::Kind::Samples(Box::new(stream.clone()));
+                                let show = show.clone();
+                                menu = menu
+                                    .item(crate::components::menu_item(label).on_click(move |_, w, cx| show(Some(kind.clone()), w, cx)));
+                            }
+                            menu
+                        }),
+                );
             }
         }
         actions = actions
             .child(
                 Button::new("focus")
+                    .min_h(crate::settings_page::control_height(cx))
                     .icon(if self.focus { IconName::Minimize2 } else { IconName::Maximize2 })
                     .tooltip(if self.focus { "Exit Focus Mode" } else { "Focus Mode" })
                     .on_click(cx.listener(|this, _, w, cx| this.perform(Action::Focus, "Focus Mode", None, w, cx))),
@@ -620,8 +642,9 @@ impl Render for Cycle {
             content = content.child(self.answers(cx))
         }
         if let Some(table) = &self.table {
-            content =
-                content.children(table.read(cx).delegate().message.clone()).child(div().h(rems(28.)).child(components::table_panel(table)));
+            content = content
+                .children(table.read(cx).delegate().message.clone())
+                .child(div().h(rems(28.)).child(components::table_panel(table, cx)));
         } else if let Some(e) = &self.evidence {
             content = content.child(e.clone())
         } else if plan.rows.is_empty() {

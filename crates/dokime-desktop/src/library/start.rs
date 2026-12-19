@@ -266,28 +266,37 @@ impl Form {
             let label = file.metadata.as_ref().map_or("File", |m| &m.label).to_owned();
             body = body
                 .child(label.clone())
-                .child(h_flex().gap_2().child(div().flex_1().child(Input::new(&input).disabled(self.busy))).child(
-                    Button::new(("file", i)).disabled(self.busy).label("Choose").on_click(move |_, window, cx| {
-                        let picker = cx.prompt_for_paths(PathPromptOptions {
-                            files: true,
-                            directories: false,
-                            multiple: false,
-                            prompt: None,
-                        });
-                        let input = input.clone();
-                        window
-                            .spawn(cx, async move |cx| {
-                                if let Ok(Ok(Some(paths))) = picker.await
-                                    && let Some(path) = paths.first()
-                                {
-                                    let _ = cx.update(|window, cx| {
-                                        input.update(cx, |s, cx| s.set_value(path.to_string_lossy().into_owned(), window, cx))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(div().flex_1().child(Input::new(&input).min_h(crate::settings_page::control_height(cx)).disabled(self.busy)))
+                        .child(
+                            Button::new(("file", i))
+                                .min_h(crate::settings_page::control_height(cx))
+                                .disabled(self.busy)
+                                .label("Choose")
+                                .on_click(move |_, window, cx| {
+                                    let picker = cx.prompt_for_paths(PathPromptOptions {
+                                        files: true,
+                                        directories: false,
+                                        multiple: false,
+                                        prompt: None,
                                     });
-                                }
-                            })
-                            .detach();
-                    }),
-                ))
+                                    let input = input.clone();
+                                    window
+                                        .spawn(cx, async move |cx| {
+                                            if let Ok(Ok(Some(paths))) = picker.await
+                                                && let Some(path) = paths.first()
+                                            {
+                                                let _ = cx.update(|window, cx| {
+                                                    input.update(cx, |s, cx| s.set_value(path.to_string_lossy().into_owned(), window, cx))
+                                                });
+                                            }
+                                        })
+                                        .detach();
+                                }),
+                        ),
+                )
                 .children(
                     error
                         .filter(|(id, _)| file.metadata.as_ref().is_some_and(|m| m.identifier == *id))
@@ -307,13 +316,16 @@ impl Form {
         {
             let disabled = self.busy || picker.read(cx).target(cx).is_none();
             footer
-                .child(Button::new("back").label("Back").disabled(self.busy).on_click(cx.listener(|this, _, _, cx| {
-                    this.review = None;
-                    this.error = None;
-                    cx.notify()
-                })))
+                .child(Button::new("back").min_h(crate::settings_page::control_height(cx)).label("Back").disabled(self.busy).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.review = None;
+                        this.error = None;
+                        cx.notify()
+                    }),
+                ))
                 .child(
                     Button::new("finish")
+                        .min_h(crate::settings_page::control_height(cx))
                         .primary()
                         .icon(IconName::Plus)
                         .label("Add to Cycle")
@@ -321,14 +333,22 @@ impl Form {
                         .on_click(cx.listener(|this, _, w, cx| this.add(w, cx))),
                 )
         } else {
-            footer.child(Button::new("cancel").label("Cancel").on_click(|_, w, cx| w.close_dialog(cx))).child(
-                Button::new("next")
-                    .primary()
-                    .label("Next")
-                    .icon(IconName::ArrowRight)
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _, w, cx| this.next(w, cx))),
-            )
+            footer
+                .child(
+                    Button::new("cancel")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .label("Cancel")
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                )
+                .child(
+                    Button::new("next")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .primary()
+                        .label("Next")
+                        .icon(IconName::ArrowRight)
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|this, _, w, cx| this.next(w, cx))),
+                )
         }
     }
 }
@@ -353,7 +373,7 @@ impl Render for Form {
             .child(step("Add to Cycle", reviewing));
         let mut error = self.error.as_deref();
         let body = if let (Some(review), Some(picker)) = (&self.review, &self.picker) {
-            review.render(picker.clone(), self.session.clone(), self.busy)
+            review.render(picker.clone(), self.session.clone(), self.busy, cx)
         } else {
             let t = &self.template;
             let field_error = error.and_then(|message| {

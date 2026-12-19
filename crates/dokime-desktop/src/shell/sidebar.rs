@@ -20,7 +20,7 @@ use component::{
     ActiveTheme, Icon, Selectable, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
-    menu::{DropdownMenu, PopupMenuItem},
+    menu::DropdownMenu,
     v_flex,
 };
 use dokime_client_internal::CycleSummary;
@@ -63,7 +63,7 @@ impl Shell {
             .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
                 choices.into_iter().fold(menu, |menu, (choice, name)| {
                     let owner = owner.clone();
-                    menu.item(PopupMenuItem::new(name).checked(choice == theme).on_click(move |_, w, cx| {
+                    menu.item(crate::components::menu_item(name).checked(choice == theme).on_click(move |_, w, cx| {
                         let _ = owner.update(cx, |this, cx| this.run_command(&Command::SetTheme(choice), w, cx));
                     }))
                 })

@@ -21,7 +21,7 @@ use gpui_kit::{
         button::Button,
         h_flex,
         input::{Input, InputEvent, InputState},
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::DropdownMenu,
         tooltip::Tooltip,
         v_flex,
     },
@@ -292,6 +292,7 @@ impl Timeline {
         let weak = cx.weak_entity();
         let level = self.level;
         let levels = Button::new("record-level")
+            .min_h(crate::settings_page::control_height(cx))
             .small()
             .outline()
             .dropdown_caret(true)
@@ -299,7 +300,7 @@ impl Timeline {
             .dropdown_menu(move |mut menu, _, _| {
                 for (i, name) in LEVELS.iter().enumerate() {
                     let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(if i == 0 { "All Levels" } else { *name }).checked(i == level).on_click(
+                    menu = menu.item(crate::components::menu_item(if i == 0 { "All Levels" } else { *name }).checked(i == level).on_click(
                         move |_, _, cx| {
                             _ = weak.update(cx, |this, cx| {
                                 this.level = i;
@@ -312,29 +313,40 @@ impl Timeline {
             });
         let weak = cx.weak_entity();
         let label = self.types.get(&self.kind).map_or("All Records", |(label, _)| label).to_owned();
-        let types = Button::new("record-type").small().outline().dropdown_caret(true).label(label).dropdown_menu(move |mut menu, _, cx| {
-            let Some(entity) = weak.upgrade() else { return menu };
-            let this = entity.read(cx);
-            let mut options = vec![("All Records".to_owned(), String::new())];
-            options.extend(this.types.iter().map(|(key, (label, _))| (label.clone(), key.clone())));
-            options[1..].sort();
-            for (label, key) in options {
-                let weak = weak.clone();
-                menu = menu.item(PopupMenuItem::new(label).checked(key == this.kind).on_click(move |_, _, cx| {
-                    _ = weak.update(cx, |this, cx| {
-                        this.kind = key.clone();
-                        this.reset(cx)
-                    });
-                }));
-            }
-            menu
-        });
+        let types = Button::new("record-type")
+            .min_h(crate::settings_page::control_height(cx))
+            .small()
+            .outline()
+            .dropdown_caret(true)
+            .label(label)
+            .dropdown_menu(move |mut menu, _, cx| {
+                let Some(entity) = weak.upgrade() else { return menu };
+                let this = entity.read(cx);
+                let mut options = vec![("All Records".to_owned(), String::new())];
+                options.extend(this.types.iter().map(|(key, (label, _))| (label.clone(), key.clone())));
+                options[1..].sort();
+                for (label, key) in options {
+                    let weak = weak.clone();
+                    menu = menu.item(crate::components::menu_item(label).checked(key == this.kind).on_click(move |_, _, cx| {
+                        _ = weak.update(cx, |this, cx| {
+                            this.kind = key.clone();
+                            this.reset(cx)
+                        });
+                    }));
+                }
+                menu
+            });
         let n = self.rows.len();
         let count = if n == self.total { format!("{n} Records") } else { format!("{n} of {} Records", self.total) };
         h_flex()
             .w_full()
             .gap_2()
-            .child(div().flex_1().min_w_0().child(Input::new(search).id("record-search").small().cleanable(true)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Input::new(search).min_h(crate::settings_page::control_height(cx)).id("record-search").small().cleanable(true)),
+            )
             .child(levels)
             .child(types)
             .child(div().text_xs().text_color(cx.theme().muted_foreground).whitespace_nowrap().child(count.clone()).test_text(count))
@@ -425,7 +437,8 @@ impl Render for Timeline {
         }
         let dates = self.dates;
         let time_width = px(if dates { 174. } else { 94. });
-        let row = move || h_flex().w_full().h(px(28.)).gap_2().px_2().text_xs().whitespace_nowrap();
+        let height = crate::settings_page::row_height(cx);
+        let row = move || h_flex().w_full().h(height).gap_2().px_2().text_xs().whitespace_nowrap();
         let header = row()
             .bg(cx.theme().muted)
             .text_color(cx.theme().muted_foreground)
@@ -460,7 +473,7 @@ impl Render for Timeline {
                 .collect::<Vec<_>>()
         })
         .track_scroll(&self.scroll)
-        .h(px((self.rows.len().min(12) * 28) as f32));
+        .h(height * self.rows.len().min(12) as f32);
         body.child(
             v_flex()
                 .w_full()

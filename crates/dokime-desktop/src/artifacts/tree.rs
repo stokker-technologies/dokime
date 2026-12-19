@@ -88,12 +88,12 @@ impl Artifacts {
         h_flex()
             .gap_1()
             .flex_shrink_0()
-            .child(tool("download", "Download", IconName::Download).on_click(cx.listener(move |this, _, _, cx| {
+            .child(tool(cx, "download", "Download", IconName::Download).on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.save(&save, cx)
             })))
             .when(external_extension(file).is_some(), |d| {
-                d.child(tool("external", "Open Externally", IconName::ExternalLink).on_click(cx.listener(move |this, _, _, cx| {
+                d.child(tool(cx, "external", "Open Externally", IconName::ExternalLink).on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.external(&external, cx)
                 })))
@@ -107,7 +107,7 @@ impl Artifacts {
         let open = row.clone();
         let mut line = h_flex()
             .id(SharedString::from(row.key.clone()))
-            .h(px(52.))
+            .h(crate::settings_page::row_height(cx))
             .px_2()
             .flex_shrink_0()
             .cursor_pointer()
@@ -132,6 +132,10 @@ impl Artifacts {
                     .id(if row.file.is_some() { "open" } else { "folder" })
                     .flex_1()
                     .truncate()
+                    .tooltip({
+                        let name = row.name.clone();
+                        move |w, cx| component::tooltip::Tooltip::new(name.clone()).build(w, cx)
+                    })
                     .child(row.name.clone())
                     .test_support()
                     .test_text(row.name.clone()),
@@ -218,19 +222,21 @@ impl Render for Artifacts {
                     .border_color(theme.border)
                     .child(h_flex().bg(theme.muted).p_1().rounded_md().children(
                         [("Files", items.len(), false), ("Media", media.len(), true)].into_iter().map(|(label, n, media)| {
-                            Button::new(label).h(px(48.)).label(format!("{label}  {n}")).when(self.media != media, |b| b.ghost()).on_click(
-                                cx.listener(move |this, _, _, cx| {
+                            Button::new(label)
+                                .h(crate::settings_page::control_height(cx))
+                                .label(format!("{label}  {n}"))
+                                .when(self.media != media, |b| b.ghost())
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.media = media;
                                     cx.notify()
-                                }),
-                            )
+                                }))
                         }),
                     ))
                     .child(div().flex_1())
                     .when(writable, |d| {
                         d.child(
                             Button::new("upload")
-                                .h(px(48.))
+                                .h(crate::settings_page::control_height(cx))
                                 .icon(IconName::Upload)
                                 .label("Upload")
                                 .on_click(cx.listener(|this, _, _, cx| this.choose(cx))),
@@ -260,12 +266,25 @@ impl Render for Artifacts {
             } else {
                 let mut rows = vec![];
                 flatten(&tree, "", 0, &self.closed, &mut rows);
+                let rows = std::rc::Rc::new(rows);
+                let visible = rows.clone();
                 card = card.child(
                     v_flex()
                         .id("file-tree")
                         .track_focus(&self.focus)
                         .focus_visible(|s| s.bg(theme.muted.opacity(0.25)))
-                        .children(rows.iter().map(|row| self.row(row, cx)))
+                        .child(
+                            uniform_list(
+                                "artifact-rows",
+                                rows.len(),
+                                cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                                    visible[range].iter().map(|row| this.row(row, cx)).collect::<Vec<_>>()
+                                }),
+                            )
+                            .track_scroll(&self.scroll)
+                            .w_full()
+                            .h(crate::settings_page::row_height(cx) * rows.len().min(12) as f32),
+                        )
                         .on_key_down(cx.listener(move |this, event: &KeyDownEvent, w, cx| {
                             let current = rows.iter().position(|r| Some(&r.key) == this.selected.as_ref());
                             let i = current.unwrap_or(0);
@@ -281,6 +300,7 @@ impl Render for Artifacts {
                                 _ => return,
                             };
                             this.selected = Some(rows[next].key.clone());
+                            this.scroll.scroll_to_item(next, ScrollStrategy::Center);
                             cx.notify()
                         })),
                 );

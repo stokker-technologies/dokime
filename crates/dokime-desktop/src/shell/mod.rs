@@ -399,7 +399,7 @@ impl Render for Shell {
             .p_6()
             .gap_6()
             .when(!matches!(self.history.current, Route::Cycle { .. }), |p| p.child(header))
-            .child(div().flex_1().min_h_0().overflow_hidden().child(self.page.clone()));
+            .child(v_flex().flex_1().min_h_0().overflow_hidden().child(self.page.clone()));
         let sidebar_width = if narrow {
             px(0.)
         } else if self.layout.collapsed {
@@ -424,14 +424,14 @@ impl Render for Shell {
                 .child(
                     resizable_panel()
                         .size(px(self.layout.sidebar))
-                        .size_range(px(200.)..px(360.))
+                        .size_range(px(240.)..px(360.))
                         .child(self.sidebar(self.layout.collapsed, cx)),
                 )
                 .child(resizable_panel().child(page))
                 .on_resize(move |state, _, cx| {
                     if let Some(size) = state.read(cx).sizes().first().copied() {
                         let _ = owner.update(cx, |this, cx| {
-                            let width = f32::from(size).clamp(200., 360.);
+                            let width = f32::from(size).clamp(240., 360.);
                             if width != this.layout.sidebar {
                                 this.layout.sidebar = width;
                                 this.settings.update(cx, |settings, cx| settings.sidebar(width, this.layout.collapsed, cx));

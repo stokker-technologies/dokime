@@ -22,6 +22,7 @@ fn file_tree(cx: &mut TestAppContext) {
     let host = session.update(cx, |s, _| s.client.take());
     let (handle, view) = open(cx, |w, cx| Artifacts::new(session.clone(), Route::Artifacts { execution: "test".into() }, w, cx));
     cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
+    cx.update(|cx| cx.set_global(crate::settings_page::file::Density::Touch));
     let files = view.read_with(cx, |v, _| v.files.clone());
     act(handle, cx, |w, _| assert!(shown(w, "Loading Artifacts…")));
     files.update(cx, |f, cx| {
@@ -58,7 +59,7 @@ fn file_tree(cx: &mut TestAppContext) {
     load(&["logs/10.log", "logs/2.log"], cx);
     act(handle, cx, |w, cx| {
         assert!(w.find("logs/2.log").bounds().top() < w.find("logs/10.log").bounds().top());
-        assert!(w.find("upload").bounds().size.height >= px(40.));
+        assert!(w.find("upload").bounds().size.height >= px(48.));
         w.click("/logs", cx)
     });
     load(&["logs/2.log", "logs/3.log"], cx);

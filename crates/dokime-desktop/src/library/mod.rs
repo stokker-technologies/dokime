@@ -144,6 +144,7 @@ impl Library {
             let count = matches.len();
             let header = h_flex()
                 .id(format!("suite-{id}"))
+                .min_h(crate::settings_page::row_height(cx))
                 .flex_wrap()
                 .gap_2()
                 .aria_label(meta.label.clone())
@@ -172,6 +173,7 @@ impl Library {
                 .child(div().font_family(cx.theme().mono_font_family.clone()).child(id.clone()))
                 .child(
                     Button::new(format!("copy-{id}"))
+                        .min_h(crate::settings_page::control_height(cx))
                         .ghost()
                         .xsmall()
                         .icon(IconName::Copy)
@@ -205,6 +207,7 @@ impl Library {
                     });
                     let configure = move |window: &mut Window, cx: &mut App| start::open(session.clone(), item.clone(), window, cx);
                     let arrow = configure.clone();
+                    let title = info.label.clone();
                     table = table.child(
                         h_flex()
                             .id(format!("template-{}-{}", meta.identifier, info.identifier))
@@ -212,7 +215,7 @@ impl Library {
                             .when(self.highlight.as_ref() == Some(&info.label), |row| {
                                 row.aria_selected(true).bg(cx.theme().accent).anchor_scroll(Some(self.anchor.clone()))
                             })
-                            .min_h_10()
+                            .min_h(crate::settings_page::row_height(cx))
                             .px_2()
                             .py_1()
                             .gap_2()
@@ -221,7 +224,14 @@ impl Library {
                             .when(!suite.unavailable, |row| {
                                 row.cursor_pointer().hover(|s| s.bg(cx.theme().muted)).on_click(move |_, w, cx| configure(w, cx))
                             })
-                            .child(div().w(relative(0.26)).truncate().child(info.label.clone()))
+                            .child(
+                                div()
+                                    .id("template-name")
+                                    .w(relative(0.26))
+                                    .truncate()
+                                    .child(info.label.clone())
+                                    .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx)),
+                            )
                             .child(
                                 div()
                                     .id("description")
@@ -235,6 +245,7 @@ impl Library {
                             .child(
                                 div().w_8().child(
                                     Button::new("configure")
+                                        .min_h(crate::settings_page::control_height(cx))
                                         .small()
                                         .ghost()
                                         .icon(IconName::ArrowRight)
@@ -275,13 +286,20 @@ impl Render for Library {
                 div().id("library-state").aria_label(message.clone()).child(empty_state(message, "")).test_support().into_any_element()
             }
         };
-        let bar =
-            h_flex().gap_2().child(div().flex_1().child(Input::new(&self.search))).when_some(self.target.as_ref(), |bar, (_, label)| {
+        let bar = h_flex()
+            .gap_2()
+            .child(div().flex_1().child(Input::new(&self.search).min_h(crate::settings_page::control_height(cx))))
+            .when_some(self.target.as_ref(), |bar, (_, label)| {
                 bar.child(div().max_w_64().truncate().child(format!("Adding to {label}"))).child(
-                    Button::new("clear-cycle").ghost().icon(IconName::X).tooltip("Clear Cycle").on_click(cx.listener(|this, _, _, cx| {
-                        this.target = None;
-                        cx.notify()
-                    })),
+                    Button::new("clear-cycle")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .ghost()
+                        .icon(IconName::X)
+                        .tooltip("Clear Cycle")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.target = None;
+                            cx.notify()
+                        })),
                 )
             });
         v_flex().size_full().gap_3().child(bar).child(div().flex_1().min_h_0().child(body))

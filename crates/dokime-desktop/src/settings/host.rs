@@ -96,11 +96,7 @@ impl Settings {
                 cx,
             )],
             _ => {
-                use gpui_kit::component::{
-                    Sizable,
-                    button::Button,
-                    menu::{DropdownMenu, PopupMenuItem},
-                };
+                use gpui_kit::component::{Sizable, button::Button, menu::DropdownMenu};
                 let current = value.sync.as_ref().map_or("", |v| v.plugin.as_str());
                 let mut stores = vec![(String::new(), "Off".to_owned())];
                 if let Some(status) = self.session.read(cx).runtime.as_ref().and_then(|v| v.sync.as_ref()) {
@@ -127,7 +123,7 @@ impl Settings {
                         .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                             stores.iter().fold(menu, |menu, (plugin, label)| {
                                 let (plugin, owner) = (plugin.clone(), owner.clone());
-                                menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, _, cx| {
+                                menu.item(crate::components::menu_item(label.clone()).on_click(move |_, _, cx| {
                                     let _ = owner
                                         .update(cx, |this, cx| this.mutate(|v| v.sync.get_or_insert_default().plugin = plugin.clone(), cx));
                                 }))

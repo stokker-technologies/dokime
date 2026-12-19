@@ -46,7 +46,7 @@ pub fn install(cx: &mut App) {
         c.muted_foreground = crate::plots::hsla(plot.muted);
         c.accent = c.secondary;
         c.accent_foreground = c.foreground;
-        let card = crate::plots::hsla(plot.background);
+        let card = c.background;
         c.popover = card;
         c.popover_foreground = c.foreground;
         c.border = c.foreground.opacity(0.21);

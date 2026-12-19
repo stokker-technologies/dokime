@@ -166,23 +166,35 @@ impl Render for Connection {
             body = body
                 .child(div().text_color(cx.theme().muted_foreground).child(phase))
                 .children(status.archived_bytes.map(|n| format!("Archived [B]  {n}")))
-                .child(Button::new("cancel").label("Cancel").disabled(self.resetting).on_click(cx.listener(|this, _, _, cx| {
-                    let desktop = this.session.read(cx).desktop.clone();
-                    this.start(async move { desktop.disconnect().await }, cx);
-                })));
+                .child(
+                    Button::new("cancel")
+                        .min_h(crate::settings_page::control_height(cx))
+                        .label("Cancel")
+                        .disabled(self.resetting)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let desktop = this.session.read(cx).desktop.clone();
+                            this.start(async move { desktop.disconnect().await }, cx);
+                        })),
+                );
         } else {
             body = body
                 .child(
                     Button::new("local")
+                        .min_h(crate::settings_page::control_height(cx))
                         .primary()
                         .label("Start Local Backend")
                         .on_click(cx.listener(|this, _, _, cx| this.select(BackendSelection::OwnedLocal, cx))),
                 )
                 .children(self.profiles.iter().map(|profile| {
                     let identifier = profile.identifier.clone();
-                    Button::new(SharedString::from(identifier.clone())).label(profile.label.clone()).on_click(
-                        cx.listener(move |this, _, _, cx| this.select(BackendSelection::Profile { identifier: identifier.clone() }, cx)),
-                    )
+                    Button::new(SharedString::from(identifier.clone()))
+                        .min_h(crate::settings_page::control_height(cx))
+                        .label(profile.label.clone())
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.select(BackendSelection::Profile { identifier: identifier.clone() }, cx)
+                            }),
+                        )
                 }));
             if let Some(error) = &self.error {
                 let cause = if let Failure::Archived { archive, error } = error {
@@ -199,6 +211,7 @@ impl Render for Connection {
                 {
                     recovery.push(
                         Button::new("retry")
+                            .min_h(crate::settings_page::control_height(cx))
                             .small()
                             .label("Retry Connection")
                             .on_click(cx.listener(|this, _, _, cx| this.launch(cx)))
@@ -217,6 +230,7 @@ impl Render for Connection {
                 {
                     recovery.push(
                         Button::new("reset")
+                            .min_h(crate::settings_page::control_height(cx))
                             .danger()
                             .small()
                             .label("Back Up and Reset…")
@@ -236,9 +250,12 @@ impl Render for Connection {
             }
         }
         if self.task.is_none() {
-            body = body.child(Button::new("settings").ghost().label("Settings").on_click(cx.listener(|this, _, _, cx| {
-                this.session.update(cx, |session, cx| session.navigate(crate::route::Route::Settings(crate::route::Section::Backends), cx));
-            })));
+            body = body.child(Button::new("settings").min_h(crate::settings_page::control_height(cx)).ghost().label("Settings").on_click(
+                cx.listener(|this, _, _, cx| {
+                    this.session
+                        .update(cx, |session, cx| session.navigate(crate::route::Route::Settings(crate::route::Section::Backends), cx));
+                }),
+            ));
         }
         v_flex().id("connect").size_full().overflow_y_scroll().items_center().justify_center().child(body)
     }

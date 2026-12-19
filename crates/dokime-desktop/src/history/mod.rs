@@ -18,17 +18,12 @@ use dokime_client_internal as api;
 use dokime_presentation::cycle;
 use gpui_kit::*;
 
-pub struct History {
+pub struct Comparison {
     session: Entity<Session>,
     details: Vec<(String, Entity<Projection<api::ExecutionDetail>>)>,
 }
-impl History {
-    pub fn new(session: Entity<Session>, route: Route, _: &mut Window, cx: &mut Context<Self>) -> Self {
-        let ids = match route {
-            Route::Comparison { executions } => executions,
-            Route::Detail { execution } => vec![execution],
-            _ => vec![],
-        };
+impl Comparison {
+    pub fn new(session: Entity<Session>, ids: Vec<String>, cx: &mut Context<Self>) -> Self {
         let mut details = vec![];
         for id in ids {
             let name = id.clone();
@@ -54,9 +49,10 @@ impl History {
         Self { session, details }
     }
 }
-impl Render for History {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut columns = h_flex().id("comparison").items_start().gap_4().overflow_x_scroll();
+impl Render for Comparison {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let stacked = window.viewport_size().width <= px(850.) || self.details.len() > 2;
+        let mut columns = if stacked { v_flex() } else { h_flex().items_start() }.id("comparison").gap_4();
         for (i, (id, data)) in self.details.iter().enumerate() {
             let read = data.read(cx);
             let Some(detail) = &read.value else {
@@ -66,9 +62,12 @@ impl Render for History {
             };
             let name = detail.admitted_template.as_ref().map_or_else(|| "Execution".into(), |m| m.label.clone());
             let suite = detail.admitted_suite.as_ref().map_or_else(String::new, |m| m.label.clone());
-            let mut panel = v_flex().min_w_64().flex_1().gap_2().child(div().text_xl().child(name)).child(
-                div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{suite} · {}", cycle::execution_label(detail))),
-            );
+            let mut panel = if stacked { v_flex().w_full().flex_none() } else { v_flex().min_w_0().flex_1() }
+                .gap_2()
+                .child(div().text_xl().child(name))
+                .child(
+                    div().text_sm().text_color(cx.theme().muted_foreground).child(format!("{suite} · {}", cycle::execution_label(detail))),
+                );
             if let Some(summary) = &detail.summary {
                 panel = panel.child(format!("Attempt {} · {} · {}", summary.ordinal, summary.operator, summary.machine));
             }
@@ -92,6 +91,7 @@ impl Render for History {
                 ))
                 .child(
                     Button::new(("detail", i))
+                        .min_h(crate::settings_page::control_height(cx))
                         .icon(assets::IconName::ArrowRight)
                         .label("Open Execution")
                         .on_click(cx.listener(move |this, _, _, cx| this.session.update(cx, |s, cx| s.navigate(route.clone(), cx)))),

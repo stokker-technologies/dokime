@@ -53,12 +53,16 @@ impl Editor {
             if let Some(max) = p.max {
                 hints.push(format!("Maximum {max}"))
             }
-            let mut control = h_flex().w_72().gap_1().child(div().flex_1().min_w_0().child(Input::new(input).disabled(busy)));
+            let mut control = h_flex()
+                .w_72()
+                .gap_1()
+                .child(div().flex_1().min_w_0().child(Input::new(input).min_h(crate::settings_page::control_height(cx)).disabled(busy)));
             let mut reset = div().w_8();
             if !input.read(cx).value().is_empty() {
                 let input = input.clone();
                 reset = reset.child(
                     Button::new(("reset", i))
+                        .min_h(crate::settings_page::control_height(cx))
                         .small()
                         .ghost()
                         .disabled(busy)

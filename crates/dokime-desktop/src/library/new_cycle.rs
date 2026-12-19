@@ -138,8 +138,8 @@ impl Render for Form {
         if self.disconnected {
             return body.child("The backend changed. Reopen the dialog to continue.");
         }
-        body.child(Input::new(&self.label))
-            .child(Input::new(&self.description))
+        body.child(Input::new(&self.label).min_h(crate::settings_page::control_height(cx)))
+            .child(Input::new(&self.description).min_h(crate::settings_page::control_height(cx)))
             .child(Checkbox::new("automatic").label("Continue Automatically").checked(self.automatic).on_click(cx.listener(
                 |this, checked, _, cx| {
                     this.automatic = *checked;
@@ -149,6 +149,7 @@ impl Render for Form {
             .children(self.error.clone().map(|e| div().text_color(cx.theme().danger).child(e)))
             .child(
                 Button::new("create")
+                    .min_h(crate::settings_page::control_height(cx))
                     .primary()
                     .disabled(self.busy)
                     .label("Create Cycle")

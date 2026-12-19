@@ -9,7 +9,7 @@
 use super::{Shell, sidebar};
 use crate::{
     route::{Route, Section},
-    settings_page::file::Density,
+    settings_page::control_height,
 };
 use dokime_client_internal::{CycleStatus, SyncState};
 use gpui_kit::{
@@ -18,7 +18,7 @@ use gpui_kit::{
         ActiveTheme, Selectable, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
-        menu::{DropdownMenu, PopupMenuItem},
+        menu::DropdownMenu,
         popover::Popover,
         v_flex,
     },
@@ -88,7 +88,7 @@ impl Shell {
     pub(super) fn status(&self, width: Pixels, cx: &Context<Self>) -> Div {
         let session = self.session.read(cx);
         let settings = self.settings.read(cx);
-        let height = if settings.personal.density == Density::Touch { px(44.) } else { px(28.) };
+        let height = control_height(cx) + px(1.);
         let button = |id: &'static str| Button::new(id).ghost().small().h(height - px(1.)).px_1p5();
         let (state, color) = if session.client.is_none() {
             ("Offline", cx.theme().danger)
@@ -164,6 +164,7 @@ impl Shell {
             .w_full()
             .flex_shrink_0()
             .h(height)
+            .bg(cx.theme().background)
             .px_2()
             .gap_1()
             .border_t_1()
@@ -238,7 +239,7 @@ impl Shell {
             bar = bar.child(trigger.dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
                 attention.iter().fold(menu.scrollable(true), |menu, (title, route)| {
                     let (owner, route) = (owner.clone(), route.clone());
-                    menu.item(PopupMenuItem::new(title.clone()).on_click(move |_, w, cx| {
+                    menu.item(crate::components::menu_item(title.clone()).on_click(move |_, w, cx| {
                         let _ = owner.update(cx, |this, cx| this.visit(route.clone(), w, cx));
                     }))
                 })
@@ -260,7 +261,7 @@ impl Shell {
                 move |menu, _, _| {
                     options.iter().fold(menu.scrollable(true), |menu, (name, id, checked)| {
                         let (owner, id) = (owner.clone(), id.clone());
-                        menu.item(PopupMenuItem::new(name.clone()).checked(*checked).on_click(move |_, w, cx| {
+                        menu.item(crate::components::menu_item(name.clone()).checked(*checked).on_click(move |_, w, cx| {
                             let _ = owner.update(cx, |this, cx| {
                                 this.visit(
                                     Route::Cycle {
