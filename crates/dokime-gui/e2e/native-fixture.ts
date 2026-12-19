@@ -308,10 +308,14 @@ async function startBackendMeasured(
     ]);
     assert.equal(new URL(announced).protocol, "http:", "The native launch owner returns the plugin endpoint");
     lines.on("line", () => {});
-    await executeFile(cliBinary, ["--credential-namespace", credentialNamespace, "--endpoint", backend.endpoint, "plugin", "register", announced], {
-      windowsHide: true,
-      timeout: WAIT_MS,
-    });
+    await executeFile(
+      cliBinary,
+      ["--credential-namespace", credentialNamespace, "--endpoint", backend.endpoint, "plugin", "register", announced],
+      {
+        windowsHide: true,
+        timeout: WAIT_MS,
+      },
+    );
   }
   return backend;
 }
