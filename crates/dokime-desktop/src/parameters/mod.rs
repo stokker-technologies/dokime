@@ -39,6 +39,9 @@ impl Editor {
     pub fn render(&self, cx: &App) -> Div {
         v_flex().gap_3().children(self.0.iter().map(|(p, input)| {
             let mut hints = format::parameter_choices(p);
+            if let Some((_, hint)) = format::expansion(p) {
+                hints.push(hint.into())
+            }
             if let Some(min) = p.min {
                 hints.push(format!("Minimum {min}"))
             }
@@ -51,6 +54,36 @@ impl Editor {
                 .child(crate::components::form_row(label, div().w_64().child(Input::new(input))))
                 .children((!hints.is_empty()).then(|| div().text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · "))))
         }))
+    }
+    pub(crate) fn overrides(&self, cx: &App) -> std::collections::BTreeMap<String, crate::settings::Value> {
+        self.0
+            .iter()
+            .filter_map(|(p, input)| {
+                let raw = input.read(cx).value().to_string();
+                if raw.trim().is_empty() {
+                    return None;
+                }
+                Some((
+                    p.metadata.as_ref()?.identifier.clone(),
+                    crate::settings::Value {
+                        raw,
+                        value_type: type_name(p),
+                        unit: (!p.unit.is_empty()).then(|| p.unit.clone()),
+                    },
+                ))
+            })
+            .collect()
+    }
+    pub(crate) fn restore(&self, values: &std::collections::BTreeMap<String, crate::settings::Value>, window: &mut Window, cx: &mut App) {
+        for (p, input) in &self.0 {
+            if let Some(value) = p.metadata.as_ref().and_then(|m| values.get(&m.identifier))
+                && value.value_type == type_name(p)
+                && value.unit.as_deref().unwrap_or_default() == p.unit
+                && input.read(cx).value().is_empty()
+            {
+                input.update(cx, |s, cx| s.set_value(value.raw.clone(), window, cx));
+            }
+        }
     }
     pub fn values(&self, cx: &App) -> Result<Vec<RegisteredSelectionParametersEntry>, String> {
         let mut entries = vec![];
@@ -72,6 +105,14 @@ impl Editor {
     }
 }
 
+fn type_name(p: &Parameter) -> String {
+    match p.r#type() {
+        ValueType::UnsignedInteger => "unsigned".into(),
+        ValueType::List => format!("list-{}", p.element_type().as_str_name()),
+        ty => ty.as_str_name().trim_start_matches("VALUE_TYPE_").to_lowercase(),
+    }
+}
+
 fn label(p: &Parameter) -> String {
     format::unit(p.metadata.as_ref().map_or("Parameter", |m| &m.label), &p.unit)
 }
@@ -80,9 +121,41 @@ fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
     let list = p.r#type() == ValueType::List;
     let ty = if list { p.element_type() } else { p.r#type() };
     let numeric = matches!(ty, ValueType::Integer | ValueType::UnsignedInteger | ValueType::Number);
-    let mut tokens = raw.split(',').map(|s| s.trim().to_owned()).collect::<Vec<_>>();
+    let expanded = matches!(
+        p.expansion.as_ref().and_then(|e| e.kind.as_ref()),
+        Some(dokime_sdk::parameter_expansion::Kind::Cartesian(_) | dokime_sdk::parameter_expansion::Kind::Zip(_))
+    );
+    if list && expanded {
+        let candidates: Vec<Vec<serde_json::Value>> = serde_json::from_str(raw).ok()?;
+        if candidates.is_empty() || !valid_size(p, candidates.len()) {
+            return None;
+        }
+        let mut single = p.clone();
+        single.expansion = None;
+        single.min_items = None;
+        single.max_items = None;
+        return candidates.into_iter().map(|items| parse(&single, &serde_json::to_string(&items).ok()?)?.pop()).collect();
+    }
+    let mut tokens = if (list || expanded) && raw.starts_with('[') {
+        serde_json::from_str::<Vec<serde_json::Value>>(raw)
+            .ok()?
+            .into_iter()
+            .map(|v| match v {
+                serde_json::Value::String(s) => Some(s),
+                serde_json::Value::Number(_) | serde_json::Value::Bool(_) => Some(v.to_string()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?
+    } else if list || expanded {
+        raw.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+    } else {
+        vec![raw.to_owned()]
+    };
     if numeric && (raw.contains("..") || raw.ends_with(')')) {
         tokens = range(raw)?;
+    }
+    if list && !valid_size(p, tokens.len()) || !list && (tokens.is_empty() || !expanded && tokens.len() != 1) {
+        return None;
     }
     let values = tokens
         .iter()
@@ -117,6 +190,10 @@ fn parse(p: &Parameter, raw: &str) -> Option<Vec<Value>> {
     }
 }
 
+fn valid_size(p: &Parameter, n: usize) -> bool {
+    p.min_items.is_none_or(|min| n >= min as usize) && p.max_items.is_none_or(|max| n <= max as usize)
+}
+
 fn range(raw: &str) -> Option<Vec<String>> {
     let (mode, args) = if let Some((name, args)) = raw.split_once('(') {
         (name, args.strip_suffix(')')?.to_owned())
@@ -144,6 +221,14 @@ fn range(raw: &str) -> Option<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn single_text_preserves_commas() {
+        let p = Parameter {
+            r#type: ValueType::Text as i32,
+            ..Default::default()
+        };
+        assert_eq!(parse(&p, "A, B").unwrap()[0].kind, Some(Kind::Text("A, B".into())));
+    }
     #[test]
     fn bounds_sweeps_and_preserves_integer_precision() {
         assert_eq!(range("3..1:-1").unwrap(), ["3", "2", "1"]);
