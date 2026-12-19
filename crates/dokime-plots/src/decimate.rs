@@ -62,25 +62,13 @@ pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
         return Reduced::Points(points);
     }
     let width = visible.span() / columns as f64;
-    let column_of = |value: f64| ((value - visible.min) / width).floor() as i64;
-    // Each column's bounds come from bisection, so columns reduce independently and in parallel.
-    let first = column_of(x[indices.start]).max(-1);
-    let last = column_of(x[indices.end - 1]).min(columns as i64);
-    let bounds: Vec<std::ops::Range<usize>> = (first..=last)
-        .map(|column| {
-            let low = visible.min + column as f64 * width;
-            let start = indices.start + x[indices.clone()].partition_point(|value| *value < low);
-            let end = indices.start + x[indices.clone()].partition_point(|value| *value < low + width);
-            start..end
-        })
-        .filter(|range| !range.is_empty())
-        .collect();
-    let envelope = |range: &std::ops::Range<usize>| -> [[f64; 3]; 2] {
-        let center = visible.min + (column_of(x[range.start]) as f64 + 0.5) * width;
+    // Share each boundary with its neighbour, even when adding a step to an epoch rounds differently.
+    let envelope = |(column, range): (i64, std::ops::Range<usize>)| -> [[f64; 3]; 2] {
+        let center = visible.min + (column as f64 + 0.5) * width;
         let mut low = f64::INFINITY;
         let mut high = f64::NEG_INFINITY;
         let mut gap = false;
-        for value in &y[range.clone()] {
+        for value in &y[range] {
             if value.is_nan() {
                 gap = true;
             } else {
@@ -93,9 +81,38 @@ pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
         let marker = if gap && low <= high { [center, f64::NAN, f64::NAN] } else { [f64::NAN; 3] };
         [column, marker]
     };
-    let pairs: Vec<[[f64; 3]; 2]> =
-        if count >= PARALLEL_POINTS { bounds.par_iter().map(envelope).collect() } else { bounds.iter().map(envelope).collect() };
-    let columns = pairs.into_iter().flatten().filter(|column| !column[0].is_nan()).collect();
+    let mut start = indices.start;
+    let ranges = (-1..=columns as i64).filter_map(|column| {
+        let end = if column == columns as i64 {
+            indices.end
+        } else {
+            let edge = visible.min + (column + 1) as f64 * width;
+            if count >= PARALLEL_POINTS {
+                start + x[start..indices.end].partition_point(|v| *v < edge)
+            } else {
+                let mut end = start;
+                while end < indices.end && x[end] < edge {
+                    end += 1;
+                }
+                end
+            }
+        };
+        let range = start..end;
+        start = end;
+        (!range.is_empty()).then_some((column, range))
+    });
+    let mut columns = Vec::with_capacity(columns + 2);
+    let mut add = |[column, gap]: [[f64; 3]; 2]| {
+        columns.push(column);
+        if !gap[0].is_nan() {
+            columns.push(gap);
+        }
+    };
+    if count >= PARALLEL_POINTS {
+        ranges.collect::<Vec<_>>().into_par_iter().map(envelope).collect::<Vec<_>>().into_iter().for_each(add);
+    } else {
+        ranges.map(envelope).for_each(&mut add);
+    }
     Reduced::Envelope(columns)
 }
 

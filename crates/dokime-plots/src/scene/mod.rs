@@ -41,7 +41,6 @@ const PAD: f32 = 8.0;
 const LINE_WIDTH: f32 = 1.5;
 const DOT_RADIUS: f32 = 1.6;
 const COLOR_BAR: f32 = 10.0;
-const LEGEND_ROWS: usize = 3;
 const HOVER_REACH: f32 = 12.0;
 /// Minimum spacing of trajectory vertices in logical pixels.
 const PATH_SPACING: f32 = 1.5;
@@ -311,6 +310,42 @@ mod tests {
             scene.over.iter().filter_map(|p| if let Primitive::Text(t) = p { Some(t.text.as_str()) } else { None }).collect();
         assert!(texts.contains(&"Falling Behind · 3 [s]"));
         assert!(texts.iter().any(|text| text.starts_with("Sine ")), "the legend shows hovered values: {texts:?}");
+
+        // Measure the middle of each slope, excluding turning points and clipped ends.
+        #[cfg(not(target_arch = "wasm32"))]
+        for (width, periods) in [(480., 12.), (1024., 27.)] {
+            let trace = Trace {
+                x: (0..10001).map(|i| 1800000000. + i as f64 * periods / 10000.).collect(),
+                y: (0..10001).map(|i| (i as f64 * periods * std::f64::consts::TAU / 10000.).sin()).collect(),
+                color: Some(Color::hex(0xffffff)),
+                ..Default::default()
+            };
+            let plot = Plot::from(TimeSeries { y: vec![trace], ..Default::default() });
+            let size = [width, 240.];
+            let mut view = Viewport::new(Mode::Fit);
+            let mut scene = build(Frame {
+                size,
+                ..frame(&plot, &mut view, &theme, &mut cache, None)
+            });
+            scene.over.clear();
+            scene.under.clear();
+            let a = scene.area;
+            for scale in [1., 1.25, 1.5, 2.] {
+                let png = crate::export::png(&scene, size, scale, Color::hex(0), &[]).unwrap();
+                let pixels = resvg::tiny_skia::Pixmap::decode_png(&png).unwrap();
+                let mut ink = vec![0u64; periods as usize * 2 + 1];
+                for y in (a.y * scale + a.h * scale * 0.25) as u32..((a.y + a.h * 0.75) * scale) as u32 {
+                    for x in 0..pixels.width() {
+                        let edge = (((x as f32 / scale - a.x) / a.w) * periods as f32 * 2.).round() as usize;
+                        if edge > 0 && edge + 1 < ink.len() {
+                            ink[edge] += pixels.pixel(x, y).unwrap().red() as u64;
+                        }
+                    }
+                }
+                let edges = &ink[1..ink.len() - 1];
+                assert!(edges.iter().max().unwrap() * 100 < edges.iter().min().unwrap() * 115, "{width} {scale}: {edges:?}");
+            }
+        }
     }
 
     #[test]

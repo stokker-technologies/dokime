@@ -17,10 +17,10 @@ pub(super) fn pie(p: &Pie, f: Frame<'_>) -> Scene {
         right_label: String::new(),
     };
     for (entry, slice) in h.entries.iter_mut().zip(&p.slices) {
-        entry.value = Some(slice.value.to_string());
+        entry.value = Some(ticks::number(slice.value));
     }
-    let top = header_height(&h, f.size[0], f.theme, &mut scene, f.viewport);
-    let a = area(f.size, top, 0., 0., PAD);
+    let (top, footer) = layout(&h, f.size, 0., f.theme, &mut scene, f.viewport);
+    let a = area(f.size, top, 0., 0., footer);
     scene.area = a;
     let slices = || p.slices.iter().enumerate().filter(|(i, s)| !f.viewport.hidden.contains(*i) && s.value.is_finite() && s.value > 0.);
     let max = slices().map(|(_, s)| s.value).fold(0., f64::max);
@@ -42,7 +42,13 @@ pub(super) fn pie(p: &Pie, f: Frame<'_>) -> Scene {
             let (dx, dy) = (cursor[0] - x, cursor[1] - y);
             let theta = dx.atan2(-dy).rem_euclid(std::f32::consts::TAU);
             if (inner..=r).contains(&dx.hypot(dy)) && (start..end).contains(&theta) {
-                tooltip(&[s.label.clone(), format!("{} ({:.1}%)", s.value, fraction * 100.)], cursor, a, f.theme, &mut scene.over);
+                tooltip(
+                    &[s.label.clone(), format!("{} ({:.1}%)", ticks::number(s.value), fraction * 100.)],
+                    cursor,
+                    a,
+                    f.theme,
+                    &mut scene.over,
+                );
             }
         }
         start = end;

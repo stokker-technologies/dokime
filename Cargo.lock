@@ -3112,6 +3112,7 @@ name = "dokime-plots"
 version = "0.1.26"
 dependencies = [
  "rayon",
+ "resvg",
 ]
 
 [[package]]

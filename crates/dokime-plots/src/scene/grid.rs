@@ -28,25 +28,26 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
     let mut scene = Scene::default();
     viewport.fit(ends(&grid.x), ends(&grid.y));
     let z = cache.extent(&grid.z).unwrap_or(Range::UNIT);
-    let top = header_height(
+    let (top, footer) = layout(
         &Header {
             title: plot.title.clone(),
             entries: Vec::new(),
             left_label: unit(&plot.y_label, &plot.axes.y_unit),
             right_label: plot.z_label.clone(),
         },
-        size[0],
+        size,
+        48.,
         theme,
         &mut scene,
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
-    let estimate = area(size, top, 48.0, 0.0, ROW * 2.0 + 4.0);
-    let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, kind(plot.axes.log_y));
+    let estimate = area(size, top, 48.0, 0.0, ROW * 2.0 + 4.0 + footer);
+    let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, vertical_kind(&plot.axes));
     let z_ticks = ticks::ticks(z, (estimate.h / 40.0).max(2.0) as usize, AxisKind::Value);
-    let area = area(size, top, gutter(&y_ticks) + 6.0, PAD + COLOR_BAR + 4.0 + gutter(&z_ticks), ROW * 2.0 + 4.0);
+    let area = area(size, top, gutter(&y_ticks) + 6.0, PAD + COLOR_BAR + 4.0 + gutter(&z_ticks), ROW * 2.0 + 4.0 + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
-    let x_ticks = ticks::ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, kind(plot.axes.log_x));
+    let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, kind(plot.axes.log_x), plot.axes.time_origin);
 
     let (width, height) = ((area.w * scale).ceil() as u32, (area.h * scale).ceil() as u32);
     let key = hash((
@@ -71,7 +72,7 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
     // Grid lines go over the fill, which would hide them.
     over.push(grid_lines(&mapping, &x_ticks, &y_ticks, theme));
     tick_labels(&y_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
-    tick_labels(&x_ticks, |value| [mapping.sx(value), area.bottom() + 4.0], Align::Center, Align::Start, theme, &mut over);
+    x_labels(&x_ticks, &mapping, theme, &mut over);
     over.push(text(
         [area.x + area.w / 2.0, area.bottom() + ROW + 4.0],
         &unit(&plot.x_label, &plot.axes.x_unit),
@@ -85,8 +86,8 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
         let (x, y) = (mapping.data_x(cursor[0]), mapping.data_y(cursor[1]));
         if let Some(value) = raster::sample(grid, x, y) {
             let lines = [
-                format!("{} {}", plot.x_label, ticks::readout(x, viewport.x.span(), kind(plot.axes.log_x))),
-                format!("{} {}", plot.y_label, ticks::readout(y, viewport.y.span(), kind(plot.axes.log_y))),
+                format!("{} {}", plot.x_label, ticks::cursor(x, viewport.x.span(), kind(plot.axes.log_x), plot.axes.time_origin)),
+                format!("{} {}", plot.y_label, ticks::readout(y, viewport.y.span(), vertical_kind(&plot.axes))),
                 format!("{} {}", plot.z_label, ticks::readout(value, z.span(), AxisKind::Value)),
             ];
             tooltip(&lines, cursor, area, theme, &mut over);
@@ -97,7 +98,7 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
     scene.area = area;
     scene.over = over;
     scene.data = data;
-    guides(&mut scene, mapping, &plot.axes);
+    guides(&mut scene, mapping, &plot.axes, hover, theme);
     scene
 }
 
@@ -143,9 +144,9 @@ fn matrix(
     f: Frame<'_>, h: Header, rows: &[(&String, &[f64])], cols: &[String], scale: crate::ColorScale, highlights: &[Highlight],
 ) -> Scene {
     let mut scene = Scene::default();
-    let top = header_height(&h, f.size[0], f.theme, &mut scene, f.viewport);
     let gutter = rows.iter().map(|(label, _)| text_width(label, FONT)).fold(0., f32::max);
-    let a = area(f.size, top, gutter + 6., PAD, ROW + 4.);
+    let (top, footer) = layout(&h, f.size, gutter + 6., f.theme, &mut scene, f.viewport);
+    let a = area(f.size, top, gutter + 6., PAD, ROW + 4. + footer);
     scene.area = a;
     let w = a.w / cols.len().max(1) as f32;
     let height = a.h / rows.len().max(1) as f32;
@@ -166,7 +167,7 @@ fn matrix(
             };
             if v.is_finite() {
                 let fill = scale.at(bounds.fraction(v));
-                cell(&mut scene, &f, r, fill, || format!("{row} · {col} · {v}"));
+                cell(&mut scene, &f, r, fill, || format!("{row} · {col} · {}", ticks::number(v)));
                 if w > 48. && height > 20. {
                     scene.data.push(text(
                         [x + w / 2., y + height / 2.],

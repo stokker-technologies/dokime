@@ -8,7 +8,7 @@
 
 //! Tick positions and labels for value and elapsed-time axes.
 
-use crate::model::AxisKind;
+use crate::model::{AxisKind, TimeAxis};
 use crate::view::Range;
 
 /// One labelled tick.
@@ -33,6 +33,7 @@ pub fn ticks(range: Range, target: usize, kind: AxisKind) -> Vec<Tick> {
     }
     let raw = span / target as f64;
     let step = match kind {
+        AxisKind::Count => nice_step(raw).max(1.),
         AxisKind::Value | AxisKind::Log => nice_step(raw),
         AxisKind::Elapsed => elapsed_step(raw),
     };
@@ -51,13 +52,40 @@ pub fn ticks(range: Range, target: usize, kind: AxisKind) -> Vec<Tick> {
 /// A label for `value` with the precision a hover readout needs, given the visible `span`.
 pub fn readout(value: f64, span: f64, kind: AxisKind) -> String {
     if kind == AxisKind::Value && span <= 0. {
-        return value.to_string();
+        return number(value);
     }
     let step = match kind {
+        AxisKind::Count => 1.,
         AxisKind::Value | AxisKind::Log => nice_step(span / 100.0),
         AxisKind::Elapsed => elapsed_step(span / 100.0).min(1.0),
     };
     label(value, step, kind)
+}
+
+pub fn number(value: f64) -> String {
+    if value == 0. {
+        return "0".into();
+    }
+    if !(1e-4..1e7).contains(&value.abs()) {
+        return format!("{value:.4e}");
+    }
+    format!("{value:.6}").trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+pub(crate) fn x_ticks(range: Range, target: usize, kind: AxisKind, origin: Option<TimeAxis>) -> Vec<Tick> {
+    let Some(TimeAxis { zero: start, .. }) = origin else { return ticks(range, target, kind) };
+    let mut result = ticks(range.shifted(-start), target, AxisKind::Elapsed);
+    for t in &mut result {
+        t.label = number(t.value);
+        t.value += start;
+    }
+    result
+}
+
+pub(crate) fn cursor(value: f64, span: f64, kind: AxisKind, origin: Option<TimeAxis>) -> String {
+    let Some(time) = origin else { return readout(value, span, kind) };
+    let ms = (((value + time.epoch_offset) * 1000.).round() as i64).rem_euclid(86400000);
+    format!("{:02}:{:02}:{:02}.{:03} UTC", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
 }
 
 fn log_label(exponent: f64) -> String {
@@ -71,7 +99,7 @@ fn log_label(exponent: f64) -> String {
 fn label(value: f64, step: f64, kind: AxisKind) -> String {
     match kind {
         AxisKind::Log => log_label(value),
-        AxisKind::Value => value_label(value, step),
+        AxisKind::Value | AxisKind::Count => value_label(value, step),
         AxisKind::Elapsed => elapsed_label(value, step),
     }
 }
@@ -94,8 +122,8 @@ fn nice_step(raw: f64) -> f64 {
 
 /// Steps that land on clock boundaries: seconds, minutes, hours and days.
 fn elapsed_step(raw: f64) -> f64 {
-    const STEPS: [f64; 17] =
-        [1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 10800.0, 21600.0, 43200.0];
+    const STEPS: [f64; 18] =
+        [1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 10800.0, 21600.0, 43200.0];
     if raw < 1.0 {
         return nice_step(raw);
     }
@@ -112,7 +140,7 @@ fn value_label(value: f64, step: f64) -> String {
     if !(1e-4..1e7).contains(&magnitude) {
         return format!("{value:.2e}");
     }
-    format!("{value:.*}", decimals(step))
+    format!("{value:.*}", decimals(step).min(8))
 }
 
 fn elapsed_label(seconds: f64, step: f64) -> String {
@@ -157,6 +185,11 @@ mod tests {
         assert_eq!(labels(0.0, 300.0, 5, AxisKind::Elapsed), ["0:00", "1:00", "2:00", "3:00", "4:00", "5:00"]);
         assert_eq!(labels(0.0, 4.0, 4, AxisKind::Elapsed), ["0 [s]", "1 [s]", "2 [s]", "3 [s]", "4 [s]"]);
         assert_eq!(labels(3600.0, 3660.0, 2, AxisKind::Elapsed), ["1:00:00", "1:00:30", "1:01:00"]);
+        let start = 1800000000.;
+        let ticks =
+            x_ticks(Range { min: start + 20., max: start + 80. }, 3, AxisKind::Value, Some(TimeAxis { zero: start, epoch_offset: 0. }));
+        assert_eq!(ticks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["20", "40", "60", "80"]);
+        assert_eq!(cursor(start, 60., AxisKind::Value, Some(TimeAxis { zero: start, epoch_offset: 0. })), "08:00:00.000 UTC");
     }
 
     #[test]

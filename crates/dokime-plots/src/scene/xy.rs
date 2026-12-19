@@ -45,7 +45,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     }
     let plot = &projected;
     let x_kind = kind(plot.axes.log_x);
-    let y_kind = kind(plot.axes.log_y);
+    let y_kind = vertical_kind(&plot.axes);
 
     let Frame {
         viewport,
@@ -89,28 +89,29 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         })
         .collect();
     let right_label = bar.map(|(by, _)| by.label.clone()).unwrap_or_default();
-    let top = header_height(
+    let estimate = area(size, 60., 48., 0., ROW * 2. + 4.);
+    let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.).max(2.) as usize, y_kind);
+    let (top, footer) = layout(
         &Header {
             title: plot.title.clone(),
             entries,
             left_label: unit(&plot.axes.y_label, &plot.axes.y_unit),
             right_label,
         },
-        size[0],
+        size,
+        gutter(&y_ticks) + 6.,
         theme,
         &mut scene,
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
-    let estimate = area(size, top, 48.0, 0.0, ROW * 2.0 + 4.0);
-    let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, y_kind);
     let bar_gutter = bar.map_or(0.0, |(_, range)| {
         let bar_ticks = ticks::ticks(range, (estimate.h / 40.0).max(2.0) as usize, AxisKind::Value);
         PAD + COLOR_BAR + 4.0 + gutter(&bar_ticks)
     });
-    let area = area(size, top, gutter(&y_ticks) + 6.0, bar_gutter, ROW * 2.0 + 4.0);
+    let area = area(size, top, gutter(&y_ticks) + 6.0, bar_gutter, ROW * 2.0 + 4.0 + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
-    let x_ticks = ticks::ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, x_kind);
+    let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, x_kind, plot.axes.time_origin);
     let under = vec![grid_lines(&mapping, &x_ticks, &y_ticks, theme)];
 
     let columns: Vec<_> = plot
@@ -181,7 +182,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     };
     let data = vec![Primitive::Image { rect, raster: cloud.image.clone() }];
     tick_labels(&y_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
-    tick_labels(&x_ticks, |value| [mapping.sx(value), area.bottom() + 4.0], Align::Center, Align::Start, theme, &mut over);
+    x_labels(&x_ticks, &mapping, theme, &mut over);
     over.push(text(
         [area.x + area.w / 2.0, area.bottom() + ROW + 4.0],
         &unit(&plot.axes.x_label, &plot.axes.x_unit),
@@ -206,7 +207,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
             });
             let mut lines = vec![
                 trace.label.clone(),
-                format!("{} {}", plot.axes.x_label, ticks::readout(x, viewport.x.span(), x_kind)),
+                format!("{} {}", plot.axes.x_label, ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin)),
                 format!("{} {}", plot.axes.y_label, ticks::readout(y, viewport.y.span(), y_kind)),
             ];
             if let (Some(by), Some(coloring)) = (&trace.color_by, &colorings[trace_index]) {
@@ -225,7 +226,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     scene.under = under;
     scene.data = data;
     scene.over = over;
-    guides(&mut scene, mapping, &plot.axes);
+    guides(&mut scene, mapping, &plot.axes, hover, theme);
     scene
 }
 
