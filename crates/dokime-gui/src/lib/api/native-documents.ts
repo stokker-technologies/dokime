@@ -440,14 +440,7 @@ function mapNativePlot(definition: NativePlotDefinition, fallbackId: string): Do
           [Reduction.COUNT]: "count" as const,
         }[request.reduction] ?? null)
       : null,
-    render:
-      (
-        {
-          [ContourRender.BANDS]: "bands",
-          [ContourRender.SURFACE]: "surface",
-          [ContourRender.WATERFALL]: "waterfall",
-        } as const
-      )[request.render as number] ?? "cells",
+    render: request.render === ContourRender.BANDS ? "bands" : "cells",
     grid: request.grid
       ? {
           row: mapNativeExpression(request.grid.row),
@@ -624,7 +617,6 @@ function mapNativeTraces(traces: NativePlotDefinition["traces"]): DocumentTrace[
       ? [
           {
             y: validatedExpression(trace.y),
-            ...(trace.z ? { z: validatedExpression(trace.z) } : {}),
             axis: trace.axis === hostModel.TraceAxis.RIGHT ? ("right" as const) : ("left" as const),
             ...(trace.color ? { color: validatedExpression(trace.color), color_scale: COLOR_SCALES[trace.colorScale] ?? "thermal" } : {}),
           },

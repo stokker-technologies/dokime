@@ -1,0 +1,387 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+//! Lays a plot out and turns it into a list of drawing primitives in pixels.
+//!
+//! Nothing here knows a renderer: GPUI paints a scene today, and a canvas in the report can
+//! paint the same list later. Text widths are estimated, since only a renderer can measure them;
+//! renderers align text by its measured width.
+
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::Arc;
+
+use rayon::prelude::*;
+
+use crate::color::{Color, Theme};
+use crate::decimate::{self, Reduced};
+use crate::model::*;
+use crate::raster::{self, Dot, Raster, Shading};
+use crate::ticks::{self, Tick};
+use crate::view::{Extent, Range, Viewport};
+use frame::*;
+
+mod bars;
+mod distributions;
+mod frame;
+mod grid;
+mod lines;
+mod pie;
+mod xy;
+
+const FONT: f32 = 11.0;
+const TITLE_FONT: f32 = 13.0;
+const ROW: f32 = 16.0;
+const PAD: f32 = 8.0;
+const LINE_WIDTH: f32 = 1.5;
+const DOT_RADIUS: f32 = 1.6;
+const COLOR_BAR: f32 = 10.0;
+const LEGEND_ROWS: usize = 3;
+const HOVER_REACH: f32 = 12.0;
+/// Minimum spacing of trajectory vertices in logical pixels.
+const PATH_SPACING: f32 = 1.5;
+
+/// A rectangle in pixels from the scene's top-left corner.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn right(&self) -> f32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+
+    pub fn contains(&self, point: [f32; 2]) -> bool {
+        point[0] >= self.x && point[0] <= self.right() && point[1] >= self.y && point[1] <= self.bottom()
+    }
+}
+
+/// Where text sits relative to its anchor along one direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+}
+
+/// One line of text.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    pub at: [f32; 2],
+    pub text: String,
+    pub size: f32,
+    pub color: Color,
+    pub horizontal: Align,
+    pub vertical: Align,
+}
+
+/// What a renderer draws, in pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Primitive {
+    /// A stroked polyline; a `NaN` point breaks it.
+    Line {
+        points: Vec<[f32; 2]>,
+        color: Color,
+        width: f32,
+    },
+    /// A filled polygon.
+    Fill {
+        points: Vec<[f32; 2]>,
+        color: Color,
+    },
+    Rect {
+        rect: Rect,
+        color: Color,
+    },
+    Dot {
+        center: [f32; 2],
+        radius: f32,
+        color: Color,
+    },
+    /// A raster stretched over `rect`, its pixels at the scene's scale factor.
+    Image {
+        rect: Rect,
+        raster: Arc<Raster>,
+    },
+    Text(Text),
+}
+
+/// A plot ready to paint: primitives under the data, the data clipped to `area`, and primitives over it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Scene {
+    /// Legend rectangles paired with trace keys.
+    pub legend: Vec<(Rect, usize)>,
+    pub area: Rect,
+    pub under: Vec<Primitive>,
+    pub data: Vec<Primitive>,
+    pub over: Vec<Primitive>,
+    /// Vertices and dots the data layer draws, for diagnostics.
+    pub drawn: usize,
+}
+
+/// Keeps what the last frame computed from unchanged data: rasters, so a frame that only moves
+/// the cursor reuses them, and column extents, so panning skips a pass over every point.
+#[derive(Debug, Default)]
+pub struct Cache {
+    cloud: Option<xy::Cloud>,
+    columns: HashMap<usize, (Column, Column)>,
+    previous_columns: HashMap<usize, (Column, Column)>,
+
+    previous: HashMap<u64, Arc<Raster>>,
+    current: HashMap<u64, Arc<Raster>>,
+    previous_extents: HashMap<(usize, usize), Option<Range>>,
+    extents: HashMap<(usize, usize), Option<Range>>,
+}
+
+impl Cache {
+    fn begin(&mut self) {
+        self.previous_columns = std::mem::take(&mut self.columns);
+        self.previous = std::mem::take(&mut self.current);
+        self.previous_extents = std::mem::take(&mut self.extents);
+    }
+
+    /// A column's extent, computed once while the column lives. Columns are immutable shared
+    /// slices, so their address and length identify their contents.
+    fn extent(&mut self, column: &Column) -> Option<Range> {
+        let key = (column.as_ptr() as usize, column.len());
+        let range = match self.previous_extents.remove(&key) {
+            Some(range) => range,
+            None => extent(column),
+        };
+        self.extents.insert(key, range);
+        range
+    }
+
+    fn project(&mut self, values: &Column, log: bool) -> Column {
+        let key = values.as_ptr() as usize;
+        let pair = self
+            .columns
+            .entry(key)
+            .or_insert_with(|| self.previous_columns.remove(&key).unwrap_or_else(|| (values.clone(), Column::default())));
+        if !log {
+            return values.clone();
+        }
+        if pair.1.is_empty() {
+            pair.1 = values.par_iter().map(|v| project(*v, true)).collect::<Vec<_>>().into();
+        }
+        pair.1.clone()
+    }
+
+    fn raster(&mut self, key: u64, make: impl FnOnce() -> Raster) -> Arc<Raster> {
+        let raster = self.previous.remove(&key).unwrap_or_else(|| Arc::new(make()));
+        self.current.insert(key, raster.clone());
+        raster
+    }
+}
+
+/// Everything one frame of a plot depends on.
+pub struct Frame<'a> {
+    pub plot: &'a Plot,
+    /// Updated to the ranges the frame shows.
+    pub viewport: &'a mut Viewport,
+    pub size: [f32; 2],
+    /// Device pixels per pixel, for rasters.
+    pub scale: f32,
+    pub theme: &'a Theme,
+    /// The cursor, in pixels, while it is over the plot.
+    pub hover: Option<[f32; 2]>,
+    /// Whole seconds the plot trails its sources, while that should show.
+    pub lag: Option<u64>,
+    pub cache: &'a mut Cache,
+}
+
+/// Lays out and draws one frame.
+pub fn build(frame: Frame<'_>) -> Scene {
+    frame.cache.begin();
+    if !matches!(frame.plot, Plot::Xy(_)) {
+        frame.cache.cloud = None;
+    }
+    let mut scene = match frame.plot {
+        Plot::TimeSeries(p) => lines::time_series(p, frame),
+        Plot::FrequencySeries(p) => {
+            let mut axes = p.axes.clone();
+            if axes.x_unit.is_empty() {
+                axes.x_unit = "Hz".into();
+            }
+            lines::time_series(
+                &TimeSeries {
+                    title: p.title.clone(),
+                    x_label: "Frequency".into(),
+                    y_label: p.y_label.clone(),
+                    axes,
+                    style: p.style,
+                    y: p.y.clone(),
+                    ..Default::default()
+                },
+                frame,
+            )
+        }
+        Plot::XyInterval(p) => lines::time_series(
+            &TimeSeries {
+                title: p.title.clone(),
+                x_label: p.x_label.clone(),
+                y_label: p.y_label.clone(),
+                axes: p.axes.clone(),
+                y: p.y.clone(),
+                ..Default::default()
+            },
+            frame,
+        ),
+        Plot::Bar(p) => bars::bar(p, frame),
+        Plot::BoxPlot(p) => distributions::boxes(p, frame),
+        Plot::Histogram(p) => distributions::histogram(p, frame),
+        Plot::HeatStrip(p) => grid::strip(p, frame),
+        Plot::GridChart(p) => grid::chart(p, frame),
+        Plot::Pie(p) => pie::pie(p, frame),
+        Plot::Xy(plot) => xy::xy(plot, frame),
+        Plot::Contour(plot) => grid::contour(plot, frame),
+    };
+    scene.drawn = scene
+        .data
+        .iter()
+        .map(|primitive| match primitive {
+            Primitive::Line { points, .. } | Primitive::Fill { points, .. } => points.len(),
+            _ => 1,
+        })
+        .sum();
+    scene
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::color::ColorScale;
+    use crate::model::{Band, Grid};
+    use crate::view::Mode;
+
+    fn frame<'a>(plot: &'a Plot, viewport: &'a mut Viewport, theme: &'a Theme, cache: &'a mut Cache, hover: Option<[f32; 2]>) -> Frame<'a> {
+        Frame {
+            plot,
+            viewport,
+            size: [800.0, 400.0],
+            scale: 1.0,
+            theme,
+            hover,
+            lag: Some(3),
+            cache,
+        }
+    }
+
+    fn sine(count: usize) -> Trace {
+        let x: Vec<f64> = (0..count).map(|index| index as f64 * 0.01).collect();
+        let y: Vec<f64> = x.iter().map(|x| x.sin()).collect();
+        Trace {
+            label: "Sine".into(),
+            x: x.into(),
+            y: y.into(),
+            ..Trace::default()
+        }
+    }
+
+    #[test]
+    fn dense_time_series_draws_bounded_geometry() {
+        let mut dense = sine(1_000_000);
+        dense.band = Some(Band {
+            low: dense.y.iter().map(|y| y - 0.1).collect(),
+            high: dense.y.iter().map(|y| y + 0.1).collect(),
+        });
+        let right = Trace { axis: TraceAxis::Right, ..sine(500) };
+        let plot = Plot::from(TimeSeries {
+            title: "Supply".into(),
+            y: vec![dense, right],
+            ..TimeSeries::default()
+        });
+        let (theme, mut cache) = (Theme::dark(), Cache::default());
+        let mut viewport = Viewport::new(Mode::Fit);
+        let scene = build(frame(&plot, &mut viewport, &theme, &mut cache, Some([400.0, 200.0])));
+        assert!(scene.drawn < 10_000, "drew {} vertices", scene.drawn);
+        assert!((viewport.x.max - 9_999.99).abs() < 1e-6);
+        assert!(viewport.y.min < -1.1 && viewport.y.max > 1.1);
+        let texts: Vec<&str> =
+            scene.over.iter().filter_map(|p| if let Primitive::Text(t) = p { Some(t.text.as_str()) } else { None }).collect();
+        assert!(texts.contains(&"Falling behind · 3 s"));
+        assert!(texts.iter().any(|text| text.starts_with("Sine ")), "the legend shows hovered values: {texts:?}");
+    }
+
+    #[test]
+    fn colour_by_points_draw_one_cached_raster() {
+        let base = sine(10_000);
+        let trace = Trace {
+            color_by: Some(crate::model::ColorBy {
+                label: "Speed".into(),
+                values: base.x.clone(),
+                scale: ColorScale::Inferno,
+            }),
+            ..base
+        };
+        let mut plot = Plot::from(Xy {
+            y: vec![trace],
+            x_label: "x".into(),
+            y_label: "y".into(),
+            ..Xy::default()
+        });
+        let (theme, mut cache) = (Theme::dark(), Cache::default());
+        let mut viewport = Viewport::new(Mode::Fit);
+        let first = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        viewport.pan(0.1, 0.0);
+        let second = build(frame(&plot, &mut viewport, &theme, &mut cache, Some([300.0, 200.0])));
+        let image = |scene: &Scene| {
+            scene.data.iter().find_map(|p| if let Primitive::Image { raster, .. } = p { Some(raster.clone()) } else { None })
+        };
+        assert!(Arc::ptr_eq(&image(&first).unwrap(), &image(&second).unwrap()));
+        let Plot::Xy(xy) = &mut plot else { unreachable!() };
+        xy.shown_until = Some(3);
+        let cut = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        assert!(!Arc::ptr_eq(&image(&first).unwrap(), &image(&cut).unwrap()));
+    }
+
+    #[test]
+    fn contour_hover_reads_the_grid() {
+        let grid = Grid {
+            x: vec![0.0, 1.0].into(),
+            y: vec![0.0, 1.0].into(),
+            z: vec![0.5].into(),
+        };
+        let plot = Plot::from(Contour {
+            grid,
+            z_label: "z".into(),
+            ..Contour::default()
+        });
+        let (theme, mut cache) = (Theme::dark(), Cache::default());
+        let mut viewport = Viewport::new(Mode::Fit);
+        let scene = build(frame(&plot, &mut viewport, &theme, &mut cache, Some([400.0, 200.0])));
+        assert!(scene.over.iter().any(|p| matches!(p, Primitive::Text(t) if t.text.starts_with("z 0."))));
+    }
+
+    #[test]
+    fn hidden_trace_keeps_legend_key_and_leaves_fit() {
+        let mut tall = sine(2);
+        tall.y = vec![100., 200.].into();
+        let plot = Plot::from(TimeSeries {
+            y: vec![sine(10), tall],
+            ..Default::default()
+        });
+        let (theme, mut cache) = (Theme::dark(), Cache::default());
+        let mut viewport = Viewport::new(Mode::Fit);
+        let before = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        let key = before.legend[1].1;
+        assert!(viewport.y.max > 100.);
+        viewport.hidden.toggle(key);
+        let after = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        assert_eq!(after.legend[1].1, key);
+        assert!(viewport.y.max < 2.);
+    }
+}

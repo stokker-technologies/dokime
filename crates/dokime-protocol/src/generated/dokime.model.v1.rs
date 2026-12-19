@@ -1130,8 +1130,6 @@ pub enum ContourRender {
     Unspecified = 0,
     Cells = 1,
     Bands = 2,
-    Surface = 3,
-    Waterfall = 4,
 }
 impl ContourRender {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1143,8 +1141,6 @@ impl ContourRender {
             Self::Unspecified => "CONTOUR_RENDER_UNSPECIFIED",
             Self::Cells => "CONTOUR_RENDER_CELLS",
             Self::Bands => "CONTOUR_RENDER_BANDS",
-            Self::Surface => "CONTOUR_RENDER_SURFACE",
-            Self::Waterfall => "CONTOUR_RENDER_WATERFALL",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1153,8 +1149,6 @@ impl ContourRender {
             "CONTOUR_RENDER_UNSPECIFIED" => Some(Self::Unspecified),
             "CONTOUR_RENDER_CELLS" => Some(Self::Cells),
             "CONTOUR_RENDER_BANDS" => Some(Self::Bands),
-            "CONTOUR_RENDER_SURFACE" => Some(Self::Surface),
-            "CONTOUR_RENDER_WATERFALL" => Some(Self::Waterfall),
             _ => None,
         }
     }

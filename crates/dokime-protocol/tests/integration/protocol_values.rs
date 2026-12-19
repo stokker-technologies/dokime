@@ -442,6 +442,23 @@ fn lifecycle_bindings_share_payloads_without_sharing_identity_or_policy() {
 }
 
 #[test]
+fn contour_options_reject_unknown_renders_and_trajectory_z() {
+    let mut request = dokime_protocol::host::plots::PlotRequest {
+        plot_type: PlotKind::Contour as i32,
+        z_field: Some("value".into()),
+        ..Default::default()
+    };
+    for render in [3, 4] {
+        request.render = render;
+        assert!(request.validate_plot_options().unwrap_err().contains("Cells or Bands"));
+    }
+    request.render = ContourRender::Cells as i32;
+    assert!(request.validate_plot_options().is_ok());
+    request.plot_type = PlotKind::Trajectory as i32;
+    assert!(request.validate_plot_options().is_err());
+}
+
+#[test]
 fn heat_strip_builder_roundtrips_and_request_shape_refuses_invalid_options() {
     let source = FieldReference::new("scan");
     for reduction in [Reduction::Last, Reduction::Max, Reduction::Mean, Reduction::Count] {
@@ -461,14 +478,14 @@ fn heat_strip_builder_roundtrips_and_request_shape_refuses_invalid_options() {
             reduction: model.reduction,
             ..Default::default()
         };
-        assert!(request.validate_heat_strip().is_ok());
+        assert!(request.validate_plot_options().is_ok());
         request.reduction = None;
-        assert!(request.validate_heat_strip().is_ok());
+        assert!(request.validate_plot_options().is_ok());
         request.reduction = Some(Reduction::Min as i32);
-        assert!(request.validate_heat_strip().is_err());
+        assert!(request.validate_plot_options().is_err());
         request.reduction = Some(reduction as i32);
         request.cell_expression = None;
-        assert!(request.validate_heat_strip().is_err());
+        assert!(request.validate_plot_options().is_err());
     }
     assert_eq!(model::Plot::from(documents::HeatStrip::default()).reduction, Some(Reduction::Last as i32));
 }

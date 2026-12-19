@@ -8,7 +8,7 @@
 
 //! A window of plots over built-in datasets, for trying the renderer and measuring it.
 //!
-//! `dokime-plots-sandbox [dataset]` opens the window. `dokime-plots-sandbox --measure <dataset> [seconds]`
+//! `plots-sandbox [dataset]` opens the window. `plots-sandbox --measure <dataset> [seconds]`
 //! pans the dataset's first plot on every frame for the given time (10 s by default), then
 //! prints frame timings as JSON and exits.
 
@@ -16,8 +16,8 @@ mod datasets;
 
 use std::time::{Duration, Instant};
 
+use dokime_desktop::plots::PlotView;
 use dokime_plots::Theme;
-use dokime_plots::gpui::PlotView;
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions, div, px, rgb, size,
@@ -233,7 +233,7 @@ fn main() {
         [] => (Kind::Telemetry, None),
         [dataset] if Kind::from_id(dataset).is_some() => (Kind::from_id(dataset).unwrap_or(Kind::Telemetry), None),
         _ => {
-            eprintln!("usage: dokime-plots-sandbox [<dataset> | --measure <dataset> [seconds]]");
+            eprintln!("usage: plots-sandbox [<dataset> | --measure <dataset> [seconds]]");
             std::process::exit(2);
         }
     };

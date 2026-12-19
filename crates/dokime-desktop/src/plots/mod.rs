@@ -21,11 +21,11 @@ use gpui_kit::{
     canvas, div, fill, point, px, size,
 };
 
-use crate::color::{Color, Theme};
-use crate::model::Plot;
-use crate::raster::Raster;
-use crate::scene::{self, Align, Cache, Primitive, Rect, Scene};
-use crate::view::{Lag, Viewport};
+use dokime_plots::color::{Color, Theme};
+use dokime_plots::model::Plot;
+use dokime_plots::raster::Raster;
+use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
+use dokime_plots::view::{Lag, Viewport};
 
 /// Frames whose timings the statistics keep.
 const SAMPLES: usize = 600;

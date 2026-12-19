@@ -73,12 +73,13 @@ tracing-subscriber = { workspace = true }
 # Filesystem
 tempfile = { workspace = true }
 
-# Testing
-criterion = { workspace = true }
-
 # === Build Dependencies === #
 
 # === Dev Dependencies === #
+
+[dev-dependencies]
+# Testing
+criterion = { workspace = true }
 
 # === Target Dependencies === #
 

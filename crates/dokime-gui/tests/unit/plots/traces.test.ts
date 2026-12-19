@@ -22,7 +22,7 @@ import { test } from "vitest";
 
 // Local Imports
 import type { DocumentDataExpression, DocumentTrace } from "@/lib/types";
-import { addedTrace, deepenedTrace, recoloredTrace, retargetedTrace, sameTraces, traceField, withTraces } from "@/plots/traces";
+import { addedTrace, recoloredTrace, retargetedTrace, sameTraces, traceField, withTraces } from "@/plots/traces";
 import { documentPlot } from "@/lib/document-presentation";
 
 /* === Constants === */
@@ -89,15 +89,7 @@ test("Recolouring reads a column of the trace's own stream and counts as a chang
   assert.ok(sameTraces([colored], [{ ...colored, color_scale: "thermal" }]));
 });
 
-test("Depth Reads a Column of the Trace's Own Stream and Drawing Flat Clears It", () => {
-  const trace: DocumentTrace = { y: column("north"), axis: "left" };
-  const deep = deepenedTrace(trace, "altitude");
-  assert.equal(deep.z ? traceField(deep.z) : null, "altitude");
-  assert.equal(deepenedTrace(deep, null).z, null);
-  assert.ok(!sameTraces([trace], [deep]));
-});
-
-test("Scaled record traces add, colour and deepen from their own record", () => {
+test("Scaled record traces add and colour from their own record", () => {
   const reading = (field: string): DocumentDataExpression => ({
     label: "",
     kind: { case: "record", value: { identifier: "move", field } },
@@ -121,5 +113,4 @@ test("Scaled record traces add, colour and deepen from their own record", () => 
   assert.equal(traceField(added.y), "x");
   assert.equal(added.y.kind.case, "arithmetic");
   assert.deepEqual(recoloredTrace(scaled, "x").color, reading("x"));
-  assert.deepEqual(deepenedTrace(scaled, "x").z, reading("x"));
 });
