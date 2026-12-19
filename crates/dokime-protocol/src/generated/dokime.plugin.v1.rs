@@ -18,6 +18,7 @@ pub struct CriteriaEvaluateResponse {
     pub passed: bool,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod criteria_client {
     #![allow(
         unused_variables,
@@ -136,6 +137,7 @@ pub mod criteria_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod criteria_server {
     #![allow(
         unused_variables,
@@ -347,6 +349,7 @@ pub struct ExecutionsCleanupRequest {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ExecutionsCleanupResponse {}
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod executions_client {
     #![allow(
         unused_variables,
@@ -489,6 +492,7 @@ pub mod executions_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod executions_server {
     #![allow(
         unused_variables,
@@ -739,6 +743,7 @@ pub struct StepsExecuteRequest {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StepsExecuteResponse {}
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod steps_client {
     #![allow(
         unused_variables,
@@ -857,6 +862,7 @@ pub mod steps_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod steps_server {
     #![allow(
         unused_variables,
@@ -1132,6 +1138,7 @@ pub struct SyncFile {
     pub modified: ::core::option::Option<::prost_types::Timestamp>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod sync_client {
     #![allow(
         unused_variables,
@@ -1370,6 +1377,7 @@ pub mod sync_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod sync_server {
     #![allow(
         unused_variables,
@@ -1818,6 +1826,7 @@ pub struct TestCasesMaterializeResponse {
     pub test_case: ::core::option::Option<super::super::model::v1::TestCase>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod test_cases_client {
     #![allow(
         unused_variables,
@@ -1936,6 +1945,7 @@ pub mod test_cases_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod test_cases_server {
     #![allow(
         unused_variables,

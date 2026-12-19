@@ -54,6 +54,7 @@ pub struct StorageSources {
     pub sources: ::prost::alloc::vec::Vec<StorageSource>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod sources_client {
     #![allow(
         unused_variables,
@@ -196,6 +197,7 @@ pub mod sources_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod sources_server {
     #![allow(
         unused_variables,

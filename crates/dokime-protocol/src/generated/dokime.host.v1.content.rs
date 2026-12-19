@@ -94,6 +94,7 @@ pub struct ArtifactsWatchResponse {
     pub resync_required: ::core::option::Option<::harmos_protocol::model::Failure>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod artifacts_client {
     #![allow(
         unused_variables,
@@ -284,6 +285,7 @@ pub mod artifacts_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod artifacts_server {
     #![allow(
         unused_variables,

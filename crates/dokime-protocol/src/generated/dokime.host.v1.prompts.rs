@@ -22,6 +22,7 @@ pub struct AnswersCreateResponse {
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod answers_client {
     #![allow(
         unused_variables,
@@ -140,6 +141,7 @@ pub mod answers_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod answers_server {
     #![allow(
         unused_variables,

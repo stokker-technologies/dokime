@@ -66,6 +66,7 @@ pub struct CapturesStopResponse {
     pub gaps: ::prost::alloc::vec::Vec<super::super::super::model::v1::CaptureGap>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod captures_client {
     #![allow(
         unused_variables,
@@ -256,6 +257,7 @@ pub mod captures_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod captures_server {
     #![allow(
         unused_variables,
@@ -642,6 +644,7 @@ pub struct FollowedChunk {
     pub change: ::core::option::Option<i32>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod follows_client {
     #![allow(
         unused_variables,
@@ -808,6 +811,7 @@ pub mod follows_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod follows_server {
     #![allow(
         unused_variables,
@@ -1211,6 +1215,7 @@ pub struct UploadsDeleteResponse {
     pub receipt: ::core::option::Option<::harmos_protocol::model::Receipt>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod uploads_client {
     #![allow(
         unused_variables,
@@ -1449,6 +1454,7 @@ pub mod uploads_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod uploads_server {
     #![allow(
         unused_variables,

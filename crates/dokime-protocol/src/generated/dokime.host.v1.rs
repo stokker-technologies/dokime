@@ -392,6 +392,7 @@ impl ResultStatus {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod cycles_client {
     #![allow(
         unused_variables,
@@ -628,6 +629,7 @@ pub mod cycles_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod cycles_server {
     #![allow(
         unused_variables,
@@ -1165,6 +1167,7 @@ impl LogoVariant {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod backend_client {
     #![allow(
         unused_variables,
@@ -1307,6 +1310,7 @@ pub mod backend_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod backend_server {
     #![allow(
         unused_variables,
@@ -1863,6 +1867,7 @@ impl UnitFamily {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod record_schemas_client {
     #![allow(
         unused_variables,
@@ -2005,6 +2010,7 @@ pub mod record_schemas_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod record_schemas_server {
     #![allow(
         unused_variables,
@@ -3110,6 +3116,7 @@ impl ExecutionState {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod executions_client {
     #![allow(
         unused_variables,
@@ -3492,6 +3499,7 @@ pub mod executions_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod executions_server {
     #![allow(
         unused_variables,
@@ -4561,6 +4569,7 @@ impl CaseStatus {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod cases_client {
     #![allow(
         unused_variables,
@@ -4795,6 +4804,7 @@ pub mod cases_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod cases_server {
     #![allow(
         unused_variables,
@@ -6186,6 +6196,7 @@ impl PlotAxisKind {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod documents_client {
     #![allow(
         unused_variables,
@@ -6352,6 +6363,7 @@ pub mod documents_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod documents_server {
     #![allow(
         unused_variables,
@@ -6749,6 +6761,7 @@ pub mod output {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod evidence_client {
     #![allow(
         unused_variables,
@@ -6891,6 +6904,7 @@ pub mod evidence_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod evidence_server {
     #![allow(
         unused_variables,
@@ -7229,6 +7243,7 @@ pub struct FileCompletion {
     pub bytes: u64,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod files_client {
     #![allow(
         unused_variables,
@@ -7415,6 +7430,7 @@ pub mod files_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod files_server {
     #![allow(
         unused_variables,
@@ -7752,6 +7768,7 @@ pub mod files_server {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod invocations_client {
     #![allow(
         unused_variables,
@@ -7872,6 +7889,7 @@ pub mod invocations_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod invocations_server {
     #![allow(
         unused_variables,
@@ -8058,6 +8076,7 @@ pub mod invocations_server {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod operations_client {
     #![allow(
         unused_variables,
@@ -8204,6 +8223,7 @@ pub mod operations_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod operations_server {
     #![allow(
         unused_variables,
@@ -8461,6 +8481,7 @@ pub struct PluginsCreateRequest {
     pub bundle: ::core::option::Option<::harmos_protocol::model::FileReference>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod plugins_client {
     #![allow(
         unused_variables,
@@ -8731,6 +8752,7 @@ pub mod plugins_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod plugins_server {
     #![allow(
         unused_variables,
@@ -9281,6 +9303,7 @@ pub struct PromptDefinitionsListResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod prompt_definitions_client {
     #![allow(
         unused_variables,
@@ -9423,6 +9446,7 @@ pub mod prompt_definitions_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod prompt_definitions_server {
     #![allow(
         unused_variables,
@@ -9843,6 +9867,7 @@ impl PromptKind {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod prompts_client {
     #![allow(
         unused_variables,
@@ -10033,6 +10058,7 @@ pub mod prompts_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod prompts_server {
     #![allow(
         unused_variables,
@@ -10406,6 +10432,7 @@ pub struct SuitesListResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod suites_client {
     #![allow(
         unused_variables,
@@ -10547,6 +10574,7 @@ pub mod suites_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod suites_server {
     #![allow(
         unused_variables,
@@ -10927,6 +10955,7 @@ impl ReportOrigin {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod reports_client {
     #![allow(
         unused_variables,
@@ -11045,6 +11074,7 @@ pub mod reports_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod reports_server {
     #![allow(
         unused_variables,
@@ -11456,6 +11486,7 @@ impl SecretImportAction {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod secrets_client {
     #![allow(
         unused_variables,
@@ -11718,6 +11749,7 @@ pub mod secrets_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod secrets_server {
     #![allow(
         unused_variables,
@@ -12671,6 +12703,7 @@ impl ThemeMode {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod settings_client {
     #![allow(
         unused_variables,
@@ -12837,6 +12870,7 @@ pub mod settings_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod settings_server {
     #![allow(
         unused_variables,
@@ -13152,6 +13186,7 @@ pub struct HostBuild {
     pub channel: ::prost::alloc::string::String,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod status_client {
     #![allow(
         unused_variables,
@@ -13293,6 +13328,7 @@ pub mod status_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod status_server {
     #![allow(
         unused_variables,
@@ -13572,6 +13608,7 @@ pub struct StreamSchemasListResponse {
     pub resolved_at: ::core::option::Option<::harmos_protocol::model::ReadCut>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod stream_schemas_client {
     #![allow(
         unused_variables,
@@ -13714,6 +13751,7 @@ pub mod stream_schemas_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod stream_schemas_server {
     #![allow(
         unused_variables,

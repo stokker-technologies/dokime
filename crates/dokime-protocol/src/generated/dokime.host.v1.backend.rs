@@ -134,6 +134,7 @@ impl SyncState {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod overview_client {
     #![allow(
         unused_variables,
@@ -276,6 +277,7 @@ pub mod overview_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod overview_server {
     #![allow(
         unused_variables,

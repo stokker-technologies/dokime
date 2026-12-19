@@ -614,6 +614,7 @@ impl PlotStreamKind {
     }
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod snapshots_client {
     #![allow(
         unused_variables,
@@ -756,6 +757,7 @@ pub mod snapshots_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod snapshots_server {
     #![allow(
         unused_variables,
@@ -1053,6 +1055,7 @@ pub struct PlotSettingsValue {
     pub traces: ::prost::alloc::vec::Vec<super::super::super::model::v1::Trace>,
 }
 /// Generated client implementations.
+#[cfg(feature = "transport")]
 pub mod settings_client {
     #![allow(
         unused_variables,
@@ -1195,6 +1198,7 @@ pub mod settings_client {
     }
 }
 /// Generated server implementations.
+#[cfg(feature = "transport")]
 pub mod settings_server {
     #![allow(
         unused_variables,
