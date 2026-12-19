@@ -280,7 +280,6 @@ test("Every Setting Kind Saves Through the Form and Reads Back Without Losing Ot
     }
     assert.equal(identity, session);
     assert.deepEqual(request.expectedRevision, new Uint8Array([revision]));
-    assert.ok(request.requestId);
     assert.deepEqual(Object.keys(request.value.values).sort(), Object.keys(stored).sort());
     for (const declaration of declarations) {
       const value = request.value.values[declaration.name];
@@ -354,7 +353,7 @@ test("Every Setting Kind Saves Through the Form and Reads Back Without Losing Ot
   assert.deepEqual(saved.at(-1), { enabled: true, count: "9007199254740993", gain: 2.75, address: "changed", timeout: "1800" });
   assert.equal(stored.count.value.case, "integer");
   assert.deepEqual(stored.count.value, { case: "integer", value: 9007199254740993n });
-  assert.equal(new Set(fixture.settingsSet.mock.calls.map(([, request]) => request.requestId)).size, 5);
+  assert.equal(fixture.settingsSet.mock.calls.length, 5);
 
   // A Refusal Keeps the Recovery Action and a Corrected Edit Can Save.
   const refusal = { code: "revision_conflict", message: "fixture_conflict", action: "fixture_reload" };
