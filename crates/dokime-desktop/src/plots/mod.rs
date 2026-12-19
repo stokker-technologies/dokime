@@ -25,7 +25,44 @@ use dokime_plots::color::{Color, Theme};
 use dokime_plots::model::Plot;
 use dokime_plots::raster::Raster;
 use dokime_plots::scene::{self, Align, Cache, Primitive, Rect, Scene};
-use dokime_plots::view::{Lag, Viewport};
+use dokime_plots::view::{Hidden, Lag, Range, Viewport};
+use gpui_kit::{CursorStyle, EventEmitter, Hitbox, HitboxBehavior};
+
+#[derive(Clone, Copy, Debug)]
+pub enum PlotEvent {
+    /// None restores the owner's live window.
+    WindowChanged(Option<Range>),
+    HiddenChanged(Hidden),
+}
+impl EventEmitter<PlotEvent> for PlotView {}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    start: Point<Pixels>,
+    button: MouseButton,
+    pan: bool,
+}
+
+impl Drag {
+    fn selection(self, end: Point<Pixels>, area: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
+        if self.pan {
+            return None;
+        }
+        let a = self.start;
+        let b = point(end.x.clamp(area.left(), area.right()), end.y.clamp(area.top(), area.bottom()));
+        let dx = (a.x - b.x).abs();
+        let dy = (a.y - b.y).abs();
+        if dx.max(dy) < px(4.) {
+            return None;
+        }
+        let x = dx >= px(24.) || dx >= dy;
+        let y = dy >= px(24.) || dy > dx;
+        Some(Bounds {
+            origin: point(if x { a.x.min(b.x) } else { area.left() }, if y { a.y.min(b.y) } else { area.top() }),
+            size: size(if x { dx } else { area.size.width }, if y { dy } else { area.size.height }),
+        })
+    }
+}
 
 /// Frames whose timings the statistics keep.
 const SAMPLES: usize = 600;
@@ -42,7 +79,9 @@ pub struct PlotView {
     images: HashMap<usize, (Arc<Raster>, Arc<RenderImage>)>,
     /// Textures no frame uses any more, released at the next paint.
     released: Vec<Arc<RenderImage>>,
-    drag: Option<Point<Pixels>>,
+    drag: Option<Drag>,
+    engaged: bool,
+    legend: Vec<(Bounds<Pixels>, usize)>,
     hovered: bool,
     /// The plot area of the last frame, in window coordinates.
     area: Bounds<Pixels>,
@@ -60,6 +99,8 @@ impl PlotView {
             images: HashMap::new(),
             released: Vec::new(),
             drag: None,
+            engaged: false,
+            legend: Vec::new(),
             hovered: false,
             area: Bounds::default(),
             stats: FrameStats::default(),
@@ -82,7 +123,9 @@ impl PlotView {
 
     /// Pans by fractions of the plot area, as a drag right and down would.
     pub fn pan(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
+        let old = self.viewport;
         self.viewport.pan(dx, dy);
+        self.report(old, cx);
         cx.notify();
     }
 
@@ -115,10 +158,23 @@ impl PlotView {
             size: [f32::from(bounds.size.width), f32::from(bounds.size.height)],
             scale,
             theme: &self.theme,
-            hover: (inside && self.drag.is_none()).then_some(local),
+            hover: (inside && self.hovered && self.drag.is_none()).then_some(local),
             lag: self.lag.shown(),
             cache: &mut self.cache,
         });
+        self.legend = scene
+            .legend
+            .iter()
+            .map(|(rect, key)| {
+                (
+                    Bounds {
+                        origin: bounds.origin + point(px(rect.x), px(rect.y)),
+                        size: size(px(rect.w), px(rect.h)),
+                    },
+                    *key,
+                )
+            })
+            .collect();
         let area = scene.area;
         self.area = Bounds {
             origin: bounds.origin + point(px(area.x), px(area.y)),
@@ -144,59 +200,125 @@ impl PlotView {
         images
     }
 
+    fn report(&self, old: Viewport, cx: &mut Context<Self>) {
+        let held = |view: Viewport| view.holds_x().then_some(view.x);
+        if held(old) != held(self.viewport) {
+            cx.emit(PlotEvent::WindowChanged(held(self.viewport)));
+        }
+    }
+
+    fn navigable(&self) -> bool {
+        matches!(self.plot, Plot::TimeSeries(_) | Plot::FrequencySeries(_) | Plot::XyInterval(_) | Plot::Xy(_) | Plot::Contour(_))
+    }
+
+    fn legend_at(&self, p: Point<Pixels>) -> Option<usize> {
+        self.legend.iter().find(|(bounds, _)| bounds.contains(&p)).map(|(_, key)| *key)
+    }
+
     fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        if event.button != MouseButton::Left || !self.area.contains(&event.position) {
+        if event.button == MouseButton::Left
+            && let Some(key) = self.legend_at(event.position)
+        {
+            if event.click_count == 2 {
+                self.viewport.hidden = Hidden::only(key);
+            } else {
+                self.viewport.hidden.toggle(key);
+            }
+            cx.emit(PlotEvent::HiddenChanged(self.viewport.hidden));
+        } else if self.navigable() && self.area.contains(&event.position) && matches!(event.button, MouseButton::Left | MouseButton::Middle)
+        {
+            if event.click_count == 2 && event.button == MouseButton::Left {
+                let old = self.viewport;
+                self.viewport.reset();
+                self.report(old, cx);
+                self.engaged = false;
+                self.drag = None;
+            } else {
+                self.engaged = true;
+                self.drag = Some(Drag {
+                    start: event.position,
+                    button: event.button,
+                    pan: event.modifiers.shift || event.button == MouseButton::Middle,
+                });
+            }
+        } else {
             return;
         }
-        if event.click_count == 2 {
-            self.viewport.reset();
-            self.drag = None;
-        } else {
-            self.drag = Some(event.position);
-        }
+        cx.stop_propagation();
         cx.notify();
     }
 
-    fn mouse_move(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(from) = self.drag else {
-            // Hover readouts follow the cursor in and out of the plot.
-            let inside = self.area.contains(&event.position);
-            if inside || self.hovered {
-                self.hovered = inside;
-                cx.notify();
+    fn mouse_move(&mut self, event: &MouseMoveEvent, inside: bool, cx: &mut Context<Self>) {
+        if let Some(drag) = self.drag {
+            if event.pressed_button != Some(drag.button) {
+                self.drag = None;
+            } else if drag.pan {
+                let delta = event.position - drag.start;
+                self.drag = Some(Drag { start: event.position, ..drag });
+                let dy = if matches!(self.plot, Plot::TimeSeries(_)) { 0. } else { delta.y / self.area.size.height };
+                self.pan((delta.x / self.area.size.width) as f64, dy as f64, cx);
+                return;
             }
+        } else if !inside && !self.hovered {
             return;
-        };
-        let delta = event.position - from;
-        let (width, height) = (f32::from(self.area.size.width).max(1.0), f32::from(self.area.size.height).max(1.0));
-        self.viewport.pan((f32::from(delta.x) / width) as f64, (f32::from(delta.y) / height) as f64);
-        self.drag = Some(event.position);
+        }
+        self.hovered = inside;
+        if !inside && self.drag.is_none() {
+            self.engaged = false;
+        }
         cx.notify();
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if event.button == MouseButton::Left && self.drag.take().is_some() {
-            cx.notify();
+        let Some(drag) = self.drag.filter(|d| d.button == event.button) else { return };
+        self.drag = None;
+        let a = self.area;
+        if let Some(b) = drag.selection(event.position, a) {
+            let range = |lo: Pixels, hi: Pixels, span: Pixels| {
+                if lo <= px(0.5) && hi - lo >= span - px(0.5) {
+                    Range::UNIT
+                } else {
+                    Range {
+                        min: (lo / span) as f64,
+                        max: (hi / span) as f64,
+                    }
+                }
+            };
+            let old = self.viewport;
+            self.viewport.select(
+                range(b.left() - a.left(), b.right() - a.left(), a.size.width),
+                range(a.bottom() - b.bottom(), a.bottom() - b.top(), a.size.height),
+            );
+            self.report(old, cx);
         }
+        self.engaged = a.contains(&event.position);
+        cx.notify();
     }
 
     fn scroll(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
-        if !self.area.contains(&event.position) {
+        if !self.engaged || self.drag.is_some() || !self.area.contains(&event.position) {
             return;
         }
         let delta = event.delta.pixel_delta(window.line_height());
-        let factor = (-f32::from(delta.y) as f64 * 0.003).exp();
-        let local = event.position - self.area.origin;
-        let fx = (f32::from(local.x) / f32::from(self.area.size.width)) as f64;
-        let fy = 1.0 - (f32::from(local.y) / f32::from(self.area.size.height)) as f64;
-        // Time series zoom time; shift zooms values instead, and control zooms both.
-        let (zoom_x, zoom_y) = match (&self.plot, event.modifiers.shift, event.modifiers.control) {
-            (_, _, true) => (factor, factor),
-            (Plot::TimeSeries(_), true, false) => (1.0, factor),
-            (Plot::TimeSeries(_), false, false) => (factor, 1.0),
-            _ => (factor, factor),
+        let amount = if event.modifiers.shift && delta.y == px(0.) { delta.x } else { delta.y };
+        if amount == px(0.) {
+            return;
+        }
+        let factor = (-f32::from(amount) as f64 * 0.003).clamp(-2., 2.).exp();
+        let p = event.position - self.area.origin;
+        let (x, y) = if event.modifiers.control {
+            (factor, factor)
+        } else if event.modifiers.shift {
+            (1., factor)
+        } else if matches!(self.plot, Plot::TimeSeries(_) | Plot::FrequencySeries(_) | Plot::XyInterval(_)) {
+            (factor, 1.)
+        } else {
+            (factor, factor)
         };
-        self.viewport.zoom(fx, fy, zoom_x, zoom_y);
+        let old = self.viewport;
+        self.viewport.zoom((p.x / self.area.size.width) as f64, 1. - (p.y / self.area.size.height) as f64, x, y);
+        self.report(old, cx);
+        cx.stop_propagation();
         cx.notify();
     }
 }
@@ -209,9 +331,9 @@ impl Render for PlotView {
             canvas(
                 move |bounds, window, cx| {
                     let (scale, cursor) = (window.scale_factor(), window.mouse_position());
-                    view.update(cx, |this, _| this.prepare(bounds, scale, cursor))
+                    (view.update(cx, |this, _| this.prepare(bounds, scale, cursor)), window.insert_hitbox(bounds, HitboxBehavior::Normal))
                 },
-                move |bounds, (scene, images), window, cx| {
+                move |bounds, ((scene, images), hitbox), window, cx| {
                     let started = Instant::now();
                     let released = painter.update(cx, |this, _| std::mem::take(&mut this.released));
                     for image in released {
@@ -219,7 +341,22 @@ impl Render for PlotView {
                         let _ = window.drop_image(image);
                     }
                     paint(&scene, &images, bounds, &painter.read(cx).theme.clone(), window, cx);
-                    listen(&painter, window);
+                    let plot = painter.read(cx);
+                    let cursor = window.mouse_position();
+                    if let Some(selection) = plot.drag.and_then(|d| d.selection(cursor, plot.area)) {
+                        window.paint_quad(fill(selection, hsla(plot.theme.crosshair.with_alpha(0.25))));
+                    }
+                    let style = if plot.drag.is_some_and(|d| d.pan) {
+                        CursorStyle::ClosedHand
+                    } else if plot.legend_at(cursor).is_some() {
+                        CursorStyle::PointingHand
+                    } else if plot.area.contains(&cursor) && plot.navigable() {
+                        CursorStyle::Crosshair
+                    } else {
+                        CursorStyle::Arrow
+                    };
+                    window.set_cursor_style(style, &hitbox);
+                    listen(&painter, hitbox, window);
                     painter.update(cx, |this, _| this.stats.paint(started.elapsed()));
                 },
             )
@@ -229,17 +366,18 @@ impl Render for PlotView {
 }
 
 /// Registers the frame's pointer listeners; window-wide, so a drag continues past the plot's edge.
-fn listen(view: &Entity<PlotView>, window: &mut Window) {
+fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
+    let id = hitbox.id;
     let target = view.clone();
-    window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble {
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && id.is_hovered(window) {
             target.update(cx, |this, cx| this.mouse_down(event, cx));
         }
     });
     let target = view.clone();
-    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble {
-            target.update(cx, |this, cx| this.mouse_move(event, cx));
+            target.update(cx, |this, cx| this.mouse_move(event, id.is_hovered(window), cx));
         }
     });
     let target = view.clone();
@@ -250,7 +388,7 @@ fn listen(view: &Entity<PlotView>, window: &mut Window) {
     });
     let target = view.clone();
     window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble {
+        if phase == DispatchPhase::Bubble && hitbox.should_handle_scroll(window) {
             target.update(cx, |this, cx| this.scroll(event, window, cx));
         }
     });
