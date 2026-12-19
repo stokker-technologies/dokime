@@ -18,6 +18,43 @@ use send_wrapper::SendWrapper;
 use wasm_bindgen::{Clamped, JsCast, prelude::Closure};
 use web_sys::{CanvasRenderingContext2d as Context, HtmlCanvasElement, ImageData, ResizeObserver};
 
+pub fn theme() -> Theme {
+    let css = window().get_computed_style(&document().document_element().unwrap()).unwrap().unwrap();
+    let sample: HtmlCanvasElement = document().create_element("canvas").unwrap().unchecked_into();
+    let keys = [
+        "--background",
+        "--foreground",
+        "--muted-foreground",
+        "--border",
+        "--ring",
+        "--warning",
+        "--chart-1",
+        "--chart-2",
+        "--chart-3",
+        "--chart-4",
+        "--chart-5",
+        "--chart-6",
+        "--chart-7",
+        "--chart-8",
+    ];
+    let ctx = context(&sample);
+    for (i, key) in keys.iter().enumerate() {
+        ctx.set_fill_style_str(&css.get_property_value(key).unwrap());
+        ctx.fill_rect(i as f64, 0., 1., 1.);
+    }
+    let pixels = ctx.get_image_data(0., 0., keys.len() as f64, 1.).unwrap().data();
+    let colors: Vec<_> = pixels.as_chunks::<4>().0.iter().copied().map(Color::from_rgba8).collect();
+    Theme {
+        background: colors[0],
+        foreground: colors[1],
+        muted: colors[2],
+        grid: colors[3],
+        crosshair: colors[4],
+        warning: colors[5],
+        palette: colors[6..].to_vec(),
+    }
+}
+
 fn color(c: Color) -> String {
     let [r, g, b, a] = c.to_rgba8();
     format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
@@ -28,6 +65,7 @@ fn context(canvas: &HtmlCanvasElement) -> Context {
 }
 
 fn paint(ctx: &Context, list: &[Primitive]) {
+    let font = window().get_computed_style(&ctx.canvas().unwrap()).unwrap().unwrap().get_property_value("font-family").unwrap();
     for item in list {
         match item {
             Primitive::Line { points, .. } | Primitive::Fill { points, .. } => {
@@ -74,7 +112,7 @@ fn paint(ctx: &Context, list: &[Primitive]) {
                 }
             }
             Primitive::Text(t) => {
-                ctx.set_font(&format!("{}px system-ui", t.size));
+                ctx.set_font(&format!("{}px {font}", t.size));
                 ctx.set_text_align(match t.horizontal {
                     Align::Start => "left",
                     Align::Center => "center",

@@ -1,32 +1,8 @@
 /* Dokime — SPDX-License-Identifier: Apache-2.0 */
-:root {
-  color-scheme: light;
-  --background: #f8f9fb;
-  --foreground: #17202c;
-  --card: white;
-  --muted: #eff2f6;
-  --muted-foreground: #596779;
-  --border: #dce1e8;
-  --primary: #315bb8;
-  --success: #14704b;
-  --destructive: #ba3434;
-  --warning: #966000;
-  font: 14px/1.5 system-ui, sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-.dark {
-  color-scheme: dark;
-  --background: #141619;
-  --foreground: #ebedf0;
-  --card: #1d2025;
-  --muted: #292e36;
-  --muted-foreground: #a2adbc;
-  --border: #343a44;
-  --primary: #99baff;
-  --success: #69d9a8;
-  --destructive: #ff8787;
-  --warning: #f5c76e;
-}
+body { font: 14px/1.5 var(--brand-font-sans); font-variant-numeric: tabular-nums }
+code,pre { font-family: var(--brand-font-mono) }
+section>p { margin: -6px 0 12px }
+a { color: var(--link) }
 * { box-sizing: border-box; min-width: 0 }
 body { background: var(--background); color: var(--foreground); margin: 0; overflow-wrap: anywhere }
 header, .heading, .tabs, .pager, .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
@@ -38,25 +14,25 @@ nav { width: 256px; flex: none; position: sticky; top: 0; padding: 12px; height:
 main { flex: 1; max-width: 1440px; margin: auto; align-self: flex-start; margin-top: 0; padding: 32px clamp(16px,4vw,56px) 80px; container-type: inline-size }
 section { margin-top: 32px }
 h1,h2,h3,h4,p { margin: 0 0 8px }
-h1,h2,h3 { letter-spacing: -.025em; font-weight: 600 }
+h1,h2,h3 { font-family: var(--brand-font-heading); font-weight: 600 }
 h1 { font-size: 26px; margin: 0 }
 h2 { font-size: 21px }
 h3 { font-size: 16px }
 h4:empty,h3:empty { display: none }
 small,p,th,header span { color: var(--muted-foreground) }
 small { display: block; font-size: 12px }
-.heading b { margin-left: auto; border-radius: 16px; padding: 4px 12px; background: var(--muted); font-size: 13px }
+.heading b { margin-left: auto; border-radius: var(--brand-radius); padding: 4px 12px; background: var(--muted); font-size: 13px }
 [data-status=Passed] { color: var(--success) }
 [data-status=Failed] { color: var(--destructive) }
-button,input,select { font: inherit; color: inherit; padding: 0 12px; height: 34px; border: 1px solid var(--border); border-radius: 7px; background: var(--card) }
+button,input,select { font: inherit; color: inherit; padding: 0 12px; height: 34px; border: 1px solid var(--border); border-radius: var(--brand-radius); background: var(--card) }
 button,summary,select { cursor: pointer }
 button:hover,summary:hover,tr:hover,.active { background: var(--muted) }
 button:disabled { opacity: .5; cursor: default }
 nav { resize: horizontal; max-width: 45vw }
 nav>button { width: 100%; text-align: left; padding: 10px; height: auto; border: none; background: transparent }
-.active,a { color: var(--primary) }
-aside,#status { padding: 16px; margin: 12px 0; color: var(--warning); background: var(--muted); border-radius: 9px }
-.card,article,.file { border: 1px solid var(--border); background: var(--card); border-radius: 10px; overflow: auto; margin: 0 0 12px }
+.active { color: var(--primary) }
+aside,#status { padding: 16px; margin: 12px 0; color: var(--warning); background: var(--muted); border-radius: var(--brand-radius) }
+.card,article,.file { border: 1px solid var(--border); background: var(--card); border-radius: var(--brand-radius); overflow: auto; margin: 0 0 12px }
 article,.file { padding: 16px }
 article .card { border: none; margin: 0 }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px }
@@ -81,7 +57,7 @@ canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: c
 .text img { max-width: 100% }
 .grid,.tiles { display: grid; gap: 12px }
 .tiles { grid-template-columns: repeat(auto-fit,minmax(min(156px,100%),1fr)); margin-bottom: 12px }
-.tiles>div { padding: 12px; background: var(--muted); border-radius: 8px }
+.tiles>div { padding: 12px; background: var(--muted); border-radius: var(--brand-radius) }
 [data-state="1"] strong { color: var(--success) }
 [data-state="2"] strong { color: var(--warning) }
 [data-state="3"] strong { color: var(--destructive) }

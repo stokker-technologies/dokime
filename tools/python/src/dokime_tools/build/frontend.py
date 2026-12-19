@@ -83,7 +83,7 @@ def build_report(args: list[str]) -> Path:
             subprocess.run(command, cwd=root, check=True, creationflags=spawn_flags(), env=env)
         data = base64.b64encode(gzip.compress(module.read_bytes(), mtime=0)).decode()
         html = (source / "template.html").read_text(encoding="utf-8")
-        html = html.replace("@CSS@", (source / "report.css").read_text(encoding="utf-8"))
+        html = html.replace("@CSS@", organization.stylesheet() + (source / "report.css").read_text(encoding="utf-8"))
         html = html.replace("@JS@", (work / "report.js").read_text(encoding="utf-8"))
         page = work / "report.html"
         page.write_text(html.replace("@WASM@", data), encoding="utf-8", newline="\n")

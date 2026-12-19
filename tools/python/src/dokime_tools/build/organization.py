@@ -65,7 +65,7 @@ def generate() -> None:
             logos[f"{treatment}_on_{surface}"] = {"src": f"data:{mime};base64,{data}", "alt": app["label"]}
     _write_json(GENERATED / "default-organization.json", {"label": app["label"], "logos": logos})
 
-    _write_text(GENERATED / "theme.css", _stylesheet(manifest))
+    _write_text(GENERATED / "theme.css", stylesheet())
 
 
 def generate_icons() -> None:
@@ -141,7 +141,8 @@ def _write_text(path: Path, text: str) -> None:
         path.write_bytes(encoded)
 
 
-def _stylesheet(manifest: dict) -> str:
+def stylesheet() -> str:
+    manifest = tomllib.loads((BRAND / "organization.toml").read_text())
     parts = ["/* GENERATED from the authored `assets/organization/theme/` CSS.\n * Do not edit by hand. */\n"]
     for name in ("typography", "base", "light", "dark"):
         file = f"theme/{name}.css"

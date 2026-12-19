@@ -72,7 +72,7 @@ pub fn app(r: Saved) -> impl IntoView {
             {r.logo(dark).map(|src|view!{<img src=src alt=""/>})}<strong>{r.brand}" Report"</strong><span>{report::date(r.metadata.generated_at)}</span></header>
         <div class="shell">{navigation}<main>
         {r.metadata.warnings.iter().map(|w|view!{<aside>{w.as_str()}</aside>}).collect_view()}
-        {move||page(r,selected.get(),dark)}
+        {move||page(r,selected.get())}
         </main></div>
     }
 }
@@ -100,24 +100,26 @@ fn lazy(build: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
         .into_any()
 }
 
-fn section(title: &'static str, body: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
-    view! {<section data-execution-section=title><h2>{title}</h2>{lazy(body)}</section>}.into_any()
+fn section(title: &'static str, subtitle: &'static str, body: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
+    view! {<section data-execution-section=title><h2>{title}</h2><p>{subtitle}</p>{lazy(body)}</section>}.into_any()
 }
 
-fn page(r: Saved, index: usize, dark: bool) -> AnyView {
+fn page(r: Saved, index: usize) -> AnyView {
     let s = r.subjects[index];
     let mut content = vec![];
     if s.case.is_some() {
-        content.push(section("Parameters", move || pairs(r.parameters(s))));
+        content.push(section("Parameters", "Values used for this case.", move || pairs(r.parameters(s))));
     }
     let executions = s.executions(r);
     if s.case.is_none() || s.execution.is_some() {
         let sections = s.sections(r);
         if sections.contains(&Section::StepsAndCriteria) {
-            content.push(section("Steps & Criteria", move || table(&["Name", "Result", "Duration", "Details"], s.steps(r))));
+            content.push(section("Steps & Criteria", "Step durations and evaluation results in execution order.", move || {
+                table(&["Name", "Result", "Duration", "Details"], s.steps(r))
+            }));
         }
         if executions.iter().any(|e| e.prompts.iter().any(|p| !p.prompts.is_empty())) {
-            content.push(section("Prompts", move || {
+            content.push(section("Prompts", "Operator requests and recorded answers.", move || {
                 table(
                     &["Asked", "Prompt", "Message", "Answer", "Responder"],
                     executions.iter().flat_map(|e| &e.prompts).flat_map(|p| &p.prompts).filter_map(report::prompt).collect(),
@@ -125,16 +127,18 @@ fn page(r: Saved, index: usize, dark: bool) -> AnyView {
             }));
         }
         if sections.contains(&Section::Notes) {
-            content.push(section("Operator Notes", move || table(&["Time", "Author", "Note"], s.note_rows(r))));
+            content.push(section("Operator Notes", "Observations recorded during the run.", move || {
+                table(&["Time", "Author", "Note"], s.note_rows(r))
+            }));
         }
         if sections.contains(&Section::Files) || sections.contains(&Section::Media) {
-            content.push(section("Artifacts", move || files(r, s)));
+            content.push(section("Artifacts", "Files and media saved with this report.", move || files(r, s)));
         }
         if sections.contains(&Section::Report) {
-            content.push(section("Report", move || match s.document() {
+            content.push(section("Report", "Measurements and plots at the time of capture.", move || match s.document() {
                 Ok(Some(doc)) => view! {
                     {doc.warnings.iter().map(|w|view!{<aside>{w.message.as_str()}</aside>}).collect_view()}
-                    {nodes(s,doc.nodes,&[],dark)}
+                    {nodes(s,doc.nodes,&[])}
                 }
                 .into_any(),
                 Err(e) => view! {<aside>{e}</aside>}.into_any(),
@@ -142,10 +146,10 @@ fn page(r: Saved, index: usize, dark: bool) -> AnyView {
             }));
         }
         if sections.contains(&Section::Records) {
-            content.push(section("Records", move || log(r, s)))
+            content.push(section("Records", "Search the event log and expand a record for details.", move || log(r, s)))
         }
         if sections.contains(&Section::Traceability) {
-            content.push(section("Traceability", move || {
+            content.push(section("Traceability", "Equipment, software and test conditions.", move || {
                 report::trace(executions).into_iter().map(|(name, values)| view! {<h3>{name}</h3>{pairs(values)}}).collect_view().into_any()
             }));
         }
@@ -287,7 +291,7 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
     })
 }
 
-fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32], dark: bool) -> AnyView {
+fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
     let tracks = if widths.is_empty() { 12 } else { widths.len() as u32 };
     let grid = report::grid(widths);
     let children=items.into_iter().filter_map(|node|{
@@ -295,10 +299,10 @@ fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32], dark: bool) -> AnyV
         let body=match node {
             Node::Section{metadata,collapsed,loading,unavailable,children}=>{
                 let message=unavailable.or(loading.then_some("Section Unavailable"));
-                let inner=nodes(s,children,&[],dark);
+                let inner=nodes(s,children,&[]);
                 view!{<details class="group" open=!collapsed><summary><h3>{metadata.label.as_str()}</h3><small>{metadata.description.as_str()}</small></summary>{message}{inner}</details>}.into_any()
             }
-            Node::Grid{layout,children}=>nodes(s,children,&layout.widths,dark),
+            Node::Grid{layout,children}=>nodes(s,children,&layout.widths),
             Node::Card{source,binding,rows,groups,..}=>{
                 let kind=source.body.as_ref()?.kind.as_ref()?;
                 let result=binding.result.as_ref()?.kind.as_ref()?;
@@ -317,7 +321,7 @@ fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32], dark: bool) -> AnyV
                         }).collect_view()}</div>
                     }).collect_view().into_any(),
                     (_,Body::Owner(owner))=>{
-                        let theme=if dark{dokime_plots::Theme::dark()}else{dokime_plots::Theme::light()};
+                        let theme=canvas::theme();
                         let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
                         match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.execution,d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
