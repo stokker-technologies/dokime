@@ -12,6 +12,7 @@ use data::Lines;
 pub(super) struct Evidence {
     pub key: String,
     pub document: Option<Entity<Document>>,
+    notes: Entity<notes::Notes>,
     parameters: Entity<Projection<Lines>>,
     steps: Option<Entity<Projection<Lines>>>,
     records: Option<Entity<Projection<Lines>>>,
@@ -22,6 +23,7 @@ impl Evidence {
         session: &Entity<Session>, cycle: String, key: String, case: String, id: Option<String>, window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let notes = cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), case.clone(), id.clone(), cx));
         let document = id.clone().map(|execution| cx.new(|cx| Document::new(session.clone(), Source { execution }, window, cx)));
         let steps = id.clone().map(|id| Projection::load(session, &[Change::Runtime], move |h| data::steps(h, id.clone()), cx));
         let descriptors = std::sync::Arc::new(tokio::sync::OnceCell::new());
@@ -36,6 +38,7 @@ impl Evidence {
         Self {
             key,
             document,
+            notes,
             parameters,
             steps,
             records,
@@ -85,6 +88,7 @@ impl Render for Evidence {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .gap_6()
+            .child(self.notes.clone())
             .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, cx))
             .children(self.steps.as_ref().map(|p| Self::section("Steps and Criteria", "Execution order, status and elapsed time.", p, cx)))
             .children(self.records.as_ref().map(|p| Self::section("Records", "Latest events, newest first.", p, cx)))

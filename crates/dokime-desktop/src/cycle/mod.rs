@@ -6,8 +6,11 @@
 //
 // ***
 
+mod actions;
 mod data;
+mod download;
 mod evidence;
+mod notes;
 mod progress;
 #[path = "../prompts/mod.rs"]
 mod prompts;
@@ -38,6 +41,9 @@ pub struct Cycle {
     id: String,
     focus: bool,
     selected: Option<String>,
+    marked: HashSet<String>,
+    order: Vec<String>,
+    follow: bool,
     plan: Entity<Projection<Plan>>,
     pending: Entity<Projection<Vec<api::PromptView>>>,
     history: Entity<Projection<Vec<api::PromptView>>>,
@@ -96,6 +102,9 @@ impl Cycle {
             id,
             focus,
             selected: execution.or(case),
+            marked: HashSet::new(),
+            order: vec![],
+            follow: false,
             plan,
             pending,
             history,
@@ -114,6 +123,26 @@ impl Cycle {
             cx.notify();
             return;
         };
+        if !self.order.is_empty() {
+            let positions: HashMap<_, _> = self.order.iter().enumerate().map(|(i, k)| (k.as_str(), i)).collect();
+            if !plan
+                .rows
+                .windows(2)
+                .all(|r| positions.get(r[0].key()).unwrap_or(&usize::MAX) <= positions.get(r[1].key()).unwrap_or(&usize::MAX))
+            {
+                self.plan.update(cx, |state, _| {
+                    if let Some(p) = state.value.as_mut() {
+                        p.rows.sort_by_key(|r| positions.get(r.key()).copied().unwrap_or(usize::MAX))
+                    }
+                });
+            }
+        }
+        let plan = self.plan.read(cx).value.as_ref().unwrap();
+        if self.follow
+            && let Some(active) = plan.rows.iter().find(|n| n.status() == "Running")
+        {
+            self.selected = Some(active.key().into())
+        }
         let node = self
             .selected
             .as_deref()
@@ -178,28 +207,69 @@ impl Cycle {
         cx.notify()
     }
 
-    fn tree(&self, count: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    fn reorder(&mut self, key: &str, down: bool, cx: &mut Context<Self>) {
+        self.plan.update(cx, |state, _| {
+            let Some(p) = &mut state.value else { return };
+            let selected = |r: &Node| if self.marked.contains(key) { self.marked.contains(r.key()) } else { r.key() == key };
+            move_rows(&mut p.rows, selected, down);
+            self.order = p.rows.iter().map(|r| r.key().to_owned()).collect()
+        });
+        cx.notify()
+    }
+    fn tree(&self, count: usize, cx: &Context<Self>) -> impl IntoElement {
         uniform_list(
             "case-tree",
             count,
             cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                let rows = this.plan.read(cx).value.as_ref().map_or(&[][..], |p| p.rows.as_slice());
+                let plan = this.plan.read(cx).value.as_ref().unwrap();
+                let rows = &plan.rows;
                 range
                     .filter_map(|i| rows.get(i))
                     .map(|r| {
                         let key = r.key().to_owned();
-                        let selected = this.selected.as_ref() == Some(&key);
-                        v_flex()
+                        let selected = this.marked.contains(&key) || this.selected.as_ref() == Some(&key);
+                        h_flex()
+                            .gap_1()
                             .id(SharedString::from(key.clone()))
                             .h(rems(3.5))
-                            .justify_center()
+                            .items_center()
                             .px_3()
                             .cursor_pointer()
                             .hover(|s| s.bg(cx.theme().muted))
                             .when(selected, |s| s.bg(cx.theme().accent))
-                            .child(div().truncate().child(this.labels.get(&key).unwrap_or(&r.title).clone()))
-                            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(r.status()))
+                            .child(
+                                v_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(div().truncate().child(this.labels.get(&key).unwrap_or(&r.title).clone()))
+                                    .child(div().text_sm().text_color(cx.theme().muted_foreground).child(r.status())),
+                            )
+                            .child(this.menu(plan, Some(r), cx))
                             .on_click(cx.listener(move |this, _, w, cx| {
+                                let modifiers = w.modifiers();
+                                this.follow = false;
+                                if modifiers.shift
+                                    && let Some(start) = this
+                                        .selected
+                                        .as_ref()
+                                        .and_then(|k| this.plan.read(cx).value.as_ref()?.rows.iter().position(|r| r.key() == k))
+                                {
+                                    let rows = &this.plan.read(cx).value.as_ref().unwrap().rows;
+                                    if let Some(end) = rows.iter().position(|r| r.key() == key) {
+                                        this.marked = rows[start.min(end)..=start.max(end)].iter().map(|r| r.key().into()).collect();
+                                    }
+                                } else if modifiers.control || modifiers.platform {
+                                    if this.marked.is_empty()
+                                        && let Some(s) = &this.selected
+                                    {
+                                        this.marked.insert(s.clone());
+                                    }
+                                    if !this.marked.insert(key.clone()) {
+                                        this.marked.remove(&key);
+                                    }
+                                } else {
+                                    this.marked.clear()
+                                }
                                 this.selected = Some(key.clone());
                                 this.sync(w, cx)
                             }))
@@ -327,6 +397,28 @@ impl Cycle {
     }
 }
 
+fn move_rows<T>(rows: &mut [T], selected: impl Fn(&T) -> bool, down: bool) {
+    for offset in 1..rows.len() {
+        let (from, to) = if down { (rows.len() - 1 - offset, rows.len() - offset) } else { (offset, offset - 1) };
+        if selected(&rows[from]) && !selected(&rows[to]) {
+            rows.swap(from, to)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn grouped_moves_keep_order_at_boundaries() {
+        let mut rows = [1, 2, 3, 4, 5];
+        let selected = |n: &i32| matches!(n, 1 | 3 | 4);
+        super::move_rows(&mut rows, selected, false);
+        assert_eq!(rows, [1, 3, 4, 2, 5]);
+        super::move_rows(&mut rows, selected, true);
+        assert_eq!(rows, [2, 1, 3, 4, 5]);
+    }
+}
+
 impl Render for Cycle {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.plan.read(cx);
@@ -379,6 +471,12 @@ impl Render for Cycle {
                 content = content.child(e.clone()).child(self.answers(cx))
             }
         }
+        if self.focus {
+            header = header.child(self.menu(plan, None, cx))
+        }
+        if self.busy.contains("report") {
+            content = content.child("Downloading Report…")
+        }
         let mut main = v_flex().flex_1().min_w_0().child(header);
         if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(|e| e.message().into())) {
             main = main.child(div().px_5().text_color(cx.theme().danger).child(error))
@@ -403,7 +501,7 @@ impl Render for Cycle {
                         .child(
                             v_flex()
                                 .p_3()
-                                .child(div().truncate().child(title))
+                                .child(h_flex().child(div().flex_1().min_w_0().truncate().child(title)).child(self.menu(plan, None, cx)))
                                 .child(div().text_sm().text_color(cx.theme().muted_foreground).child(status)),
                         )
                         .child(self.tree(count, cx)),
