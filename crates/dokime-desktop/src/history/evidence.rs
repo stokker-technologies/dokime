@@ -1,0 +1,185 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+use crate::{client, connection::host, library::context, state::Session};
+use component::table::{Column, TableDelegate, TableState};
+use dokime_client_internal as api;
+use dokime_presentation::{format, records};
+use dokime_sdk::{ArtifactScope, CapturedRecordSelection, EvidenceScope};
+use gpui_kit::*;
+use harmos_protocol::model::{Position, ReadCut};
+use tonic::Status;
+
+#[derive(Clone)]
+pub(super) enum Kind {
+    Records,
+    Files,
+    Samples(api::TelemetrySchema),
+}
+pub(super) struct Evidence {
+    session: Entity<Session>,
+    id: String,
+    position: Position,
+    kind: Kind,
+    columns: Vec<String>,
+    rows: Vec<Vec<String>>,
+    next: String,
+    task: Option<Task<()>>,
+    pub message: Option<String>,
+}
+pub(super) fn open(
+    session: &Entity<Session>, id: String, position: Position, kind: Kind, window: &mut Window, cx: &mut App,
+) -> Entity<TableState<Evidence>> {
+    let columns = match &kind {
+        Kind::Records => vec!["Sequence".into(), "Level".into(), "Message".into()],
+        Kind::Files => vec!["File".into(), "Size [B]".into(), "Content Type".into()],
+        Kind::Samples(schema) => std::iter::once("Sequence".into())
+            .chain(schema.columns.iter().map(|f| f.metadata.as_ref().map_or_else(|| "Value".into(), |m| m.label.clone())))
+            .collect(),
+    };
+    let table = cx.new(|cx| {
+        TableState::new(
+            Evidence {
+                session: session.clone(),
+                id,
+                position,
+                kind,
+                columns,
+                rows: vec![],
+                next: String::new(),
+                task: None,
+                message: None,
+            },
+            window,
+            cx,
+        )
+    });
+    table.update(cx, |t, cx| t.delegate_mut().fetch(cx));
+    table
+}
+impl Evidence {
+    fn fetch(&mut self, cx: &mut Context<TableState<Self>>) {
+        let Some(host) = self.session.read(cx).client.clone() else { return };
+        self.message = Some("Loading…".into());
+        let cut = ReadCut {
+            positions: vec![self.position.clone()],
+            ..Default::default()
+        };
+        let page = api::PageRequest {
+            page_token: self.next.clone(),
+            page_size: 128,
+            max_bytes: 4194304,
+        };
+        self.task = Some(client::unary(cx, read(host, self.id.clone(), self.kind.clone(), cut, page), |table, result, cx| {
+            let d = table.delegate_mut();
+            d.task = None;
+            match result {
+                Ok((rows, next)) => {
+                    d.rows.extend(rows);
+                    d.next = next;
+                    d.message = d.rows.is_empty().then(|| "No Evidence".into())
+                }
+                Err(e) => d.message = Some(e.message().to_owned()),
+            }
+            cx.notify()
+        }))
+    }
+}
+impl TableDelegate for Evidence {
+    fn columns_count(&self, _: &App) -> usize {
+        self.columns.len()
+    }
+    fn rows_count(&self, _: &App) -> usize {
+        self.rows.len()
+    }
+    fn column(&self, i: usize, _: &App) -> Column {
+        Column::new(i.to_string(), self.columns[i].clone()).width(px(if i == 2 { 360. } else { 170. }))
+    }
+    fn has_more(&self, _: &App) -> bool {
+        self.task.is_none() && self.message.is_none() && !self.next.is_empty()
+    }
+    fn load_more(&mut self, _: &mut Window, cx: &mut Context<TableState<Self>>) {
+        if self.has_more(cx) {
+            self.fetch(cx)
+        }
+    }
+    fn render_td(&mut self, r: usize, c: usize, _: &mut Window, _: &mut Context<TableState<Self>>) -> impl IntoElement {
+        div().truncate().child(self.rows[r][c].clone())
+    }
+}
+async fn read(
+    host: host::Session, id: String, kind: Kind, cut: ReadCut, page: api::PageRequest,
+) -> Result<(Vec<Vec<String>>, String), Status> {
+    let at = Some(cut.clone());
+    let page = Some(page);
+    let context = context(&host)?;
+    let scope = EvidenceScope {
+        execution_id: Some(id.clone()),
+        ..Default::default()
+    };
+    let client = host.client();
+    let (rows, next, resolved) = match kind {
+        Kind::Records => {
+            let selection = Some(CapturedRecordSelection { scope: Some(scope), ..Default::default() });
+            let reply = client
+                .evidence
+                .records
+                .list_with(
+                    "",
+                    api::EvidenceRecordsListOptions {
+                        selection,
+                        at,
+                        page,
+                        context,
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            let rows =
+                reply.records.iter().map(|r| vec![r.sequence.to_string(), records::level(r).into(), records::message(r).into()]).collect();
+            (rows, reply.next_page_token, reply.resolved_at)
+        }
+        Kind::Files => {
+            let scope = ArtifactScope {
+                execution_id: Some(id),
+                ..Default::default()
+            };
+            let reply = client.content.artifacts.list_with(scope, api::ContentArtifactsListOptions { at, page, context }).await?;
+            let rows = reply
+                .artifacts
+                .into_iter()
+                .map(|a| vec![a.filename, a.size_bytes.to_string(), a.content_type.unwrap_or_default()])
+                .collect();
+            (rows, reply.next_page_token, reply.resolved_at)
+        }
+        Kind::Samples(schema) => {
+            let reply = client
+                .evidence
+                .samples
+                .list_with(scope, vec![schema.stream], api::EvidenceSamplesListOptions { at, page, context, ..Default::default() })
+                .await?;
+            let rows = reply
+                .samples
+                .iter()
+                .map(|s| {
+                    let mut row = vec![s.sequence.to_string()];
+                    for field in &schema.columns {
+                        let value = field.metadata.as_ref().and_then(|m| s.values.as_ref()?.values.get(&m.identifier));
+                        row.push(value.map_or_else(|| "—".into(), |v| format::value(v, None)));
+                    }
+                    row
+                })
+                .collect();
+            (rows, reply.next_page_token, reply.resolved_at)
+        }
+    };
+    if resolved.as_ref() != Some(&cut) {
+        return Err(Status::failed_precondition("Checkpoint changed. Reopen the execution."));
+    }
+    Ok((rows, next))
+}
