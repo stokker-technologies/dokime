@@ -13,6 +13,8 @@ members = [
   "benches",
   "crates/dokime-gui/src-tauri",
   "crates/dokime-cli",
+  "crates/dokime-desktop",
+  "crates/dokime-plots",
   "crates/dokime-client-internal",
   "crates/dokime-test-support",
   "crates/dokime-protocol",
@@ -30,6 +32,8 @@ members = [
 default-members = [
   "crates/dokime-gui/src-tauri",
   "crates/dokime-cli",
+  "crates/dokime-desktop",
+  "crates/dokime-plots",
   "crates/dokime-runtime",
   "crates/dokime-storage",
   "crates/dokime-operations",
@@ -48,7 +52,6 @@ resolver = "2"
 version = "0.1.25"
 edition = "2024"
 rust-version = "1.100"
-description = "Dokime application and runtime packages."
 license = "Apache-2.0"
 publish = true
 repository = "https://github.com/stokker-technologies/dokime"
@@ -59,6 +62,7 @@ repository = "https://github.com/stokker-technologies/dokime"
 # Local
 dokime-client-internal = { path = "crates/dokime-client-internal" }
 dokime-operations = { version = "0.1.25", path = "crates/dokime-operations" }
+dokime-plots = { path = "crates/dokime-plots" }
 dokime-packaging = { path = "crates/dokime-packaging" }
 dokime-protocol = { version = "0.1.25", path = "crates/dokime-protocol" }
 dokime-runtime = { path = "crates/dokime-runtime" }
@@ -165,6 +169,7 @@ tonic-prost-build = { version = "=0.14.8", default-features = false }
 rusqlite = { version = "0.41.1", features = ["bundled", "limits"] }
 
 # UI
+gpui-kit = "=0.13.0"
 # Excludes default image codecs; consumers select their required formats explicitly.
 image = { version = "0.25.10", default-features = false }
 tauri-bundler = { version = "2.11.1" }

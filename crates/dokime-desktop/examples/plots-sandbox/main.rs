@@ -16,8 +16,8 @@ mod datasets;
 
 use std::time::{Duration, Instant};
 
+use dokime_desktop::plots::PlotView;
 use dokime_plots::Theme;
-use dokime_plots::gpui::PlotView;
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, Window, WindowBounds, WindowOptions, div, px, rgb, size,
