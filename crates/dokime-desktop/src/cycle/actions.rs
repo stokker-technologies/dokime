@@ -26,7 +26,7 @@ pub(super) enum Action {
     Seal,
     Rerun(String, bool),
     Follow,
-    Library,
+    Library(String),
     Move(String, bool),
     Focus,
 }
@@ -68,12 +68,11 @@ impl Cycle {
             actions.push(("Cycle Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
 
             if plan.cycle.running_count == 0 && plan.cycle.queued_count == 0 {
-                actions.push(("Rerun Cycle", Action::Rerun(name, plan.cycle.continue_automatically)));
+                actions.push(("Rerun Cycle", Action::Rerun(name.clone(), plan.cycle.continue_automatically)));
             }
-            if plan.cycle.sealed {
+            if !plan.cycle.sealed {
                 actions.push((if plan.cycle.archived { "Unarchive" } else { "Archive" }, Action::Archive(!plan.cycle.archived)));
-            } else {
-                actions.push(("Add Cases", Action::Library));
+                actions.push(("Add Cases", Action::Library(name)));
                 actions.push(("Seal Cycle", Action::Seal));
             }
         }
@@ -113,7 +112,7 @@ impl Cycle {
                 },
                 cx,
             ),
-            Action::Library => self.navigate(Route::Library, cx),
+            Action::Library(label) => self.navigate(crate::library::add_cases(cycle, label, cx), cx),
             Action::Settings(name, automatic) => self.settings(id, name, automatic, w, cx),
             Action::Archive(archive) => self.edit(id, None, None, Some(archive), cx),
             Action::Rerun(name, automatic) => self.rerun(name, automatic, cx),

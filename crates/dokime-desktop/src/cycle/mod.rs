@@ -18,6 +18,7 @@ pub(crate) mod prompts;
 use crate::{
     client, components,
     connection::host,
+    history::evidence as tables,
     route::Route,
     state::{Change, Projection, Session},
 };
@@ -25,7 +26,9 @@ use actions::Action;
 use component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
-    h_flex, v_flex,
+    h_flex,
+    menu::{DropdownMenu, PopupMenuItem},
+    v_flex,
 };
 use data::{Node, Plan};
 use dokime_client_internal as api;
@@ -60,6 +63,7 @@ pub struct Cycle {
     history: Entity<Projection<Vec<api::PromptView>>>,
     forms: HashMap<String, Entity<prompts::Form>>,
     evidence: Option<Entity<Evidence>>,
+    table: Option<Entity<component::table::TableState<tables::Evidence>>>,
     progress: Option<Entity<progress::Progress>>,
     pub(crate) labels: HashMap<String, String>,
     busy: HashSet<String>,
@@ -124,6 +128,7 @@ impl Cycle {
                 this.busy.clear();
                 this.error = None;
                 this.evidence = None;
+                this.table = None;
                 this.progress = None;
                 this.labels.clear();
                 this.forms.clear();
@@ -144,6 +149,7 @@ impl Cycle {
             history,
             forms: HashMap::new(),
             evidence: None,
+            table: None,
             progress: None,
             labels: HashMap::new(),
             busy: HashSet::new(),
@@ -227,10 +233,12 @@ impl Cycle {
                     .detach();
                     view
                 });
+                self.table = None;
                 self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), case, id, w, cx)));
             }
         } else {
             self.evidence = None;
+            self.table = None;
             self.progress = None;
         }
         cx.notify()
@@ -488,7 +496,7 @@ impl Render for Cycle {
         let mut actions = self.controls(plan, node, cx);
         for (label, key, icon, archive) in [
             ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
-            ("Download Report", "Report.html", IconName::Download, false),
+            (if id.is_some() { "Save Report" } else { "Download Report" }, "Report.html", IconName::Download, false),
         ] {
             let id = id.clone();
             actions = actions.child(
@@ -498,6 +506,50 @@ impl Render for Cycle {
                     .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
                     .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
             );
+        }
+        if sealed
+            && let Some(detail) = node.and_then(|n| n.execution.as_ref())
+            && let Some(position) = detail.resolved_at.clone()
+        {
+            let owner = cx.weak_entity();
+            let id = id.unwrap();
+            let show = move |kind: Option<tables::Kind>, w: &mut Window, cx: &mut App| {
+                let _ = owner.update(cx, |this, cx| {
+                    this.table = kind.map(|kind| {
+                        let table = tables::open(&this.session, id.clone(), position.clone(), kind, w, cx);
+                        cx.observe(&table, |_, _, cx| cx.notify()).detach();
+                        table
+                    });
+                    cx.notify()
+                });
+            };
+            for (index, (label, icon, kind)) in [
+                ("Document", IconName::FileText, None),
+                ("Records", IconName::List, Some(tables::Kind::Records(Default::default()))),
+                ("Files", IconName::Folder, Some(tables::Kind::Files)),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let show = show.clone();
+                actions = actions
+                    .child(Button::new(("evidence", index)).icon(icon).label(label).on_click(move |_, w, cx| show(kind.clone(), w, cx)));
+            }
+            let streams: Vec<_> = detail.schemas.iter().flat_map(|s| &s.streams).cloned().collect();
+            if !streams.is_empty() {
+                actions = actions.child(Button::new("streams").icon(IconName::ChartLine).label("Streams").dropdown_menu(
+                    move |mut menu, _, _| {
+                        for (index, stream) in streams.iter().enumerate() {
+                            let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
+                            let label = format!("{} · {name}", index + 1);
+                            let kind = tables::Kind::Samples(Box::new(stream.clone()));
+                            let show = show.clone();
+                            menu = menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| show(Some(kind.clone()), w, cx)));
+                        }
+                        menu
+                    },
+                ));
+            }
         }
         actions = actions
             .child(
@@ -567,7 +619,10 @@ impl Render for Cycle {
         }) {
             content = content.child(self.answers(cx))
         }
-        if let Some(e) = &self.evidence {
+        if let Some(table) = &self.table {
+            content =
+                content.children(table.read(cx).delegate().message.clone()).child(div().h(rems(28.)).child(components::table_panel(table)));
+        } else if let Some(e) = &self.evidence {
             content = content.child(e.clone())
         } else if plan.rows.is_empty() {
             content = content.child(

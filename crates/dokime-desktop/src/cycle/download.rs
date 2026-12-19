@@ -31,7 +31,8 @@ impl Cycle {
                     |this, result, cx| {
                         this.busy.remove(key);
                         match result {
-                            Ok(path) => cx.reveal_path(&path),
+                            Ok(path) if !cfg!(test) => cx.reveal_path(&path),
+                            Ok(_) => {}
                             Err(e) => this.error = Some(message(&e)),
                         }
                         cx.notify()
@@ -101,7 +102,11 @@ async fn download(h: &host::Session, cycle: String, id: Option<String>, archive:
                 },
             )
             .await?;
-        if chunk.data.is_empty() || offset + chunk.data.len() as u64 > chunk.total_length {
+        if chunk.data.is_empty()
+            || chunk.sha256 != file.sha256
+            || chunk.total_length != file.length
+            || offset + chunk.data.len() as u64 > chunk.total_length
+        {
             return Err(Status::data_loss("Incomplete file"));
         }
         temp.write_all(&chunk.data).map_err(io)?;

@@ -39,6 +39,17 @@ pub enum Route {
     Document(crate::document::Source),
 }
 
+impl Route {
+    pub(crate) fn execution(detail: &dokime_client_internal::ExecutionDetail, execution: String) -> Self {
+        Self::Cycle {
+            cycle: detail.cycle_id.clone(),
+            case: detail.summary.as_ref().map(|s| s.case_id.clone()),
+            execution: Some(execution),
+            focus: false,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     Appearance,
@@ -107,7 +118,6 @@ pub(crate) enum Command {
     ToggleFocus,
     OpenCycles,
     OpenLibrary,
-    OpenHistory,
     OpenNotifications,
     Settings(Option<Section>),
     CheckUpdates,
@@ -146,8 +156,7 @@ pub(crate) fn commands() -> impl Iterator<Item = Entry> {
         ("Go", "Forward", "chevron-right", &["alt-right"], Forward),
         ("Go", "Cycles", "list-checks", &["ctrl-1"], OpenCycles),
         ("Go", "Library", "library", &["ctrl-2"], OpenLibrary),
-        ("Go", "History", "clock", &["ctrl-3"], OpenHistory),
-        ("Go", "Notifications", "bell", &["ctrl-4"], OpenNotifications),
+        ("Go", "Notifications", "bell", &["ctrl-3"], OpenNotifications),
         ("Help", "Keyboard Shortcuts", "keyboard", &[], Shortcuts),
         ("Help", "Check for Updates…", "refresh-cw", &[], CheckUpdates),
         ("", "System Theme", "monitor", &[], SetTheme(Theme::System)),
@@ -202,7 +211,7 @@ mod tests {
         history.travel(true);
         assert_eq!(history.current, Route::Library);
         history.travel(false);
-        history.visit(Route::History);
+        history.visit(Route::Notifications);
         assert!(!history.can_travel(true));
     }
 }

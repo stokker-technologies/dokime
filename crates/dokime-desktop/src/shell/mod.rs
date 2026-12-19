@@ -399,7 +399,7 @@ impl Render for Shell {
             .p_6()
             .gap_6()
             .when(!matches!(self.history.current, Route::Cycle { .. }), |p| p.child(header))
-            .child(self.page.clone());
+            .child(div().flex_1().min_h_0().overflow_hidden().child(self.page.clone()));
         let sidebar_width = if narrow {
             px(0.)
         } else if self.layout.collapsed {

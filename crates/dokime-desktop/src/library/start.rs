@@ -177,7 +177,7 @@ impl Form {
                 Ok(review) => {
                     this.review = Some(review);
                     if this.picker.is_none() {
-                        let selected = cx.global::<Memory>().last.clone();
+                        let selected = this.template.target.clone().or_else(|| cx.global::<Memory>().last.clone());
                         let _ = handle.update(cx, |_, window, cx| {
                             this.picker = Some(cx.new(|cx| Picker::new(&this.session, selected, window, cx)));
                         });

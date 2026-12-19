@@ -37,11 +37,18 @@ pub(crate) fn context(host: &crate::connection::host::Session) -> Result<dokime_
 struct Memory {
     collapsed: HashSet<String>,
     last: Option<String>,
+    pending: Option<(String, String)>,
 }
 impl Global for Memory {}
 
+pub(crate) fn add_cases(cycle: String, label: String, cx: &mut App) -> Route {
+    cx.default_global::<Memory>().pending = Some((cycle, label));
+    Route::Library
+}
+
 struct Template {
     suite_id: String,
+    target: Option<String>,
     metadata: Metadata,
     parameters: Vec<Parameter>,
     files: Vec<FileParameter>,
@@ -50,10 +57,14 @@ pub struct Library {
     session: Entity<Session>,
     suites: Entity<Projection<SuitesListResponse>>,
     search: Entity<InputState>,
+    target: Option<(String, String)>,
+    highlight: Option<String>,
+    scroll: ScrollHandle,
+    anchor: ScrollAnchor,
 }
 impl Library {
-    pub fn new(session: Entity<Session>, _: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.default_global::<Memory>();
+    pub fn new(session: Entity<Session>, route: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let target = cx.default_global::<Memory>().pending.take();
         let suites = Projection::load(
             &session,
             &[Change::Library],
@@ -61,14 +72,43 @@ impl Library {
             cx,
         );
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search Suites, Templates and Tags"));
-        cx.observe(&suites, |_, _, cx| cx.notify()).detach();
+        let scroll = ScrollHandle::new();
+        let anchor = ScrollAnchor::for_handle(scroll.clone());
+        let highlight = if let Route::Test(title) = route { Some(title) } else { None };
+        let mut reveal = highlight.clone();
+        cx.observe_in(&suites, window, move |this, data, w, cx| {
+            if let Some(title) = &reveal
+                && let Some(suite) = data
+                    .read(cx)
+                    .value
+                    .iter()
+                    .flat_map(|s| &s.values)
+                    .find(|s| s.templates.iter().any(|t| t.metadata.as_ref().is_some_and(|m| &m.label == title)))
+                && let Some(meta) = &suite.metadata
+            {
+                let id = meta.identifier.clone();
+                cx.global_mut::<Memory>().collapsed.remove(&id);
+                this.anchor.scroll_to(w, cx);
+                reveal = None;
+            }
+            cx.notify()
+        })
+        .detach();
         cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify()
             }
         })
         .detach();
-        Self { session, suites, search }
+        Self {
+            session,
+            suites,
+            search,
+            target,
+            highlight,
+            scroll,
+            anchor,
+        }
     }
 
     fn sections(&self, cx: &Context<Self>) -> Result<Vec<Div>, String> {
@@ -158,6 +198,7 @@ impl Library {
                     let session = self.session.clone();
                     let item = Rc::new(Template {
                         suite_id: meta.identifier.clone(),
+                        target: self.target.as_ref().map(|(id, _)| id.clone()),
                         metadata: info.clone(),
                         parameters: template.parameters.clone(),
                         files: template.files.clone(),
@@ -168,6 +209,9 @@ impl Library {
                         h_flex()
                             .id(format!("template-{}-{}", meta.identifier, info.identifier))
                             .aria_label(info.label.clone())
+                            .when(self.highlight.as_ref() == Some(&info.label), |row| {
+                                row.aria_selected(true).bg(cx.theme().accent).anchor_scroll(Some(self.anchor.clone()))
+                            })
                             .min_h_10()
                             .px_2()
                             .py_1()
@@ -218,13 +262,28 @@ impl Library {
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.sections(cx) {
-            Ok(sections) => {
-                v_flex().id("suites").gap_6().size_full().overflow_y_scroll().children(sections).test_support().into_any_element()
-            }
+            Ok(sections) => v_flex()
+                .id("suites")
+                .track_scroll(&self.scroll)
+                .gap_6()
+                .size_full()
+                .overflow_y_scroll()
+                .children(sections)
+                .test_support()
+                .into_any_element(),
             Err(message) => {
                 div().id("library-state").aria_label(message.clone()).child(empty_state(message, "")).test_support().into_any_element()
             }
         };
-        v_flex().size_full().gap_3().child(Input::new(&self.search)).child(div().flex_1().min_h_0().child(body))
+        let bar =
+            h_flex().gap_2().child(div().flex_1().child(Input::new(&self.search))).when_some(self.target.as_ref(), |bar, (_, label)| {
+                bar.child(div().max_w_64().truncate().child(format!("Adding to {label}"))).child(
+                    Button::new("clear-cycle").ghost().icon(IconName::X).tooltip("Clear Cycle").on_click(cx.listener(|this, _, _, cx| {
+                        this.target = None;
+                        cx.notify()
+                    })),
+                )
+            });
+        v_flex().size_full().gap_3().child(bar).child(div().flex_1().min_h_0().child(body))
     }
 }

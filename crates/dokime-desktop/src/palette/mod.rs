@@ -55,7 +55,7 @@ impl Shell {
             )) => connected,
             ToggleFocus => connected && matches!(self.history.current, Route::Cycle { .. }),
             Back | Forward => connected && self.history.can_travel(command == Forward),
-            ToggleSidebar | ToggleConsole | OpenCycles | OpenLibrary | OpenHistory | OpenNotifications => connected,
+            ToggleSidebar | ToggleConsole | OpenCycles | OpenLibrary | OpenNotifications => connected,
             _ => true,
         }
     }
@@ -73,7 +73,6 @@ impl Shell {
             ToggleFocus => self.toggle_focus(w, cx),
             OpenCycles => self.visit(Route::Cycles, w, cx),
             OpenLibrary => self.visit(Route::Library, w, cx),
-            OpenHistory => self.visit(Route::History, w, cx),
             OpenNotifications => self.visit(Route::Notifications, w, cx),
             Settings(page) => self.settings.update(cx, |s, cx| s.open(page.map(Route::Settings), w, cx)),
             CheckUpdates => self.updates.update(cx, |u, cx| u.show(true, w, cx)),
@@ -88,6 +87,7 @@ impl Shell {
 
     pub(super) fn open_palette(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.close_drawer(w, cx);
+        self.session.update(cx, |_, cx| cx.emit(crate::state::Change::Library));
         let previous = w.focused(cx);
         let state = cx.new(|cx| CommandState::new(w, cx));
         state.focus_handle(cx).focus(w, cx);
@@ -134,7 +134,7 @@ impl Shell {
                     groups[0].push((score, item(title, "Settings".into(), "settings", &[]), Pick::Visit(route)));
                 }
             }
-            for c in cycles.value.iter().flatten() {
+            for c in cycles.value.iter().flatten().filter(|_| !words.is_empty()) {
                 let title = sidebar::label(c);
                 let status = if c.status() == api::CycleStatus::Paused { "Paused" } else { cycle::cycle_label(c, false) };
                 if let Some(score) = rank(&title, status) {
@@ -145,9 +145,6 @@ impl Shell {
                         focus: false,
                     };
                     groups[1].push((score, item(title, status.into(), "list-checks", &[]), Pick::Visit(route)));
-                    if words.is_empty() && groups[1].len() == 6 {
-                        break;
-                    }
                 }
             }
             if !words.is_empty() {
@@ -171,7 +168,20 @@ impl Shell {
             .max_h(px(420.).min(w.viewport_size().height - px(230.)));
         let mut picks = Vec::new();
         for (heading, mut rows) in ["Commands", "Cycles", "Executions", "Tests"].into_iter().zip(groups) {
-            rows.sort_by_key(|r| r.0);
+            rows.sort_by_key(|(score, _, pick)| {
+                if words.is_empty() {
+                    match pick {
+                        Pick::Command(Command::OpenCycles) => 0,
+                        Pick::Command(Command::OpenLibrary) => 1,
+                        Pick::Command(Command::OpenNotifications) => 2,
+                        Pick::Command(Command::Settings(None)) => 3,
+                        Pick::Command(Command::Quit) => 5,
+                        _ => 4,
+                    }
+                } else {
+                    *score
+                }
+            });
             let (items, actions): (Vec<_>, Vec<_>) =
                 rows.into_iter().take(if heading == "Commands" { usize::MAX } else { 50 }).map(|(_, item, pick)| (item, pick)).unzip();
             list = list.group(CommandGroup::new().label(heading).items(items));
@@ -321,7 +331,7 @@ async fn executions(host: host::Session) -> Result<Vec<ResultRow>, tonic::Status
         rows.push(ResultRow {
             title,
             detail: cycle::execution_label(&e).into(),
-            route: Route::Document(crate::document::Source { execution: summary.execution_id.clone() }),
+            route: Route::execution(&e, summary.execution_id.clone()),
         });
     }
     Ok(rows)

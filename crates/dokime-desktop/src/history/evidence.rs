@@ -16,12 +16,12 @@ use harmos_protocol::model::{Position, ReadCut};
 use tonic::Status;
 
 #[derive(Clone)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     Records(std::sync::Arc<tokio::sync::OnceCell<records::Schemas>>),
     Files,
     Samples(Box<api::TelemetrySchema>),
 }
-pub(super) struct Evidence {
+pub(crate) struct Evidence {
     session: Entity<Session>,
     id: String,
     position: Position,
@@ -32,7 +32,7 @@ pub(super) struct Evidence {
     task: Option<Task<()>>,
     pub message: Option<String>,
 }
-pub(super) fn open(
+pub(crate) fn open(
     session: &Entity<Session>, id: String, position: Position, kind: Kind, window: &mut Window, cx: &mut App,
 ) -> Entity<TableState<Evidence>> {
     let columns = match &kind {
