@@ -865,9 +865,9 @@ checksum = "sha256:02e532b60e720aa3d77e757c349ae9cc945441c05851fa646336fc9ff0403
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.15.2+20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
 
 [[tools.rust]]
-version = "1.99.1"
+version = "1.100.1"
 backend = "core:rust"
-specifiers = ["1.99.1"]
+specifiers = ["1.100.1"]
 
 [tools.rust.options]
 components = "clippy,llvm-tools,rustfmt"
