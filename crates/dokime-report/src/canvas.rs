@@ -16,7 +16,7 @@ use dokime_presentation::report;
 use leptos::{html, prelude::*};
 use send_wrapper::SendWrapper;
 use wasm_bindgen::{Clamped, JsCast, prelude::Closure};
-use web_sys::{CanvasRenderingContext2d as Context, HtmlCanvasElement, ImageData, ResizeObserver};
+use web_sys::{CanvasRenderingContext2d as Context, HtmlCanvasElement, ImageData, PointerEvent, ResizeObserver};
 
 pub fn theme() -> Theme {
     let css = window().get_computed_style(&document().document_element().unwrap()).unwrap().unwrap();
@@ -130,6 +130,19 @@ fn paint(ctx: &Context, list: &[Primitive]) {
     }
 }
 
+type Point = [f32; 2];
+type Cursor = RwSignal<Option<(dokime_plots::TimeAxis, f64)>>;
+
+struct Drag {
+    id: i32,
+    start: Point,
+    pan: bool,
+}
+
+fn point(e: &PointerEvent) -> Point {
+    [e.offset_x() as f32, e.offset_y() as f32]
+}
+
 struct Chart {
     model: Plot,
     view: Viewport,
@@ -138,9 +151,116 @@ struct Chart {
     legend: Vec<(Rect, usize)>,
     hover: Option<[f32; 2]>,
     cache: Cache,
+    drag: Option<Drag>,
+    touches: Vec<(i32, Point)>,
+    tap: Option<Point>,
+    last_tap: Option<(f64, Point)>,
+    cursor: Cursor,
 }
 
 impl Chart {
+    fn hover(&mut self, p: Option<Point>) {
+        self.hover = p;
+        if let Some(axis) = self.model.time_axis() {
+            self.cursor.set(p.and_then(|p| self.area.cursor_x(self.view.x, p)).map(|x| (axis, x)));
+        }
+    }
+
+    fn cancel(&mut self) {
+        self.drag = None;
+        self.touches.clear();
+        self.tap = None;
+        self.last_tap = None;
+        self.hover(None);
+    }
+
+    fn down(&mut self, e: &PointerEvent) {
+        let p = point(e);
+        let id = e.pointer_id();
+        if e.pointer_type() == "touch" {
+            self.touches.push((id, [e.client_x() as f32, e.client_y() as f32]));
+            self.tap = (self.touches.len() == 1).then_some(p);
+            self.hover(None);
+        } else if self.area.contains(p) && self.model.navigable() && matches!(e.button(), 0 | 1) {
+            e.prevent_default();
+            self.drag = Some(Drag {
+                id,
+                start: p,
+                pan: e.shift_key() || e.button() == 1,
+            });
+        } else {
+            return;
+        }
+        let _ = e.target().unwrap().unchecked_into::<HtmlCanvasElement>().set_pointer_capture(id);
+    }
+
+    fn moved(&mut self, e: &PointerEvent) {
+        let p = point(e);
+        let time = matches!(self.model, Plot::TimeSeries(_));
+        if e.pointer_type() == "touch" {
+            let Some(i) = self.touches.iter().position(|t| t.0 == e.pointer_id()) else { return };
+            let next = [e.client_x() as f32, e.client_y() as f32];
+            let old = std::mem::replace(&mut self.touches[i].1, next);
+            if self.touches.len() == 1 {
+                if self.tap.is_some_and(|a| (a[0] - p[0]).hypot(a[1] - p[1]) < 4.) {
+                    return;
+                }
+                self.tap = None;
+                window().scroll_by_with_x_and_y(0., (old[1] - next[1]).into());
+            } else if self.touches.len() == 2 && self.model.navigable() {
+                let other = self.touches[1 - i].1;
+                let distance = |q: Point| (q[0] - other[0]).hypot(q[1] - other[1]).max(1.);
+                let center = |q: Point| [p[0] - next[0] + (q[0] + other[0]) / 2., p[1] - next[1] + (q[1] + other[1]) / 2.];
+                self.area.pan(center(old), center(next), time, &mut self.view);
+                self.area.zoom(center(next), (distance(old) / distance(next)).into(), &mut self.view);
+            }
+            return;
+        }
+        if self.drag.is_some()
+            && (e.client_x() < 0
+                || e.client_y() < 0
+                || e.client_x() >= document().document_element().unwrap().client_width()
+                || e.client_y() >= document().document_element().unwrap().client_height())
+        {
+            self.cancel();
+            return;
+        }
+        if let Some(d) = &mut self.drag {
+            if d.id != e.pointer_id() {
+                return;
+            }
+            if e.buttons() & 5 == 0 {
+                self.drag = None;
+            } else if d.pan {
+                self.area.pan(d.start, p, time, &mut self.view);
+                d.start = p;
+            }
+        }
+        self.hover(Some(p));
+    }
+
+    fn up(&mut self, e: &PointerEvent) {
+        let p = point(e);
+        if e.pointer_type() == "touch" {
+            self.touches.retain(|t| t.0 != e.pointer_id());
+            if self.tap.take().is_some() {
+                let now = e.time_stamp();
+                if self.last_tap.take().is_some_and(|(t, a)| now - t < 350. && (a[0] - p[0]).hypot(a[1] - p[1]) < 24.) {
+                    self.view.reset();
+                    self.hover(None);
+                } else {
+                    self.last_tap = Some((now, p));
+                    self.hover(Some(p));
+                }
+            }
+        } else if let Some(d) = self.drag.take()
+            && !d.pan
+            && let Some(b) = self.area.selection(d.start, p)
+        {
+            self.area.apply_selection(b, &mut self.view);
+        }
+    }
+
     fn draw(&mut self, canvas: &HtmlCanvasElement, index: usize) {
         let scale = window().device_pixel_ratio();
         let w = canvas.client_width() as f32;
@@ -153,13 +273,26 @@ impl Chart {
             Plot::GridChart(g) => g.selected = index,
             _ => (),
         }
+        self.cache.local_time = Some(|ms, date| {
+            let t = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms as f64));
+            let mut label =
+                if date { format!("{:04}-{:02}-{:02} ", t.get_full_year(), t.get_month() + 1, t.get_date()) } else { String::new() };
+            label.push_str(&format!("{:02}:{:02}:{:02}.{:03}", t.get_hours(), t.get_minutes(), t.get_seconds(), t.get_milliseconds()));
+            label
+        });
+        let hover = self.hover.or_else(|| {
+            let axis = self.model.time_axis()?;
+            let (other, x) = self.cursor.get()?;
+            (axis == other).then(|| [self.area.x + self.view.x.fraction(x) as f32 * self.area.w, 0.])
+        });
+        let selection = self.drag.as_ref().filter(|d| !d.pan).and_then(|d| self.area.selection(d.start, self.hover?));
         let scene = scene::build(Frame {
             plot: &self.model,
             viewport: &mut self.view,
             size: [w - 14., h],
             scale: scale as f32,
             theme: &self.theme,
-            hover: self.hover,
+            hover: if selection.is_some() { None } else { hover },
             lag: None,
             cache: &mut self.cache,
         });
@@ -178,10 +311,17 @@ impl Chart {
         paint(&ctx, &scene.data);
         ctx.restore();
         paint(&ctx, &scene.over);
+        if let Some(b) = selection {
+            ctx.set_fill_style_str(&color(self.theme.foreground.with_alpha(0.2)));
+            ctx.set_stroke_style_str(&color(self.theme.foreground));
+            ctx.set_line_width(1.);
+            ctx.fill_rect(b.x.into(), b.y.into(), b.w.into(), b.h.into());
+            ctx.stroke_rect(b.x.into(), b.y.into(), b.w.into(), b.h.into());
+        }
     }
 }
 
-pub fn plot(model: Plot, theme: Theme) -> AnyView {
+pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
     let last = report::samples(&model).saturating_sub(1);
     let index = RwSignal::new(last);
     let clock = RwSignal::new(None::<(usize, f64)>);
@@ -190,6 +330,11 @@ pub fn plot(model: Plot, theme: Theme) -> AnyView {
     let chart = RwSignal::new(Chart {
         model,
         theme,
+        cursor,
+        drag: None,
+        touches: vec![],
+        tap: None,
+        last_tap: None,
         area: Rect::default(),
         view: Viewport::new(Mode::Fit),
         legend: vec![],
@@ -205,6 +350,8 @@ pub fn plot(model: Plot, theme: Theme) -> AnyView {
         let handle = SendWrapper::new((observer, callback));
         on_cleanup(move || handle.0.disconnect());
     });
+    let blur = window_event_listener(leptos::ev::blur, move |_| chart.update(Chart::cancel));
+    on_cleanup(move || blur.remove());
     let printing = crate::view::printing();
     Effect::new(move |_| {
         if (visible.get() || printing.get())
@@ -238,18 +385,21 @@ pub fn plot(model: Plot, theme: Theme) -> AnyView {
     view!{
         <canvas node_ref=node
           on:wheel=move|e|{
-            e.prevent_default();
-            chart.update(|c|{
-                let r=c.area;
-                let factor=(e.delta_y()*0.002).clamp(-1.,1.).exp();
-                c.view.zoom(((e.offset_x() as f32-r.x)/r.w).into(),(1.-(e.offset_y() as f32-r.y)/r.h).into(),factor,factor);
-            });
+            if e.ctrl_key(){
+                e.prevent_default();
+                chart.update(|c|{
+                    let p=[e.offset_x() as f32,e.offset_y() as f32];
+                    if c.model.navigable() && c.area.contains(p){
+                        c.area.zoom(p,(e.delta_y()*0.003).clamp(-2.,2.).exp(),&mut c.view);
+                    }
+                })
+            }
           }
-          on:mousemove=move|e|chart.update(|c|{
-            if e.buttons()==1{c.view.pan((e.movement_x() as f32/c.area.w).into(),(e.movement_y() as f32/c.area.h).into());}
-            c.hover=Some([e.offset_x() as f32,e.offset_y() as f32]);
-          })
-          on:mouseleave=move|_|chart.update(|c|c.hover=None)
+          on:pointerdown=move|e|chart.update(|c|c.down(&e))
+          on:pointermove=move|e|chart.update(|c|c.moved(&e))
+          on:pointerup=move|e|chart.update(|c|c.up(&e))
+          on:pointercancel=move|_|chart.update(Chart::cancel)
+          on:pointerleave=move|e|if e.pointer_type()!="touch"{chart.update(Chart::cancel)}
           on:click=move|e|chart.update(|c|{
             if let Some((_,key))=c.legend.iter().find(|(rect,_)|rect.contains([e.offset_x() as f32,e.offset_y() as f32])){c.view.hidden.toggle(*key)}
           })

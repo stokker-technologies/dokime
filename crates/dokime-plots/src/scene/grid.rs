@@ -73,9 +73,10 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
     over.push(grid_lines(&mapping, &x_ticks, &y_ticks, theme));
     tick_labels(&y_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
     x_labels(&x_ticks, &mapping, theme, &mut over);
+    crosshair(area, hover, theme, &mut over);
     over.push(text(
         [area.x + area.w / 2.0, area.bottom() + ROW + 4.0],
-        &unit(&plot.x_label, &plot.axes.x_unit),
+        &x_title(&plot.x_label, &plot.axes),
         FONT,
         theme.muted,
         Align::Center,
@@ -86,8 +87,12 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
         let (x, y) = (mapping.data_x(cursor[0]), mapping.data_y(cursor[1]));
         if let Some(value) = raster::sample(grid, x, y) {
             let lines = [
-                format!("{} {}", plot.x_label, ticks::cursor(x, viewport.x.span(), kind(plot.axes.log_x), plot.axes.time_origin)),
-                format!("{} {}", plot.y_label, ticks::readout(y, viewport.y.span(), vertical_kind(&plot.axes))),
+                format!(
+                    "{} {}",
+                    plot.x_label,
+                    ticks::cursor(x, viewport.x.span(), kind(plot.axes.log_x), plot.axes.time_origin, &x_ticks, cache.local_time)
+                ),
+                format!("{} {}", plot.y_label, ticks::precision(y, viewport.y.span(), vertical_kind(&plot.axes), &y_ticks)),
                 format!("{} {}", plot.z_label, ticks::readout(value, z.span(), AxisKind::Value)),
             ];
             tooltip(&lines, cursor, area, theme, &mut over);

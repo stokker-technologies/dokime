@@ -469,13 +469,28 @@ pub fn chart<'a>(
     for page in e.into_iter().flat_map(|e| &e.prompts) {
         markers.extend(plots::prompt_markers(&page.prompts, theme));
     }
-    plots::add_markers(&mut plot, &markers);
-    if let dokime_plots::Plot::Xy(xy) = &mut plot
-        && xy.axes.x_label == "Elapsed S"
-    {
-        xy.axes.x_label = "Elapsed Time".into();
-        xy.axes.x_unit = "s".into();
+    if data.x_key == "elapsed_s" {
+        use dokime_plots::Plot;
+        let axes = match &mut plot {
+            Plot::Xy(p) => Some(&mut p.axes),
+            Plot::TimeSeries(p) => Some(&mut p.axes),
+            Plot::Contour(p) => Some(&mut p.axes),
+            _ => None,
+        };
+        if let Some(axes) = axes {
+            if axes.time_origin.is_none()
+                && let Some(t) = e.and_then(detail).and_then(|d| d.started_at)
+            {
+                axes.time_origin = Some(dokime_plots::TimeAxis {
+                    zero: 0.,
+                    epoch_offset: t.seconds as f64 + f64::from(t.nanos) / 1e9,
+                });
+            }
+            axes.x_label = if axes.time_origin.is_some() { "Time" } else { "Elapsed Time" }.into();
+            axes.x_unit = "s".into();
+        }
     }
+    plots::add_markers(&mut plot, &markers);
     let statistics = plots::statistics(&descriptor, data).into_iter().map(|s| std::iter::once(s.label).chain(s.cells).collect()).collect();
     Ok(Chart { plot, statistics })
 }
@@ -723,6 +738,11 @@ mod tests {
         assert_eq!(live.axes.markers[0].x, 12.5);
         let Plot::TimeSeries(series) = chart(std::iter::once(&note), Some(&execution), &def, None, &theme).unwrap().plot else { panic!() };
         assert_eq!(series.axes.markers, live.axes.markers);
+        execution.detail.get_or_insert_default().execution.get_or_insert_default().started_at =
+            Some(prost_types::Timestamp { seconds: 10, nanos: 0 });
+        execution.plots.as_mut().unwrap().envelopes[0].payload.as_mut().unwrap().x_key = "elapsed_s".into();
+        let Plot::TimeSeries(elapsed) = chart(std::iter::once(&note), Some(&execution), &def, None, &theme).unwrap().plot else { panic!() };
+        assert_eq!(elapsed.axes.markers[0].x, 2.5);
         for kind in [PlotKind::Bar, PlotKind::Pie, PlotKind::HeatStrip, PlotKind::Xy, PlotKind::Trajectory] {
             def.request.as_mut().unwrap().plot_type = kind as i32;
             let x = if matches!(kind, PlotKind::Xy | PlotKind::Trajectory) { Kind::Number(2.) } else { Kind::Text("Category".into()) };

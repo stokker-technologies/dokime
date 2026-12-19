@@ -58,11 +58,27 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         ..
     } = frame;
     let mut scene = Scene::default();
-    let extents: Vec<(Option<Range>, Option<Range>)> =
-        plot.y.iter().map(|trace| (cache.extent(&trace.x), cache.extent(&trace.y))).collect();
-    let x_extent = extents.iter().map(|(x, _)| *x).fold(None, union);
-    let y_extent = extents.iter().map(|(_, y)| *y).fold(None, union);
-    viewport.fit(x_extent.map(|range| range.padded(0.03)), y_extent.map(|range| range.padded(0.05)));
+    let x_extent = plot.y.iter().filter_map(|t| cache.extent(&t.x)).reduce(Range::union);
+    let y_extent = plot.y.iter().filter_map(|t| cache.extent(&t.y)).reduce(Range::union);
+    // Fit to visible points while keeping the full extent for raster reuse across pans.
+    let visible_y = if viewport.mode == crate::Mode::HeldX {
+        let x = viewport.x;
+        plot.y
+            .iter()
+            .filter_map(|t| {
+                let key = hash((t.x.as_ptr(), t.y.as_ptr(), x.min.to_bits(), x.max.to_bits()));
+                cache.cached_extent(key, || {
+                    t.x.par_chunks(1 << 16)
+                        .zip(t.y.par_chunks(1 << 16))
+                        .filter_map(|(xs, ys)| Range::of(xs.iter().zip(ys).filter_map(|(&v, &y)| (v >= x.min && v <= x.max).then_some(y))))
+                        .reduce_with(Range::union)
+                })
+            })
+            .reduce(Range::union)
+    } else {
+        y_extent
+    };
+    viewport.fit(x_extent.map(|range| range.padded(0.03)), visible_y.map(|range| range.padded(0.05)));
     let color_range =
         plot.y.iter().filter_map(|t| t.color_by.as_ref()).map(|by| cache.extent(&by.values)).fold(None, union).unwrap_or(Range::UNIT);
     let colorings: Vec<Option<Coloring>> = plot
@@ -183,9 +199,10 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
     let data = vec![Primitive::Image { rect, raster: cloud.image.clone() }];
     tick_labels(&y_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
     x_labels(&x_ticks, &mapping, theme, &mut over);
+    crosshair(area, hover, theme, &mut over);
     over.push(text(
         [area.x + area.w / 2.0, area.bottom() + ROW + 4.0],
-        &unit(&plot.axes.x_label, &plot.axes.x_unit),
+        &x_title(&plot.axes.x_label, &plot.axes),
         FONT,
         theme.muted,
         Align::Center,
@@ -207,8 +224,12 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
             });
             let mut lines = vec![
                 trace.label.clone(),
-                format!("{} {}", plot.axes.x_label, ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin)),
-                format!("{} {}", plot.axes.y_label, ticks::readout(y, viewport.y.span(), y_kind)),
+                format!(
+                    "{} {}",
+                    plot.axes.x_label,
+                    ticks::cursor(x, viewport.x.span(), x_kind, plot.axes.time_origin, &x_ticks, cache.local_time)
+                ),
+                format!("{} {}", plot.axes.y_label, ticks::precision(y, viewport.y.span(), y_kind, &y_ticks)),
             ];
             if let (Some(by), Some(coloring)) = (&trace.color_by, &colorings[trace_index]) {
                 lines.push(format!(

@@ -42,26 +42,19 @@ struct Drag {
     start: Point<Pixels>,
     button: MouseButton,
     pan: bool,
+    started_inside: bool,
 }
 
-impl Drag {
-    fn selection(self, end: Point<Pixels>, area: Bounds<Pixels>) -> Option<Bounds<Pixels>> {
-        if self.pan {
-            return None;
-        }
-        let a = self.start;
-        let b = point(end.x.clamp(area.left(), area.right()), end.y.clamp(area.top(), area.bottom()));
-        let dx = (a.x - b.x).abs();
-        let dy = (a.y - b.y).abs();
-        if dx.max(dy) < px(4.) {
-            return None;
-        }
-        let x = dx >= px(24.) || dx >= dy;
-        let y = dy >= px(24.) || dy > dx;
-        Some(Bounds {
-            origin: point(if x { a.x.min(b.x) } else { area.left() }, if y { a.y.min(b.y) } else { area.top() }),
-            size: size(if x { dx } else { area.size.width }, if y { dy } else { area.size.height }),
-        })
+fn position(p: Point<Pixels>) -> [f32; 2] {
+    [p.x.into(), p.y.into()]
+}
+
+fn rect(area: Bounds<Pixels>) -> Rect {
+    Rect {
+        x: area.left().into(),
+        y: area.top().into(),
+        w: area.size.width.into(),
+        h: area.size.height.into(),
     }
 }
 
@@ -97,9 +90,10 @@ pub struct PlotView {
     /// Textures no frame uses any more, released at the next paint.
     released: Vec<Arc<RenderImage>>,
     drag: Option<Drag>,
-    engaged: bool,
+    activation: Option<gpui_kit::Subscription>,
     legend: Vec<(Bounds<Pixels>, usize)>,
     hovered: bool,
+    linked: Option<f64>,
     /// The plot area of the last frame, in window coordinates.
     area: Bounds<Pixels>,
     stats: FrameStats,
@@ -121,9 +115,10 @@ impl PlotView {
             images: HashMap::new(),
             released: Vec::new(),
             drag: None,
-            engaged: false,
+            activation: None,
             legend: Vec::new(),
             hovered: false,
+            linked: None,
             area: Bounds::default(),
             stats: FrameStats::default(),
         }
@@ -182,7 +177,13 @@ impl PlotView {
             viewport: self.viewport,
             size: [bounds.size.width.into(), bounds.size.height.into()],
             scale: window.scale_factor(),
-            hover: (bounds.contains(&cursor) && self.hovered && self.drag.is_none()).then_some(local),
+            hover: if self.hovered && self.drag.is_none() && bounds.contains(&cursor) {
+                Some(local)
+            } else {
+                self.linked.map(|x| {
+                    [f32::from(self.area.left() - bounds.left()) + self.viewport.x.fraction(x) as f32 * f32::from(self.area.size.width), 0.]
+                })
+            },
             lag: self.lag.shown(),
             playback: match &self.playback.held {
                 Some(Plot::Xy(p)) => p.shown_until,
@@ -200,6 +201,13 @@ impl PlotView {
             let work = cx.background_spawn(async move {
                 let started = Instant::now();
                 let mut viewport = key.viewport;
+                cache.local_time = Some(|ms, date| {
+                    chrono::DateTime::from_timestamp_millis(ms)
+                        .map(|t| {
+                            t.with_timezone(&chrono::Local).format(if date { "%Y-%m-%d %H:%M:%S%.3f" } else { "%H:%M:%S%.3f" }).to_string()
+                        })
+                        .unwrap_or_default()
+                });
                 let scene = scene::build(scene::Frame {
                     plot: &plot,
                     viewport: &mut viewport,
@@ -282,7 +290,6 @@ impl PlotView {
         let old = self.viewport;
         self.viewport.reset();
         self.report(old, cx);
-        self.engaged = false;
         self.drag = None;
         cx.notify();
     }
@@ -338,18 +345,19 @@ impl PlotView {
         .detach();
     }
 
-    fn navigable(&self) -> bool {
-        matches!(
-            self.plot,
-            Plot::TimeSeries(_) | Plot::FrequencySeries(_) | Plot::XyInterval(_) | Plot::Xy(_) | Plot::Contour(_) | Plot::Histogram(_)
-        )
-    }
-
     fn legend_at(&self, p: Point<Pixels>) -> Option<usize> {
         self.legend.iter().find(|(bounds, _)| bounds.contains(&p)).map(|(_, key)| *key)
     }
 
-    fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
+    fn reset_pointer(&mut self, cx: &mut Context<Self>) {
+        if self.linked.take().is_some() || self.drag.is_some() || self.hovered {
+            self.drag = None;
+            self.hovered = false;
+            cx.notify();
+        }
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &Window, cx: &mut Context<Self>) {
         if event.button == MouseButton::Left
             && let Some(key) = self.legend_at(event.position)
         {
@@ -359,14 +367,16 @@ impl PlotView {
                 self.viewport.hidden.toggle(key);
             }
             cx.emit(PlotEvent::HiddenChanged(Box::new(self.viewport.hidden)));
-        } else if self.navigable() && self.area.contains(&event.position) && matches!(event.button, MouseButton::Left | MouseButton::Middle)
+        } else if self.plot.navigable()
+            && self.area.contains(&event.position)
+            && matches!(event.button, MouseButton::Left | MouseButton::Middle)
         {
             if event.click_count == 2 && event.button == MouseButton::Left {
                 self.reset(cx);
             } else {
-                self.engaged = true;
                 self.drag = Some(Drag {
                     start: event.position,
+                    started_inside: window.is_window_hovered(),
                     button: event.button,
                     pan: event.modifiers.shift || event.button == MouseButton::Middle,
                 });
@@ -383,50 +393,41 @@ impl PlotView {
             if event.pressed_button != Some(drag.button) {
                 self.drag = None;
             } else if drag.pan {
-                let delta = event.position - drag.start;
                 self.drag = Some(Drag { start: event.position, ..drag });
-                let dy = if matches!(self.plot, Plot::TimeSeries(_)) { 0. } else { delta.y / self.area.size.height };
-                self.pan((delta.x / self.area.size.width) as f64, dy as f64, cx);
+                let old = self.viewport;
+                rect(self.area).pan(
+                    position(drag.start),
+                    position(event.position),
+                    matches!(self.plot, Plot::TimeSeries(_)),
+                    &mut self.viewport,
+                );
+                self.report(old, cx);
+                cx.notify();
                 return;
             }
         } else if !inside && !self.hovered {
             return;
         }
         self.hovered = inside;
-        if !inside && self.drag.is_none() {
-            self.engaged = false;
-        }
         cx.notify();
     }
 
     fn mouse_up(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
         let Some(drag) = self.drag.filter(|d| d.button == event.button) else { return };
         self.drag = None;
-        let a = self.area;
-        if let Some(b) = drag.selection(event.position, a) {
-            let range = |lo: Pixels, hi: Pixels, span: Pixels| {
-                if lo <= px(0.5) && hi - lo >= span - px(0.5) {
-                    Range::UNIT
-                } else {
-                    Range {
-                        min: (lo / span) as f64,
-                        max: (hi / span) as f64,
-                    }
-                }
-            };
+        let area = rect(self.area);
+        if !drag.pan
+            && let Some(selection) = area.selection(position(drag.start), position(event.position))
+        {
             let old = self.viewport;
-            self.viewport.select(
-                range(b.left() - a.left(), b.right() - a.left(), a.size.width),
-                range(a.bottom() - b.bottom(), a.bottom() - b.top(), a.size.height),
-            );
+            area.apply_selection(selection, &mut self.viewport);
             self.report(old, cx);
         }
-        self.engaged = a.contains(&event.position);
         cx.notify();
     }
 
     fn scroll(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
-        if !self.engaged || self.drag.is_some() || !self.area.contains(&event.position) {
+        if !event.modifiers.control || !self.plot.navigable() || self.drag.is_some() || !self.area.contains(&event.position) {
             return;
         }
         let delta = event.delta.pixel_delta(window.line_height());
@@ -435,18 +436,8 @@ impl PlotView {
             return;
         }
         let factor = (-f32::from(amount) as f64 * 0.003).clamp(-2., 2.).exp();
-        let p = event.position - self.area.origin;
-        let (x, y) = if event.modifiers.control {
-            (factor, factor)
-        } else if event.modifiers.shift {
-            (1., factor)
-        } else if matches!(self.plot, Plot::TimeSeries(_) | Plot::FrequencySeries(_) | Plot::XyInterval(_)) {
-            (factor, 1.)
-        } else {
-            (factor, factor)
-        };
         let old = self.viewport;
-        self.viewport.zoom((p.x / self.area.size.width) as f64, 1. - (p.y / self.area.size.height) as f64, x, y);
+        rect(self.area).zoom(position(event.position), factor, &mut self.viewport);
         self.report(old, cx);
         cx.stop_propagation();
         cx.notify();
@@ -455,6 +446,16 @@ impl PlotView {
 
 impl Render for PlotView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.activation.is_none() {
+            self.activation = Some(cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.reset_pointer(cx);
+                }
+            }));
+        }
+        if self.drag.is_some_and(|d| d.started_inside) && !window.is_window_hovered() {
+            self.drag = None;
+        }
         let view = cx.entity();
         let painter = view.clone();
         div()
@@ -481,14 +482,25 @@ impl Render for PlotView {
                         paint(&scene, &images, bounds, painter.read(cx).theme.background, window, cx);
                         let plot = painter.read(cx);
                         let cursor = window.mouse_position();
-                        if let Some(selection) = plot.drag.and_then(|d| d.selection(cursor, plot.area)) {
-                            window.paint_quad(fill(selection, hsla(plot.theme.crosshair.with_alpha(0.25))));
+                        if let Some(drag) = plot.drag.filter(|d| !d.pan)
+                            && let Some(b) = rect(plot.area).selection(position(drag.start), position(cursor))
+                        {
+                            let bounds = Bounds::new(point(px(b.x), px(b.y)), size(px(b.w), px(b.h)));
+                            let color = plot.theme.foreground;
+                            window.paint_quad(gpui_kit::quad(
+                                bounds,
+                                px(0.),
+                                hsla(color.with_alpha(0.25)),
+                                px(1.),
+                                hsla(color),
+                                gpui_kit::BorderStyle::Solid,
+                            ));
                         }
                         let style = if plot.drag.is_some_and(|d| d.pan) {
                             CursorStyle::ClosedHand
                         } else if plot.legend_at(cursor).is_some() {
                             CursorStyle::PointingHand
-                        } else if plot.area.contains(&cursor) && plot.navigable() {
+                        } else if plot.area.contains(&cursor) && plot.plot.navigable() {
                             CursorStyle::Crosshair
                         } else {
                             CursorStyle::Arrow
@@ -506,25 +518,82 @@ impl Render for PlotView {
     }
 }
 
+/// Capture publishes the hovered time before the other plots handle the same move in bubble.
+struct LinkedCursor {
+    window: gpui_kit::WindowId,
+    source: gpui_kit::EntityId,
+    axis: dokime_plots::TimeAxis,
+    x: f64,
+}
+
+impl gpui_kit::Global for LinkedCursor {}
+
 /// Registers the frame's pointer listeners; window-wide, so a drag continues past the plot's edge.
 fn listen(view: &Entity<PlotView>, hitbox: Hitbox, window: &mut Window) {
     let id = hitbox.id;
     let target = view.clone();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble && id.is_hovered(window) {
-            target.update(cx, |this, cx| this.mouse_down(event, cx));
+            target.update(cx, |this, cx| this.mouse_down(event, window, cx));
+        }
+    });
+    let target = view.clone();
+    window.on_mouse_event(move |_: &gpui_kit::MouseExitEvent, phase, _, cx| {
+        if phase == DispatchPhase::Capture {
+            target.update(cx, |this, cx| this.reset_pointer(cx));
         }
     });
     let target = view.clone();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-        if phase == DispatchPhase::Bubble {
-            target.update(cx, |this, cx| this.mouse_move(event, id.is_hovered(window), cx));
+        let inside = id.is_hovered(window);
+        let plot = target.read(cx);
+        let axis = plot.plot.time_axis();
+        if phase == DispatchPhase::Capture {
+            if let Some(axis) = axis
+                && inside
+                && let Some(x) = rect(plot.area).cursor_x(plot.viewport.x, position(event.position))
+            {
+                cx.set_global(LinkedCursor {
+                    window: window.window_handle().window_id(),
+                    source: target.entity_id(),
+                    axis,
+                    x,
+                });
+            } else if cx.try_global::<LinkedCursor>().is_some_and(|c| c.source == target.entity_id()) {
+                cx.remove_global::<LinkedCursor>();
+            }
+            target.update(cx, |this, cx| this.mouse_move(event, inside, cx));
+        } else {
+            let linked = cx
+                .try_global::<LinkedCursor>()
+                .filter(|c| !inside && Some(c.axis) == axis && c.window == window.window_handle().window_id())
+                .map(|c| c.x);
+            if plot.linked != linked {
+                target.update(cx, |this, cx| {
+                    this.linked = linked;
+                    cx.notify()
+                });
+            }
         }
     });
     let target = view.clone();
     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-        if phase == DispatchPhase::Bubble {
+        if phase == DispatchPhase::Capture {
             target.update(cx, |this, cx| this.mouse_up(event, cx));
+        }
+    });
+    let target = view.clone();
+    window.on_mouse_event(move |event: &gpui_kit::PinchEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && id.is_hovered(window) && event.delta != 0. {
+            target.update(cx, |this, cx| {
+                if this.plot.navigable() && this.area.contains(&event.position) {
+                    let old = this.viewport;
+                    rect(this.area).zoom(position(event.position), (-f64::from(event.delta)).exp(), &mut this.viewport);
+                    this.report(old, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            });
         }
     });
     let target = view.clone();
@@ -691,3 +760,94 @@ impl Samples {
 }
 
 pub(crate) mod data;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{act, open};
+    use dokime_plots::{Mode, TimeSeries, Trace};
+    use gpui_kit::{Modifiers, PlatformInput, TestAppContext, test::TestWindowExt};
+
+    #[gpui_kit::test]
+    fn plot_gestures_in_a_narrow_window(cx: &mut TestAppContext) {
+        let home = Mode::Follow { span: 10. };
+        let (window, plot) = open(cx, |_, _| {
+            PlotView::new(
+                Plot::TimeSeries(TimeSeries {
+                    y: vec![Trace {
+                        x: vec![0., 5., 10.].into(),
+                        y: vec![0., 1., 2.].into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                Viewport::new(home),
+                Theme::light(),
+            )
+        });
+        cx.simulate_window_resize(window.into(), size(px(800.), px(1280.)));
+        act(window, cx, |_, _| {});
+        act(window, cx, |w, cx| {
+            w.simulate_next_frame(cx);
+        });
+        act(window, cx, |w, cx| {
+            let area = plot.read(cx).area;
+            assert!(area.size.width > px(400.));
+            let start = area.center();
+            let end = point(area.right() + px(5.), start.y);
+            w.drag(start, end, cx);
+            let zoom = plot.read(cx).viewport();
+            let wheel = |control| {
+                PlatformInput::Scroll(ScrollEvent {
+                    position: start,
+                    modifiers: Modifiers { control, ..Default::default() },
+                    delta: gpui_kit::ScrollDelta::Pixels(point(px(0.), px(100.))),
+                    ..Default::default()
+                })
+            };
+            w.dispatch_event(wheel(false), cx);
+            assert_eq!(plot.read(cx).viewport(), zoom);
+            assert_eq!(zoom.mode, Mode::HeldX);
+            assert!((zoom.x.span() - 5.).abs() < 0.01);
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Left,
+                    modifiers: Modifiers { shift: true, ..Default::default() },
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: end,
+                    pressed_button: Some(MouseButton::Left),
+                    ..Default::default()
+                }),
+                cx,
+            );
+            w.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    position: end,
+                    button: MouseButton::Left,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(plot.read(cx).viewport().x.min < zoom.x.min);
+            assert!(plot.read(cx).drag.is_none());
+            w.dispatch_event(wheel(true), cx);
+            assert!(plot.read(cx).viewport().x.span() < zoom.x.span());
+            w.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    position: start,
+                    button: MouseButton::Left,
+                    click_count: 2,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert_eq!(plot.read(cx).viewport().mode, home);
+        });
+    }
+}
