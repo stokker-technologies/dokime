@@ -346,6 +346,65 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.click("Resume", cx);
     });
     wait(handle, cx, |w, _| w.try_find("Pause").is_some());
+    cx.simulate_window_resize(handle.into(), size(px(800.), px(1280.)));
+    act(handle, cx, |w, cx| {
+        let offset = px(650.) - w.find("save-note").bounds().top();
+        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), offset)), cx);
+        assert_eq!(w.find("save-note").disabled(), Some(true));
+        assert!(w.find("save-note").bounds().size.height >= px(48.));
+        field(w, cx, "Add a Note", "Inspection complete");
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("Inspection complete").is_some());
+    let draft = |w: &Window| w.elements().into_iter().find(|e| e.placeholder() == Some("Add a Note")).unwrap();
+    act(handle, cx, |w, cx| {
+        let time = w.find("note-time");
+        let clock = time.label().unwrap().split_whitespace().last().unwrap();
+        assert!(chrono::NaiveTime::parse_from_str(clock, "%H:%M:%S").is_ok());
+        assert_eq!(draft(w).value().unwrap_or_default(), "");
+        assert_eq!(draft(w).focused(), Some(true));
+        assert!(w.find("edit-note").bounds().size.height >= px(48.));
+        w.input("First line", cx);
+        w.press("shift-enter", cx);
+        w.input("Second line", cx);
+        assert_eq!(draft(w).value(), Some("First line\nSecond line"));
+        w.click("edit-note", cx);
+        w.press("ctrl-a", cx);
+        w.input("Discard", cx);
+        w.press("escape", cx);
+        assert!(w.try_find("cancel-note").is_none());
+        w.click("edit-note", cx);
+        w.press("ctrl-a", cx);
+        w.input("Inspection passed", cx);
+        w.click("save-edit", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("Inspection passed").is_some());
+    act(handle, cx, |w, cx| {
+        assert_eq!(draft(w).value(), Some("First line\nSecond line"));
+        w.click("save-note", cx);
+    });
+    wait(handle, cx, |w, _| w.find_all("note-time").len() == 2);
+    let execution = dokime_sdk::ExecutionNoteOwner {
+        cycle_id: plan().cycle_id,
+        execution_id: id.clone(),
+    };
+    let owner = dokime_sdk::AnnotationOwnerOwner {
+        kind: Some(dokime_sdk::annotation_owner_owner::Kind::Execution(execution)),
+    };
+    let selection = dokime_client_internal::AnnotationSelection {
+        owner: Some(dokime_sdk::AnnotationOwner { owner: Some(owner) }),
+        include_context: false,
+    };
+    let options = dokime_client_internal::EvidenceNotesListOptions {
+        context: crate::library::context(&host).unwrap(),
+        ..Default::default()
+    };
+    let saved = runtime.block_on(host.client().evidence.notes.list_with(selection, options)).unwrap().notes;
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().any(|n| n.message == "Inspection passed"));
+    assert!(saved.iter().any(|n| n.message == "First line\nSecond line"));
+    cx.simulate_window_resize(handle.into(), size(px(1200.), px(900.)));
+    act(handle, cx, |w, cx| w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(100000.))), cx));
     act(handle, cx, |w, cx| w.click("yes", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     assert_eq!(plan().result.unwrap().passed, 1);
@@ -376,8 +435,16 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(-100000.))), cx);
         let report = w.find("inline-report");
         assert!(report.visible());
-        assert!(report.bounds().top() > w.find("new-note").bounds().bottom());
+        assert!(report.bounds().top() > w.find("save-note").bounds().bottom());
     });
+    act(handle, cx, |w, cx| {
+        let offset = px(320.) - w.find("save-note").bounds().top();
+        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), offset)), cx);
+        field(w, cx, "Add a Note", "Keep this draft");
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("note-error").is_some());
+    act(handle, cx, |w, _| assert_eq!(draft(w).value(), Some("Keep this draft")));
     act(handle, cx, |w, cx| w.click(("add", folder + 1), cx));
     wait(handle, cx, |w, _| attempt(w, "#2") && w.try_find("Stop").is_some());
     act(handle, cx, |w, cx| w.click("Stop", cx));
