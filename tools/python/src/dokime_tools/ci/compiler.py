@@ -126,8 +126,8 @@ def _configured(command: Sequence[str] | str, shell: str | None, *, statistics: 
         creationflags=spawn_flags(),
     ).strip()
     if os.name == "nt":
-        # Cargo Passes One Search Path per Dependency; a Short Build Directory Keeps sccache Within the Command Line Limit.
-        environment.setdefault("CARGO_BUILD_BUILD_DIR", Path.cwd().drive + "\\b")
+        # Cargo 1.100 Passes One Search Path per Dependency, Which Takes sccache Past the Command Line Limit.
+        environment["__CARGO_TEMPORARY_BUILD_DIR_NEW_LAYOUT_OPT_OUT"] = "1"
     temporary_directory = tempfile.TemporaryDirectory(prefix="project-sccache-")
     temporary = temporary_directory.name
     try:
