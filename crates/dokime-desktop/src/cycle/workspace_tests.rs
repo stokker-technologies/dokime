@@ -273,9 +273,8 @@ fn workspace_flow(cx: &mut TestAppContext) {
         assert!(w.try_find("finish").is_none());
         w.click("open-cycle", cx);
     });
-    let attempt = |w: &Window, ordinal: &str| {
-        w.elements().iter().any(|e| e.label().is_some_and(|label| label.starts_with("Plot Families #") && label.ends_with(ordinal)))
-    };
+    let attempt =
+        |w: &Window, ordinal: &str| w.elements().iter().any(|e| e.label().is_some_and(|label| label.starts_with(&format!("{ordinal} "))));
     wait(handle, cx, |w, _| attempt(w, "#1"));
     let mut folder = 0usize;
     act(handle, cx, |w, cx| {
@@ -350,7 +349,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
     let draft = |w: &Window| w.elements().into_iter().find(|e| e.placeholder() == Some("Add a Note")).unwrap();
     act(handle, cx, |w, cx| {
         let time = w.find("note-time");
-        let clock = time.label().unwrap().split_whitespace().last().unwrap();
+        let clock = time.label().unwrap().split(" · ").next().unwrap().split_whitespace().last().unwrap();
         assert!(chrono::NaiveTime::parse_from_str(clock, "%H:%M:%S").is_ok());
         assert_eq!(draft(w).value().unwrap_or_default(), "");
         assert_eq!(draft(w).focused(), Some(true));
@@ -518,7 +517,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
         w.press("down", cx);
         w.press("enter", cx);
     });
-    wait(handle, cx, |w, _| w.try_find(("clear", 1usize)).is_some() && w.try_find("clear-filters").is_some());
+    wait(handle, cx, |w, _| w.try_find(("clear", 1usize)).is_some() && w.find_all("check").len() == 2);
     act(handle, cx, |w, cx| w.click(("clear", 1usize), cx));
     wait(handle, cx, |w, _| w.find_all("check").len() == 2);
     let attempts = |w: &Window| {
@@ -537,15 +536,8 @@ fn workspace_flow(cx: &mut TestAppContext) {
         let first = attempts(w).remove(0);
         w.click(first, cx)
     });
-    wait(handle, cx, |w, _| w.try_find("inline-report").is_some());
+    wait(handle, cx, |w, _| w.try_find(("record", 0usize)).is_some());
     act(handle, cx, |w, cx| {
-        w.click(("evidence", 1usize), cx);
-        assert!(w.try_find("inline-report").is_none());
-    });
-    wait(handle, cx, |w, _| gpui_kit::base::test_support::texts(w).iter().any(|s| s.text() == "Info"));
-    act(handle, cx, |w, cx| {
-        w.click(("evidence", 2usize), cx);
-        w.click(("evidence", 0usize), cx);
         assert!(w.find("inline-report").visible() || w.find("inline-report").bounds().size.height > px(0.));
         w.click("Report.html", cx);
     });

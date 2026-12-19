@@ -7,7 +7,6 @@
 // ***
 
 use super::*;
-use chrono::{Local, TimeZone};
 use component::input::{InputEvent, Textarea, TextareaState};
 use dokime_sdk::{
     AnnotationOwner, AnnotationOwnerOwner, ExecutionNoteOwner, NoteWritable, OperatorNote, PlannedCaseNoteOwner,
@@ -196,7 +195,7 @@ impl Notes {
         let empty = editor.input.read(cx).value().trim().is_empty();
         let row = h_flex()
             .gap_2()
-            .items_end()
+            .items_start()
             .child(
                 div()
                     .flex_1()
@@ -247,26 +246,19 @@ impl Render for Notes {
         if state.error.is_some() {
             body = body.child(div().text_color(cx.theme().danger).child("Could not load notes."))
         }
-        let today = Local::now().date_naive();
+
         for note in state.value.iter().flatten() {
             let mut row = v_flex().gap_1();
-            if let Some(time) = note.created_at.and_then(|t| Local.timestamp_opt(t.seconds, t.nanos as u32).single()) {
-                let stamp = time.format(if time.date_naive() == today { "%H:%M:%S" } else { "%Y-%m-%d %H:%M:%S" }).to_string();
+            if let Some(stamp) = crate::document::note_heading(note) {
                 row = row.child(
-                    h_flex()
-                        .w_full()
-                        .gap_2()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(
-                            div()
-                                .id("note-time")
-                                .aria_label(stamp.clone())
-                                .test_support()
-                                .font_family(cx.theme().mono_font_family.clone())
-                                .child(stamp),
-                        )
-                        .children(note.author.clone()),
+                    h_flex().w_full().gap_2().text_sm().text_color(cx.theme().muted_foreground).child(
+                        div()
+                            .id("note-time")
+                            .aria_label(stamp.clone())
+                            .test_support()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(stamp),
+                    ),
                 );
             }
             if let Some(edit) = self.edit.as_ref().filter(|e| e.note.as_ref().is_some_and(|n| n.note_id == note.note_id)) {

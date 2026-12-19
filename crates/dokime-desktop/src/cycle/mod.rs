@@ -524,31 +524,16 @@ impl Render for Cycle {
         if sealed && let Some(detail) = node.and_then(|n| n.execution.as_ref()) {
             let owner = cx.weak_entity();
             let id = id.unwrap();
-            let show = move |kind: Option<tables::Kind>, w: &mut Window, cx: &mut App| {
-                let _ = owner.update(cx, |this, cx| {
-                    this.table = kind.map(|kind| {
-                        let table = tables::open(&this.session, id.clone(), kind, w, cx);
-                        cx.observe(&table, |_, _, cx| cx.notify()).detach();
-                        table
-                    });
-                    cx.notify()
-                });
-            };
-            for (index, (label, icon, kind)) in [
-                ("Document", IconName::FileText, None),
-                ("Records", IconName::List, Some(tables::Kind::Records(Default::default()))),
-                ("Files", IconName::Folder, Some(tables::Kind::Files)),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let show = show.clone();
+            if self.table.is_some() {
                 actions = actions.child(
-                    Button::new(("evidence", index))
+                    Button::new("close-stream")
                         .min_h(crate::settings_page::control_height(cx))
-                        .icon(icon)
-                        .label(label)
-                        .on_click(move |_, w, cx| show(kind.clone(), w, cx)),
+                        .icon(IconName::X)
+                        .label("Close Stream")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.table = None;
+                            cx.notify()
+                        })),
                 );
             }
             let streams: Vec<_> = detail.schemas.iter().flat_map(|s| &s.streams).cloned().collect();
@@ -562,10 +547,17 @@ impl Render for Cycle {
                             for (index, stream) in streams.iter().enumerate() {
                                 let name = stream.metadata.as_ref().map_or("Telemetry", |m| m.label.as_str());
                                 let label = format!("{} · {name}", index + 1);
-                                let kind = tables::Kind::Samples(Box::new(stream.clone()));
-                                let show = show.clone();
-                                menu = menu
-                                    .item(crate::components::menu_item(label).on_click(move |_, w, cx| show(Some(kind.clone()), w, cx)));
+                                let schema = std::sync::Arc::new(stream.clone());
+                                let owner = owner.clone();
+                                let id = id.clone();
+                                menu = menu.item(crate::components::menu_item(label).on_click(move |_, w, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        let table = tables::open(&this.session, id.clone(), schema.clone(), w, cx);
+                                        cx.observe(&table, |_, _, cx| cx.notify()).detach();
+                                        this.table = Some(table);
+                                        cx.notify()
+                                    });
+                                }));
                             }
                             menu
                         }),
@@ -585,53 +577,56 @@ impl Render for Cycle {
         if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
             content = content.child(div().text_color(cx.theme().danger).child(error))
         }
-        let line = if let Some(n) = node {
-            if self
-                .pending
-                .read(cx)
-                .value
-                .iter()
-                .flatten()
-                .any(|v| v.prompt.as_ref().and_then(|p| p.scope.as_ref()).and_then(|s| s.execution_id.as_deref()) == Some(n.key()))
-            {
-                "Waiting for your answer below.".into()
-            } else if let Some(c) = self
-                .progress
-                .as_ref()
-                .and_then(|p| p.read(cx).execution(cx))
-                .or(n.execution.as_ref())
-                .and_then(|e| e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref()))
-                && (c.stop_requested || c.paused)
-            {
-                if c.stop_requested { "Stopping and saving evidence.".into() } else { "Execution paused.".into() }
-            } else if sealed {
-                format!("Sealed · {}", n.status())
-            } else {
-                match n.status() {
-                    "Planned" if n.execution.is_none() => "Create an execution to run this case.",
-                    "Planned" => "Not started. Select Start to run this execution.",
-                    "Finalizing" => "Finalizing and saving evidence.",
-                    _ => "Execution in progress.",
+        if !sealed {
+            let line = if let Some(n) = node {
+                if self
+                    .pending
+                    .read(cx)
+                    .value
+                    .iter()
+                    .flatten()
+                    .any(|v| v.prompt.as_ref().and_then(|p| p.scope.as_ref()).and_then(|s| s.execution_id.as_deref()) == Some(n.key()))
+                {
+                    "Waiting for your answer below.".into()
+                } else if let Some(c) = self
+                    .progress
+                    .as_ref()
+                    .and_then(|p| p.read(cx).execution(cx))
+                    .or(n.execution.as_ref())
+                    .and_then(|e| e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref()))
+                    && (c.stop_requested || c.paused)
+                {
+                    if c.stop_requested { "Stopping and saving evidence.".into() } else { "Execution paused.".into() }
+                } else {
+                    match n.status() {
+                        "Planned" if n.execution.is_none() => "Create an execution to run this case.",
+                        "Planned" => "Not started. Select Start to run this execution.",
+                        "Finalizing" => "Finalizing and saving evidence.",
+                        _ => "Execution in progress.",
+                    }
+                    .to_owned()
                 }
-                .to_owned()
+            } else if let Some(n) = plan.rows.iter().find(|n| n.status() == "Running") {
+                format!("Running · {}", n.title)
+            } else {
+                status.to_owned()
+            };
+            let mut control = v_flex().gap_3().child(line);
+            if let Some(progress) = &self.progress {
+                control = control.children(progress.read(cx).step(cx))
             }
-        } else if let Some(n) = plan.rows.iter().find(|n| n.status() == "Running") {
-            format!("Running · {}", n.title)
-        } else {
-            status.to_owned()
-        };
-        let mut control = v_flex().gap_3().child(line);
-        if let Some(progress) = &self.progress {
-            control = control.children(progress.read(cx).step(cx))
+            content = content.child(
+                v_flex()
+                    .gap_3()
+                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Status"))
+                    .child(components::card(control, cx)),
+            );
         }
         if let Some((_, reason)) = node.and_then(|n| n.execution.as_ref()).and_then(|e| e.outcome.as_ref()).and_then(model::outcome)
             && !reason.is_empty()
         {
-            control = control.child(reason.to_owned())
+            content = content.child(reason.to_owned());
         }
-        content = content.child(
-            v_flex().gap_3().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Status")).child(components::card(control, cx)),
-        );
         if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
             content = content.child(self.questions(plan, cx))
         }

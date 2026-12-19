@@ -432,12 +432,7 @@ impl Document {
                     Ok(page) => v_flex().gap_2().children(page.notes.iter().map(|note| {
                         v_flex()
                             .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(dokime_presentation::report::note_heading(note)),
-                            )
+                            .child(div().text_sm().text_color(cx.theme().muted_foreground).child(note_heading(note).unwrap_or_default()))
                             .child(note.message.clone().test_text(note.message.clone()))
                     })),
                     Err(e) => div().child(e.message().to_owned()),
@@ -555,6 +550,18 @@ fn notice(error: Option<&str>) -> AnyElement {
         .test_support()
         .aria_label(if error.is_some() { "Document Unavailable" } else { "Loading Document" })
         .into_any_element()
+}
+
+pub(crate) fn note_heading(note: &dokime_sdk::OperatorNote) -> Option<String> {
+    use chrono::{Local, TimeZone};
+    let t = note.created_at?;
+    let time = Local.timestamp_opt(t.seconds, t.nanos as u32).single()?;
+    let stamp = time.format(if time.date_naive() == Local::now().date_naive() { "%H:%M:%S" } else { "%Y-%m-%d %H:%M:%S" });
+    let author = match note.author.as_deref() {
+        Some("local-client" | "") | None => "Operator",
+        Some(name) => name,
+    };
+    Some(format!("{stamp} · {author}"))
 }
 
 pub(crate) fn local_offset(seconds: i64) -> time::UtcOffset {

@@ -106,6 +106,7 @@ impl Artifacts {
         let selected = self.selected.as_ref() == Some(&row.key);
         let open = row.clone();
         let mut line = h_flex()
+            .w_full()
             .id(SharedString::from(row.key.clone()))
             .h(crate::settings_page::row_height(cx))
             .px_2()
@@ -271,6 +272,7 @@ impl Render for Artifacts {
                 card = card.child(
                     v_flex()
                         .id("file-tree")
+                        .w_full()
                         .track_focus(&self.focus)
                         .focus_visible(|s| s.bg(theme.muted.opacity(0.25)))
                         .child(

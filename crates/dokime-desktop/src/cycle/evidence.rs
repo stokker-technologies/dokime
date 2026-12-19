@@ -7,12 +7,12 @@
 // ***
 
 use super::*;
-use crate::document::{Document, Source};
+use crate::document::{Document, DocumentSection, Section, Source};
 use data::Lines;
 
 pub(super) struct Evidence {
     pub key: String,
-    document: Option<Entity<Document>>,
+    document: Vec<Entity<DocumentSection>>,
     notes: Entity<notes::Notes>,
     parameters: Entity<Projection<Lines>>,
     steps: Option<Entity<Projection<Lines>>>,
@@ -27,6 +27,14 @@ impl Evidence {
         let case = case.case_id;
         let key = id.clone().unwrap_or_else(|| case.clone());
         let document = id.clone().map(|execution| cx.new(|cx| Document::new(session.clone(), Source { execution }, window, cx)));
+        let document = document
+            .map(|doc| {
+                [Section::Artifacts, Section::Report, Section::Records, Section::Traceability]
+                    .into_iter()
+                    .map(|s| Document::section(&doc, s, cx))
+                    .collect()
+            })
+            .unwrap_or_default();
         let notes = cx.new(|cx| notes::Notes::new(session.clone(), cycle.clone(), case.clone(), id.clone(), cx));
         let steps = id.clone().map(|id| Projection::load(session, &[Change::Runtime], move |h| data::steps(h, id.clone()), cx));
         let definitions = std::sync::Arc::new(tokio::sync::OnceCell::new());
@@ -109,10 +117,17 @@ impl Render for Evidence {
             .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, cx))
             .children(self.steps.as_ref().map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, cx)))
             .child(self.notes.clone())
-            .children(
-                self.document
-                    .iter()
-                    .map(|doc| v_flex().id("inline-report").aria_label("Report").w_full().flex_none().child(doc.clone()).test_support()),
-            )
+            .when(!self.document.is_empty(), |v| {
+                v.child(
+                    v_flex()
+                        .gap_6()
+                        .id("inline-report")
+                        .aria_label("Report")
+                        .w_full()
+                        .flex_none()
+                        .children(self.document.clone())
+                        .test_support(),
+                )
+            })
     }
 }
