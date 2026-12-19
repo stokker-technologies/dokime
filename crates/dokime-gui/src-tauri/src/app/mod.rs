@@ -58,8 +58,6 @@ const DESKTOP_RETAINED_LOG_FILES: u64 = 14;
 /* === Public Functions === */
 
 pub fn run() {
-    // Every TLS Client, the Updater's Included, Uses aws-lc-rs; the Updater Builds Without Its Own ring Provider.
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     // WebView2 must create its UI thread in a single-threaded COM apartment.
     #[cfg(windows)]
     unsafe {

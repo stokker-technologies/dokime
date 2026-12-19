@@ -72,6 +72,8 @@ struct GitlabAsset {
 /* === Public Functions === */
 
 pub(super) fn client(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    // The Updater Builds Without Its Own ring Provider, So Every Update Client Uses aws-lc-rs.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     // Reqwest Removes Authorization On Origin Changes, Including Scheme And Port.
     let redirects_maximum = DESKTOP_UPDATE_REDIRECTS;
     let redirects = reqwest::redirect::Policy::custom(move |attempt| {
