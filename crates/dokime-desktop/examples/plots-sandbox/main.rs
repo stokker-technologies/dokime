@@ -278,10 +278,15 @@ fn main() {
         gpui_kit::init(cx);
         gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
         let bounds = Bounds::centered(None, size(px(1440.0), px(900.0)), cx);
-        let options = WindowOptions {
+        let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             ..Default::default()
         };
+        if measure.is_some() {
+            // Measure frame delivery without GPUI's inactive-window 30 Hz cap.
+            options.inactive_frame_interval = None;
+            options.focus = false;
+        }
         gpui_kit::open_window(options, cx, move |_, cx| cx.new(|cx| Sandbox::new(kind, measure, shot, cx))).detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();
     });
