@@ -17,7 +17,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 #[derive(Clone)]
-enum Action {
+pub(super) enum Action {
     Settings(String, bool),
     Start(String),
     Archive(bool),
@@ -27,7 +27,6 @@ enum Action {
     Rerun(String, bool),
     Follow,
     Library,
-    Report,
     Move(String, bool),
     Focus,
 }
@@ -42,10 +41,7 @@ impl Cycle {
         if let Some(n) = node {
             actions.push(("Move Up", Action::Move(n.key().into(), false)));
             actions.push(("Move Down", Action::Move(n.key().into(), true)));
-            if !plan.cycle.sealed
-                && n.newest
-                && n.execution.as_ref().is_none_or(|e| e.summary.as_ref().is_some_and(|s| s.state() != api::ExecutionState::Open))
-            {
+            if n.can_create(&plan.cycle) {
                 actions.push(("New Execution", Action::New(n.case.case_id.clone())));
             }
             if let Some(summary) = n.execution.as_ref().and_then(|e| e.summary.as_ref()) {
@@ -57,7 +53,6 @@ impl Cycle {
                 }
                 actions.push(("Execution Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
                 if summary.state() != api::ExecutionState::Open {
-                    actions.push(("Download Report", Action::Report));
                     actions.push((if summary.archived { "Unarchive" } else { "Archive" }, Action::Archive(!summary.archived)));
                 }
             }
@@ -71,26 +66,23 @@ impl Cycle {
             }
         } else {
             actions.push(("Cycle Settings", Action::Settings(name.clone(), plan.cycle.continue_automatically)));
-            actions.push((if self.follow { "Stop Following" } else { "Follow Active Execution" }, Action::Follow));
+
             if plan.cycle.running_count == 0 && plan.cycle.queued_count == 0 {
                 actions.push(("Rerun Cycle", Action::Rerun(name, plan.cycle.continue_automatically)));
             }
             if plan.cycle.sealed {
-                actions.push(("Download Report", Action::Report));
                 actions.push((if plan.cycle.archived { "Unarchive" } else { "Archive" }, Action::Archive(!plan.cycle.archived)));
             } else {
                 actions.push(("Add Cases", Action::Library));
                 actions.push(("Seal Cycle", Action::Seal));
             }
-            actions.push((if self.focus { "Exit Focus Mode" } else { "Focus Mode" }, Action::Focus));
         }
+        actions.push((if self.follow { "Stop Following" } else { "Follow Active Execution" }, Action::Follow));
         let owner = cx.weak_entity();
 
         let key = node.map(Node::key).map(str::to_owned);
         Button::new(SharedString::from(format!("menu-{}", key.as_deref().unwrap_or("cycle"))))
-            .small()
-            .ghost()
-            .label("…")
+            .icon(IconName::Ellipsis)
             .tooltip(if node.is_some() { "Case Actions" } else { "Cycle Actions" })
             .dropdown_menu(move |mut menu, _, _| {
                 for (label, action) in &actions {
@@ -104,7 +96,7 @@ impl Cycle {
             })
     }
 
-    fn perform(&mut self, action: Action, label: &'static str, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn perform(&mut self, action: Action, label: &'static str, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
         let cycle = self.id.clone();
         match action {
             Action::Move(key, down) => self.reorder(&key, down, cx),
@@ -112,7 +104,6 @@ impl Cycle {
                 self.follow = !self.follow;
                 self.sync(w, cx)
             }
-            Action::Report => self.download(id, cx),
             Action::Focus => self.navigate(
                 Route::Cycle {
                     cycle,

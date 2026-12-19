@@ -103,6 +103,34 @@ impl Progress {
         ))
     }
 
+    pub fn step(&self, cx: &App) -> Div {
+        let mut row = v_flex().gap_2();
+        if let Some(e) = self.execution(cx)
+            && let Some(p) = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())
+        {
+            if e.finished_at.is_none() {
+                row = row.child(p.label.clone())
+            }
+            if p.total > 0 {
+                let done = p.completed.min(p.total);
+                row = row.child(
+                    h_flex()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .rounded_full()
+                                .overflow_hidden()
+                                .bg(cx.theme().muted)
+                                .h_2()
+                                .child(div().h_full().bg(cx.theme().primary).w(relative(done as f32 / p.total as f32))),
+                        )
+                        .child(div().text_sm().child(format!("{done}/{}", p.total))),
+                );
+            }
+        }
+        row
+    }
     pub fn execution<'a>(&'a self, cx: &'a App) -> Option<&'a api::ExecutionDetail> {
         self.detail.read(cx).value.as_ref()?.execution.as_ref()
     }
@@ -128,11 +156,9 @@ impl Render for Progress {
             parts.push(model::progress(e, &[], Some(&std::time::SystemTime::now().into())));
             if let Some(p) = self.frame.as_ref().and_then(|f| f.value.as_ref()).or(e.progress.as_ref())
                 && e.finished_at.is_none()
+                && p.total > 0
             {
-                parts.push(p.label.clone());
-                if p.total > 0 {
-                    parts.push(format!("{}/{}", p.completed, p.total))
-                }
+                parts.push(format!("{}/{}", p.completed, p.total))
             }
         }
         parts.retain(|p| !p.is_empty());

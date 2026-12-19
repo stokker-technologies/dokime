@@ -10,30 +10,26 @@ use super::*;
 use std::{io::Write, path::Path};
 
 impl Cycle {
-    pub(super) fn download(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+    pub(super) fn download(&mut self, id: Option<String>, archive: bool, cx: &mut Context<Self>) {
         let Some(h) = self.session.read(cx).client.clone() else { return };
-        let subject = api::ReportSubject {
-            kind: Some(match id {
-                Some(id) => api::report_subject::Kind::Execution(id),
-                None => api::report_subject::Kind::Cycle(self.id.clone()),
-            }),
-        };
-        let path = cx.prompt_for_new_path(Path::new("."), Some("Report.html"));
+        let cycle = self.id.clone();
+        let key = if archive { "Evidence.zip" } else { "Report.html" };
+        let path = cx.prompt_for_new_path(Path::new("."), Some(key));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = path.await else { return };
             let _ = this.update(cx, |this, cx| {
-                if !this.busy.insert("report".into()) {
+                if !this.busy.insert(key.into()) {
                     return;
                 }
                 cx.notify();
                 client::unary(
                     cx,
                     async move {
-                        download(&h, subject, &path).await?;
+                        download(&h, cycle, id, archive, &path).await?;
                         Ok::<_, Status>(path)
                     },
                     |this, result, cx| {
-                        this.busy.remove("report");
+                        this.busy.remove(key);
                         match result {
                             Ok(path) => cx.reveal_path(&path),
                             Err(e) => this.error = Some(message(&e)),
@@ -48,20 +44,46 @@ impl Cycle {
     }
 }
 
-async fn download(h: &host::Session, subject: api::ReportSubject, path: &Path) -> Result<(), Status> {
+async fn download(h: &host::Session, cycle: String, id: Option<String>, archive: bool, path: &Path) -> Result<(), Status> {
     let context = data::options(h)?;
-    let report = h
-        .client()
-        .reports
-        .create_with(
-            subject,
-            api::ReportsCreateOptions {
-                context: context.clone(),
-                ..Default::default()
-            },
-        )
-        .await?;
-    let file = report.file.ok_or_else(|| Status::not_found("Report file unavailable"))?;
+    let file = if archive {
+        let subject = api::EvidenceSubject {
+            kind: Some(match id {
+                Some(id) => api::evidence_subject::Kind::Execution(id),
+                None => api::evidence_subject::Kind::Cycle(cycle),
+            }),
+        };
+        h.client()
+            .evidence
+            .archive_with(
+                subject,
+                api::EvidenceArchiveOptions {
+                    context: context.clone(),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .file
+    } else {
+        let subject = api::ReportSubject {
+            kind: Some(match id {
+                Some(id) => api::report_subject::Kind::Execution(id),
+                None => api::report_subject::Kind::Cycle(cycle),
+            }),
+        };
+        h.client()
+            .reports
+            .create_with(
+                subject,
+                api::ReportsCreateOptions {
+                    context: context.clone(),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .file
+    }
+    .ok_or_else(|| Status::not_found("File unavailable"))?;
     let io = |e: std::io::Error| Status::internal(e.to_string());
     let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new("."))).map_err(io)?;
     let mut offset = 0;
@@ -80,7 +102,7 @@ async fn download(h: &host::Session, subject: api::ReportSubject, path: &Path) -
             )
             .await?;
         if chunk.data.is_empty() || offset + chunk.data.len() as u64 > chunk.total_length {
-            return Err(Status::data_loss("Incomplete report"));
+            return Err(Status::data_loss("Incomplete file"));
         }
         temp.write_all(&chunk.data).map_err(io)?;
         offset += chunk.data.len() as u64;

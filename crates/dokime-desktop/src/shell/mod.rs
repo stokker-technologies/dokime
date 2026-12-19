@@ -36,6 +36,7 @@ use component::{
 use console::Console;
 use dokime_client_internal::CycleSummary;
 use gpui_kit::assets::IconName;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 pub struct Shell {
@@ -44,6 +45,7 @@ pub struct Shell {
     paths: ApplicationPaths,
     session: Entity<Session>,
     cycles: Entity<Projection<Vec<CycleSummary>>>,
+    tree: sidebar::Tree,
     connection: Entity<Connection>,
     history: History,
     page: AnyView,
@@ -126,9 +128,11 @@ impl Shell {
         let connection = cx.new(|cx| Connection::new(session.clone(), paths.clone(), cx));
         let history = History::default();
         let (page, header) = page::open(history.current.clone(), session.clone(), window, cx);
+        let tree = sidebar::Tree::new(&session, cx);
         Self {
             settings,
             updates,
+            tree,
             paths,
             session,
             cycles,
@@ -187,6 +191,7 @@ impl Shell {
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         (self.page, self.header) = page::open(self.history.current.clone(), self.session.clone(), window, cx);
+        self.attach_cycle(cx);
         self.title(window, cx);
         cx.notify();
     }
@@ -356,7 +361,14 @@ impl Render for Shell {
             self.header.actions.iter().cloned().map(IntoElement::into_any_element).collect(),
             cx,
         );
-        let page = v_flex().flex_1().min_w_0().h_full().p_6().gap_6().child(header).child(self.page.clone());
+        let page = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .p_6()
+            .gap_6()
+            .when(!matches!(self.history.current, Route::Cycle { .. }), |p| p.child(header))
+            .child(self.page.clone());
         let body = if focused {
             page.into_any_element()
         } else if self.layout.collapsed {

@@ -7,19 +7,19 @@
 // ***
 
 use super::*;
-use dokime_presentation::{format, records};
-use dokime_sdk::EvidenceScope;
+use dokime_presentation::format;
 
 pub(super) fn options(host: &host::Session) -> Result<api::CallOptions, Status> {
     host.call_options().map_err(|e| Status::internal(e.to_string()))
 }
 
-pub(super) struct Plan {
+pub(crate) struct Plan {
     pub cycle: api::CycleSummary,
     pub rows: Vec<Node>,
+    pub sealed_cases: usize,
 }
 
-pub(super) struct Node {
+pub(crate) struct Node {
     pub case: api::CaseSummary,
     pub execution: Option<api::ExecutionDetail>,
     pub newest: bool,
@@ -27,6 +27,12 @@ pub(super) struct Node {
     pub title: String,
 }
 impl Node {
+    pub fn sealed(&self) -> bool {
+        self.execution.as_ref().and_then(|e| e.summary.as_ref()).is_some_and(|s| s.state() != api::ExecutionState::Open)
+    }
+    pub fn can_create(&self, cycle: &api::CycleSummary) -> bool {
+        self.newest && !cycle.sealed && (self.execution.is_none() || self.sealed())
+    }
     pub fn id(&self) -> Option<&str> {
         Some(&self.execution.as_ref()?.summary.as_ref()?.execution_id)
     }
@@ -38,7 +44,7 @@ impl Node {
     }
 }
 
-pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status> {
+pub(crate) async fn plan(host: host::Session, id: String) -> Result<Plan, Status> {
     let client = host.client();
     let context = options(&host)?;
     let (cycle, cases, executions) = tokio::try_join!(
@@ -99,10 +105,12 @@ pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
         .into_iter()
         .map(|row| {
             let execution = row.execution.and_then(|s| details.remove(&s.execution_id));
-            let title = execution
+            let title = row
+                .case
+                .metadata
                 .as_ref()
-                .and_then(|e| e.admitted_template.as_ref())
-                .or(row.case.metadata.as_ref())
+                .filter(|m| !m.label.is_empty())
+                .or_else(|| execution.as_ref()?.admitted_template.as_ref())
                 .map(|m| m.label.clone())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| format!("Case {}", row.ordinal));
@@ -116,6 +124,7 @@ pub(super) async fn plan(host: host::Session, id: String) -> Result<Plan, Status
         })
         .collect();
     Ok(Plan {
+        sealed_cases: cases.cases.iter().filter(|case| model::sealed_case(case.status())).count(),
         cycle: cycle.cycle.ok_or_else(|| Status::not_found("Cycle unavailable"))?,
         rows,
     })
@@ -179,61 +188,6 @@ pub(super) async fn steps(host: host::Session, id: String) -> Result<Lines, Stat
                 .collect::<Vec<_>>()
                 .join(" · ");
             (label.into(), status)
-        })
-        .collect())
-}
-
-async fn schemas(host: &host::Session, id: &str) -> Result<records::Schemas, Status> {
-    let mut query = api::ExecutionsSchemasGetOptions {
-        context: options(host)?,
-        ..Default::default()
-    };
-    let mut pages = vec![];
-    loop {
-        let page = host.client().executions.schemas.get_with(id, query.clone()).await?;
-        let token = page.next_page_token.clone();
-        query.at = page.resolved_at.clone();
-        pages.push(page);
-        if token.is_empty() {
-            return records::Schemas::new(&pages).map_err(Status::data_loss);
-        }
-        query.page = Some(api::PageRequest { page_token: token, ..Default::default() });
-    }
-}
-
-pub(super) async fn records(
-    host: host::Session, id: String, descriptors: std::sync::Arc<tokio::sync::OnceCell<records::Schemas>>,
-) -> Result<Lines, Status> {
-    let mut query = api::EvidenceRecordsListOptions {
-        context: options(&host)?,
-        latest: Some(true),
-        page: Some(api::PageRequest { page_size: 256, ..Default::default() }),
-        ..Default::default()
-    };
-    query.selection.get_or_insert_default().scope = Some(EvidenceScope {
-        execution_id: Some(id.clone()),
-        ..Default::default()
-    });
-    let page = host.client().evidence.records.list_with("", query).await?;
-    let schemas = if page.records.iter().any(|r| records::message(r).is_empty()) {
-        descriptors.get_or_try_init(|| schemas(&host, &id)).await.ok()
-    } else {
-        None
-    };
-    Ok(page
-        .records
-        .iter()
-        .rev()
-        .map(|r| {
-            let message = records::message(r);
-            let body = if !message.is_empty() {
-                message.to_owned()
-            } else if let Some(m) = schemas.and_then(|s| s.decode(r).ok()) {
-                records::fields(&m).iter().map(|(name, v)| format!("{}  {v}", format::title(name))).collect::<Vec<_>>().join(" · ")
-            } else {
-                "Record details unavailable".into()
-            };
-            (records::level(r).into(), body)
         })
         .collect())
 }

@@ -7,21 +7,21 @@
 // ***
 
 mod actions;
-mod data;
+pub(crate) mod data;
 mod download;
 mod evidence;
 mod notes;
 mod progress;
 #[path = "../prompts/mod.rs"]
-mod prompts;
+pub(crate) mod prompts;
 
 use crate::{
     client, components,
     connection::host,
-    document::{Document, Source},
     route::Route,
     state::{Change, Projection, Session},
 };
+use actions::Action;
 use component::{
     ActiveTheme, Disableable, Sizable,
     button::{Button, ButtonVariants},
@@ -31,6 +31,7 @@ use data::{Node, Plan};
 use dokime_client_internal as api;
 use dokime_presentation::cycle as model;
 use evidence::Evidence;
+use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
@@ -49,18 +50,17 @@ pub struct Cycle {
     session: Entity<Session>,
     id: String,
     focus: bool,
-    selected: Option<String>,
-    marked: HashSet<String>,
+    pub(crate) selected: Option<String>,
+    pub(crate) marked: HashSet<String>,
     order: Vec<String>,
-    follow: bool,
-    plan: Entity<Projection<Plan>>,
+    pub(crate) follow: bool,
+    pub(crate) plan: Entity<Projection<Plan>>,
     pending: Entity<Projection<Vec<api::PromptView>>>,
     history: Entity<Projection<Vec<api::PromptView>>>,
     forms: HashMap<String, Entity<prompts::Form>>,
     evidence: Option<Entity<Evidence>>,
     progress: Option<Entity<progress::Progress>>,
-    labels: HashMap<String, String>,
-    show_document: bool,
+    pub(crate) labels: HashMap<String, String>,
     busy: HashSet<String>,
     error: Option<String>,
 }
@@ -97,7 +97,7 @@ impl Cycle {
         .detach();
         let questions = |pending, cx: &mut Context<Self>| {
             let id = id.clone();
-            Projection::load(&session, &[Change::Runtime], move |h| prompts::load(h, id.clone(), pending), cx)
+            Projection::load(&session, &[Change::Runtime], move |h| prompts::load(h, Some(id.clone()), pending), cx)
         };
         let pending = questions(true, cx);
         let history = questions(false, cx);
@@ -145,13 +145,42 @@ impl Cycle {
             evidence: None,
             progress: None,
             labels: HashMap::new(),
-            show_document: false,
             busy: HashSet::new(),
             error: None,
         }
     }
 
-    fn sync(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn select(&mut self, key: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+        self.follow = false;
+        let mods = w.modifiers();
+        if let Some(key) = &key
+            && mods.shift
+            && let Some(rows) = self.plan.read(cx).value.as_ref().map(|p| &p.rows)
+            && let Some(start) = rows.iter().position(|r| Some(r.key()) == self.selected.as_deref())
+            && let Some(end) = rows.iter().position(|r| r.key() == key)
+        {
+            self.marked = rows[start.min(end)..=start.max(end)].iter().map(|r| r.key().into()).collect();
+        } else if let Some(key) = &key
+            && (mods.control || mods.platform)
+        {
+            if self.marked.is_empty() {
+                self.marked.extend(self.selected.clone())
+            }
+            if !self.marked.insert(key.clone()) {
+                self.marked.remove(key);
+            }
+        } else {
+            self.marked.clear()
+        }
+        self.selected = key;
+        self.sync(w, cx)
+    }
+
+    pub(crate) fn create(&mut self, case: String, w: &mut Window, cx: &mut Context<Self>) {
+        self.perform(Action::New(case), "New Execution", None, w, cx)
+    }
+
+    fn sync(&mut self, _w: &mut Window, cx: &mut Context<Self>) {
         let Some(plan) = &self.plan.read(cx).value else {
             cx.notify();
             return;
@@ -176,12 +205,7 @@ impl Cycle {
         {
             self.selected = Some(active.key().into())
         }
-        let node = self
-            .selected
-            .as_deref()
-            .and_then(|key| plan.rows.iter().find(|r| r.key() == key || r.newest && r.case.case_id == key))
-            .or_else(|| plan.rows.iter().find(|r| r.status() == "Running"))
-            .or_else(|| plan.rows.first());
+        let node = self.selected.as_deref().and_then(|key| plan.rows.iter().find(|r| r.key() == key || r.newest && r.case.case_id == key));
         if let Some(node) = node {
             self.selected = Some(node.key().into());
             if self.evidence.as_ref().is_none_or(|e| e.read(cx).key != node.key()) {
@@ -190,6 +214,7 @@ impl Cycle {
                 let id = node.id().map(str::to_owned);
                 self.progress = id.clone().map(|name| {
                     let view = cx.new(|cx| progress::Progress::new(&self.session, name.clone(), cx));
+                    cx.observe(&view, |_, _, cx| cx.notify()).detach();
                     let detail = view.read(cx).detail.clone();
                     cx.observe(&detail, move |this, d, cx| {
                         if let Some(value) = d.read(cx).value.as_ref().and_then(|r| r.value.as_ref())
@@ -202,7 +227,7 @@ impl Cycle {
                     .detach();
                     view
                 });
-                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), key, case, id, w, cx)));
+                self.evidence = Some(cx.new(|cx| Evidence::new(&self.session, self.id.clone(), key, case, id, cx)));
             }
         } else {
             self.evidence = None;
@@ -228,7 +253,8 @@ impl Cycle {
             match result {
                 Ok(next) => {
                     if let Some(id) = next {
-                        this.selected = Some(id)
+                        this.selected = Some(id);
+                        this.follow = false;
                     }
                 }
                 Err(e) => this.error = Some(message(&e)),
@@ -245,106 +271,68 @@ impl Cycle {
             let Some(p) = &mut state.value else { return };
             let selected = |r: &Node| if self.marked.contains(key) { self.marked.contains(r.key()) } else { r.key() == key };
             move_rows(&mut p.rows, selected, down);
-            self.order = p.rows.iter().map(|r| r.key().to_owned()).collect()
+            self.order = p.rows.iter().map(|r| r.key().to_owned()).collect();
         });
         cx.notify()
     }
-    fn tree(&self, count: usize, cx: &Context<Self>) -> impl IntoElement {
-        uniform_list(
-            "case-tree",
-            count,
-            cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
-                let plan = this.plan.read(cx).value.as_ref().unwrap();
-                let rows = &plan.rows;
-                range
-                    .filter_map(|i| rows.get(i))
-                    .map(|r| {
-                        let key = r.key().to_owned();
-                        let selected = this.marked.contains(&key) || this.selected.as_ref() == Some(&key);
-                        h_flex()
-                            .w_full()
-                            .gap_1()
-                            .id(SharedString::from(key.clone()))
-                            .h(rems(3.5))
-                            .items_center()
-                            .px_3()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(cx.theme().muted))
-                            .when(selected, |s| s.bg(cx.theme().accent))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().truncate().child(this.labels.get(&key).unwrap_or(&r.title).clone()))
-                                    .child(div().text_sm().text_color(cx.theme().muted_foreground).child(if r.execution.is_some() {
-                                        format!("Execution {} · {}", r.ordinal, r.status())
-                                    } else {
-                                        r.status().to_owned()
-                                    })),
-                            )
-                            .child(this.menu(plan, Some(r), cx))
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                let modifiers = w.modifiers();
-                                this.follow = false;
-                                if modifiers.shift
-                                    && let Some(start) = this
-                                        .selected
-                                        .as_ref()
-                                        .and_then(|k| this.plan.read(cx).value.as_ref()?.rows.iter().position(|r| r.key() == k))
-                                {
-                                    let rows = &this.plan.read(cx).value.as_ref().unwrap().rows;
-                                    if let Some(end) = rows.iter().position(|r| r.key() == key) {
-                                        this.marked = rows[start.min(end)..=start.max(end)].iter().map(|r| r.key().into()).collect();
-                                    }
-                                } else if modifiers.control || modifiers.platform {
-                                    if this.marked.is_empty()
-                                        && let Some(s) = &this.selected
-                                    {
-                                        this.marked.insert(s.clone());
-                                    }
-                                    if !this.marked.insert(key.clone()) {
-                                        this.marked.remove(&key);
-                                    }
-                                } else {
-                                    this.marked.clear()
-                                }
-                                this.selected = Some(key.clone());
-                                this.sync(w, cx)
-                            }))
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .flex_1()
-        .min_h_0()
-    }
-
-    fn controls(&self, node: &Node, cx: &Context<Self>) -> Div {
-        let mut row = h_flex().gap_2();
-        let Some(e) = self.progress.as_ref().and_then(|v| v.read(cx).execution(cx)).or(node.execution.as_ref()) else { return row };
-        let Some(id) = node.id() else { return row };
-        if let Some(c) = e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref())
-            && !c.stop_requested
-            && e.live_state() != api::LiveExecutionState::CleaningUp
-        {
-            for (label, available) in
-                [("Start", c.can_start), ("Pause", c.can_pause && !c.paused), ("Resume", c.can_resume && c.paused), ("Stop", c.can_stop)]
-            {
-                if !available {
-                    continue;
-                }
-                let id = id.to_owned();
+    fn controls(&self, plan: &Plan, node: Option<&Node>, primary: bool, cx: &Context<Self>) -> Div {
+        let mut row = h_flex().gap_2().flex_wrap();
+        let stale = self.session.read(cx).stale;
+        let Some(n) = node else {
+            if !plan.cycle.sealed {
                 row = row.child(
-                    Button::new(label)
-                        .label(label)
-                        .when(label == "Start", |b| b.primary())
-                        .when(label == "Stop", |b| b.danger())
-                        .disabled(self.busy.contains(&id) || self.session.read(cx).stale)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let name = id.clone();
-                            this.command(name.clone(), move |h| data::control(h, name, label), cx);
-                        })),
+                    Button::new(("seal", primary as usize))
+                        .icon(IconName::Lock)
+                        .label("Seal Cycle")
+                        .w(rems(12.))
+                        .disabled(stale || self.busy.contains("Seal Cycle"))
+                        .on_click(cx.listener(|this, _, w, cx| this.perform(Action::Seal, "Seal Cycle", None, w, cx))),
                 );
+            }
+            return row;
+        };
+        if n.can_create(&plan.cycle) {
+            let case = n.case.case_id.clone();
+            return row.child(
+                Button::new(("new", primary as usize))
+                    .w(rems(12.))
+                    .icon(IconName::Plus)
+                    .label("New Execution")
+                    .primary()
+                    .disabled(stale || self.busy.contains(&case))
+                    .on_click(cx.listener(move |this, _, w, cx| this.perform(Action::New(case.clone()), "New Execution", None, w, cx))),
+            );
+        }
+        let Some(e) = self.progress.as_ref().and_then(|p| p.read(cx).execution(cx)).or(n.execution.as_ref()) else { return row };
+        let Some(c) = e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref()) else { return row };
+        if c.stop_requested || e.live_state() == api::LiveExecutionState::CleaningUp {
+            return row;
+        }
+        for (verb, label, icon, enabled) in [
+            ("Start", "Start", IconName::Play, c.can_start),
+            ("Pause", "Pause Execution", IconName::Pause, c.can_pause && !c.paused),
+            ("Resume", "Resume Execution", IconName::Play, c.can_resume && c.paused),
+            ("Stop", if c.running { "Stop Execution" } else { "Cancel Execution" }, IconName::Square, c.can_stop),
+        ] {
+            if !enabled {
+                continue;
+            }
+            let id = n.key().to_owned();
+            row = row.child(
+                Button::new((verb, primary as usize))
+                    .w(rems(12.))
+                    .icon(icon)
+                    .label(label)
+                    .when(matches!(verb, "Start" | "Resume"), |b| b.primary())
+                    .when(verb == "Stop", |b| b.danger())
+                    .disabled(stale || self.busy.contains(&id))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let name = id.clone();
+                        this.command(name.clone(), move |h| data::control(h, name, verb), cx)
+                    })),
+            );
+            if primary {
+                break;
             }
         }
         row
@@ -394,7 +382,7 @@ impl Cycle {
                     _ => cx.theme().info,
                 };
                 body = body.child(components::card(
-                    v_flex().gap_2().child(div().text_color(tone).text_sm().child("Input Needed")).child(form.clone()),
+                    v_flex().gap_2().child(div().text_color(tone).text_sm().child("Run Paused")).child(form.clone()),
                     cx,
                 ))
             }
@@ -453,7 +441,7 @@ fn move_rows<T>(rows: &mut [T], selected: impl Fn(&T) -> bool, down: bool) {
 }
 
 impl Render for Cycle {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.plan.read(cx);
         let Some(plan) = &state.value else {
             let (title, description) = if let Some(e) = &state.error {
@@ -465,99 +453,165 @@ impl Render for Cycle {
             };
             return components::empty_state(title, description).into_any_element();
         };
-        let title = plan.cycle.metadata.as_ref().map(|m| m.label.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Cycle".into());
-        let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
-        let mut content = v_flex().gap_5().p_5();
-
-        let narrow = window.viewport_size().width < window.rem_size() * 68.;
-        let mut header = h_flex().gap_2().px_4().py_3().when(narrow, |row| row.flex_wrap());
-        if let Some(n) = plan.rows.iter().find(|r| Some(r.key()) == self.selected.as_deref()) {
-            let title = self.progress.as_ref().and_then(|v| v.read(cx).label(cx)).unwrap_or(&n.title).to_owned();
-            if let Some((_, reason)) = n.execution.as_ref().and_then(|e| e.outcome.as_ref()).and_then(model::outcome)
-                && !reason.is_empty()
-            {
-                content = content.child(reason.to_owned())
-            }
-            let mut name = v_flex()
-                .min_w_0()
-                .when(narrow, |v| v.w_full().flex_none())
-                .when(!narrow, |v| v.flex_1())
-                .gap_1()
-                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).truncate().child(title));
-            name = if let Some(p) = &self.progress { name.child(p.clone()) } else { name.child(n.status()) };
-            header = header.child(name).child(self.controls(n, cx));
+        let node = plan.rows.iter().find(|n| Some(n.key()) == self.selected.as_deref());
+        let id = node.and_then(Node::id).map(str::to_owned);
+        let title = if let Some(n) = node {
+            self.progress.as_ref().and_then(|p| p.read(cx).label(cx)).unwrap_or(&n.title).to_owned()
         } else {
+            plan.cycle.metadata.as_ref().map(|m| m.label.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "Cycle".into())
+        };
+        let status = model::cycle_label(&plan.cycle, !self.forms.is_empty());
+        let sealed = node.map_or(plan.cycle.sealed, Node::sealed);
+        let mut name = h_flex().gap_2().child(div().min_w_0().truncate().text_xl().font_weight(FontWeight::SEMIBOLD).child(title.clone()));
+        if node.is_none() || id.is_some() {
+            let target = id.clone();
+            let auto = plan.cycle.continue_automatically;
+            name = name.child(Button::new("rename").small().ghost().icon(IconName::Pencil).tooltip("Rename").on_click(
+                cx.listener(move |this, _, w, cx| this.perform(Action::Settings(title.clone(), auto), "Rename", target.clone(), w, cx)),
+            ));
+        }
+        let mut header = v_flex().gap_1().child(name);
+        header = if let Some(p) = &self.progress {
+            header.child(p.clone())
+        } else {
+            header.child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(node.map_or_else(|| format!("{status} · {} Cases", plan.cycle.case_count), |n| n.status().to_owned())),
+            )
+        };
+        let mut actions = self.controls(plan, node, true, cx);
+        for (label, key, icon, archive) in [
+            ("Export Evidence", "Evidence.zip", IconName::FileArchive, true),
+            ("Download Report", "Report.html", IconName::Download, false),
+        ] {
+            let id = id.clone();
+            actions = actions.child(
+                Button::new(key)
+                    .icon(icon)
+                    .label(label)
+                    .disabled(self.busy.contains(key) || (!sealed && (archive || node.is_some())))
+                    .on_click(cx.listener(move |this, _, _, cx| this.download(id.clone(), archive, cx))),
+            );
+        }
+        actions = actions
+            .child(
+                Button::new("focus")
+                    .icon(if self.focus { IconName::Minimize2 } else { IconName::Maximize2 })
+                    .tooltip(if self.focus { "Exit Focus Mode" } else { "Focus Mode" })
+                    .on_click(cx.listener(|this, _, w, cx| this.perform(Action::Focus, "Focus Mode", None, w, cx))),
+            )
+            .child(self.menu(plan, node, cx));
+        let mut content = v_flex().w_full().gap_5().child(header.child(actions.mt_2()));
+        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
+            content = content.child(div().text_color(cx.theme().danger).child(error))
+        }
+        let line = if let Some(n) = node {
+            if self
+                .pending
+                .read(cx)
+                .value
+                .iter()
+                .flatten()
+                .any(|v| v.prompt.as_ref().and_then(|p| p.scope.as_ref()).and_then(|s| s.execution_id.as_deref()) == Some(n.key()))
+            {
+                "Waiting for your answer below.".into()
+            } else if let Some(c) = self
+                .progress
+                .as_ref()
+                .and_then(|p| p.read(cx).execution(cx))
+                .or(n.execution.as_ref())
+                .and_then(|e| e.controls.as_ref().or_else(|| e.summary.as_ref()?.controls.as_ref()))
+                && (c.stop_requested || c.paused)
+            {
+                if c.stop_requested { "Stopping and saving evidence.".into() } else { "Execution paused.".into() }
+            } else if sealed {
+                format!("Sealed · {}", n.status())
+            } else {
+                match n.status() {
+                    "Planned" if n.execution.is_none() => "Create an execution to run this case.",
+                    "Planned" => "Not started. Select Start to run this execution.",
+                    "Finalizing" => "Finalizing and saving evidence.",
+                    _ => "Execution in progress.",
+                }
+                .to_owned()
+            }
+        } else if let Some(n) = plan.rows.iter().find(|n| n.status() == "Running") {
+            format!("Running · {}", n.title)
+        } else {
+            status.to_owned()
+        };
+        let mut control = v_flex().gap_3().child(line);
+        if let Some(progress) = &self.progress {
+            control = control.child(progress.read(cx).step(cx))
+        }
+        if let Some((_, reason)) = node.and_then(|n| n.execution.as_ref()).and_then(|e| e.outcome.as_ref()).and_then(model::outcome)
+            && !reason.is_empty()
+        {
+            control = control.child(reason.to_owned())
+        }
+        content = content.child(
+            v_flex()
+                .gap_3()
+                .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Control"))
+                .child(components::card(control.child(self.controls(plan, node, false, cx)), cx)),
+        );
+        if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
+            content = content.child(self.questions(plan, cx))
+        }
+        if self.history.read(cx).value.iter().flatten().any(|v| {
+            v.response.is_some()
+                && v.prompt.as_ref().and_then(|p| p.scope.as_ref()).and_then(|s| s.execution_id.as_ref()) == self.selected.as_ref()
+        }) {
+            content = content.child(self.answers(cx))
+        }
+        if let Some(e) = &self.evidence {
+            content = content.child(e.clone())
+        } else if plan.rows.is_empty() {
             content = content.child(components::empty_state("No Cases", "Add cases from the library."))
         }
-        let mut document = None;
-        if let Some(e) = &self.evidence {
-            if let Some(view) = &e.read(cx).document {
-                header =
-                    header.child(Button::new("document").small().label(if self.show_document { "Sections" } else { "Document" }).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            this.show_document = !this.show_document;
-                            cx.notify()
-                        }),
-                    ));
-                if self.show_document {
-                    document = Some(view.clone())
-                }
-            }
-            if document.is_none() {
-                content = content.child(e.clone()).child(self.answers(cx))
-            }
-        }
-        if self.focus {
-            header = header.child(self.menu(plan, None, cx))
-        }
-        if self.busy.contains("report") {
-            content = content.child("Downloading Report…")
-        }
-        let mut main = v_flex().flex_1().min_w_0().child(header);
-        if !self.forms.is_empty() || self.pending.read(cx).error.is_some() {
-            main = main.child(
-                v_flex()
-                    .id("prompt-queue")
-                    .max_h(relative(0.5))
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(div().px_5().py_2().child(self.questions(plan, cx))),
-            )
-        }
-        if let Some(error) = self.error.clone().or_else(|| state.error.as_ref().map(message)) {
-            main = main.child(div().px_5().text_color(cx.theme().danger).child(error))
-        }
-        let scroll = v_flex().id("sections").min_h_0().overflow_y_scroll().child(content);
-        main = if let Some(doc) = document { main.child(div().flex_1().min_h_0().child(doc)) } else { main.child(scroll.flex_1()) };
-        let count = plan.rows.len();
-        h_flex()
-            .flex_1()
-            .min_h_0()
-            .min_w_0()
+        v_flex()
             .w_full()
-            .items_stretch()
-            .when(!self.focus, |row| {
-                row.child(
-                    v_flex()
-                        .w(rems(if narrow { 12. } else { 16. }))
-                        .flex_none()
-                        .bg(cx.theme().sidebar)
-                        .child(
-                            v_flex()
-                                .p_3()
-                                .child(h_flex().child(div().flex_1().min_w_0().truncate().child(title)).child(self.menu(plan, None, cx)))
-                                .child(div().text_sm().text_color(cx.theme().muted_foreground).child(status)),
-                        )
-                        .child(self.tree(count, cx)),
-                )
-            })
-            .child(main)
+            .min_h_0()
+            .flex_1()
+            .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
+            .overflow_y_scroll()
+            .child(content.flex_none().pb_6())
             .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_latest_finished_case_can_run_again() {
+        use super::{Node, api};
+        let mut cycle = api::CycleSummary::default();
+        let mut node = Node {
+            case: Default::default(),
+            execution: None,
+            newest: true,
+            ordinal: 1,
+            title: String::new(),
+        };
+        assert!(node.can_create(&cycle));
+        node.execution = Some(api::ExecutionDetail {
+            summary: Some(api::ExecutionSummary {
+                state: api::ExecutionState::Open as i32,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert!(!node.can_create(&cycle));
+        node.execution.as_mut().unwrap().summary.as_mut().unwrap().state = api::ExecutionState::Sealed as i32;
+        assert!(node.can_create(&cycle));
+        node.newest = false;
+        assert!(!node.can_create(&cycle));
+        node.newest = true;
+        cycle.sealed = true;
+        assert!(!node.can_create(&cycle));
+    }
     #[test]
     fn grouped_moves_keep_order_at_boundaries() {
         let mut rows = [1, 2, 3, 4, 5];
