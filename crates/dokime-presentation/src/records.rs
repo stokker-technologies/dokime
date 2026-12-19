@@ -8,8 +8,9 @@
 
 //! Decode evidence using the descriptors captured with the execution.
 
+use crate::format;
 use dokime_protocol::{
-    host::{evidence::CapturedRecord, executions::SchemasGetResponse},
+    host::{RecordSchema, evidence::CapturedRecord, executions::SchemasGetResponse},
     model::Severity,
 };
 use prost_reflect::{DescriptorPool, DynamicMessage, MessageDescriptor, ReflectMessage, Value};
@@ -49,8 +50,87 @@ pub fn fields(m: &DynamicMessage) -> Vec<(String, Value)> {
         .map(|f| (f.name().to_owned(), m.get_field(&f).into_owned()))
         .collect()
 }
+pub struct DisplayRecord {
+    pub title: String,
+    pub message: String,
+    pub summary: String,
+    pub fields: Vec<(String, String)>,
+}
+
+fn visible(name: &str) -> bool {
+    !matches!(name, "identifier" | "id" | "scope" | "execution" | "record_type") && !name.ends_with("_id") && !name.ends_with("_ids")
+}
+
+fn display_value(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Bool(b) => if *b { "Yes" } else { "No" }.into(),
+        Value::F64(n) => format::number(*n, None, None),
+        Value::F32(n) => format::number(f64::from(*n), None, None),
+        Value::Bytes(b) => crate::artifacts::size(b.len() as u64),
+        Value::Message(m) if m.descriptor().full_name() == "google.protobuf.Timestamp" => {
+            let time = m.transcode_to::<prost_types::Timestamp>().unwrap_or_default();
+            format::timestamp(&time, None, None, None, time::UtcOffset::UTC)
+        }
+        Value::Message(m) => fields(m)
+            .into_iter()
+            .filter(|(key, _)| visible(key))
+            .map(|(key, v)| format!("{} {}", format::title(&key), display_value(&v)))
+            .collect::<Vec<_>>()
+            .join(" · "),
+        Value::List(items) => items.iter().map(display_value).collect::<Vec<_>>().join(", "),
+        Value::Map(items) => {
+            let mut lines =
+                items.iter().map(|(key, v)| format!("{} {}", display_value(&key.clone().into()), display_value(v))).collect::<Vec<_>>();
+            lines.sort();
+            lines.join(" · ")
+        }
+        _ => value.to_string(),
+    }
+}
+
+pub fn display(r: &CapturedRecord, schema: Option<&RecordSchema>, mut values: Vec<(String, Value)>) -> DisplayRecord {
+    let title = schema
+        .and_then(|s| s.metadata.as_ref())
+        .map(|m| &m.label)
+        .filter(|s| !s.is_empty() && **s != r.record_type)
+        .cloned()
+        .unwrap_or_else(|| format::title(r.record_type.rsplit('.').next().filter(|s| !s.is_empty()).unwrap_or("Record")));
+    let message = message(r).to_owned();
+    let mut rows = Vec::new();
+    let metadata = schema.into_iter().flat_map(|s| &s.fields).filter_map(|f| f.metadata.as_ref()).collect::<Vec<_>>();
+    values.sort_by_key(|(name, _)| metadata.iter().position(|f| f.identifier == *name).unwrap_or(usize::MAX));
+    for (name, value) in values {
+        if !visible(&name)
+            || (matches!(name.as_str(), "timestamp" | "received_at" | "at") && !matches!(value, Value::Message(_)))
+            || (name == "message" && matches!(&value, Value::String(s) if s == &message))
+            || (name == "severity" && r.record_type == "dokime.log")
+            || matches!(&value, Value::Message(t) if t.descriptor().full_name()=="google.protobuf.Timestamp" && t.transcode_to::<prost_types::Timestamp>().ok()==r.timestamp)
+        {
+            continue;
+        }
+        let meta = metadata.iter().find(|f| f.identifier == name);
+        let label = meta.map(|f| &f.label).filter(|s| !s.is_empty() && **s != name).cloned().unwrap_or_else(|| format::title(&name));
+        let mut text = display_value(&value);
+        if let Some(unit) = meta.and_then(|f| f.attributes.get("unit")) {
+            text.push(' ');
+            text.push_str(&format::value(unit, None));
+        }
+        rows.push((label, text));
+    }
+    if let Some(v) = &r.details {
+        rows.push(("Details".into(), format::value(v, None)));
+    }
+    let summary = if message.is_empty() {
+        rows.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(" · ")
+    } else {
+        message.clone()
+    };
+    DisplayRecord { title, message, summary, fields: rows }
+}
+
 pub fn message(r: &CapturedRecord) -> &str {
-    r.message.as_deref().or_else(|| Some(r.error.as_ref()?.message.as_str())).unwrap_or_default()
+    r.message.as_deref().filter(|s| !s.trim().is_empty()).or_else(|| Some(r.error.as_ref()?.message.as_str())).unwrap_or_default()
 }
 pub fn reaches(r: &CapturedRecord, threshold: Severity) -> bool {
     let severity = match r.severity() {
@@ -72,6 +152,36 @@ pub fn level(r: &CapturedRecord) -> &'static str {
 mod tests {
     use super::*;
     use prost_types::{DescriptorProto, FieldDescriptorProto, FileDescriptorProto, FileDescriptorSet, field_descriptor_proto::Type};
+    #[test]
+    fn summary_uses_schema_order_and_skips_identifiers() {
+        use dokime_protocol::{
+            host::SchemaField,
+            model::{Metadata, value::Kind},
+        };
+        let mut distance = Metadata {
+            identifier: "range".into(),
+            label: "Distance".into(),
+            ..Default::default()
+        };
+        distance.attributes.insert("unit".into(), dokime_protocol::model::Value { kind: Some(Kind::Text("m".into())) });
+        let schema = RecordSchema {
+            fields: vec![SchemaField {
+                metadata: Some(distance),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let fields = vec![
+            ("connected".into(), Value::Bool(true)),
+            ("range".into(), Value::F64(48.6)),
+            ("link_id".into(), Value::String("internal".into())),
+        ];
+        let mut record = CapturedRecord::default();
+        assert_eq!(display(&record, Some(&schema), fields.clone()).summary, "Distance 48.6 m · Connected Yes");
+        record.message = Some("Ready".into());
+        assert_eq!(display(&record, Some(&schema), fields).summary, "Ready");
+    }
+
     #[test]
     fn frozen_version_preserves_unsigned_values() {
         let field = FieldDescriptorProto {
