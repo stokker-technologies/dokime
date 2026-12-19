@@ -197,7 +197,7 @@ files = [
   "crates/dokime-gui/package.json",
   "crates/dokime-gui/src-tauri/tauri.conf.json",
 ]
-value = "0.1.26"
+value = "0.1.27"
 
 # Starters Require the Released SDK, so Their Requirements Move With the Version.
 [version.requirements]
