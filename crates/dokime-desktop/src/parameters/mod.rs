@@ -221,7 +221,7 @@ fn range(raw: &str) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Kind, Parameter, ValueType, parse, range};
     #[test]
     fn single_text_preserves_commas() {
         let p = Parameter {

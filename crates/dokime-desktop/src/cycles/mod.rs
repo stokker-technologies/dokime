@@ -466,7 +466,7 @@ fn sealed_cases(c: &api::CycleSummary) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{api, sealed_cases};
     #[test]
     fn progress_counts_sealed_cases_once_across_attempts() {
         let c = api::CycleSummary {
