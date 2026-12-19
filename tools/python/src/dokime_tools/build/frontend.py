@@ -12,6 +12,9 @@
 
 # Standard Library Imports
 import argparse
+import base64
+import gzip
+import os
 import subprocess
 import sys
 import tempfile
@@ -61,23 +64,30 @@ def build(profile: str, args: list[str] | None = None) -> Path:
 
 def build_report(args: list[str]) -> Path:
     """Generate the Desktop's Standalone Report Renderer."""
-    organization.generate()
-    output = configuration.ROOT / "target/generated/report"
-    temporary = tempfile.TemporaryDirectory(prefix="dokime-gui-report-", dir=configuration.ROOT / "target")
-    directory = temporary.name
-    try:
-        subprocess.run(
-            ["node", str(WEB_ROOT / "node_modules/vite/bin/vite.js"), "build", "--mode", "report", "--outDir", directory, *args],
-            cwd=WEB_ROOT,
-            check=True,
-            creationflags=spawn_flags(),
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-        )
-        sync_output(Path(directory), output)
-    finally:
-        temporary.cleanup()
+    root = configuration.ROOT
+    output = root / "target/generated/report"
+    output.mkdir(parents=True, exist_ok=True)
+    source = root / "crates/dokime-report"
+    target = "wasm32-unknown-unknown"
+    wasm = Path(os.environ.get("CARGO_TARGET_DIR", root / "target")) / target / "saved-report/dokime_report.wasm"
+    with tempfile.TemporaryDirectory(dir=root / "target") as temporary:
+        work = Path(temporary)
+        module = work / "report_bg.wasm"
+        for command in (
+            ["cargo", "build", "--locked", "-p", "dokime-report", "--target", target, "--profile", "saved-report", *args],
+            ["wasm-bindgen", str(wasm), "--target", "no-modules", "--no-typescript", "--out-name", "report", "--out-dir", temporary],
+            ["wasm-opt", "-Oz", "--enable-bulk-memory", "--enable-nontrapping-float-to-int", str(module), "-o", str(module)],
+        ):
+            # The web-sys feature list exceeds the Windows command line limit in sccache.
+            env = dict(os.environ, RUSTC_WRAPPER="") if sys.platform == "win32" else None
+            subprocess.run(command, cwd=root, check=True, creationflags=spawn_flags(), env=env)
+        data = base64.b64encode(gzip.compress(module.read_bytes(), mtime=0)).decode()
+        html = (source / "template.html").read_text(encoding="utf-8")
+        html = html.replace("@CSS@", (source / "report.css").read_text(encoding="utf-8"))
+        html = html.replace("@JS@", (work / "report.js").read_text(encoding="utf-8"))
+        page = work / "report.html"
+        page.write_text(html.replace("@WASM@", data), encoding="utf-8", newline="\n")
+        page.replace(output / page.name)
     return output
 
 

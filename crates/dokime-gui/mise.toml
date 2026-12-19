@@ -26,11 +26,6 @@ hide = true
 description = "Generate Frontend Protobuf Modules from Prepared Descriptors"
 run = "node ../../tools/typescript/generate.ts"
 
-[tasks."generate:report"]
-hide = true
-description = "Generate the Embedded Report"
-run = "uv run --no-sync python -m dokime_tools.build.frontend report"
-
 # === Build === #
 
 [tasks."build:frontend"]

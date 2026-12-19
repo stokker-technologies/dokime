@@ -47,7 +47,7 @@ test("Sparse Samples on Live and Frozen Canvas", async ({ signal }) => {
   try {
     await build({
       configFile: resolve("vite.config.ts"),
-      mode: "report",
+      mode: "fixture",
       logLevel: "error",
       plugins: [
         {
@@ -63,7 +63,7 @@ test("Sparse Samples on Live and Frozen Canvas", async ({ signal }) => {
     });
     browser = await openBrowser(join(scratch, "profile"), signal);
     const { command, evaluate } = browser;
-    await browser.navigate(pathToFileURL(join(scratch, "frozen/report.html")).href);
+    await browser.navigate(pathToFileURL(join(scratch, "frozen/index.html")).href);
     await evaluate(
       `new Promise(resolve => { const ready = () => window.canvasFixture ? resolve(true) : requestAnimationFrame(ready); ready(); })`,
     );

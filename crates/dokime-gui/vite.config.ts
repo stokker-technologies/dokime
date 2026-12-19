@@ -29,14 +29,14 @@ export default defineConfig(({ mode }) => ({
   root: projectRoot,
   // Concurrent Lanes Own Separate Vite Dependency And Vitest Result Caches.
   cacheDir: `node_modules/.vite/${mode}${mode === "test" ? `/${process.env.DOKIME_TEST_LANE ?? "all"}` : ""}`,
-  publicDir: mode !== "report" && "public",
+  publicDir: mode !== "fixture" && "public",
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
-    __DOKIME_UI_MODE__: JSON.stringify(mode === "report" ? "report" : "live"),
+    __DOKIME_UI_MODE__: JSON.stringify("live"),
   },
   plugins: {
     test: [svelte(), svelteTesting({ autoCleanup: false })],
-    report: [svelte(), tailwindcss(), viteSingleFile()],
+    fixture: [svelte(), tailwindcss(), viteSingleFile()],
   }[mode] ?? [svelte(), tailwindcss()],
   resolve: {
     dedupe: workspace.resolve?.dedupe,
@@ -53,39 +53,29 @@ export default defineConfig(({ mode }) => ({
       ignored: ["**/.git/**", "**/.playwright-mcp/**", "**/.run/**", "**/.tmp/**", "**/target/**"],
     },
   },
-  build:
-    mode === "report"
-      ? {
-          outDir: "../../target/generated/report",
-          emptyOutDir: true,
-          rolldownOptions: {
-            input: fileURLToPath(new URL("./report.html", import.meta.url)),
-            checks: { pluginTimings: false },
-          },
-        }
-      : {
-          chunkSizeWarningLimit: 800,
-          outDir: "dist",
-          emptyOutDir: true,
-          rolldownOptions: {
-            checks: {
-              pluginTimings: false,
+  build: {
+    chunkSizeWarningLimit: 800,
+    outDir: "dist",
+    emptyOutDir: true,
+    rolldownOptions: {
+      checks: {
+        pluginTimings: false,
+      },
+      output: {
+        strictExecutionOrder: true,
+        codeSplitting: {
+          maxSize: 800_000,
+          groups: [
+            { name: "plot-vendor", test: /node_modules.*(?:d3-|uplot)/ },
+            { name: "tauri-vendor", test: /node_modules.*@tauri-apps/ },
+            {
+              name: "document-surface",
+              test: /\/src\/(?:components\/document|plots)\//,
             },
-            output: {
-              strictExecutionOrder: true,
-              codeSplitting: {
-                maxSize: 800_000,
-                groups: [
-                  { name: "plot-vendor", test: /node_modules.*(?:d3-|uplot)/ },
-                  { name: "tauri-vendor", test: /node_modules.*@tauri-apps/ },
-                  {
-                    name: "document-surface",
-                    test: /\/src\/(?:components\/document|plots)\//,
-                  },
-                ],
-              },
-            },
-          },
+          ],
         },
+      },
+    },
+  },
   test: { ...workspace.test, setupFiles: ["tests/setup.ts"] },
 }));
