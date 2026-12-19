@@ -275,7 +275,7 @@ impl Render for Viewer {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Cache, Index, NamedTempFile, Write};
     #[test]
     fn pages_and_search_cross_chunk_boundaries() -> std::io::Result<()> {
         let mut cache = Cache {
