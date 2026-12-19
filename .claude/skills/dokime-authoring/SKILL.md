@@ -143,10 +143,6 @@ Plugin {
 as an argument: `ctx.stream(source, "logs", Duration::from_secs(1))` or
 `Interval::Setting("capture_interval".into())`.
 
-3D plots need no separate kind: a trajectory whose trace sets `z` draws in 3D, and a
-contour with render `Surface` or `Waterfall` draws its bins as a 3D surface or a stack
-of row lines. Viewers orbit them with a view cube; live data never moves the camera.
-
 Documents are plain structs in `dokime::documents`, composed with struct literals:
 
 ```rust

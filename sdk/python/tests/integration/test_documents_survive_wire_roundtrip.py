@@ -131,6 +131,11 @@ class DocumentStory(unittest.TestCase):
             self.assertEqual(captured.facet.stream.field, "facet")
             self.assertEqual(captured.reduction, int(reduction))
 
+    def test_contour_render_requires_cells_or_bands(self) -> None:
+        for render in (3, 4):
+            with self.assertRaisesRegex(TypeError, "CELLS or ContourRender.BANDS"):
+                Contour(render=cast(Any, render))
+
     def test_compose_serialize_and_reopen(self) -> None:
         # Build A Contour And Playback Grid From A Declared Stream.
         samples = Stream("example.samples")

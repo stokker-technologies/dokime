@@ -108,7 +108,7 @@ pub fn request(plot: &Plot, scope: EvidenceScope) -> Result<PlotRequest> {
         facet_expression: plot.facet.clone(),
         ..Default::default()
     };
-    request.validate_heat_strip().map_err(Error::Invalid)?;
+    request.validate_plot_options().map_err(Error::Invalid)?;
     Ok(request)
 }
 

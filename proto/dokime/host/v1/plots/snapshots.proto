@@ -162,7 +162,8 @@ message PlotColumn {
   repeated string instants = 1;
   repeated .dokime.model.v1.Value x = 2;
   repeated .dokime.host.v1.plots.NullableNumber y = 3;
-  repeated .dokime.host.v1.plots.NullableNumber z = 4;
+  reserved 4;
+  reserved "z";
   // Exact category totals; y remains the separate drawing coordinate.
   repeated .dokime.model.v1.Value totals = 6;
   // Each point's colour value when the request colours its points.
