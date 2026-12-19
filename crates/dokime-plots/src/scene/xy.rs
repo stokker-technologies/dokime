@@ -125,7 +125,7 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         let bar_ticks = ticks::ticks(range, (estimate.h / 40.0).max(2.0) as usize, AxisKind::Value);
         PAD + COLOR_BAR + 4.0 + gutter(&bar_ticks)
     });
-    let area = area(size, top, gutter(&y_ticks) + 6.0, bar_gutter, ROW * 2.0 + 4.0 + footer);
+    let area = area(size, top + marker_height(&plot.axes), gutter(&y_ticks) + 6.0, bar_gutter, ROW * 2.0 + 4.0 + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
     let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, x_kind, plot.axes.time_origin);
     let under = vec![grid_lines(&mapping, &x_ticks, &y_ticks, theme)];

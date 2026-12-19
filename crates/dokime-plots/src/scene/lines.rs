@@ -122,7 +122,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
-    let area = area(size, top, left, right, bottom + footer);
+    let area = area(size, top + marker_height(axes), left, right, bottom + footer);
     let mapping = Mapping { area, x: viewport.x, y: viewport.y };
     let right_mapping = Mapping { y: viewport.right, ..mapping };
     let x_ticks = ticks::x_ticks(viewport.x, (area.w / 90.0).max(2.0) as usize, plot.x_kind, plot.axes.time_origin);

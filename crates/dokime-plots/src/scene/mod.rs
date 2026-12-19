@@ -290,6 +290,38 @@ mod tests {
     }
 
     #[test]
+    fn markers_share_one_row_outside_the_data() {
+        let (theme, mut cache, mut viewport) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
+        let mut plot = Plot::TimeSeries(TimeSeries {
+            y: vec![sine(1001)],
+            ..Default::default()
+        });
+        let plain = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        let Plot::TimeSeries(series) = &mut plot else { unreachable!() };
+        series.axes.markers = [(0., "First"), (0.01, "Adjacent"), (10., "Last")]
+            .map(|(x, label)| Marker {
+                x,
+                label: label.into(),
+                color: theme.foreground,
+            })
+            .into();
+        let marked = build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        assert_eq!(marked.area.y, plain.area.y + ROW);
+        assert_eq!(marked.area.bottom(), plain.area.bottom());
+        let mut labels = vec![];
+        for item in &marked.over {
+            if let Primitive::Text(t) = item
+                && matches!(t.text.as_str(), "First" | "Adjacent" | "Last")
+            {
+                assert!(t.at[1] >= plain.area.y && t.at[1] + t.size <= marked.area.y);
+                assert!(t.at[0] >= marked.area.x && t.at[0] + text_width(&t.text, t.size) <= marked.area.right());
+                labels.push(t.text.as_str());
+            }
+        }
+        assert_eq!(labels, ["First", "Last"]);
+    }
+
+    #[test]
     fn dense_time_series_draws_bounded_geometry() {
         let mut dense = sine(1_000_000);
         dense.band = Some(Band {

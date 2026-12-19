@@ -42,6 +42,7 @@ pub(super) fn contour(plot: &Contour, frame: Frame<'_>) -> Scene {
         viewport,
     );
     let mut over = std::mem::take(&mut scene.over);
+    let top = top + marker_height(&plot.axes);
     let estimate = area(size, top, 48.0, 0.0, ROW * 2.0 + 4.0 + footer);
     let y_ticks = ticks::ticks(viewport.y, (estimate.h / 40.0).max(2.0) as usize, vertical_kind(&plot.axes));
     let z_ticks = ticks::ticks(z, (estimate.h / 40.0).max(2.0) as usize, AxisKind::Value);

@@ -325,6 +325,10 @@ impl Primitive {
     }
 }
 
+pub(super) fn marker_height(axes: &Axes) -> f32 {
+    if axes.markers.is_empty() { 0. } else { ROW }
+}
+
 pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option<[f32; 2]>, theme: &Theme) {
     let a = map.area;
     for band in &axes.bands {
@@ -345,15 +349,18 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
             scene.data.push(text([a.x + 4., y], &line.label, FONT, line.color, Align::Start, Align::End));
         }
     }
-    let mut ends = [a.x; 3];
+    let top = a.y - marker_height(axes);
+    let mut end = a.x;
     let mut hits = vec![];
-    let hover = hover.filter(|p| a.contains(*p));
+    let hover = hover.filter(|p| (a.x..=a.right()).contains(&p[0]) && (top..=a.bottom()).contains(&p[1]));
     for marker in &axes.markers {
         let x = map.sx(project(marker.x, axes.log_x));
         if !(a.x..=a.right()).contains(&x) {
             continue;
         }
-        scene.data.push(Primitive::dashed([x, a.y], a.h, true, marker.color));
+        // Start below an earlier label when markers are close together.
+        let start = if x < end { a.y - 2. } else { top };
+        scene.over.push(Primitive::dashed([x, start], a.bottom() - start, true, marker.color));
         let first = marker.label.lines().next().unwrap_or_default();
         let short;
         let label = if first.chars().count() > 32 {
@@ -362,16 +369,14 @@ pub(super) fn guides(scene: &mut Scene, map: Mapping, axes: &Axes, hover: Option
         } else {
             first
         };
-        let width = text_width(label, FONT) + 8.;
-        let left = (x + 5.).min(a.right() - width);
+        let width = text_width(label, FONT);
+        let left = if x + 5. + width <= a.right() { x + 5. } else { x - 5. - width };
         let mut hit = hover.is_some_and(|p| (p[0] - x).abs() <= 5.);
-        if let Some(row) = ends.iter().position(|end| left >= *end) {
-            let y = a.y + row as f32 * ROW;
-            let rect = Rect { x: left, y, w: width, h: ROW };
+        if left >= end {
+            let rect = Rect { x: left, y: top, w: width, h: ROW };
             hit |= hover.is_some_and(|p| rect.contains(p));
-            ends[row] = rect.right() + PAD;
-            scene.over.push(Primitive::Rect { rect, color: theme.background });
-            scene.over.push(text([left + 4., y + 1.], label, FONT, marker.color, Align::Start, Align::Start));
+            end = rect.right() + PAD;
+            scene.over.push(text([left, top + 1.], label, FONT, marker.color, Align::Start, Align::Start));
         }
         if hit {
             for line in marker.label.lines() {
@@ -410,7 +415,7 @@ pub(super) fn cartesian(
     let (top, footer) = layout(&header, frame.size, gutter(&yt) + 6., theme, &mut scene, frame.viewport);
     let bottom = if x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
     let right = if header.right_label.is_empty() { PAD } else { text_width("100", FONT) + 6. };
-    let a = area(frame.size, top, gutter(&yt) + 6., right, bottom + footer);
+    let a = area(frame.size, top + marker_height(axes), gutter(&yt) + 6., right, bottom + footer);
     scene.area = a;
     let map = Mapping { area: a, x, y };
     let xt = if categories.is_empty() {
