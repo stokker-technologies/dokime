@@ -34,6 +34,13 @@ pub(crate) fn new_cycle(session: Entity<Session>, window: &mut Window, cx: &mut 
 pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, window: &mut Window, cx: &mut App) {
     let title = template.as_ref().map_or_else(|| "New Cycle".into(), |t| t.name());
     let form = cx.new(|cx: &mut Context<Form>| {
+        cx.subscribe(&session, |this, _, change: &Change, cx| {
+            if *change == Change::Connection {
+                this.disconnected = true;
+                cx.notify()
+            }
+        })
+        .detach();
         let active = template.as_ref().map(|_| {
             let view = cx.weak_entity();
             cx.new(|cx| {
@@ -97,6 +104,7 @@ pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, win
             active,
             error: None,
             busy: false,
+            disconnected: false,
         }
     });
     window.open_dialog(cx, move |dialog, _, _| dialog.centered().title(title.clone()).child(form.clone()));
@@ -120,10 +128,11 @@ struct Form {
     active: Option<Entity<crate::cycles::Cycles>>,
     error: Option<String>,
     busy: bool,
+    disconnected: bool,
 }
 impl Form {
     fn submit(&mut self, target: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy || self.disconnected {
             return;
         }
         let label = self.label.read(cx).value().trim().to_owned();
@@ -294,6 +303,7 @@ impl Form {
         client::unary(cx, submit(host, metadata, self.automatic, target, selections, origins), move |this, result, cx| {
             this.busy = false;
             match result {
+                Ok(_) if this.disconnected => return,
                 Ok(cycle) => {
                     let _ = handle.update(cx, |_, window, cx| window.close_dialog(cx));
                     this.session.update(cx, |s, cx| {
@@ -318,6 +328,9 @@ impl Form {
 }
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.disconnected {
+            return div().child("The backend changed. Reopen the dialog to continue.").into_any_element();
+        }
         if let Some(Review { target, lines, .. }) = &self.review {
             let target = target.clone();
             let action = if target.is_some() {
