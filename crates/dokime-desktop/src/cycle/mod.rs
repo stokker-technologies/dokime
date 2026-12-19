@@ -32,6 +32,7 @@ use dokime_client_internal as api;
 use dokime_presentation::cycle as model;
 use evidence::Evidence;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
@@ -451,7 +452,13 @@ impl Render for Cycle {
             } else {
                 ("Loading Cycle", String::new())
             };
-            return components::empty_state(title, description).into_any_element();
+            return div()
+                .id("cycle-state")
+                .size_full()
+                .aria_label(title)
+                .child(components::empty_state(title, description))
+                .test_support()
+                .into_any_element();
         };
         let node = plan.rows.iter().find(|n| Some(n.key()) == self.selected.as_deref());
         let id = node.and_then(Node::id).map(str::to_owned);
@@ -569,7 +576,13 @@ impl Render for Cycle {
         if let Some(e) = &self.evidence {
             content = content.child(e.clone())
         } else if plan.rows.is_empty() {
-            content = content.child(components::empty_state("No Cases", "Add cases from the library."))
+            content = content.child(
+                div()
+                    .id("cycle-state")
+                    .aria_label("No Cases")
+                    .child(components::empty_state("No Cases", "Add cases from the library."))
+                    .test_support(),
+            )
         }
         v_flex()
             .w_full()
@@ -578,6 +591,7 @@ impl Render for Cycle {
             .id(SharedString::from(format!("sections-{}", self.selected.as_ref().unwrap_or(&self.id))))
             .overflow_y_scroll()
             .child(content.flex_none().pb_6())
+            .test_support()
             .into_any_element()
     }
 }

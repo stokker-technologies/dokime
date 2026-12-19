@@ -24,6 +24,7 @@ use component::{
 };
 use dokime_client_internal::{CycleSummary, CyclesListOptions, PageRequest};
 use gpui_kit::assets::IconName;
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use std::collections::HashMap;
@@ -292,7 +293,7 @@ impl Shell {
             )
         })
     }
-    fn tree_rows(&mut self, range: std::ops::Range<usize>, w: &mut Window, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn tree_rows(&mut self, range: std::ops::Range<usize>, w: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut rows = Vec::with_capacity(range.len());
         for (start, c, plan) in self.folders(cx) {
             if start >= range.end {
@@ -339,7 +340,7 @@ impl Shell {
                     };
                     (active.and_then(|p| p.labels.get(n.key())).unwrap_or(&n.title).clone(), format!("#{}", n.ordinal), icon, tone)
                 } else {
-                    row = row.font_weight(FontWeight::MEDIUM).child(
+                    row = row.aria_expanded(open.is_some()).font_weight(FontWeight::MEDIUM).child(
                         Button::new(("fold", index))
                             .xsmall()
                             .ghost()
@@ -378,7 +379,11 @@ impl Shell {
                 } else {
                     (glyph, color)
                 };
-                row = row.child(Icon::new(glyph).small().text_color(color)).child(div().flex_1().min_w_0().truncate().child(title));
+                row = row
+                    .aria_selected(selected)
+                    .aria_label(if node.is_some() { format!("{title} {suffix}") } else { title.clone() })
+                    .child(Icon::new(glyph).small().text_color(color))
+                    .child(div().flex_1().min_w_0().truncate().child(title));
                 if node.is_some_and(|n| n.can_create(c)) {
                     row = row.child(Button::new(("add", index)).ghost().xsmall().icon(IconName::Plus).tooltip("New Execution").on_click(
                         cx.listener(move |this, _, w, cx| {
@@ -389,7 +394,9 @@ impl Shell {
                 }
                 rows.push(
                     row.child(div().text_xs().text_color(cx.theme().muted_foreground).child(suffix))
-                        .on_click(cx.listener(move |this, _, w, cx| this.activate(index, "enter", w, cx))),
+                        .on_click(cx.listener(move |this, _, w, cx| this.activate(index, "enter", w, cx)))
+                        .test_support()
+                        .into_any_element(),
                 );
             }
         }

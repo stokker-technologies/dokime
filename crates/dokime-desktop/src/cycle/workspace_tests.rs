@@ -1,0 +1,298 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+use super::{Layout, Shell};
+use crate::{
+    client,
+    connection::ConnectionSession,
+    native_session::{DesktopSession, backend::Backend},
+    notifications::Inbox,
+    paths::ApplicationPaths,
+    route::{self, Route},
+    state::Session,
+};
+use gpui_kit::{
+    App, AppContext, Entity, ScrollDelta, TestAppContext, Window, WindowHandle,
+    base::Root,
+    point, px, size,
+    test::{TestQueryExt, TestWindowExt},
+};
+use std::{
+    env,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+fn open(cx: &mut TestAppContext, root: &Path) -> (WindowHandle<Root>, Entity<Shell>) {
+    // The embedded host completes I/O on its Tokio runtime.
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::install(cx);
+        client::init(cx);
+        route::install(cx);
+    });
+    let mut shell = None;
+    let handle = cx.open_window(size(px(1200.), px(900.)), |window, cx| {
+        let paths = ApplicationPaths::new(root);
+        let connection = ConnectionSession::default();
+        let desktop = DesktopSession::with_local_backend(connection.clone(), Backend::new(root.join("data")));
+        let inbox = cx.new(|_| Inbox::load(root.join("notifications.json")));
+        let session = cx.new(|cx| Session::new(desktop, connection, inbox, cx));
+        let layout = Layout::load(&paths);
+        let view = cx.new(|cx| Shell::new(session, paths, layout, window, cx));
+        shell = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (handle, shell.unwrap())
+}
+
+fn act(handle: WindowHandle<Root>, cx: &mut TestAppContext, action: impl FnOnce(&mut Window, &mut App)) {
+    cx.update_window(handle.into(), |_, w, cx| {
+        w.render_frame(cx);
+        action(w, cx)
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[track_caller]
+fn wait(handle: WindowHandle<Root>, cx: &mut TestAppContext, ready: impl Fn(&Window, &App) -> bool) {
+    let start = Instant::now();
+    let location = std::panic::Location::caller();
+
+    loop {
+        let mut done = false;
+        act(handle, cx, |w, cx| {
+            done = ready(w, cx);
+            assert!(
+                done || start.elapsed() < Duration::from_secs(25),
+                "{}: {:?}",
+                location,
+                w.elements().iter().map(|e| (e.path().last().unwrap(), e.label(), e.visible())).collect::<Vec<_>>()
+            );
+        });
+        if done {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn field(w: &mut Window, cx: &mut App, placeholder: &str, text: &str) {
+    let field = w
+        .elements()
+        .into_iter()
+        .find(|e| e.placeholder() == Some(placeholder))
+        .unwrap_or_else(|| panic!("Missing {placeholder}: {:?}", w.elements()));
+    let id = field.path().last().unwrap().clone();
+    w.within(field.path()[field.path().len() - 2].clone()).click(id, cx);
+    w.input(text, cx)
+}
+
+// The library persists parameter choices under the application root, even with an embedded host.
+#[gpui_kit::test]
+#[ignore = "Build plugin-obc before running this system test"]
+fn workspace_flow(cx: &mut TestAppContext) {
+    let exe = env::current_exe().unwrap();
+    if env::var_os("DOKIME_WORKSPACE_TEST").is_none() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        assert!(
+            dokime_runtime::process::command(exe)
+                .args(["--exact", "shell::workspace_tests::workspace_flow", "--ignored", "--nocapture"])
+                .env("DOKIME_WORKSPACE_TEST", root)
+                .env("DOKIME_APPLICATION_ROOT", root)
+                .env_remove("DOKIME_REMOTE")
+                .env_remove("DOKIME_OUTPUT_ROOT")
+                .status()
+                .unwrap()
+                .success()
+        );
+        return;
+    }
+    let root = env::var_os("DOKIME_WORKSPACE_TEST").unwrap();
+    let (handle, shell) = open(cx, Path::new(&root));
+    let session = shell.read_with(cx, |s, _| s.session.clone());
+    act(handle, cx, |w, cx| w.click("local", cx));
+    wait(handle, cx, |w, _| w.try_find("new").is_some());
+    act(handle, cx, |w, cx| w.click("new", cx));
+    act(handle, cx, |w, cx| {
+        field(w, cx, "Cycle Name", "OBC");
+        w.click("create", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("No Cases").is_some());
+    let host = session.read_with(cx, |s, _| s.client.clone().unwrap());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue, plugin_placement};
+    let bin = env::var_os("DOKIME_OBC_PLUGIN").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug").join(format!("plugin-obc{}", env::consts::EXE_SUFFIX))
+    });
+    let (mut plugin, url) = runtime.block_on(async {
+        let launches = harmos_runtime::plugin::grpc::Launches::new();
+        let mut launch = launches.reserve("obc").await.unwrap();
+        let mut command = tokio::process::Command::from(dokime_runtime::process::command(bin));
+        command.envs(launch.environment()).kill_on_drop(true);
+        let child = command.spawn().unwrap();
+        let addr = tokio::time::timeout(Duration::from_secs(30), launch.announced()).await.unwrap().unwrap();
+        launches.shutdown().await;
+        (child, format!("http://{addr}"))
+    });
+    let placement = PluginPlacement {
+        kind: Some(plugin_placement::Kind::Remote(PluginRemote { url })),
+    };
+    let options = dokime_client_internal::PluginsCreateOptions {
+        context: crate::library::context(&host).unwrap(),
+        ..Default::default()
+    };
+    runtime.block_on(host.client().plugins.create_with("desktop_plot", placement, PluginValue { enabled: true }, options)).unwrap();
+    wait(handle, cx, |_, _| {
+        runtime
+            .block_on(host.client().suites.list_with(dokime_client_internal::SuitesListOptions {
+                context: crate::library::context(&host).unwrap(),
+                at: None,
+            }))
+            .is_ok_and(|r| r.values.iter().any(|s| !s.unavailable))
+    });
+    act(handle, cx, |w, cx| w.press("ctrl-2", cx));
+    wait(handle, cx, |w, _| !w.find_all("configure").is_empty());
+    act(handle, cx, |w, cx| field(w, cx, "Search Suites, Templates and Tags", "Plot Families"));
+    wait(handle, cx, |w, _| w.find_all("configure").len() == 1);
+    act(handle, cx, |w, cx| w.click("configure", cx));
+    act(handle, cx, |w, cx| {
+        let input = w.within("cycle-form").find_all("input-state").into_iter().find(|i| i.visible()).unwrap();
+        w.within(input.path()[input.path().len() - 2].clone()).scroll("input-state", ScrollDelta::Pixels(point(px(0.), px(-4000.))), cx);
+        field(w, cx, "Cycle Name", "Plot Families");
+        w.click("create", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("finish").is_some() || w.try_find("toggle-cycles").is_some() && w.try_find("create").is_none());
+    act(handle, cx, |w, cx| {
+        if w.try_find("finish").is_some() {
+            w.click("finish", cx)
+        }
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #1").is_some());
+    let mut folder = 0usize;
+    act(handle, cx, |w, cx| {
+        folder = usize::from(w.find(("cycle-row", 0usize)).label() == Some("OBC"));
+        assert_eq!(w.find(("cycle-row", folder)).label(), Some("Plot Families"));
+        w.click(("fold", folder), cx);
+        assert!(w.try_find_by_label("Plot Families #1").is_none());
+        assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(true));
+        w.click(("fold", 1 - folder), cx);
+        assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(false));
+        w.click(("fold", folder), cx);
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #1").is_some());
+    act(handle, cx, |w, cx| {
+        w.click("toggle-cycles", cx);
+        assert!(w.try_find_by_label("Plot Families #1").is_none());
+        w.click("toggle-cycles", cx);
+        w.click(("cycle-row", folder), cx);
+        w.press("end", cx);
+        w.press("home", cx);
+        for _ in 0..=folder {
+            w.press("down", cx)
+        }
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find(("Pause", 0usize)).is_some() && w.try_find("yes").is_some());
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find(("cycle-row", folder + 1)).selected(), Some(true));
+        w.press("left", cx);
+        w.press("enter", cx);
+        w.click("menu-cycle", cx);
+        w.press("up", cx);
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, cx| {
+        shell.read(cx).page.clone().downcast::<crate::cycle::Cycle>().unwrap().read(cx).follow && w.try_find("yes").is_some()
+    });
+    let id = shell.read_with(cx, |s, cx| s.page.clone().downcast::<crate::cycle::Cycle>().unwrap().read(cx).selected.clone().unwrap());
+    let plan = || {
+        runtime
+            .block_on(super::sidebar::cycles(host.clone()))
+            .unwrap()
+            .into_iter()
+            .find(|c| c.metadata.as_ref().is_some_and(|m| m.label == "Plot Families"))
+            .unwrap()
+    };
+    assert_eq!(plan().running_count, 1);
+    let mut height = px(0.);
+    act(handle, cx, |w, cx| {
+        height = w.find(("Pause", 0usize)).bounds().size.height;
+        assert_eq!(height, w.find(("Stop", 0usize)).bounds().size.height);
+        w.click(("Pause", 0usize), cx);
+    });
+    wait(handle, cx, |w, _| w.try_find(("Resume", 0usize)).is_some_and(|e| e.disabled() != Some(true)));
+    act(handle, cx, |w, cx| {
+        assert_eq!(height, w.find(("Resume", 0usize)).bounds().size.height);
+        w.click(("Resume", 0usize), cx);
+    });
+    wait(handle, cx, |w, _| w.try_find(("Pause", 0usize)).is_some());
+    act(handle, cx, |w, cx| w.click("yes", cx));
+    wait(handle, cx, |w, _| w.try_find(("new", 0usize)).is_some());
+    assert_eq!(plan().result.unwrap().passed, 1);
+    let scope = dokime_client_internal::DocumentScope {
+        cycle_id: plan().cycle_id,
+        execution_id: id.clone(),
+    };
+    let options = dokime_client_internal::DocumentsGetOptions {
+        context: crate::library::context(&host).unwrap(),
+        structure_only: Some(true),
+        ..Default::default()
+    };
+    let report = runtime.block_on(host.client().documents.get_with(scope, "", options)).unwrap();
+    assert!(report.frames.iter().any(|f| matches!(f.frame.as_ref().and_then(|f|f.kind.as_ref()),
+        Some(dokime_client_internal::document_frame_frame::Kind::Header(h)) if h.metadata.as_ref().is_some_and(|m|m.label=="Plot Families")
+    )));
+
+    cx.simulate_window_resize(handle.into(), size(px(840.), px(600.)));
+    act(handle, cx, |w, cx| {
+        let start = Instant::now();
+        for _ in 0..20 {
+            w.render_frame(cx)
+        }
+        eprintln!("20 narrow execution frames {:?}", start.elapsed());
+        let before = w.find("inline-report").bounds().top();
+        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(-700.))), cx);
+        assert!(w.find("inline-report").bounds().top() < before);
+        w.scroll(format!("sections-{id}"), ScrollDelta::Pixels(point(px(0.), px(-100000.))), cx);
+        let report = w.find("inline-report");
+        assert!(report.visible());
+        assert!(report.bounds().top() > w.find("new-note").bounds().bottom());
+    });
+    act(handle, cx, |w, cx| w.click(("add", folder + 1), cx));
+    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #2").is_some() && w.try_find(("Stop", 0usize)).is_some());
+    act(handle, cx, |w, cx| w.click(("Stop", 0usize), cx));
+    wait(handle, cx, |w, _| w.try_find(("new", 0usize)).is_some());
+    let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();
+    assert_eq!(stopped.rows.iter().map(|n| n.status()).collect::<Vec<_>>(), ["Passed", "Stopped"]);
+    let desktop = session.read_with(cx, |s, _| s.desktop.clone());
+    act(handle, cx, |w, cx| {
+        shell.update(cx, |s, cx| {
+            s.visit(
+                Route::Cycle {
+                    cycle: "missing".into(),
+                    case: None,
+                    execution: None,
+                    focus: false,
+                },
+                w,
+                cx,
+            )
+        });
+        w.render_frame(cx);
+        assert!(w.try_find_by_label("Loading Cycle").is_some());
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("Cycle Unavailable").is_some());
+    runtime.block_on(desktop.disconnect()).unwrap();
+    wait(handle, cx, |w, _| w.try_find("local").is_some());
+    runtime.block_on(desktop.shutdown()).unwrap();
+    runtime.block_on(plugin.kill()).unwrap();
+}

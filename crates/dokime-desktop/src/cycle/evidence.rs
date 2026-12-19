@@ -109,6 +109,10 @@ impl Render for Evidence {
             .child(Self::section("Parameters", "Inputs and outputs for this case.", &self.parameters, cx))
             .children(self.steps.as_ref().map(|p| Self::section("Steps & Criteria", "Execution order, status and elapsed time.", p, cx)))
             .child(self.notes.clone())
-            .children(self.document.iter().map(|doc| v_flex().w_full().flex_none().child(doc.clone())))
+            .children(
+                self.document
+                    .iter()
+                    .map(|doc| v_flex().id("inline-report").aria_label("Report").w_full().flex_none().child(doc.clone()).test_support()),
+            )
     }
 }

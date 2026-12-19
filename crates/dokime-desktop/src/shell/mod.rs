@@ -11,6 +11,9 @@ mod console;
 mod layout;
 mod page;
 mod sidebar;
+#[cfg(test)]
+#[path = "../cycle/workspace_tests.rs"]
+mod workspace_tests;
 
 pub(crate) use layout::Layout;
 pub use page::PageHeader;
