@@ -30,14 +30,6 @@ pub struct Connection {
 impl Connection {
     pub fn new(session: Entity<Session>, paths: ApplicationPaths, cx: &mut Context<Self>) -> Self {
         cx.observe(&session, |_, _, cx| cx.notify()).detach();
-        client::unary(cx, registry::load(), |this, result, cx| {
-            match result {
-                Ok(doc) => this.profiles = doc.profiles,
-                Err(error) => tracing::warn!(?error, "Read saved backends"),
-            }
-            cx.notify();
-        })
-        .detach();
         let mut this = Self {
             session,
             paths,
@@ -47,7 +39,17 @@ impl Connection {
             resetting: false,
             task: None,
         };
-        this.launch(cx);
+        if this.session.read(cx).client.is_none() {
+            client::unary(cx, registry::load(), |this, result, cx| {
+                match result {
+                    Ok(doc) => this.profiles = doc.profiles,
+                    Err(error) => tracing::warn!(?error, "Read saved backends"),
+                }
+                cx.notify();
+            })
+            .detach();
+            this.launch(cx);
+        }
         this
     }
 

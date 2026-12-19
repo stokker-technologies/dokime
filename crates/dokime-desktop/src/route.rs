@@ -39,22 +39,30 @@ pub enum Route {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
+    Appearance,
+    Reports,
+    Updates,
     Backends,
     Remote,
+    Storage,
     Sync,
-    Appearance,
+    Telemetry,
     Plugins,
     Secrets,
     Diagnostics,
     About,
 }
 
-pub const SECTIONS: [(Section, &str); 8] = [
+pub const SECTIONS: [(Section, &str); 12] = [
+    (Section::Appearance, "Appearance"),
+    (Section::Reports, "Reports"),
+    (Section::Updates, "Updates"),
     (Section::Backends, "Backends"),
     (Section::Remote, "Remote Access"),
+    (Section::Storage, "Storage"),
     (Section::Sync, "Sync"),
-    (Section::Appearance, "Appearance"),
-    (Section::Plugins, "Plugins"),
+    (Section::Telemetry, "Telemetry"),
+    (Section::Plugins, "Installed Plugins"),
     (Section::Secrets, "Secret Storage"),
     (Section::Diagnostics, "Diagnostics"),
     (Section::About, "About"),
@@ -89,7 +97,20 @@ impl History {
 
 gpui_kit::actions!(
     dokime,
-    [Back, Forward, ToggleSidebar, ToggleConsole, ToggleFocus, OpenCycles, OpenLibrary, OpenHistory, OpenNotifications, OpenSettings, Quit]
+    [
+        Back,
+        Forward,
+        ToggleSidebar,
+        ToggleConsole,
+        ToggleFocus,
+        OpenCycles,
+        OpenLibrary,
+        OpenHistory,
+        OpenNotifications,
+        OpenSettings,
+        CheckUpdates,
+        Quit
+    ]
 );
 
 pub fn install(cx: &mut App) {
@@ -122,6 +143,7 @@ pub fn install(cx: &mut App) {
             MenuItem::action("History", OpenHistory),
             MenuItem::action("Notifications", OpenNotifications),
         ]),
+        Menu::new("Help").items([MenuItem::action("Check for Updates…", CheckUpdates)]),
     ];
     if cfg!(target_os = "macos") {
         cx.set_menus(menus);

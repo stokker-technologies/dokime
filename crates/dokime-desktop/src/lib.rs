@@ -34,3 +34,6 @@ pub use app::run;
 pub mod parameters;
 
 pub mod updates;
+
+#[cfg(test)]
+pub(crate) mod testing;

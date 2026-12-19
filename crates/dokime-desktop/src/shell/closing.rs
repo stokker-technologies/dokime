@@ -53,23 +53,35 @@ impl Shell {
                 });
             });
         }));
-        client::unary(cx, async move { desktop.shutdown().await }, move |this, result, cx| {
-            this.deadline = None;
-            this.stopping = false;
-            let _ = handle.update(cx, |_, window, cx| match result {
-                Ok(_) => window.remove_window(),
-                Err(error) => {
-                    tracing::error!(?error, "Stop backend");
-                    Confirm {
-                        title: "Stop Failed".into(),
-                        description: "Evidence may be incomplete. Cancel to keep Dokime open and retry.".into(),
-                        action: "Exit Without Finishing".into(),
-                        destructive: true,
-                    }
-                    .open(window, cx, |window, _| window.remove_window());
+        let paths = self.paths.clone();
+        let restart = self.updates.read(cx).restart;
+        client::unary(
+            cx,
+            async move {
+                let result = desktop.shutdown().await;
+                if result.is_ok() {
+                    let _ = tokio::task::spawn_blocking(move || crate::updates::finish(&paths, restart)).await;
                 }
-            });
-        })
+                result
+            },
+            move |this, result, cx| {
+                this.deadline = None;
+                this.stopping = false;
+                let _ = handle.update(cx, |_, window, cx| match result {
+                    Ok(_) => window.remove_window(),
+                    Err(error) => {
+                        tracing::error!(?error, "Stop backend");
+                        Confirm {
+                            title: "Stop Failed".into(),
+                            description: "Evidence may be incomplete. Cancel to keep Dokime open and retry.".into(),
+                            action: "Exit Without Finishing".into(),
+                            destructive: true,
+                        }
+                        .open(window, cx, |window, _| window.remove_window());
+                    }
+                });
+            },
+        )
         .detach();
         cx.notify();
     }

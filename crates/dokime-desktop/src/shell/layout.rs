@@ -10,7 +10,8 @@ use crate::paths::ApplicationPaths;
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Layout {
     pub sidebar: f32,
     pub collapsed: bool,
@@ -18,16 +19,17 @@ pub struct Layout {
     maximized: bool,
 }
 
-impl Layout {
-    pub fn load(paths: &ApplicationPaths) -> Self {
-        std::fs::read(paths.root.join("window.json")).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or(Self {
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
             sidebar: 256.,
             collapsed: false,
             rect: None,
             maximized: false,
-        })
+        }
     }
-
+}
+impl Layout {
     pub fn bounds(&self, cx: &App) -> WindowBounds {
         let bounds = self
             .rect
@@ -41,9 +43,7 @@ impl Layout {
         let bounds = window.window_bounds().get_bounds();
         self.rect = Some([bounds.origin.x.into(), bounds.origin.y.into(), bounds.size.width.into(), bounds.size.height.into()]);
         self.maximized = window.is_maximized();
-        if let Ok(json) = serde_json::to_vec(self)
-            && let Err(error) = std::fs::write(paths.root.join("window.json"), json)
-        {
+        if let Err(error) = crate::settings_page::file::save(&paths.root, |s| s.window = self.clone()) {
             tracing::warn!(%error,"Save window position");
         }
     }

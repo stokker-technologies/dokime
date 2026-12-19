@@ -9,7 +9,6 @@
 use crate::{
     artifacts, cycle, cycles, document, history, library, notifications,
     route::{Route, SECTIONS},
-    settings_page,
     state::Session,
 };
 use gpui_kit::*;
@@ -44,7 +43,7 @@ pub(super) fn open(route: Route, session: Entity<Session>, window: &mut Window, 
         Route::History | Route::Detail { .. } | Route::Comparison { .. } => {
             cx.new(|cx| history::History::new(session, route, window, cx)).into()
         }
-        Route::Settings(_) | Route::Plugin { .. } => cx.new(|cx| settings_page::Settings::new(session, route, window, cx)).into(),
+        Route::Settings(_) | Route::Plugin { .. } => unreachable!("Settings open in a dialog"),
         Route::Notifications => cx.new(|cx| notifications::Notifications::new(session, cx)).into(),
         Route::Artifacts { .. } => cx.new(|cx| artifacts::Artifacts::new(session, route, window, cx)).into(),
         Route::Document(source) => cx.new(|cx| document::Document::new(session, source, window, cx)).into(),

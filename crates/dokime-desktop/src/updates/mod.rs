@@ -12,6 +12,9 @@
 // place when the app restarts or quits. Every call blocks, so the app runs them off the UI thread.
 
 pub mod helper;
+mod policy;
+mod sources;
+pub(crate) use policy::Preferences;
 pub mod error;
 pub mod feed;
 pub mod install;
@@ -166,3 +169,8 @@ pub fn file_name(url: &str) -> Result<String> {
 fn local_path(address: &str) -> Option<PathBuf> {
     url::Url::parse(address).ok()?.to_file_path().ok()
 }
+mod controller;
+pub(crate) use controller::{Restart, Updates, finish};
+
+#[cfg(test)]
+pub(crate) use policy::PolicySource;

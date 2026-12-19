@@ -15,7 +15,7 @@ use crate::{
     notifications::Inbox,
     paths::{ApplicationPaths, DEFAULT_APPLICATION_ID},
     route,
-    shell::{Layout, Shell},
+    shell::Shell,
     state::Session,
     theme,
 };
@@ -37,6 +37,9 @@ pub fn run() {
             std::fs::TryLockError::Error(error) => panic!("Lock desktop: {error}"),
         }
     }
+    if crate::updates::finish(&paths, true) {
+        return;
+    }
     let log = paths.logs().join("desktop.log");
     let file = File::options().create(true).append(true).open(&log).expect("open desktop log");
     let (status, handle) = reload::Layer::new(None::<StatusLayer>);
@@ -50,7 +53,7 @@ pub fn run() {
         root: storage.path().to_owned(),
         log: Some(log),
     });
-    let layout = Layout::load(&paths);
+    let layout = crate::settings_page::file::load(&paths.root).unwrap_or_default().window;
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         theme::install(cx);
@@ -59,7 +62,7 @@ pub fn run() {
         let connection = ConnectionSession::default();
         let desktop = DesktopSession::with_local_configuration(connection.clone(), backend);
         let inbox = cx.new(|_| Inbox::load(paths.root.join("notifications.json")));
-        let session = cx.new(|cx| Session::new(desktop, connection, inbox, cx));
+        let session = cx.new(|cx| Session::new(desktop, connection.clone(), inbox, cx));
         let options = WindowOptions {
             window_bounds: Some(layout.bounds(cx)),
             window_min_size: Some(size(px(840.), px(560.))),
@@ -72,7 +75,7 @@ pub fn run() {
         gpui_kit::open_window(options, cx, move |window, cx| {
             #[cfg(windows)]
             window.on_next_frame(|_, _| set_icon());
-            cx.new(|cx| Shell::new(session, paths, layout, window, cx))
+            cx.new(|cx| Shell::new(session, connection, paths, layout, window, cx))
         })
         .detach();
         cx.on_window_closed(|cx, _| cx.quit()).detach();

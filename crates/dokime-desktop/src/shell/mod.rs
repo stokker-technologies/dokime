@@ -39,6 +39,8 @@ use gpui_kit::assets::IconName;
 use gpui_kit::*;
 
 pub struct Shell {
+    settings: Entity<crate::settings_page::Settings>,
+    updates: Entity<crate::updates::Updates>,
     paths: ApplicationPaths,
     session: Entity<Session>,
     cycles: Entity<Projection<Vec<CycleSummary>>>,
@@ -56,7 +58,8 @@ pub struct Shell {
 
 impl Shell {
     pub(crate) fn new(
-        session: Entity<Session>, paths: ApplicationPaths, layout: Layout, window: &mut Window, cx: &mut Context<Self>,
+        session: Entity<Session>, transport: crate::connection::ConnectionSession, paths: ApplicationPaths, layout: Layout,
+        window: &mut Window, cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -76,6 +79,14 @@ impl Shell {
                     window,
                     cx,
                 );
+            }
+            if this.updates.read(cx).waiting
+                && this.running(cx) == 0
+                && !cycles.read(cx).loading()
+                && cycles.read(cx).error.is_none()
+                && !this.session.read(cx).stale
+            {
+                this.restart(window, cx);
             }
             this.title(window, cx);
             cx.notify();
@@ -100,10 +111,24 @@ impl Shell {
             let _ = owner.update(cx, |this, cx| this.request_close(window, cx));
             false
         });
+        let updates = cx.new(|cx| {
+            crate::updates::Updates::new(paths.clone(), &crate::settings_page::file::load(&paths.root).unwrap_or_default().updates, cx)
+        });
+        cx.observe(&updates, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&updates, window, |this, _, _: &crate::updates::Restart, w, cx| this.restart(w, cx)).detach();
+        let settings =
+            cx.new(|cx| crate::settings_page::Settings::new(session.clone(), paths.clone(), transport, updates.clone(), window, cx));
+        cx.subscribe(&settings, |this, _, layout: &Layout, cx| {
+            this.layout = layout.clone();
+            cx.notify();
+        })
+        .detach();
         let connection = cx.new(|cx| Connection::new(session.clone(), paths.clone(), cx));
         let history = History::default();
         let (page, header) = page::open(history.current.clone(), session.clone(), window, cx);
         Self {
+            settings,
+            updates,
             paths,
             session,
             cycles,
@@ -126,6 +151,10 @@ impl Shell {
     }
 
     fn visit(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(route, Route::Settings(_) | Route::Plugin { .. }) {
+            self.settings.update(cx, |s, cx| s.open(Some(route), window, cx));
+            return;
+        }
         if self.history.current == route {
             return;
         }
@@ -133,6 +162,21 @@ impl Shell {
         self.open(window, cx);
     }
 
+    fn restart(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let local = matches!(self.session.read(cx).status.ownership, crate::native_session::BackendOwnership::OwnedLocal);
+        let cycles = self.cycles.read(cx);
+        let waiting = local && (self.running(cx) > 0 || cycles.loading() || cycles.error.is_some() || self.session.read(cx).stale);
+        self.updates.update(cx, |u, cx| {
+            u.waiting = waiting;
+            u.restart = !waiting;
+            cx.notify();
+        });
+        if waiting {
+            self.updates.update(cx, |u, cx| u.show(false, w, cx));
+        } else {
+            self.request_close(w, cx);
+        }
+    }
     fn travel(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.history.can_travel(forward) {
             self.history.travel(forward);
@@ -172,6 +216,7 @@ impl Shell {
 
     fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
         self.layout.collapsed = !self.layout.collapsed;
+        self.settings.update(cx, |settings, cx| settings.sidebar(self.layout.sidebar, self.layout.collapsed, cx));
         cx.notify();
     }
 
@@ -263,24 +308,11 @@ impl Render for Shell {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.settings.update(cx, |s, cx| s.open(None, w, cx))))
+            .on_action(cx.listener(|this, _: &CheckUpdates, w, cx| this.updates.update(cx, |u, cx| u.show(true, w, cx))))
             .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_close(window, cx)));
         if self.stopping {
             return root.child(v_flex().size_full().items_center().justify_center().child("Stopping Backend and Saving Evidence…"));
-        }
-        if self.session.read(cx).client.is_none() && matches!(self.history.current, Route::Settings(_) | Route::Plugin { .. }) {
-            return root.child(
-                v_flex()
-                    .size_full()
-                    .p_6()
-                    .gap_4()
-                    .child(
-                        Button::new("connection")
-                            .label("Back to Connection")
-                            .on_click(cx.listener(|this, _, window, cx| this.visit(Route::Cycles, window, cx))),
-                    )
-                    .child(heading(self.header.title.clone(), self.header.subtitle.clone(), vec![], cx))
-                    .child(self.page.clone()),
-            );
         }
         if self.session.read(cx).client.is_none() {
             return root.child(self.connection.clone());
@@ -307,6 +339,17 @@ impl Render for Shell {
                     .on_click(cx.listener(move |this, _, window, cx| this.travel(forward, window, cx))),
             );
         }
+        if let Some(label) = self.updates.read(cx).badge {
+            bar = bar.child(div().flex_1()).child(Button::new("update-badge").small().label(label).on_click(cx.listener(
+                |this, _, w, cx| {
+                    if this.updates.read(cx).ready {
+                        this.restart(w, cx);
+                    } else {
+                        this.updates.update(cx, |u, cx| u.show(false, w, cx));
+                    }
+                },
+            )));
+        }
         let header = heading(
             self.header.title.clone(),
             self.header.subtitle.clone(),
@@ -325,7 +368,13 @@ impl Render for Shell {
                 .child(resizable_panel().child(page))
                 .on_resize(move |state, _, cx| {
                     if let Some(size) = state.read(cx).sizes().first().copied() {
-                        let _ = owner.update(cx, |this, _| this.layout.sidebar = f32::from(size).clamp(200., 360.));
+                        let _ = owner.update(cx, |this, cx| {
+                            let width = f32::from(size).clamp(200., 360.);
+                            if width != this.layout.sidebar {
+                                this.layout.sidebar = width;
+                                this.settings.update(cx, |settings, cx| settings.sidebar(width, this.layout.collapsed, cx));
+                            }
+                        });
                     }
                 })
                 .into_any_element()
@@ -339,10 +388,12 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &OpenLibrary, w, cx| this.visit(Route::Library, w, cx)))
             .on_action(cx.listener(|this, _: &OpenHistory, w, cx| this.visit(Route::History, w, cx)))
             .on_action(cx.listener(|this, _: &OpenNotifications, w, cx| this.visit(Route::Notifications, w, cx)))
-            .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.visit(Route::Settings(Section::Backends), w, cx)))
             .child(bar)
             .child(div().flex_1().min_h_0().child(body))
             .children(self.console.clone())
             .child(self.status(cx))
     }
 }
+
+#[cfg(test)]
+mod tests;

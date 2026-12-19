@@ -9,7 +9,7 @@
 use super::Shell;
 use crate::{
     connection::host,
-    route::{Route, SECTIONS, Section},
+    route::{Route, Section},
 };
 use component::sidebar::{Sidebar, SidebarCollapsible, SidebarMenu, SidebarMenuItem};
 use dokime_client_internal::{CycleSummary, CyclesListOptions, PageRequest};
@@ -63,11 +63,14 @@ impl Shell {
                 _ => current == &route,
             };
             let title = if route == Route::Notifications && unread > 0 { format!("{name} ({unread})") } else { name.to_owned() };
-            let parent = SidebarMenuItem::new(title)
-                .id(name)
-                .icon(icon)
-                .active(active && (name != "Settings" || self.layout.collapsed))
-                .on_click(cx.listener(move |this, _, window, cx| this.visit(route.clone(), window, cx)));
+            let parent =
+                SidebarMenuItem::new(title).id(name).icon(icon).active(active).on_click(cx.listener(move |this, _, window, cx| {
+                    if name == "Settings" {
+                        this.settings.update(cx, |s, cx| s.open(None, window, cx))
+                    } else {
+                        this.visit(route.clone(), window, cx)
+                    }
+                }));
             if self.layout.collapsed {
                 items.push(parent);
                 continue;
@@ -94,16 +97,6 @@ impl Shell {
                             )
                         }),
                     ));
-                }
-            }
-            if name == "Settings" && active {
-                for (section, label) in SECTIONS {
-                    children.push(
-                        SidebarMenuItem::new(label)
-                            .id(label)
-                            .active(current == &Route::Settings(section))
-                            .on_click(cx.listener(move |this, _, window, cx| this.visit(Route::Settings(section), window, cx))),
-                    );
                 }
             }
             items.push(parent.default_open(true).click_to_open(true).children(children));
