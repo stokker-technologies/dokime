@@ -21,10 +21,6 @@ pub enum Route {
         execution: Option<String>,
         focus: bool,
     },
-    History,
-    Detail {
-        execution: String,
-    },
     Comparison {
         executions: Vec<String>,
     },
