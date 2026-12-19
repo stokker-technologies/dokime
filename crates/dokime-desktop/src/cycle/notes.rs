@@ -195,7 +195,6 @@ impl Notes {
         let empty = editor.input.read(cx).value().trim().is_empty();
         let row = h_flex()
             .gap_2()
-            .items_start()
             .child(
                 div()
                     .flex_1()

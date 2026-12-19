@@ -793,17 +793,22 @@ impl Shell {
                 if full && item.cycle.is_some() {
                     let id = execution.and_then(|n| n.id()).map(str::to_owned);
                     let check = h_flex().justify_center().w(row_height(cx)).h_full().flex_none().when_some(id, |d, id| {
-                        d.child(Checkbox::new("check").size(row_height(cx)).justify_center().checked(t.checked.contains(&id)).on_click(
-                            cx.listener(move |this, on: &bool, _, cx| {
-                                cx.stop_propagation();
-                                if *on {
-                                    this.tree.checked.push(id.clone())
-                                } else {
-                                    this.tree.checked.retain(|key| key != &id)
-                                }
-                                cx.notify()
-                            }),
-                        ))
+                        d.child(
+                            Checkbox::new("check")
+                                .size(row_height(cx))
+                                .items_center()
+                                .justify_center()
+                                .checked(t.checked.contains(&id))
+                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                    cx.stop_propagation();
+                                    if *on {
+                                        this.tree.checked.push(id.clone())
+                                    } else {
+                                        this.tree.checked.retain(|key| key != &id)
+                                    }
+                                    cx.notify()
+                                })),
+                        )
                     });
                     let operator = detail.and_then(|e| e.summary.as_ref()).map_or("", |s| s.operator.as_str());
                     let time = detail
