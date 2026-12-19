@@ -769,6 +769,50 @@ mod tests {
     use gpui_kit::{Modifiers, PlatformInput, TestAppContext, test::TestWindowExt};
 
     #[gpui_kit::test]
+    fn trajectory_controls_share_one_row(cx: &mut TestAppContext) {
+        let (window, view) = open(cx, |_, _| {
+            PlotView::new(
+                Plot::Xy(dokime_plots::Xy {
+                    times: vec![0., 600.].into(),
+                    y: vec![Trace {
+                        x: vec![1., 2.].into(),
+                        y: vec![3., 4.].into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                Viewport::new(Mode::Fit),
+                Theme::light(),
+            )
+        });
+        cx.simulate_window_resize(window.into(), size(px(380.), px(300.)));
+        act(window, cx, |w, cx| {
+            let play = w.find("play");
+            for id in ["replay", "latest", "speed"] {
+                assert_eq!(w.find(id).bounds().top(), play.bounds().top());
+            }
+            assert_eq!(play.label(), Some("Play"));
+            w.click("play", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Pause"));
+            w.click("play", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Play"));
+            w.click("replay", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Pause"));
+            w.click("latest", cx);
+        });
+        act(window, cx, |w, cx| {
+            assert_eq!(w.find("play").label(), Some("Play"));
+            assert!(view.read(cx).playback.held.is_none());
+        });
+    }
+
+    #[gpui_kit::test]
     fn plot_gestures_in_a_narrow_window(cx: &mut TestAppContext) {
         let home = Mode::Follow { span: 10. };
         let (window, plot) = open(cx, |_, _| {

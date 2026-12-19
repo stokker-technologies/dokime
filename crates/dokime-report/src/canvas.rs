@@ -406,21 +406,25 @@ pub fn plot(model: Plot, theme: Theme, cursor: Cursor) -> AnyView {
           on:dblclick=move|_|chart.update(|c|c.view.reset())
         ></canvas>
         <div class="controls">
-        {(last>0).then(||view!{
-            <button on:click=move|_|{
+        {(last>0).then(||{
+            let action=move||if clock.get().is_some(){"Pause"}else{"Play"};
+            view!{
+            <button title=action aria-label=action on:click=move|_|{
                 if clock.get_untracked().is_some(){clock.set(None)}else{
                     if index.get_untracked()==last{index.set(0)}
                     clock.set(Some((index.get_untracked(),js_sys::Date::now())));
                 }
-            }>{move||if clock.get().is_some(){"Ⅱ Pause"}else{"▶ Play"}}</button>
-            <input type="range" min=0 max=last prop:value=move||index.get().to_string() on:input=move|e|{
+            }><svg viewBox="0 0 24 24"><path d=move||if clock.get().is_some(){"M7 5v14M17 5v14"}else{"M6 4l13 8-13 8Z"}/></svg></button>
+            <button title="Replay" aria-label="Replay" on:click=move|_|{index.set(0);clock.set(Some((0,js_sys::Date::now())));}><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/></svg></button>
+            <button title="Latest" aria-label="Latest" on:click=move|_|{clock.set(None);index.set(last);}><svg viewBox="0 0 24 24"><path d="M5 5l10 7-10 7ZM19 5v14"/></svg></button>
+            <input aria-label="Playback Position" type="range" min=0 max=last prop:value=move||index.get().to_string() on:input=move|e|{
                 clock.set(None);index.set(event_target_value(&e).parse().unwrap_or(0));
             }/>
             <select aria-label="Playback Speed" on:change=move|e|{
                 speed.set(event_target_value(&e).parse().unwrap_or(1.));
                 if clock.get_untracked().is_some(){clock.set(Some((index.get_untracked(),js_sys::Date::now())))}
             }>{[1,2,5,10,60,600].map(|s|view!{<option value=s>{s}"×"</option>})}</select>
-        })}
+        }})}
         <button on:click=move|_|chart.update(|c|c.view.reset())>"↺ Reset View"</button>
         </div>
     }.into_any()
