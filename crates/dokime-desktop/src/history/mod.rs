@@ -130,7 +130,7 @@ impl Render for History {
                 if let Some(schemas) = &detail.schemas {
                     for stream in &schemas.streams {
                         let title = stream.metadata.as_ref().map_or_else(|| "Telemetry".into(), |m| m.label.clone());
-                        sources.push((title, evidence::Kind::Samples(stream.clone())));
+                        sources.push((title, evidence::Kind::Samples(Box::new(stream.clone()))));
                     }
                 }
                 for (index, (name, kind)) in sources.into_iter().enumerate() {
@@ -138,7 +138,9 @@ impl Render for History {
                     let position = position.clone();
                     actions = actions.child(Button::new(("evidence", index)).small().label(name).on_click(cx.listener(
                         move |this, _, window, cx| {
-                            this.evidence = Some(evidence::open(&this.session, id.clone(), position.clone(), kind.clone(), window, cx));
+                            let table = evidence::open(&this.session, id.clone(), position.clone(), kind.clone(), window, cx);
+                            cx.observe(&table, |_, _, cx| cx.notify()).detach();
+                            this.evidence = Some(table);
                             cx.notify()
                         },
                     )));

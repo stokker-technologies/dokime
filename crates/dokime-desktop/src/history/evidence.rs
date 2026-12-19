@@ -19,7 +19,7 @@ use tonic::Status;
 pub(super) enum Kind {
     Records,
     Files,
-    Samples(api::TelemetrySchema),
+    Samples(Box<api::TelemetrySchema>),
 }
 pub(super) struct Evidence {
     session: Entity<Session>,
