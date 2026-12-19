@@ -1,0 +1,337 @@
+// ***
+//
+// Dokime
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// ***
+
+use crate::canvas;
+use dokime_presentation::{
+    artifacts,
+    cycle::Section,
+    document::Node,
+    format, records,
+    report::{self, Report, Subject},
+};
+use dokime_protocol::host::{document_binding_result::Kind as Binding, document_card_body::Kind as Body};
+use leptos::{html, prelude::*};
+use send_wrapper::SendWrapper;
+use wasm_bindgen::{JsCast, prelude::Closure};
+use web_sys::{IntersectionObserver, IntersectionObserverEntry};
+
+type Saved = &'static Report<'static>;
+type Page = Subject<'static>;
+
+pub fn printing() -> RwSignal<bool> {
+    expect_context()
+}
+
+pub fn app(r: Saved) -> impl IntoView {
+    let printing = RwSignal::new(false);
+    provide_context(printing);
+    let before = window_event_listener(leptos::ev::beforeprint, move |_| printing.set(true));
+    let after = window_event_listener(leptos::ev::afterprint, move |_| printing.set(false));
+    on_cleanup(move || {
+        before.remove();
+        after.remove()
+    });
+    let selected = RwSignal::new(r.selected);
+    let dark = window().match_media("(prefers-color-scheme: dark)").unwrap().unwrap().matches();
+    document().document_element().unwrap().set_class_name(if dark { "dark" } else { "light" });
+    document().set_title(&format!("{} Report", r.brand));
+    let collapsed = RwSignal::new(false);
+    let select = move |i| {
+        selected.set(i);
+        window().scroll_to_with_x_and_y(0., 0.);
+    };
+    let navigation = (r.selected == 0).then(|| {
+        let row = move |i: usize| {
+            let s = r.subjects[i];
+            view! {
+                <button class:active=move||selected.get()==i on:click=move|_|select(i)>
+                    {s.heading(i)}<small>{s.status}</small>
+                </button>
+            }
+            .into_any()
+        };
+        view! {
+            <nav hidden=move||collapsed.get()>
+                {row(0)}
+                {paged(r.subjects.len()-1,0,move|i|row(i+1))}
+            </nav>
+        }
+    });
+    view! {
+        <style>{r.appearance.and_then(|a|a.stylesheet.as_deref()).unwrap_or_default()}</style>
+        <header>
+            {(r.selected==0).then(||view!{
+                <button aria-label="Toggle Sidebar" on:click=move|_|collapsed.update(|v|*v = !*v)>"☰"</button>
+                {move||(selected.get()!=0).then(||view!{<button on:click=move|_|select(0)>"← Back"</button>})}
+            })}
+            {r.logo(dark).map(|src|view!{<img src=src alt=""/>})}<strong>{r.brand}" Report"</strong><span>{report::date(r.metadata.generated_at)}</span></header>
+        <div class="shell">{navigation}<main>
+        {r.metadata.warnings.iter().map(|w|view!{<aside>{w.as_str()}</aside>}).collect_view()}
+        {move||page(r,selected.get(),dark)}
+        </main></div>
+    }
+}
+
+pub fn observe(element: &web_sys::Element, visible: RwSignal<bool>) {
+    let callback = Closure::<dyn Fn(js_sys::Array)>::new(move |entries: js_sys::Array| {
+        for entry in entries.iter() {
+            visible.try_set(entry.unchecked_into::<IntersectionObserverEntry>().is_intersecting());
+        }
+    });
+    let observer = IntersectionObserver::new(callback.as_ref().unchecked_ref()).unwrap();
+    observer.observe(element);
+    let handle = SendWrapper::new((observer, callback));
+    on_cleanup(move || handle.0.disconnect());
+}
+
+fn lazy(build: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
+    let node = NodeRef::<html::Div>::new();
+    let visible = RwSignal::new(false);
+    node.on_load(move |el| observe(&el, visible));
+    let printing = printing();
+    let loaded = Memo::new(move |old: Option<&bool>| old == Some(&true) || visible.get() || printing.get());
+    let build = StoredValue::new(Some(build));
+    view! {<div class="lazy" node_ref=node>{move||loaded.get().then(||build.try_update_value(Option::take).flatten().unwrap()())}</div>}
+        .into_any()
+}
+
+fn section(title: &'static str, body: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
+    view! {<section data-execution-section=title><h2>{title}</h2>{lazy(body)}</section>}.into_any()
+}
+
+fn page(r: Saved, index: usize, dark: bool) -> AnyView {
+    let s = r.subjects[index];
+    let mut content = vec![];
+    if s.case.is_some() {
+        content.push(section("Parameters", move || pairs(r.parameters(s))));
+    }
+    let executions = s.executions(r);
+    if s.case.is_none() || s.execution.is_some() {
+        let sections = s.sections(r);
+        if sections.contains(&Section::StepsAndCriteria) {
+            content.push(section("Steps & Criteria", move || table(&["Name", "Result", "Duration", "Details"], s.steps(r))));
+        }
+        if executions.iter().any(|e| e.prompts.iter().any(|p| !p.prompts.is_empty())) {
+            content.push(section("Prompts", move || {
+                table(
+                    &["Asked", "Prompt", "Message", "Answer", "Responder"],
+                    executions.iter().flat_map(|e| &e.prompts).flat_map(|p| &p.prompts).filter_map(report::prompt).collect(),
+                )
+            }));
+        }
+        if sections.contains(&Section::Notes) {
+            content.push(section("Operator Notes", move || table(&["Time", "Author", "Note"], s.note_rows(r))));
+        }
+        if sections.contains(&Section::Files) || sections.contains(&Section::Media) {
+            content.push(section("Artifacts", move || files(r, s)));
+        }
+        if sections.contains(&Section::Report) {
+            content.push(section("Report", move || match s.document() {
+                Ok(Some(doc)) => view! {
+                    {doc.warnings.iter().map(|w|view!{<aside>{w.message.as_str()}</aside>}).collect_view()}
+                    {nodes(s,doc.nodes,&[],dark)}
+                }
+                .into_any(),
+                Err(e) => view! {<aside>{e}</aside>}.into_any(),
+                _ => empty(),
+            }));
+        }
+        if sections.contains(&Section::Records) {
+            content.push(section("Records", move || log(r, s)))
+        }
+        if sections.contains(&Section::Traceability) {
+            content.push(section("Traceability", move || {
+                report::trace(executions).into_iter().map(|(name, values)| view! {<h3>{name}</h3>{pairs(values)}}).collect_view().into_any()
+            }));
+        }
+    }
+    view! {<div class="heading"><h1>{s.heading(index)}</h1><b data-status=s.status>{s.status}</b></div><p>{s.progress(r)}</p>{content}}
+        .into_any()
+}
+
+fn empty() -> AnyView {
+    view! {<p>"No data recorded."</p>}.into_any()
+}
+
+fn pairs(values: Vec<(String, String)>) -> AnyView {
+    table(&["Name", "Value"], values.into_iter().map(|(k, v)| vec![k, v]).collect())
+}
+
+fn paged(count: usize, columns: usize, render: impl Fn(usize) -> AnyView + Send + Sync + 'static) -> AnyView {
+    if count == 0 {
+        return empty();
+    }
+    const LIMIT: usize = 40;
+    let page = RwSignal::new(0usize);
+    let pages = count.div_ceil(LIMIT);
+    let printing = printing();
+    view! {
+        {move||{
+            let start=page.get()*LIMIT;
+            let range=if printing.get(){0..count}else{start..count.min(start+LIMIT)};
+            range.map(&render).collect_view()
+        }}
+        {(pages>1).then(||{let controls=view!{<div class="pager">
+            <button disabled=move||page.get()==0 on:click=move|_|page.update(|p|*p-=1)>"‹ Previous"</button>
+            {move||page.get()+1}" / "{pages}
+            <button disabled=move||page.get()+1==pages on:click=move|_|page.update(|p|*p+=1)>"Next ›"</button>
+        </div>};
+        if columns==0{controls.into_any()}else{view!{<tr><td colspan=columns>{controls}</td></tr>}.into_any()}
+        })}
+    }
+    .into_any()
+}
+
+fn table(head: &[&str], rows: Vec<Vec<String>>) -> AnyView {
+    if rows.is_empty() {
+        return empty();
+    }
+    let headings = head.iter().map(|h| view! {<th>{h.to_string()}</th>}).collect_view();
+    let body = paged(rows.len(), head.len(), move |i| {
+        view! {<tr>{rows[i].iter().map(|v|view!{<td title=v.clone()>{format::compact_decimal(v)}</td>}).collect_view()}</tr>}.into_any()
+    });
+    view! {<div class="card"><table><thead><tr>{headings}</tr></thead><tbody>{body}</tbody></table></div>}.into_any()
+}
+
+fn log(r: Saved, s: Page) -> AnyView {
+    let query = RwSignal::new(String::new());
+    let all = r.records(s);
+    view!{<input type="search" placeholder="Search Records" on:input=move|ev|query.set(event_target_value(&ev).to_lowercase())/>
+    <div class="card">{move||{
+        let filter=query.get();
+        let rows:Vec<_>=all.iter().copied().filter(|v|filter.is_empty()||report::matches_record(v,&filter)||r.record_label(v).to_lowercase().contains(&filter)).collect();
+        if rows.is_empty(){return view!{<p>"No records match the current filters."</p>}.into_any()}
+        paged(rows.len(),0,move|i|{
+            let row=rows[i];
+            let opened=RwSignal::new(false);
+            view!{<details><summary on:click=move|_|opened.set(true)><small>{report::date(row.timestamp)}" · "{records::level(row)}</small>{r.record_label(row)}</summary>
+                {move||opened.get().then(||pairs(r.record_details(row)))}</details>}.into_any()
+        })
+    }}</div>}.into_any()
+}
+
+type Files = StoredValue<std::collections::HashMap<&'static str, report::Artifact<'static>>>;
+
+fn files(r: Saved, s: Page) -> AnyView {
+    let items = r.artifacts(s);
+    let count = items.len();
+    let (tree, media) = artifacts::tree(items.iter().map(|a| a.metadata));
+    let media_count = media.len();
+    let files = StoredValue::new(items.into_iter().map(|a| (a.metadata.artifact_id.as_str(), a)).collect());
+    let gallery = RwSignal::new(false);
+    view! {
+        <div class="tabs">
+            <button class:active=move||!gallery.get() on:click=move|_|gallery.set(false)>"Files "{count}</button>
+            <button class:active=move||gallery.get() on:click=move|_|gallery.set(true)>"Media "{media_count}</button>
+        </div>
+        <div hidden=move||gallery.get()>{folder(r,files,tree)}</div>
+        <div class="gallery" hidden=move||!gallery.get()>
+            {paged(media_count,0,move|i|file(r,files,&media[i].artifact_id,None))}
+        </div>
+    }
+    .into_any()
+}
+
+fn folder(r: Saved, files: Files, tree: artifacts::Folder<'static>) -> AnyView {
+    let children = tree
+        .folders
+        .into_iter()
+        .map(|(name, child)| {
+            view! {
+                <details><summary>{name}</summary>{lazy(move||folder(r,files,child))}</details>
+            }
+        })
+        .collect_view();
+    let rows = (!tree.files.is_empty()).then(|| {
+        paged(tree.files.len(), 0, move |i| {
+            let (name, metadata) = &tree.files[i];
+            file(r, files, &metadata.artifact_id, Some(name.clone()))
+        })
+    });
+    view! {{children}{rows}}.into_any()
+}
+
+fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> AnyView {
+    lazy(move || {
+        files.with_value(|items| {
+            let a = &items[id];
+            let kind = if filename.is_some() { None } else { a.kind };
+            let name = filename.unwrap_or_else(|| a.name.clone());
+            let size = artifacts::size(a.metadata.size_bytes);
+            let Some(index) = a.index else { return view! {<p>{name}" · "{size}" · Unavailable"</p>}.into_any() };
+            let chunks = js_sys::Array::new();
+            for read in &r.capture.files[index].reads {
+                chunks.push(&js_sys::Uint8Array::from(read.data.as_slice()));
+            }
+            let options = web_sys::BlobPropertyBag::new();
+            options.set_type(&a.mime);
+            let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&chunks, &options).unwrap();
+            let url = web_sys::Url::create_object_url_with_blob(&blob).unwrap();
+            let cleanup = url.clone();
+            on_cleanup(move || {
+                let _ = web_sys::Url::revoke_object_url(&cleanup);
+            });
+            let preview = match kind {
+                Some("image") => view! {<img src=url.clone() alt=name.clone()/>}.into_any(),
+                Some("video") => view! {<video controls src=url.clone()/>}.into_any(),
+                Some("audio") => view! {<audio controls src=url.clone()/>}.into_any(),
+                _ => ().into_any(),
+            };
+            view! {<div class="file">{preview}<a href=url download=name.clone()>{name.clone()}</a>" · "{size}</div>}.into_any()
+        })
+    })
+}
+
+fn nodes(s: Page, items: Vec<Node<'static>>, widths: &[u32], dark: bool) -> AnyView {
+    let tracks = if widths.is_empty() { 12 } else { widths.len() as u32 };
+    let grid = report::grid(widths);
+    let children=items.into_iter().filter_map(|node|{
+        let style=report::span(&node,tracks);
+        let body=match node {
+            Node::Section{metadata,collapsed,loading,unavailable,children}=>{
+                let message=unavailable.or(loading.then_some("Section Unavailable"));
+                let inner=nodes(s,children,&[],dark);
+                view!{<details class="group" open=!collapsed><summary><h3>{metadata.label.as_str()}</h3><small>{metadata.description.as_str()}</small></summary>{message}{inner}</details>}.into_any()
+            }
+            Node::Grid{layout,children}=>nodes(s,children,&layout.widths,dark),
+            Node::Card{source,binding,rows,groups,..}=>{
+                let kind=source.body.as_ref()?.kind.as_ref()?;
+                let result=binding.result.as_ref()?.kind.as_ref()?;
+                let title=(!matches!(kind,Body::Owner(_))).then(||report::label(&binding.metadata));
+                let body=lazy(move||match (result,kind){
+                    (Binding::Failure(f),_)=>view!{<aside>{f.message.as_str()}</aside>}.into_any(),
+                    (Binding::Pending(_),_)=>"Data Unavailable".into_any(),
+                    (_,Body::Markdown(text))=>view!{<div class="text" inner_html=report::markdown(text)></div>}.into_any(),
+                    (_,Body::Table(_))=>{
+                        let (head,values)=report::table(&rows);
+                        table(&head.iter().map(String::as_str).collect::<Vec<_>>(),values)
+                    }
+                    (_,Body::Summary(_))=>groups.into_iter().map(|g|view!{
+                        <h4>{report::label(&g.group.metadata)}</h4><div class="tiles">{g.tiles.into_iter().map(|t|view!{
+                            <div title=t.detail data-state=i32::from(t.state)><small>{t.label}</small><strong title=t.exact>{t.text}</strong></div>
+                        }).collect_view()}</div>
+                    }).collect_view().into_any(),
+                    (_,Body::Owner(owner))=>{
+                        let theme=if dark{dokime_plots::Theme::dark()}else{dokime_plots::Theme::light()};
+                        let def=match result{Binding::Plot(p)=>Some(p),_=>owner.plot.as_ref()};
+                        match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.execution,d,owner.plot_id.as_deref(),&theme)){
+                            Ok(chart)=>{
+                                let stats=(!chart.statistics.is_empty()).then(||view!{<details><summary>"Statistics"</summary>{table(&["Series","Count","Min","Max","Mean","Median","Std Dev","RMS"],chart.statistics)}</details>});
+                                view!{{canvas::plot(chart.plot,theme)}{stats}}.into_any()
+                            }
+                            Err(e)=>view!{<p>{e}</p>}.into_any()
+                        }
+                    }
+                });
+                view!{<article><h3>{title}</h3>{body}</article>}.into_any()
+            }
+        };
+        Some(view!{<div style=style>{body}</div>})
+    }).collect_view();
+    view! {<div class="grid" style:grid-template-columns=grid>{children}</div>}.into_any()
+}

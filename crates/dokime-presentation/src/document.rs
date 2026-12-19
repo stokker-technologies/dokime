@@ -555,6 +555,95 @@ mod tests {
         assert!(assemble(&pages).is_err());
     }
     #[test]
+    fn summary_keeps_authored_order_exact_digits_and_default_width() {
+        let meta = |name: &str| {
+            Some(Metadata {
+                identifier: name.into(),
+                label: name.into(),
+                ..Default::default()
+            })
+        };
+        let summary = DocumentSummary { group_count: 1 };
+        let counts = DocumentCompletion {
+            frame_count: 8,
+            card_count: 1,
+            binding_count: 1,
+            layout_node_count: 1,
+            ..Default::default()
+        };
+        let names = ["Voltage", "Attempts"];
+        let mut frames = vec![
+            frame(Frame::Header(DocumentHeader {
+                metadata: meta("Run"),
+                document_id: "report".into(),
+                ..Default::default()
+            })),
+            frame(Frame::Card(DocumentCard {
+                metadata: meta("Results"),
+                body: Some(DocumentCardBody { kind: Some(Body::Summary(summary)) }),
+                ..Default::default()
+            })),
+            frame(Frame::GroupDefinition(DocumentSummaryGroupDefinition {
+                card_id: "Results".into(),
+                tile_count: 2,
+                metadata: meta("Readings"),
+                ..Default::default()
+            })),
+        ];
+        for (i, name) in names.iter().enumerate() {
+            frames.push(frame(Frame::TileDefinition(DocumentSummaryTileDefinition {
+                card_id: "Results".into(),
+                ordinal: i as u64,
+                metadata: meta(name),
+                value: Some(Default::default()),
+                ..Default::default()
+            })));
+        }
+        frames.extend([
+            frame(Frame::Binding(DocumentBinding {
+                metadata: meta("Results"),
+                source_id: "Results".into(),
+                result: Some(DocumentBindingResult { kind: Some(Binding::Summary(summary)) }),
+            })),
+            frame(Frame::LayoutNode(DocumentLayoutNode {
+                node: Some(DocumentLayoutNodeNode {
+                    kind: Some(Layout::Placement(DocumentPlacement {
+                        card_id: "Results".into(),
+                        ..Default::default()
+                    })),
+                }),
+                ..Default::default()
+            })),
+            frame(Frame::StructureComplete(counts)),
+            frame(Frame::EvidenceCut(Default::default())),
+            frame(Frame::SummaryGroup(DocumentSummaryGroup {
+                card_id: "Results".into(),
+                tile_count: 2,
+                metadata: meta("Readings"),
+                ..Default::default()
+            })),
+        ]);
+        for (i, name) in names.iter().enumerate() {
+            let kind = if i == 0 { Kind::Number(12345.625) } else { Kind::UnsignedInteger(9007199254740993) };
+            frames.push(frame(Frame::SummaryTile(DocumentSummaryTile {
+                card_id: "Results".into(),
+                ordinal: i as u64,
+                metadata: meta(name),
+                value: Some(Value { kind: Some(kind) }),
+                ..Default::default()
+            })));
+        }
+        frames.push(frame(Frame::CardComplete("Results".into())));
+        frames.push(frame(Frame::Completion(DocumentCompletion { frame_count: 14, ..counts })));
+        let pages = [DocumentsGetResponse { frames, ..Default::default() }];
+        let doc = assemble(&pages).unwrap();
+        assert_eq!(doc.nodes[0].span(12), ([12; 5], 1));
+        let Node::Card { groups, .. } = &doc.nodes[0] else { panic!() };
+        let values = groups[0].tiles.iter().map(|t| (t.label.as_str(), t.text.as_str())).collect::<Vec<_>>();
+        assert_eq!(values, [("Voltage", "12345.625"), ("Attempts", "9007199254740993")]);
+    }
+
+    #[test]
     fn unavailable_is_exclusive() {
         let mut t = DocumentSummaryTile {
             metadata: Some(Metadata {

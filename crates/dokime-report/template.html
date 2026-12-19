@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob:; font-src data:">
+<title>Dokime Report</title>
+<style>@CSS@</style>
+</head>
+<body>
+<div id="status" role="status">Opening Report…</div>
+<script id="hub-report-data" type="application/octet-stream"><!-- DOKIME_REPORT_DATA --></script>
+<script>
+@JS@
+(async () => {
+  const gzip = Uint8Array.fromBase64("@WASM@");
+  const stream = new Blob([gzip]).stream().pipeThrough(new DecompressionStream("gzip"));
+  await wasm_bindgen({module_or_path: await new Response(stream).arrayBuffer()});
+})().catch(error => document.getElementById("status").textContent = "Cannot Open Report · " + error);
+</script>
+</body>
+</html>

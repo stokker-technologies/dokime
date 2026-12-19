@@ -12,6 +12,7 @@
 members = [
   "benches",
   "crates/dokime-gui/src-tauri",
+  "crates/dokime-report",
   "crates/dokime-cli",
   "crates/dokime-desktop",
   "crates/dokime-plots",
@@ -247,6 +248,14 @@ opt-level = 3
 
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
+
+[profile.saved-report]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
 
 # Micro Benches Gate on Exact Instruction Counts. With Several Codegen Units, Code Added Anywhere in a
 # Crate Reshuffles Inlining Across Units and Moves Unrelated Counts by Up to 16x; One Unit Keeps Them Put.

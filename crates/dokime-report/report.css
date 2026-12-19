@@ -1,0 +1,111 @@
+/* Dokime — SPDX-License-Identifier: Apache-2.0 */
+:root {
+  color-scheme: light;
+  --background: #f8f9fb;
+  --foreground: #17202c;
+  --card: white;
+  --muted: #eff2f6;
+  --muted-foreground: #596779;
+  --border: #dce1e8;
+  --primary: #315bb8;
+  --success: #14704b;
+  --destructive: #ba3434;
+  --warning: #966000;
+  font: 14px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.dark {
+  color-scheme: dark;
+  --background: #141619;
+  --foreground: #ebedf0;
+  --card: #1d2025;
+  --muted: #292e36;
+  --muted-foreground: #a2adbc;
+  --border: #343a44;
+  --primary: #99baff;
+  --success: #69d9a8;
+  --destructive: #ff8787;
+  --warning: #f5c76e;
+}
+* { box-sizing: border-box; min-width: 0 }
+body { background: var(--background); color: var(--foreground); margin: 0; overflow-wrap: anywhere }
+header, .heading, .tabs, .pager, .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+header { height: 54px; padding: 0 24px; border-bottom: 1px solid var(--border); background: var(--card) }
+header img { max-height: 30px; max-width: 120px }
+header span { margin-left: auto }
+.shell { display: flex }
+nav { width: 256px; flex: none; position: sticky; top: 0; padding: 12px; height: 100vh; overflow: auto; border-right: 1px solid var(--border) }
+main { flex: 1; max-width: 1440px; margin: auto; align-self: flex-start; margin-top: 0; padding: 32px clamp(16px,4vw,56px) 80px; container-type: inline-size }
+section { margin-top: 32px }
+h1,h2,h3,h4,p { margin: 0 0 8px }
+h1,h2,h3 { letter-spacing: -.025em; font-weight: 600 }
+h1 { font-size: 26px; margin: 0 }
+h2 { font-size: 21px }
+h3 { font-size: 16px }
+h4:empty,h3:empty { display: none }
+small,p,th,header span { color: var(--muted-foreground) }
+small { display: block; font-size: 12px }
+.heading b { margin-left: auto; border-radius: 16px; padding: 4px 12px; background: var(--muted); font-size: 13px }
+[data-status=Passed] { color: var(--success) }
+[data-status=Failed] { color: var(--destructive) }
+button,input,select { font: inherit; color: inherit; padding: 0 12px; height: 34px; border: 1px solid var(--border); border-radius: 7px; background: var(--card) }
+button,summary,select { cursor: pointer }
+button:hover,summary:hover,tr:hover,.active { background: var(--muted) }
+button:disabled { opacity: .5; cursor: default }
+nav { resize: horizontal; max-width: 45vw }
+nav>button { width: 100%; text-align: left; padding: 10px; height: auto; border: none; background: transparent }
+.active,a { color: var(--primary) }
+aside,#status { padding: 16px; margin: 12px 0; color: var(--warning); background: var(--muted); border-radius: 9px }
+.card,article,.file { border: 1px solid var(--border); background: var(--card); border-radius: 10px; overflow: auto; margin: 0 0 12px }
+article,.file { padding: 16px }
+article .card { border: none; margin: 0 }
+table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px }
+td,th { padding: 9px 14px; vertical-align: top; min-width: 112px; overflow-wrap: break-word }
+th { font-weight: 500; background: var(--muted) }
+td { border-top: 1px solid var(--border); white-space: pre-wrap }
+td:first-child { font-weight: 500 }
+summary { padding: 10px 14px }
+summary>* { display: inline; margin-right: 12px }
+.group>summary { padding-left: 0 }
+.details,details+details { border-top: 1px solid var(--border) }
+.pager,.controls { justify-content: end; padding: 8px }
+input[type=search] { margin-bottom: 10px; width: min(100%,360px) }
+input[type=range] { flex: 1 }
+.tabs { margin-bottom: 12px }
+.gallery:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(300px,100%),1fr)); gap: 12px }
+.gallery .pager { grid-column: 1/-1 }
+.file :is(img,video,audio) { display: block; max-width: 100%; max-height: 440px; margin: 0 auto 12px }
+canvas { width: 100%; height: clamp(270px,35vh,460px); display: block; cursor: crosshair }
+.lazy:empty { min-height: 180px }
+.text p { color: inherit }
+.text img { max-width: 100% }
+.grid,.tiles { display: grid; gap: 12px }
+.tiles { grid-template-columns: repeat(auto-fit,minmax(min(156px,100%),1fr)); margin-bottom: 12px }
+.tiles>div { padding: 12px; background: var(--muted); border-radius: 8px }
+[data-state="1"] strong { color: var(--success) }
+[data-state="2"] strong { color: var(--warning) }
+[data-state="3"] strong { color: var(--destructive) }
+.tiles strong { font-size: 19px }
+.grid>div { grid-column: span var(--base) }
+@container (min-width: 640px) { .grid>div { grid-column: span var(--sm) } }
+@container (min-width: 768px) { .grid>div { grid-column: span var(--md) } }
+@container (min-width: 1024px) { .grid>div { grid-column: span var(--lg) } }
+@container (min-width: 1280px) { .grid>div { grid-column: span var(--xl) } }
+@media (max-width: 740px) {
+  header { padding: 8px 16px; height: auto }
+  .shell { display: block }
+  nav { resize: none; max-width: none; position: static; width: auto; height: auto; max-height: 160px; border-right: 0 }
+  main { padding-top: 18px }
+  .grid>div { grid-column: 1/-1 }
+  article { padding: 10px }
+}
+@media print {
+  :root,.dark { color-scheme: light; --background: white; --card: white; --foreground: black; --muted: #eee; --muted-foreground: #444; --border: #ccc }
+  nav,button,input,select,.tabs,.pager,.controls { display: none }
+  main,.shell,.grid { display: block; padding: 0 }
+  .card,article { overflow: visible }
+  h1,h2,h3 { break-after: avoid }
+  tr,article,.file,canvas { break-inside: avoid }
+  td,th { padding: 4px; min-width: 0; font-size: 9pt }
+  canvas { height: 240px }
+}

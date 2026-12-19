@@ -16,7 +16,7 @@ pub struct Folder<'a> {
     pub folders: BTreeMap<String, Self>,
     pub files: Vec<(String, &'a ArtifactMetadata)>,
 }
-pub fn tree(artifacts: &[ArtifactMetadata]) -> (Folder<'_>, Vec<&ArtifactMetadata>) {
+pub fn tree<'a>(artifacts: impl IntoIterator<Item = &'a ArtifactMetadata>) -> (Folder<'a>, Vec<&'a ArtifactMetadata>) {
     let mut root = Folder::default();
     let mut media = vec![];
     for a in artifacts {

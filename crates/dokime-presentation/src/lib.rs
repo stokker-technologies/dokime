@@ -14,4 +14,5 @@ pub mod document;
 pub mod format;
 pub mod plots;
 pub mod records;
+pub mod report;
 pub mod traceability;
