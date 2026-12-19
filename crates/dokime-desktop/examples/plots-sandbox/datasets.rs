@@ -419,7 +419,7 @@ fn steps() -> Plot {
 
 // === Lorenz Trajectory === //
 
-const LORENZ_KEEP: usize = 60_000;
+const LORENZ_INITIAL: usize = 1_000_000;
 const LORENZ_STEP: usize = 200;
 
 pub struct Lorenz {
@@ -437,7 +437,7 @@ impl Lorenz {
             z: Vec::new(),
             speed: Vec::new(),
         };
-        for _ in 0..50 {
+        for _ in 0..LORENZ_INITIAL / LORENZ_STEP {
             lorenz.tick();
         }
         lorenz
@@ -453,10 +453,6 @@ impl Lorenz {
             self.z.push(self.state[2]);
             self.speed.push(derivative.iter().map(|d| d * d).sum::<f64>().sqrt());
         }
-        let excess = self.x.len().saturating_sub(LORENZ_KEEP);
-        for column in [&mut self.x, &mut self.z, &mut self.speed] {
-            column.drain(..excess);
-        }
     }
 
     fn plot(&self) -> Plot {
@@ -464,6 +460,7 @@ impl Lorenz {
             axes: labels("x", "z"),
             title: "Lorenz Attractor".into(),
             style: XyStyle::Trajectory,
+            append_id: Some(1),
             y: vec![Trace {
                 label: "Path".into(),
                 x: column(self.x.clone()),

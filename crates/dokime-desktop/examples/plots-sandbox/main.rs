@@ -51,7 +51,24 @@ impl Sandbox {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(100)).await;
-                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
+                let Ok(live) = this.update(cx, |this, _| this.live.take()) else { break };
+                let Some(mut live) = live else { continue };
+                let (live, (plots, behind)) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let tick = live.tick();
+                        (live, tick)
+                    })
+                    .await;
+                if this
+                    .update(cx, |this, cx| {
+                        if this.live.is_none() && matches!(this.kind, Kind::Lorenz | Kind::Telemetry) {
+                            this.live = Some(live);
+                            this.tick(plots, behind, cx);
+                        }
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -85,9 +102,7 @@ impl Sandbox {
         cx.notify();
     }
 
-    fn tick(&mut self, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.live else { return };
-        let (plots, behind) = live.tick();
+    fn tick(&mut self, plots: Vec<dokime_plots::Plot>, behind: Option<Duration>, cx: &mut Context<Self>) {
         self.points = plots.iter().map(|plot| plot.point_count()).sum();
         for (view, plot) in self.views.iter().zip(plots) {
             view.update(cx, |view, cx| {

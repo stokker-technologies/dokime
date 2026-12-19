@@ -97,6 +97,8 @@ pub enum XyStyle {
 /// One value against another.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Xy {
+    /// Identifies an append-only stream. Change it whenever any existing point or colour value changes.
+    pub append_id: Option<u64>,
     pub axes: Axes,
     /// Exclusive sample position in playback order.
     pub shown_until: Option<usize>,

@@ -341,6 +341,33 @@ mod tests {
     }
 
     #[test]
+    fn appended_trajectory_matches_a_fresh_path_and_preserves_the_old_frame() {
+        let path = |values: &[f64]| {
+            Plot::Xy(Xy {
+                style: XyStyle::Trajectory,
+                append_id: Some(7),
+                y: vec![Trace {
+                    x: values.into(),
+                    y: vec![0., 1., 0.5, 0.8][..values.len()].into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })
+        };
+        let (theme, mut cache, mut viewport) = (Theme::dark(), Cache::default(), Viewport::new(Mode::Fit));
+        let draw = |plot: &Plot, viewport: &mut Viewport, cache: &mut Cache| {
+            let scene = build(frame(plot, viewport, &theme, cache, None));
+            let Primitive::Image { raster, .. } = &scene.data[0] else { unreachable!() };
+            raster.clone()
+        };
+        let first = draw(&path(&[0., 1., 0.3]), &mut viewport, &mut cache);
+        let next = path(&[0., 1., 0.3, 0.2]);
+        let appended = draw(&next, &mut viewport, &mut cache);
+        assert_ne!(first.rgba, appended.rgba);
+        assert_eq!(appended, draw(&next, &mut viewport, &mut Cache::default()));
+    }
+
+    #[test]
     fn contour_hover_reads_the_grid() {
         let grid = Grid {
             x: vec![0.0, 1.0].into(),

@@ -119,8 +119,23 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
             (t.x.as_ptr(), t.y.as_ptr(), trace_color(t, i, theme).to_rgba8(), t.color_by.as_ref().map(|b| (b.values.as_ptr(), b.scale)))
         })
         .collect();
-    let key = hash((columns, plot.style as u8, plot.shown_until, scale.to_bits()));
-
+    let key = hash((&columns, plot.style as u8, scale.to_bits()));
+    // Only the top trace can grow without repainting the traces above it.
+    let stream = match (&plot.y[..], plot.style, plot.append_id) {
+        ([trace], XyStyle::Trajectory, Some(id)) if trace.color_by.as_ref().is_none_or(|by| by.values.len() >= trace.x.len()) => {
+            Some(hash((
+                id,
+                plot.axes.log_x,
+                plot.axes.log_y,
+                columns[0].2,
+                bar.map(|(by, range)| (by.scale, range_bits(range))),
+                scale.to_bits(),
+            )))
+        }
+        _ => None,
+    };
+    let limit = plot.shown_until.unwrap_or(usize::MAX);
+    let count = plot.y.iter().map(|t| t.x.len().min(t.y.len()).min(limit)).max().unwrap_or(0);
     // Keep the whole data extent when it fits, otherwise overscan the zoomed window.
     let cover = |view: Range, extent: Option<Range>| {
         extent.filter(|r| r.span() > 0. && r.span() <= view.span()).map(|r| r.padded(0.01)).unwrap_or_else(|| view.padded(0.15))
@@ -139,11 +154,23 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
         },
         ..bounds
     };
-    let cloud = cache
+    let mut cloud = cache
         .cloud
         .take()
-        .filter(|c| c.key == key && c.covers(device, mapping))
-        .unwrap_or_else(|| Cloud::draw(key, plot, &colorings, device, scale, theme));
+        .filter(|c| {
+            let same = c.key == key;
+            let grows = plot.style == XyStyle::Trajectory
+                && plot.y.len() == 1
+                && c.count < count
+                && (same || stream.is_some() && stream == c.stream);
+            ((same && c.count == count) || grows) && c.covers(device, mapping)
+        })
+        .unwrap_or_else(|| Cloud::new(device, key, stream));
+    if cloud.count < count {
+        cloud.draw(plot, &colorings, scale, theme);
+        cloud.count = count;
+        cloud.key = key;
+    }
     let rect = Rect {
         x: mapping.sx(cloud.x.min),
         y: mapping.sy(cloud.y.max),
@@ -203,6 +230,8 @@ pub(super) fn xy(plot: &Xy, frame: Frame<'_>) -> Scene {
 #[derive(Debug)]
 pub(super) struct Cloud {
     key: u64,
+    stream: Option<u64>,
+    count: usize,
     x: Range,
     y: Range,
     image: Arc<Raster>,
@@ -218,14 +247,27 @@ impl Cloud {
         fits(self.x, device.x, view.x, self.image.width, device.area.w) && fits(self.y, device.y, view.y, self.image.height, device.area.h)
     }
 
-    fn draw(key: u64, plot: &Xy, colors: &[Option<Coloring>], m: Mapping, scale: f32, theme: &Theme) -> Self {
-        let x = m.x;
-        let y = m.y;
+    fn new(m: Mapping, key: u64, stream: Option<u64>) -> Self {
         let width = m.area.w.ceil().max(1.) as u32;
         let height = m.area.h.ceil().max(1.) as u32;
+        Self {
+            key,
+            stream,
+            count: 0,
+            x: m.x,
+            y: m.y,
+            image: Arc::new(Raster {
+                width,
+                height,
+                rgba: vec![0; width as usize * height as usize * 4],
+            }),
+            hits: vec![0; width.div_ceil(2) as usize * height.div_ceil(2) as usize],
+        }
+    }
 
+    fn draw(&mut self, plot: &Xy, colors: &[Option<Coloring>], scale: f32, theme: &Theme) {
+        let (x, y, width, height) = (self.x, self.y, self.image.width, self.image.height);
         let points = plot.style == XyStyle::Points;
-        let mut hits = vec![0; width.div_ceil(2) as usize * height.div_ceil(2) as usize];
         const CHUNK: usize = 1 << 14;
         let chunks: Vec<_> = plot
             .y
@@ -233,7 +275,7 @@ impl Cloud {
             .enumerate()
             .flat_map(|(i, t)| {
                 let n = t.x.len().min(t.y.len()).min(plot.shown_until.unwrap_or(usize::MAX));
-                (0..n).step_by(CHUNK).map(move |start| (i, t, start, (start + CHUNK).min(n)))
+                (self.count..n).step_by(CHUNK).map(move |start| (i, t, start, (start + CHUNK).min(n)))
             })
             .collect();
         let batches: Vec<_> = chunks
@@ -287,31 +329,24 @@ impl Cloud {
                 (i, samples, dots, segments)
             })
             .collect();
-        let (_, image) = rayon::join(
+        rayon::join(
             || {
                 for (i, samples, _, _) in &batches {
                     for &(cell, j) in samples {
-                        hits[cell as usize] = ((*i as u64) << 32) | (j as u64 + 1);
+                        self.hits[cell as usize] = ((*i as u64) << 32) | (j as u64 + 1);
                     }
                 }
             },
             || {
                 if points {
                     let dots: Vec<_> = batches.iter().flat_map(|b| b.2.iter().copied()).collect();
-                    raster::dots(&dots, DOT_RADIUS * scale, width, height)
+                    self.image = Arc::new(raster::dots(&dots, DOT_RADIUS * scale, width, height));
                 } else {
-                    let mut image = Raster {
-                        width,
-                        height,
-                        rgba: vec![0; width as usize * height as usize * 4],
-                    };
                     let chunks: Vec<_> = batches.iter().map(|b| &b.3).collect();
-                    image.strokes(&chunks, scale);
-                    image
+                    Arc::make_mut(&mut self.image).strokes(&chunks, scale);
                 }
             },
         );
-        Self { key, x, y, image: Arc::new(image), hits }
     }
 
     fn hit(&self, p: [f32; 2], rect: Rect) -> Option<(f32, usize, usize)> {
