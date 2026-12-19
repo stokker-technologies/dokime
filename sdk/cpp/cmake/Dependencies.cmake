@@ -6,6 +6,6 @@ include(FetchContent)
 # The Library Release Owns Its Internal Wire Headers and Generated Context; Only Its Libraries Are Built.
 FetchContent_Declare(harmos
   URL https://github.com/stokker-technologies/harmos/archive/refs/tags/v0.1.39.tar.gz
-  URL_HASH SHA256=f94a5afaeab8c45212577e89f1016c962425286db4e82a9fcf6eea00457b752a
+  URL_HASH SHA256=b0c6f0342160c3164189c78734ac6ca53a44a8f13eb6f68fb35823953701c5f4
   SOURCE_SUBDIR sdk/cpp DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 FetchContent_MakeAvailable(harmos)
