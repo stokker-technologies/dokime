@@ -248,8 +248,7 @@ impl Store {
         let mut columns: BTreeMap<String, PlotColumn> = BTreeMap::new();
         let mut points = 0;
         for row in rows {
-            let Input { time, x, y, z, c, g, .. } = row;
-            let z = scalar::number(&z);
+            let Input { time, x, y, c, g, .. } = row;
             points += 1;
             if points > request.limit {
                 return Err(Error::Invalid("Read Cartesian Plot: Narrow the Window or Reduce the Number of Groups".into()));
@@ -258,7 +257,6 @@ impl Store {
             column.instants.push(instant(time));
             column.x.push(value(x));
             column.y.push(NullableNumber { value: Some(y) });
-            column.z.push(NullableNumber { value: z });
             if request.color.is_some() {
                 column.color.push(NullableNumber { value: scalar::number(&c) });
             }

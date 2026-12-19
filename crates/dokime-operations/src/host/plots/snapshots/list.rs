@@ -338,7 +338,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
     };
     let execution = cut.execution.identifier.as_str();
     let original = request;
-    request.validate_heat_strip().map_err(Error::Invalid)?;
+    request.validate_plot_options().map_err(Error::Invalid)?;
     let selection_key = Sha256::digest(request.encode_to_vec()).iter().map(|byte| format!("{byte:02x}")).collect();
     let selected = store.plot_selection(cut, request)?;
     let request = &selected.request;

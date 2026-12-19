@@ -225,16 +225,14 @@ class PlotColumn(_message.Message, metaclass=GeneratedProtocolMessageType):
     INSTANTS_FIELD_NUMBER: _ClassVar[int]
     X_FIELD_NUMBER: _ClassVar[int]
     Y_FIELD_NUMBER: _ClassVar[int]
-    Z_FIELD_NUMBER: _ClassVar[int]
     TOTALS_FIELD_NUMBER: _ClassVar[int]
     COLOR_FIELD_NUMBER: _ClassVar[int]
     instants: _containers.RepeatedScalarFieldContainer[str]
     x: _containers.RepeatedCompositeFieldContainer[_scalar_pb2.Value]
     y: _containers.RepeatedCompositeFieldContainer[NullableNumber]
-    z: _containers.RepeatedCompositeFieldContainer[NullableNumber]
     totals: _containers.RepeatedCompositeFieldContainer[_scalar_pb2.Value]
     color: _containers.RepeatedCompositeFieldContainer[NullableNumber]
-    def __init__(self, instants: _Optional[_Iterable[str]] = ..., x: _Optional[_Iterable[_Union[_scalar_pb2.Value, _Mapping]]] = ..., y: _Optional[_Iterable[_Union[NullableNumber, _Mapping]]] = ..., z: _Optional[_Iterable[_Union[NullableNumber, _Mapping]]] = ..., totals: _Optional[_Iterable[_Union[_scalar_pb2.Value, _Mapping]]] = ..., color: _Optional[_Iterable[_Union[NullableNumber, _Mapping]]] = ...) -> None: ...
+    def __init__(self, instants: _Optional[_Iterable[str]] = ..., x: _Optional[_Iterable[_Union[_scalar_pb2.Value, _Mapping]]] = ..., y: _Optional[_Iterable[_Union[NullableNumber, _Mapping]]] = ..., totals: _Optional[_Iterable[_Union[_scalar_pb2.Value, _Mapping]]] = ..., color: _Optional[_Iterable[_Union[NullableNumber, _Mapping]]] = ...) -> None: ...
 
 @final
 class PlotDomain(_message.Message, metaclass=GeneratedProtocolMessageType):

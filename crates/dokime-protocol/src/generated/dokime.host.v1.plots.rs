@@ -179,8 +179,6 @@ pub struct PlotColumn {
     pub x: ::prost::alloc::vec::Vec<super::super::super::model::v1::Value>,
     #[prost(message, repeated, tag = "3")]
     pub y: ::prost::alloc::vec::Vec<NullableNumber>,
-    #[prost(message, repeated, tag = "4")]
-    pub z: ::prost::alloc::vec::Vec<NullableNumber>,
     #[prost(message, repeated, tag = "6")]
     pub totals: ::prost::alloc::vec::Vec<super::super::super::model::v1::Value>,
     #[prost(message, repeated, tag = "7")]

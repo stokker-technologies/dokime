@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 
 // Local Imports
 use crate::host::plots::PlotRequest;
-use crate::model::{DataExpression, ExpressionSource, PlotKind, Reduction};
+use crate::model::{ContourRender, DataExpression, ExpressionSource, PlotKind, Reduction};
 
 /* === Constants === */
 
@@ -100,7 +100,14 @@ impl PlotRequest {
             .collect()
     }
 
-    pub fn validate_heat_strip(&self) -> Result<(), String> {
+    pub fn validate_plot_options(&self) -> Result<(), String> {
+        if ContourRender::try_from(self.render).is_err() {
+            return Err("Query Plot: Select Cells or Bands for Contour Rendering".into());
+        }
+        if self.plot_type != PlotKind::Contour as i32 && (self.z_expression.is_some() || self.z_field.is_some() || self.z_stream.is_some())
+        {
+            return Err("Query Plot: Use Z Values Only in a Contour".into());
+        }
         let heat_strip = self.plot_type == PlotKind::HeatStrip as i32;
         if !heat_strip {
             if self.reduction.is_some_and(|value| matches!(Reduction::try_from(value), Ok(Reduction::Last | Reduction::Count))) {
@@ -116,7 +123,6 @@ impl PlotRequest {
             return Err("Query Heat Strip: Supply One Value Expression and a Cell Expression".into());
         }
         if self.x_expression.is_some()
-            || self.z_expression.is_some()
             || self.series_by_expression.is_some()
             || self.series_by.is_some()
             || self.grid.is_some()

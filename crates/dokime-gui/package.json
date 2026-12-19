@@ -21,7 +21,6 @@
     "d3-geo": "^3.1.2",
     "d3-scale": "^4.0.3",
     "d3-scale-chromatic": "^3.1.1",
-    "plotly.js-gl3d-dist-min": "4.3.1",
     "svelte": "^5.61.1",
     "svelte-sonner": "1.2.3",
     "tailwind-merge": "^3.7.3",

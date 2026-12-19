@@ -366,6 +366,8 @@ class Plot:
                 trace = Trace(trace)
             if not isinstance(trace, Trace):
                 raise TypeError("Plot y requires expressions or Trace values")
+            if self.KIND != "CONTOUR" and trace.message.HasField("z"):
+                raise ValueError("Use Trace z Only in a Contour")
             message.traces.add().CopyFrom(trace.message)
         message.filters.extend(_value_of(item, Filter).message for item in filters)
         self.message = message
@@ -767,6 +769,8 @@ def _value_of[T](value: object, expected: type[T]) -> T:
 
 def _enum(value: IntEnum, expected: type[IntEnum]) -> int:
     if type(value) is not expected:
+        if expected is ContourRender:
+            raise TypeError("expected ContourRender.CELLS or ContourRender.BANDS")
         raise TypeError(f"expected {expected.__name__}, not text or an integer")
     return int(value)
 

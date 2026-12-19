@@ -69,9 +69,6 @@ importers:
       d3-scale-chromatic:
         specifier: ^3.1.1
         version: 3.1.1
-      plotly.js-gl3d-dist-min:
-        specifier: 4.3.1
-        version: 4.3.1
       svelte:
         specifier: ^5.61.1
         version: 5.61.1
@@ -2227,9 +2224,6 @@ packages:
   picomatch@4.0.7:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
-
-  plotly.js-gl3d-dist-min@4.3.1:
-    resolution: {integrity: sha512-UPrpFpeL1PDXLAerd6KnxFcNeoSi8zE2Xk8Rp7BeGTOWj4VHsQQYrmNsVYYiuC944DFiBZv6Oq/ER3PcCIzuCQ==}
 
   postcss-nested@7.0.2:
     resolution: {integrity: sha512-5osppouFc0VR9/VYzYxO03VaDa3e8F23Kfd6/9qcZTUI8P58GIYlArOET2Wq0ywSl2o2PjELhYOFI4W7l5QHKw==}
@@ -5208,8 +5202,6 @@ snapshots:
   picomatch@2.3.2: {}
 
   picomatch@4.0.7: {}
-
-  plotly.js-gl3d-dist-min@4.3.1: {}
 
   postcss-nested@7.0.2(postcss@8.5.35):
     dependencies:

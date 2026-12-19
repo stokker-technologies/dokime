@@ -73,9 +73,7 @@
 
   function plotHasNumericSamples(plot: PlotCardSpec): boolean {
     return plot.series.some((series) =>
-      series.points.some(
-        (point) => Number.isFinite(point.y) || Number.isFinite(point.z) || Number.isFinite(point.low) || Number.isFinite(point.high),
-      ),
+      series.points.some((point) => Number.isFinite(point.y) || Number.isFinite(point.low) || Number.isFinite(point.high)),
     );
   }
 
@@ -222,7 +220,6 @@
       added: () => addedTrace(traces, choices),
       axes: descriptor.plot_type === "time_series",
       coloring: descriptor.plot_type === "xy" || descriptor.plot_type === "trajectory",
-      depth: descriptor.plot_type === "trajectory",
     };
   });
 
