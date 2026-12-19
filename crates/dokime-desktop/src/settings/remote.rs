@@ -91,11 +91,11 @@ impl Settings {
             }
         });
         let mut rows = vec![
-            row("Remote Listener", "Allow connections from paired devices.", enabled.then(|| toggle.clone()), move || {
+            row("Remote Listener", "Allow connections from paired devices.", enabled.then(|| toggle.clone()), move |cx| {
                 let toggle = toggle.clone();
-                Switch::new("remote-enabled").checked(enabled).on_click(move |_, w, cx| toggle(w, cx))
+                Switch::new("remote-enabled").min_h(super::control_height(cx)).checked(enabled).on_click(move |_, w, cx| toggle(w, cx))
             }),
-            row("Listener Address", endpoint, None, move || button("Edit", edit.clone())),
+            row("Listener Address", endpoint, None, move |cx| button(cx, "Edit", edit.clone())),
         ];
         let rotate = Self::action(cx, {
             let host = host.clone();
@@ -126,8 +126,8 @@ impl Settings {
                 });
             }
         });
-        rows.push(row("Certificate", "Replace the certificate pinned by paired clients.", None, move || {
-            button("Rotate Certificate", rotate.clone())
+        rows.push(row("Certificate", "Replace the certificate pinned by paired clients.", None, move |cx| {
+            button(cx, "Rotate Certificate", rotate.clone())
         }));
         if enabled {
             let create = Self::choose(cx, Some("access.pair"), |host, path| async move {
@@ -142,8 +142,8 @@ impl Settings {
                 }
                 saved
             });
-            rows.push(row("Access Files", "Share each file securely with one device.", None, move || {
-                button("Create Access File", create.clone())
+            rows.push(row("Access Files", "Share each file securely with one device.", None, move |cx| {
+                button(cx, "Create Access File", create.clone())
             }));
         }
         for pairing in &remote.pairings {
@@ -159,7 +159,7 @@ impl Settings {
                     cx,
                 );
             });
-            rows.push(row(pairing.label.clone(), "Paired device", None, move || button("Revoke", delete.clone())));
+            rows.push(row(pairing.label.clone(), "Paired device", None, move |cx| button(cx, "Revoke", delete.clone())));
         }
         if cfg!(windows)
             && enabled
@@ -189,8 +189,12 @@ impl Settings {
             };
             let check = firewall("Check");
             let allow = firewall("Allow");
-            rows.push(row("Windows Firewall", "Allow access only on trusted networks.", None, move || {
-                component::h_flex().gap_1().child(button("Check Access", check.clone())).child(button("Allow Access", allow.clone()))
+            rows.push(row("Windows Firewall", "Allow access only on trusted networks.", None, move |cx| {
+                component::h_flex().gap_1().child(button(cx, "Check Access", check.clone())).child(button(
+                    cx,
+                    "Allow Access",
+                    allow.clone(),
+                ))
             }));
         }
         rows

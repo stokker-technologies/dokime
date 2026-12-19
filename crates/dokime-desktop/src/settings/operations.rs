@@ -22,7 +22,7 @@ pub(super) fn unavailable<T: Send + 'static>(data: &Projection<T>) -> Vec<Settin
     } else {
         "Connect to a backend to manage these settings."
     };
-    vec![row("Backend", reason, None, div)]
+    vec![row("Backend", reason, None, |_| div())]
 }
 
 pub(super) fn write_private(path: PathBuf, bytes: &[u8]) -> Result<(), Status> {

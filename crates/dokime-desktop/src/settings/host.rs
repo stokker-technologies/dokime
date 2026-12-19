@@ -115,12 +115,16 @@ impl Settings {
                 let owner = cx.weak_entity();
                 let reset = (!current.is_empty())
                     .then(|| Self::action(cx, |this, _, cx| this.mutate(|v| v.sync.get_or_insert_default().plugin.clear(), cx)));
-                let store = row("Shared Store", "Share sealed executions with other machines.", reset, move || {
+                let store = row("Shared Store", "Share sealed executions with other machines.", reset, move |cx| {
                     let stores = stores.clone();
                     let owner = owner.clone();
-                    Button::new("sync-store").small().outline().label(label.clone()).dropdown_caret(true).dropdown_menu_with_anchor(
-                        Anchor::TopRight,
-                        move |menu, _, _| {
+                    Button::new("sync-store")
+                        .small()
+                        .min_h(super::control_height(cx))
+                        .outline()
+                        .label(label.clone())
+                        .dropdown_caret(true)
+                        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                             stores.iter().fold(menu, |menu, (plugin, label)| {
                                 let (plugin, owner) = (plugin.clone(), owner.clone());
                                 menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, _, cx| {
@@ -128,8 +132,7 @@ impl Settings {
                                         .update(cx, |this, cx| this.mutate(|v| v.sync.get_or_insert_default().plugin = plugin.clone(), cx));
                                 }))
                             })
-                        },
-                    )
+                        })
                 });
                 let mut rows = vec![
                     store,
@@ -156,7 +159,7 @@ impl Settings {
                             )
                         });
                     });
-                    rows.push(row(label, description, None, move || button("Edit", edit.clone())));
+                    rows.push(row(label, description, None, move |cx| button(cx, "Edit", edit.clone())));
                 }
                 rows
             }
@@ -195,10 +198,11 @@ impl Settings {
             })
             .detach();
         });
-        let mut items =
-            vec![row("Saved Backends", "Add a trusted access file to connect.", None, move || button("Import Pairing", import.clone()))];
+        let mut items = vec![row("Saved Backends", "Add a trusted access file to connect.", None, move |cx| {
+            button(cx, "Import Pairing", import.clone())
+        })];
         let local = Self::action(cx, |this, _, cx| this.connect(BackendSelection::OwnedLocal, cx));
-        items.push(row("This Computer", "Use the local backend.", None, move || button("Connect Locally", local.clone())));
+        items.push(row("This Computer", "Use the local backend.", None, move |cx| button(cx, "Connect Locally", local.clone())));
         for profile in &self.profiles {
             let identifier = profile.identifier.clone();
             let connect =
@@ -214,8 +218,8 @@ impl Settings {
                 )
                 .detach();
             });
-            items.push(row(profile.label.clone(), profile.endpoint.clone(), None, move || {
-                h_flex().gap_1().child(button("Connect", connect.clone())).child(button("Remove", remove.clone()))
+            items.push(row(profile.label.clone(), profile.endpoint.clone(), None, move |cx| {
+                h_flex().gap_1().child(button(cx, "Connect", connect.clone())).child(button(cx, "Remove", remove.clone()))
             }));
         }
         items.extend([
@@ -273,8 +277,8 @@ impl Settings {
                 });
             });
         });
-        let mut rows = vec![row("Local Storage", self.paths.default_data().display().to_string(), None, move || {
-            button("Back Up and Reset", reset.clone())
+        let mut rows = vec![row("Local Storage", self.paths.default_data().display().to_string(), None, move |cx| {
+            button(cx, "Back Up and Reset", reset.clone())
         })];
         let sources = self.sources.read(cx);
         let Some(snapshot) = &sources.value else {
@@ -319,11 +323,12 @@ impl Settings {
             let (toggle, up) = (change(false), change(true));
             let enabled = source.enabled;
             let label = dokime_presentation::format::title(&source.identifier);
-            rows.push(row(label, format!("Storage source priority {}", index + 1), None, move || {
-                h_flex()
-                    .gap_2()
-                    .children((index > 0).then(|| button("Move Up", up.clone())))
-                    .child(button(if enabled { "Disable" } else { "Enable" }, toggle.clone()))
+            rows.push(row(label, format!("Storage source priority {}", index + 1), None, move |cx| {
+                h_flex().gap_2().children((index > 0).then(|| button(cx, "Move Up", up.clone()))).child(button(
+                    cx,
+                    if enabled { "Disable" } else { "Enable" },
+                    toggle.clone(),
+                ))
             }));
         }
         rows
@@ -367,7 +372,9 @@ impl Settings {
             }
             write_private(path, &data)
         });
-        row("Support Bundle", "Collect diagnostics from the connected backend.", None, move || button("Download Bundle", collect.clone()))
+        row("Support Bundle", "Collect diagnostics from the connected backend.", None, move |cx| {
+            button(cx, "Download Bundle", collect.clone())
+        })
     }
 }
 pub(super) async fn sources(host: Host) -> Result<SourcesGetResponse, tonic::Status> {

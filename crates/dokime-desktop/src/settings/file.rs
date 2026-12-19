@@ -10,7 +10,7 @@ use crate::{shell::Layout, updates::Preferences};
 use serde::{Deserialize, Serialize};
 use std::{fs, io, path::Path};
 
-#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     #[default]
@@ -19,12 +19,29 @@ pub enum Theme {
     Dark,
 }
 
-#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
     Compact,
-    #[default]
     Comfortable,
+    Touch,
+}
+
+impl Default for Density {
+    fn default() -> Self {
+        #[cfg(windows)]
+        {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetSystemMetrics, NID_INTEGRATED_TOUCH, NID_READY, SM_CONVERTIBLESLATEMODE, SM_DIGITIZER,
+            };
+            let touch = NID_INTEGRATED_TOUCH | NID_READY;
+            // Slate mode alone also reads zero on machines without a convertible sensor.
+            if unsafe { GetSystemMetrics(SM_DIGITIZER) as u32 & touch == touch && GetSystemMetrics(SM_CONVERTIBLESLATEMODE) == 0 } {
+                return Self::Touch;
+            }
+        }
+        Self::Comfortable
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +49,7 @@ pub enum Density {
 pub(crate) struct Personal {
     pub theme: Theme,
     pub density: Density,
+    pub text_size: u16,
     pub connect_timeout_ms: u64,
     pub request_timeout_ms: u64,
     pub window: Layout,
@@ -42,7 +60,8 @@ impl Default for Personal {
     fn default() -> Self {
         Self {
             theme: Theme::System,
-            density: Density::Comfortable,
+            density: Density::default(),
+            text_size: 100,
             connect_timeout_ms: 30000,
             request_timeout_ms: 30000,
             window: Layout::default(),
@@ -60,6 +79,9 @@ pub(crate) fn load(root: &Path) -> io::Result<Personal> {
     let settings: Personal = toml::from_str(&text).map_err(|e| io::Error::other(format!("Correct settings.toml. {}", e.message())))?;
     if settings.connect_timeout_ms == 0 || settings.request_timeout_ms == 0 || !(200.0..=360.0).contains(&settings.window.sidebar) {
         return Err(io::Error::other("Check timeouts and sidebar width in settings.toml."));
+    }
+    if !(80..=200).contains(&settings.text_size) || !settings.text_size.is_multiple_of(10) {
+        return Err(io::Error::other("Text Size must be 80 to 200 in steps of 10 in settings.toml."));
     }
     Ok(settings)
 }

@@ -10,7 +10,10 @@ mod closing;
 mod console;
 mod layout;
 mod page;
+#[path = "../palette/mod.rs"]
+mod palette;
 mod sidebar;
+mod status;
 #[cfg(test)]
 #[path = "../cycle/workspace_tests.rs"]
 mod workspace_tests;
@@ -20,20 +23,19 @@ pub use page::PageHeader;
 
 use crate::{
     app::connection::Connection,
-    components::{heading, status_pill},
+    components::heading,
     notifications::{Notice, Tone},
     paths::ApplicationPaths,
     route::*,
+    settings_page::control_height,
     state::{Change, Projection, Session},
 };
 use component::{
-    ActiveTheme, Disableable, Sizable,
+    ActiveTheme, Disableable, Icon, Sizable,
     button::{Button, ButtonVariants},
     h_flex,
     menu::AppMenuBar,
     resizable::{h_resizable, resizable_panel},
-    sidebar::SidebarToggleButton,
-    tag::TagVariant,
     v_flex,
 };
 use console::Console;
@@ -43,6 +45,9 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 pub struct Shell {
+    palette: Option<palette::Palette>,
+    tests: Entity<Projection<Vec<palette::ResultRow>>>,
+    drawer: bool,
     settings: Entity<crate::settings_page::Settings>,
     updates: Entity<crate::updates::Updates>,
     paths: ApplicationPaths,
@@ -54,7 +59,8 @@ pub struct Shell {
     page: AnyView,
     header: PageHeader,
     menu: Entity<AppMenuBar>,
-    console: Option<Entity<Console>>,
+    console: Entity<Console>,
+    active_cycle: Option<String>,
     layout: Layout,
     focus: FocusHandle,
     stopping: bool,
@@ -68,6 +74,19 @@ impl Shell {
     ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        cx.observe_window_bounds(window, |this, w, cx| {
+            if w.viewport_size().width >= px(1000.) {
+                this.close_drawer(w, cx);
+            }
+        })
+        .detach();
+        let tests = Projection::load(&session, &[Change::Library], palette::tests, cx);
+        cx.observe(&tests, |this, _, cx| {
+            if this.palette.is_some() {
+                cx.notify();
+            }
+        })
+        .detach();
         let cycles = Projection::load(&session, &[Change::Runtime], sidebar::cycles, cx);
         cx.observe_in(&cycles, window, |this, cycles, window, cx| {
             if !cycles.read(cx).loading()
@@ -85,6 +104,9 @@ impl Shell {
                     cx,
                 );
             }
+            if !cycles.read(cx).loading() {
+                this.watch_runs(cx);
+            }
             if this.updates.read(cx).waiting
                 && this.running(cx) == 0
                 && !cycles.read(cx).loading()
@@ -101,6 +123,14 @@ impl Shell {
         cx.observe_in(&session, window, |this, _, window, cx| {
             this.title(window, cx);
             cx.notify();
+        })
+        .detach();
+        cx.subscribe_in(&session, window, |this, _, change: &Change, w, cx| {
+            if *change == Change::Connection {
+                this.active_cycle = None;
+                this.close_palette(w, cx);
+                this.close_drawer(w, cx);
+            }
         })
         .detach();
         cx.subscribe_in(&session, window, |this, _, route: &Route, window, cx| this.visit(route.clone(), window, cx)).detach();
@@ -128,11 +158,22 @@ impl Shell {
             cx.notify();
         })
         .detach();
+        let console = cx.new(|cx| Console::new(session.clone(), window, cx));
+        cx.observe(&console, |_, console, cx| {
+            if !console.read(cx).visible {
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let connection = cx.new(|cx| Connection::new(session.clone(), paths.clone(), cx));
         let history = History::default();
         let (page, header) = page::open(history.current.clone(), session.clone(), window, cx);
         let tree = sidebar::Tree::new(&session, cx);
         Self {
+            drawer: false,
+            palette: None,
+            tests,
             settings,
             updates,
             tree,
@@ -144,7 +185,8 @@ impl Shell {
             page,
             header,
             menu: AppMenuBar::new(cx),
-            console: None,
+            console,
+            active_cycle: None,
             layout,
             focus,
             stopping: false,
@@ -158,6 +200,7 @@ impl Shell {
     }
 
     fn visit(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_drawer(window, cx);
         if matches!(route, Route::Settings(_) | Route::Plugin { .. }) {
             self.settings.update(cx, |s, cx| s.open(Some(route), window, cx));
             return;
@@ -194,6 +237,9 @@ impl Shell {
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
         (self.page, self.header) = page::open(self.history.current.clone(), self.session.clone(), window, cx);
+        if let Route::Cycle { cycle, .. } = &self.history.current {
+            self.active_cycle = Some(cycle.clone());
+        }
         self.attach_cycle(cx);
         self.title(window, cx);
         cx.notify();
@@ -222,18 +268,38 @@ impl Shell {
             .filter(|cycle| cycle.running_count > 0 || matches!(cycle.status(), CycleStatus::Running | CycleStatus::Paused))
     }
 
-    fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+    fn close_drawer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.drawer {
+            self.drawer = false;
+            w.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
+    fn toggle_sidebar(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if w.viewport_size().width < px(1000.) || matches!(self.history.current, Route::Cycle { focus: true, .. }) {
+            if self.drawer {
+                self.close_drawer(w, cx);
+            } else {
+                self.drawer = true;
+                w.focus(&self.focus, cx);
+                cx.notify();
+            }
+            return;
+        }
         self.layout.collapsed = !self.layout.collapsed;
         self.settings.update(cx, |settings, cx| settings.sidebar(self.layout.sidebar, self.layout.collapsed, cx));
         cx.notify();
     }
 
     fn toggle_console(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.console.take().is_none() {
-            self.console = Some(cx.new(|cx| Console::new(self.session.clone(), window, cx)));
-        } else {
-            window.focus(&self.focus, cx);
-        }
+        self.console.update(cx, |console, cx| {
+            console.visible = !console.visible;
+            console.unseen = 0;
+            if !console.visible {
+                window.focus(&self.focus, cx);
+            }
+        });
         cx.notify();
     }
 
@@ -244,103 +310,65 @@ impl Shell {
             self.visit(route, window, cx);
         }
     }
-
-    fn status(&self, cx: &Context<Self>) -> Div {
-        let session = self.session.read(cx);
-        let stale = session.stale || self.cycles.read(cx).error.is_some();
-        let running = self.running(cx);
-        let queued: u64 = self.cycles.read(cx).value.iter().flatten().map(|cycle| cycle.queued_count).sum();
-        let (label, tone) = if self.stopping {
-            ("Stopping", TagVariant::Warning)
-        } else if session.stale {
-            ("Reconnecting · Stale", TagVariant::Warning)
-        } else if stale {
-            ("Stale", TagVariant::Warning)
-        } else {
-            ("Connected", TagVariant::Success)
-        };
-        let sync = session.runtime.as_ref().and_then(|runtime| runtime.sync.as_ref());
-        h_flex()
-            .gap_3()
-            .px_3()
-            .py_1()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .text_xs()
-            .child(status_pill(label, tone))
-            .children(session.status.connection.backend.as_ref().map(|backend| backend.display_name.clone()))
-            .children(self.live_cycles(cx).next().map(|cycle| {
-                let id = cycle.cycle_id.clone();
-                let label = if running > 1 {
-                    format!("{running} Running")
-                } else if cycle.status() == dokime_client_internal::CycleStatus::Paused {
-                    "Run Paused".into()
-                } else {
-                    "Run Active".into()
-                };
-                Button::new("run").small().label(label).on_click(cx.listener(move |this, _, window, cx| {
-                    this.visit(
-                        Route::Cycle {
-                            cycle: id.clone(),
-                            case: None,
-                            execution: None,
-                            focus: true,
-                        },
-                        window,
-                        cx,
-                    );
-                }))
-            }))
-            .children((queued > 0).then(|| format!("{queued} Queued")))
-            .children(sync.and_then(|sync| match sync.state() {
-                dokime_client_internal::SyncState::Syncing => Some("Syncing"),
-                dokime_client_internal::SyncState::Failed => Some("Sync Failed"),
-                _ => None,
-            }))
-            .child(div().flex_1())
-            .child(
-                Button::new("console")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Terminal)
-                    .label("Console")
-                    .on_click(cx.listener(|this, _, window, cx| this.toggle_console(window, cx))),
-            )
-    }
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let root = v_flex()
             .track_focus(&self.focus)
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.settings.update(cx, |s, cx| s.open(None, w, cx))))
-            .on_action(cx.listener(|this, _: &CheckUpdates, w, cx| this.updates.update(cx, |u, cx| u.show(true, w, cx))))
-            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_close(window, cx)));
+            .on_action(cx.listener(Self::run_command));
         if self.stopping {
             return root.child(v_flex().size_full().items_center().justify_center().child("Stopping Backend and Saving Evidence…"));
         }
-        if self.session.read(cx).client.is_none() {
-            return root.child(self.connection.clone());
-        }
         let focused = matches!(self.history.current, Route::Cycle { focus: true, .. });
+        let narrow = w.viewport_size().width < px(1000.) || focused;
+        let connected = self.session.read(cx).client.is_some();
+        let height = control_height(cx);
         let mut bar = h_flex()
+            .flex_wrap()
             .gap_1()
             .px_2()
             .py_1()
             .border_b_1()
             .border_color(cx.theme().border)
+            .when(connected, |bar| {
+                bar.child(
+                    Button::new("toggle-sidebar")
+                        .ghost()
+                        .small()
+                        .size(height)
+                        .icon(Icon::empty().path("icons/panel-left.svg"))
+                        .tooltip("Toggle Sidebar")
+                        .on_click(cx.listener(|this, _, w, cx| this.toggle_sidebar(w, cx))),
+                )
+            })
+            .child(div().flex_1().min_w_0().max_w(rems(17.)).h(height).child(self.menu.clone()))
             .child(
-                SidebarToggleButton::new().collapsed(self.layout.collapsed).on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-            )
-            .child(self.menu.clone());
+                Button::new("command-palette")
+                    .ghost()
+                    .small()
+                    .size(height)
+                    .icon(IconName::Search)
+                    .tooltip("Command Palette")
+                    .on_click(cx.listener(|this, _, w, cx| this.open_palette(w, cx))),
+            );
+        if !connected {
+            return root
+                .child(bar)
+                .child(div().flex_1().min_h_0().child(self.connection.clone()))
+                .when(self.console.read(cx).visible, |r| r.child(self.console.clone()))
+                .child(self.status(w.viewport_size().width, cx))
+                .children(self.palette(w, cx));
+        }
         for (name, icon, forward) in [("Back", IconName::ChevronLeft, false), ("Forward", IconName::ChevronRight, true)] {
             bar = bar.child(
                 Button::new(name)
                     .ghost()
                     .small()
+                    .size(height)
                     .icon(icon)
                     .tooltip(name)
                     .disabled(!self.history.can_travel(forward))
@@ -348,7 +376,7 @@ impl Render for Shell {
             );
         }
         if let Some(label) = self.updates.read(cx).badge {
-            bar = bar.child(div().flex_1()).child(Button::new("update-badge").small().label(label).on_click(cx.listener(
+            bar = bar.child(div().flex_1()).child(Button::new("update-badge").small().min_h(height).label(label).on_click(cx.listener(
                 |this, _, w, cx| {
                     if this.updates.read(cx).ready {
                         this.restart(w, cx);
@@ -372,14 +400,33 @@ impl Render for Shell {
             .gap_6()
             .when(!matches!(self.history.current, Route::Cycle { .. }), |p| p.child(header))
             .child(self.page.clone());
-        let body = if focused {
+        let sidebar_width = if narrow {
+            px(0.)
+        } else if self.layout.collapsed {
+            crate::settings_page::row_height(cx) + w.rem_size() + px(1.)
+        } else {
+            px(self.layout.sidebar)
+        };
+        let page = v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(page.min_h_0())
+            .when(self.console.read(cx).visible, |p| p.child(self.console.clone()))
+            .child(self.status(w.viewport_size().width - sidebar_width, cx));
+        let body = if narrow {
             page.into_any_element()
         } else if self.layout.collapsed {
-            h_flex().items_stretch().size_full().child(self.sidebar(cx)).child(page).into_any_element()
+            h_flex().items_stretch().size_full().child(self.sidebar(self.layout.collapsed, cx)).child(page).into_any_element()
         } else {
             let owner = cx.weak_entity();
             h_resizable("frame")
-                .child(resizable_panel().size(px(self.layout.sidebar)).size_range(px(200.)..px(360.)).child(self.sidebar(cx)))
+                .child(
+                    resizable_panel()
+                        .size(px(self.layout.sidebar))
+                        .size_range(px(200.)..px(360.))
+                        .child(self.sidebar(self.layout.collapsed, cx)),
+                )
                 .child(resizable_panel().child(page))
                 .on_resize(move |state, _, cx| {
                     if let Some(size) = state.read(cx).sizes().first().copied() {
@@ -394,19 +441,34 @@ impl Render for Shell {
                 })
                 .into_any_element()
         };
-        root.on_action(cx.listener(|this, _: &Back, w, cx| this.travel(false, w, cx)))
-            .on_action(cx.listener(|this, _: &Forward, w, cx| this.travel(true, w, cx)))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
-            .on_action(cx.listener(|this, _: &ToggleConsole, w, cx| this.toggle_console(w, cx)))
-            .on_action(cx.listener(|this, _: &ToggleFocus, w, cx| this.toggle_focus(w, cx)))
-            .on_action(cx.listener(|this, _: &OpenCycles, w, cx| this.visit(Route::Cycles, w, cx)))
-            .on_action(cx.listener(|this, _: &OpenLibrary, w, cx| this.visit(Route::Library, w, cx)))
-            .on_action(cx.listener(|this, _: &OpenHistory, w, cx| this.visit(Route::History, w, cx)))
-            .on_action(cx.listener(|this, _: &OpenNotifications, w, cx| this.visit(Route::Notifications, w, cx)))
-            .child(bar)
-            .child(div().flex_1().min_h_0().child(body))
-            .children(self.console.clone())
-            .child(self.status(cx))
+        root.when(self.drawer && narrow, |root| {
+            root.on_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
+                if e.keystroke.key == "escape" {
+                    this.close_drawer(w, cx)
+                }
+            }))
+        })
+        .child(bar)
+        .child(div().flex_1().min_h_0().child(body))
+        .when(self.drawer && narrow, |root| {
+            root.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .bg(cx.theme().foreground.opacity(0.18))
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, _, w, cx| this.close_drawer(w, cx)))
+                    .child(
+                        div()
+                            .h_full()
+                            .w(px(self.layout.sidebar).max(px(300.)))
+                            .shadow_lg()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(self.sidebar(false, cx)),
+                    ),
+            )
+        })
+        .children(self.palette(w, cx))
     }
 }
 
