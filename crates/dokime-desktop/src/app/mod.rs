@@ -65,7 +65,7 @@ pub fn run() {
         let session = cx.new(|cx| Session::new(desktop, connection.clone(), inbox, cx));
         let options = WindowOptions {
             window_bounds: Some(layout.bounds(cx)),
-            window_min_size: Some(size(px(840.), px(560.))),
+            window_min_size: Some(size(px(760.), px(560.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Dokime".into()),
                 ..Default::default()
