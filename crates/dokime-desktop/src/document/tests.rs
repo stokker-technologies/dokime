@@ -213,7 +213,75 @@ fn execution_document(cx: &mut TestAppContext) {
         }
         act(window, cx, |w, cx| {
             w.click(("record", 0usize), cx);
+        });
+        act(window, cx, |w, cx| {
+            assert!(w.find("record-fields").visible());
             w.press("escape", cx);
         });
     }
+}
+
+#[gpui_kit::test]
+fn live_records(cx: &mut TestAppContext) {
+    let (window, doc) = open(cx, String::new(), 420.);
+    let timeline = doc.read_with(cx, |doc, _| doc.timeline.clone());
+    act(window, cx, |w, cx| {
+        w.replace_root(cx, |w, cx| Root::new(timeline.clone(), w, cx));
+    });
+    let shows = |w: &Window, text: &str| gpui_kit::base::test_support::texts(w).iter().any(|s| s.visible() && s.text() == text);
+    act(window, cx, |w, _| assert!(shows(w, "No Records")));
+    timeline.update(cx, |t, cx| t.sample_status(true, None, cx));
+    act(window, cx, |w, _| assert!(shows(w, "Loading Records")));
+    timeline.update(cx, |t, cx| t.sample_status(false, Some("Records Unavailable"), cx));
+    act(window, cx, |w, _| assert!(shows(w, "Records Unavailable")));
+    timeline.update(cx, |t, cx| {
+        t.sample_status(false, None, cx);
+        t.sample(0..2020, cx)
+    });
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "Reading 2019"));
+        w.click(("record", 0usize), cx);
+    });
+    timeline.update(cx, |t, cx| t.sample(2020..2021, cx));
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "Yes"));
+        assert!(!shows(w, "Reading 2020"));
+        w.press("escape", cx);
+    });
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "Reading 2020"));
+        w.scroll(("record", 4usize), ScrollDelta::Pixels(point(px(0.), px(-140.))), cx);
+    });
+    timeline.update(cx, |t, cx| t.sample(2021..2022, cx));
+    act(window, cx, |w, cx| {
+        assert!(!shows(w, "Reading 2021"));
+        w.scroll(("record", 8usize), ScrollDelta::Pixels(point(px(0.), px(240.))), cx);
+    });
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "Reading 2021"));
+        w.click("record-search", cx);
+        w.input("connected yes", cx);
+    });
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "2000 of 2022 Records"));
+        w.click("record-level", cx);
+    });
+    let pick = |w: &mut Window, cx: &mut App, label: &str| {
+        use gpui_kit::test::TestQueryExt;
+        let item = w.find_by_label(label);
+        w.click(item.path().last().unwrap().clone(), cx);
+    };
+    act(window, cx, |w, cx| pick(w, cx, "Warning"));
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "2 of 2022 Records"));
+        w.click("record-type", cx);
+    });
+    act(window, cx, |w, cx| pick(w, cx, "Link Status"));
+    act(window, cx, |w, cx| {
+        assert!(shows(w, "1 of 2022 Records"));
+        assert!(shows(w, "Reading 2000"));
+        w.click("record-search", cx);
+        w.input("x", cx);
+    });
+    act(window, cx, |w, _| assert!(shows(w, "No Matching Records")));
 }
