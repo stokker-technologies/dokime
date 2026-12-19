@@ -80,3 +80,7 @@ features = ["Win32_System_Threading"]
 
 [dependencies.uuid]
 workspace = true
+
+[dev-dependencies.gpui-kit]
+workspace = true
+features = ["test-support"]
