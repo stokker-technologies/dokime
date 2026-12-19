@@ -19,7 +19,6 @@
 use std::{error::Error, fs};
 
 // Third Party Imports
-use base64::{Engine, engine::general_purpose::STANDARD};
 use prost::Message;
 
 // Local Imports
@@ -53,12 +52,7 @@ use dokime_runtime::{Host, HostSettings, services};
 /* === Public Functions === */
 
 pub(super) fn decode_report(html: &[u8]) -> Result<ReportCapture, Box<dyn Error>> {
-    let html = str::from_utf8(html)?;
-    let start = html.find("id=\"hub-report-data\"").or_else(|| html.find("id=hub-report-data")).ok_or("Report Data Element Is Missing")?;
-    let element = &html[start..];
-    let data = element.split_once('>').ok_or("Report Data Is Missing")?.1.split_once("</script>").ok_or("Report Data Is Incomplete")?.0;
-    let bytes = STANDARD.decode(data.trim())?;
-    Ok(ReportCapture::decode(bytes.as_slice())?)
+    Ok(dokime_operations::host::reports::embedded(html)?)
 }
 
 /* === Private Functions === */

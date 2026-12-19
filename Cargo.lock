@@ -2995,6 +2995,7 @@ dependencies = [
  "criterion",
  "dokime",
  "dokime-client-internal",
+ "dokime-operations",
  "dokime-packaging",
  "dokime-protocol",
  "dokime-runtime",
@@ -3049,6 +3050,7 @@ dependencies = [
  "base64 0.23.1",
  "dokime-protocol",
  "dokime-storage",
+ "flate2",
  "harmos-operations",
  "harmos-protocol",
  "harmos-query",
@@ -3157,7 +3159,6 @@ dependencies = [
 name = "dokime-report"
 version = "0.1.25"
 dependencies = [
- "base64 0.23.1",
  "dokime-plots",
  "dokime-presentation",
  "dokime-protocol",

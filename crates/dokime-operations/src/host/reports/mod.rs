@@ -16,6 +16,8 @@ pub mod create;
 
 /* === Re-Exports === */
 
+pub use capture::embedded;
+
 /* === Imports === */
 
 // Standard Library Imports

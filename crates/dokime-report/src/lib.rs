@@ -21,16 +21,11 @@ pub fn decode(bytes: &[u8]) -> Result<ReportCapture, &'static str> {
 }
 
 #[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen(start)]
-pub fn start() -> Result<(), wasm_bindgen::JsValue> {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn open_report(bytes: &[u8]) -> Result<(), wasm_bindgen::JsValue> {
     use leptos::prelude::*;
-    let data = document().get_element_by_id("hub-report-data").ok_or("Missing Report Data")?;
-    let bytes = STANDARD.decode(data.text_content().unwrap_or_default().trim()).map_err(|_| "Missing or Invalid Report Data")?;
-    data.remove();
     // The capture is immutable and shared by all views for the lifetime of the page.
-    let capture = Box::leak(Box::new(decode(&bytes)?));
-    drop(bytes);
+    let capture = Box::leak(Box::new(decode(bytes)?));
     let report = Box::leak(Box::new(dokime_presentation::report::Report::open(capture)?));
     document().get_element_by_id("status").unwrap().remove();
     leptos::mount::mount_to_body(move || view::app(report));

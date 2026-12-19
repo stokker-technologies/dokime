@@ -147,6 +147,7 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dev-dependencies]
 # Local
+dokime-operations = { workspace = true }
 dokime-storage = { workspace = true }
 
 # Git

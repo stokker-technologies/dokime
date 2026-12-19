@@ -19,7 +19,6 @@
 use std::time::Instant;
 
 // Third Party Imports
-use base64::{Engine, engine::general_purpose::STANDARD};
 use harmos_protocol::model::{FileMetadata, FileReference, History, Position, ReadCut};
 use harmos_runtime::Identifier;
 use prost::Message;
@@ -185,7 +184,7 @@ async fn publish(context: &Context, subject: Kind) -> Result<(ReportsCreateRespo
         .windows(marker.len())
         .position(|window| window == marker)
         .ok_or_else(|| Error::Invalid("Create Report: Rebuild the Template with `mise run generate`".into()))?;
-    let data = STANDARD.encode(capture.encode_to_vec());
+    let data = capture::encode(&capture)?;
     let html = [&template[..insertion], data.as_bytes(), &template[insertion + marker.len()..]].concat();
     let digest = Sha256::digest(&html).to_vec();
     tracing::debug!(phase = "template", elapsed_ms = phase.elapsed().as_secs_f64() * 1000.0, "Report Stage");
