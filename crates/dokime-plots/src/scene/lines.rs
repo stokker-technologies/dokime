@@ -17,7 +17,11 @@ struct Reduction {
 
 pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     let mut projected = plot.clone();
-    let axes = &plot.axes;
+    if projected.x_kind == AxisKind::Elapsed && projected.axes.time_origin.is_none() {
+        projected.axes.x_label = "Elapsed Time".into();
+        projected.axes.x_unit = "s".into();
+    }
+    let axes = &projected.axes;
     if axes.log_x {
         projected.x_kind = AxisKind::Log;
     }
@@ -36,7 +40,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         }
     }
     let plot = &projected;
-    let bottom = if plot.axes.x_label.is_empty() && axes.x_unit.is_empty() { ROW + 4. } else { ROW * 2. + 4. };
+    let bottom = if axes.x_label.is_empty() && axes.x_unit.is_empty() && axes.time_origin.is_none() { ROW + 4. } else { ROW * 2. + 4. };
     let Frame { viewport, size, theme, hover, lag, .. } = frame;
     let mut scene = Scene::default();
     let x_extent = plot.y.iter().map(|trace| ends(&trace.x)).fold(None, union);
@@ -89,7 +93,10 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
             .data_x(point[0])
         });
     let hovered: Vec<Option<(f64, f64)>> = plot.y.iter().map(|trace| hover_x.and_then(|x| nearest(trace, x))).collect();
-    let span = viewport.y.span().max(viewport.right.span());
+    let reading = |trace: &Trace, y: f64| {
+        let (axis, ticks) = if trace.axis == TraceAxis::Right { (viewport.right, &right_ticks) } else { (viewport.y, &left_ticks) };
+        ticks::precision(y, axis.span(), vertical_kind(axes), ticks)
+    };
     let entries = plot
         .y
         .iter()
@@ -98,7 +105,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
         .map(|(index, (trace, point))| Entry {
             label: trace.label.clone(),
             color: trace_color(trace, index, theme),
-            value: point.map(|(_, y)| ticks::readout(y, span, vertical_kind(axes))),
+            value: point.map(|(_, y)| reading(trace, y)),
         })
         .collect();
     let (top, footer) = layout(
@@ -137,13 +144,9 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     tick_labels(&left_ticks, |value| [area.x - 6.0, mapping.sy(value)], Align::End, Align::Center, theme, &mut over);
     tick_labels(&right_ticks, |value| [area.right() + 6.0, right_mapping.sy(value)], Align::Start, Align::Center, theme, &mut over);
     x_labels(&x_ticks, &mapping, theme, &mut over);
+    crosshair(area, hover, theme, &mut over);
     if let Some(x) = hover_x {
         let pixel = mapping.sx(x);
-        over.push(Primitive::Line {
-            points: vec![[pixel, area.y], [pixel, area.bottom()]],
-            color: theme.crosshair,
-            width: 1.0,
-        });
         for (index, (trace, point)) in plot.y.iter().zip(&hovered).enumerate() {
             let Some((x, y)) = *point else { continue };
             if viewport.hidden.contains(index) {
@@ -156,16 +159,12 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
                 color: trace_color(trace, index, theme),
             });
         }
-        let label = ticks::cursor(x, viewport.x.span(), plot.x_kind, plot.axes.time_origin);
-        let label = if let [Some((_, y))] = hovered.as_slice() {
-            format!("{label} · {}", ticks::readout(*y, span, vertical_kind(axes)))
-        } else {
-            label
-        };
-        let width = text_width(&label, FONT) + 10.0;
+        let label = ticks::cursor(x, viewport.x.span(), plot.x_kind, plot.axes.time_origin, &x_ticks, frame.cache.local_time);
+        let label = if let [Some((_, y))] = hovered.as_slice() { format!("{label} · {}", reading(&plot.y[0], *y)) } else { label };
+        let width = text_width(&label, FONT) + 14.0;
         let rect = Rect {
             x: (pixel - width / 2.0).min(size[0] - width).max(0.),
-            y: area.bottom() + 2.0,
+            y: area.bottom() - ROW - 3.,
             w: width,
             h: ROW,
         };
@@ -174,7 +173,7 @@ pub(super) fn time_series(plot: &TimeSeries, frame: Frame<'_>) -> Scene {
     }
     over.push(text(
         [area.x + area.w / 2., area.bottom() + ROW + 4.],
-        &unit(&plot.axes.x_label, &axes.x_unit),
+        &x_title(&plot.axes.x_label, &plot.axes),
         FONT,
         theme.muted,
         Align::Center,

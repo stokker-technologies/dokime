@@ -145,11 +145,32 @@ pub(super) fn grid_lines(mapping: &Mapping, x_ticks: &[Tick], y_ticks: &[Tick], 
     Primitive::Line { points, color: theme.grid, width: 1.0 }
 }
 
+pub(super) fn crosshair(area: Rect, hover: Option<[f32; 2]>, theme: &Theme, over: &mut Vec<Primitive>) {
+    let Some([x, y]) = hover.filter(|p| p[0] >= area.x && p[0] <= area.right()) else { return };
+    let mut points = vec![[x, area.y], [x, area.bottom()]];
+    if area.contains([x, y]) {
+        points.extend([[f32::NAN; 2], [area.x, y], [area.right(), y]]);
+    }
+    over.push(Primitive::Line {
+        points,
+        color: theme.foreground,
+        width: 1.,
+    });
+}
+
+pub(super) fn x_title(label: &str, axes: &Axes) -> String {
+    if axes.time_origin.is_some() { "Elapsed Time [s]".into() } else { unit(label, &axes.x_unit) }
+}
+
 pub(super) fn x_labels(ticks: &[Tick], map: &Mapping, theme: &Theme, over: &mut Vec<Primitive>) {
+    let mut end = 0.;
     for tick in ticks {
-        let half = text_width(&tick.label, FONT) * 0.5;
-        let x = map.sx(tick.value).min(map.area.right() + PAD - half).max(half);
-        over.push(text([x, map.area.bottom() + 4.], &tick.label, FONT, theme.muted, Align::Center, Align::Start));
+        let width = text_width(&tick.label, FONT) + 4.;
+        let x = (map.sx(tick.value) - width / 2.).min(map.area.right() - width).max(0.);
+        if x >= end {
+            over.push(text([x + width, map.area.bottom() + 4.], &tick.label, FONT, theme.muted, Align::End, Align::Start));
+            end = x + width + 4.;
+        }
     }
 }
 

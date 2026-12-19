@@ -76,16 +76,26 @@ pub(crate) fn x_ticks(range: Range, target: usize, kind: AxisKind, origin: Optio
     let Some(TimeAxis { zero: start, .. }) = origin else { return ticks(range, target, kind) };
     let mut result = ticks(range.shifted(-start), target, AxisKind::Elapsed);
     for t in &mut result {
-        t.label = number(t.value);
         t.value += start;
     }
     result
 }
 
-pub(crate) fn cursor(value: f64, span: f64, kind: AxisKind, origin: Option<TimeAxis>) -> String {
-    let Some(time) = origin else { return readout(value, span, kind) };
-    let ms = (((value + time.epoch_offset) * 1000.).round() as i64).rem_euclid(86400000);
-    format!("{:02}:{:02}:{:02}.{:03} UTC", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000)
+pub(crate) fn cursor(
+    value: f64, span: f64, kind: AxisKind, origin: Option<TimeAxis>, ticks: &[Tick], local_time: Option<fn(i64, bool) -> String>,
+) -> String {
+    if let (Some(time), Some(format)) = (origin, local_time) {
+        return format(((value + time.epoch_offset) * 1000.).round() as i64, span > 86400.);
+    }
+    precision(value, span, kind, ticks)
+}
+
+pub(crate) fn precision(value: f64, span: f64, kind: AxisKind, ticks: &[Tick]) -> String {
+    let step = match ticks {
+        [a, b, ..] => (b.value - a.value) * (1. + 1e-9),
+        _ => span / 10.,
+    };
+    label(value, step, kind)
 }
 
 fn log_label(exponent: f64) -> String {
@@ -98,9 +108,15 @@ fn log_label(exponent: f64) -> String {
 
 fn label(value: f64, step: f64, kind: AxisKind) -> String {
     match kind {
-        AxisKind::Log => log_label(value),
-        AxisKind::Value | AxisKind::Count => value_label(value, step),
-        AxisKind::Elapsed => elapsed_label(value, step),
+        AxisKind::Log => {
+            let magnitude = 10f64.powf(value);
+            let precision = decimals(magnitude * step.clamp(0.5, 1.) / 100.).min(8);
+            if !(-4.0..6.0).contains(&value) {
+                return format!("{magnitude:.2e}");
+            }
+            format!("{magnitude:.precision$}")
+        }
+        AxisKind::Value | AxisKind::Count | AxisKind::Elapsed => value_label(value, step),
     }
 }
 
@@ -143,29 +159,6 @@ fn value_label(value: f64, step: f64) -> String {
     format!("{value:.*}", decimals(step).min(8))
 }
 
-fn elapsed_label(seconds: f64, step: f64) -> String {
-    let sign = if seconds < 0.0 { "-" } else { "" };
-    let fraction_digits = decimals(step);
-    // Rounding first keeps a readout like 2.999 from printing a carried fraction.
-    let scale = 10f64.powi(fraction_digits as i32);
-    let seconds = (seconds.abs() * scale).round() / scale;
-    let whole = seconds.floor() as u64;
-    let fraction = if fraction_digits > 0 {
-        let text = format!("{:.*}", fraction_digits, seconds.fract());
-        text.strip_prefix('0').unwrap_or(&text).to_owned()
-    } else {
-        String::new()
-    };
-    let (hours, minutes, secs) = (whole / 3600, (whole / 60) % 60, whole % 60);
-    if hours > 0 {
-        format!("{sign}{hours}:{minutes:02}:{secs:02}{fraction}")
-    } else if minutes > 0 || step >= 60.0 {
-        format!("{sign}{minutes}:{secs:02}{fraction}")
-    } else {
-        format!("{sign}{secs}{fraction} [s]")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,14 +175,24 @@ mod tests {
 
     #[test]
     fn elapsed_ticks_land_on_clock_boundaries() {
-        assert_eq!(labels(0.0, 300.0, 5, AxisKind::Elapsed), ["0:00", "1:00", "2:00", "3:00", "4:00", "5:00"]);
-        assert_eq!(labels(0.0, 4.0, 4, AxisKind::Elapsed), ["0 [s]", "1 [s]", "2 [s]", "3 [s]", "4 [s]"]);
-        assert_eq!(labels(3600.0, 3660.0, 2, AxisKind::Elapsed), ["1:00:00", "1:00:30", "1:01:00"]);
+        assert_eq!(labels(0.0, 300.0, 5, AxisKind::Elapsed), ["0", "60", "120", "180", "240", "300"]);
+        assert_eq!(labels(0.0, 4.0, 4, AxisKind::Elapsed), ["0", "1", "2", "3", "4"]);
+        assert_eq!(labels(3600.0, 3660.0, 2, AxisKind::Elapsed), ["3600", "3630", "3660"]);
         let start = 1800000000.;
         let ticks =
             x_ticks(Range { min: start + 20., max: start + 80. }, 3, AxisKind::Value, Some(TimeAxis { zero: start, epoch_offset: 0. }));
         assert_eq!(ticks.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(), ["20", "40", "60", "80"]);
-        assert_eq!(cursor(start, 60., AxisKind::Value, Some(TimeAxis { zero: start, epoch_offset: 0. })), "08:00:00.000 UTC");
+        let origin = Some(TimeAxis { zero: start, epoch_offset: 0. });
+        let local = Some((|ms, date| format!("{ms} {date}")) as fn(i64, bool) -> String);
+        assert_eq!(cursor(start, 86401., AxisKind::Value, origin, &ticks, local), "1800000000000 true");
+        assert_eq!(cursor(32.845, 60., AxisKind::Value, None, &ticks, None), "33");
+    }
+
+    #[test]
+    fn frequency_cursor_rounds_to_the_axis() {
+        assert_eq!(precision(249.84640236_f64.log10(), 3., AxisKind::Log, &[]), "250");
+        let ticks = ticks(Range { min: 249.5, max: 250.5 }, 10, AxisKind::Value);
+        assert_eq!(precision(249.84640236, 1., AxisKind::Value, &ticks), "249.8");
     }
 
     #[test]

@@ -27,6 +27,13 @@ pub fn open_report(bytes: &[u8]) -> Result<(), wasm_bindgen::JsValue> {
     // The capture is immutable and shared by all views for the lifetime of the page.
     let capture = Box::leak(Box::new(decode(bytes)?));
     let report = Box::leak(Box::new(dokime_presentation::report::Report::open(capture)?));
+    // Compress the shared palette and layout with the reader, using fonts installed on the viewer's device.
+    document().get_element_by_id("theme").unwrap().set_text_content(Some(concat!(
+        include_str!("../../../assets/organization/theme/base.css"),
+        include_str!("../../../assets/organization/theme/light.css"),
+        include_str!("../../../assets/organization/theme/dark.css"),
+        include_str!("../report.css"),
+    )));
     document().get_element_by_id("status").unwrap().remove();
     leptos::mount::mount_to_body(move || view::app(report));
     Ok(())

@@ -135,14 +135,16 @@ pub struct Scene {
 /// the cursor reuses them, and column extents, so panning skips a pass over every point.
 #[derive(Debug, Default)]
 pub struct Cache {
+    /// Formats epoch milliseconds in the viewer's time zone, optionally including the date.
+    pub local_time: Option<fn(i64, bool) -> String>,
     cloud: Option<xy::Cloud>,
     columns: HashMap<usize, (Column, Column)>,
     previous_columns: HashMap<usize, (Column, Column)>,
 
     previous: HashMap<u64, Arc<Raster>>,
     current: HashMap<u64, Arc<Raster>>,
-    previous_extents: HashMap<(usize, usize), Option<Range>>,
-    extents: HashMap<(usize, usize), Option<Range>>,
+    previous_extents: HashMap<u64, Option<Range>>,
+    extents: HashMap<u64, Option<Range>>,
 }
 
 impl Cache {
@@ -155,11 +157,11 @@ impl Cache {
     /// A column's extent, computed once while the column lives. Columns are immutable shared
     /// slices, so their address and length identify their contents.
     fn extent(&mut self, column: &Column) -> Option<Range> {
-        let key = (column.as_ptr() as usize, column.len());
-        let range = match self.previous_extents.remove(&key) {
-            Some(range) => range,
-            None => extent(column),
-        };
+        self.cached_extent(hash((column.as_ptr(), column.len())), || extent(column))
+    }
+
+    fn cached_extent(&mut self, key: u64, compute: impl FnOnce() -> Option<Range>) -> Option<Range> {
+        let range = self.previous_extents.remove(&key).unwrap_or_else(compute);
         self.extents.insert(key, range);
         range
     }
@@ -346,6 +348,21 @@ mod tests {
                 assert!(edges.iter().max().unwrap() * 100 < edges.iter().min().unwrap() * 115, "{width} {scale}: {edges:?}");
             }
         }
+    }
+
+    #[test]
+    fn horizontal_selection_refits_xy_to_visible_points() {
+        let trace = Trace {
+            x: vec![0., 2., 1.].into(),
+            y: vec![3., 100., 5.].into(),
+            ..Default::default()
+        };
+        let plot = Plot::Xy(Xy { y: vec![trace], ..Default::default() });
+        let (theme, mut cache, mut viewport) = (Theme::light(), Cache::default(), Viewport::new(Mode::Fit));
+        build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        viewport.select(Range { min: 0., max: 0.6 }, Range::UNIT);
+        build(frame(&plot, &mut viewport, &theme, &mut cache, None));
+        assert_eq!(viewport.y, Range { min: 3., max: 5. }.padded(0.05));
     }
 
     #[test]

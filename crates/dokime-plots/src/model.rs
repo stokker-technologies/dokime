@@ -27,7 +27,7 @@ pub enum AxisKind {
     Count,
     /// Tick positions and viewport ranges use base-ten exponents.
     Log,
-    /// Seconds counted from the start of the run, labelled as a clock.
+    /// Seconds counted from the start of the run.
     Elapsed,
 }
 
@@ -331,6 +331,23 @@ pub enum Plot {
 }
 
 impl Plot {
+    /// Only time series with the same clock share a cursor.
+    pub fn time_axis(&self) -> Option<TimeAxis> {
+        match self {
+            Self::TimeSeries(plot) => Some(plot.axes.time_origin.unwrap_or(TimeAxis { zero: 0., epoch_offset: 0. })),
+            Self::Xy(plot) => plot.axes.time_origin,
+            Self::Contour(plot) => plot.axes.time_origin,
+            _ => None,
+        }
+    }
+
+    pub fn navigable(&self) -> bool {
+        matches!(
+            self,
+            Self::TimeSeries(_) | Self::FrequencySeries(_) | Self::XyInterval(_) | Self::Xy(_) | Self::Contour(_) | Self::Histogram(_)
+        )
+    }
+
     pub fn title(&self) -> &str {
         match self {
             Plot::TimeSeries(plot) => &plot.title,

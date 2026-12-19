@@ -100,8 +100,12 @@ fn lazy(build: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
         .into_any()
 }
 
-fn section(title: &'static str, subtitle: &'static str, body: impl FnOnce() -> AnyView + Send + Sync + 'static) -> AnyView {
-    view! {<section data-execution-section=title><h2>{title}</h2><p>{subtitle}</p>{lazy(body)}</section>}.into_any()
+fn section(title: &'static str, subtitle: &'static str, body: impl FnOnce() -> AnyView + Send + Sync + 'static) -> (&'static str, AnyView) {
+    (
+        title,
+        view! {<section id=title.replace(' ', "-") data-execution-section=title><h2>{title}</h2><p>{subtitle}</p>{lazy(body)}</section>}
+            .into_any(),
+    )
 }
 
 fn page(r: Saved, index: usize) -> AnyView {
@@ -152,12 +156,21 @@ fn page(r: Saved, index: usize) -> AnyView {
             content.push(section("Records", "Search the event log and expand a record for details.", move || log(r, s)))
         }
         if sections.contains(&Section::Traceability) {
-            content.push(section("Traceability", "Equipment, software and test conditions.", move || {
-                report::trace(executions).into_iter().map(|(name, values)| view! {<h3>{name}</h3>{pairs(values)}}).collect_view().into_any()
+            content.push(section("Traceability", "Execution Context", move || {
+                let groups = report::trace(executions);
+                if groups.is_empty() {
+                    return view! {<p>"No Traceability Recorded"</p>}.into_any();
+                }
+                groups.into_iter().map(|(name, values)| view! {<h3>{name}</h3>{pairs(values)}}).collect_view().into_any()
             }));
         }
     }
-    view! {<div class="heading"><h1>{s.heading(index)}</h1><b data-status=s.status>{s.status}</b></div><p>{s.progress(r)}</p>{content}}
+    let contents = s.execution.map(|_| {
+        let links = content.iter().map(|&(title, _)| view! {<a href=format!("#{}", title.replace(' ', "-"))>{title}</a>}).collect_view();
+        view! {<div class="tabs" role="navigation" aria-label="Contents">{links}</div>}
+    });
+    let content = content.into_iter().map(|(_, body)| body).collect_view();
+    view! {<div class="heading"><h1>{s.heading(index)}</h1><b data-status=s.status>{s.status}</b></div><p>{s.progress(r)}</p>{contents}{content}}
         .into_any()
 }
 
@@ -295,6 +308,7 @@ fn file(r: Saved, files: Files, id: &'static str, filename: Option<String>) -> A
 }
 
 fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyView {
+    let cursor = RwSignal::new(None);
     let tracks = if widths.is_empty() { 12 } else { widths.len() as u32 };
     let grid = report::grid(widths);
     let children=items.into_iter().filter_map(|node|{
@@ -329,7 +343,7 @@ fn nodes(r: Saved, s: Page, items: Vec<Node<'static>>, widths: &[u32]) -> AnyVie
                         match def.ok_or_else(||"Plot Unavailable".to_string()).and_then(|d|report::chart(s.notes(r),s.execution,d,owner.plot_id.as_deref(),&theme)){
                             Ok(chart)=>{
                                 let stats=(!chart.statistics.is_empty()).then(||view!{<details><summary>"Statistics"</summary>{table(&["Series","Count","Min","Max","Mean","Median","Std Dev","RMS"],chart.statistics)}</details>});
-                                view!{{canvas::plot(chart.plot,theme)}{stats}}.into_any()
+                                view!{{canvas::plot(chart.plot,theme,cursor)}{stats}}.into_any()
                             }
                             Err(e)=>view!{<p>{e}</p>}.into_any()
                         }
