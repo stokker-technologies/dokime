@@ -20,7 +20,6 @@ from pathlib import Path
 
 # Third Party Imports
 # Local Imports
-import dokime_tools.test.credentials
 import dokime_tools.test.scratch
 
 from .. import temporary
@@ -182,17 +181,10 @@ def record(
     destination = report.location(directory, profile, key)
     scratch_root = dokime_tools.test.scratch.Root(environment, destination)
     try:
-        scratch_environment = scratch_root.environment
-        credential_store = dokime_tools.test.credentials.Store(scratch_environment) if language == "rust" else None
-        try:
-            child_environment = credential_store.environment if credential_store is not None else scratch_environment
-            if language in SCRIPTS:
-                status = execution.execute(command, cwd, child_environment, timeout_s=rules.deadline(category))
-            else:
-                status = execution.execute(command, cwd, child_environment)
-        finally:
-            if credential_store is not None:
-                credential_store.close()
+        if language in SCRIPTS:
+            status = execution.execute(command, cwd, scratch_root.environment, timeout_s=rules.deadline(category))
+        else:
+            status = execution.execute(command, cwd, scratch_root.environment)
     finally:
         scratch_root.close()
     seconds = time.time() - started

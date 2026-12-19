@@ -175,7 +175,7 @@ jobs:
       profile: release
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
-      bootstrap: ${{ matrix.platform == 'unix' && '["mise run ci:prerequisites -- --credential-store"]' || '[]' }}
+      bootstrap: '[]'
       work: Plugins / ${{ matrix.language.name }}
       command: bench -- --tier system --binary plugins --select ${{ matrix.language.id }}
       archives: '["target/ci/build-bench-{platform}.tar.zst","target/ci/build-product-python-{profile}-any.tar.zst"]'
@@ -201,7 +201,7 @@ jobs:
       profile: release
       platform: ${{ matrix.platform }}
       runner: ${{ matrix.runner }}
-      bootstrap: ${{ matrix.platform == 'unix' && '["mise run ci:prerequisites -- --credential-store"]' || '[]' }}
+      bootstrap: '[]'
       work: Storage
       # The Shared Harmos Workloads, Published Beside the Harmos Reference Adapter's Rows.
       command: bench -- --tier system --binary storage --select "workload append"
