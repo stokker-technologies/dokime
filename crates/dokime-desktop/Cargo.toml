@@ -59,3 +59,24 @@ version = "0.4.46"
 
 [dependencies.sha2]
 workspace = true
+[dependencies.toml]
+workspace = true
+[dependencies.base64]
+workspace = true
+[dependencies.semver]
+workspace = true
+[dependencies.minisign-verify]
+version = "0.3.2"
+[dependencies.reqwest]
+workspace = true
+features = ["blocking"]
+[dependencies.flate2]
+workspace = true
+[dependencies.tar]
+workspace = true
+[target.'cfg(windows)'.dependencies.windows-sys]
+workspace = true
+features = ["Win32_System_Threading"]
+
+[dependencies.uuid]
+workspace = true

@@ -32,3 +32,5 @@ mod theme;
 
 pub use app::run;
 pub mod parameters;
+
+pub mod updates;
