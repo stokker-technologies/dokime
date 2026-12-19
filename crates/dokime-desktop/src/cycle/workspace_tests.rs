@@ -95,45 +95,41 @@ fn field(w: &mut Window, cx: &mut App, placeholder: &str, text: &str) {
 }
 
 // The library persists parameter choices under the application root, even with an embedded host.
-#[gpui_kit::test]
-#[ignore = "Build plugin-obc before running this system test"]
-fn workspace_flow(cx: &mut TestAppContext) {
+fn workspace(cx: &mut TestAppContext, name: &str) -> Option<(WindowHandle<Root>, Entity<Shell>)> {
     let exe = env::current_exe().unwrap();
     if env::var_os("DOKIME_WORKSPACE_TEST").is_none() {
         let temp = dokime_test_support::credentials::tempdir().unwrap();
         let root = temp.path();
         assert!(
             dokime_runtime::process::command(exe)
-                .args(["--exact", "shell::workspace_tests::workspace_flow", "--ignored", "--nocapture"])
+                .args(["--exact", &format!("shell::workspace_tests::{name}"), "--ignored", "--nocapture"])
                 .env("DOKIME_WORKSPACE_TEST", root)
                 .env("DOKIME_APPLICATION_ROOT", root)
-                .env("DOKIME_CREDENTIAL_NAMESPACE", dokime_test_support::credentials::namespace().as_str())
+                .env("DOKIME_CREDENTIAL_NAMESPACE", dokime_test_support::credentials::under(root).as_str())
                 .env_remove("DOKIME_REMOTE")
                 .env_remove("DOKIME_OUTPUT_ROOT")
                 .status()
                 .unwrap()
                 .success()
         );
-        return;
+        return None;
     }
     let root = env::var_os("DOKIME_WORKSPACE_TEST").unwrap();
     let (handle, shell) = open(cx, Path::new(&root));
-    let session = shell.read_with(cx, |s, _| s.session.clone());
     act(handle, cx, |w, cx| w.click("local", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
-    act(handle, cx, |w, cx| w.click("new", cx));
-    act(handle, cx, |w, cx| {
-        field(w, cx, "Cycle Name", "OBC");
-        w.click("create", cx);
-    });
-    wait(handle, cx, |w, _| w.try_find_by_label("No Cases").is_some());
+    Some((handle, shell))
+}
+
+fn connect_plugin(
+    handle: WindowHandle<Root>, cx: &mut TestAppContext, session: &Entity<Session>, runtime: &tokio::runtime::Runtime,
+) -> tokio::process::Child {
     let host = session.read_with(cx, |s, _| s.client.clone().unwrap());
-    let runtime = tokio::runtime::Runtime::new().unwrap();
     use harmos_protocol::host::{PluginPlacement, PluginRemote, PluginValue, plugin_placement};
     let bin = env::var_os("DOKIME_OBC_PLUGIN").map(std::path::PathBuf::from).unwrap_or_else(|| {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug").join(format!("plugin-obc{}", env::consts::EXE_SUFFIX))
     });
-    let (mut plugin, url) = runtime.block_on(async {
+    let (plugin, url) = runtime.block_on(async {
         let launches = harmos_runtime::plugin::grpc::Launches::new();
         let mut launch = launches.reserve("obc").await.unwrap();
         let mut command = tokio::process::Command::from(dokime_runtime::process::command(bin));
@@ -159,39 +155,154 @@ fn workspace_flow(cx: &mut TestAppContext) {
             }))
             .is_ok_and(|r| r.values.iter().any(|s| !s.unavailable))
     });
+
     act(handle, cx, |w, cx| w.press("ctrl-2", cx));
-    wait(handle, cx, |w, _| !w.find_all("configure").is_empty());
-    act(handle, cx, |w, cx| field(w, cx, "Search Suites, Templates and Tags", "Plot Families"));
-    wait(handle, cx, |w, _| w.find_all("configure").len() == 1);
-    act(handle, cx, |w, cx| w.click("configure", cx));
+    wait(handle, cx, |w, _| w.try_find_by_label("OBC / Benchmark").is_some());
+    plugin
+}
+
+#[gpui_kit::test]
+#[ignore = "Build plugin-obc before running this system test"]
+fn workspace_grouping(cx: &mut TestAppContext) {
+    let Some((handle, shell)) = workspace(cx, "workspace_grouping") else { return };
+    let session = shell.read_with(cx, |s, _| s.session.clone());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    cx.simulate_window_resize(handle.into(), size(px(840.), px(600.)));
     act(handle, cx, |w, cx| {
-        let input = w.within("cycle-form").find_all("input-state").into_iter().find(|i| i.visible()).unwrap();
-        w.within(input.path()[input.path().len() - 2].clone()).scroll("input-state", ScrollDelta::Pixels(point(px(0.), px(-4000.))), cx);
+        shell.update(cx, |s, cx| s.visit(Route::Library, w, cx));
+        w.render_frame(cx);
+        assert!(w.try_find_by_label("Loading Suites…").is_some());
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("No Suites").is_some());
+    act(handle, cx, |w, cx| w.press("ctrl-1", cx));
+    let mut plugin = connect_plugin(handle, cx, &session, &runtime);
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
+        assert!(w.find_all("configure").len() > 1);
+        let top = w.find("suite-obc.benchmark").bounds().top();
+        w.scroll("suites", ScrollDelta::Pixels(point(px(0.), px(-120.))), cx);
+        assert!(w.find("suite-obc.benchmark").bounds().top() < top);
+        w.scroll("suites", ScrollDelta::Pixels(point(px(0.), px(1200.))), cx);
+        w.click("suite-obc.benchmark", cx);
+        assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(false));
+        assert!(w.try_find_by_label("Plot Families").is_none());
+        assert!(w.try_find_by_label("Soak Run").is_some());
+        field(w, cx, "Search Suites, Templates and Tags", "obc.benchmark Plot");
+    });
+    wait(handle, cx, |w, _| w.find_all("configure").len() == 1);
+    act(handle, cx, |w, cx| {
+        assert!(w.find_by_label("Plot Families").visible());
+        assert!(w.try_find_by_label("OBC / Soak").is_none());
+        assert_eq!(w.find("suite-obc.benchmark").expanded(), Some(true));
+        w.press("ctrl-a", cx);
+        w.press("backspace", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("suite-obc.benchmark").is_some_and(|e| e.expanded() == Some(false)));
+    act(handle, cx, |w, cx| {
+        w.press("ctrl-1", cx);
+        w.press("ctrl-2", cx)
+    });
+    wait(handle, cx, |w, _| w.try_find("suite-obc.benchmark").is_some_and(|e| e.expanded() == Some(false)));
+    act(handle, cx, |w, cx| {
+        w.click("suite-obc.benchmark", cx);
+        field(w, cx, "Search Suites, Templates and Tags", "Soak Run");
+    });
+    wait(handle, cx, |w, _| w.find_all("configure").len() == 1);
+    act(handle, cx, |w, cx| {
+        let row = w.find_by_label("Soak Run");
+        w.click(row.path().last().unwrap().clone(), cx);
+        field(w, cx, "Default · 14400", "bad");
+        w.press("enter", cx);
+        assert!(w.find("next").visible());
+        w.click(("reset", 0usize), cx);
+        field(w, cx, "Default · 14400", "20");
+        w.press("enter", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("empty-cycles").is_some());
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find(("preview", 0usize)).label(), Some("Case 1 Duration S 20"));
+        assert_eq!(w.find("finish").disabled(), Some(true));
+        assert!(w.find("new-cycle").visible());
+        w.click("back", cx);
+        assert!(w.find("next").visible());
+        w.press("escape", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("next").is_none());
+    let desktop = session.read_with(cx, |s, _| s.desktop.clone());
+    runtime.block_on(desktop.shutdown()).unwrap();
+    runtime.block_on(plugin.kill()).unwrap();
+}
+
+#[gpui_kit::test]
+#[ignore = "Build plugin-obc before running this system test"]
+fn workspace_flow(cx: &mut TestAppContext) {
+    let Some((handle, shell)) = workspace(cx, "workspace_flow") else { return };
+    let session = shell.read_with(cx, |s, _| s.session.clone());
+    act(handle, cx, |w, cx| w.click("new", cx));
+    act(handle, cx, |w, cx| {
+        field(w, cx, "Cycle Name", "OBC");
+        w.click("create", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find_by_label("No Cases").is_some());
+    let host = session.read_with(cx, |s, _| s.client.clone().unwrap());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut plugin = connect_plugin(handle, cx, &session, &runtime);
+    act(handle, cx, |w, cx| {
+        w.click("suite-obc.benchmark", cx);
+        w.click("suite-obc.benchmark", cx);
+        let row = w.find_by_label("Plot Families");
+        w.within(row.path().last().unwrap().clone()).click("configure", cx);
+        assert!(w.try_find("create").is_none());
+        w.click("next", cx);
+    });
+    wait(handle, cx, |w, _| w.try_find("finish").is_some_and(|e| e.disabled() != Some(true)));
+    let cycles = || runtime.block_on(super::sidebar::cycles(host.clone())).unwrap();
+    assert_eq!(cycles().len(), 1);
+    assert_eq!(cycles()[0].case_count, 0);
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find(("preview", 0usize)).label(), Some("Case 1 Defaults"));
+        field(w, cx, "Search Open Cycles", "no matching cycle");
+        assert_eq!(w.find("finish").disabled(), Some(true));
+        w.click("new-cycle", cx);
         field(w, cx, "Cycle Name", "Plot Families");
         w.click("create", cx);
     });
-    wait(handle, cx, |w, _| w.try_find("finish").is_some() || w.try_find("toggle-cycles").is_some() && w.try_find("create").is_none());
-    act(handle, cx, |w, cx| {
-        if w.try_find("finish").is_some() {
-            w.click("finish", cx)
-        }
+    wait(handle, cx, |w, _| {
+        w.try_find("create").is_none() && w.elements().iter().any(|e| e.label() == Some("Plot Families") && e.selected() == Some(true))
     });
-    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #1").is_some());
+    assert!(cycles().iter().all(|c| c.case_count == 0));
+    act(handle, cx, |w, cx| {
+        assert_eq!(w.find(("preview", 0usize)).label(), Some("Case 1 Defaults"));
+        assert_eq!(w.find("finish").bounds().size.height, w.find("back").bounds().size.height);
+        w.click("finish", cx)
+    });
+    wait(handle, cx, |w, _| w.try_find("open-cycle").is_some());
+    cx.executor().advance_clock(Duration::from_millis(500));
+    wait(handle, cx, |w, _| w.try_find("open-cycle").is_some_and(|e| e.visible()));
+    act(handle, cx, |w, cx| {
+        assert!(w.try_find("suite-obc.benchmark").is_some());
+        assert!(w.try_find("finish").is_none());
+        w.click("open-cycle", cx);
+    });
+    let attempt = |w: &Window, ordinal: &str| {
+        w.elements().iter().any(|e| e.label().is_some_and(|label| label.starts_with("Plot Families #") && label.ends_with(ordinal)))
+    };
+    wait(handle, cx, |w, _| attempt(w, "#1"));
     let mut folder = 0usize;
     act(handle, cx, |w, cx| {
         folder = usize::from(w.find(("cycle-row", 0usize)).label() == Some("OBC"));
         assert_eq!(w.find(("cycle-row", folder)).label(), Some("Plot Families"));
         w.click(("fold", folder), cx);
-        assert!(w.try_find_by_label("Plot Families #1").is_none());
+        assert!(!attempt(w, "#1"));
         assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(true));
         w.click(("fold", 1 - folder), cx);
         assert_eq!(w.find(("cycle-row", 1 - folder)).expanded(), Some(false));
         w.click(("fold", folder), cx);
     });
-    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #1").is_some());
+    wait(handle, cx, |w, _| attempt(w, "#1"));
     act(handle, cx, |w, cx| {
         w.click("toggle-cycles", cx);
-        assert!(w.try_find_by_label("Plot Families #1").is_none());
+        assert!(!attempt(w, "#1"));
         w.click("toggle-cycles", cx);
         w.click(("cycle-row", folder), cx);
         w.press("end", cx);
@@ -268,7 +379,7 @@ fn workspace_flow(cx: &mut TestAppContext) {
         assert!(report.bounds().top() > w.find("new-note").bounds().bottom());
     });
     act(handle, cx, |w, cx| w.click(("add", folder + 1), cx));
-    wait(handle, cx, |w, _| w.try_find_by_label("Plot Families #2").is_some() && w.try_find("Stop").is_some());
+    wait(handle, cx, |w, _| attempt(w, "#2") && w.try_find("Stop").is_some());
     act(handle, cx, |w, cx| w.click("Stop", cx));
     wait(handle, cx, |w, _| w.try_find("new").is_some());
     let stopped = runtime.block_on(crate::cycle::data::plan(host.clone(), plan().cycle_id)).unwrap();

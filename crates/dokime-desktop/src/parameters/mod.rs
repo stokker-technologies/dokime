@@ -7,7 +7,9 @@
 // ***
 
 use component::{
-    ActiveTheme,
+    ActiveTheme, Disableable, Icon, Sizable,
+    button::{Button, ButtonVariants},
+    h_flex,
     input::{Input, InputState},
     v_flex,
 };
@@ -36,8 +38,11 @@ impl Editor {
                 .collect(),
         )
     }
-    pub fn render(&self, cx: &App) -> Div {
-        v_flex().gap_3().children(self.0.iter().map(|(p, input)| {
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &Entity<InputState>> {
+        self.0.iter().map(|(_, input)| input)
+    }
+    pub(crate) fn render(&self, error: Option<(&str, &str)>, busy: bool, cx: &App) -> Div {
+        v_flex().gap_3().children(self.0.iter().enumerate().map(|(i, (p, input))| {
             let mut hints = format::parameter_choices(p);
             if let Some((_, hint)) = format::expansion(p) {
                 hints.push(hint.into())
@@ -48,10 +53,30 @@ impl Editor {
             if let Some(max) = p.max {
                 hints.push(format!("Maximum {max}"))
             }
+            let mut control = h_flex().w_72().gap_1().child(div().flex_1().min_w_0().child(Input::new(input).disabled(busy)));
+            let mut reset = div().w_8();
+            if !input.read(cx).value().is_empty() {
+                let input = input.clone();
+                reset = reset.child(
+                    Button::new(("reset", i))
+                        .small()
+                        .ghost()
+                        .disabled(busy)
+                        .icon(Icon::empty().path("icons/undo-2.svg"))
+                        .tooltip("Reset to Default")
+                        .on_click(move |_, w, cx| input.update(cx, |s, cx| s.set_value("", w, cx))),
+                );
+            }
+            control = control.child(reset);
             let label = label(p);
             v_flex()
                 .gap_1()
-                .child(crate::components::form_row(label, div().w_64().child(Input::new(input))))
+                .child(crate::components::form_row(label, control))
+                .children(
+                    error
+                        .filter(|(id, _)| p.metadata.as_ref().is_some_and(|m| m.identifier == *id))
+                        .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
+                )
                 .children((!hints.is_empty()).then(|| div().text_xs().text_color(cx.theme().muted_foreground).child(hints.join(" · "))))
         }))
     }
@@ -113,7 +138,7 @@ fn type_name(p: &Parameter) -> String {
     }
 }
 
-fn label(p: &Parameter) -> String {
+pub(crate) fn label(p: &Parameter) -> String {
     format::unit(p.metadata.as_ref().map_or("Parameter", |m| &m.label), &p.unit)
 }
 

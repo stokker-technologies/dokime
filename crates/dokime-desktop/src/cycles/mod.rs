@@ -33,10 +33,8 @@ pub struct Cycles {
     table: Entity<TableState<Catalog>>,
     history: bool,
 }
-type Pick = std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>;
 struct Catalog {
     waiting: Option<Entity<Projection<std::collections::HashMap<String, usize>>>>,
-    pick: Option<Pick>,
     archived: bool,
     session: Entity<Session>,
     executions: bool,
@@ -57,16 +55,9 @@ struct Row {
 }
 impl Cycles {
     pub fn new(session: Entity<Session>, route: Route, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::catalog(session, route == Route::History, None, window, cx)
-    }
-    pub(crate) fn picker(
-        session: Entity<Session>, pick: impl Fn(String, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut Context<Self>,
-    ) -> Self {
-        Self::catalog(session, false, Some(std::rc::Rc::new(pick)), window, cx)
-    }
-    fn catalog(session: Entity<Session>, history: bool, pick: Option<Pick>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let history = route == Route::History;
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
-        let waiting = (!history && pick.is_none()).then(|| {
+        let waiting = (!history).then(|| {
             Projection::load(
                 &session,
                 &[Change::Runtime],
@@ -89,7 +80,6 @@ impl Cycles {
             TableState::new(
                 Catalog {
                     waiting,
-                    pick,
                     archived: false,
                     session: session.clone(),
                     executions: history,
@@ -137,7 +127,7 @@ impl Render for Cycles {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let d = self.table.read(cx).delegate();
         let mut bar = h_flex().gap_2().child(div().flex_1().child(Input::new(&self.search)));
-        if !d.executions && d.pick.is_none() {
+        if !d.executions {
             bar = bar.child(Button::new("archive").label(if d.archived { "Show Current" } else { "Show Archived" }).on_click(cx.listener(
                 |this, _, _, cx| {
                     this.table.update(cx, |s, cx| {
@@ -166,7 +156,7 @@ impl Render for Cycles {
                     },
                 )))
             }
-        } else if d.pick.is_none() {
+        } else {
             bar = bar.child(
                 Button::new("new")
                     .primary()
@@ -226,7 +216,6 @@ impl Catalog {
         let at = if more { self.cut.clone() } else { None };
         let text = self.query.clone();
         let executions = self.executions;
-        let sealed = self.pick.is_some().then_some(false);
         let archive = if self.archived { api::ArchiveScope::Archived } else { api::ArchiveScope::Unarchived };
         self.task = Some(client::unary(
             cx,
@@ -269,7 +258,7 @@ impl Catalog {
                     let result = client
                         .cycles
                         .list_with(
-                            api::CycleSelection { sealed, ..Default::default() },
+                            Default::default(),
                             api::CycleFilter {
                                 text,
                                 archive: Some(archive as i32),
@@ -329,15 +318,12 @@ impl Catalog {
 }
 impl TableDelegate for Catalog {
     fn columns_count(&self, _: &App) -> usize {
-        if self.pick.is_some() { 2 } else { 5 }
+        5
     }
     fn rows_count(&self, _: &App) -> usize {
         self.rows.len()
     }
     fn column(&self, i: usize, _: &App) -> Column {
-        if self.pick.is_some() && i == 1 {
-            return Column::new("append", "Actions").width(px(112.));
-        }
         let (name, width) = [("Name", 230.), ("Details", 160.), ("Status", 165.), ("Progress", 100.), ("Actions", 185.)][i];
         Column::new(name, name).width(px(width))
     }
@@ -351,17 +337,6 @@ impl TableDelegate for Catalog {
     }
     fn render_td(&mut self, index: usize, col: usize, _: &mut Window, cx: &mut Context<TableState<Self>>) -> impl IntoElement {
         let row = &self.rows[index];
-        if col == 1
-            && let Some(pick) = self.pick.clone()
-            && let Route::Cycle { cycle, .. } = &row.route
-        {
-            let id = cycle.clone();
-            return Button::new("append")
-                .small()
-                .label("Append")
-                .on_click(move |_, window, cx| pick(id.clone(), window, cx))
-                .into_any_element();
-        }
         if col == 2
             && let Route::Cycle { cycle, .. } = &row.route
             && let Some(count) = self.waiting.as_ref().and_then(|w| w.read(cx).value.as_ref()?.get(cycle))
@@ -440,6 +415,146 @@ fn sealed_cases(c: &api::CycleSummary) -> u64 {
     c.result.as_ref().map_or(0, |r| {
         [r.passed, r.failed, r.blocked, r.not_evaluated, r.declared, r.skipped].into_iter().map(u64::from).sum::<u64>().min(c.case_count)
     })
+}
+
+pub(crate) struct Picker {
+    cycles: Entity<Projection<Vec<api::CycleSummary>>>,
+    search: Entity<InputState>,
+    selected: Option<String>,
+}
+
+impl Picker {
+    pub(crate) fn new(session: &Entity<Session>, selected: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search Open Cycles"));
+        cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()).detach();
+        let cycles = Projection::load(
+            session,
+            &[Change::Runtime],
+            |host| async move {
+                let mut options = api::CyclesListOptions {
+                    context: context(&host)?,
+                    at: None,
+                    page: Some(api::PageRequest { page_size: 256, ..Default::default() }),
+                };
+                let mut rows = vec![];
+                loop {
+                    let result = host
+                        .client()
+                        .cycles
+                        .list_with(
+                            api::CycleSelection {
+                                sealed: Some(false),
+                                ..Default::default()
+                            },
+                            api::CycleFilter {
+                                archive: Some(api::ArchiveScope::Unarchived as i32),
+                                ..Default::default()
+                            },
+                            api::CycleOrder {
+                                key: api::CycleOrderKey::UpdatedAt as i32,
+                                descending: true,
+                            },
+                            options.clone(),
+                        )
+                        .await?;
+                    rows.extend(result.cycles);
+                    if result.next_page_token.is_empty() {
+                        return Ok(rows);
+                    }
+                    options.at = result.resolved_at;
+                    let page = options.page.as_mut().unwrap();
+                    if page.page_token == result.next_page_token {
+                        return Err(Status::data_loss("Cycle page repeated"));
+                    }
+                    page.page_token = result.next_page_token;
+                }
+            },
+            cx,
+        );
+        cx.observe(&cycles, |this, cycles, cx| {
+            let data = cycles.read(cx);
+            if !data.loading()
+                && let Some(rows) = &data.value
+                && !rows.iter().any(|c| Some(&c.cycle_id) == this.selected.as_ref())
+            {
+                this.selected = (rows.len() == 1).then(|| rows[0].cycle_id.clone());
+            }
+            cx.notify()
+        })
+        .detach();
+        Self { cycles, search, selected }
+    }
+
+    pub(crate) fn select(&mut self, id: String, w: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(id);
+        self.search.update(cx, |s, cx| s.set_value("", w, cx));
+        cx.notify()
+    }
+
+    pub(crate) fn target<'a>(&self, cx: &'a App) -> Option<&'a api::CycleSummary> {
+        let data = self.cycles.read(cx);
+        if data.error.is_some() {
+            return None;
+        }
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        data.value.as_ref()?.iter().find(|c| Some(&c.cycle_id) == self.selected.as_ref() && matches_cycle(c, &query))
+    }
+}
+fn matches_cycle(c: &api::CycleSummary, query: &str) -> bool {
+    query.is_empty()
+        || c.metadata.as_ref().is_some_and(|m| m.label.to_lowercase().contains(query))
+        || c.cycle_id.to_lowercase().contains(query)
+}
+
+impl Render for Picker {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::{base::TestSupportExt, prelude::FluentBuilder};
+        let data = self.cycles.read(cx);
+        let body = v_flex().gap_2().text_sm();
+        if let Some(error) = &data.error {
+            return body.text_color(cx.theme().danger).child(error.message().to_owned());
+        }
+        let Some(rows) = &data.value else { return body.child("Loading Open Cycles…") };
+        if rows.is_empty() {
+            let empty = "Create a cycle to add these cases.";
+            return body.child(div().id("empty-cycles").aria_label(empty).child(empty).test_support());
+        }
+        let query = self.search.read(cx).value().trim().to_lowercase();
+        let mut list = v_flex().id("open-cycles").max_h(rems(12.)).overflow_y_scroll();
+        let mut found = false;
+        for c in rows {
+            let name = c.metadata.as_ref().map_or("Untitled Cycle", |m| &m.label);
+            if !matches_cycle(c, &query) {
+                continue;
+            }
+            found = true;
+            let id = c.cycle_id.clone();
+            let selected = self.selected.as_ref() == Some(&id);
+            list = list.child(
+                h_flex()
+                    .id(format!("pick-{id}"))
+                    .aria_selected(selected)
+                    .aria_label(name.to_owned())
+                    .cursor_pointer()
+                    .gap_3()
+                    .px_2()
+                    .h_9()
+                    .flex_shrink_0()
+                    .rounded(cx.theme().radius)
+                    .hover(|s| s.bg(cx.theme().muted))
+                    .when(selected, |row| row.bg(cx.theme().secondary).font_weight(FontWeight::SEMIBOLD))
+                    .child(div().min_w_0().flex_1().truncate().child(name.to_owned()))
+                    .child(if c.status() == api::CycleStatus::Paused { "Paused" } else { cycle::cycle_label(c, false) })
+                    .child(cycle::cases(c.case_count))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.selected = Some(id.clone());
+                        cx.notify()
+                    }))
+                    .test_support(),
+            );
+        }
+        body.child(Input::new(&self.search)).child(list).when(!found, |body| body.child("No Matching Cycles"))
+    }
 }
 
 #[cfg(test)]

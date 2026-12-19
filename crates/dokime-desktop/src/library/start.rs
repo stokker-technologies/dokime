@@ -6,33 +6,29 @@
 //
 // ***
 
-use super::{Template, context};
+use super::{
+    Memory, Template,
+    review::{self, Review},
+};
 use crate::{
     client,
+    cycles::Picker,
     parameters::Editor,
-    route::Route,
     state::{Change, Session},
 };
 use component::{
     ActiveTheme, Disableable, WindowExt,
     button::{Button, ButtonVariants},
-    checkbox::Checkbox,
     h_flex,
-    input::{Input, InputState},
+    input::{Input, InputEvent, InputState},
     v_flex,
 };
 use dokime_client_internal as api;
-use dokime_sdk::Metadata;
-use gpui_kit::*;
+use gpui_kit::{assets::IconName, *};
 use std::rc::Rc;
-use tonic::Status;
 
-pub(crate) fn new_cycle(session: Entity<Session>, window: &mut Window, cx: &mut App) {
-    open(session, None, window, cx)
-}
-
-pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, window: &mut Window, cx: &mut App) {
-    let title = template.as_ref().map_or_else(|| "New Cycle".into(), |t| t.name());
+pub(super) fn open(session: Entity<Session>, template: Rc<Template>, window: &mut Window, cx: &mut App) {
+    let title = template.metadata.label.clone();
     let form = cx.new(|cx: &mut Context<Form>| {
         cx.subscribe(&session, |this, _, change: &Change, cx| {
             if *change == Change::Connection {
@@ -41,141 +37,130 @@ pub(super) fn open(session: Entity<Session>, template: Option<Rc<Template>>, win
             }
         })
         .detach();
-        let active = template.as_ref().map(|_| {
-            let view = cx.weak_entity();
-            cx.new(|cx| {
-                crate::cycles::Cycles::picker(
-                    session.clone(),
-                    move |id, window, cx| {
-                        let _ = view.update(cx, |form, cx| form.submit(Some(id), window, cx));
-                    },
-                    window,
-                    cx,
-                )
-            })
-        });
-        let label = cx.new(|cx| InputState::new(window, cx).placeholder("Cycle Name"));
-        let editor = Editor::new(template.as_ref().map_or(&[], |t| t.template.parameters.as_slice()), window, cx);
-        let description = cx.new(|cx| InputState::new(window, cx).placeholder("Description (Optional)"));
-        let mut files = vec![];
-        if let Some(t) = &template {
-            for file in &t.template.files {
-                files.push(cx.new(|cx| {
+        let editor = Editor::new(&template.parameters, window, cx);
+        let files = template
+            .files
+            .iter()
+            .map(|file| {
+                cx.new(|cx| {
                     InputState::new(window, cx).default_value(file.default_value.clone().unwrap_or_default()).placeholder("File Path")
-                }));
-            }
-            if let Some(meta) = &t.template.metadata {
-                let id = meta.identifier.clone();
-                let handle = window.window_handle();
-                client::unary(
-                    cx,
-                    async move {
-                        let path = crate::paths::ApplicationPaths::resolve(crate::paths::DEFAULT_APPLICATION_ID)?;
-                        let store = crate::settings::Store::new(crate::settings::path(&path.root));
-                        let values = crate::settings::load(store.path())?.parameters.and_then(|mut v| v.remove(&id));
-                        Ok::<_, std::io::Error>((store, values))
-                    },
-                    move |this, result, cx| {
-                        match result {
-                            Ok((store, values)) => {
-                                this.store = Some(std::sync::Arc::new(store));
-                                if let Some(values) = values {
-                                    let _ = handle.update(cx, |_, window, cx| this.editor.restore(&values, window, cx));
-                                }
-                            }
-                            Err(_) => this.error = Some("Could not load remembered parameters.".into()),
-                        }
-                        cx.notify()
-                    },
-                )
-                .detach();
-            }
+                })
+            })
+            .collect::<Vec<_>>();
+        for input in editor.inputs().chain(&files) {
+            cx.subscribe(input, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.error = None;
+                    cx.notify()
+                }
+            })
+            .detach();
         }
+        let id = template.metadata.identifier.clone();
+        let handle = window.window_handle();
+        client::unary(
+            cx,
+            async move {
+                let path = crate::paths::ApplicationPaths::resolve(crate::paths::DEFAULT_APPLICATION_ID)?;
+                let store = crate::settings::Store::new(crate::settings::path(&path.root));
+                let values = crate::settings::load(store.path())?.parameters.and_then(|mut v| v.remove(&id));
+                Ok::<_, std::io::Error>((store, values))
+            },
+            move |this, result, cx| {
+                match result {
+                    Ok((store, values)) => {
+                        this.store = Some(store);
+                        if !this.busy
+                            && this.review.is_none()
+                            && let Some(values) = values
+                        {
+                            let _ = handle.update(cx, |_, window, cx| this.editor.restore(&values, window, cx));
+                        }
+                    }
+                    Err(_) => this.error = Some("Could not load remembered parameters.".into()),
+                }
+                cx.notify()
+            },
+        )
+        .detach();
+
         Form {
-            description,
-            files,
-            automatic: true,
-            review: None,
-            store: None,
             session,
             template,
-            label,
             editor,
-            active,
+            files,
+            review: None,
+            picker: None,
+            store: None,
             error: None,
             busy: false,
             disconnected: false,
         }
     });
-    window.open_dialog(cx, move |dialog, _, _| dialog.centered().title(title.clone()).child(form.clone()));
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let footer = form.update(cx, |form, cx| form.footer(cx));
+        let owner = form.clone();
+        dialog.centered().width(window.rem_size() * 36.).title(title.clone()).child(form.clone()).footer(footer).on_ok(move |_, w, cx| {
+            owner.update(cx, |form, cx| form.next(w, cx));
+            false
+        })
+    });
 }
-struct Review {
-    target: Option<String>,
-    selections: Vec<api::RegisteredSelection>,
-    lines: Vec<String>,
-    origins: Vec<dokime_sdk::Origin>,
-}
+
 struct Form {
-    files: Vec<Entity<InputState>>,
-    automatic: bool,
-    review: Option<Review>,
-    description: Entity<InputState>,
-    store: Option<std::sync::Arc<crate::settings::Store>>,
     session: Entity<Session>,
-    template: Option<Rc<Template>>,
-    label: Entity<InputState>,
+    template: Rc<Template>,
     editor: Editor,
-    active: Option<Entity<crate::cycles::Cycles>>,
-    error: Option<String>,
+    files: Vec<Entity<InputState>>,
+    store: Option<crate::settings::Store>,
+    review: Option<Review>,
+    picker: Option<Entity<Picker>>,
     busy: bool,
     disconnected: bool,
+    error: Option<String>,
 }
 impl Form {
-    fn submit(&mut self, target: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || self.disconnected {
+    fn selection(&self, cx: &App) -> Result<api::RegisteredSelection, String> {
+        let t = &self.template;
+        let mut files = vec![];
+        for (definition, input) in t.files.iter().zip(&self.files) {
+            let value = input.read(cx).value();
+            let path = value.trim();
+            let meta = definition.metadata.as_ref().ok_or("Missing file definition.")?;
+            if definition.required && path.is_empty() {
+                return Err(format!("Choose {}.", meta.label));
+            }
+            if path == definition.default_value.as_deref().unwrap_or_default() {
+                continue;
+            }
+            let kind = if path.is_empty() {
+                api::selected_file_kind::Kind::Clear(Default::default())
+            } else {
+                api::selected_file_kind::Kind::Value(path.into())
+            };
+            files.push(api::RegisteredSelectionFilesEntry {
+                key: meta.identifier.clone(),
+                value: Some(api::SelectedFile {
+                    kind: Some(api::SelectedFileKind { kind: Some(kind) }),
+                }),
+            });
+        }
+
+        Ok(api::RegisteredSelection {
+            suite_id: t.suite_id.clone(),
+            template_id: t.metadata.identifier.clone(),
+            parameters: self.editor.values(cx)?,
+            files,
+        })
+    }
+
+    fn next(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.disconnected || self.review.is_some() {
             return;
         }
-        let label = self.label.read(cx).value().trim().to_owned();
-        let prepare = || -> Result<_, String> {
-            if target.is_none() && label.is_empty() {
-                return Err("Enter a cycle name.".into());
-            }
-            let mut selections = vec![];
-            if let Some(t) = &self.template {
-                let mut files = vec![];
-                for (definition, input) in t.template.files.iter().zip(&self.files) {
-                    let value = input.read(cx).value();
-                    let path = value.trim();
-                    let meta = definition.metadata.as_ref().ok_or("Missing file definition.")?;
-                    if definition.required && path.is_empty() {
-                        return Err(format!("Choose {}.", meta.label));
-                    }
-                    if path == definition.default_value.as_deref().unwrap_or_default() {
-                        continue;
-                    }
-                    let kind = if path.is_empty() {
-                        api::selected_file_kind::Kind::Clear(Default::default())
-                    } else {
-                        api::selected_file_kind::Kind::Value(path.into())
-                    };
-                    files.push(api::RegisteredSelectionFilesEntry {
-                        key: meta.identifier.clone(),
-                        value: Some(api::SelectedFile {
-                            kind: Some(api::SelectedFileKind { kind: Some(kind) }),
-                        }),
-                    });
-                }
-                selections.push(api::RegisteredSelection {
-                    suite_id: t.suite.identifier.clone(),
-                    template_id: t.template.metadata.as_ref().ok_or("Missing template.")?.identifier.clone(),
-                    parameters: self.editor.values(cx)?,
-                    files,
-                });
-            }
-            Ok((self.session.read(cx).client.clone().ok_or("Connect to a backend.")?, selections))
-        };
-        let (host, selections) = match prepare() {
-            Ok(v) => v,
+        let Some(host) = self.session.read(cx).client.clone() else { return };
+        let selection = match self.selection(cx) {
+            Ok(s) => s,
             Err(e) => {
                 self.error = Some(e);
                 cx.notify();
@@ -186,95 +171,64 @@ impl Form {
         self.error = None;
         cx.notify();
         let handle = window.window_handle();
-        if let Some(t) = &self.template
-            && self.review.is_none()
-        {
-            let parameters = t.template.parameters.clone();
-            let plan = api::SelectionPlan {
-                cycle_id: target.clone().unwrap_or_default(),
-                selections: selections.clone(),
-                max_cases: 1000,
-                ..Default::default()
-            };
-            client::unary(
-                cx,
-                async move {
-                    let cases = host
-                        .client()
-                        .cases
-                        .create_with(
-                            plan,
-                            true,
-                            api::CasesCreateOptions {
-                                context: context(&host)?,
-                                ..Default::default()
-                            },
-                        )
-                        .await?
-                        .cases;
-                    if cases.is_empty() {
-                        return Err(Status::invalid_argument("No cases matched the selection."));
-                    }
-                    let lines = cases
-                        .iter()
-                        .enumerate()
-                        .map(|(i, c)| {
-                            let mut line = format!("Case {}", i + 1);
-                            if let Some(dokime_sdk::origin::Kind::PluginRun(run)) = c.origin.as_ref().and_then(|o| o.kind.as_ref())
-                                && let Some(case) = &run.test_case
-                            {
-                                for (name, value) in dokime_presentation::cycle::parameter_rows(&case.parameters, &parameters) {
-                                    line.push_str(&format!(" · {name} {value}"));
-                                }
-                            }
-                            line
-                        })
-                        .collect::<Vec<_>>();
-                    let origins = cases
-                        .into_iter()
-                        .map(|c| c.origin.ok_or_else(|| Status::internal("Missing case origin.")))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    Ok((lines, origins))
-                },
-                move |this, result, cx| {
-                    this.busy = false;
-                    match result {
-                        Ok((lines, origins)) => {
-                            let direct = lines.len() == 1 && selections.iter().all(|s| s.parameters.is_empty() && s.files.is_empty());
-                            this.review = Some(Review {
-                                target: target.clone(),
-                                selections,
-                                lines,
-                                origins,
-                            });
-                            if direct {
-                                let view = cx.weak_entity();
-                                let _ = handle.update(cx, |_, window, app| {
-                                    window.defer(app, move |w, cx| {
-                                        let _ = view.update(cx, |this, cx| this.submit(target, w, cx));
-                                    });
-                                });
-                            }
+        client::unary(cx, review::preview(host, selection, self.template.parameters.clone()), move |this, result, cx| {
+            this.busy = false;
+            match result {
+                Ok(review) => {
+                    this.review = Some(review);
+                    if this.picker.is_none() {
+                        let selected = cx.global::<Memory>().last.clone();
+                        let _ = handle.update(cx, |_, window, cx| {
+                            this.picker = Some(cx.new(|cx| Picker::new(&this.session, selected, window, cx)));
+                        });
+                        if let Some(picker) = &this.picker {
+                            cx.observe(picker, |_, _, cx| cx.notify()).detach()
                         }
-                        Err(e) => this.error = Some(e.message().into()),
                     }
-                    cx.notify()
-                },
-            )
-            .detach();
+                }
+                Err(e) => this.error = Some(e.message().into()),
+            }
+            cx.notify()
+        })
+        .detach()
+    }
+
+    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.disconnected {
             return;
         }
-        if let Some(review) = &self.review
-            && review.selections != selections
-        {
-            self.busy = false;
-            self.review = None;
-            self.error = Some("Inputs changed. Review the cases again.".into());
-            cx.notify();
-            return;
-        }
-        if let (Some(store), Some(selection)) = (self.store.clone(), selections.first()) {
-            let id = selection.template_id.clone();
+        let Some(target) = self.picker.as_ref().and_then(|p| p.read(cx).target(cx)) else { return };
+        let Some(host) = self.session.read(cx).client.clone() else { return };
+        let Some(review) = &self.review else { return };
+        let id = target.cycle_id.clone();
+        let name = target.metadata.as_ref().map_or("Untitled Cycle", |m| &m.label).to_owned();
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        let handle = window.window_handle();
+        client::unary(cx, review::add(host, id.clone(), review.selection.clone()), move |this, result, cx| {
+            this.busy = false;
+            match result {
+                Ok(_) if this.disconnected => return,
+                Ok(count) => {
+                    this.remember(cx);
+                    cx.global_mut::<Memory>().last = Some(id.clone());
+                    this.session.update(cx, |s, cx| s.invalidate(Change::Runtime, cx));
+                    let _ = handle.update(cx, |_, window, cx| {
+                        window.close_dialog(cx);
+                        review::notify(this.session.clone(), id, name, count, window, cx);
+                    });
+                }
+                Err(e) => this.error = Some(e.message().into()),
+            }
+            cx.notify()
+        })
+        .detach()
+    }
+
+    fn remember(&mut self, cx: &mut Context<Self>) {
+        if let Some(store) = self.store.take() {
+            let id = self.template.metadata.identifier.clone();
             let values = self.editor.overrides(cx);
             cx.background_spawn(async move {
                 if store
@@ -294,98 +248,26 @@ impl Form {
             })
             .detach();
         }
-        let metadata = Metadata {
-            label,
-            description: self.description.read(cx).value().to_string(),
-            ..Default::default()
-        };
-        let origins = self.review.as_ref().map_or_else(Vec::new, |review| review.origins.clone());
-        client::unary(cx, submit(host, metadata, self.automatic, target, selections, origins), move |this, result, cx| {
-            this.busy = false;
-            match result {
-                Ok(_) if this.disconnected => return,
-                Ok(cycle) => {
-                    let _ = handle.update(cx, |_, window, cx| window.close_dialog(cx));
-                    this.session.update(cx, |s, cx| {
-                        s.invalidate(Change::Runtime, cx);
-                        s.navigate(
-                            Route::Cycle {
-                                cycle,
-                                case: None,
-                                execution: None,
-                                focus: false,
-                            },
-                            cx,
-                        )
-                    });
-                }
-                Err(e) => this.error = Some(e.message().into()),
-            }
-            cx.notify()
-        })
-        .detach()
     }
-}
-impl Render for Form {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.disconnected {
-            return div().child("The backend changed. Reopen the dialog to continue.").into_any_element();
+
+    fn configure(&self, error: Option<(&str, &str)>, cx: &Context<Self>) -> Div {
+        let t = &self.template;
+        let mut body = v_flex().gap_3().child(t.metadata.description.clone());
+        if !t.parameters.is_empty() {
+            body = body.child(self.editor.render(error, self.busy, cx)).child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Separate values with commas or use 1..5, arange(1,5) or linspace(1,5,3)."),
+            );
         }
-        if let Some(Review { target, lines, .. }) = &self.review {
-            let target = target.clone();
-            let action = if target.is_some() {
-                "Append Cases"
-            } else if self.automatic {
-                "Start Cycle"
-            } else {
-                "Create Cycle"
-            };
-            let actions = h_flex()
-                .gap_2()
-                .child(Button::new("back").label("Edit Parameters").disabled(self.busy).on_click(cx.listener(|this, _, _, cx| {
-                    this.review = None;
-                    cx.notify()
-                })))
-                .child(
-                    Button::new("finish")
-                        .primary()
-                        .label(action)
-                        .disabled(self.busy)
-                        .on_click(cx.listener(move |this, _, w, cx| this.submit(target.clone(), w, cx))),
-                );
-            return div()
-                .child(
-                    v_flex()
-                        .gap_3()
-                        .child(format!("Review Cases ({})", lines.len()))
-                        .child(v_flex().id("review").gap_2().max_h(rems(22.)).overflow_y_scroll().children(lines.clone()))
-                        .children(self.error.clone())
-                        .child(actions),
-                )
-                .into_any_element();
-        }
-        let mut body = v_flex().gap_3();
-        if let Some(t) = &self.template {
-            if let Some(meta) = &t.template.metadata {
-                body = body.child(meta.description.clone())
-            }
-            if !t.template.parameters.is_empty() {
-                body = body
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("Separate values with commas or use 1..5, arange(1,5) or linspace(1,5,3)."),
-                    )
-                    .child(self.editor.render(cx))
-            }
-        }
-        if let Some(t) = &self.template {
-            for (i, (file, input)) in t.template.files.iter().zip(&self.files).enumerate() {
-                let input = input.clone();
-                let label = file.metadata.as_ref().map_or("File", |m| &m.label).to_owned();
-                body = body.child(label).child(h_flex().gap_2().child(div().flex_1().child(Input::new(&input))).child(
-                    Button::new(("file", i)).label("Choose").on_click(move |_, window, cx| {
+        for (i, (file, input)) in t.files.iter().zip(&self.files).enumerate() {
+            let input = input.clone();
+            let label = file.metadata.as_ref().map_or("File", |m| &m.label).to_owned();
+            body = body
+                .child(label.clone())
+                .child(h_flex().gap_2().child(div().flex_1().child(Input::new(&input).disabled(self.busy))).child(
+                    Button::new(("file", i)).disabled(self.busy).label("Choose").on_click(move |_, window, cx| {
                         let picker = cx.prompt_for_paths(PathPromptOptions {
                             files: true,
                             directories: false,
@@ -405,96 +287,96 @@ impl Render for Form {
                             })
                             .detach();
                     }),
-                ));
-            }
+                ))
+                .children(
+                    error
+                        .filter(|(id, _)| file.metadata.as_ref().is_some_and(|m| m.identifier == *id))
+                        .map(|(_, e)| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())),
+                );
         }
-        body = body
-            .child(Input::new(&self.label))
-            .child(Input::new(&self.description))
-            .child(Checkbox::new("automatic").label("Continue Automatically").checked(self.automatic).on_click(cx.listener(
-                |this, checked, _, cx| {
-                    this.automatic = *checked;
+
+        body
+    }
+    fn footer(&self, cx: &Context<Self>) -> Div {
+        let footer = h_flex().justify_end().gap_2();
+        if self.disconnected {
+            return footer;
+        }
+        if self.review.is_some()
+            && let Some(picker) = &self.picker
+        {
+            let disabled = self.busy || picker.read(cx).target(cx).is_none();
+            footer
+                .child(Button::new("back").label("Back").disabled(self.busy).on_click(cx.listener(|this, _, _, cx| {
+                    this.review = None;
+                    this.error = None;
                     cx.notify()
-                },
-            )))
-            .child(
-                Button::new("create")
+                })))
+                .child(
+                    Button::new("finish")
+                        .primary()
+                        .icon(IconName::Plus)
+                        .label("Add to Cycle")
+                        .disabled(disabled)
+                        .on_click(cx.listener(|this, _, w, cx| this.add(w, cx))),
+                )
+        } else {
+            footer.child(Button::new("cancel").label("Cancel").on_click(|_, w, cx| w.close_dialog(cx))).child(
+                Button::new("next")
                     .primary()
+                    .label("Next")
+                    .icon(IconName::ArrowRight)
                     .disabled(self.busy)
-                    .label(if self.template.is_some() && self.automatic { "Start New Cycle" } else { "Create Cycle" })
-                    .on_click(cx.listener(|this, _, w, cx| this.submit(None, w, cx))),
-            );
-        if let Some(active) = &self.active {
-            body = body.child("Append to Active Cycle").child(div().h_48().child(active.clone()));
+                    .on_click(cx.listener(|this, _, w, cx| this.next(w, cx))),
+            )
         }
-        div()
-            .id("cycle-form")
-            .max_h(rems(30.))
-            .overflow_y_scroll()
-            .child(body.children(self.error.clone().map(|e| div().text_color(cx.theme().danger).child(e))))
-            .into_any_element()
     }
 }
-
-async fn submit(
-    host: crate::connection::host::Session, metadata: Metadata, automatic: bool, target: Option<String>,
-    selections: Vec<api::RegisteredSelection>, origins: Vec<dokime_sdk::Origin>,
-) -> Result<String, Status> {
-    let client = host.client();
-    if let Some(id) = target {
-        let plan = api::SelectionPlan {
-            cycle_id: id.clone(),
-            selections,
-            max_cases: 1000,
-            ..Default::default()
+impl Render for Form {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let form = v_flex().gap_3();
+        if self.disconnected {
+            return form.child("The backend changed. Reopen the dialog to continue.");
+        }
+        let reviewing = self.review.is_some();
+        let step = |name: &'static str, active| {
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if active { cx.theme().foreground } else { cx.theme().muted_foreground })
+                .child(name)
         };
-        let cases = client
-            .cases
-            .create_with(
-                plan,
-                false,
-                api::CasesCreateOptions {
-                    context: context(&host)?,
-                    ..Default::default()
-                },
-            )
-            .await?
-            .cases;
-        if cases.is_empty() {
-            return Err(Status::invalid_argument("No cases matched the selection."));
-        }
-        let mut executions = vec![];
-        for case in cases {
-            executions.push(api::ExecutionBinding {
-                case_id: case.case_id,
-                execution_id: harmos::client::request_id()?,
-            })
-        }
-        client
-            .executions
-            .create_with(
-                id.clone(),
-                executions,
-                api::ExecutionsCreateOptions {
-                    context: context(&host)?,
-                    ..Default::default()
-                },
-            )
-            .await?;
-        return Ok(id);
+        let steps = h_flex()
+            .gap_3()
+            .child(step("Configure", !reviewing))
+            .child(component::Icon::new(IconName::ChevronRight))
+            .child(step("Add to Cycle", reviewing));
+        let mut error = self.error.as_deref();
+        let body = if let (Some(review), Some(picker)) = (&self.review, &self.picker) {
+            review.render(picker.clone(), self.session.clone(), self.busy)
+        } else {
+            let t = &self.template;
+            let field_error = error.and_then(|message| {
+                t.parameters
+                    .iter()
+                    .filter_map(|p| p.metadata.as_ref())
+                    .chain(t.files.iter().filter_map(|f| f.metadata.as_ref()))
+                    .filter(|m| !m.label.is_empty() && !m.identifier.is_empty())
+                    .find_map(|m| {
+                        if message.contains(&m.label) {
+                            Some((m.identifier.as_str(), message.to_owned()))
+                        } else if message.split_whitespace().any(|word| word == m.identifier) {
+                            Some((m.identifier.as_str(), message.replace(&m.identifier, &m.label)))
+                        } else {
+                            None
+                        }
+                    })
+            });
+            if field_error.is_some() {
+                error = None
+            }
+            self.configure(field_error.as_ref().map(|(id, msg)| (*id, msg.as_str())), cx)
+        };
+        form.child(steps).child(body).children(error.map(|e| div().text_sm().text_color(cx.theme().danger).child(e.to_owned())))
     }
-    let created = client
-        .cycles
-        .create_with(
-            origins,
-            metadata,
-            automatic,
-            "",
-            api::CyclesCreateOptions {
-                context: context(&host)?,
-                ..Default::default()
-            },
-        )
-        .await?;
-    created.cycle.map(|c| c.cycle_id).ok_or_else(|| Status::internal("Missing cycle."))
 }
