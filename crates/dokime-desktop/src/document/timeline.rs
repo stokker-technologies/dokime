@@ -16,6 +16,7 @@ use crate::{
 use dokime_client_internal as api;
 use dokime_presentation::{format, records};
 use gpui_kit::{
+    base::TestTextExt,
     component::{Sizable, WindowExt, button::Button, h_flex, v_flex},
     *,
 };
@@ -165,7 +166,7 @@ impl Render for Timeline {
                             .gap_3()
                             .child(entry.at.clone())
                             .child(entry.level)
-                            .child(div().flex_1().truncate().child(entry.message.clone()))
+                            .child(div().flex_1().truncate().child(entry.message.clone()).test_text(entry.message.clone()))
                             .child(Button::new(("record", i)).small().label("Details").on_click(move |_, window, cx| {
                                 let entry = entry.clone();
                                 window.open_dialog(cx, move |dialog, _, cx| {

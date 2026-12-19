@@ -9,6 +9,7 @@
 use super::transfer::{follow, io};
 use crate::{client, connection::host::Session};
 use gpui_kit::{
+    base::TestTextExt,
     component::{
         button::Button,
         h_flex,
@@ -231,12 +232,10 @@ impl Viewer {
         }
         visible
             .map(|i| {
-                h_flex()
-                    .h(px(22.))
-                    .gap_2()
-                    .font_family("Roboto Mono")
-                    .child(format!("{}", i + 1))
-                    .child(div().truncate().child(self.rows.get(i.saturating_sub(self.page.start)).cloned().unwrap_or_default()))
+                h_flex().h(px(22.)).gap_2().font_family("Roboto Mono").child(format!("{}", i + 1)).child({
+                    let text = self.rows.get(i.saturating_sub(self.page.start)).cloned().unwrap_or_default();
+                    div().truncate().child(text.clone()).test_text(text)
+                })
             })
             .collect()
     }
@@ -250,7 +249,7 @@ impl Render for Viewer {
             .child(
                 h_flex()
                     .gap_2()
-                    .child(div().flex_1().child(Input::new(&self.query)))
+                    .child(div().flex_1().child(Input::new(&self.query).id("find-text")))
                     .child(Button::new("find").label("Find Next").on_click(cx.listener(|this, _, _, cx| this.find(cx))))
                     .child(Button::new("follow").label(if self.follow { "Pause" } else { "Follow" }).on_click(cx.listener(
                         |this, _, _, cx| {
@@ -262,7 +261,7 @@ impl Render for Viewer {
                         },
                     ))),
             )
-            .child(self.status.clone())
+            .child(self.status.clone().test_text(self.status.clone()))
             .child(
                 uniform_list("lines", self.count, move |range, _, cx| {
                     weak.update(cx, |this, cx| this.lines(range, cx)).unwrap_or_default()

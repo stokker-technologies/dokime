@@ -19,6 +19,7 @@ use dokime_presentation::artifacts::{self, Folder};
 use dokime_sdk::ArtifactMetadata;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
+    base::TestTextExt,
     component::{
         Sizable, WindowExt,
         button::{Button, ButtonVariants},
@@ -37,6 +38,7 @@ pub struct Artifacts {
     pub session: Entity<Session>,
     pub route: Route,
     files: Entity<Projection<Arc<Listing>>>,
+    embedded: bool,
     media: bool,
     closed: HashSet<String>,
     status: String,
@@ -72,6 +74,7 @@ impl Artifacts {
             session,
             route,
             files,
+            embedded: false,
             media: false,
             closed: HashSet::new(),
             status: String::new(),
@@ -79,6 +82,17 @@ impl Artifacts {
             thumbnails: Default::default(),
         }
     }
+    pub(crate) fn embedded(session: Entity<Session>, execution: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut view = Self::new(session, Route::Artifacts { execution }, window, cx);
+        view.embedded = true;
+        view
+    }
+
+    pub(crate) fn empty(&self, cx: &App) -> bool {
+        let listing = self.files.read(cx);
+        listing.error.is_none() && listing.value.as_ref().is_some_and(|l| l.files.is_empty())
+    }
+
     fn upload(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let Route::Artifacts { execution } = &self.route else { return };
         let Some(host) = self.session.read(cx).client.clone() else { return };
@@ -191,7 +205,7 @@ impl Artifacts {
             .id(SharedString::from(file.artifact_id.clone()))
             .gap_3()
             .py_2()
-            .child(div().flex_1().truncate().child(name))
+            .child(div().flex_1().truncate().child(name.clone()).test_text(name))
             .child(artifacts::size(file.size_bytes))
             .child(Button::new("open").small().label("Open").on_click(cx.listener(move |this, _, window, cx| this.open(&open, window, cx))))
             .child(
@@ -232,12 +246,10 @@ impl Render for Artifacts {
         let writable = self.files.read(cx).value.as_ref().is_some_and(|l| l.writable);
         let mut view = v_flex()
             .id("artifacts")
-            .size_full()
-            .overflow_y_scroll()
+            .w_full()
+            .when(!self.embedded, |view| view.h_full().overflow_y_scroll().p_4().child(div().text_xl().child("Artifacts")))
             .gap_3()
-            .p_4()
             .when(writable, |view| view.on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.upload(paths.paths().to_vec(), cx))))
-            .child(div().text_xl().child("Artifacts"))
             .child(
                 h_flex()
                     .gap_2()
@@ -254,7 +266,7 @@ impl Render for Artifacts {
                         row.child(Button::new("upload").label("Upload").on_click(cx.listener(|this, _, _, cx| this.choose(cx))))
                     }),
             )
-            .child(self.status.clone());
+            .when(!self.status.is_empty(), |view| view.child(self.status.clone().test_text(self.status.clone())));
         let data = self.files.read(cx);
         if let Some(e) = &data.error {
             view = view.child(e.message().to_owned());
@@ -263,7 +275,7 @@ impl Render for Artifacts {
         let (tree, media) = artifacts::tree(&files.files);
         if self.media {
             if media.is_empty() {
-                return view.child(empty_state("No Media", ""));
+                return view.child(empty_state("No Media", "").test_text("No Media"));
             }
             for file in media {
                 let mut row = h_flex().gap_3();
@@ -278,10 +290,13 @@ impl Render for Artifacts {
             }
             view
         } else if tree.folders.is_empty() && tree.files.is_empty() {
-            view.child(empty_state(
-                "No Files",
-                if writable { "Drop files here to upload them." } else { "No files were attached to this execution." },
-            ))
+            view.child(
+                empty_state(
+                    "No Files",
+                    if writable { "Drop files here to upload them." } else { "No files were attached to this execution." },
+                )
+                .test_text("No Files"),
+            )
         } else {
             view.child(self.tree(&tree, "", cx))
         }
@@ -324,8 +339,15 @@ impl Picture {
 impl Render for Picture {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         match &self.image {
-            Some(image) => div().size_full().child(img(image.clone()).size_full().object_fit(ObjectFit::Contain)),
-            None => div().child(self.error.clone().unwrap_or_else(|| "Loading…".into())),
+            Some(image) => div()
+                .size_full()
+                .child(img(image.clone()).size_full().object_fit(ObjectFit::Contain))
+                .test_text("Image Preview")
+                .into_any_element(),
+            None => div()
+                .child(self.error.clone().unwrap_or_else(|| "Loading…".into()))
+                .test_text(self.error.clone().unwrap_or_default())
+                .into_any_element(),
         }
     }
 }

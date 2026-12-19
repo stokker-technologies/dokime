@@ -7,11 +7,15 @@
 // ***
 
 mod timeline;
+
+#[cfg(test)]
+mod tests;
+
 use crate::{
+    artifacts::Artifacts,
     components::{card, empty_state, markdown, metric},
     connection::host,
     plots::data::Panels,
-    route::Route,
     state::{Change, Projection, Session},
 };
 use dokime_client_internal::{self as api, DocumentCardKind, document_binding_result::Kind as Binding, document_card_body::Kind as Body};
@@ -21,6 +25,7 @@ use dokime_presentation::{
     format,
 };
 use gpui_kit::{
+    base::TestTextExt,
     component::{ActiveTheme, h_flex, v_flex},
     *,
 };
@@ -34,12 +39,13 @@ pub struct Source {
 
 struct Capture {
     scope: api::DocumentScope,
+    title: String,
     status: String,
     notes: Result<api::NotesListResponse, Status>,
     trace: Result<dokime_sdk::TraceabilityGetResponse, Status>,
     prompts: Vec<api::PromptView>,
     choices: std::sync::Arc<[dokime_sdk::DataExpression]>,
-    files: Result<Vec<dokime_sdk::ArtifactMetadata>, Status>,
+    live: bool,
     steps: Result<api::ExecutionsStepsResponse, Status>,
 }
 
@@ -109,8 +115,7 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
             ..Default::default()
         },
     );
-    let files = crate::artifacts::transfer::list(host.clone(), id.clone());
-    let (steps, notes, trace, prompts, schemas, files) = tokio::join!(steps, notes, trace, prompts, schemas, files);
+    let (steps, notes, trace, prompts, schemas) = tokio::join!(steps, notes, trace, prompts, schemas);
     let mut choices = vec![];
     for stream in schemas.iter().flat_map(|s| &s.streams) {
         for column in &stream.columns {
@@ -134,11 +139,17 @@ async fn read(host: host::Session, id: String) -> Result<std::sync::Arc<Capture>
         scope,
         notes,
         trace,
-        files,
+        live: detail.summary.as_ref().is_some_and(|s| s.state() == api::ExecutionState::Open),
 
         choices: choices.into(),
         prompts: prompts.map(|p| p.prompts).unwrap_or_default(),
         status: cycle::execution_label(&detail).into(),
+        title: detail
+            .admitted_template
+            .as_ref()
+            .map(|m| m.label.clone())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Execution Document".into()),
         steps,
     }))
 }
@@ -154,10 +165,11 @@ pub struct Document {
     error: Option<String>,
     pub(crate) panels: Panels,
     timeline: Entity<timeline::Timeline>,
+    artifacts: Entity<Artifacts>,
 }
 
 impl Document {
-    pub fn new(session: Entity<Session>, source: Source, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(session: Entity<Session>, source: Source, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let id = source.execution.clone();
         let capture = Projection::load(&session, &[Change::Runtime], move |host| read(host, id.clone()), cx);
         cx.observe(&capture, |this, capture, cx| {
@@ -179,7 +191,10 @@ impl Document {
         })
         .detach();
         let timeline = cx.new(|cx| timeline::Timeline::new(&session, source.execution.clone(), cx));
+        let artifacts = cx.new(|cx| Artifacts::embedded(session.clone(), source.execution.clone(), window, cx));
+        cx.observe(&artifacts, |_, _, cx| cx.notify()).detach();
         Self {
+            artifacts,
             timeline,
             watch: None,
             pages: vec![],
@@ -243,74 +258,9 @@ impl Document {
         ));
     }
 
-    fn owner(&self, kind: DocumentCardKind, data: &Capture, cx: &mut Context<Self>) -> Div {
-        use DocumentCardKind::*;
-        let mut list = v_flex().gap_2();
-        match kind {
-            Steps | Criteria => match &data.steps {
-                Ok(page) => {
-                    for row in cycle::step_rows(page, None) {
-                        if matches!(row.record, cycle::Record::Step(_)) == (kind == Steps) {
-                            list = list.child(
-                                h_flex()
-                                    .gap_3()
-                                    .child(div().flex_1().child(row.label.to_owned()))
-                                    .child(row.status)
-                                    .children(row.duration)
-                                    .child(row.message.to_owned()),
-                            );
-                        }
-                    }
-                }
-                Err(e) => list = list.child(e.message().to_owned()),
-            },
-            Records => list = list.child(self.timeline.clone()),
-            Notes => match &data.notes {
-                Ok(page) => {
-                    for note in &page.notes {
-                        list = list.child(v_flex().gap_1().children(note.author.clone()).child(note.message.clone()));
-                    }
-                }
-                Err(e) => list = list.child(e.message().to_owned()),
-            },
-            Traceability => match &data.trace {
-                Ok(page) => {
-                    for group in dokime_presentation::traceability::groups(&page.snapshots) {
-                        list = list.child(group.title.to_owned()).children(
-                            group.rows.into_iter().map(|row| h_flex().gap_3().child(div().flex_1().child(row.label)).child(row.text)),
-                        );
-                    }
-                }
-                Err(e) => list = list.child(e.message().to_owned()),
-            },
-            Artifacts | Media => {
-                use dokime_presentation::artifacts;
-                match &data.files {
-                    Ok(files) => {
-                        for file in files.iter().filter(|a| artifacts::media_kind(a).is_some() == (kind == Media)) {
-                            list = list.child(
-                                h_flex()
-                                    .gap_3()
-                                    .child(div().flex_1().child(artifacts::display_path(&file.filename)))
-                                    .child(artifacts::size(file.size_bytes)),
-                            );
-                        }
-                    }
-                    Err(e) => list = list.child(e.message().to_owned()),
-                }
-                let id = self.source.execution.clone();
-                list = list.child(div().id(("files", kind as usize)).cursor_pointer().child("View Artifacts").on_click(cx.listener(
-                    move |this, _, _, cx| this.session.update(cx, |s, cx| s.navigate(Route::Artifacts { execution: id.clone() }, cx)),
-                )))
-            }
-            _ => {}
-        }
-        list
-    }
-
     fn grid(&self, nodes: &[Node<'_>], data: &Capture, path: &str, width: f32, cx: &mut Context<Self>) -> Div {
         let mut grid = div().grid().grid_cols(12).gap_3().w_full();
-        for (i, node) in nodes.iter().enumerate() {
+        for (i, node) in nodes.iter().enumerate().filter(|(_, node)| report_node(node)) {
             let key = format!("{path}/{i}");
             let (cols, rows) = node.span(12);
             let span = cols[[640., 768., 1024., 1280.].partition_point(|&w| w <= width)];
@@ -339,7 +289,9 @@ impl Document {
                                 this.toggled.insert(toggle.clone());
                             }
                             cx.notify();
-                        }));
+                        }))
+                        .test_support()
+                        .aria_label(metadata.label.clone());
                     let mut section = v_flex().gap_2().child(title).children(
                         (!metadata.description.is_empty())
                             .then(|| div().text_color(cx.theme().muted_foreground).child(metadata.description.clone())),
@@ -359,17 +311,17 @@ impl Document {
                 Node::Card { source, binding, rows, groups, .. } => {
                     let mut body = v_flex().gap_2();
                     if let Some(m) = binding.metadata.as_ref().or(source.metadata.as_ref()).filter(|m| !m.label.is_empty()) {
-                        body = body.child(div().text_lg().child(m.label.clone()));
+                        body = body.child(div().text_lg().child(m.label.clone()).test_text(m.label.clone()));
                     }
                     match binding.result.as_ref().and_then(|r| r.kind.as_ref()) {
                         Some(Binding::Plot(def)) => body = body.child(self.panels.panel(def, &data.choices, cx)),
                         Some(Binding::Failure(e)) => body = body.child(e.message.clone()),
                         Some(Binding::Pending(_)) => body = body.child("Waiting for Data"),
-                        _ => match source.body.as_ref().and_then(|b| b.kind.as_ref()) {
-                            Some(Body::Markdown(s)) => body = body.child(markdown(SharedString::from(key), s.clone())),
-                            Some(Body::Owner(o)) => body = body.child(self.owner(o.kind(), data, cx)),
-                            _ => {}
-                        },
+                        _ => {
+                            if let Some(Body::Markdown(s)) = source.body.as_ref().and_then(|b| b.kind.as_ref()) {
+                                body = body.child(markdown(SharedString::from(key), s.clone()))
+                            }
+                        }
                     }
                     for group in groups {
                         if let Some(m) = &group.group.metadata {
@@ -390,7 +342,11 @@ impl Document {
                             );
                         }
                     }
-                    card(body, cx)
+                    if matches!(binding.result.as_ref().and_then(|r| r.kind.as_ref()), Some(Binding::Plot(_))) {
+                        body
+                    } else {
+                        card(body, cx)
+                    }
                 }
             };
             grid = grid.child(content.col_span(span as u16).row_span(rows.min(65535) as u16).min_w_0());
@@ -399,59 +355,159 @@ impl Document {
     }
 }
 
-impl Render for Document {
+#[derive(Clone, Copy, PartialEq)]
+pub enum Section {
+    StepsAndCriteria,
+    OperatorNotes,
+    Artifacts,
+    Report,
+    Records,
+    Traceability,
+}
+
+pub struct DocumentSection {
+    document: Entity<Document>,
+    section: Section,
+}
+
+impl Render for DocumentSection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.panels.begin(self.session.read(cx).client.clone(), window, cx);
+        self.document.update(cx, |doc, cx| doc.render_section(self.section, window, cx))
+    }
+}
+
+impl Document {
+    /// Create once per section. The parent owns scrolling and all sections share this document.
+    pub fn section(document: &Entity<Self>, section: Section, cx: &mut App) -> Entity<DocumentSection> {
+        cx.new(|cx| {
+            cx.observe(document, |_, _, cx| cx.notify()).detach();
+            DocumentSection { document: document.clone(), section }
+        })
+    }
+
+    fn render_section(&mut self, section: Section, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let capture = self.capture.read(cx);
         let Some(data) = capture.value.clone() else {
-            return match &capture.error {
-                Some(e) => notice(Some(e.message().rsplit(": ").next().unwrap_or("Unable to read the execution."))),
-                None => notice(None),
-            };
+            return notice(capture.error.as_ref().map(|e| e.message()));
         };
-        self.panels.prompts.clone_from(&data.prompts);
-        if self.pages.is_empty() {
-            return match &self.error {
-                Some(e) => notice(Some(e)),
-                None => notice(None),
-            };
-        }
-        let doc = match assemble(&self.pages) {
-            Ok(d) => d,
-            Err(e) => return notice(Some(e)),
-        };
-        let mut view = v_flex()
-            .id("document")
-            .size_full()
-            .overflow_y_scroll()
-            .p_4()
-            .gap_4()
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(
-                        div().flex_1().text_2xl().child(
-                            doc.header
-                                .metadata
-                                .as_ref()
-                                .filter(|m| !m.label.is_empty())
-                                .map_or_else(|| "Execution Document".into(), |m| m.label.clone()),
-                        ),
-                    )
-                    .child(div().text_color(cx.theme().muted_foreground).child(format!("Result · {}", data.status))),
-            )
-            .children(self.error.clone());
-        if doc.nodes.is_empty() {
-            view = view.child(empty_state("No Document", ""));
-        }
-        view = view.children(doc.warnings.iter().map(|w| w.message.clone()));
-        view = view.child(self.grid(&doc.nodes, &data, "root", window.viewport_size().width.into(), cx));
-        for (kind, title) in [(DocumentCardKind::Records, "Records"), (DocumentCardKind::Traceability, "Traceability")] {
-            if !contains(&doc.nodes, kind) {
-                view = view.child(div().text_xl().child(title)).child(self.owner(kind, &data, cx));
+        let (title, subtitle, body) = match section {
+            Section::StepsAndCriteria => {
+                let body = match &data.steps {
+                    Ok(page) => {
+                        let rows = cycle::step_rows(page, None);
+                        if rows.is_empty() {
+                            return div().into_any_element();
+                        }
+                        v_flex().gap_2().children(rows.into_iter().map(|row| {
+                            h_flex()
+                                .gap_3()
+                                .child(div().min_w_0().flex_1().child(row.label.to_owned()).test_text(row.label.to_owned()))
+                                .child(row.status)
+                                .children(row.duration)
+                                .child(row.message.to_owned())
+                        }))
+                    }
+                    Err(e) => div().child(e.message().to_owned()),
+                };
+                ("Steps & Criteria", "Execution Progress and Results", body.into_any_element())
             }
+            Section::OperatorNotes => {
+                let body = match &data.notes {
+                    Ok(page) if page.notes.is_empty() => return div().into_any_element(),
+                    Ok(page) => v_flex().gap_2().children(page.notes.iter().map(|note| {
+                        v_flex().gap_1().children(note.author.clone()).child(note.message.clone().test_text(note.message.clone()))
+                    })),
+                    Err(e) => div().child(e.message().to_owned()),
+                };
+                ("Operator Notes", "Notes Recorded During the Execution", body.into_any_element())
+            }
+            Section::Artifacts => {
+                if !data.live && self.artifacts.read(cx).empty(cx) {
+                    return div().into_any_element();
+                }
+                ("Artifacts", "Files and Media", self.artifacts.clone().into_any_element())
+            }
+            Section::Report => {
+                self.panels.begin(self.session.read(cx).client.clone(), window, cx);
+                self.panels.prompts.clone_from(&data.prompts);
+                if self.pages.is_empty() {
+                    return notice(self.error.as_deref());
+                }
+                let doc = match assemble(&self.pages) {
+                    Ok(doc) => doc,
+                    Err(e) => return notice(Some(e)),
+                };
+                let mut report = v_flex().gap_3().children(self.error.clone()).children(doc.warnings.iter().map(|w| w.message.clone()));
+                if doc.nodes.iter().any(report_node) {
+                    report = report.child(self.grid(&doc.nodes, &data, "root", window.viewport_size().width.into(), cx));
+                } else if data.live {
+                    report = report.child("No Report Data Yet");
+                } else if doc.warnings.is_empty() {
+                    return div().into_any_element();
+                }
+                ("Report", "Measurements and Analysis", report.into_any_element())
+            }
+            Section::Records => ("Records", "Newest First", self.timeline.clone().into_any_element()),
+            Section::Traceability => {
+                let body = match &data.trace {
+                    Ok(page) => {
+                        let groups = dokime_presentation::traceability::groups(&page.snapshots);
+                        if groups.is_empty() && !data.live {
+                            return div().into_any_element();
+                        }
+                        if groups.is_empty() {
+                            div().child("No Traceability Recorded")
+                        } else {
+                            v_flex().gap_3().children(groups.into_iter().map(|group| {
+                                v_flex().gap_2().child(group.title.to_owned().test_text(group.title.to_owned())).children(
+                                    group
+                                        .rows
+                                        .into_iter()
+                                        .map(|row| h_flex().gap_3().child(div().flex_1().child(row.label)).child(row.text)),
+                                )
+                            }))
+                        }
+                    }
+                    Err(e) => div().child(e.message().to_owned()),
+                };
+                ("Traceability", "Execution Context", body.into_any_element())
+            }
+        };
+        let content = crate::components::Section {
+            title: title.into(),
+            subtitle: subtitle.into(),
+            actions: vec![],
+            body,
         }
-        view.into_any_element()
+        .render(cx);
+        content.id(title).flex_none().w_full().test_support().aria_label(title).into_any_element()
+    }
+}
+
+impl Render for Document {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let capture = self.capture.read(cx);
+        let Some(data) = capture.value.clone() else {
+            return notice(capture.error.as_ref().map(|e| e.message()));
+        };
+        let title = data.title.clone();
+        let mut view = v_flex().id("document").size_full().overflow_y_scroll().p_4().gap_4().child(
+            h_flex()
+                .gap_3()
+                .child(div().flex_1().text_2xl().child(title))
+                .child(div().text_color(cx.theme().muted_foreground).child(format!("Result · {}", data.status))),
+        );
+        for section in [
+            Section::StepsAndCriteria,
+            Section::OperatorNotes,
+            Section::Artifacts,
+            Section::Report,
+            Section::Records,
+            Section::Traceability,
+        ] {
+            view = view.child(self.render_section(section, window, cx));
+        }
+        view.test_support().into_any_element()
     }
 }
 
@@ -460,7 +516,17 @@ fn notice(error: Option<&str>) -> AnyElement {
         Some(message) => empty_state("Document Unavailable", message.to_owned()),
         None => empty_state("Loading Document", String::new()),
     };
-    div().size_full().flex().items_center().justify_center().child(state).into_any_element()
+    div()
+        .id("document-notice")
+        .w_full()
+        .min_h(px(128.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(state)
+        .test_support()
+        .aria_label(if error.is_some() { "Document Unavailable" } else { "Loading Document" })
+        .into_any_element()
 }
 
 fn local_offset(seconds: i64) -> time::UtcOffset {
@@ -472,9 +538,12 @@ fn local_offset(seconds: i64) -> time::UtcOffset {
         .unwrap_or(time::UtcOffset::UTC)
 }
 
-fn contains(nodes: &[Node<'_>], kind: DocumentCardKind) -> bool {
-    nodes.iter().any(|node| match node {
-        Node::Section { children, .. } | Node::Grid { children, .. } => contains(children, kind),
-        Node::Card { source, .. } => matches!(source.body.as_ref().and_then(|b|b.kind.as_ref()),Some(Body::Owner(o)) if o.kind()==kind),
-    })
+fn report_node(node: &Node<'_>) -> bool {
+    match node {
+        Node::Section { loading, unavailable, children, .. } => *loading || unavailable.is_some() || children.iter().any(report_node),
+        Node::Grid { children, .. } => children.iter().any(report_node),
+        Node::Card { source, .. } => {
+            !matches!(source.body.as_ref().and_then(|b|b.kind.as_ref()),Some(Body::Owner(o)) if o.kind()!=DocumentCardKind::Plot)
+        }
+    }
 }

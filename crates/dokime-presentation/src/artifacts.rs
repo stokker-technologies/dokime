@@ -22,7 +22,6 @@ pub fn tree(artifacts: &[ArtifactMetadata]) -> (Folder<'_>, Vec<&ArtifactMetadat
     for a in artifacts {
         if media_kind(a).is_some() {
             media.push(a);
-            continue;
         }
         let path = display_path(&a.filename);
         let mut parts = path.split('/');
@@ -138,10 +137,11 @@ pub fn preview_type(a: &ArtifactMetadata) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
-    fn split_and_sort() {
+    fn files_include_media_and_sort_naturally() {
         let files = ["a/10.txt", "a/2.txt", "x.svg", "y.JPG"].map(|s| ArtifactMetadata { filename: s.into(), ..Default::default() });
         let (root, media) = tree(&files);
         assert_eq!(root.folders["a"].files[0].0, "2.txt");
+        assert_eq!(root.files.len(), 2);
         assert_eq!(preview_type(media[0]), None);
         assert_eq!(preview_type(media[1]).as_deref(), Some("image/jpeg"));
     }
