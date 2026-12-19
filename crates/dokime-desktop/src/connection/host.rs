@@ -642,6 +642,9 @@ mod tests {
     use tonic::Code;
     use tracing::Level;
 
+    // Keep first registration of the shared error callsite out of the subscriber change.
+    static LOG_TEST: Mutex<()> = Mutex::new(());
+
     #[derive(Clone)]
     struct Buffer(Arc<Mutex<Vec<u8>>>);
     impl io::Write for Buffer {
@@ -656,6 +659,7 @@ mod tests {
 
     #[test]
     fn plugin_failures_log_once_until_recovery_or_replacement() {
+        let _guard = LOG_TEST.lock().unwrap();
         let mut seen = HashMap::new();
         let failure = Failure {
             message: "bench_source".into(),
@@ -704,6 +708,7 @@ mod tests {
 
     #[test]
     fn failures_log_structured_fields_without_payloads_at_default_levels() {
+        let _guard = LOG_TEST.lock().unwrap();
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let output = Buffer(Arc::clone(&bytes));
         let subscriber = tracing_subscriber::fmt()
