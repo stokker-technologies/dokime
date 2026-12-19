@@ -24,9 +24,16 @@ pub fn ticks(range: Range, target: usize, kind: AxisKind) -> Vec<Tick> {
     if !(span.is_finite() && span > 0.0) || target == 0 {
         return Vec::new();
     }
+    if kind == AxisKind::Log {
+        let mut ticks = ticks(range, target.min(span.ceil() as usize).max(1), AxisKind::Value);
+        for t in &mut ticks {
+            t.label = log_label(t.value);
+        }
+        return ticks;
+    }
     let raw = span / target as f64;
     let step = match kind {
-        AxisKind::Value => nice_step(raw),
+        AxisKind::Value | AxisKind::Log => nice_step(raw),
         AxisKind::Elapsed => elapsed_step(raw),
     };
     // The tolerance keeps ends like -0.3 / 0.1 = -2.999… on the grid.
@@ -43,15 +50,27 @@ pub fn ticks(range: Range, target: usize, kind: AxisKind) -> Vec<Tick> {
 
 /// A label for `value` with the precision a hover readout needs, given the visible `span`.
 pub fn readout(value: f64, span: f64, kind: AxisKind) -> String {
+    if kind == AxisKind::Value && span <= 0. {
+        return value.to_string();
+    }
     let step = match kind {
-        AxisKind::Value => nice_step(span / 100.0),
+        AxisKind::Value | AxisKind::Log => nice_step(span / 100.0),
         AxisKind::Elapsed => elapsed_step(span / 100.0).min(1.0),
     };
     label(value, step, kind)
 }
 
+fn log_label(exponent: f64) -> String {
+    let value = 10f64.powf(exponent);
+    if !(-4.0..6.0).contains(&exponent) {
+        return format!("{value:.3e}");
+    }
+    format!("{value:.8}").trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
 fn label(value: f64, step: f64, kind: AxisKind) -> String {
     match kind {
+        AxisKind::Log => log_label(value),
         AxisKind::Value => value_label(value, step),
         AxisKind::Elapsed => elapsed_label(value, step),
     }
@@ -145,4 +164,10 @@ mod tests {
         assert!(ticks(Range { min: 1.0, max: 1.0 }, 5, AxisKind::Value).is_empty());
         assert!(ticks(Range { min: 0.0, max: f64::NAN }, 5, AxisKind::Value).is_empty());
     }
+}
+
+#[test]
+fn log_ticks_label_decades() {
+    let labels: Vec<_> = ticks(Range { min: -1., max: 2. }, 3, AxisKind::Log).into_iter().map(|t| t.label).collect();
+    assert_eq!(labels, ["0.1", "1", "10", "100"]);
 }

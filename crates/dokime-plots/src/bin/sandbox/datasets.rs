@@ -12,13 +12,26 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dokime_plots::{
-    AxisKind, Band, ColorBy, ColorScale, Column, Contour, Grid, Mode, Plot, TimeSeries, Trace, TraceAxis, Viewport, Xy, XyStyle,
-};
+use dokime_plots::*;
 use rayon::prelude::*;
 
 /// Every dataset the sandbox offers, in sidebar order.
-pub const ALL: [Kind; 6] = [Kind::Telemetry, Kind::Dense, Kind::Steps, Kind::Lorenz, Kind::Clusters, Kind::Surfaces];
+pub const ALL: [Kind; 14] = [
+    Kind::Telemetry,
+    Kind::Dense,
+    Kind::Steps,
+    Kind::Lorenz,
+    Kind::Clusters,
+    Kind::Surfaces,
+    Kind::Frequency,
+    Kind::Interval,
+    Kind::Histogram,
+    Kind::Bars,
+    Kind::Boxes,
+    Kind::Pie,
+    Kind::Strip,
+    Kind::Grid,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -28,6 +41,14 @@ pub enum Kind {
     Lorenz,
     Clusters,
     Surfaces,
+    Frequency,
+    Interval,
+    Histogram,
+    Bars,
+    Boxes,
+    Pie,
+    Strip,
+    Grid,
 }
 
 impl Kind {
@@ -38,17 +59,33 @@ impl Kind {
             Kind::Steps => "steps",
             Kind::Lorenz => "lorenz",
             Kind::Clusters => "clusters",
+            Kind::Frequency => "frequency",
+            Kind::Interval => "interval",
+            Kind::Histogram => "histogram",
+            Kind::Bars => "bars",
+            Kind::Boxes => "boxes",
+            Kind::Pie => "pie",
+            Kind::Strip => "strip",
+            Kind::Grid => "grid",
             Kind::Surfaces => "surfaces",
         }
     }
 
     pub fn title(self) -> &'static str {
         match self {
-            Kind::Telemetry => "Live telemetry",
-            Kind::Dense => "Dense history",
-            Kind::Steps => "Step responses",
-            Kind::Lorenz => "Lorenz trajectory",
-            Kind::Clusters => "Scatter clusters",
+            Kind::Telemetry => "Live Telemetry",
+            Kind::Dense => "Dense History",
+            Kind::Steps => "Step Responses",
+            Kind::Lorenz => "Lorenz Trajectory",
+            Kind::Clusters => "Scatter Clusters",
+            Kind::Frequency => "Frequency Series",
+            Kind::Interval => "XY Interval",
+            Kind::Histogram => "Histogram",
+            Kind::Bars => "Bar Charts",
+            Kind::Boxes => "Box Plot",
+            Kind::Pie => "Donut",
+            Kind::Strip => "Heat Strip",
+            Kind::Grid => "Grid Chart",
             Kind::Surfaces => "Surfaces",
         }
     }
@@ -56,11 +93,19 @@ impl Kind {
     pub fn subtitle(self) -> &'static str {
         match self {
             Kind::Telemetry => "500 Hz traces appended 10 times a second, left and right axes, a summary band and a lag report",
-            Kind::Dense => "48 traces of 200,000 points each, 9.6 million points in all",
+            Kind::Dense => "48 traces of 200000 points each, 9.6 million points in all",
             Kind::Steps => "Damped responses on an elapsed-time axis, one with a gap",
             Kind::Lorenz => "A path growing 10 times a second, coloured by speed",
-            Kind::Clusters => "380,000 points, coloured by distance from their centre",
-            Kind::Surfaces => "A 400 by 400 grid shaded smoothly, and a ripple in 12 bands",
+            Kind::Clusters => "380000 points, coloured by distance from their centre",
+            Kind::Frequency => "Log Frequency and Level",
+            Kind::Interval => "Mean and Sigma Limits",
+            Kind::Histogram => "Two Distributions",
+            Kind::Bars => "Grouped, Stacked and Pareto",
+            Kind::Boxes => "Quartiles and Outliers",
+            Kind::Pie => "Share by Category",
+            Kind::Strip => "Values by Channel",
+            Kind::Grid => "Selected Frame and Highlight",
+            Kind::Surfaces => "A 400 by 400 grid drawn as cells, and a ripple in 12 bands",
         }
     }
 
@@ -101,6 +146,10 @@ pub fn load(kind: Kind) -> Dataset {
         }
         Kind::Clusters => Dataset {
             plots: vec![(clusters(), Viewport::new(Mode::Fit))],
+            live: None,
+        },
+        Kind::Frequency | Kind::Interval | Kind::Bars | Kind::Grid | Kind::Strip | Kind::Pie | Kind::Histogram | Kind::Boxes => Dataset {
+            plots: examples(kind).into_iter().map(|p| (p, Viewport::new(Mode::Fit))).collect(),
             live: None,
         },
         Kind::Surfaces => Dataset {
@@ -231,10 +280,10 @@ impl Telemetry {
     fn plots(&self) -> Vec<Plot> {
         let t = column(self.t.clone());
         let rails = TimeSeries {
-            title: "Supply rails".into(),
+            title: "Supply Rails".into(),
             x_kind: AxisKind::Elapsed,
-            y_label: "Voltage (V)".into(),
-            right_label: "Current (A)".into(),
+            y_label: "Voltage [V]".into(),
+            right_label: "Current [A]".into(),
             y: vec![
                 Trace {
                     label: "12 V rail".into(),
@@ -249,18 +298,19 @@ impl Telemetry {
                     ..Trace::default()
                 },
                 Trace {
-                    label: "Load current".into(),
+                    label: "Load Current".into(),
                     x: t,
                     y: column(self.current.clone()),
                     axis: TraceAxis::Right,
                     ..Trace::default()
                 },
             ],
+            ..Default::default()
         };
         let summary = TimeSeries {
             title: "12 V rail, one-second summaries".into(),
             x_kind: AxisKind::Elapsed,
-            y_label: "Voltage (V)".into(),
+            y_label: "Voltage [V]".into(),
             right_label: String::new(),
             y: vec![Trace {
                 label: "Mean".into(),
@@ -272,6 +322,7 @@ impl Telemetry {
                 }),
                 ..Trace::default()
             }],
+            ..Default::default()
         };
         vec![rails.into(), summary.into()]
     }
@@ -349,7 +400,7 @@ fn steps() -> Plot {
         })
         .collect();
     TimeSeries {
-        title: "Step responses".into(),
+        title: "Step Responses".into(),
         x_kind: AxisKind::Elapsed,
         y_label: "Position".into(),
         y,
@@ -402,7 +453,7 @@ impl Lorenz {
 
     fn plot(&self) -> Plot {
         Xy {
-            title: "Lorenz attractor".into(),
+            title: "Lorenz Attractor".into(),
             x_label: "x".into(),
             y_label: "z".into(),
             style: XyStyle::Trajectory,
@@ -417,6 +468,7 @@ impl Lorenz {
                 }),
                 ..Trace::default()
             }],
+            ..Default::default()
         }
         .into()
     }
@@ -464,6 +516,7 @@ fn clusters() -> Plot {
         y_label: "Feature B".into(),
         style: XyStyle::Points,
         y: traces,
+        ..Default::default()
     }
     .into()
 }
@@ -472,7 +525,7 @@ fn clusters() -> Plot {
 
 fn surfaces() -> Vec<Plot> {
     const SIZE: usize = 400;
-    let axis = |min: f64, max: f64| column((0..SIZE).map(|index| min + (max - min) * index as f64 / (SIZE - 1) as f64).collect());
+    let axis = |min: f64, max: f64| column((0..=SIZE).map(|index| min + (max - min) * index as f64 / SIZE as f64).collect());
     let (x, y) = (axis(-3.0, 3.0), axis(-3.0, 3.0));
     let grid = |f: fn(f64, f64) -> f64| {
         let z: Vec<f64> = (0..SIZE * SIZE).into_par_iter().map(|index| f(x[index % SIZE], y[index / SIZE])).collect();
@@ -496,6 +549,7 @@ fn surfaces() -> Vec<Plot> {
             grid: grid(peaks),
             scale: ColorScale::Viridis,
             levels: 0,
+            ..Default::default()
         }
         .into(),
         Contour {
@@ -506,7 +560,165 @@ fn surfaces() -> Vec<Plot> {
             grid: grid(ripple),
             scale: ColorScale::Thermal,
             levels: 12,
+            ..Default::default()
         }
         .into(),
     ]
+}
+
+fn examples(kind: Kind) -> Vec<Plot> {
+    let categories: Vec<_> = ["Idle", "Ramp", "Hold", "Cool"].map(String::from).into();
+    let series = vec![
+        CategorySeries {
+            label: "Channel A".into(),
+            values: vec![4., 9., 2., 6.].into(),
+        },
+        CategorySeries {
+            label: "Channel B".into(),
+            values: vec![2., 5., 7., 3.].into(),
+        },
+    ];
+    let title = kind.title().into();
+    let plot = match kind {
+        Kind::Frequency => FrequencySeries {
+            title,
+            y_label: "Level".into(),
+            axes: Axes {
+                log_x: true,
+                log_y: true,
+                y_unit: "V".into(),
+                markers: vec![Marker {
+                    x: 1000.,
+                    label: "Peak".into(),
+                    color: Color::hex(0xe59c41),
+                }],
+                ..Default::default()
+            },
+            style: LineStyle::LinePoints,
+            y: vec![Trace {
+                label: "Spectrum".into(),
+                x: vec![10., 100., 1000., 10000.].into(),
+                y: vec![0.1, 1., 8., 0.2].into(),
+                ..Default::default()
+            }],
+        }
+        .into(),
+        Kind::Interval => XyInterval {
+            title,
+            x_label: "Speed".into(),
+            y_label: "Torque".into(),
+            axes: Axes {
+                x_unit: "rpm".into(),
+                y_unit: "Nm".into(),
+                lines: vec![ReferenceLine {
+                    value: 3.,
+                    label: "Target".into(),
+                    color: Color::hex(0xf0ad41),
+                }],
+                bands: vec![ReferenceBand {
+                    min: 2.8,
+                    max: 3.2,
+                    label: "Tolerance".into(),
+                    color: Color::hex(0x31bb85),
+                }],
+                ..Default::default()
+            },
+            y: vec![Trace {
+                label: "Mean".into(),
+                x: vec![500., 1000., 1500., 2000.].into(),
+                y: vec![2., 3., 4., 3.].into(),
+                band: Some(Band {
+                    low: vec![1.5, 2.6, 3.3, 2.7].into(),
+                    high: vec![2.5, 3.4, 4.7, 3.3].into(),
+                }),
+                ..Default::default()
+            }],
+        }
+        .into(),
+        Kind::Histogram => Histogram {
+            title,
+            x_label: "Amplitude".into(),
+            series: series
+                .iter()
+                .map(|t| HistogramSeries {
+                    label: t.label.clone(),
+                    bins: t
+                        .values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| Bin {
+                            lower: i as f64,
+                            upper: i as f64 + 1.,
+                            count: *v as u64,
+                        })
+                        .collect(),
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .into(),
+        Kind::Bars => {
+            return [Arrangement::Grouped, Arrangement::Stacked, Arrangement::Pareto]
+                .map(|arrangement| {
+                    Bar {
+                        title: format!("{arrangement:?}"),
+                        categories: categories.clone(),
+                        series: series.clone(),
+                        arrangement,
+                        ..Default::default()
+                    }
+                    .into()
+                })
+                .into();
+        }
+        Kind::Boxes => BoxPlot {
+            title,
+            series: series
+                .iter()
+                .enumerate()
+                .map(|(i, s)| BoxSummary {
+                    label: s.label.clone(),
+                    lower: 1.,
+                    q1: 2.,
+                    median: 3. + i as f64,
+                    q3: 5.,
+                    upper: 6.,
+                    outliers: vec![8.].into(),
+                })
+                .collect(),
+            ..Default::default()
+        }
+        .into(),
+        Kind::Pie => Pie {
+            title,
+            hole: 0.52,
+            slices: categories.into_iter().zip(series[0].values.iter()).map(|(label, &value)| Slice { label, value }).collect(),
+        }
+        .into(),
+        Kind::Strip => HeatStrip {
+            title,
+            categories,
+            series,
+            scale: ColorScale::Viridis,
+        }
+        .into(),
+        Kind::Grid => GridChart {
+            title,
+            rows: series.iter().map(|s| s.label.clone()).collect(),
+            columns: categories,
+            frames: vec![
+                GridFrame::default(),
+                GridFrame {
+                    label: "Second Sample".into(),
+                    values: vec![4., 9., 2., 6., 2., 5., f64::NAN, 3.].into(),
+                    highlights: vec![Highlight { row: 0, column: 1, label: "Peak".into() }],
+                },
+            ],
+            selected: 1,
+            scale: ColorScale::Inferno,
+        }
+        .into(),
+        _ => unreachable!(),
+    };
+    vec![plot]
 }

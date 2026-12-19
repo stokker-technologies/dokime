@@ -48,6 +48,9 @@ pub fn visible_indices(x: &[f64], visible: Range) -> std::ops::Range<usize> {
 
 /// Reduces the ascending series `(x, y)` within `visible` to at most a few points per column.
 pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
+    let x = &x[..x.len().min(y.len())];
+    let skip = x.partition_point(|v| !v.is_finite());
+    let (x, y) = (&x[skip..], &y[skip..]);
     let indices = visible_indices(x, visible);
     let count = indices.len();
     let columns = columns.max(1);
@@ -61,8 +64,8 @@ pub fn reduce(x: &[f64], y: &[f64], visible: Range, columns: usize) -> Reduced {
     let width = visible.span() / columns as f64;
     let column_of = |value: f64| ((value - visible.min) / width).floor() as i64;
     // Each column's bounds come from bisection, so columns reduce independently and in parallel.
-    let first = column_of(x[indices.start]);
-    let last = column_of(x[indices.end - 1]);
+    let first = column_of(x[indices.start]).max(-1);
+    let last = column_of(x[indices.end - 1]).min(columns as i64);
     let bounds: Vec<std::ops::Range<usize>> = (first..=last)
         .map(|column| {
             let low = visible.min + column as f64 * width;

@@ -45,12 +45,81 @@ pub struct Shading {
     pub levels: usize,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Segment {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
+    pub rgba: [u8; 4],
+}
+
+const ROWS: usize = 32;
+
+pub(crate) struct Strokes {
+    bands: Vec<Vec<Segment>>,
+    reach: f32,
+}
+
+impl Strokes {
+    pub(crate) fn new(height: u32, scale: f32) -> Self {
+        Self {
+            bands: vec![Vec::new(); (height as usize).div_ceil(ROWS)],
+            reach: 2. * scale + 1.,
+        }
+    }
+    pub(crate) fn push(&mut self, s: Segment) {
+        let first = ((s.a[1].min(s.b[1]) - self.reach) as usize / ROWS).min(self.bands.len() - 1);
+        let last = ((s.a[1].max(s.b[1]) + self.reach) as usize / ROWS).min(self.bands.len() - 1);
+        for band in &mut self.bands[first..=last] {
+            band.push(s);
+        }
+    }
+}
+
+impl Raster {
+    /// Each band paints its segments in source order, including strokes crossing its edge.
+    pub(crate) fn strokes(&mut self, chunks: &[&Strokes], scale: f32) {
+        let (width, height) = (self.width, self.height);
+        self.rgba.par_chunks_mut(width as usize * 4 * ROWS).enumerate().for_each(|(row, pixels)| {
+            let top = (row * ROWS) as u32;
+            let bottom = (top + ROWS as u32).min(height);
+            for &Segment { mut a, mut b, rgba: color } in chunks.iter().flat_map(|chunk| &chunk.bands[row]) {
+                let steep = (a[1] - b[1]).abs() > (a[0] - b[0]).abs();
+                if steep {
+                    a.swap(0, 1);
+                    b.swap(0, 1);
+                }
+                if a[0] > b[0] {
+                    std::mem::swap(&mut a, &mut b);
+                }
+                let (w, h) = if steep { (height, width) } else { (width, height) };
+                if b[0] < 0. || a[0] >= w as f32 {
+                    continue;
+                }
+                let slope = (b[1] - a[1]) / (b[0] - a[0]).max(0.001);
+                let reach = 0.5 + 0.75 * scale * (slope * slope + 1.).sqrt();
+                let (start, end) = if steep { (top, bottom) } else { (0, w) };
+                for i in (a[0] as u32).max(start)..=(b[0] as u32).min(end - 1) {
+                    let y = a[1] + (i as f32 + 0.5 - a[0]) * slope;
+                    for j in (y - reach) as u32..=((y + reach) as u32).min(h - 1) {
+                        let (x, y_pixel) = if steep { (j, i) } else { (i, j) };
+                        if !(top..bottom).contains(&y_pixel) {
+                            continue;
+                        }
+                        let offset = ((y_pixel - top) * width + x) as usize * 4;
+                        blend(&mut pixels[offset..offset + 4], color, (reach - (j as f32 + 0.5 - y).abs()).clamp(0., 1.));
+                    }
+                }
+            }
+        });
+    }
+}
+
 /// Shades `grid` over the `x` and `y` ranges a `width` by `height` image shows.
 pub fn contour(grid: &Grid, x: Range, y: Range, shading: Shading, width: u32, height: u32) -> Raster {
     let Shading { range: z, scale, levels } = shading;
     let (columns, rows) = (grid.x.len(), grid.y.len());
     let mut rgba = vec![0u8; width as usize * height as usize * 4];
-    if columns < 2 || rows < 2 || grid.z.len() < columns * rows || width == 0 || height == 0 {
+    if columns < 2 || rows < 2 || grid.z.len() < (columns - 1) * (rows - 1) || width == 0 || height == 0 {
         return Raster { width, height, rgba };
     }
     let table = scale.table(TABLE);
@@ -60,7 +129,7 @@ pub fn contour(grid: &Grid, x: Range, y: Range, shading: Shading, width: u32, he
             .map(|pixel| {
                 let fraction = (pixel as f64 + 0.5) / count as f64;
                 let value = range.at(if flip { 1.0 - fraction } else { fraction });
-                let index = axis.partition_point(|edge| *edge <= value);
+                let index = axis.partition_point(|edge| !edge.is_finite() || *edge <= value);
                 if index == 0 || index >= axis.len() {
                     return None;
                 }
@@ -82,33 +151,43 @@ pub fn contour(grid: &Grid, x: Range, y: Range, shading: Shading, width: u32, he
         }
         table[(t * (TABLE - 1) as f64).round() as usize]
     };
-    let values = &grid.z;
+
     rgba.par_chunks_mut(width as usize * 4).zip(down.par_iter()).for_each(|(row, cell)| {
         let Some((j, fy)) = *cell else { return };
-        let (top, bottom) = (&values[j * columns..(j + 1) * columns], &values[(j + 1) * columns..(j + 2) * columns]);
         for (pixel, cell) in row.as_chunks_mut::<4>().0.iter_mut().zip(&across) {
             let Some((i, fx)) = *cell else { continue };
-            let lower = top[i] + (top[i + 1] - top[i]) * fx;
-            let upper = bottom[i] + (bottom[i + 1] - bottom[i]) * fx;
-            pixel.copy_from_slice(&shade(lower + (upper - lower) * fy));
+            if let Some(value) = value(grid, i, j, fx, fy, levels > 0) {
+                *pixel = shade(value);
+            }
         }
     });
     Raster { width, height, rgba }
 }
 
-/// The grid's value at `(x, y)` by bilinear interpolation, if the point lies on the grid.
+fn value(grid: &Grid, i: usize, j: usize, fx: f64, fy: f64, bands: bool) -> Option<f64> {
+    let w = grid.x.len() - 1;
+    let v = *grid.z.get(j * w + i)?;
+    if !v.is_finite() {
+        return None;
+    }
+    if !bands {
+        return Some(v);
+    }
+    let neighbour = |k: usize, f: f64, n: usize| if f < 0.5 { k.saturating_sub(1) } else { (k + 1).min(n - 1) };
+    let x = neighbour(i, fx, w);
+    let y = neighbour(j, fy, grid.y.len() - 1);
+    let at = |i: usize, j: usize| grid.z.get(j * w + i).copied().filter(|v: &f64| v.is_finite()).unwrap_or(v);
+    let (u, t) = ((fx - 0.5).abs(), (fy - 0.5).abs());
+    Some((v * (1. - u) + at(x, j) * u) * (1. - t) + (at(i, y) * (1. - u) + at(x, y) * u) * t)
+}
+
+/// The bin containing the cursor, with internal edges belonging to the next bin.
 pub fn sample(grid: &Grid, x: f64, y: f64) -> Option<f64> {
-    let columns = grid.x.len();
-    let locate = |axis: &[f64], value: f64| {
-        let index = axis.partition_point(|edge| *edge <= value);
-        (index > 0 && index < axis.len()).then(|| (index - 1, (value - axis[index - 1]) / (axis[index] - axis[index - 1])))
+    let locate = |axis: &[f64], v: f64| {
+        let k = axis.partition_point(|e| !e.is_finite() || *e <= v);
+        (k > 0 && k < axis.len()).then(|| k - 1)
     };
-    let (i, fx) = locate(&grid.x, x)?;
-    let (j, fy) = locate(&grid.y, y)?;
-    let at = |row: usize, column: usize| grid.z.get(row * columns + column).copied();
-    let lower = at(j, i)? + (at(j, i + 1)? - at(j, i)?) * fx;
-    let upper = at(j + 1, i)? + (at(j + 1, i + 1)? - at(j + 1, i)?) * fx;
-    Some(lower + (upper - lower) * fy)
+    value(grid, locate(&grid.x, x)?, locate(&grid.y, y)?, 0., 0., false)
 }
 
 /// Sub-pixel positions a dot's stamp is precomputed for, along each axis.
@@ -188,6 +267,13 @@ pub fn color_bar(scale: ColorScale, levels: usize, width: u32, height: u32) -> R
 
 /// Composites `source` over `target` at `coverage`, in straight alpha.
 fn blend(target: &mut [u8], source: [u8; 4], coverage: f32) {
+    if coverage <= 0. {
+        return;
+    }
+    if coverage >= 1. && source[3] == 255 {
+        target.copy_from_slice(&source);
+        return;
+    }
     let alpha = source[3] as f32 / 255.0 * coverage;
     let below = target[3] as f32 / 255.0;
     let out = alpha + below * (1.0 - alpha);
@@ -209,14 +295,19 @@ mod tests {
         Grid {
             x: vec![0.0, 1.0, 2.0].into(),
             y: vec![0.0, 1.0].into(),
-            z: vec![0.0, 1.0, 2.0, 0.0, 1.0, 2.0].into(),
+            z: vec![0.5, 1.5].into(),
         }
     }
 
     #[test]
-    fn samples_interpolate_between_grid_points() {
+    fn samples_respect_edges_and_gaps() {
         assert_eq!(sample(&ramp(), 0.5, 0.5), Some(0.5));
         assert_eq!(sample(&ramp(), 1.5, 0.25), Some(1.5));
+        assert_eq!(sample(&ramp(), 1., 0.5), Some(1.5));
+        let mut grid = ramp();
+        grid.z = vec![0., f64::NAN].into();
+        assert_eq!(value(&grid, 1, 0, 0., 0., true), None);
+        assert_eq!(value(&grid, 0, 0, 0.99, 0., true), Some(0.));
         assert_eq!(sample(&ramp(), 3.0, 0.5), None);
     }
 

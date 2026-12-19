@@ -24,6 +24,8 @@ pub type Column = Arc<[f64]>;
 pub enum AxisKind {
     #[default]
     Value,
+    /// Tick positions and viewport ranges use base-ten exponents.
+    Log,
     /// Seconds counted from the start of the run, labelled as a clock.
     Elapsed,
 }
@@ -58,9 +60,9 @@ pub struct Trace {
     pub label: String,
     pub x: Column,
     pub y: Column,
-    /// Shades the spread a summarised trace stands for; time series only.
+    /// Lower and upper values at each sample or bin centre.
     pub band: Option<Band>,
-    /// Time series only.
+    /// For ordered traces on a shared x axis.
     pub axis: TraceAxis,
     /// XY and trajectory only.
     pub color_by: Option<ColorBy>,
@@ -72,6 +74,9 @@ pub struct Trace {
 /// be ascending, which lets the renderer find the visible points by bisection.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TimeSeries {
+    pub axes: Axes,
+    pub style: LineStyle,
+    pub x_label: String,
     pub title: String,
     pub x_kind: AxisKind,
     pub y_label: String,
@@ -87,11 +92,16 @@ pub enum XyStyle {
     Points,
     /// Points joined in order, as a path through the plane.
     Trajectory,
+    LinePoints,
+    Step,
 }
 
 /// One value against another.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Xy {
+    pub axes: Axes,
+    /// Exclusive sample position in playback order.
+    pub shown_until: Option<usize>,
     pub title: String,
     pub x_label: String,
     pub y_label: String,
@@ -99,7 +109,7 @@ pub struct Xy {
     pub y: Vec<Trace>,
 }
 
-/// Values on a regular grid: `z` holds one row of `x.len()` values per entry of `y`.
+/// Ascending bin edges and row-major cell values. NaN marks invalid cells.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Grid {
     pub x: Column,
@@ -107,22 +117,205 @@ pub struct Grid {
     pub z: Column,
 }
 
-/// A grid shaded by value, smoothly or in `levels` bands.
+/// A grid drawn as cells or interpolated, filled bands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Contour {
+    pub axes: Axes,
     pub title: String,
     pub x_label: String,
     pub y_label: String,
     pub z_label: String,
     pub grid: Grid,
     pub scale: ColorScale,
-    /// Zero shades smoothly; otherwise the value range splits into this many bands.
+    /// Zero draws cells; otherwise the value range splits into this many bands.
     pub levels: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LineStyle {
+    #[default]
+    Line,
+    Points,
+    LinePoints,
+    Step,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Arrangement {
+    #[default]
+    Grouped,
+    Stacked,
+    Pareto,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReferenceLine {
+    pub value: f64,
+    pub label: String,
+    pub color: Color,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReferenceBand {
+    pub min: f64,
+    pub max: f64,
+    pub label: String,
+    pub color: Color,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    pub x: f64,
+    pub label: String,
+    pub color: Color,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Axes {
+    pub log_x: bool,
+    pub log_y: bool,
+    pub x_unit: String,
+    pub y_unit: String,
+    pub right_unit: String,
+    pub lines: Vec<ReferenceLine>,
+    pub bands: Vec<ReferenceBand>,
+    pub markers: Vec<Marker>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrequencySeries {
+    pub title: String,
+    pub axes: Axes,
+    pub y_label: String,
+    pub style: LineStyle,
+    pub y: Vec<Trace>,
+}
+
+/// Each trace holds bin centres, means and the lower and upper sigma limits in its band.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct XyInterval {
+    pub title: String,
+    pub axes: Axes,
+    pub x_label: String,
+    pub y_label: String,
+    pub y: Vec<Trace>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bin {
+    pub lower: f64,
+    pub upper: f64,
+    pub count: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HistogramSeries {
+    pub label: String,
+    pub bins: Vec<Bin>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Histogram {
+    pub title: String,
+    pub axes: Axes,
+    pub x_label: String,
+    pub series: Vec<HistogramSeries>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CategorySeries {
+    pub label: String,
+    pub values: Column,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bar {
+    pub title: String,
+    pub axes: Axes,
+    pub y_label: String,
+    pub categories: Vec<String>,
+    pub series: Vec<CategorySeries>,
+    pub arrangement: Arrangement,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoxSummary {
+    pub label: String,
+    pub lower: f64,
+    pub q1: f64,
+    pub median: f64,
+    pub q3: f64,
+    pub upper: f64,
+    pub outliers: Column,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoxPlot {
+    pub title: String,
+    pub axes: Axes,
+    pub y_label: String,
+    pub series: Vec<BoxSummary>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Slice {
+    pub label: String,
+    pub value: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pie {
+    pub title: String,
+    /// Fraction of the outer radius left open.
+    pub hole: f32,
+    pub slices: Vec<Slice>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct HeatStrip {
+    pub title: String,
+    pub categories: Vec<String>,
+    pub series: Vec<CategorySeries>,
+    pub scale: ColorScale,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Highlight {
+    pub row: usize,
+    pub column: usize,
+    pub label: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GridFrame {
+    pub label: String,
+    /// Row-major cell values with NaN for missing cells.
+    pub values: Column,
+    pub highlights: Vec<Highlight>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GridChart {
+    pub title: String,
+    pub rows: Vec<String>,
+    pub columns: Vec<String>,
+    pub frames: Vec<GridFrame>,
+    /// Zero-based frame position.
+    pub selected: usize,
+    pub scale: ColorScale,
 }
 
 /// Any plot the crate draws.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Plot {
+    GridChart(GridChart),
+    HeatStrip(HeatStrip),
+    Pie(Pie),
+    BoxPlot(BoxPlot),
+    Bar(Bar),
+    Histogram(Histogram),
+    XyInterval(XyInterval),
+    FrequencySeries(FrequencySeries),
     TimeSeries(TimeSeries),
     Xy(Xy),
     Contour(Contour),
@@ -133,6 +326,14 @@ impl Plot {
         match self {
             Plot::TimeSeries(plot) => &plot.title,
             Plot::Xy(plot) => &plot.title,
+            Plot::FrequencySeries(p) => &p.title,
+            Plot::XyInterval(p) => &p.title,
+            Plot::Histogram(p) => &p.title,
+            Plot::Bar(p) => &p.title,
+            Plot::BoxPlot(p) => &p.title,
+            Plot::Pie(p) => &p.title,
+            Plot::HeatStrip(p) => &p.title,
+            Plot::GridChart(p) => &p.title,
             Plot::Contour(plot) => &plot.title,
         }
     }
@@ -141,6 +342,14 @@ impl Plot {
     pub fn point_count(&self) -> usize {
         match self {
             Plot::TimeSeries(TimeSeries { y, .. }) | Plot::Xy(Xy { y, .. }) => y.iter().map(|trace| trace.y.len()).sum(),
+            Plot::FrequencySeries(p) => p.y.iter().map(|t| t.y.len()).sum(),
+            Plot::XyInterval(p) => p.y.iter().map(|t| t.y.len()).sum(),
+            Plot::Histogram(p) => p.series.iter().map(|t| t.bins.len()).sum(),
+            Plot::Bar(p) => p.series.iter().map(|t| t.values.len()).sum(),
+            Plot::BoxPlot(p) => p.series.len(),
+            Plot::Pie(p) => p.slices.len(),
+            Plot::HeatStrip(p) => p.series.iter().map(|t| t.values.len()).sum(),
+            Plot::GridChart(p) => p.frames.get(p.selected).map_or(0, |f| f.values.len()),
             Plot::Contour(plot) => plot.grid.z.len(),
         }
     }
@@ -161,5 +370,53 @@ impl From<Xy> for Plot {
 impl From<Contour> for Plot {
     fn from(plot: Contour) -> Plot {
         Plot::Contour(plot)
+    }
+}
+
+impl From<FrequencySeries> for Plot {
+    fn from(p: FrequencySeries) -> Self {
+        Self::FrequencySeries(p)
+    }
+}
+
+impl From<XyInterval> for Plot {
+    fn from(p: XyInterval) -> Self {
+        Self::XyInterval(p)
+    }
+}
+
+impl From<Histogram> for Plot {
+    fn from(p: Histogram) -> Self {
+        Self::Histogram(p)
+    }
+}
+
+impl From<Bar> for Plot {
+    fn from(p: Bar) -> Self {
+        Self::Bar(p)
+    }
+}
+
+impl From<BoxPlot> for Plot {
+    fn from(p: BoxPlot) -> Self {
+        Self::BoxPlot(p)
+    }
+}
+
+impl From<Pie> for Plot {
+    fn from(p: Pie) -> Self {
+        Self::Pie(p)
+    }
+}
+
+impl From<HeatStrip> for Plot {
+    fn from(p: HeatStrip) -> Self {
+        Self::HeatStrip(p)
+    }
+}
+
+impl From<GridChart> for Plot {
+    fn from(p: GridChart) -> Self {
+        Self::GridChart(p)
     }
 }
