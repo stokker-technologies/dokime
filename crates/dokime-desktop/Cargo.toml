@@ -49,6 +49,8 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_Security_Au
 
 [dev-dependencies]
 dokime-test-support = { workspace = true }
+dokime-protocol.workspace = true
+prost.workspace = true
 gpui-kit = { workspace = true, features = ["test-support"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 rayon.workspace = true
@@ -82,3 +84,7 @@ features = ["Win32_System_Threading"]
 
 [dependencies.uuid]
 workspace = true
+
+[[test]]
+name = "frames"
+path = "src/plots/measure.rs"
