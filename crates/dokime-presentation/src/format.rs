@@ -334,6 +334,13 @@ fn compact(s: &str) -> Option<String> {
 mod tests {
     use super::*;
     #[test]
+    fn wall_clock_offset_crosses_midnight() {
+        let offset = time::UtcOffset::from_hms(-3, -30, 0).unwrap();
+        let epoch = Timestamp::default();
+        assert_eq!(timestamp(&epoch, None, None, None, offset), "1969-12-31 20:30:00");
+        assert_eq!(time_of_day(&epoch, offset), "20:30");
+    }
+    #[test]
     fn compact_digits() {
         for (s, out) in [
             ("9999995000000000000", "1e+19"),
