@@ -33,6 +33,7 @@ use tonic::Code;
 // Local Imports
 use dokime_client_internal::AnswersCreateResponse;
 use dokime_client_internal::CasesCreateResponse;
+use dokime_client_internal::ClientSettings;
 use dokime_client_internal::CyclesCreateResponse;
 use dokime_client_internal::DocumentScope;
 use dokime_client_internal::DocumentsGetResponse;
@@ -57,7 +58,6 @@ use dokime_client_internal::SuitesListResponse;
 use dokime_client_internal::document_binding_result;
 use dokime_client_internal::document_frame_frame;
 use dokime_client_internal::report_subject;
-use dokime_client_internal::ClientSettings;
 use harmos_protocol::host::PluginPlacement;
 use harmos_protocol::host::PluginRemote;
 use harmos_protocol::host::PluginValue;
