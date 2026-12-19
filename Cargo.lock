@@ -2702,6 +2702,7 @@ dependencies = [
  "dokime-client-internal",
  "dokime-packaging",
  "dokime-plots",
+ "dokime-presentation",
  "dokime-runtime",
  "gpui-kit",
  "harmos",

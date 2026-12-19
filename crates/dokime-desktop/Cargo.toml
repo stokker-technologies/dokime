@@ -22,6 +22,7 @@ description = "Dokime GPUI desktop."
 dokime-client-internal.workspace = true
 dokime-packaging.workspace = true
 dokime-plots.workspace = true
+dokime-presentation.workspace = true
 dokime-runtime.workspace = true
 dokime-sdk = { package = "dokime", path = "../../sdk/rust" }
 gpui-kit.workspace = true
