@@ -334,12 +334,11 @@ public:
     *response->mutable_entry() = entry;
     return Status::OK;
   }
-  Status Delete(ServerContext *, const PluginsDeleteRequest *request, PluginsDeleteResponse *response) override {
+  Status Delete(ServerContext *, const PluginsDeleteRequest *request, PluginsDeleteResponse *) override {
     if (request->name() != entry.name() || request->expected_revision() != entry.revision())
       return {StatusCode::FAILED_PRECONDITION, "Delete Plugin: Read the Current Entry Revision"};
     deleted = *request;
     entry.Clear();
-    response->mutable_receipt();
     return Status::OK;
   }
 };
