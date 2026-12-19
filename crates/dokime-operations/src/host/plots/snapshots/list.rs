@@ -321,6 +321,10 @@ async fn batch(
         .collect()
 }
 
+fn default_histogram_bins(samples: u64) -> usize {
+    ((samples as f64).sqrt().ceil() as usize).clamp(5, 30)
+}
+
 fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEnvelope> {
     let PlotRead {
         store,
@@ -567,6 +571,10 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
         max_points: display as u64,
         window_s: request.window_s,
         generated_at: projection::timestamp(now_ns).to_string(),
+        run_started_at: cut.execution.origin.as_ref().and_then(|origin| match origin.kind.as_ref()? {
+            dokime_protocol::model::origin::Kind::PluginRun(run) => run.started_at.as_ref().map(ToString::to_string),
+            _ => None,
+        }),
         bucket_width_s: Some(resolution as f64 / 1e9),
         bucket_window: Some(PlotWindow {
             from: start_ns as f64 / 1e9,
@@ -595,6 +603,21 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             bins,
         };
 
+        let histogram = |window, limit: usize, live: bool| -> Result<_> {
+            let read = |bins| -> Result<_> {
+                if live && let Some(series) = store.live_histogram_window(window, bins)? {
+                    return Ok(series);
+                }
+                Ok(store.histogram_window(window, bins)?)
+            };
+            if let Some(bins) = request.histogram.as_ref().map(|h| h.bins as usize).filter(|n| *n > 0) {
+                return read(bins.min(limit));
+            }
+            // Large streams need only one read, including the incremental live fold.
+            let series = read(30)?;
+            let bins = default_histogram_bins(series.count);
+            if bins == 30 || series.count == 0 { Ok(series) } else { read(bins) }
+        };
         let mut column_groups = None;
         let frame_start = frame.series.len();
         let count = if let Some(group_field) = group
@@ -615,10 +638,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
                     ..window
                 };
                 let count = if kind == PlotKind::Histogram {
-                    let mut histogram = store.histogram_window(
-                        group_window,
-                        request.histogram.as_ref().map_or(group_display, |options| options.bins as usize).clamp(1, group_display),
-                    )?;
+                    let mut histogram = histogram(group_window, group_display, false)?;
                     histogram.key = format!("{field}/{label}");
                     let count = histogram.count;
                     histograms.push(histogram);
@@ -646,18 +666,7 @@ fn snapshot_prepared(read: PlotRead<'_>, request: &PlotRequest) -> Result<PlotEn
             column_groups = Some(counts);
             total
         } else if kind == PlotKind::Histogram {
-            let count = request
-                .histogram
-                .as_ref()
-                .map(|options| options.bins as usize)
-                .filter(|bins| *bins != 0)
-                .unwrap_or(bins.get())
-                .min(display)
-                .max(1);
-            let mut histogram = match live.then(|| store.live_histogram_window(window, count)).transpose()?.flatten() {
-                Some(histogram) => histogram,
-                None => store.histogram_window(window, count)?,
-            };
+            let mut histogram = histogram(window, display, live)?;
             histogram.key = field.clone();
             let count = histogram.count;
             histograms.push(histogram);
@@ -1112,6 +1121,11 @@ fn ns(seconds: f64) -> Result<i64> {
 }
 
 /* === Tests === */
+
+#[test]
+fn histogram_defaults_follow_sample_count() {
+    assert_eq!([1, 6, 100000].map(default_histogram_bins), [5, 5, 30]);
+}
 
 #[cfg(test)]
 mod tests {
