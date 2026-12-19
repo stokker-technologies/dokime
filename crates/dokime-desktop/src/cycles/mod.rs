@@ -11,7 +11,7 @@ use crate::{
     components::{empty_state, table_panel},
     library::{context, new_cycle},
     route::Route,
-    state::{Change, Session},
+    state::{Change, Projection, Session},
 };
 use component::{
     ActiveTheme, Sizable,
@@ -35,6 +35,7 @@ pub struct Cycles {
 }
 type Pick = std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>;
 struct Catalog {
+    waiting: Option<Entity<Projection<std::collections::HashMap<String, usize>>>>,
     pick: Option<Pick>,
     archived: bool,
     session: Entity<Session>,
@@ -65,9 +66,51 @@ impl Cycles {
     }
     fn catalog(session: Entity<Session>, history: bool, pick: Option<Pick>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let waiting = (!history && pick.is_none()).then(|| {
+            Projection::load(
+                &session,
+                &[Change::Runtime],
+                |host| async move {
+                    let mut counts = std::collections::HashMap::new();
+                    let mut token = String::new();
+                    let mut at = None;
+                    loop {
+                        let options = api::PromptsListOptions {
+                            context: context(&host)?,
+                            at: at.clone(),
+                            page: Some(api::PageRequest {
+                                page_size: 128,
+                                max_bytes: 4194304,
+                                page_token: token.clone(),
+                            }),
+                            ..Default::default()
+                        };
+                        let page = host.client().prompts.list_with("", true, options).await?;
+                        for item in page.prompts {
+                            if let Some(id) = item.prompt.and_then(|p| p.scope).and_then(|scope| scope.cycle_id) {
+                                *counts.entry(id).or_insert(0usize) += 1;
+                            }
+                        }
+                        if page.next_page_token.is_empty() {
+                            return Ok(counts);
+                        }
+                        if page.next_page_token == token || at.is_some() && page.resolved_at != at {
+                            return Err(Status::internal("Prompt page changed."));
+                        }
+                        token = page.next_page_token;
+                        at = page.resolved_at;
+                    }
+                },
+                cx,
+            )
+        });
         let table = cx.new(|cx| {
+            if let Some(prompts) = &waiting {
+                cx.observe(prompts, |_, _, cx| cx.notify()).detach()
+            }
             TableState::new(
                 Catalog {
+                    waiting,
                     pick,
                     archived: false,
                     session: session.clone(),
@@ -340,6 +383,12 @@ impl TableDelegate for Catalog {
                 .label("Append")
                 .on_click(move |_, window, cx| pick(id.clone(), window, cx))
                 .into_any_element();
+        }
+        if col == 2
+            && let Route::Cycle { cycle, .. } = &row.route
+            && let Some(count) = self.waiting.as_ref().and_then(|w| w.read(cx).value.as_ref()?.get(cycle))
+        {
+            return div().child(format!("Waiting ({count})")).into_any_element();
         }
         if col < 4 {
             return div().truncate().child([&row.title, &row.subtitle, &row.status, &row.progress][col].clone()).into_any_element();
