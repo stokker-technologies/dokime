@@ -7,7 +7,7 @@
  * ***
  */
 
-// Coordinate Native Credential Access Across Host Processes
+// Coordinate Credential Access Across Host Processes
 
 /* === Modules === */
 
@@ -57,6 +57,9 @@ static FILE_ONLY: AtomicBool = AtomicBool::new(cfg!(test));
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CredentialNamespace(String);
 
+/// Native entries serialize access because concurrent Windows calls can resurrect deleted entries.
+pub struct Entry(Backend);
+
 /// One Backend's Credentials: Each Name Is One Entry, Account `<backend-id>:<name>` in `<namespace>.vault`.
 ///
 /// Names are fixed by what they hold (`secret:<identifier>`, `access:<revision>`), so a write replaces its entry in
@@ -69,7 +72,7 @@ pub struct Vault {
 
 /* === Enums === */
 
-pub enum Entry {
+enum Backend {
     Native(keyring::Entry),
     File(PathBuf),
 }
@@ -84,10 +87,11 @@ impl CredentialNamespace {
 
     pub fn new(namespace: impl Into<String>) -> Result<Self, String> {
         let namespace = namespace.into();
-        let valid = !namespace.is_empty()
+        let native = !namespace.is_empty()
             && namespace.len() <= 64
             && namespace.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'));
-        if !valid && !namespace.strip_prefix("file:").is_some_and(|folder| Path::new(folder).is_absolute() && !folder.contains('\0')) {
+        let file = namespace.strip_prefix("file:").is_some_and(|folder| Path::new(folder).is_absolute() && !folder.contains('\0'));
+        if !native && !file {
             return Err(format!(
                 "Configure the Credential Namespace: Use 1 to 64 ASCII Letters, Digits, Dots, Dashes or Underscores or file:<absolute folder>, Not {namespace:?}"
             ));
@@ -133,7 +137,7 @@ impl Vault {
         entry.set_password(value)?;
         if entry.get_password().map(Zeroizing::new)?.as_str() != value {
             return Err(keyring::Error::PlatformFailure(Box::new(io::Error::other(
-                "Save Native Credential: The Credential Store Returned Another Value",
+                "Save Credential: The Credential Store Returned Another Value",
             ))));
         }
         Ok(())
@@ -163,32 +167,32 @@ impl Entry {
                     _ => name.push_str(&format!("%{byte:02x}")),
                 }
             }
-            return Ok(Self::File(Path::new(folder).join(name)));
+            return Ok(Self(Backend::File(Path::new(folder).join(name))));
         }
         if FILE_ONLY.load(Ordering::Relaxed) {
-            return Err(keyring::Error::PlatformFailure(Box::new(io::Error::other("Open Test Credential: Use a file: Namespace"))));
+            return Err(keyring::Error::PlatformFailure(Box::new(io::Error::other("Open Test Credential: Use a file: namespace"))));
         }
-        keyring::Entry::new(service, account).map(Self::Native)
+        keyring::Entry::new(service, account).map(|entry| Self(Backend::Native(entry)))
     }
 
     pub fn get_password(&self) -> keyring::Result<String> {
-        match self {
-            Self::Native(inner) => call(inner, |entry| entry.get_password()),
-            Self::File(path) => fs::read_to_string(path).map_err(|error| file_error(path, "Read", error)),
+        match &self.0 {
+            Backend::Native(inner) => call(inner, |entry| entry.get_password()),
+            Backend::File(path) => fs::read_to_string(path).map_err(|error| file_error(path, "Read", error)),
         }
     }
 
     pub fn get_secret(&self) -> keyring::Result<Vec<u8>> {
-        match self {
-            Self::Native(inner) => call(inner, |entry| entry.get_secret()),
-            Self::File(path) => fs::read(path).map_err(|error| file_error(path, "Read", error)),
+        match &self.0 {
+            Backend::Native(inner) => call(inner, |entry| entry.get_secret()),
+            Backend::File(path) => fs::read(path).map_err(|error| file_error(path, "Read", error)),
         }
     }
 
     pub fn set_password(&self, value: &str) -> keyring::Result<()> {
-        match self {
-            Self::Native(inner) => call(inner, |entry| entry.set_password(value)),
-            Self::File(path) => {
+        match &self.0 {
+            Backend::Native(inner) => call(inner, |entry| entry.set_password(value)),
+            Backend::File(path) => {
                 let folder = path.parent().unwrap();
                 let save = || -> io::Result<()> {
                     fs::create_dir_all(folder)?;
@@ -203,9 +207,9 @@ impl Entry {
     }
 
     pub fn delete_credential(&self) -> keyring::Result<()> {
-        match self {
-            Self::File(path) => fs::remove_file(path).map_err(|error| file_error(path, "Remove", error)),
-            Self::Native(inner) => call(inner, |entry| {
+        match &self.0 {
+            Backend::File(path) => fs::remove_file(path).map_err(|error| file_error(path, "Remove", error)),
+            Backend::Native(inner) => call(inner, |entry| {
                 entry.delete_credential()?;
                 match entry.get_secret().map(Zeroizing::new) {
                     Err(keyring::Error::NoEntry) => Ok(()),

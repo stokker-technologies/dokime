@@ -122,7 +122,13 @@ impl Host {
         // Every Host Entry Point Owns Its Descendants Before Any Plugin Starts.
         process::own_descendants()?;
         if let Some(folder) = settings.credentials.folder() {
-            tracing::warn!("Credentials in {} Are Not Protected by the Operating System", folder.display());
+            let message = format!("Credentials in {} are not protected by the operating system", folder.display());
+            if tracing::enabled!(tracing::Level::WARN) {
+                tracing::warn!("{message}");
+            } else {
+                // Some hosts install their logging subscriber only after startup.
+                eprintln!("Warning: {message}");
+            }
         }
         let started = std::time::Instant::now();
         let mut host = Self::open_store(root, settings)?;
